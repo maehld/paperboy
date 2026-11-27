@@ -62,9 +62,9 @@ var deviceArgWidgets = map[string][]string{
 }
 
 // deviceChoices fills the enum of the built-in device arguments with the
-// configured ids. An empty value is labelled as the device that shows the page.
-// The built-in Describe stays enum-free, so a page that names a removed device
-// still renders (ADR 0115, 0123).
+// configured ids. An empty value is labelled "current": the device that shows
+// the page (ADR 0186). The built-in Describe stays enum-free, so a page that
+// names a removed device still renders (ADR 0115, 0123).
 func deviceChoices(d *plugin.Description, cfg *Config) {
 	ids := make([]string, 0, len(cfg.Devices))
 	for _, dev := range cfg.Devices {
@@ -75,7 +75,7 @@ func deviceChoices(d *plugin.Description, cfg *Config) {
 	for i, id := range ids {
 		enum[i] = id
 	}
-	labels := map[string]string{"": texts{language: cfg.Language}.deviceThatShows()}
+	labels := map[string]string{"": "current"}
 	for i := range d.Widgets {
 		w := &d.Widgets[i]
 		for _, name := range deviceArgWidgets[w.Widget] {

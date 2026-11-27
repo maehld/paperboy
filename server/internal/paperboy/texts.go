@@ -27,12 +27,6 @@ func (t texts) planMissing() string {
 	return t.variant("Plan fehlt", "Plan missing")
 }
 
-// deviceThatShows is the editor's label for an empty device argument: the
-// widget then shows the device that renders the page (ADR 0123).
-func (t texts) deviceThatShows() string {
-	return t.variant("das Gerät, das die Seite zeigt", "the device that shows the page")
-}
-
 func (t texts) noFittingPage(profile string) (string, string) {
 	return t.variant("Keine passende Seite", "No matching page"),
 		t.variant("Dieser Plan hat keine Seite für "+profile+".", "This plan has no page for "+profile+".")
