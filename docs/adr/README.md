@@ -215,6 +215,7 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0179](0179-pictograms-from-weather-icons.md) | Pictograms from Weather Icons | Accepted, implemented; replaces the OpenMoji PNGs of the weather plugin and adds day and night glyphs |
 | [0180](0180-the-moon-phase-is-computed-locally.md) | The moon phase is computed locally | Accepted, implemented; counts the synodic month from a known new moon, uses 28 phase glyphs and eight names, and shows no moonrise or moonset |
 | [0181](0181-a-characters-picture-from-two-apis.md) | A World of Warcraft character from two APIs | Accepted, implemented; Blizzard answers profile, render and equipment, Raider.IO the score and the raid progress, the plugin works keyless without the render and without the gear list |
+| [0182](0182-vicare-authenticates-with-a-refresh-token-in-plugin-state.md) | ViCare authenticates with a refresh token in plugin state | Accepted, implemented; a login helper runs the OAuth2 flow with PKCE, an optional e-mail and password seed the chain, the plugin keeps the rotating tokens in its state ([ADR-0081](0081-plugin-state-over-the-protocol.md)) and reads on demand ([ADR-0126](0126-a-schedule-event-for-plugin-demand.md)) |
 
 ## Delivery and releases
 
