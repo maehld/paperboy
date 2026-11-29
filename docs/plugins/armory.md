@@ -93,8 +93,11 @@ score the widget shows a dash and "no score".
 ## Widget `raid`
 
 The current tier and its progress per difficulty: normal, heroic and mythic,
-each as killed bosses of all bosses. Raider.IO names the tier; a short cell
-keeps the tier name and drops the rows.
+each as killed bosses of all bosses. The widget takes the running raid of the
+current expansion with the most bosses. That way the current tier wins over a
+side raid with one boss. A tier that ended loses against every running one.
+Raider.IO's static data names the tier. A short cell keeps the tier name and
+drops the rows.
 
 ## Widget `gear`
 
