@@ -859,7 +859,7 @@ func runtimeCard(power string, st deviceState) (value, note, hint string) {
 	case e.Samples < 2:
 		return "still collecting", "", "waiting for the second sample"
 	case e.Runtime > 0:
-		value = runtimeText(e.Runtime)
+		value = runtimeText(e.Runtime, "en")
 		if e.Span >= settledAfter {
 			note = "estimated"
 		} else {
@@ -874,7 +874,7 @@ func runtimeCard(power string, st deviceState) (value, note, hint string) {
 		}
 		return "over a year", note, dataSpanText(e.Span) + " of data"
 	case e.Wait > 0:
-		return "still collecting", "", dataSpanText(e.Span) + " of data · estimate in " + runtimeText(e.Wait)
+		return "still collecting", "", dataSpanText(e.Span) + " of data · estimate in " + runtimeText(e.Wait, "en")
 	}
 	return "still collecting", "", dataSpanText(e.Span) + " of data · no discharge yet"
 }

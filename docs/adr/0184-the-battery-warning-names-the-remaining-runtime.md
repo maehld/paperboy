@@ -26,7 +26,7 @@ header already use the shared segmented gauge ([ADR 0121](0121-segmented-battery
    laden` and `Bitte jetzt laden`; the English texts stay `Battery low –
    please charge` and `Please charge now`.
 2. **The bar names the runtime when the history has one.** The bar appends the
-   estimate as `· noch ~12 d` or `· ~12 d left`. Without an estimate the bar
+   estimate as `· noch ~12 Tage` or `· ~12 d left`. Without an estimate the bar
    stays short, because a guess would be worse than none.
 3. **The full-screen warning draws the shared gauge.** It passes the level
    `critical` and the last percentage. A device without a percentage keeps the

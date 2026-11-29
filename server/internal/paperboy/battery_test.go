@@ -91,7 +91,8 @@ func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	s.mu.Lock()
 	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, false)
 	s.mu.Unlock()
-	if len(choice.banners) != 1 || !strings.Contains(choice.banners[0], "~4 d") {
+	if len(choice.banners) != 1 ||
+		!(strings.Contains(choice.banners[0], "~4 d") || strings.Contains(choice.banners[0], "~4 Tage")) {
 		t.Fatalf("battery bar: %q", choice.banners)
 	}
 }

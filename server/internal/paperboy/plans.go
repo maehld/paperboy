@@ -657,7 +657,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	if st.BatteryLevel == batteryWarn {
 		rest := ""
 		if e := estimateBattery(*st); e.Runtime > 0 {
-			rest = runtimeText(e.Runtime)
+			rest = runtimeText(e.Runtime, cfg.Language)
 		}
 		c.banners = append(c.banners, cfg.texts().lowBattery(rest))
 	}

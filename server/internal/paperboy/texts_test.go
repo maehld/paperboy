@@ -35,7 +35,7 @@ func TestTexts(t *testing.T) {
 	if got := de.lowBattery(""); got != "Akku schwach – bitte laden" {
 		t.Fatalf("german low battery without runtime: %q", got)
 	}
-	if got := de.lowBattery("~12 d"); got != "Akku schwach – bitte laden · noch ~12 d" {
+	if got := de.lowBattery("~12 Tage"); got != "Akku schwach – bitte laden · noch ~12 Tage" {
 		t.Fatalf("german low battery with runtime: %q", got)
 	}
 	if got := en.lowBattery(""); got != "Battery low – please charge" {

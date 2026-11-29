@@ -16,9 +16,9 @@ func FirstLine(s string) string {
 	return s
 }
 
-// Runtime compacts a duration into "~6 h" or "~3 d"; zero and negative answer
-// nothing.
-func Runtime(d time.Duration) string {
+// Runtime compacts a duration into "~6 h" or "~3 d". German reads "~6
+// Stunden" or "~3 Tage"; zero and negative answer nothing.
+func Runtime(d time.Duration, lang string) string {
 	switch {
 	case d <= 0:
 		return ""
@@ -27,7 +27,14 @@ func Runtime(d time.Duration) string {
 		if hours < 1 {
 			hours = 1
 		}
-		return fmt.Sprintf("~%d h", hours)
+		if lang == "en" {
+			return fmt.Sprintf("~%d h", hours)
+		}
+		return fmt.Sprintf("~%d Stunden", hours)
 	}
-	return fmt.Sprintf("~%d d", int(d.Round(24*time.Hour)/(24*time.Hour)))
+	days := int(d.Round(24*time.Hour) / (24 * time.Hour))
+	if lang == "en" {
+		return fmt.Sprintf("~%d d", days)
+	}
+	return fmt.Sprintf("~%d Tage", days)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,21 @@ func TestBatteryTextFollowsLanguage(t *testing.T) {
 	}
 	if got := batteryText(&plugin.Request{Language: "de"}, nil, "auto"); got != "-" {
 		t.Errorf("missing battery: %q", got)
+	}
+}
+
+// TestRuntimeFollowsLanguage checks that the device status names the runtime in
+// the request's language.
+func TestRuntimeFollowsLanguage(t *testing.T) {
+	d := plugin.DeviceStatus{ID: "kueche", RuntimeS: 12 * 24 * 3600}
+	for _, c := range []struct{ lang, want string }{
+		{"de", "~12 Tage"},
+		{"en", "~12 d"},
+	} {
+		req := &plugin.Request{Language: c.lang}
+		if got := strings.Join(statusParts(req, d, nil), " · "); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", c.lang, got)
+		}
 	}
 }
 
