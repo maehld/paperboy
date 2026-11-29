@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>Plugin files · Paperboy</title>
+<style>
+.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
+.card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
+.card h2 .muted { font-weight: 400; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { text-align: left; padding: .3rem .8rem .3rem 0; border-top: 1px solid var(--pb-surface-hover); vertical-align: baseline; }
+tr:first-child th { border-top: 0; }
+th { font-weight: 600; color: var(--pb-ink-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+td.file { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; word-break: break-all; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.name { font-weight: 600; }
+.empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
+.ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: var(--pb-text-sm); }
+.missing { color: var(--pb-error); }
+.new { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-top: .8rem; }
+.new label { display: flex; flex-direction: column; gap: .2rem; font-size: var(--pb-text-sm); color: var(--pb-ink-muted); }
+</style>
+</head>
+<body>
+{{template "chrome" .}}
+{{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<section class="card">
+  <h2>Plugin files <span class="muted">{{len .Rows}}</span></h2>
+  {{if .Rows}}
+  <table class="cards">
+    <thead><tr><th>Plugin</th><th>Version</th><th>Timeout</th><th>Program</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr>
+      <td class="name" data-label="Plugin"><a href="{{.URL}}">{{.Name}}</a>{{if .Error}} <span class="missing">— {{.Error}}</span>{{end}}</td>
+      <td class="num" data-label="Version">{{if .Version}}{{.Version}}{{else}}<span class="muted">highest</span>{{end}}</td>
+      <td class="num" data-label="Timeout">{{if .Timeout}}{{.Timeout}}{{else}}<span class="muted">30s</span>{{end}}</td>
+      <td class="file" data-label="Program">{{if .Program}}{{.Program}}{{else}}<span class="missing">not resolvable</span>{{end}}{{if .ProgramVersion}} <span class="muted">{{.ProgramVersion}}</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="empty">No plugin configuration. The editor creates the file of a plugin whose program exists.</p>
+  {{end}}
+  <form class="new" method="get" action="/ui/config/plugins/new">
+    <input type="hidden" name="new" value="1">
+    <label>New plugin file <input name="name" placeholder="calendar" autocomplete="off" spellcheck="false" pattern="[a-z0-9-]+"></label>
+    <button type="submit">Open</button>
+  </form>
+  <p class="hint">Each plugin has its own file, <code>config/plugins/&lt;name&gt;.yaml</code>, with version, timeout, environment and config. An empty file loads the plugin with its default config. A new file is only created for a name that resolves to a program through the pin, the highest version or <code>PATH</code>.</p>
+</section>
+{{template "chrome-end"}}</body>
+</html>

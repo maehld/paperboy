@@ -84,6 +84,7 @@ type orphanBackup struct {
 	Files  int    // copies in the directory
 	Size   string // their size
 	Newest string // when the newest copy was written
+	URL    string // the history view of that object (ADR 0184)
 }
 
 // handleMaintenance shows the cleanup page and its previews.
@@ -156,6 +157,7 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 		historyDevices:  cfg.DevicesDir,
 		historyDisplays: cfg.DisplaysDir,
 		historyPlugins:  cfg.PluginConfigDir,
+		historyConfig:   cfg.Config,
 	}
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -183,7 +185,8 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 			if err != nil {
 				continue
 			}
-			orphan := orphanBackup{Kind: kindDir.Name(), Label: labelDir.Name()}
+			orphan := orphanBackup{Kind: kindDir.Name(), Label: labelDir.Name(),
+				URL: historyURL(kindDir.Name(), labelDir.Name())}
 			var bytes int64
 			var newest time.Time
 			for _, c := range copies {

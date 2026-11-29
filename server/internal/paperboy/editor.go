@@ -46,26 +46,52 @@ type editedFile struct {
 	exists bool
 }
 
+// hashConflictError says that a file changed since an editor read it. The
+// current hash lets the editor reload and try again.
+type hashConflictError struct {
+	msg  string
+	hash string // the current content, empty when the file is gone
+}
+
+func (e *hashConflictError) Error() string { return e.msg }
+
+// readCurrentFile reads the file an editor is about to replace and checks the
+// hash it sent. A missing file is no error, because a save creates it.
+func readCurrentFile(path, hash, noun string) (editedFile, error) {
+	data, err := os.ReadFile(path)
+	exists := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return editedFile{}, err
+	}
+	if exists && hash != "" && fileHash(data) != hash {
+		return editedFile{}, &hashConflictError{
+			msg:  fmt.Sprintf("the %s changed on disk; read it again before saving", noun),
+			hash: fileHash(data),
+		}
+	}
+	if !exists && hash != "" {
+		return editedFile{}, &hashConflictError{
+			msg: fmt.Sprintf("the %s was removed on disk; read it again before saving", noun),
+		}
+	}
+	return editedFile{path: path, data: data, exists: exists}, nil
+}
+
 // readEditedFile reads the file an editor is about to replace and checks the
 // hash it sent. A missing file is no error, because a save creates it. It
 // answers the request itself on a conflict or a read error.
 func readEditedFile(w http.ResponseWriter, path, hash, noun string) (editedFile, bool) {
-	data, err := os.ReadFile(path)
-	exists := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	f, err := readCurrentFile(path, hash, noun)
+	if err == nil {
+		return f, true
+	}
+	var conflict *hashConflictError
+	if errors.As(err, &conflict) {
+		writeJSON(w, http.StatusConflict, conflictAnswer{Error: conflict.msg, Hash: conflict.hash})
 		return editedFile{}, false
 	}
-	if exists && hash != "" && fileHash(data) != hash {
-		writeJSON(w, http.StatusConflict, conflictAnswer{
-			Error: fmt.Sprintf("the %s changed on disk; read it again before saving", noun), Hash: fileHash(data)})
-		return editedFile{}, false
-	}
-	if !exists && hash != "" {
-		writeAPIError(w, http.StatusConflict, "the %s was removed on disk; read it again before saving", noun)
-		return editedFile{}, false
-	}
-	return editedFile{path: path, data: data, exists: exists}, true
+	writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	return editedFile{}, false
 }
 
 // saveEditedFile keeps a backup of the old content and writes data. It answers
