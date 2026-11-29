@@ -131,11 +131,11 @@ for a manual restore.
 ### 6. The migration is a command, never automatic
 
 ```text
-paperboy migrate -instance <dir> [--dry-run]
+paperboy migrate -instance <dir> [--dry-run] [--with-state]
 ```
 
 1. Detect the v3 layout.
-2. Copy the old config content to `state/migrations/v3-<stamp>/`.
+2. Copy the old config content to `state/migrations/v3-<stamp>/`; with `--with-state` add `state/devices/` and `state/plugins/`.
 3. Stage `config/` and `bin/` in a temporary tree below the instance, with
    `yaml.Node`, so comments and `${VAR}` survive.
 4. Split `plugins:` into one file per plugin.
@@ -147,9 +147,10 @@ paperboy migrate -instance <dir> [--dry-run]
    hardware profile, skipped files, snapshot path.
 
 The snapshot comes before the validation, so a validation failure keeps it.
-It holds the config content only. It never holds `state/`: the issue owner
-decided against `--with-state`. A copy of the device state is not part of a
-migration. `--dry-run` prints the plan and writes nothing. A second run says
+Without `--with-state` it holds the config content. With `--with-state` it
+also holds the two continuity directories. The migration does not touch
+`state/devices/` or `state/plugins/`, so the flag is an extra safety copy.
+`cache/` is never copied. `--dry-run` prints the plan and writes nothing. A second run says
 "already format 4", and a remaining `state/migrating` marker fails both the
 server and the command with the file to remove. The `state/migrating` marker
 stops a server from starting on a half-moved instance.

@@ -36,6 +36,7 @@ func runMigrate(args []string) error {
 	fs := flag.NewFlagSet("paperboy migrate", flag.ExitOnError)
 	dir := fs.String("instance", "", "Instance directory to migrate")
 	dry := fs.Bool("dry-run", false, "Print the plan and write nothing")
+	withState := fs.Bool("with-state", false, "Also copy state/devices/ and state/plugins/ into the snapshot")
 	fs.Parse(args)
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", fs.Args())
@@ -44,7 +45,7 @@ func runMigrate(args []string) error {
 		return errors.New("-instance names the instance directory to migrate")
 	}
 	fmt.Fprintln(os.Stderr, "Stop Paperboy before you migrate an instance.")
-	report, err := paperboy.Migrate(paperboy.MigrationOptions{Dir: *dir, DryRun: *dry})
+	report, err := paperboy.Migrate(paperboy.MigrationOptions{Dir: *dir, DryRun: *dry, WithState: *withState})
 	if err != nil {
 		return err
 	}
@@ -74,7 +75,11 @@ func runMigrate(args []string) error {
 		fmt.Printf("skipped: %s\n", line)
 	}
 	if report.Snapshot != "" {
-		fmt.Printf("snapshot: %s\n", report.Snapshot)
+		state := ""
+		if report.WithState {
+			state = " (with state)"
+		}
+		fmt.Printf("snapshot: %s%s\n", report.Snapshot, state)
 	}
 	return nil
 }

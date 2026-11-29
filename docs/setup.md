@@ -32,7 +32,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
 - `bin/` is an installation: a release or a build creates it. The backup needs it only when it holds hand-built programs or images.
 - `state/` is created at startup. Back up `state/devices/`: it holds the API keys, page cursors, battery levels, the address of the last contact and last served pages. Without it, the devices get new keys on their next sync (401, then registration by MAC). A state file whose MAC no device file uses is unclaimed hardware. The devices tab of the editor shows it with *Claim* (asks first) and *Forget*. The state follows the MAC, so renaming or deleting a device file does not touch it.
 - `cache/` holds only time: release lists, archives and the staging of a download. Paperboy empties `cache/tmp/` at every start.
-- A v3 instance has no `config/` and no `format`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`.
+- A v3 instance has no `config/` and no `format`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`. Add `--with-state` to copy `state/devices/` and `state/plugins/` into the snapshot too; the migration itself does not change them.
 
 ## Configuration
 

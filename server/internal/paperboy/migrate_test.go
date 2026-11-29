@@ -44,6 +44,7 @@ battery: { warn_volts: 3.5 }
 	writePageFile(t, filepath.Join(dir, stateDirName, "download", "plugins", "cache.json"), `{}`)
 	writePageFile(t, filepath.Join(dir, stateDirName, "devices", "AABBCCDDEE01.json"),
 		`{"api_key":"k","hardware":"sticky"}`)
+	writePageFile(t, filepath.Join(dir, stateDirName, "plugins", "weather", "state.json"), `{"ok":true}`)
 	return dir
 }
 
@@ -116,6 +117,9 @@ func TestMigrateV3Instance(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(report.Snapshot, pluginsDirName, "weather-v1.2.3")); !os.IsNotExist(err) {
 		t.Fatal("the snapshot must not carry programs")
+	}
+	if _, err := os.Stat(filepath.Join(report.Snapshot, stateDirName, devicesStateDirName)); !os.IsNotExist(err) {
+		t.Fatal("a snapshot without --with-state must not carry state")
 	}
 	// The loader accepts the result and expands the secret.
 	cfg, err := LoadConfig(dir)
@@ -274,5 +278,43 @@ mac: "AA:BB:CC:DD:EE:01"
 	}
 	if _, err := os.Stat(filepath.Join(dir, pagesDirName)); err != nil {
 		t.Fatalf("the old pages must stay: %v", err)
+	}
+}
+
+func TestMigrateSnapshotWithState(t *testing.T) {
+	dir := writeV3Instance(t)
+	report, err := Migrate(MigrationOptions{Dir: dir, WithState: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.WithState {
+		t.Fatal("the report must name the state snapshot")
+	}
+	for _, path := range []string{
+		filepath.Join(report.Snapshot, stateDirName, devicesStateDirName, "AABBCCDDEE01.json"),
+		filepath.Join(report.Snapshot, stateDirName, pluginsDirName, "weather", "state.json"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("with-state snapshot misses %s: %v", path, err)
+		}
+	}
+	// The migration leaves state/devices in place, so a rollback restores the
+	// same content.
+	if _, err := os.Stat(filepath.Join(dir, stateDirName, "devices", "AABBCCDDEE01.json")); err != nil {
+		t.Fatalf("the migrated state is gone: %v", err)
+	}
+}
+
+func TestMigrateDryRunWithStateWritesNothing(t *testing.T) {
+	dir := writeV3Instance(t)
+	report, err := Migrate(MigrationOptions{Dir: dir, DryRun: true, WithState: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Snapshot != "" || !report.WithState {
+		t.Fatalf("dry run: %+v", report)
+	}
+	if _, err := os.Stat(filepath.Join(dir, configDirName)); !os.IsNotExist(err) {
+		t.Fatal("dry run wrote the layout")
 	}
 }

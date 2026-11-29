@@ -21,14 +21,16 @@ import (
 
 // MigrationOptions configures one migration run.
 type MigrationOptions struct {
-	Dir    string // instance directory
-	DryRun bool   // print the plan and write nothing
+	Dir       string // instance directory
+	DryRun    bool   // print the plan and write nothing
+	WithState bool   // also snapshot state/devices/ and state/plugins/
 }
 
 // MigrationReport says what a run moved, split, skipped and removed.
 type MigrationReport struct {
 	AlreadyV4 bool
 	DryRun    bool
+	WithState bool
 	Snapshot  string
 	Moved     []string
 	Split     []string
@@ -62,7 +64,7 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		return nil, fmt.Errorf("%s: -instance expects the instance directory", dir)
 	}
 	l := layoutOf(dir)
-	report := &MigrationReport{DryRun: opts.DryRun}
+	report := &MigrationReport{DryRun: opts.DryRun, WithState: opts.WithState}
 	marker := filepath.Join(l.StateDir, migratingMarker)
 	if _, err := os.Stat(marker); err == nil {
 		return nil, fmt.Errorf("%s: %w (state/%s); restore the snapshot or remove the marker after a manual rollback", dir, ErrMigrating, migratingMarker)
@@ -137,7 +139,7 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	// The snapshot comes first: a validation failure keeps it, and it is the
 	// only way back (ADR 0183).
 	report.Snapshot = snapshotDir(l, time.Now())
-	if err := snapshot(l, dir, report.Snapshot, data); err != nil {
+	if err := snapshot(l, dir, report.Snapshot, data, opts.WithState); err != nil {
 		return nil, err
 	}
 	stage, err := stageTree(dir, manifest, data, deviceFiles)
@@ -174,10 +176,17 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	return report, nil
 }
 
-const migrationSnapshotNote = `This is the v3 instance content before the migration to format 4 (ADR 0183).
-Rollback: stop Paperboy, remove config/, bin/ and cache/ and copy the files of this
-directory back to the instance root. The instance root is the parent of state/.
+func migrationSnapshotNote(withState bool) string {
+	state := ""
+	if withState {
+		state = " and the state directories state/devices/ and state/plugins/"
+	}
+	return `This is the v3 instance content before the migration to format 4 (ADR 0183):
+the config content` + state + `.
+Rollback: stop Paperboy, remove config/, bin/, cache/ and state/history/, then
+copy the files of this directory back to the instance root.
 `
+}
 
 // snapshotDir names the snapshot directory of one run.
 func snapshotDir(l Layout, now time.Time) string {
@@ -200,8 +209,10 @@ func manifestFormat(path string) (int, error) {
 }
 
 // snapshot copies the v3 config content below state/migrations/ before the
-// first visible change. It never copies state/ (ADR 0183).
-func snapshot(l Layout, dir, dest string, manifest []byte) error {
+// first visible change. With withState it adds state/devices/ and
+// state/plugins/, which the migration does not touch. It never copies cache/
+// or the v3 editor and download directories (ADR 0183).
+func snapshot(l Layout, dir, dest string, manifest []byte, withState bool) error {
 	if err := atomicfile.WriteFileIn(filepath.Join(dest, configFileName), manifest, 0o755, 0o644); err != nil {
 		return err
 	}
@@ -210,7 +221,14 @@ func snapshot(l Layout, dir, dest string, manifest []byte) error {
 			return err
 		}
 	}
-	return atomicfile.WriteFileIn(filepath.Join(dest, "README.txt"), []byte(migrationSnapshotNote), 0o755, 0o644)
+	if withState {
+		for _, name := range []string{devicesStateDirName, pluginsDirName} {
+			if err := copyTree(filepath.Join(dir, stateDirName, name), filepath.Join(dest, stateDirName, name), nil); err != nil {
+				return err
+			}
+		}
+	}
+	return atomicfile.WriteFileIn(filepath.Join(dest, "README.txt"), []byte(migrationSnapshotNote(withState)), 0o755, 0o644)
 }
 
 // splitManifest builds config/paperboy.yaml with format 4 and one file per
