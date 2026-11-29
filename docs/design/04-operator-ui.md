@@ -20,7 +20,7 @@ One layout renders the head, the top bar, the rail, the title line and the theme
 
 The routes name their object. `/ui/pages/{name}`, `/ui/plans/{name}`, `/ui/devices/{id}`, `/ui/devices/{id}/plan` and `/ui/display-types/{name}` open one object. The lists sit at `/ui/pages`, `/ui/plans`, `/ui/devices` and `/ui/display-types`. Downloads and Stats answer at `/ui/system/downloads` and `/ui/system/stats`. The routes of ADR 0068 and ADR 0076 are gone.
 
-The config editor answers at `/ui/config` and `/ui/config/plugins/{name}`, and the history view at `/ui/history` ([ADR 0184](../adr/0184-a-config-editor-and-a-history-restore.md)).
+The config editor answers at `/ui/config`, `/ui/config/plugins` and `/ui/config/plugins/{name}`, and the history view at `/ui/history` ([ADR 0184](../adr/0184-a-config-editor-and-a-history-restore.md)).
 
 ## Look
 
@@ -165,7 +165,7 @@ The inspector draws the arguments from the plugin's `describe` answer. It also o
 
 ## Config editor
 
-`GET /ui/config` edits `config/paperboy.yaml` ([ADR 0184](../adr/0184-a-config-editor-and-a-history-restore.md)). The form holds `language`, `timezone`, `defaults.refresh`, `firmware.update`, `firmware.version`, the `download` section and `ui.password` and `ui.hosts`. `format` is read-only: a change means a migration. The `download` switch is the opt-in of the section. An empty field removes its key, so the loader default applies.
+`GET /ui/config` edits `config/paperboy.yaml` ([ADR 0184](../adr/0184-a-config-editor-and-a-history-restore.md)). The form holds `language`, `timezone`, `defaults.refresh`, `firmware.update`, `firmware.version`, the `download` section and `ui.password` and `ui.hosts`. `format` is read-only: a change means a migration. The `download` switch is the opt-in of the section. An empty field removes its key, so the loader default applies. The two secret fields are the exception: an empty `ui.password` or `download.token` keeps the stored value, and the raw YAML clears it.
 
 `GET /ui/config/plugins` lists the plugin files with their pin, timeout and resolved program. Its form opens a name. `GET /ui/config/plugins/<name>` edits one file: `version`, `timeout`, `env` as `KEY=value` lines and `config` as a YAML block. The file name is the plugin name. A new file is only created when the name resolves to a program through the pin, the highest version or `PATH`.
 
