@@ -199,6 +199,9 @@ type manifestSave struct {
 	Hash string        `json:"hash"`
 	Form *manifestForm `json:"form"`
 	YAML *string       `json:"yaml"`
+	// Create marks a write from a create page. The file must still be missing,
+	// or a stale page would overwrite a file that appeared in between (ADR 0184).
+	Create bool `json:"create,omitempty"`
 }
 
 // pluginForm is the editable part of one plugin file.
@@ -224,6 +227,23 @@ func manifestSaveForm(st *manifestFormState) *manifestForm {
 			PluginChannel: st.Download.PluginChannel, FirmwareChannel: st.Download.FirmwareChannel}
 	}
 	return f
+}
+
+// manifestFormStateFrom is manifestSaveForm in reverse: it renders the
+// submitted form again after a failed save, so the operator keeps the draft
+// (ADR 0184).
+func manifestFormStateFrom(f *manifestForm) *manifestFormState {
+	if f == nil {
+		return &manifestFormState{}
+	}
+	st := &manifestFormState{Language: f.Language, Timezone: f.Timezone, Refresh: f.Refresh,
+		FirmwareUpdate: f.FirmwareUpdate, FirmwareVersion: f.FirmwareVersion,
+		UI: uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
+	if f.Download != nil {
+		st.Download = &downloadState{Source: f.Download.Source, Interval: f.Download.Interval,
+			PluginChannel: f.Download.PluginChannel, FirmwareChannel: f.Download.FirmwareChannel}
+	}
+	return st
 }
 
 // pluginSaveForm turns a read plugin state into the body of a form save.
@@ -264,6 +284,8 @@ type pluginSave struct {
 	Hash string      `json:"hash"`
 	Form *pluginForm `json:"form"`
 	YAML *string     `json:"yaml"`
+	// Create marks a write from a create page; see manifestSave.
+	Create bool `json:"create,omitempty"`
 }
 
 // pluginFileRow is one entry of the plugin configuration list.
@@ -368,6 +390,11 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 	st.PasswordRef, st.PasswordSet = secretReference(f.UI.Password)
 	if f.Download != nil {
 		st.TokenRef, st.TokenSet = secretReference(f.Download.Token)
+	}
+	// A file that parses can still fail the loader, e.g. an unknown language.
+	// The editor says so before a save answers with the hint (ADR 0184).
+	if err := checkManifestDocument(data, cfg.Dir); err != nil {
+		st.Error = err.Error()
 	}
 	return st, nil
 }
@@ -726,6 +753,12 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 	if err != nil {
 		return state, conflictStatus(err), err
 	}
+	if body.Create && current.exists {
+		return state, http.StatusConflict, &hashConflictError{
+			msg:  "the manifest appeared on disk; read it again before saving",
+			hash: fileHash(current.data),
+		}
+	}
 	var data []byte
 	switch {
 	case body.YAML != nil && body.Form != nil:
@@ -748,7 +781,8 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 			return state, http.StatusBadRequest, err
 		}
 		if !changed {
-			return state, 0, nil
+			// The draft is the file itself; validate it before saying "saved".
+			data = current.data
 		}
 	default:
 		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")
@@ -950,6 +984,9 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 	}
 	st.Program, st.ProgramVersion = pluginProgram(cfg.PluginsDir, name, f.Version)
 	st.ProgramMissing = st.Program == ""
+	if err := checkPluginDocument(name, data); err != nil {
+		st.Error = err.Error()
+	}
 	return st, nil
 }
 
@@ -967,6 +1004,12 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 	current, err := readCurrentFile(cfg.PluginConfigPath(name), body.Hash, "plugin file")
 	if err != nil {
 		return state, conflictStatus(err), err
+	}
+	if body.Create && current.exists {
+		return state, http.StatusConflict, &hashConflictError{
+			msg:  "the plugin file appeared on disk; read it again before saving",
+			hash: fileHash(current.data),
+		}
 	}
 	var data []byte
 	switch {
@@ -988,7 +1031,8 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 			return state, http.StatusBadRequest, err
 		}
 		if !changed && current.exists {
-			return state, 0, nil
+			// The draft is the file itself; validate it before saying "saved".
+			data = current.data
 		}
 	default:
 		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")

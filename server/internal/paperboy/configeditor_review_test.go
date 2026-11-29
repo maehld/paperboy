@@ -60,6 +60,9 @@ func TestCreateThroughTheHTMLForm(t *testing.T) {
 		if page.Code != http.StatusOK {
 			t.Fatalf("page: %d %s", page.Code, page.Body)
 		}
+		if !strings.Contains(page.Body.String(), `name="create" value="1"`) {
+			t.Fatalf("the create page does not mark itself as a create")
+		}
 		hash := hashFromPage(t, page.Body.String())
 		if hash != "" {
 			t.Fatalf("a missing manifest must not carry a hash: %q", hash)
@@ -70,7 +73,7 @@ func TestCreateThroughTheHTMLForm(t *testing.T) {
 			t.Fatalf("state of a missing manifest: hash %q, missing %v", state.Hash, state.Missing)
 		}
 		rec := formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
-			"mode": {"yaml"}, "hash": {hash},
+			"mode": {"yaml"}, "hash": {hash}, "create": {"1"},
 			"yaml": {"format: 4\nlanguage: en\ntimezone: Europe/Berlin\n"},
 		})
 		if rec.Code != http.StatusSeeOther {
@@ -90,6 +93,9 @@ func TestCreateThroughTheHTMLForm(t *testing.T) {
 		if page.Code != http.StatusOK {
 			t.Fatalf("page: %d %s", page.Code, page.Body)
 		}
+		if !strings.Contains(page.Body.String(), `name="create" value="1"`) {
+			t.Fatalf("the create page does not mark itself as a create")
+		}
 		hash := hashFromPage(t, page.Body.String())
 		if hash != "" {
 			t.Fatalf("a new plugin file must not carry a hash: %q", hash)
@@ -100,7 +106,7 @@ func TestCreateThroughTheHTMLForm(t *testing.T) {
 			t.Fatalf("state of a new plugin file: hash %q, missing %v", state.Hash, state.Missing)
 		}
 		rec := formRequest(t, s, http.MethodPost, "/ui/config/plugins/demo", url.Values{
-			"mode": {"form"}, "hash": {hash}, "version": {""}, "timeout": {"45s"},
+			"mode": {"form"}, "hash": {hash}, "create": {"1"}, "version": {""}, "timeout": {"45s"},
 			"env": {"A=1\n"}, "config": {"key: value\n"},
 		})
 		if rec.Code != http.StatusSeeOther {
@@ -124,7 +130,7 @@ func TestCreateAnEmptyPluginFileThroughTheForm(t *testing.T) {
 	page := htmlRequest(t, s, "/ui/config/plugins/empty?new=1")
 	hash := hashFromPage(t, page.Body.String())
 	rec := formRequest(t, s, http.MethodPost, "/ui/config/plugins/empty",
-		url.Values{"mode": {"form"}, "hash": {hash}})
+		url.Values{"mode": {"form"}, "hash": {hash}, "create": {"1"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("empty create: %d %s", rec.Code, rec.Body)
 	}
@@ -222,6 +228,166 @@ func TestFailedRestoreDoesNotEchoSecrets(t *testing.T) {
 	}
 	if !strings.Contains(failed, "changed on disk") {
 		t.Fatalf("the failure is not named:\n%s", failed)
+	}
+
+	// A read-only config/ refuses the restore; that page shows no secret either.
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(cfg.Config, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		rec = formRequest(t, s, http.MethodPost, "/ui/history/config/paperboy/restore",
+			url.Values{"version": {versions[0].Stamp}, "hash": {fileHash([]byte(baseManifest))}})
+		os.Chmod(cfg.Config, 0o755)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("read-only restore: %d %s", rec.Code, rec.Body)
+		}
+		readOnly := rec.Body.String()
+		for _, secret := range []string{"literal-secret", "tok-literal"} {
+			if strings.Contains(readOnly, secret) {
+				t.Fatalf("the read-only page echoes %q:\n%s", secret, readOnly)
+			}
+		}
+	}
+}
+
+// TestAFileThatAppearedDuringCreateIsNotOverwritten covers the stale create
+// page: the file exists when the form arrives, so the save answers 409 and
+// leaves it alone (ADR 0066, 0184).
+func TestAFileThatAppearedDuringCreateIsNotOverwritten(t *testing.T) {
+	t.Run("plugin", func(t *testing.T) {
+		s := configEditorServer(t, baseManifest, nil)
+		cfg := s.config()
+		writePluginProgram(t, filepath.Join(cfg.PluginsDir, "race"))
+		page := htmlRequest(t, s, "/ui/config/plugins/race?new=1")
+		hash := hashFromPage(t, page.Body.String())
+		// Another tab writes the file between the GET and the POST.
+		raced := "timeout: 30s\nenv:\n  A: \"1\"\nconfig:\n  key: value\n"
+		writePageFile(t, cfg.PluginConfigPath("race"), raced)
+		rec := formRequest(t, s, http.MethodPost, "/ui/config/plugins/race", url.Values{
+			"mode": {"form"}, "hash": {hash}, "create": {"1"}})
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "appeared on disk") {
+			t.Fatalf("stale create: %d %s", rec.Code, rec.Body)
+		}
+		if got := mustReadFile(t, cfg.PluginConfigPath("race")); got != raced {
+			t.Fatalf("the stale create overwrote the file:\n%s", got)
+		}
+		// The API has the same rule.
+		rec = request(t, s, http.MethodPut, "/api/config/plugins/race",
+			pluginSave{Create: true, YAML: strPtr("")}, nil)
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("API stale create: %d %s", rec.Code, rec.Body)
+		}
+		if got := mustReadFile(t, cfg.PluginConfigPath("race")); got != raced {
+			t.Fatalf("the API create overwrote the file:\n%s", got)
+		}
+	})
+
+	t.Run("manifest", func(t *testing.T) {
+		s := configEditorServer(t, baseManifest, nil)
+		cfg := s.config()
+		if err := os.Remove(cfg.ManifestPath()); err != nil {
+			t.Fatal(err)
+		}
+		page := htmlRequest(t, s, "/ui/config")
+		hash := hashFromPage(t, page.Body.String())
+		raced := "format: 4\nlanguage: en\n"
+		writePageFile(t, cfg.ManifestPath(), raced)
+		rec := formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
+			"mode": {"yaml"}, "hash": {hash}, "create": {"1"},
+			"yaml": {"format: 4\nlanguage: de\n"},
+		})
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "appeared on disk") {
+			t.Fatalf("stale create: %d %s", rec.Code, rec.Body)
+		}
+		if got := mustReadFile(t, cfg.ManifestPath()); got != raced {
+			t.Fatalf("the stale create overwrote the manifest:\n%s", got)
+		}
+	})
+}
+
+// TestInvalidManifestWarnsBeforeASave shows the loader's hint on the page and
+// refuses an unchanged form save of an invalid file (ADR 0184).
+func TestInvalidManifestWarnsBeforeASave(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	cfg := s.config()
+	invalid := "format: 4\nlanguage: fr\n"
+	writePageFile(t, cfg.ManifestPath(), invalid)
+	page := htmlRequest(t, s, "/ui/config")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "This file does not load") ||
+		!strings.Contains(page.Body.String(), "language") {
+		t.Fatalf("the page hides the invalid value: %d\n%s", page.Code, page.Body)
+	}
+	var state manifestState
+	request(t, s, http.MethodGet, "/api/config", nil, &state)
+	if state.Form == nil || state.Form.Language != "fr" {
+		t.Fatalf("state: %+v", state.Form)
+	}
+	rec := request(t, s, http.MethodPut, "/api/config",
+		manifestSave{Hash: state.Hash, Form: manifestSaveForm(state.Form)}, nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "language") {
+		t.Fatalf("an unchanged save of an invalid file: %d %s", rec.Code, rec.Body)
+	}
+	if mustReadFile(t, cfg.ManifestPath()) != invalid {
+		t.Fatal("a refused save changed the invalid file")
+	}
+}
+
+// TestFailedManifestSaveKeepsTheSectionAndDraft re-renders a failed save with
+// the manifest section and the submitted text.
+func TestFailedManifestSaveKeepsTheSectionAndDraft(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	hash := readHash(t, s)
+	draft := "format: 4\n  language: de\n"
+	rec := formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
+		"mode": {"yaml"}, "hash": {hash}, "yaml": {draft}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad raw save: %d %s", rec.Code, rec.Body)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `<a href="/ui/config" class="active" aria-current="page">Manifest</a>`) {
+		t.Fatalf("the failed manifest save highlights another section:\n%s", body)
+	}
+	if strings.Contains(body, `<a href="/ui/config/plugins" class="active"`) {
+		t.Fatalf("the failed manifest save highlights Plugin files:\n%s", body)
+	}
+	if !strings.Contains(body, "  language: de") {
+		t.Fatalf("the failed save lost the draft:\n%s", body)
+	}
+
+	// A form field keeps the submitted value too.
+	rec = formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
+		"mode": {"form"}, "hash": {hash}, "language": {"de"}, "timezone": {"Nowhere/Invalid"},
+		"refresh": {"5m"}, "firmware_update": {"auto"}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad form save: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `value="Nowhere/Invalid"`) {
+		t.Fatalf("the failed save lost the timezone draft:\n%s", rec.Body)
+	}
+}
+
+// TestDeletedManifestWithVersionsKeepsTheHistoryLink shows the versions of a
+// missing manifest instead of "No versions yet" (ADR 0184).
+func TestDeletedManifestWithVersionsKeepsTheHistoryLink(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	cfg := s.config()
+	if err := s.recordHistory(cfg, historyConfig, manifestHistoryLabel,
+		[]byte("format: 4\nlanguage: en\n"), historySourceUI); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cfg.ManifestPath()); err != nil {
+		t.Fatal(err)
+	}
+	page := htmlRequest(t, s, "/ui/config")
+	body := page.Body.String()
+	if page.Code != http.StatusOK || !strings.Contains(body, `href="/ui/history/config/paperboy"`) {
+		t.Fatalf("the page hides the versions: %d", page.Code)
+	}
+	if !strings.Contains(body, "1 versions of this manifest") || !strings.Contains(body, "The file is gone") {
+		t.Fatalf("the panel does not name the versions of the missing file:\n%s", body)
+	}
+	if strings.Contains(body, "No versions yet") {
+		t.Fatalf("the page claims there are no versions:\n%s", body)
 	}
 }
 

@@ -52,6 +52,7 @@ type configEditorView struct {
 	LastSave      string
 	Notice        string
 	Error         string
+	Unparsed      bool // the file did not parse; the form is blank
 }
 
 // configPluginsView lists the plugin configuration files.
@@ -78,6 +79,7 @@ type pluginEditorView struct {
 	LastSave   string
 	Notice     string
 	Error      string
+	Unparsed   bool // the file did not parse; the form is blank
 }
 
 // historyFileHint names the path of the open file and what the history holds.
@@ -139,6 +141,7 @@ func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 	v.Version, v.GoVersion = version, goVersion
 	v.Nav = navFor("Manifest")
 	v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+	v.Unparsed = state.Form == nil
 	v.State = state
 	blankManifestForm(&v.State)
 	if r.URL.Query().Get("saved") != "" {
@@ -174,6 +177,30 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 	return f
 }
 
+// applyManifestDraft shows the submitted body again after a failed save, so the
+// operator keeps the draft and the line of the error (ADR 0184). A raw draft
+// is redacted like the file; a typed literal secret stays hidden.
+func applyManifestDraft(state *manifestState, body manifestSave) {
+	switch {
+	case body.YAML != nil:
+		draft, _ := redactManifestSecrets([]byte(*body.YAML))
+		state.YAML = draft
+	case body.Form != nil:
+		state.Form = manifestFormStateFrom(body.Form)
+	}
+}
+
+// applyPluginDraft is applyManifestDraft for a plugin file.
+func applyPluginDraft(state *pluginState, body pluginSave) {
+	switch {
+	case body.YAML != nil:
+		state.YAML = *body.YAML
+	case body.Form != nil:
+		state.Form = &pluginFormState{Version: body.Form.Version, Timeout: body.Form.Timeout,
+			Env: body.Form.Env, Config: body.Form.Config}
+	}
+}
+
 // splitHosts reads the host list of the form: one per line or comma.
 func splitHosts(text string) []string {
 	fields := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
@@ -188,7 +215,7 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.config()
-	body := manifestSave{Hash: r.PostFormValue("hash")}
+	body := manifestSave{Hash: r.PostFormValue("hash"), Create: r.PostFormValue("create") != ""}
 	if r.PostFormValue("mode") == "yaml" {
 		yaml := r.PostFormValue("yaml")
 		body.YAML = &yaml
@@ -205,8 +232,10 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 		version, goVersion := editorVersion(cfg)
 		v := s.manifestView(cfg)
 		v.Version, v.GoVersion = version, goVersion
-		v.Nav = navFor("Plugin files")
+		v.Nav = navFor("Manifest")
 		v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+		v.Unparsed = state.Form == nil
+		applyManifestDraft(&state, body)
 		v.State = state
 		blankManifestForm(&v.State)
 		v.Error = err.Error()
@@ -275,6 +304,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 			FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 			State:      state,
 			Error:      fmt.Sprintf("there is no plugin file config/plugins/%s.yaml; create it from the plugin file list", name)}
+		v.Unparsed = state.Form == nil
 		blankPluginForm(&v.State)
 		renderPluginEditor(w, v, http.StatusNotFound)
 		return
@@ -286,6 +316,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 		Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 		FileHint:   historyFileHint(state.Path, count, last),
 		State:      state, Versions: count, LastSave: last}
+	v.Unparsed = state.Form == nil
 	blankPluginForm(&v.State)
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
@@ -311,7 +342,7 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 	}
 	cfg := s.config()
 	name := r.PathValue("name")
-	body := pluginSave{Hash: r.PostFormValue("hash")}
+	body := pluginSave{Hash: r.PostFormValue("hash"), Create: r.PostFormValue("create") != ""}
 	if r.PostFormValue("mode") == "yaml" {
 		yaml := r.PostFormValue("yaml")
 		body.YAML = &yaml
@@ -327,11 +358,13 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 		}
 		count, last := s.historySummary(cfg, historyPlugins, name)
 		version, goVersion := editorVersion(cfg)
+		unparsed := state.Form == nil
+		applyPluginDraft(&state, body)
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
 			Nav:        navFor("Plugin files"),
 			Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 			FileHint:   historyFileHint(state.Path, count, last),
-			State:      state, Versions: count, LastSave: last, Error: err.Error()}
+			State:      state, Versions: count, LastSave: last, Error: err.Error(), Unparsed: unparsed}
 		blankPluginForm(&v.State)
 		renderPluginEditor(w, v, status)
 		return
