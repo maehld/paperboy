@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,13 @@ type difficulty struct {
 	total  int
 }
 
+// raidProgress is one running raid with its progress per difficulty.
+type raidProgress struct {
+	name  string
+	start time.Time
+	tiers []difficulty
+}
+
 // character is everything the widgets show about one character.
 type character struct {
 	name   name
@@ -111,11 +119,9 @@ type character struct {
 	portrait     image.Image
 	gear         []slot
 
-	score       float64
-	bestRun     string
-	raid        string
-	raidSummary string
-	tiers       []difficulty
+	score   float64
+	bestRun string
+	raids   []raidProgress
 
 	fetched time.Time
 	err     error
@@ -467,10 +473,9 @@ func (a *armory) raidCatalog(ctx context.Context, expansion int) map[string]raid
 	return raids
 }
 
-// raidProgress takes the running raid with the most bosses. A side raid with
-// one boss loses against the tier, and an ended tier loses against every
-// running one, so the widget shows the current tier. Without static data the
-// raid with the most bosses stays.
+// raidProgress lists every running raid of the expansion. An ended tier and a
+// raid that has not started yet stay out. Without static data the raid with the
+// most bosses stays, so a failed catalog still shows one row.
 func (a *armory) raidProgress(ctx context.Context, c *character, p map[string]tierProgress) {
 	if len(p) == 0 {
 		return
@@ -484,20 +489,116 @@ func (a *armory) raidProgress(ctx context.Context, c *character, p map[string]ti
 	if expansion > 0 {
 		raids = a.raidCatalog(ctx, expansion)
 	}
-	slug, best := pickRaid(p, raids, time.Now())
-	if slug == "" {
-		return
+	c.raids = runningRaids(p, raids, time.Now())
+}
+
+// runningRaids turns a character's progression into the rows of the raid
+// widget, main tier first.
+func runningRaids(p map[string]tierProgress, raids map[string]raidInfo, now time.Time) []raidProgress {
+	var list []raidProgress
+	if len(raids) > 0 {
+		for slug, v := range p {
+			if v.TotalBosses == 0 {
+				continue
+			}
+			info := raids[slug]
+			if (!info.start.IsZero() && info.start.After(now)) ||
+				(!info.end.IsZero() && info.end.Before(now)) {
+				continue
+			}
+			list = append(list, raidProgress{name: raidName(slug, raids), start: info.start, tiers: raidTiers(v)})
+		}
 	}
-	c.raid = tierName(slug)
+	if len(list) == 0 {
+		// Without a catalog, or when every raid ended, show the tier with the
+		// most bosses as before.
+		slug, best := pickRaid(p, raids, now)
+		if slug == "" {
+			return nil
+		}
+		return []raidProgress{{name: raidName(slug, raids), tiers: raidTiers(best)}}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		bi, bj := list[i].tiers[0].total, list[j].tiers[0].total
+		if bi != bj {
+			return bi > bj
+		}
+		if !list[i].start.Equal(list[j].start) {
+			return list[i].start.Before(list[j].start)
+		}
+		return list[i].name < list[j].name
+	})
+	return list
+}
+
+// raidName is the display name of a raid, or the capitalized slug.
+func raidName(slug string, raids map[string]raidInfo) string {
 	if info, ok := raids[slug]; ok && info.name != "" {
-		c.raid = info.name
+		return info.name
 	}
-	c.raidSummary = best.Summary
-	c.tiers = []difficulty{
-		{key: "normal", killed: best.Normal, total: best.TotalBosses},
-		{key: "heroic", killed: best.Heroic, total: best.TotalBosses},
-		{key: "mythic", killed: best.Mythic, total: best.TotalBosses},
+	return tierName(slug)
+}
+
+// raidTiers maps the API's progress to the difficulties the widget knows.
+func raidTiers(v tierProgress) []difficulty {
+	return []difficulty{
+		{key: "normal", killed: v.Normal, total: v.TotalBosses},
+		{key: "heroic", killed: v.Heroic, total: v.TotalBosses},
+		{key: "mythic", killed: v.Mythic, total: v.TotalBosses},
 	}
+}
+
+// topDifficulty is the highest difficulty with at least one kill, or normal
+// without a kill.
+func topDifficulty(tiers []difficulty) difficulty {
+	for i := len(tiers) - 1; i >= 0; i-- {
+		if tiers[i].killed > 0 {
+			return tiers[i]
+		}
+	}
+	return tiers[0]
+}
+
+// difficultyLetter is the short difficulty of a progress line, e.g. "N".
+func difficultyLetter(key string) string {
+	switch key {
+	case "normal":
+		return "N"
+	case "heroic":
+		return "H"
+	case "mythic":
+		return "M"
+	}
+	return ""
+}
+
+// raidSummary sums the kills and bosses of every running raid on the highest
+// difficulty that has a kill, or on normal without one.
+func raidSummary(raids []raidProgress) string {
+	if len(raids) == 0 || len(raids[0].tiers) == 0 {
+		return ""
+	}
+	idx := 0
+	for i := len(raids[0].tiers) - 1; i >= 0; i-- {
+		kills := 0
+		for _, r := range raids {
+			if i < len(r.tiers) {
+				kills += r.tiers[i].killed
+			}
+		}
+		if kills > 0 {
+			idx = i
+			break
+		}
+	}
+	killed, total := 0, 0
+	for _, r := range raids {
+		if idx < len(r.tiers) {
+			killed += r.tiers[idx].killed
+			total += r.tiers[idx].total
+		}
+	}
+	return fmt.Sprintf("%d/%d %s", killed, total, difficultyLetter(raids[0].tiers[idx].key))
 }
 
 // pickRaid chooses the current tier from a character's progression. A running

@@ -250,7 +250,7 @@ func (a *armory) Values(req *plugin.Request) (map[string]plugin.Value, error) {
 		case "mythic-score":
 			out[key] = plugin.NumberValue(c.score)
 		case "raid-progress":
-			out[key] = plugin.TextValue(c.raidSummary)
+			out[key] = plugin.TextValue(raidSummary(c.raids))
 		case "last-login":
 			out[key] = plugin.TimestampValue(c.lastLogin)
 		default:

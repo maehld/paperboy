@@ -69,6 +69,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.unifi(w, r)
 	case strings.HasPrefix(r.URL.Path, "/profile/wow/character/"),
 		r.URL.Path == "/api/v1/characters/profile",
+		r.URL.Path == "/api/v1/raiding/static-data",
 		r.URL.Path == "/token", r.URL.Path == "/render.png":
 		m.armory(w, r)
 	case r.URL.Path == "/json/list.php":
@@ -494,6 +495,8 @@ func (m *mock) armory(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/v1/characters/profile":
 		file = "raiderio-thrall.json"
+	case r.URL.Path == "/api/v1/raiding/static-data":
+		file = "raiderio-raids.json"
 	case strings.HasSuffix(r.URL.Path, "/character-media"):
 		file = "blizzard-media.json"
 	case strings.HasSuffix(r.URL.Path, "/equipment"):
