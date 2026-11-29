@@ -72,6 +72,7 @@ state/devices/<MAC>.json                   device state
 state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 0081)
 state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
 state/history/<kind>/<label>/               versions Paperboy wrote, with metadata
+state/history/config/<version>              the manifest versions, without a label (ADR 0184)
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
 cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
 cache/tmp/                                 download staging, emptied at startup

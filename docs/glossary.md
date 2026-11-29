@@ -12,7 +12,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **state directory** | `state/` inside the instance: device and plugin state, history and migration snapshots; written by Paperboy and part of the backup | data, runtime |
 | **installation directory** | `bin/` inside the instance: plugin programs and firmware images; recreatable from a release or a build | programs, plugins |
 | **cache directory** | `cache/` inside the instance: release lists, archives and download staging; never part of a backup | downloads, state |
-| **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash | backups, editor backups, undo |
+| **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash; the manifest keeps its versions in `state/history/config/` itself | backups, editor backups, undo |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file, next to their raw YAML | manifest editor, settings page |
 | **restore** | Writing a version from `state/history/` back through the normal write path, with a version of the content it replaces | rollback, undo, revert |
 | **migration** | The one-time command `paperboy migrate -instance <dir>` that converts a v3 tree to format 4 and snapshots the old config | upgrade, conversion |

@@ -125,7 +125,8 @@ the version count, the newest version and the sources.
 first, with time, source and hash. A version opens read-only. *Restore* writes
 it back through the normal write path: validate, hash check, atomic replace,
 and a version of the content it overwrites. A restore is therefore an
-undoable write.
+undoable write. The manifest has no object label: its versions sit directly
+under `state/history/config/`, where the migration wrote them.
 
 An object whose file is gone keeps its versions. The history view shows it as
 *gone*, and the *History* card on the System page links it. Retention stays ten
