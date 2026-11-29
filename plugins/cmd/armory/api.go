@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,9 @@ const (
 	requestTimeout   = 20 * time.Second
 	maxBody          = 4 << 20
 	retryAfterError  = time.Minute
+	// raidCatalogTTL keeps Raider.IO's raid names and windows for a day. They
+	// change with a patch, not with a character.
+	raidCatalogTTL = 24 * time.Hour
 )
 
 // name is one character from the configuration, "Name@realm" or a bare name
@@ -133,6 +137,7 @@ type armory struct {
 	mu      sync.Mutex
 	data    map[string]*character
 	cur     map[string]*character // the characters of the running request
+	raids   map[int]*raidCatalog  // Raider.IO's raids per expansion
 	token   string
 	expires time.Time
 	client  *http.Client
@@ -292,10 +297,35 @@ type blizzardEquipment struct {
 // tierProgress is the raid progress of one tier.
 type tierProgress struct {
 	Summary     string `json:"summary"`
+	ExpansionID int    `json:"expansion_id"`
 	TotalBosses int    `json:"total_bosses"`
 	Normal      int    `json:"normal_bosses_killed"`
 	Heroic      int    `json:"heroic_bosses_killed"`
 	Mythic      int    `json:"mythic_bosses_killed"`
+}
+
+// raidInfo is one raid of Raider.IO's static data with its display name and the
+// window it runs in for the plugin's region.
+type raidInfo struct {
+	name  string
+	start time.Time
+	end   time.Time
+}
+
+// raidCatalog is one expansion's static raid data and the time it was read.
+type raidCatalog struct {
+	fetched time.Time
+	raids   map[string]raidInfo
+}
+
+// raidStatic is Raider.IO's answer to the static-data request.
+type raidStatic struct {
+	Raids []struct {
+		Slug   string               `json:"slug"`
+		Name   string               `json:"name"`
+		Starts map[string]time.Time `json:"starts"`
+		Ends   map[string]time.Time `json:"ends"`
+	} `json:"raids"`
 }
 
 // raiderIO is the part of the Raider.IO character profile the plugin uses.
@@ -372,7 +402,7 @@ func (a *armory) fetchRaiderIO(ctx context.Context, c *character) error {
 		"region": {a.region},
 		"realm":  {realmSlug(c.name.realm)},
 		"name":   {c.name.char},
-		"fields": {"mythic_plus_scores_by_season:current,mythic_plus_best_runs,raid_progression,gear"},
+		"fields": {"mythic_plus_scores_by_season:current,mythic_plus_best_runs,raid_progression:current-expansion,gear"},
 	}
 	u := strings.TrimRight(a.base, "/") + "/api/v1/characters/profile?" + q.Encode()
 	var r raiderIO
@@ -400,32 +430,105 @@ func (a *armory) fetchRaiderIO(ctx context.Context, c *character) error {
 	if len(r.BestRuns) > 0 {
 		c.bestRun = fmt.Sprintf("%s +%d", r.BestRuns[0].Dungeon, r.BestRuns[0].MythicLevel)
 	}
-	a.raidProgress(c, r.Progression)
+	a.raidProgress(ctx, c, r.Progression)
 	return nil
 }
 
-// raidProgress takes the tier with the most bosses from the answer.
-func (a *armory) raidProgress(c *character, p map[string]tierProgress) {
-	slug := ""
-	best := tierProgress{}
-	for s, v := range p {
-		if v.TotalBosses == 0 {
-			continue
-		}
-		if slug == "" || v.TotalBosses > best.TotalBosses || (v.TotalBosses == best.TotalBosses && s > slug) {
-			slug, best = s, v
-		}
+// raidCatalog reads the raids of an expansion from Raider.IO's static data. The
+// names and windows change with a patch, so the answer stays for a day; on a
+// failed refresh the old data remains.
+func (a *armory) raidCatalog(ctx context.Context, expansion int) map[string]raidInfo {
+	a.mu.Lock()
+	cat := a.raids[expansion]
+	a.mu.Unlock()
+	if cat != nil && time.Since(cat.fetched) < raidCatalogTTL {
+		return cat.raids
 	}
+
+	q := url.Values{"expansion_id": {strconv.Itoa(expansion)}}
+	u := strings.TrimRight(a.base, "/") + "/api/v1/raiding/static-data?" + q.Encode()
+	var out raidStatic
+	if err := a.get(ctx, u, nil, &out); err != nil {
+		if cat != nil {
+			return cat.raids
+		}
+		return nil
+	}
+	raids := make(map[string]raidInfo, len(out.Raids))
+	for _, r := range out.Raids {
+		raids[r.Slug] = raidInfo{name: r.Name, start: r.Starts[a.region], end: r.Ends[a.region]}
+	}
+	a.mu.Lock()
+	if a.raids == nil {
+		a.raids = map[int]*raidCatalog{}
+	}
+	a.raids[expansion] = &raidCatalog{fetched: time.Now(), raids: raids}
+	a.mu.Unlock()
+	return raids
+}
+
+// raidProgress takes the running raid with the most bosses. A side raid with
+// one boss loses against the tier, and an ended tier loses against every
+// running one, so the widget shows the current tier. Without static data the
+// raid with the most bosses stays.
+func (a *armory) raidProgress(ctx context.Context, c *character, p map[string]tierProgress) {
+	if len(p) == 0 {
+		return
+	}
+	expansion := 0
+	for _, v := range p {
+		expansion = v.ExpansionID
+		break
+	}
+	var raids map[string]raidInfo
+	if expansion > 0 {
+		raids = a.raidCatalog(ctx, expansion)
+	}
+	slug, best := pickRaid(p, raids, time.Now())
 	if slug == "" {
 		return
 	}
 	c.raid = tierName(slug)
+	if info, ok := raids[slug]; ok && info.name != "" {
+		c.raid = info.name
+	}
 	c.raidSummary = best.Summary
 	c.tiers = []difficulty{
 		{key: "normal", killed: best.Normal, total: best.TotalBosses},
 		{key: "heroic", killed: best.Heroic, total: best.TotalBosses},
 		{key: "mythic", killed: best.Mythic, total: best.TotalBosses},
 	}
+}
+
+// pickRaid chooses the current tier from a character's progression. A running
+// raid beats an ended one; among equals the one with more bosses wins, then the
+// later start. Without a running raid the most bosses win, so an unknown or
+// failed catalog still names a tier.
+func pickRaid(p map[string]tierProgress, raids map[string]raidInfo, now time.Time) (string, tierProgress) {
+	for _, running := range []bool{true, false} {
+		slug := ""
+		var best tierProgress
+		var bestInfo raidInfo
+		for s, v := range p {
+			if v.TotalBosses == 0 {
+				continue
+			}
+			info := raids[s]
+			if running && ((!info.start.IsZero() && info.start.After(now)) ||
+				(!info.end.IsZero() && info.end.Before(now))) {
+				continue
+			}
+			if slug == "" || v.TotalBosses > best.TotalBosses ||
+				(v.TotalBosses == best.TotalBosses && info.start.After(bestInfo.start)) ||
+				(v.TotalBosses == best.TotalBosses && info.start.Equal(bestInfo.start) && s > slug) {
+				slug, best, bestInfo = s, v, info
+			}
+		}
+		if slug != "" {
+			return slug, best
+		}
+	}
+	return "", tierProgress{}
 }
 
 // tierName turns a raid slug into its display name.

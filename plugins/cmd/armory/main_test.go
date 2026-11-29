@@ -151,6 +151,75 @@ func TestTierName(t *testing.T) {
 	}
 }
 
+func TestPickRaid(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	raids := map[string]raidInfo{
+		"tier-mn-1":               {name: "MN Tier 1 (VS / DR / MQD)", start: time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC), end: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)},
+		"the-venomous-abyss":      {name: "The Venomous Abyss", start: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"the-unbinding-of-kithix": {name: "The Unbinding of Kith'ix", start: time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"the-next-tier":           {name: "The Next Tier", start: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	p := map[string]tierProgress{
+		"tier-mn-1":               {ExpansionID: 11, TotalBosses: 9, Normal: 9, Heroic: 9, Summary: "9/9 H"},
+		"the-venomous-abyss":      {ExpansionID: 11, TotalBosses: 8, Normal: 8, Heroic: 8, Summary: "8/8 H"},
+		"the-unbinding-of-kithix": {ExpansionID: 11, TotalBosses: 1, Normal: 1, Heroic: 1, Summary: "1/1 H"},
+		"the-next-tier":           {ExpansionID: 11, TotalBosses: 10},
+	}
+	slug, best := pickRaid(p, raids, now)
+	if slug != "the-venomous-abyss" || best.TotalBosses != 8 {
+		t.Fatalf("current raid: got %q with %d bosses", slug, best.TotalBosses)
+	}
+
+	// A broken catalog keeps the tier with the most bosses.
+	if slug, _ := pickRaid(p, nil, now); slug != "the-next-tier" {
+		t.Fatalf("without a catalog: got %q", slug)
+	}
+	// When every raid ended, the most bosses still name a tier.
+	if slug, _ := pickRaid(p, raids, time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); slug != "the-next-tier" {
+		t.Fatalf("after every raid ended: got %q", slug)
+	}
+}
+
+func TestRaidProgressUsesStaticName(t *testing.T) {
+	now := time.Now()
+	a := &armory{region: "eu", raids: map[int]*raidCatalog{11: {
+		fetched: now,
+		raids: map[string]raidInfo{
+			"tier-mn-1":          {name: "MN Tier 1 (VS / DR / MQD)", start: now.AddDate(0, -8, 0), end: now.AddDate(0, -3, 0)},
+			"the-venomous-abyss": {name: "The Venomous Abyss", start: now.AddDate(0, -3, 0), end: now.AddDate(3, 0, 0)},
+		},
+	}}}
+	c := &character{}
+	a.raidProgress(context.Background(), c, map[string]tierProgress{
+		"tier-mn-1":          {ExpansionID: 11, TotalBosses: 9, Normal: 9, Heroic: 9, Summary: "9/9 H"},
+		"the-venomous-abyss": {ExpansionID: 11, TotalBosses: 8, Normal: 8, Heroic: 8, Summary: "8/8 H"},
+	})
+	if c.raid != "The Venomous Abyss" || c.raidSummary != "8/8 H" {
+		t.Fatalf("raid: %q, %q", c.raid, c.raidSummary)
+	}
+	if len(c.tiers) != 3 || c.tiers[1].killed != 8 || c.tiers[1].total != 8 {
+		t.Fatalf("tiers: %+v", c.tiers)
+	}
+}
+
+func TestRaidCatalog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/raiding/static-data" || r.URL.Query().Get("expansion_id") != "11" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Write([]byte(`{"raids":[{"slug":"tier-mn-1","name":"MN Tier 1 (VS / DR / MQD)",
+			"starts":{"eu":"2026-03-18T04:00:00Z"},"ends":{"eu":"2026-08-19T04:00:00Z"}}]}`))
+	}))
+	defer srv.Close()
+	a := &armory{region: "eu", base: srv.URL}
+	raids := a.raidCatalog(context.Background(), 11)
+	info, ok := raids["tier-mn-1"]
+	if !ok || info.name != "MN Tier 1 (VS / DR / MQD)" || info.end.IsZero() {
+		t.Fatalf("catalog: %+v", raids)
+	}
+}
+
 func TestContextSlug(t *testing.T) {
 	for in, want := range map[string]string{
 		"raid-mythic":    "Raid · Mythic",
