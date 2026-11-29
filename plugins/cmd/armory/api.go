@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/jpeg" // Blizzard's character renders are JPEG
+	_ "image/png"  // some character-media variants are PNG
 	"io"
 	"math"
 	"net/http"

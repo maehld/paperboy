@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +16,8 @@ import (
 )
 
 // fixture serves recorded answers of both APIs, an application token and a
-// generated picture instead of the character render.
+// recorded JPEG render. The picture stays a file so that a missing JPEG decoder
+// in the plugin fails the tests.
 func fixture(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var calls atomic.Int32
@@ -40,18 +39,13 @@ func fixture(t *testing.T) (*httptest.Server, *atomic.Int32) {
 				return
 			}
 			w.Write([]byte(`{"access_token":"tok","expires_in":86399,"token_type":"bearer"}`))
-		case r.URL.Path == "/render.png":
-			img := image.NewRGBA(image.Rect(0, 0, 200, 400))
-			for y := 0; y < 400; y++ {
-				for x := 0; x < 200; x++ {
-					shade := uint8(255)
-					if (x-100)*(x-100)+(y-250)*(y-250) < 120*120 {
-						shade = 60
-					}
-					img.Set(x, y, color.RGBA{shade, shade, shade, 255})
-				}
+		case r.URL.Path == "/render.jpg":
+			b, err := os.ReadFile("testdata/render.jpg")
+			if err != nil {
+				t.Fatal(err)
 			}
-			png.Encode(w, img)
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Write(b)
 		case r.URL.Path == "/api/v1/characters/profile":
 			if r.URL.Query().Get("name") != "Thrall" || r.URL.Query().Get("region") != "eu" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -61,9 +55,9 @@ func fixture(t *testing.T) (*httptest.Server, *atomic.Int32) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			file("raiderio-thrall.json", srv.URL+"/render.png", w)
+			file("raiderio-thrall.json", srv.URL+"/render.jpg", w)
 		case strings.HasSuffix(r.URL.Path, "/character-media"):
-			file("blizzard-media.json", srv.URL+"/render.png", w)
+			file("blizzard-media.json", srv.URL+"/render.jpg", w)
 		case strings.HasSuffix(r.URL.Path, "/equipment"):
 			file("blizzard-equipment.json", "", w)
 		case strings.Contains(r.URL.Path, "/profile/wow/character/"):
@@ -275,6 +269,24 @@ func TestRenderTooSmall(t *testing.T) {
 	err := a.Render(request(small), small, img)
 	if err == nil || !strings.Contains(err.Error(), "cell too small") {
 		t.Fatalf("want ErrTooSmall, got %v", err)
+	}
+}
+
+func TestLoadsCharacterRender(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	w := widget("character", 533, 480, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.character(w.Arg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.portrait == nil {
+		t.Fatal("the character render did not decode")
+	}
+	if b := c.portrait.Bounds(); b.Dx() != 200 || b.Dy() != 400 {
+		t.Fatalf("render is %v, want 200x400", b)
 	}
 }
 
