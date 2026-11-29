@@ -112,53 +112,41 @@ func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w p
 	return design.DrawHero(img, r, hero, s)
 }
 
-// drawRaid draws the current tier and the progress per difficulty.
+// drawRaid lists every running raid with the highest difficulty that has
+// progress.
 func drawRaid(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
 	if r.Dx() < 110 || r.Dy() < 80 {
 		return false
 	}
 	s := design.NewScale(req.TextPx(w), r.Dy())
-	if c.raid == "" || len(c.tiers) == 0 {
+	if len(c.raids) == 0 {
 		return design.Notice(img, r, req.T("Kein Raid-Fortschritt", "No raid progress"), s)
 	}
 
 	y := r.Min.Y + int(math.Round(s.Micro*0.9))
 	render.Text(img, req.T("Raid", "Raid"), r.Min.X, y, render.Style{Size: s.Micro}, r.Dx(), design.Muted(img), render.Left)
-	y += int(math.Round(s.Micro * 0.35))
-	drawLine(img, c.raid, r, y+int(math.Round(s.Detail*0.9)), s.Detail, true, render.Black)
-	top := y + int(math.Round(s.Detail*1.15))
+	top := y + int(math.Round(s.Micro*0.5))
 
-	if r.Max.Y-top < len(c.tiers)*int(s.Tiny) {
-		// A short cell keeps the tier name only.
-		return true
-	}
-	rowH := (r.Max.Y - top) / len(c.tiers)
+	minRow := max(int(math.Round(s.Tiny*1.35)), 1)
+	rows := min(len(c.raids), max((r.Max.Y-top)/minRow, 1))
+	rowH := (r.Max.Y - top) / rows
 	rule := max(w.Style.Rule, 1)
 	muted := design.Muted(img)
-	for i, d := range c.tiers {
+	for i := 0; i < rows; i++ {
+		rp := c.raids[i]
 		row := image.Rect(r.Min.X, top+i*rowH, r.Max.X, top+(i+1)*rowH)
 		if i > 0 {
 			render.HLine(img, row.Min.X, row.Min.Y, row.Max.X, rule)
 		}
-		baseline := row.Min.Y + rowH/2 + int(math.Round(s.Body*0.35))
-		render.Text(img, difficultyName(req, d.key), row.Min.X, baseline, render.Style{Size: s.Tiny}, row.Dx()/2, muted, render.Left)
-		value := fmt.Sprintf("%d/%d", d.killed, d.total)
-		render.Text(img, value, row.Max.X, baseline, render.Style{Size: s.Title, Bold: true}, row.Dx()/2, render.Black, render.Right)
+		d := topDifficulty(rp.tiers)
+		value := fmt.Sprintf("%d/%d %s", d.killed, d.total, difficultyLetter(d.key))
+		valueW := render.Measure(value, s.Detail, true) + w.Style.Padding
+		baseline := row.Min.Y + rowH/2 + int(math.Round(s.Detail*0.35))
+		drawLine(img, rp.name, image.Rect(row.Min.X, row.Min.Y, row.Max.X-valueW, row.Max.Y),
+			baseline, s.Tiny, true, muted)
+		render.Text(img, value, row.Max.X, baseline, render.Style{Size: s.Detail, Bold: true}, row.Dx(), render.Black, render.Right)
 	}
 	return true
-}
-
-// difficultyName names a raid difficulty in the request language.
-func difficultyName(req *plugin.Request, key string) string {
-	switch key {
-	case "normal":
-		return req.T("Normal", "Normal")
-	case "heroic":
-		return req.T("Heroisch", "Heroic")
-	case "mythic":
-		return req.T("Mythisch", "Mythic")
-	}
-	return key
 }
 
 // drawGear lists the equipped items: the slot, rarity and origin above, the
