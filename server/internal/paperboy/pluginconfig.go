@@ -42,10 +42,9 @@ func loadPluginConfigs(dir string, expandSecrets bool) ([]Plugin, error) {
 			return nil, err
 		}
 		var f pluginFile
-		if err := strictyaml.Decode(data, &f); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil, fmt.Errorf("%s: empty plugin configuration", path)
-			}
+		if err := strictyaml.Decode(data, &f); err != nil && !errors.Is(err, io.EOF) {
+			// An empty file or one with comments only is a plugin with its
+			// default config: the file itself declares the plugin.
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		if f.Command != nil || hasKey(data, "command") {

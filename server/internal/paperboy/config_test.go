@@ -420,7 +420,6 @@ func TestPluginConfigErrors(t *testing.T) {
 		{"reserved", "paperboy", "version: v2.1.0", "reserved"},
 		{"variable", "weather", "config: { place: \"${TEST_MISSING}\" }", "TEST_MISSING is not set"},
 		{"unknown key", "weather", "timeout: 1m\ncommands: []", "field commands not found"},
-		{"empty", "weather", "", "empty plugin configuration"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -430,6 +429,23 @@ func TestPluginConfigErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error %q does not mention %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPluginConfigEmptyFileLoadsPlugin(t *testing.T) {
+	for name, content := range map[string]string{
+		"empty":    "",
+		"comments": "# the plugin runs with its defaults\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, err := loadInstancePlugins(t, validConfig, validDisplays, nil, map[string]string{"weather": content})
+			if err != nil {
+				t.Fatalf("an empty plugin file must load the plugin: %v", err)
+			}
+			if len(cfg.Plugins) != 1 || cfg.Plugins[0].Name != "weather" || len(cfg.Plugins[0].Config) != 0 {
+				t.Fatalf("plugins: %+v", cfg.Plugins)
 			}
 		})
 	}

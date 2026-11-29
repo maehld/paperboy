@@ -83,7 +83,8 @@ hint to the new place.
 
 `config/plugins/<name>.yaml` holds the old section of that plugin: `version`,
 `timeout`, `env` and `config`. The file name is the plugin name (`a-z`, `0-9`,
-`-`). A manifest that still has a `plugins` section fails the start with a hint.
+`-`). An empty file or one with comments only loads the plugin with its
+default config, like an empty `plugins:` entry in v3. A manifest that still has a `plugins` section fails the start with a hint.
 
 Program resolution: `bin/plugins/<name>` wins, then the pin, then the highest
 `<name>-v<version>`, then `PATH`. Downloads extract into `bin/plugins/` and keep
