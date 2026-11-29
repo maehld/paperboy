@@ -2,7 +2,9 @@ package paperboy
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -157,7 +159,16 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 		historyDevices:  cfg.DevicesDir,
 		historyDisplays: cfg.DisplaysDir,
 		historyPlugins:  cfg.PluginConfigDir,
-		historyConfig:   cfg.Config,
+	}
+	// The manifest has no label directory: its versions sit directly under
+	// state/history/config/ (ADR 0183, 0184).
+	if files, bytes, newest := historyFiles(filepath.Join(root, historyConfig)); files > 0 {
+		section.Dirs++
+		if _, err := os.Stat(cfg.ManifestPath()); errors.Is(err, fs.ErrNotExist) {
+			section.Orphans = append(section.Orphans, orphanBackup{Kind: historyConfig, Label: manifestHistoryLabel,
+				Files: files, Size: byteText(bytes), Newest: downloadTime(newest, now, loc),
+				URL: historyURL(historyConfig, manifestHistoryLabel)})
+		}
 	}
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -181,28 +192,10 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 			if _, err := os.Stat(filepath.Join(dir, labelDir.Name()+".yaml")); err == nil {
 				continue
 			}
-			copies, err := os.ReadDir(dirPath)
-			if err != nil {
-				continue
-			}
 			orphan := orphanBackup{Kind: kindDir.Name(), Label: labelDir.Name(),
 				URL: historyURL(kindDir.Name(), labelDir.Name())}
-			var bytes int64
-			var newest time.Time
-			for _, c := range copies {
-				if c.IsDir() || !strings.HasSuffix(c.Name(), ".yaml") {
-					continue
-				}
-				info, err := c.Info()
-				if err != nil {
-					continue
-				}
-				orphan.Files++
-				bytes += info.Size()
-				if info.ModTime().After(newest) {
-					newest = info.ModTime()
-				}
-			}
+			files, bytes, newest := historyFiles(dirPath)
+			orphan.Files = files
 			orphan.Size, orphan.Newest = byteText(bytes), downloadTime(newest, now, loc)
 			section.Orphans = append(section.Orphans, orphan)
 		}
@@ -214,6 +207,30 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 		return section.Orphans[i].Label < section.Orphans[j].Label
 	})
 	return section
+}
+
+// historyFiles counts the content files of one history directory and returns
+// their bytes and the time of the newest.
+func historyFiles(dir string) (files int, bytes int64, newest time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0, time.Time{}
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files++
+		bytes += info.Size()
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	return files, bytes, newest
 }
 
 // handleMaintenanceDelete runs one cleanup. It touches nothing outside the
@@ -247,7 +264,7 @@ func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request)
 		}
 	case "backups":
 		for _, old := range s.backupSection(cfg, s.now(), timezoneOf(cfg)).Orphans {
-			dir := filepath.Join(cfg.HistoryDir, old.Kind, old.Label)
+			dir := historyDir(cfg, old.Kind, old.Label)
 			if err := os.RemoveAll(dir); err != nil {
 				slog.Warn("editor backups not removable", "dir", dir, "error", err)
 				failed++

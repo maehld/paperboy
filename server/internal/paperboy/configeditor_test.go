@@ -76,7 +76,7 @@ func mustReadFile(t *testing.T, path string) string {
 
 func lastHistoryMeta(t *testing.T, cfg *Config, kind, label string) historyMeta {
 	t.Helper()
-	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	dir := historyDir(cfg, kind, label)
 	names, err := historyMetas(dir)
 	if err != nil || len(names) == 0 {
 		t.Fatalf("no history in %s: %v", dir, err)
@@ -94,7 +94,7 @@ func lastHistoryMeta(t *testing.T, cfg *Config, kind, label string) historyMeta 
 
 func historyCount(t *testing.T, cfg *Config, kind, label string) int {
 	t.Helper()
-	names, err := historyMetas(filepath.Join(cfg.HistoryDir, kind, label))
+	names, err := historyMetas(historyDir(cfg, kind, label))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -847,6 +847,56 @@ func TestHistoryRejectsBadPaths(t *testing.T) {
 		historyRestoreBody{Version: "../x", Hash: ""}, nil)
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad stamp: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestHistoryManifestUsesTheMigrationLayout finds the manifest version that a
+// v3 migration wrote with an empty label directly under state/history/config/
+// (ADR 0183, 0184), and shows the manifest as gone when its file is missing.
+func TestHistoryManifestUsesTheMigrationLayout(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	cfg := s.config()
+	when := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	if err := recordHistoryTo(cfg, historyConfig, "", []byte("format: 4\nlanguage: en\n"),
+		historySourceMigration, when); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.HistoryDir, historyConfig, "paperboy")); !os.IsNotExist(err) {
+		t.Fatalf("the manifest versions must stay directly under state/history/config/")
+	}
+	objects, err := historyObjects(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, o := range objects {
+		if o.Kind == historyConfig {
+			found = true
+			if o.Label != manifestHistoryLabel || o.Versions != 1 || o.Sources != historySourceMigration ||
+				o.Path != "config/paperboy.yaml" || o.Orphan {
+				t.Fatalf("manifest object: %+v", o)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the migrated manifest version is not listed")
+	}
+
+	// The manifest is gone: its versions stay and the System card links them.
+	if err := os.Remove(cfg.ManifestPath()); err != nil {
+		t.Fatal(err)
+	}
+	section := s.backupSection(cfg, s.now(), time.UTC)
+	if len(section.Orphans) != 1 || section.Orphans[0].Kind != historyConfig || section.Orphans[0].Files != 1 {
+		t.Fatalf("backups: %+v", section.Orphans)
+	}
+	maint := htmlRequest(t, s, "/ui/system/maintenance?preview=backups")
+	if !strings.Contains(maint.Body.String(), `href="/ui/history/config/paperboy"`) {
+		t.Fatalf("the maintenance page does not link the manifest versions")
+	}
+	page := htmlRequest(t, s, "/ui/history")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/ui/history/config/paperboy"`) {
+		t.Fatalf("the overview does not list the manifest")
 	}
 }
 

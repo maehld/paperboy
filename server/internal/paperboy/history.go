@@ -73,9 +73,19 @@ func (s *Server) recordHistory(cfg *Config, kind, label string, data []byte, sou
 	return recordHistoryTo(cfg, kind, label, data, source, time.Now())
 }
 
+// historyDir names the directory of one object's versions. The manifest has no
+// object name: its versions sit directly under state/history/config/, which is
+// the layout the v3 migration wrote (ADR 0183, 0184).
+func historyDir(cfg *Config, kind, label string) string {
+	if kind == historyConfig {
+		return filepath.Join(cfg.HistoryDir, kind)
+	}
+	return filepath.Join(cfg.HistoryDir, kind, label)
+}
+
 // recordHistoryTo is recordHistory without a Server, for the migration.
 func recordHistoryTo(cfg *Config, kind, label string, data []byte, source string, when time.Time) error {
-	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	dir := historyDir(cfg, kind, label)
 	hash := fileHash(data)
 	if last, ok := newestHistoryMeta(dir); ok && last.Hash == hash {
 		return nil
@@ -87,7 +97,7 @@ func recordHistoryTo(cfg *Config, kind, label string, data []byte, source string
 // stamp. The migration uses it for the old editor backups, whose stamp is the
 // file name (ADR 0183).
 func writeHistoryVersion(cfg *Config, kind, label, stamp string, data []byte, source string, when time.Time) error {
-	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	dir := historyDir(cfg, kind, label)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

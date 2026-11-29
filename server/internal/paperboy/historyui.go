@@ -169,7 +169,7 @@ func validHistoryStamp(stamp string) bool {
 
 // historyVersions lists the versions of one object, newest first.
 func historyVersions(cfg *Config, kind, label string, loc *time.Location) ([]historyVersion, error) {
-	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	dir := historyDir(cfg, kind, label)
 	names, err := historyMetas(dir)
 	if err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func readHistoryVersion(cfg *Config, kind, label, stamp string, loc *time.Locati
 	if !validHistoryStamp(stamp) {
 		return historyVersion{}, fmt.Errorf("version %q: expected the number of the version", stamp)
 	}
-	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	dir := historyDir(cfg, kind, label)
 	raw, err := os.ReadFile(filepath.Join(dir, stamp+".json"))
 	if err != nil {
 		return historyVersion{}, err
@@ -248,12 +248,21 @@ func historyObjects(cfg *Config) ([]historyObject, error) {
 			}
 			return nil, err
 		}
+		if kind == historyConfig {
+			// The manifest versions sit directly under state/history/config/
+			// (ADR 0183, 0184).
+			target, _, _ := historyTargetPath(cfg, kind, manifestHistoryLabel)
+			if versions, err := historyVersions(cfg, kind, manifestHistoryLabel, loc); err == nil && len(versions) > 0 {
+				objects = append(objects, historyObjectFor(cfg, kind, manifestHistoryLabel, target, versions))
+			}
+			continue
+		}
 		for _, e := range entries {
 			if !e.IsDir() {
 				continue
 			}
 			label := e.Name()
-			target, noun, err := historyTargetPath(cfg, kind, label)
+			target, _, err := historyTargetPath(cfg, kind, label)
 			if err != nil {
 				continue
 			}
@@ -261,13 +270,7 @@ func historyObjects(cfg *Config) ([]historyObject, error) {
 			if err != nil || len(versions) == 0 {
 				continue
 			}
-			obj := historyObject{Kind: kind, Title: historyKindTitle(kind), Label: label,
-				Path: relativePath(cfg, target), Noun: noun, Versions: len(versions),
-				Newest: versions[0].Time, NewestText: versions[0].TimeText,
-				Sources: historySources(versions), URL: historyURL(kind, label)}
-			_, statErr := os.Stat(target)
-			obj.Orphan = errors.Is(statErr, fs.ErrNotExist)
-			objects = append(objects, obj)
+			objects = append(objects, historyObjectFor(cfg, kind, label, target, versions))
 		}
 	}
 	sort.Slice(objects, func(i, j int) bool {
@@ -277,6 +280,18 @@ func historyObjects(cfg *Config) ([]historyObject, error) {
 		return objects[i].Label < objects[j].Label
 	})
 	return objects, nil
+}
+
+// historyObjectFor builds one overview row.
+func historyObjectFor(cfg *Config, kind, label, target string, versions []historyVersion) historyObject {
+	_, noun, _ := historyTargetPath(cfg, kind, label)
+	obj := historyObject{Kind: kind, Title: historyKindTitle(kind), Label: label,
+		Path: relativePath(cfg, target), Noun: noun, Versions: len(versions),
+		Newest: versions[0].Time, NewestText: versions[0].TimeText,
+		Sources: historySources(versions), URL: historyURL(kind, label)}
+	_, statErr := os.Stat(target)
+	obj.Orphan = errors.Is(statErr, fs.ErrNotExist)
+	return obj
 }
 
 func historyKindIndex(kind string) int {
