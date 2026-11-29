@@ -32,16 +32,22 @@ func TestDetectLanguagePrefersEnvironment(t *testing.T) {
 func TestTexts(t *testing.T) {
 	deCfg, enCfg := &Config{Language: "de"}, &Config{Language: "en"}
 	de, en := deCfg.texts(), enCfg.texts()
-	if got := de.lowBattery("34"); got != "Akku schwach – bitte laden (ca. 3,4 V)" {
-		t.Fatalf("german low battery: %q", got)
+	if got := de.lowBattery(""); got != "Akku schwach – bitte laden" {
+		t.Fatalf("german low battery without runtime: %q", got)
 	}
-	if got := en.lowBattery("34"); got != "Battery low – please charge (approx. 3.4 V)" {
-		t.Fatalf("english low battery: %q", got)
+	if got := de.lowBattery("~12 d"); got != "Akku schwach – bitte laden · noch ~12 d" {
+		t.Fatalf("german low battery with runtime: %q", got)
 	}
-	if title, line := de.criticalBattery("30"); title != "Akku fast leer" || line != "Bitte jetzt laden (ca. 3,0 V)" {
+	if got := en.lowBattery(""); got != "Battery low – please charge" {
+		t.Fatalf("english low battery without runtime: %q", got)
+	}
+	if got := en.lowBattery("~12 d"); got != "Battery low – please charge · ~12 d left" {
+		t.Fatalf("english low battery with runtime: %q", got)
+	}
+	if title, line := de.criticalBattery(); title != "Akku fast leer" || line != "Bitte jetzt laden" {
 		t.Fatalf("german critical battery: %q %q", title, line)
 	}
-	if title, line := en.criticalBattery("30"); title != "Battery almost empty" || line != "Please charge now (approx. 3.0 V)" {
+	if title, line := en.criticalBattery(); title != "Battery almost empty" || line != "Please charge now" {
 		t.Fatalf("english critical battery: %q %q", title, line)
 	}
 	if title, text := de.noPlan(); title != "Kein Plan konfiguriert" || text == "" {

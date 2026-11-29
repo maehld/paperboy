@@ -249,10 +249,10 @@ func (x *syncSession) render() {
 	switch {
 	case x.critical:
 		if p := cfg.Profiles[d.Profile]; p.text() {
-			title, text := cfg.texts().criticalBattery(voltageKey(x.logged.BatteryVoltage))
+			title, text := cfg.texts().criticalBattery()
 			x.served = s.hint(cfg, d.Profile, title, text)
 		} else {
-			x.served = s.notice(d.Profile, criticalBatteryImage(p, cfg.texts(), voltageKey(x.logged.BatteryVoltage)))
+			x.served = s.notice(d.Profile, criticalBatteryImage(p, cfg.texts(), x.logged.BatteryPercent))
 		}
 		x.served.refresh = d.refresh()
 	case d.Plan != "":

@@ -1,10 +1,5 @@
 package paperboy
 
-import (
-	"fmt"
-	"strconv"
-)
-
 // texts holds the built-in image texts for one language (ADR 0033).
 type texts struct {
 	language string
@@ -47,21 +42,14 @@ func (t texts) pageError(name string) string {
 	return t.variant("Seite ", "Page ") + name
 }
 
-// voltage renders a tenth-of-a-volt key such as "34" as "3,4 V" in German and
-// "3.4 V" in English.
-func (t texts) voltage(key string) string {
-	v, err := strconv.Atoi(key)
-	if err != nil || v <= 0 {
-		return ""
+// lowBattery is the bar on a plan page. The remaining runtime is the estimate
+// of the battery history (ADR 0184); the bar leaves it out while there is none.
+func (t texts) lowBattery(rest string) string {
+	text := t.variant("Akku schwach – bitte laden", "Battery low – please charge")
+	if rest == "" {
+		return text
 	}
-	if t.language == "en" {
-		return fmt.Sprintf(" (approx. %d.%d V)", v/10, v%10)
-	}
-	return fmt.Sprintf(" (ca. %d,%d V)", v/10, v%10)
-}
-
-func (t texts) lowBattery(key string) string {
-	return t.variant("Akku schwach – bitte laden", "Battery low – please charge") + t.voltage(key)
+	return text + t.variant(" · noch ", " · ") + rest + t.variant("", " left")
 }
 
 // actionTooSmall is the tile of a cell that cannot hold its options (ADR 0162).
@@ -76,7 +64,7 @@ func (t texts) actionFailed(reason string) string {
 	return text
 }
 
-func (t texts) criticalBattery(key string) (string, string) {
+func (t texts) criticalBattery() (string, string) {
 	return t.variant("Akku fast leer", "Battery almost empty"),
-		t.variant("Bitte jetzt laden", "Please charge now") + t.voltage(key)
+		t.variant("Bitte jetzt laden", "Please charge now")
 }

@@ -1,11 +1,15 @@
 package paperboy
 
 import (
+	"bytes"
 	"image"
 	"image/png"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/maehld/paperboy/server/internal/plan"
 )
 
 func TestNextBatteryLevel(t *testing.T) {
@@ -70,6 +74,38 @@ func TestBatteryProfiles(t *testing.T) {
 	}
 	if batteryAllowsUpdate("e1001", 0, false, nil) {
 		t.Fatal("no measurement, no update")
+	}
+}
+
+// TestBatteryWarningNamesTheRuntime checks that the bar on a plan page appends
+// the estimate of the battery history (ADR 0184).
+func TestBatteryWarningNamesTheRuntime(t *testing.T) {
+	s, now := planServer(t, "pages: [eins, zwei]\n")
+	planDevice(t, s)
+	cfg := s.config()
+	d := cfg.Devices[0]
+	st := s.state[d.stateKey()]
+	st.BatteryLevel = batteryWarn
+	st.BatteryHistory = history(time.Hour, 100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90)
+	res := s.resolvePlan(cfg, &d, *now, plan.Values{})
+	s.mu.Lock()
+	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, false)
+	s.mu.Unlock()
+	if len(choice.banners) != 1 || !strings.Contains(choice.banners[0], "~4 d") {
+		t.Fatalf("battery bar: %q", choice.banners)
+	}
+}
+
+// TestCriticalBatteryUsesTheGauge checks that the charge of the device reaches
+// the shared gauge of the design language (ADR 0166).
+func TestCriticalBatteryUsesTheGauge(t *testing.T) {
+	p := Profile{Width: 200, Height: 120, PPI: 125, Levels: 2}
+	low, high := 9.0, 90.0
+	if bytes.Equal(criticalBatteryImage(p, texts{}, &low).Pix, criticalBatteryImage(p, texts{}, &high).Pix) {
+		t.Fatal("the charge must fill the gauge")
+	}
+	if bytes.Equal(criticalBatteryImage(p, texts{}, &low).Pix, criticalBatteryImage(p, texts{}, nil).Pix) {
+		t.Fatal("a missing percentage must draw the slash")
 	}
 }
 

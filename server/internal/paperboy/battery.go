@@ -7,6 +7,8 @@ import (
 	"image/draw"
 	"strconv"
 	"strings"
+
+	"github.com/maehld/paperboy/sdk/design"
 )
 
 // Battery warning stages, stored in deviceState.BatteryLevel.
@@ -152,34 +154,23 @@ func batteryAllowsUpdate(hardware string, volts float64, haveVolts bool, percent
 	return volts >= p.GateVolts
 }
 
-// voltageKey rounds the voltage to 0.1 V for image keys so that small
-// fluctuations do not force a redraw on every wake-up.
-func voltageKey(header string) string {
-	v, ok := parseVoltage(header)
-	if !ok {
-		return "0"
-	}
-	return strconv.Itoa(int(v*10 + 0.5))
-}
-
-// criticalBatteryImage is a full-screen notice shown instead of the pages.
-func criticalBatteryImage(p Profile, t texts, key string) *image.Paletted {
+// criticalBatteryImage is a full-screen notice shown instead of the pages. The
+// gauge is the shared battery component of the design language (ADR 0166), so
+// the warning reads like the battery widgets and the header. A device without
+// a percentage keeps the gauge's slash; the warning still says why.
+func criticalBatteryImage(p Profile, t texts, percent *float64) *image.Paletted {
 	img := image.NewPaletted(image.Rect(0, 0, p.Width, p.Height), monoPalette)
 	draw.Draw(img, img.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	w, h := p.Width, p.Height
-	// Battery outline with a small remaining charge.
 	bw, bh := w*2/5, h/4
 	x0, y0 := (w-bw)/2, h/5
-	line := max(4, bh/12)
-	fill := func(r image.Rectangle) { draw.Draw(img, r, image.NewUniform(color.Black), image.Point{}, draw.Src) }
-	fill(image.Rect(x0, y0, x0+bw, y0+line))
-	fill(image.Rect(x0, y0+bh-line, x0+bw, y0+bh))
-	fill(image.Rect(x0, y0, x0+line, y0+bh))
-	fill(image.Rect(x0+bw-line, y0, x0+bw, y0+bh))
-	fill(image.Rect(x0+bw, y0+bh/3, x0+bw+line*2, y0+bh*2/3))
-	fill(image.Rect(x0+line*2, y0+line*2, x0+line*2+bw/10, y0+bh-line*2))
+	gauge := design.Battery{Level: batteryCritical, Missing: percent == nil}
+	if percent != nil {
+		gauge.Fraction = *percent / 100
+	}
+	design.DrawBattery(img, image.Rect(x0, y0, x0+bw, y0+bh), gauge, 0)
 	size := float64(h) / 10
-	title, detail := t.criticalBattery(key)
+	title, detail := t.criticalBattery()
 	drawText(img, title, w/2, y0+bh+int(size*1.6), size, color.Black, true)
 	drawText(img, detail, w/2, y0+bh+int(size*2.9), size*0.6, color.Black, true)
 	return img
