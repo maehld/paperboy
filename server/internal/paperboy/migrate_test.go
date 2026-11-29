@@ -318,3 +318,50 @@ func TestMigrateDryRunWithStateWritesNothing(t *testing.T) {
 		t.Fatal("dry run wrote the layout")
 	}
 }
+
+func TestMigrateEmptyPluginEntries(t *testing.T) {
+	dir := t.TempDir()
+	writePageFile(t, filepath.Join(dir, configFileName), `language: de
+plugins:
+  countdown:
+  weather:
+    version:
+    timeout:
+    env:
+    config:
+  evcc:
+    config: {}
+`)
+	writePageFile(t, filepath.Join(dir, displaysDirName, "e1001.yaml"), "kind: image\nsize: [800, 480]\nppi: 125\n")
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatalf("an empty plugin entry must not fail the migration: %v", err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatalf("the migrated instance does not load: %v", err)
+	}
+	if len(cfg.Plugins) != 3 {
+		t.Fatalf("plugins: %+v", cfg.Plugins)
+	}
+	for _, name := range []string{"countdown", "weather", "evcc"} {
+		if _, err := os.Stat(filepath.Join(dir, configDirName, pluginsDirName, name+".yaml")); err != nil {
+			t.Fatalf("plugin file %s: %v", name, err)
+		}
+	}
+}
+
+func TestMigrateBarePluginsSection(t *testing.T) {
+	dir := t.TempDir()
+	writePageFile(t, filepath.Join(dir, configFileName), "language: de\nplugins:\n")
+	writePageFile(t, filepath.Join(dir, displaysDirName, "e1001.yaml"), "kind: image\nsize: [800, 480]\nppi: 125\n")
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatalf("a bare plugins key must not fail the migration: %v", err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatalf("the migrated instance does not load: %v", err)
+	}
+	if len(cfg.Plugins) != 0 {
+		t.Fatalf("plugins: %+v", cfg.Plugins)
+	}
+}
