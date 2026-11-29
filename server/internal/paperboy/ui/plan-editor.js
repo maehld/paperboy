@@ -34,7 +34,7 @@
   }
 
   function updateWhere() {
-    el('where').textContent = 'plans/' + state.name + '.yaml' +
+    el('where').textContent = 'config/plans/' + state.name + '.yaml' +
       (state.isNew ? ' · not saved yet' : '') +
       (state.dirty ? ' · unsaved changes' : '');
   }
@@ -1000,7 +1000,7 @@
     const used = state.devices.map((d) => d.id);
     const text = (used.length ? 'Devices that use it: ' + used.join(', ') + '.' : 'No device uses this plan.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
-      '\n\nA copy stays under state/editor/.';
+      '\n\nA copy stays under state/history/.';
     if (!(await pbAsk.confirm({ title: 'Delete plans/' + state.name + '.yaml?', text: text, ok: 'Delete', danger: true }))) return;
     setStatus('deleting…', '');
     let res;

@@ -67,7 +67,7 @@ func (s *Server) pageFileForVariant(w http.ResponseWriter, cfg *Config, name, ha
 	}
 	t, err := page.Parse(bytes.NewReader(data))
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "pages/%s.yaml does not read as a page: %v", name, err)
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", name, err)
 		return "", nil, nil, false
 	}
 	return path, data, t, true
@@ -251,7 +251,7 @@ func (s *Server) handleMoveVariant(w http.ResponseWriter, r *http.Request) {
 	}
 	targetT, err := page.Parse(bytes.NewReader(targetData))
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "pages/%s.yaml does not read as a page: %v", body.Page, err)
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", body.Page, err)
 		return
 	}
 	var displays []string

@@ -120,13 +120,13 @@ func actionServer(t *testing.T, pageYAML string, touch bool) (*Server, *testDevi
 func actionServerWith(t *testing.T, pageYAML string, touch, deny bool) (*Server, *testDevice, *actionPlugin) {
 	t.Helper()
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), pageYAML)
-	writePageFile(t, filepath.Join(dir, "pages", "zwei.yaml"), `kind: image
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), pageYAML)
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "zwei.yaml"), `kind: image
 grid: [1, 1]
 cells:
   - { at: [0, 0], widget: paperboy/text, args: { text: two } }
 `)
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), "pages: [eins, zwei]\n")
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins, zwei]\n")
 	dev := Device{ID: "test", MAC: planDeviceMAC, Profile: "small", Plan: "zimmer", Refresh: Duration(10 * time.Minute)}
 	if touch {
 		on := true
@@ -718,8 +718,8 @@ func TestActionScalarWithoutItsArgsIsDisabled(t *testing.T) {
 
 func TestVirtualDisplayRunsNoAction(t *testing.T) {
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), actionPage)
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), "pages: [eins]\n")
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), actionPage)
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	cfg := &Config{Dir: dir, Language: "en", Timezone: time.UTC,
 		Profiles: map[string]Profile{"small": {Width: 400, Height: 300, PPI: 125, Levels: 4}}}
 	if err := cfg.validate(); err != nil {
@@ -760,8 +760,8 @@ func TestVirtualDisplayRunsNoAction(t *testing.T) {
 // plugin (ADR 0091, 0163).
 func TestVirtualDisplayKeysRunTheSelection(t *testing.T) {
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), actionPage)
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), "pages: [eins]\n")
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), actionPage)
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	cfg := &Config{Dir: dir, Language: "en", Timezone: time.UTC,
 		Profiles: map[string]Profile{"small": {Width: 400, Height: 300, PPI: 125, Levels: 4}}}
 	if err := cfg.validate(); err != nil {

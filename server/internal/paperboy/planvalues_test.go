@@ -148,25 +148,20 @@ func TestPlanValuesIgnoreAStaleAnswer(t *testing.T) {
 	stateFile := filepath.Join(dir, "plugin-state")
 	writePageFile(t, stateFile, "low")
 	for _, name := range []string{"eins", "alarm"} {
-		writePageFile(t, filepath.Join(dir, "pages", name+".yaml"), textPage(name))
+		writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, name+".yaml"), textPage(name))
 	}
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), `
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), `
 pages: [eins, {page: alarm, hidden: true}]
 triggers:
   - when: { value: test/state, is: [low] }
     page: alarm
 `)
-	if err := os.MkdirAll(filepath.Join(dir, pluginsDirName), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, binDirName, pluginsDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	installTestPlugin(t, dir, "test")
-	writeConfig(t, dir, `
-language: de
-plugins:
-  test:
-    env: { PAPERBOY_TEST_PLUGIN: "1" }
-    config: { secret: "s3cret", state_file: '`+stateFile+`' }
-`)
+	writeConfig(t, dir, "format: 4\nlanguage: de\n")
+	writePluginConfig(t, dir, "test", "env: { PAPERBOY_TEST_PLUGIN: \"1\" }\nconfig: { secret: \"s3cret\", state_file: '"+stateFile+"' }\n")
 	writeDisplayFile(t, dir, "e1001", reloadDisplay)
 	writeDeviceFile(t, dir, "flur", planDeviceFile)
 	s := configServer(t, dir)

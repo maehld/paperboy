@@ -40,7 +40,7 @@
 
   function updateWhere() {
     el('where').textContent =
-      'displays/' + state.name + '.yaml' + (state.dirty ? ' · unsaved changes' : '');
+      'config/displays/' + state.name + '.yaml' + (state.dirty ? ' · unsaved changes' : '');
   }
 
   function changed() {
@@ -584,7 +584,7 @@
     if (state.devices.length) refs.push('devices: ' + state.devices.join(', '));
     const text = (refs.length ? 'Also uses it → ' + refs.join('; ') + '.' : 'No page variant or device uses this display type.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
-      '\n\nA copy stays under state/editor/.';
+      '\n\nA copy stays under state/history/.';
     if (!(await pbAsk.confirm({ title: 'Delete displays/' + state.name + '.yaml?', text: text, ok: 'Delete', danger: true }))) return;
     setStatus('deleting…', '');
     let res;

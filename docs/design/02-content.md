@@ -6,7 +6,7 @@ A page is a grid of cells on an image display and a character grid of boxes on a
 
 ## Pages
 
-A page is one or more files under `pages/` ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). The page file `pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. Its `variants` map names the exceptions: the key is a display type, the value is the label of a file that serves it.
+A page is one or more files under `config/pages/` ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). The page file `config/pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. Its `variants` map names the exceptions: the key is a display type, the value is the label of a file that serves it.
 
 ```yaml
 title: Morning
@@ -26,7 +26,7 @@ cells:
     widget: weather/current
 ```
 
-`sticky: hochkant` means that `pages/<page>.hochkant.yaml` serves the sticky. Several types may name one label, and a type appears once.
+`sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky. Several types may name one label, and a type appears once.
 
 A variant file carries `kind`, `grid`, `style`, `notices` and `cells`. It inherits the title and its display types from the page file. It carries neither `title` nor `variants`, and the parser rejects both with a hint (ADR 0110).
 
@@ -57,7 +57,7 @@ The page's own grid divides the pixels below the header band. It is independent 
 Every image display type carries a header band above every page
 ([ADR 0167](../adr/0167-a-header-band-outside-the-page-grid.md),
 [0168](../adr/0168-a-header-band-per-display-type.md)). The band lives in
-`displays/<name>.yaml` and is fixed chrome, not a widget row. `header.height`
+`config/displays/<name>.yaml` and is fixed chrome, not a widget row. `header.height`
 is in points, 24 by default. `ppi` converts it to pixels. The grid divides
 only the area below the band.
 
@@ -213,7 +213,7 @@ The page editor places the same boxes on the board. Drag moves a box and its edg
 
 ## Which page a device gets
 
-A plan is `plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). It has an ordered page list, a refresh schedule and ordered triggers.
+A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). It has an ordered page list, a refresh schedule and ordered triggers.
 
 ```yaml
 pages:

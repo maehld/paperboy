@@ -14,7 +14,7 @@ import (
 // writeDeviceFile writes devices/<id>.yaml into an instance directory (ADR 0070).
 func writeDeviceFile(t *testing.T, dir, id, content string) {
 	t.Helper()
-	path := filepath.Join(dir, devicesDirName, id+".yaml")
+	path := filepath.Join(dir, configDirName, devicesDirName, id+".yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,6 @@ refresh: 10m
 power: mains
 actions: deny
 rotation: 180
-battery: { warn_volts: 3.5, critical_volts: 3.3 }
 alert_methods: [beep, blink]
 firmware: hold
 `
@@ -139,7 +138,7 @@ func TestDeviceFileValidation(t *testing.T) {
 	}
 	cfg := &Config{Profiles: map[string]Profile{"e1001": {Width: 800, Height: 480, PPI: 125, Power: powerAuto}},
 		Refresh: Duration(5 * time.Minute)}
-	dev := f.device("kueche", nil)
+	dev := f.device("kueche")
 	if err := cfg.validateDevice(&dev); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +160,7 @@ func TestDeviceFileValidation(t *testing.T) {
 		t.Fatalf("firmware pin: %v", err)
 	}
 	unknown, _ := parseDeviceFile([]byte("display_type: fehlt\nmac: \"aa:bb:cc:dd:ee:01\"\n"))
-	dev = unknown.device("kueche", nil)
+	dev = unknown.device("kueche")
 	if err := cfg.validateDevice(&dev); err == nil || !strings.Contains(err.Error(), "unknown display_type") {
 		t.Fatalf("unknown display type: %v", err)
 	}
@@ -169,7 +168,7 @@ func TestDeviceFileValidation(t *testing.T) {
 	// A rotation is an override of the display type and accepts only quarter
 	// turns; a text display has no pixels to turn (ADR 0102).
 	rotated, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nrotation: 90\n"))
-	dev = rotated.device("kueche", nil)
+	dev = rotated.device("kueche")
 	if err := cfg.validateDevice(&dev); err != nil {
 		t.Fatalf("rotation 90: %v", err)
 	}
@@ -177,13 +176,13 @@ func TestDeviceFileValidation(t *testing.T) {
 		t.Fatalf("rotation lost: %+v", dev)
 	}
 	badRotation, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nrotation: 45\n"))
-	dev = badRotation.device("kueche", nil)
+	dev = badRotation.device("kueche")
 	if err := cfg.validateDevice(&dev); err == nil || !strings.Contains(err.Error(), "rotation must be 0, 90, 180 or 270") {
 		t.Fatalf("rotation 45: %v", err)
 	}
 	cfg.Profiles["lcd"] = Profile{Kind: kindText, Width: 20, Height: 4, Charset: "utf8", Power: powerAuto}
 	textRotation, _ := parseDeviceFile([]byte("display_type: lcd\nmac: \"aa:bb:cc:dd:ee:01\"\nrotation: 90\n"))
-	dev = textRotation.device("kueche", nil)
+	dev = textRotation.device("kueche")
 	if err := cfg.validateDevice(&dev); err == nil || !strings.Contains(err.Error(), "does not apply to text displays") {
 		t.Fatalf("rotation on text: %v", err)
 	}
@@ -248,7 +247,7 @@ func TestDeviceAPI(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
-	if created.Hash == "" || created.Path != "devices/kueche.yaml" || created.Device == nil || created.Device.Refresh != Duration(10*time.Minute) {
+	if created.Hash == "" || created.Path != "config/devices/kueche.yaml" || created.Device == nil || created.Device.Refresh != Duration(10*time.Minute) {
 		t.Fatalf("created: %+v", created)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "kueche.yaml"))
@@ -265,7 +264,7 @@ func TestDeviceAPI(t *testing.T) {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
 
-	// A second save keeps a backup under state/editor; a stale hash is a
+	// A second save keeps a backup under state/history; a stale hash is a
 	// conflict afterwards.
 	edited := *read.Device
 	edited.Plan = "standard"
@@ -275,7 +274,7 @@ func TestDeviceAPI(t *testing.T) {
 	if saved, err := os.ReadFile(filepath.Join(dir, "kueche.yaml")); err != nil || !strings.Contains(string(saved), "plan: standard") {
 		t.Fatalf("saved file: %s %v", saved, err)
 	}
-	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", "devices", "kueche", "*.yaml"))
+	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "devices", "kueche", "*.yaml"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("backups: %v %v", backups, err)
 	}

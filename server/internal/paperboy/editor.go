@@ -26,9 +26,8 @@ import (
 // Page and plan editing (ADR 0066): the API an editor builds on. The YAML
 // files stay the source of truth; these endpoints read and write them, reject
 // anything the runtime would reject, refuse to overwrite a file that changed
-// since it was read, and keep the last few versions under state/editor/.
+// since it was read, and keep the last few versions under state/history/.
 const (
-	editorBackups = 10
 	editorMaxBody = 1 << 20
 )
 
@@ -329,13 +328,13 @@ func (s *Server) pageCoverage(cfg *Config, name string) ([]pageCoverageEntry, ma
 	data, err := os.ReadFile(pagePath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		pageErr = fmt.Errorf("pages/%s.yaml is missing", name)
+		pageErr = fmt.Errorf("config/pages/%s.yaml is missing", name)
 	case err != nil:
 		pageErr = err
 	default:
 		t, pageErr = page.Parse(bytes.NewReader(data))
 		if pageErr != nil {
-			pageErr = fmt.Errorf("pages/%s.yaml: %w", name, pageErr)
+			pageErr = fmt.Errorf("config/pages/%s.yaml: %w", name, pageErr)
 		} else {
 			variants = t.Variants
 		}
@@ -544,7 +543,7 @@ func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
 	}
 	pageT, err := page.Parse(bytes.NewReader(cur))
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "pages/%s.yaml does not read as a page: %v", name, err)
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", name, err)
 		return
 	}
 	if body.Hash != "" && fileHash(cur) != body.Hash {
@@ -683,7 +682,7 @@ func (s *Server) handleSetServes(w http.ResponseWriter, r *http.Request) {
 	}
 	pageT, err := page.Parse(bytes.NewReader(cur))
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "pages/%s.yaml does not read as a page: %v", name, err)
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", name, err)
 		return
 	}
 	if body.File == "" {
@@ -964,7 +963,7 @@ func (s *Server) handleSaveDevice(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	dev := written.device(id, cfg.Battery)
+	dev := written.device(id)
 	if err := cfg.validateDevice(&dev); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -1153,7 +1152,7 @@ func (s *Server) handleDeleteDisplay(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteEditedFile removes one file an editor read, after a copy under
-// state/editor/ (ADR 0073). A hash that no longer matches refuses the delete,
+// state/history/ (ADR 0073). A hash that no longer matches refuses the delete,
 // so a hand edit is never lost. References are not checked: the editor names
 // them in its confirmation and the operator decides.
 func (s *Server) deleteEditedFile(cfg *Config, kind, label, path, hash, noun string) (int, error) {
@@ -1341,40 +1340,11 @@ func backupLabel(name, label string) string {
 	return name + "." + label
 }
 
-// backupFile keeps a copy of a file before it is overwritten and drops the
-// oldest beyond editorBackups versions, so a save can be undone by hand. It
-// returns an error when the copy cannot be kept; the caller then leaves the
-// file unchanged.
+// backupFile keeps a version of a file before it is overwritten, so a save can
+// be undone by hand (ADR 0183). It returns an error when the version cannot be
+// kept; the caller then leaves the file unchanged.
 func (s *Server) backupFile(cfg *Config, kind, label string, data []byte) error {
-	dir := filepath.Join(cfg.Dir, "state", "editor", kind, label)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// The wall clock names the copy: the name must stay unique even when the
-	// server clock is pinned, and it orders the versions for pruning.
-	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.yaml", time.Now().UnixNano())), data, 0o644); err != nil {
-		return err
-	}
-	pruneBackups(dir, editorBackups)
-	return nil
-}
-
-func pruneBackups(dir string, keep int) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-	for len(names) > keep {
-		os.Remove(filepath.Join(dir, names[0]))
-		names = names[1:]
-	}
+	return s.recordHistory(cfg, kind, label, data, historySourceUI)
 }
 
 // relativePath names a file the way an operator sees it in the instance

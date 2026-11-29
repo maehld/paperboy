@@ -31,12 +31,13 @@ Where the instance lives, how it is configured and how its files relate. See [`0
 |---|---|---|
 | [0026](0026-konfiguration-als-yaml.md) | Konfiguration als YAML mit Displayarten und Geräten | Akzeptiert, teilweise umgesetzt (Konfiguration wird noch nicht neu geladen); `directories` abgelöst durch [ADR-0037](0037-instance-directory-layout.md) |
 | [0033](0033-global-language-and-timezone.md) | Global language and timezone in the configuration | Accepted |
-| [0037](0037-instance-directory-layout.md) | One instance directory with a fixed layout | Accepted, implemented; `providers/` and `icons/` replaced by `plugins/` ([ADR-0049](0049-plugin-widgets.md)), devices moved to `devices/` by [ADR-0070](0070-devices-in-their-own-files.md), device state split per MAC by [ADR-0080](0080-device-state-per-mac.md) |
+| [0037](0037-instance-directory-layout.md) | One instance directory with a fixed layout | Accepted, implemented; `providers/` and `icons/` replaced by `plugins/` ([ADR-0049](0049-plugin-widgets.md)), devices moved to `devices/` by [ADR-0070](0070-devices-in-their-own-files.md), device state split per MAC by [ADR-0080](0080-device-state-per-mac.md); the flat root replaced by [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) |
 | [0047](0047-config-reload.md) | Reload the configuration on change | Accepted, implemented |
 | [0070](0070-devices-in-their-own-files.md) | Devices in files of their own | Accepted, implemented; a missing display type no longer fails the load ([ADR-0079](0079-rename-config-items.md)) |
 | [0071](0071-display-types-in-files-of-their-own.md) | Display types in files of their own | Accepted, implemented; renaming in the editor added by [ADR-0079](0079-rename-config-items.md) |
 | [0079](0079-rename-config-items.md) | Renaming pages, plans, devices and display types | Accepted, implemented; supersedes the manual rename of [ADR-0071](0071-display-types-in-files-of-their-own.md) and the load failure of [ADR-0070](0070-devices-in-their-own-files.md); a device rename no longer moves state ([ADR-0080](0080-device-state-per-mac.md)) |
 | [0139](0139-bound-the-page-caches.md) | Bound the in-memory page caches | Accepted, implemented; caps the rendered and notice pages and the refusal notes |
+| [0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) | A role-based instance layout and the v3 migration | Accepted, implemented; replaces the flat root of [ADR-0037](0037-instance-directory-layout.md), moves the editor backups of [ADR-0073](0073-edit-creates-and-deletes.md) to `state/history/` and the battery thresholds of [ADR-0020](0020-akkuwarnung-trmnl.md) to code profiles |
 
 ## Pages, widgets and plans
 
@@ -141,7 +142,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0066](0066-page-and-plan-api.md) | A page and plan API for an editor | Accepted, implemented |
 | [0068](0068-page-editor-ui.md) | A page editor in the web UI | Accepted, implemented |
 | [0069](0069-plan-editor-ui.md) | A plan editor in the web UI | Accepted, implemented |
-| [0073](0073-edit-creates-and-deletes.md) | Creating plans and deleting files in the editor | Accepted, implemented |
+| [0073](0073-edit-creates-and-deletes.md) | Creating plans and deleting files in the editor | Accepted, implemented; the backup copy moved to `state/history/` by [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) |
 | [0074](0074-editor-board-shows-the-preview.md) | The editor board shows the page preview | Accepted, implemented |
 | [0076](0076-one-stylesheet-and-one-navigation.md) | One stylesheet and one navigation | Accepted, implemented |
 | [0077](0077-the-widgets-page-has-no-gallery.md) | The widgets page has no gallery | Accepted, implemented |

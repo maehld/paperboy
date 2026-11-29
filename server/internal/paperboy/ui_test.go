@@ -119,14 +119,14 @@ func TestDashboardShowsDevices(t *testing.T) {
 // the list shows it, and files the lists skip stay out (ADR 0153).
 func TestOverviewCounts(t *testing.T) {
 	dir := t.TempDir()
-	pages := filepath.Join(dir, "pages")
+	pages := filepath.Join(dir, configDirName, pagesDirName)
 	for _, name := range []string{"eins.yaml", "eins.quer.yaml", "eins.hoch.yaml", "zwei.yaml", "not readme.txt"} {
 		writePageFile(t, filepath.Join(pages, name), textPage("eins"))
 	}
 	if n, err := pageCount(pages); err != nil || n != 2 {
 		t.Fatalf("pageCount = %d, %v; want 2", n, err)
 	}
-	plans := filepath.Join(dir, "plans")
+	plans := filepath.Join(dir, configDirName, plansDirName)
 	writePageFile(t, filepath.Join(plans, "gut.yaml"), testPlan)
 	writePageFile(t, filepath.Join(plans, "kaputt.yaml"), "pages: [")
 	writePageFile(t, filepath.Join(plans, "notes.txt"), "x")

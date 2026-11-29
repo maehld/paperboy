@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -35,33 +36,120 @@ func parseVoltage(s string) (float64, bool) {
 	return v, true
 }
 
-// rankAt returns the stage for voltage v when every threshold is raised by offset.
-func (b *Battery) rankAt(v, offset float64) int {
+// batteryProfile is the low-battery warning and the firmware update gate of one
+// hardware type (ADR 0183). It lives in code: a wrong YAML value cannot brick a
+// device during a firmware write.
+type batteryProfile struct {
+	Mains    bool // the hardware runs on mains power and has no battery
+	Percent  bool // a fuel gauge reports a percentage, which wins over voltage
+	Warn     float64
+	Critical float64
+	Gate     float64 // no firmware offer below this value
+	Hyst     float64 // a stage ends this far above its threshold
+
+	// Voltage values of a percent profile, for old firmware that reports no
+	// percentage yet.
+	WarnVolts     float64
+	CriticalVolts float64
+	GateVolts     float64
+	HystVolts     float64
+}
+
+// batteryProfiles names the hardware safety behavior per firmware image type.
+// A different battery pack needs a firmware or profile change, not an instance
+// config value.
+var batteryProfiles = map[string]batteryProfile{
+	"sticky":  {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"e1001":   {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"e1003":   {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"lcd2004": {Mains: true},
+}
+
+// unknownBatteryProfile is the safe fallback for a hardware type without a
+// profile: voltage thresholds, like an old device without a fuel gauge.
+var unknownBatteryProfile = batteryProfile{WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1}
+
+// batteryProfileFor returns the code profile of a hardware type.
+func batteryProfileFor(hardware string) batteryProfile {
+	if p, ok := batteryProfiles[hardware]; ok {
+		return p
+	}
+	return unknownBatteryProfile
+}
+
+// BatteryProfileSummary names the thresholds of a hardware profile for the
+// migration report (ADR 0183).
+func BatteryProfileSummary(hardware string) string {
+	p := batteryProfileFor(hardware)
 	switch {
-	case b.CriticalVolts > 0 && v < b.CriticalVolts+offset:
+	case p.Mains:
+		return "mains, no battery warning"
+	case p.Percent:
+		return fmt.Sprintf("%g %%/%g %% warning, %g %% update gate", p.Warn, p.Critical, p.Gate)
+	default:
+		return fmt.Sprintf("%.2f V/%.2f V warning, %.2f V update gate", p.WarnVolts, p.CriticalVolts, p.GateVolts)
+	}
+}
+
+// limits returns the two thresholds and the hysteresis of the measurement the
+// profile uses: percent when the device reports one, voltage otherwise.
+func (p batteryProfile) limits(percent *float64) (warn, critical, hyst float64, byPercent bool) {
+	if p.Percent && percent != nil {
+		return p.Warn, p.Critical, p.Hyst, true
+	}
+	return p.WarnVolts, p.CriticalVolts, p.HystVolts, false
+}
+
+// rankAt returns the stage for value v when every threshold is raised by offset.
+func rankAt(v, warn, critical, offset float64) int {
+	switch {
+	case critical > 0 && v < critical+offset:
 		return 2
-	case b.WarnVolts > 0 && v < b.WarnVolts+offset:
+	case warn > 0 && v < warn+offset:
 		return 1
 	}
 	return 0
 }
 
 // nextBatteryLevel returns the new stage. A stage starts below its threshold
-// and only ends once the voltage is the hysteresis above it, so readings
-// around a threshold do not make the warning flicker.
-func nextBatteryLevel(b *Battery, prev, header string) string {
-	if b == nil {
+// and only ends once the value is the hysteresis above it, so readings around
+// a threshold do not make the warning flicker.
+func nextBatteryLevel(hardware, prev, header string, percent *float64) string {
+	p := batteryProfileFor(hardware)
+	if p.Mains {
 		return batteryOK
 	}
-	v, ok := parseVoltage(header)
-	if !ok {
+	v, haveVolts := parseVoltage(header)
+	warn, critical, hyst, byPercent := p.limits(percent)
+	value := v
+	if byPercent {
+		value = *percent
+	} else if !haveVolts {
 		return prev
 	}
-	rank := b.rankAt(v, 0)
-	if p := batteryRank(prev); rank < p {
-		rank = min(p, b.rankAt(v, b.HysteresisVolts))
+	rank := rankAt(value, warn, critical, 0)
+	if r := batteryRank(prev); rank < r {
+		rank = min(r, rankAt(value, warn, critical, hyst))
 	}
 	return [...]string{batteryOK, batteryWarn, batteryCritical}[rank]
+}
+
+// batteryAllowsUpdate reports whether the profile's update gate is open. A
+// mains device always allows an update; a device without a measurement does
+// not, because the gate is a safety floor.
+func batteryAllowsUpdate(hardware string, volts float64, haveVolts bool, percent *float64) bool {
+	p := batteryProfileFor(hardware)
+	if p.Mains {
+		return true
+	}
+	_, _, _, byPercent := p.limits(percent)
+	if byPercent {
+		return *percent >= p.Gate
+	}
+	if !haveVolts {
+		return false
+	}
+	return volts >= p.GateVolts
 }
 
 // voltageKey rounds the voltage to 0.1 V for image keys so that small

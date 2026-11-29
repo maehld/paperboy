@@ -20,7 +20,7 @@ import (
 func textServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	t.Helper()
 	dir := t.TempDir()
-	pages := filepath.Join(dir, "pages")
+	pages := filepath.Join(dir, configDirName, pagesDirName)
 	writePageFile(t, filepath.Join(pages, "eins.yaml"), `
 title: Eins
 kind: text
@@ -31,7 +31,7 @@ cells:
 	writePageFile(t, filepath.Join(pages, "zwei.yaml"), "title: Zwei\nkind: text\ncells:\n  - { at: [0, 0], span: [8, 1], value: paperboy/title }\n")
 	writePageFile(t, filepath.Join(pages, "kaputt.yaml"), "kind: text\ncells:\n  - { at: [0, 0], span: [8, 1], value: paperboy/title, colour: red }\n")
 	if planYAML != "" {
-		writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), planYAML)
+		writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), planYAML)
 	}
 	dev := Device{ID: "lcd", MAC: planDeviceMAC, Profile: "lcd", Refresh: Duration(time.Minute)}
 	if planYAML != "" {
@@ -214,7 +214,7 @@ func anyStrings(v any) []string {
 // firmware offers.
 func TestTextDeviceFirmwareOffer(t *testing.T) {
 	s, _ := textServer(t, textPlan)
-	s.config().Firmware = FirmwareConfig{Update: firmwareAuto, MinBatteryVolts: 3.6}
+	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
 	writePageFile(t, filepath.Join(s.config().FirmwareDir, "lcd2004-v0.2.1.bin"), "image")
 	dev := planDevice(t, s)
 	dev.req.Hardware, dev.req.Firmware = "lcd2004", "0.2.0"

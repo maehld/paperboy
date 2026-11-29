@@ -124,7 +124,7 @@ func (s *Server) handlePlanEditor(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	name := r.URL.Query().Get("name")
 	version, goVersion := editorVersion(cfg)
-	v := planEditorView{Version: version, GoVersion: goVersion, Name: name, FileHint: "plans/" + name + ".yaml", Timezone: cfg.timezoneName(),
+	v := planEditorView{Version: version, GoVersion: goVersion, Name: name, FileHint: "config/plans/" + name + ".yaml", Timezone: cfg.timezoneName(),
 		Nav:        navFor("Plans"),
 		Breadcrumb: crumbPath(crumb{Label: "Plans", URL: "/ui/plans"}, crumb{Label: "Plan " + name}),
 	}

@@ -29,28 +29,30 @@ type configEntry struct {
 // configuration and applies the file as soon as it becomes usable, even when
 // its mod time did not change (ADR 0047).
 type configLoader struct {
-	dir string
+	layout Layout
 
 	mu       sync.Mutex
 	entry    configEntry
 	displays string // stamp of the display type files (ADR 0071)
 	devices  string // stamp of the device files (ADR 0070)
+	plugins  string // stamp of the plugin configuration files (ADR 0183)
 	cfg      *Config
 	lastErr  string // message of the last load failure; the same failure logs once
 	missing  bool   // the last stat failed; the problem is logged once
 }
 
-func newConfigLoader(dir string, cfg *Config) *configLoader {
-	l := &configLoader{dir: dir, cfg: cfg,
-		displays: displaysStamp(filepath.Join(dir, displaysDirName)),
-		devices:  devicesStamp(filepath.Join(dir, devicesDirName))}
-	if info, err := os.Stat(filepath.Join(dir, configFileName)); err == nil {
+func newConfigLoader(cfg *Config) *configLoader {
+	l := &configLoader{layout: cfg.Layout, cfg: cfg,
+		displays: displaysStamp(cfg.DisplaysDir),
+		devices:  devicesStamp(cfg.DevicesDir),
+		plugins:  pluginConfigStamp(cfg.PluginConfigDir)}
+	if info, err := os.Stat(cfg.ManifestPath()); err == nil {
 		l.entry = configEntry{mod: info.ModTime(), size: info.Size()}
 	} else {
 		l.missing = true
 		// main logs the startup failure; New also runs in tests without a file.
 		slog.Debug("paperboy.yaml unreadable, starting with the given configuration",
-			"path", filepath.Join(dir, configFileName), "error", err)
+			"path", cfg.ManifestPath(), "error", err)
 	}
 	return l
 }
@@ -61,7 +63,7 @@ func newConfigLoader(dir string, cfg *Config) *configLoader {
 func (l *configLoader) get() *Config {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	path := filepath.Join(l.dir, configFileName)
+	path := l.layout.ManifestPath()
 	info, err := os.Stat(path)
 	if err != nil {
 		if !l.missing {
@@ -75,13 +77,17 @@ func (l *configLoader) get() *Config {
 	changed := l.entry.size != info.Size() || !l.entry.mod.Equal(info.ModTime())
 	// Display types and devices live in their own files (ADR 0070, 0071), so a
 	// change there has to reload the configuration as well.
-	if stamp := displaysStamp(filepath.Join(l.dir, displaysDirName)); stamp != l.displays {
+	if stamp := displaysStamp(l.layout.DisplaysDir); stamp != l.displays {
 		changed = true
 		l.displays = stamp
 	}
-	if stamp := devicesStamp(filepath.Join(l.dir, devicesDirName)); stamp != l.devices {
+	if stamp := devicesStamp(l.layout.DevicesDir); stamp != l.devices {
 		changed = true
 		l.devices = stamp
+	}
+	if stamp := pluginConfigStamp(l.layout.PluginConfigDir); stamp != l.plugins {
+		changed = true
+		l.plugins = stamp
 	}
 	// A changed file reloads at once. A degraded start retries the file on
 	// every access even when it did not change, so a repaired file or a fixed
@@ -91,7 +97,7 @@ func (l *configLoader) get() *Config {
 		return l.cfg
 	}
 	l.entry = configEntry{mod: info.ModTime(), size: info.Size()}
-	cfg, loadErr := LoadConfig(l.dir)
+	cfg, loadErr := LoadConfig(l.layout.Dir)
 	if loadErr != nil {
 		if msg := loadErr.Error(); msg != l.lastErr {
 			l.lastErr = msg
@@ -115,7 +121,7 @@ func DegradedConfig(dir string) *Config {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	return &Config{Dir: dir, Profiles: map[string]Profile{}, degraded: true}
+	return &Config{Layout: layoutOf(dir), Profiles: map[string]Profile{}, degraded: true}
 }
 
 // configLoop re-reads paperboy.yaml every configPollInterval and hands the

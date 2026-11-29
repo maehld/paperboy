@@ -5,6 +5,8 @@
 - Builds on: ADR 0056 (release trains, stamped version), 0060 (release checks), 0062 (interval and check on demand), 0089 (channels), 0090 (cache per train)
 - Answers: issue #229
 
+> Editorial correction (ADR-0183): the Paperboy train is tagged `server-vX.Y.Z`, not `vX.Y.Z`, and its cache lives at `cache/releases/paperboy/`. The decision does not change.
+
 ## Context
 
 Paperboy never updates itself: a release build is a binary the operator replaces

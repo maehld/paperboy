@@ -224,7 +224,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     {{if .IsVariant}}<section class="panel">
       <h3>Variant</h3>
       <p class="types-label">Parent</p>
-      {{if .PageURL}}<p class="page-parent"><a href="{{.PageURL}}" title="pages/{{.Name}}.yaml">{{.PageTitle}}</a></p>{{else}}<p class="page-parent missing">no page file</p>{{end}}
+      {{if .PageURL}}<p class="page-parent"><a href="{{.PageURL}}" title="config/pages/{{.Name}}.yaml">{{.PageTitle}}</a></p>{{else}}<p class="page-parent missing">no page file</p>{{end}}
       <p class="types-label">Assigned display types</p>
       {{if .VariantTypes}}<ul class="variant-types">{{range .VariantTypes}}<li>{{if .URL}}<a href="{{.URL}}"{{if .Selected}} class="active" aria-current="true"{{end}}>{{.Name}}</a>{{else}}{{.Name}}{{end}}</li>{{end}}</ul>{{else}}<p class="hint">none</p>{{end}}
       {{if not .Orphan}}<div class="variant-actions">

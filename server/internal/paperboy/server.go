@@ -75,48 +75,35 @@ func (s *Server) config() *Config {
 	return s.cfg.get()
 }
 
-// New loads the device state and prepares templates and plans. Only state/ is
-// created; pages, plans and plugins stay operator-owned (ADR 0037).
+// New loads the device state and prepares templates and plans. State and the
+// download staging are the only directories it creates; config/ and bin/ stay
+// operator-owned (ADR 0183).
 func New(cfg *Config) (*Server, error) {
 	if cfg.Dir == "" {
 		return nil, errors.New("instance directory missing")
 	}
-	stateDir := filepath.Join(cfg.Dir, stateDirName)
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+	cfg.useDefaultLayout()
+	if err := os.MkdirAll(cfg.StateDir, 0o755); err != nil {
 		return nil, err
 	}
-	devicesDir := filepath.Join(stateDir, devicesStateDirName)
+	if err := clearTmpDir(cfg.TmpDir); err != nil {
+		return nil, err
+	}
+	devicesDir := filepath.Join(cfg.StateDir, devicesStateDirName)
 	state, err := loadDeviceStates(devicesDir)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(stateDir, legacyDevicesFileName)); err == nil {
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, legacyDevicesFileName)); err == nil {
 		slog.Warn("state/devices.json is no longer used; move its entries to state/devices/<MAC>.json (ADR 0080)",
-			"file", filepath.Join(stateDir, legacyDevicesFileName))
+			"file", filepath.Join(cfg.StateDir, legacyDevicesFileName))
 	}
-	// The configuration is normalized here and then reloaded from paperboy.yaml
-	// whenever the file changes (ADR 0047). The given configuration is the last
-	// valid one; a degraded start hands over a configuration without display
-	// types or devices and applies the file as soon as it becomes valid.
-	if cfg.Pages == "" {
-		cfg.Pages = filepath.Join(cfg.Dir, pagesDirName)
-	}
-	if cfg.Plans == "" {
-		cfg.Plans = filepath.Join(cfg.Dir, plansDirName)
-	}
-	if cfg.DisplaysDir == "" {
-		cfg.DisplaysDir = filepath.Join(cfg.Dir, displaysDirName)
-	}
-	if cfg.DevicesDir == "" {
-		cfg.DevicesDir = filepath.Join(cfg.Dir, devicesDirName)
-	}
-	if cfg.PluginsDir == "" {
-		cfg.PluginsDir = filepath.Join(cfg.Dir, pluginsDirName)
-	}
-	if cfg.FirmwareDir == "" {
-		cfg.FirmwareDir = filepath.Join(cfg.Dir, firmwareDirName)
-	}
-	s := &Server{cfg: newConfigLoader(cfg.Dir, cfg), ctx: context.Background(),
+	// The configuration is normalized here and then reloaded from
+	// config/paperboy.yaml whenever the file changes (ADR 0047). The given
+	// configuration is the last valid one; a degraded start hands over a
+	// configuration without display types or devices and applies the file as
+	// soon as it becomes valid.
+	s := &Server{cfg: newConfigLoader(cfg), ctx: context.Background(),
 		widgets:    &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
 		devicesDir: devicesDir, now: time.Now, state: state, virtual: map[string]*deviceState{},
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},

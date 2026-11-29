@@ -17,8 +17,8 @@ Several tags may point to the same commit. A second release of a train on the sa
 | Asset | Content |
 |---|---|
 | `paperboy-<os>-<arch>[.exe]` | The binary for Linux and Windows, amd64 and arm64 |
-| `paperboy-plugins-<os>-<arch>.zip` | `plugins/<plugin>-v<version>` for the platform, plus the licence of the weather pictograms |
-| `paperboy-firmware.zip` | One flat bundle with the image of every hardware type, unpacks to `firmware/` ([ADR 0059](../adr/0059-firmware-bundle.md), [0060](../adr/0060-download-from-releases.md), [0063](../adr/0063-constant-firmware-bundle-name.md)) |
+| `paperboy-plugins-<os>-<arch>.zip` | `plugins/<plugin>-v<version>` for the platform, installed as `bin/plugins/<plugin>-v<version>`, plus the licence of the weather pictograms |
+| `paperboy-firmware.zip` | One flat bundle with the image of every hardware type, installs as `bin/firmware/` ([ADR 0059](../adr/0059-firmware-bundle.md), [0060](../adr/0060-download-from-releases.md), [0063](../adr/0063-constant-firmware-bundle-name.md)) |
 | `SHA256SUMS` | The checksums that an instance verifies before it installs anything |
 
 ## Starting a release
@@ -63,11 +63,11 @@ download:
 
 One check builds one client per train – plugins, firmware and Paperboy – and then:
 
-1. Reads the release list of the train. The list is cached with its ETag in `state/download/<train>/cache.json`, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)).
+1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)). A download is staged in `cache/tmp/` and renamed into the train directory when it is complete.
 2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A pin bypasses the channel.
-3. Installs the program of a configured plugin that has none as `plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
-4. Installs every image of the newest firmware bundle as `firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A `firmware.version` pin restricts this to one version.
-5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `plugins/` or `firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
+3. Installs the program of a configured plugin that has none as `bin/plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
+4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A `firmware.version` pin restricts this to one version.
+5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
 The inventory is never touched automatically. A check keeps one archive per asset: the previous one is dropped after the next one was installed.
 
@@ -87,7 +87,7 @@ The inventory is never touched automatically. A check keeps one archive per asse
 
 ## Pruning
 
-The maintenance page lists what *Preview* would delete, and the button deletes exactly that ([ADR 0090](../adr/0090-download-cache-and-inventory.md), [0154](../adr/0154-split-the-release-trains-and-add-maintenance.md)). It also removes the state of devices without a device file and the editor backups of deleted objects. `prune.go` keeps:
+The maintenance page lists what *Preview* would delete, and the button deletes exactly that ([ADR 0090](../adr/0090-download-cache-and-inventory.md), [0154](../adr/0154-split-the-release-trains-and-add-maintenance.md)). It also removes the state of devices without a device file and the history of deleted objects. The inventory is `bin/`; `config/`, `state/` and `cache/` are not inventories. `prune.go` keeps:
 
 - the resolved program of every plugin,
 - every version that a pin names,
@@ -97,4 +97,4 @@ The maintenance page lists what *Preview* would delete, and the button deletes e
 
 ## Decisions
 
-[ADR 0056](../adr/0056-repository-layout-and-release-trains.md) (release trains), [0147](../adr/0147-separate-server-plugin-and-firmware-releases.md) (separate releases), [0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md) (the image is primary), [0150](../adr/0150-start-a-release-from-the-actions-ui.md) (releases from the UI) · [0059](../adr/0059-firmware-bundle.md), [0061](../adr/0061-install-every-bundle-image.md), [0063](../adr/0063-constant-firmware-bundle-name.md) (the firmware bundle) · [0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md) (downloads and intervals) · [0075](../adr/0075-plugin-versions.md), [0107](../adr/0107-plugin-builds-reach-installations.md) (a version per plugin) · [0089](../adr/0089-release-channels.md) (channels and prereleases) · [0090](../adr/0090-download-cache-and-inventory.md) (cache and inventory) · [0101](../adr/0101-a-hint-about-a-newer-paperboy.md) (a hint about a newer Paperboy)
+[ADR 0056](../adr/0056-repository-layout-and-release-trains.md) (release trains), [0147](../adr/0147-separate-server-plugin-and-firmware-releases.md) (separate releases), [0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md) (the image is primary), [0150](../adr/0150-start-a-release-from-the-actions-ui.md) (releases from the UI) · [0059](../adr/0059-firmware-bundle.md), [0061](../adr/0061-install-every-bundle-image.md), [0063](../adr/0063-constant-firmware-bundle-name.md) (the firmware bundle) · [0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md) (downloads and intervals) · [0075](../adr/0075-plugin-versions.md), [0107](../adr/0107-plugin-builds-reach-installations.md) (a version per plugin) · [0089](../adr/0089-release-channels.md) (channels and prereleases) · [0090](../adr/0090-download-cache-and-inventory.md) (cache and inventory) · [0101](../adr/0101-a-hint-about-a-newer-paperboy.md) (a hint about a newer Paperboy) · [0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md) (the role-based layout, `bin/` and `cache/`)

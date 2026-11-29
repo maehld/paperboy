@@ -513,9 +513,9 @@ func filePreview(f editorPageFile, variants map[string]string, displays map[stri
 // is the page file.
 func pageFileName(name, label string) string {
 	if label == "" {
-		return "pages/" + name + ".yaml"
+		return "config/pages/" + name + ".yaml"
 	}
-	return "pages/" + name + "." + label + ".yaml"
+	return "config/pages/" + name + "." + label + ".yaml"
 }
 
 // noFile is the select value of a display type that no file of the page serves;

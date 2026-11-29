@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -70,9 +71,9 @@ type staleDevice struct {
 	SeenText string // when it was last seen
 }
 
-// backupSection is state/editor: up to editorBackups copies per object.
+// backupSection is state/history: up to historyRetention versions per object.
 type backupSection struct {
-	Dirs    int            // backup directories in total
+	Dirs    int            // history directories in total
 	Orphans []orphanBackup // directories whose object no longer exists
 }
 
@@ -147,13 +148,14 @@ func (s *Server) deviceSection(cfg *Config, now time.Time, loc *time.Location) d
 // backupSection finds the backup directories whose object is gone: a deleted
 // page, plan, device or display type leaves its copies behind.
 func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) backupSection {
-	root := filepath.Join(cfg.Dir, stateDirName, "editor")
+	root := cfg.HistoryDir
 	section := backupSection{}
 	kinds := map[string]string{
-		"pages":    cfg.Pages,
-		"plans":    cfg.Plans,
-		"devices":  cfg.DevicesDir,
-		"displays": cfg.DisplaysDir,
+		historyPages:    cfg.Pages,
+		historyPlans:    cfg.Plans,
+		historyDevices:  cfg.DevicesDir,
+		historyDisplays: cfg.DisplaysDir,
+		historyPlugins:  cfg.PluginConfigDir,
 	}
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -181,14 +183,18 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 			if err != nil {
 				continue
 			}
-			orphan := orphanBackup{Kind: kindDir.Name(), Label: labelDir.Name(), Files: len(copies)}
+			orphan := orphanBackup{Kind: kindDir.Name(), Label: labelDir.Name()}
 			var bytes int64
 			var newest time.Time
 			for _, c := range copies {
+				if c.IsDir() || !strings.HasSuffix(c.Name(), ".yaml") {
+					continue
+				}
 				info, err := c.Info()
 				if err != nil {
 					continue
 				}
+				orphan.Files++
 				bytes += info.Size()
 				if info.ModTime().After(newest) {
 					newest = info.ModTime()
@@ -238,7 +244,7 @@ func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request)
 		}
 	case "backups":
 		for _, old := range s.backupSection(cfg, s.now(), timezoneOf(cfg)).Orphans {
-			dir := filepath.Join(cfg.Dir, stateDirName, "editor", old.Kind, old.Label)
+			dir := filepath.Join(cfg.HistoryDir, old.Kind, old.Label)
 			if err := os.RemoveAll(dir); err != nil {
 				slog.Warn("editor backups not removable", "dir", dir, "error", err)
 				failed++

@@ -69,7 +69,8 @@ func (r Release) Asset(name string) (Asset, bool) {
 type Client struct {
 	Source string // https://github.com/maehld/paperboy, or the API base of a mirror
 	Token  string // optional bearer token
-	Dir    string // cache directory: <instance>/state/download
+	Dir    string // cache directory: <instance>/cache/releases/<train>
+	Tmp    string // staging directory: <instance>/cache/tmp; empty = write target+".part"
 	HTTP   *http.Client
 
 	mu   sync.Mutex
@@ -503,6 +504,12 @@ func (c *Client) download(ctx context.Context, rawURL, target string) error {
 		return fmt.Errorf("%s: %s", rawURL, resp.Status)
 	}
 	tmp := target + ".part"
+	if c.Tmp != "" {
+		if err := os.MkdirAll(c.Tmp, 0o755); err != nil {
+			return err
+		}
+		tmp = filepath.Join(c.Tmp, filepath.Base(target)+".part")
+	}
 	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err

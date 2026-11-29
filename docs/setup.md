@@ -4,49 +4,48 @@
 
 ## Instance directory
 
-Paperboy is configured with one instance directory, `-config <dir>` (default `.`). Its layout is fixed ([ADR 0037](adr/0037-instance-directory-layout.md), [ADR 0049](adr/0049-plugin-widgets.md)):
+Paperboy is configured with one instance directory, `-instance <dir>` (default `.`). Its layout is fixed ([ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)):
 
 ```text
 <dir>/
-  paperboy.yaml      configuration
-  displays/          display types <name>.yaml (ADR 0071)
-  pages/             pages <page>.yaml and the variants their map names
-  plans/             plans <name>.yaml
-  devices/           devices <id>.yaml (ADR 0070)
-  plugins/           plugin programs <plugin>-v<version>, e.g. from paperboy-plugins-<os>-<arch>.zip
-  firmware/          OTA images <hardware>-v<version>.bin (ADR 0043, 0060)
-  state/             written by Paperboy only
+  config/            yours; back it up
+    paperboy.yaml    the manifest, with format: 4
+    displays/        display types <name>.yaml (ADR 0071)
+    pages/           pages <page>.yaml and the variants their map names
+    plans/           plans <name>.yaml
+    devices/         devices <id>.yaml (ADR 0070)
+    plugins/         one plugin configuration per file <name>.yaml
+  bin/               installation; recreate it from a release or a build
+    plugins/         plugin programs <plugin>-v<version>, e.g. from paperboy-plugins-<os>-<arch>.zip
+    firmware/        OTA images <hardware>-v<version>.bin (ADR 0043, 0060)
+  state/             written by Paperboy only; back it up
     devices/         state of every MAC: <MAC>.json with API key, page cursor, battery and the address of the last contact (ADR 0080, 0083)
     plugins/         plugin state <id>/state.json and the declared blobs <id>/blobs/<name> (ADR 0081)
-    download/        cache per train: plugins/ and firmware/ with cache.json and one archive each, paperboy/ with cache.json only (ADR 0060, 0090, 0101)
-    editor/          backups of pages, plans, devices and display types written or deleted by the editor (ADR 0066, 0070, 0071, 0073)
+    history/         versions Paperboy wrote: <kind>/<label>/ with content and metadata (ADR 0183)
+    migrations/      snapshot of a v3 migration
+  cache/             never back it up
+    releases/        cache per train: plugins/ and firmware/ with cache.json and one archive each, paperboy/ with cache.json only (ADR 0060, 0090, 0101)
+    tmp/             download staging, emptied at startup
 ```
 
-- `paperboy.yaml`, `displays/`, `pages/`, `plans/`, `devices/`, `plugins/` and `firmware/` are yours. Paperboy only reads them. Only the download feature ([ADR 0060](adr/0060-download-from-releases.md)) adds plugin and firmware files there. The editor writes display types, pages, plans and devices through the API ([ADR 0066](adr/0066-page-and-plan-api.md), [0070](adr/0070-devices-in-their-own-files.md), [0071](adr/0071-display-types-in-files-of-their-own.md)).
-- `state/` is created at startup and is the only directory Paperboy writes. Back up `state/devices/`: it holds the API keys, page cursors, battery levels, the address of the last contact and last served pages. Without it, the devices get new keys on their next sync (401, then registration by MAC). A state file whose MAC no device file uses is unclaimed hardware. The devices tab of the editor shows it with *Claim* (asks first) and *Forget*. The state follows the MAC, so renaming or deleting a device file does not touch it.
+- `config/` is yours. Paperboy reads it, and the editor writes display types, pages, plans and devices through the API ([ADR 0066](adr/0066-page-and-plan-api.md), [0070](adr/0070-devices-in-their-own-files.md), [0071](adr/0071-display-types-in-files-of-their-own.md)). The download feature ([ADR 0060](adr/0060-download-from-releases.md)) writes into `bin/`, never into `config/`.
+- `bin/` is an installation: a release or a build creates it. The backup needs it only when it holds hand-built programs or images.
+- `state/` is created at startup. Back up `state/devices/`: it holds the API keys, page cursors, battery levels, the address of the last contact and last served pages. Without it, the devices get new keys on their next sync (401, then registration by MAC). A state file whose MAC no device file uses is unclaimed hardware. The devices tab of the editor shows it with *Claim* (asks first) and *Forget*. The state follows the MAC, so renaming or deleting a device file does not touch it.
+- `cache/` holds only time: release lists, archives and the staging of a download. Paperboy empties `cache/tmp/` at every start.
+- A v3 instance has no `config/` and no `format`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`. Add `--with-state` to copy `state/devices/` and `state/plugins/` into the snapshot too; the migration itself does not change them.
 
 ## Configuration
 
-`paperboy.yaml` is the only configuration format ([ADR 0026](adr/0026-konfiguration-als-yaml.md)) and lives in the instance directory. Paperboy parses the file strictly: an unknown key, a duplicate MAC address and an unsupported protocol reject the configuration. A plan that is missing or broken does not: Paperboy logs it and the device gets a notice page, because plan files may be added while the server runs ([ADR 0047](adr/0047-config-reload.md)).
+`config/paperboy.yaml` is the manifest ([ADR 0026](adr/0026-konfiguration-als-yaml.md), [ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Paperboy parses the file strictly: an unknown key, a duplicate MAC address and an unsupported protocol reject the configuration. A plan that is missing or broken does not: Paperboy logs it and the device gets a notice page, because plan files may be added while the server runs ([ADR 0047](adr/0047-config-reload.md)).
 
 ```yaml
+format: 4               # required; 4 is the current layout
 language: de            # de or en; default: system language
 timezone: Europe/Berlin # IANA zone; default: system timezone
-plugins:
-  calendar:              # the program is plugins/calendar-v1.0.0 or calendar on PATH (ADR 0060, 0075)
-    version: v1.0.0      # optional: pin plugins/calendar-v1.0.0, else the highest version
-    timeout: 1m          # per request; default 30s
-    env: { HTTPS_PROXY: "http://proxy:3128" }   # optional extra environment
-    config:              # sent to the plugin once after its start
-      caldav: https://caldav.icloud.com
-      user: me@icloud.com
-      password: ${PAPERBOY_CALDAV_PASSWORD}
 defaults:
   refresh: 5m          # regular interval; a plan refresh window may override it (ADR 0129 aligns the sleep)
-  battery: { warn_volts: 3.45, critical_volts: 3.3, hysteresis_volts: 0.1 }
 firmware:
-  update: auto         # auto or off (default); offers the images in firmware/ (ADR 0043)
-  min_battery_volts: 3.6
+  update: auto         # auto or off (default); offers the images in bin/firmware/ (ADR 0043)
   version: v1.0.0      # optional: pin the offered image version (ADR 0060)
 download:              # optional: fetch plugins and firmware from the releases and name a newer Paperboy (ADR 0060, 0101)
   source: https://github.com/maehld/paperboy
@@ -57,13 +56,26 @@ download:              # optional: fetch plugins and firmware from the releases 
 ui:                    # optional: the password of the operator UI (ADR 0096)
   password: ${PAPERBOY_UI_PASSWORD}
   hosts: [paperboy.local, 192.168.1.20]  # optional: host names the UI answers to (ADR 0136)
-# Display types are files under displays/ (ADR 0071); devices are files under devices/ (ADR 0070).
 ```
 
-- `plugins` declares the plugins ([ADR 0049](adr/0049-plugin-widgets.md)). `config` is the plugin's own section. String values expand `${VAR}` from the environment of Paperboy: an unset variable rejects the configuration, `$$` is a literal `$`, so secrets stay out of the file. The plugin checks its keys and rejects unknown ones. A rejected configuration appears as a notice in the cells of that plugin and in the log. The name `paperboy` is reserved for the built-in plugin.
+Each plugin has its own file, `config/plugins/<name>.yaml` ([ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)):
+
+```yaml
+# config/plugins/calendar.yaml
+version: v1.0.0      # optional: pin bin/plugins/calendar-v1.0.0, else the highest version
+timeout: 1m          # per request; default 30s
+env: { HTTPS_PROXY: "http://proxy:3128" }   # optional extra environment
+config:              # sent to the plugin once after its start
+  caldav: https://caldav.icloud.com
+  user: me@icloud.com
+  password: ${PAPERBOY_CALDAV_PASSWORD}
+```
+
+- The file name is the plugin name ([ADR 0049](adr/0049-plugin-widgets.md)). `config` is the plugin's own section. String values expand `${VAR}` from the environment of Paperboy: an unset variable rejects the configuration, `$$` is a literal `$`, so secrets stay out of the file. The plugin checks its keys and rejects unknown ones. A rejected configuration appears as a notice in the cells of that plugin and in the log. The name `paperboy` is reserved for the built-in plugin.
+- Battery thresholds are no longer configurable. The warning and the firmware update gate are code profiles per hardware type ([ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
 - `language` (`de` or `en`) selects the language of the built-in image texts, the number format and the language plugins draw in. Without it, Paperboy uses the system language (Windows UI language, otherwise `LANG`/`LC_ALL`/`LC_MESSAGES`) and falls back to English. `timezone` (IANA name) applies to plans and built-in dates; without it, Paperboy uses the system timezone.
-- `-config` names the instance directory (default `.`). Paperboy reads `<dir>/paperboy.yaml` and finds all other directories there. Paperboy rejects a file argument with an explanation and does not read a `.json` configuration.
-- Paperboy reloads the configuration on change without a restart ([ADR 0047](adr/0047-config-reload.md)). Handlers pick up a modified `paperboy.yaml` or a changed file under `displays/` or `devices/` on the next request. Plugins whose section changed are restarted, and their cached widgets are dropped. A broken file keeps the last valid configuration. If `paperboy.yaml` is not usable at startup in an existing instance directory, the server still starts in degraded mode. It serves no display types and no devices, and applies the file as soon as it loads, also when its mod time did not change. A wrong `-config` stays fatal.
+- `-instance` names the instance directory (default `.`). `-config` stays as a deprecated alias for one release. Paperboy reads `<dir>/config/paperboy.yaml` and finds all other directories there. Paperboy rejects a file argument with an explanation and does not read a `.json` configuration.
+- Paperboy reloads the configuration on change without a restart ([ADR 0047](adr/0047-config-reload.md)). Handlers pick up a modified manifest, a changed file under `config/displays/`, `config/devices/` or `config/plugins/` on the next request. Plugins whose section changed are restarted, and their cached widgets are dropped. A broken file keeps the last valid configuration. If the manifest is not usable at startup in an existing instance directory, the server still starts in degraded mode. It serves no display types and no devices, and applies the file as soon as it loads, also when its mod time did not change. A wrong `-instance` stays fatal.
 
 ## Operator UI
 
@@ -74,7 +86,7 @@ ui:
   password: ${PAPERBOY_UI_PASSWORD}
 ```
 
-- The password goes into `paperboy.yaml` through the environment, like every other secret; without `${…}` it would sit in the file in plain text.
+- The password goes into `config/paperboy.yaml` through the environment, like every other secret; without `${…}` it would sit in the file in plain text.
 - The browser shows its own login prompt, the user name is ignored. `curl -u :password http://…/api/devices` works for scripts. Requests without credentials answer `401` with a hint that names `ui.password`.
 - Without the `ui` section the UI stays open, as it was before this option existed. Paperboy warns at startup when the listener is not loopback and no password is set. A password added or changed later applies to the next request, without a restart.
 - A changed password ends the sessions of open tabs: their next request answers `401` and the browser asks again. There is no logout, because the browser keeps Basic credentials until it is closed; use a private window on a shared machine.
@@ -84,7 +96,7 @@ ui:
 
 ## Display types
 
-A display type is `displays/<name>.yaml` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md)). The file name is the name that a device uses as `display_type:` and that a page uses as a key in its `variants` map ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
+A display type is `config/displays/<name>.yaml` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md)). The file name is the name that a device uses as `display_type:` and that a page uses as a key in its `variants` map ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
 
 ```yaml
 kind: image
@@ -110,29 +122,28 @@ header:             # every image display type has a band (ADR 0168)
 - `rotation` turns the composed page clockwise before the firmware paints it: `0` keeps the orientation the firmware was built for, `90` and `270` suit a portrait page on a landscape panel, `180` turns a landscape page upside down. The value belongs to the physical mounting, so a device may override it in its own file.
 - `grid` is the grid a new image page of this type starts with, `[columns, rows]` from 1 to 80, default `6 × 8`. It belongs to the page, not to the panel: a page file keeps its own grid, so this default only decides where the editor starts. The editor suggests the coarsest grid whose cells are square, for example `8 × 6` for a 4:3 page and `10 × 6` for 5:3 ([ADR 0128](adr/0128-a-default-grid-per-display-type.md)). A text display rejects it.
 - Every image display type has a `header` band ([ADR 0168](adr/0168-a-header-band-per-display-type.md)). `height` is in points, 24 by default. The title and its `page_indicator` (default `true`) sit on the left. The right group is right-aligned: `temperature` and `humidity` (each a switch, shown when the device measures it), `clock` (`time`, `date`, `datetime` or `none`, default `time`) and `battery` (the gauge without a percentage). A page hides the band with `header: false`.
-- Create, edit and rename display types at `/ui/display-types` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md), [0079](adr/0079-rename-config-items.md)). The files stay the source of truth, so Paperboy picks up a hand edit on the next request. A rename moves `displays/<name>.yaml` and nothing else. The pages and devices that keep the old name stay editable. A device whose display type is missing answers with 503 until its file is fixed. A variant of a display type that is gone stays listed with its error. Delete works in the editor ([ADR 0073](adr/0073-edit-creates-and-deletes.md)). The confirmation names the pages and devices that keep pointing at the missing type, and a copy stays under `state/editor/`.
+- Create, edit and rename display types at `/ui/display-types` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md), [0079](adr/0079-rename-config-items.md)). The files stay the source of truth, so Paperboy picks up a hand edit on the next request. A rename moves `config/displays/<name>.yaml` and nothing else. The pages and devices that keep the old name stay editable. A device whose display type is missing answers with 503 until its file is fixed. A variant of a display type that is gone stays listed with its error. Delete works in the editor ([ADR 0073](adr/0073-edit-creates-and-deletes.md)). The confirmation names the pages and devices that keep pointing at the missing type, and a version stays under `state/history/`.
 - Paperboy needs at least one display type. Without one it rejects the configuration (see [Configuration](#configuration)). Several devices can share a display type. No device has to use a type. A page whose `variants` map names a type that is not configured is listed as usual: the entry is unused, and the editor shows it ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)).
 
 ## Devices
 
-A device is `devices/<id>.yaml` ([ADR 0070](adr/0070-devices-in-their-own-files.md)). The file name is the stable device ID (a-z, 0-9, `-`). It appears in logs and in `GET /api/devices`, while its state lives under its MAC in `state/devices/` ([ADR 0080](adr/0080-device-state-per-mac.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
+A device is `config/devices/<id>.yaml` ([ADR 0070](adr/0070-devices-in-their-own-files.md)). The file name is the stable device ID (a-z, 0-9, `-`). It appears in logs and in `GET /api/devices`, while its state lives under its MAC in `state/devices/` ([ADR 0080](adr/0080-device-state-per-mac.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
 
 ```yaml
 display_type: e1001
 protocol: paperboy      # the default; devices running the Paperboy firmware (ADR 0042)
 mac: "AA:BB:CC:DD:EE:01"
-plan: standard          # plans/standard.yaml; without one a notice page
+plan: standard          # config/plans/standard.yaml; without one a notice page
 refresh: 10m            # optional, else defaults.refresh
 power: mains            # optional, overrides the display type (E1001 on USB, ADR 0051)
 rotation: 0             # optional, overrides the display type (ADR 0102)
-battery: { warn_volts: 3.5 }   # optional; empty values inherit defaults.battery
 firmware: hold          # optional: keep the device on its firmware (ADR 0043)
 actions: allow          # optional: allow (default) or deny actions (ADR 0162)
 touch: false            # optional: run widget actions with a tap (ADR 0162)
 ```
 
 - `protocol` accepts only `paperboy` (the default): devices running the Paperboy firmware ([ADR 0042](adr/0042-device-protocol.md)). Paperboy rejects `trmnl` and `opendisplay` (both removed) and `text-http`/`image-http` (the device API replaced them, [ADR 0044](adr/0044-text-displays-on-the-device-api.md)).
-- `plan` should name an existing `plans/<name>.yaml`. Paperboy logs a missing or broken plan and shows a notice page instead of rejecting the configuration, so you can add a plan file while the server runs ([ADR 0047](adr/0047-config-reload.md)). Without `plan`, the device shows a notice page in the configured language (*No plan configured* / *Kein Plan konfiguriert*).
+- `plan` should name an existing `config/plans/<name>.yaml`. Paperboy logs a missing or broken plan and shows a notice page instead of rejecting the configuration, so you can add a plan file while the server runs ([ADR 0047](adr/0047-config-reload.md)). Without `plan`, the device shows a notice page in the configured language (*No plan configured* / *Kein Plan konfiguriert*).
 - Create and assign devices in the editor at `/ui/devices` ([ADR 0070](adr/0070-devices-in-their-own-files.md)). The files stay the source of truth, so Paperboy picks up a hand edit on the next request.
 - Paperboy keeps the source address of the last register, sync or text poll in the state file of the device (`client_ip`, [ADR 0083](adr/0083-device-address.md)). It shows the address on the dashboard, in the devices tab and in `GET /api/devices`. The address comes from the connection, never from a header, so a reverse proxy in front of Paperboy would show its own address.
 - Pages and notice pages go only to a device that identifies itself with its key ([ADR 0097](adr/0097-page-downloads-take-the-device-key.md)); the firmware sends it with the image download. A key only reaches pages of its own display type. The dashboard shows the last served image through the UI route `/api/devices/<id>/image`, which needs `ui.password` like the rest of the operator UI.

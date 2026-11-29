@@ -14,7 +14,10 @@
 !/plugins/cmd/*/VERSION
 
 # Configuration with token, operator content and service state of a local
-# instance (ADR 0037); the old displayd locations stay ignored.
+# instance (ADR 0183). The v3 locations stay ignored, so an unmigrated
+# checkout does not commit them.
+/config/
+/cache/
 /paperboy.yaml
 /paperboy.json
 /pages/

@@ -1,6 +1,8 @@
 package paperboy
 
 import (
+	"go.yaml.in/yaml/v3"
+
 	"archive/zip"
 	"bytes"
 	"context"
@@ -132,9 +134,13 @@ plugins:
 func testDownloadServer(t *testing.T, config string) *Server {
 	t.Helper()
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), textPage("eins"))
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), "pages: [eins]\n")
-	writeConfig(t, dir, config)
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), textPage("eins"))
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
+	manifest, plugin := splitTestPlugins(t, config)
+	writeConfig(t, dir, manifest)
+	for name, text := range plugin {
+		writePluginConfig(t, dir, name, text)
+	}
 	writeDisplayFile(t, dir, "e1001", timezoneDisplay)
 	writeDeviceFile(t, dir, "flur", planDeviceFile)
 	return configServer(t, dir)
@@ -167,6 +173,10 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	// nothing about the hardware a device reports (ADR 0061).
 	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-v1.0.0.bin")); err != nil {
 		t.Fatalf("image of an unconfigured hardware type missing: %v", err)
+	}
+	// The archives are staged in cache/tmp and leave nothing behind.
+	if entries, err := os.ReadDir(cfg.TmpDir); err != nil || len(entries) != 0 {
+		t.Fatalf("download staging not empty: %v %v", entries, err)
 	}
 	// The host now runs the downloaded program (spec changed, ADR 0049).
 	spec := cfg.pluginSpecs()["testplugin"]
@@ -454,11 +464,11 @@ func TestDownloadInterval(t *testing.T) {
 }
 
 func TestDownloadIntervalValidation(t *testing.T) {
-	cfg, _, err := loadConfig(t, downloadConfigInterval(t, "https://example.invalid", "", "", ""))
+	cfg, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "", "")))
 	if err != nil || cfg.Download.Interval != defaultDownloadInterval {
 		t.Fatalf("default interval: %v %v", cfg, err)
 	}
-	if _, _, err := loadConfig(t, downloadConfigInterval(t, "https://example.invalid", "", "", "  interval: 30m\n")); err == nil ||
+	if _, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "", "  interval: 30m\n"))); err == nil ||
 		!strings.Contains(err.Error(), "at least 1h") {
 		t.Fatalf("short interval: %v", err)
 	}
@@ -759,17 +769,17 @@ func TestDownloadChannelSkipsPrereleaseInAStableRelease(t *testing.T) {
 
 // TestDownloadChannelValidation checks the two keys and their defaults.
 func TestDownloadChannelValidation(t *testing.T) {
-	cfg, _, err := loadConfig(t, downloadConfig(t, "https://example.invalid", "", ""))
+	cfg, _, err := loadConfig(t, withoutPlugins(t, downloadConfig(t, "https://example.invalid", "", "")))
 	if err != nil || cfg.Download.PluginChannel != channelStable || cfg.Download.FirmwareChannel != channelStable {
 		t.Fatalf("default channels: %+v %v", cfg.Download, err)
 	}
-	cfg, _, err = loadConfig(t, downloadConfigInterval(t, "https://example.invalid", "", "",
-		"  plugin_channel: latest\n"))
+	cfg, _, err = loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "",
+		"  plugin_channel: latest\n")))
 	if err != nil || cfg.Download.PluginChannel != channelLatest || cfg.Download.FirmwareChannel != channelStable {
 		t.Fatalf("one key alone: %+v %v", cfg.Download, err)
 	}
-	if _, _, err := loadConfig(t, downloadConfigInterval(t, "https://example.invalid", "", "",
-		"  firmware_channel: beta\n")); err == nil || !strings.Contains(err.Error(), "expected stable or latest") {
+	if _, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "",
+		"  firmware_channel: beta\n"))); err == nil || !strings.Contains(err.Error(), "expected stable or latest") {
 		t.Fatalf("unknown channel: %v", err)
 	}
 }
@@ -788,7 +798,7 @@ func TestDownloadCacheKeepsOneFilePerTrain(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, train := range []string{"plugins", "firmware"} {
-			dir := filepath.Join(s.config().Dir, "state", "download", train)
+			dir := filepath.Join(s.config().ReleasesDir, train)
 			files := cacheFiles(t, dir)
 			if len(files) != 1 {
 				t.Fatalf("%s cache: %v", train, files)
@@ -828,4 +838,44 @@ func cacheFiles(t *testing.T, dir string) []string {
 		}
 	}
 	return out
+}
+
+// splitTestPlugins separates a test manifest from its inline plugins section,
+// so the download tests can still name a plugin inline (ADR 0183).
+func splitTestPlugins(t *testing.T, text string) (string, map[string]string) {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Content) == 0 {
+		return text, nil
+	}
+	root := doc.Content[0]
+	plugins := map[string]string{}
+	if node := mappingValue(root, "plugins"); node != nil && node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			name := node.Content[i].Value
+			value := node.Content[i+1]
+			out, err := marshalDocument(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{value}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plugins[name] = string(out)
+		}
+		removeMappingKey(root, "plugins")
+	}
+	out, err := marshalDocument(&doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out), plugins
+}
+
+// withoutPlugins removes the inline plugins section that the download tests
+// use for convenience, so a manifest can go through the v4 loader (ADR 0183).
+func withoutPlugins(t *testing.T, config string) string {
+	t.Helper()
+	manifest, _ := splitTestPlugins(t, config)
+	return manifest
 }

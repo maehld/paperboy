@@ -98,10 +98,9 @@ type Device struct {
 	MAC     string
 	Profile string // display type
 	Refresh Duration
-	Battery *Battery // overrides the defaults
-	Plan    string   // page plan under plans/; empty = notice page
-	Hold    bool     // firmware: hold keeps the device on its firmware version (ADR 0043)
-	Power   string   // auto, battery or mains; empty = the display type's (ADR 0051)
+	Plan    string // page plan under config/plans/; empty = notice page
+	Hold    bool   // firmware: hold keeps the device on its firmware version (ADR 0043)
+	Power   string // auto, battery or mains; empty = the display type's (ADR 0051)
 	// Actions allows the device to run actions: "allow" (default) or "deny".
 	Actions string
 	// Touch says the operator wants the device's digitiser used. Empty = use
@@ -122,9 +121,8 @@ type Device struct {
 // FirmwareConfig controls firmware updates offered in the sync (ADR 0043) and
 // which images Paperboy downloads (ADR 0060).
 type FirmwareConfig struct {
-	Update          string  // "auto" or "off"
-	MinBatteryVolts float64 // no offer below this voltage
-	Version         string  // pinned image version ("v1.0.0" or "1.0.0"); empty = newest
+	Update  string // "auto" or "off"
+	Version string // pinned image version ("v1.0.0" or "1.0.0"); empty = newest
 }
 
 // DownloadConfig enables fetching plugins and firmware from releases (ADR 0060).
@@ -150,56 +148,8 @@ const (
 	firmwareAuto         = "auto"
 	firmwareOff          = "off"
 	firmwareHold         = "hold"
-	defaultFirmwareVolts = 3.6
 	firmwareFailureLimit = 3 // failed attempts per version before the offer stops
-	firmwareDirName      = "firmware"
 )
-
-// Battery configures the low-battery warning (ADR 0020). A threshold
-// of 0 disables that stage.
-type Battery struct {
-	WarnVolts       float64 `yaml:"warn_volts" json:"warn_volts"`             // banner on every page below this
-	CriticalVolts   float64 `yaml:"critical_volts" json:"critical_volts"`     // full-screen warning below this
-	HysteresisVolts float64 `yaml:"hysteresis_volts" json:"hysteresis_volts"` // a stage ends this far above its threshold; 0 = 0.1
-}
-
-func (b *Battery) validate(owner string) error {
-	if b == nil {
-		return nil
-	}
-	if b.WarnVolts < 0 || b.CriticalVolts < 0 || b.HysteresisVolts < 0 || b.WarnVolts > 5 || b.CriticalVolts > 5 {
-		return fmt.Errorf("%s: invalid battery thresholds", owner)
-	}
-	if b.WarnVolts > 0 && b.CriticalVolts > 0 && b.CriticalVolts >= b.WarnVolts {
-		return fmt.Errorf("%s: critical_volts must be below warn_volts", owner)
-	}
-	if b.HysteresisVolts == 0 {
-		b.HysteresisVolts = 0.1
-	}
-	return nil
-}
-
-// mergeBattery lets a device override single default thresholds; zero values
-// keep the default.
-func mergeBattery(base, override *Battery) *Battery {
-	if override == nil || base == nil {
-		if override != nil {
-			return override
-		}
-		return base
-	}
-	merged := *base
-	if override.WarnVolts > 0 {
-		merged.WarnVolts = override.WarnVolts
-	}
-	if override.CriticalVolts > 0 {
-		merged.CriticalVolts = override.CriticalVolts
-	}
-	if override.HysteresisVolts > 0 {
-		merged.HysteresisVolts = override.HysteresisVolts
-	}
-	return &merged
-}
 
 const (
 	TypePaperboy = "paperboy"
@@ -211,41 +161,27 @@ const (
 	actionsDeny  = "deny"
 )
 
-// Fixed names of the instance directory (ADR 0037).
+// devicesStateDirName holds one state file per MAC (ADR 0080); the legacy
+// devices.json is no longer read.
 const (
-	configFileName  = "paperboy.yaml"
-	pagesDirName    = "pages"
-	plansDirName    = "plans"
-	displaysDirName = "displays"
-	devicesDirName  = "devices"
-	pluginsDirName  = "plugins"
-	stateDirName    = "state"
-	// devicesStateDirName holds one state file per MAC (ADR 0080); the legacy
-	// devices.json is no longer read.
 	devicesStateDirName   = "devices"
 	legacyDevicesFileName = "devices.json"
 	dataFileName          = "data.json"
 )
 
-// Config is the validated runtime configuration.
+// Config is the validated runtime configuration. Its Layout names the paths of
+// the instance directory (ADR 0183).
 type Config struct {
-	Dir         string         // instance directory from -config; holds pages, plans, plugins and state (ADR 0037, 0049)
-	Language    string         // "de" or "en"; built-in texts and number formats
-	Timezone    *time.Location // plans and built-in dates
-	Refresh     Duration       // default interval of a device; a plan refresh window may override it
-	Pages       string         // page templates: <dir>/pages
-	Plans       string         // page plans: <dir>/plans
-	DisplaysDir string         // display type files: <dir>/displays (ADR 0071)
-	DevicesDir  string         // device files: <dir>/devices (ADR 0070)
-	PluginsDir  string         // plugin programs: <dir>/plugins (ADR 0049)
-	FirmwareDir string         // firmware images: <dir>/firmware (ADR 0043)
-	Firmware    FirmwareConfig
-	Download    *DownloadConfig // nil = fetch nothing (ADR 0060)
-	Profiles    map[string]Profile
-	Devices     []Device
-	Plugins     []Plugin // plugins (ADR 0049)
-	Battery     *Battery // default low-battery warning; nil = off
-	UI          UIConfig // operator UI password (ADR 0096)
+	Layout
+	Language string         // "de" or "en"; built-in texts and number formats
+	Timezone *time.Location // plans and built-in dates
+	Refresh  Duration       // default interval of a device; a plan refresh window may override it
+	Firmware FirmwareConfig
+	Download *DownloadConfig // nil = fetch nothing (ADR 0060)
+	Profiles map[string]Profile
+	Devices  []Device
+	Plugins  []Plugin // plugins (ADR 0049)
+	UI       UIConfig // operator UI password (ADR 0096)
 
 	// degraded marks a start without a usable paperboy.yaml (ADR 0047). Such a
 	// configuration is retried from disk even when the file did not change.
@@ -275,14 +211,6 @@ type Plugin struct {
 
 // texts returns the built-in image texts for the configured language.
 func (c *Config) texts() texts { return texts{language: c.Language} }
-
-// battery returns the effective battery warning settings for d, or nil.
-func (c *Config) battery(d *Device) *Battery {
-	if d.Battery != nil {
-		return d.Battery
-	}
-	return c.Battery
-}
 
 // power returns the effective power source of d (ADR 0051): the device's
 // setting, else the display type's; auto takes what the hardware reported
@@ -340,8 +268,9 @@ type downloadFile struct {
 	FirmwareChannel string   `yaml:"firmware_channel"` // stable or latest (ADR 0089)
 }
 
-// fileConfig mirrors paperboy.yaml.
+// fileConfig mirrors config/paperboy.yaml, the instance manifest (ADR 0183).
 type fileConfig struct {
+	Format   int    `yaml:"format"`    // 4; a missing value is a v3 instance
 	Language string `yaml:"language"`  // de or en; default: system language
 	Timezone string `yaml:"timezone"`  // IANA name; default: system timezone
 	Server   any    `yaml:"server"`    // removed in v2; rejected with a hint
@@ -350,27 +279,31 @@ type fileConfig struct {
 		Refresh     Duration `yaml:"refresh"`
 		PageTimeout any      `yaml:"page_timeout"`       // removed by ADR 0130; rejected with a hint
 		MenuShow    any      `yaml:"menu_show_duration"` // removed by ADR 0161; rejected with a hint
-		Battery     *Battery `yaml:"battery"`
+		Battery     any      `yaml:"battery"`            // removed by ADR 0183; rejected with a hint
 	} `yaml:"defaults"`
 	Firmware struct {
-		Update          string  `yaml:"update"`
-		MinBatteryVolts float64 `yaml:"min_battery_volts"`
-		Version         string  `yaml:"version"` // pin for downloads and offers (ADR 0060)
+		Update          string `yaml:"update"`
+		MinBatteryVolts any    `yaml:"min_battery_volts"` // removed by ADR 0183; rejected with a hint
+		Version         string `yaml:"version"`           // pin for downloads and offers (ADR 0060)
 	} `yaml:"firmware"`
 	Download *downloadFile `yaml:"download"`
 	UI       struct {
 		Password string   `yaml:"password"` // operator UI password (ADR 0096)
 		Hosts    []string `yaml:"hosts"`    // host names the UI answers to (ADR 0136)
 	} `yaml:"ui"`
-	Plugins map[string]struct {
-		Command any               `yaml:"command"` // removed by ADR 0060; rejected with a hint
-		Version string            `yaml:"version"` // downloaded/pinned program version
-		Timeout Duration          `yaml:"timeout"`
-		Env     map[string]string `yaml:"env"`
-		Config  map[string]any    `yaml:"config"`
-	} `yaml:"plugins"`
-	DisplayTypes any `yaml:"display_types"` // moved to displays/ (ADR 0071); rejected with a hint
+	Plugins      any `yaml:"plugins"`       // moved to config/plugins/<name>.yaml (ADR 0183)
+	DisplayTypes any `yaml:"display_types"` // moved to config/displays/ (ADR 0071); rejected with a hint
 	Devices      any `yaml:"devices"`       // removed by ADR 0070; rejected with a hint
+}
+
+// pluginFile mirrors config/plugins/<name>.yaml (ADR 0183): the old section of
+// that plugin, with the name in the file name instead of the document.
+type pluginFile struct {
+	Command any               `yaml:"command"` // removed by ADR 0060; rejected with a hint
+	Version string            `yaml:"version"` // downloaded/pinned program version
+	Timeout Duration          `yaml:"timeout"`
+	Env     map[string]string `yaml:"env"`
+	Config  map[string]any    `yaml:"config"`
 }
 
 // hasSection reports whether the document names a top-level key, even without a
@@ -393,7 +326,7 @@ func (c *Config) pluginSpecs() map[string]widget.Spec {
 		}
 		out[p.Name] = widget.Spec{Name: p.Name, Command: command, Version: version,
 			Timeout: time.Duration(p.Timeout), Env: env, Dir: c.PluginsDir, Config: p.Config,
-			StateDir: filepath.Join(c.Dir, stateDirName, pluginsDirName, p.Name)}
+			StateDir: filepath.Join(c.StateDir, pluginsDirName, p.Name)}
 	}
 	return out
 }
