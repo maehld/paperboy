@@ -6,7 +6,7 @@
 
 Paperboy serves its operator pages on the same address as the device API. They need no token (see [Security](#security)). The overview, the stats page and the two release trains poll themselves and update in place, so a tick does not reload the document ([ADR 0106](adr/0106-self-updating-pages-with-htmx.md)); without JavaScript they stay readable but stop updating.
 
-A rail on the left names the sections: Devices, Pages, Plans, Plugins and System ([ADR 0152](adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md)). `⌘K` or `Ctrl+K` opens a search over the sections and the objects of the instance and jumps to one. The *Styleguide* under System shows every token and component. The rail groups Overview, Pages and Plans above *Configuration* (Devices, Display types, Playground) and *System* (Plugins, Firmware, Maintenance, Stats, Styleguide, About). The top bar carries the logo, the breadcrumb that names the way back, the running build and the theme toggle. The theme follows the operating system; the toggle switches between light and dark and the browser remembers the choice.
+A rail on the left names the sections: Devices, Pages, Plans, Plugins and System ([ADR 0152](adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md)). `⌘K` or `Ctrl+K` opens a search over the sections and the objects of the instance and jumps to one. The *Styleguide* under System shows every token and component. The rail groups Overview, Pages and Plans above *Configuration* (Manifest, Plugin files, Devices, Display types, Playground) and *System* (Plugins, Firmware, History, Maintenance, Stats, Styleguide, About). The top bar carries the logo, the breadcrumb that names the way back, the running build and the theme toggle. The theme follows the operating system; the toggle switches between light and dark and the browser remembers the choice.
 
 ### Devices
 
@@ -85,6 +85,16 @@ The devices tab lists the files under `config/devices/` with display type, MAC, 
 The display type list holds the files under `config/displays/` with kind, size, `ppi` or `charset`, gray levels and power, and creates new types in a dialog. `/ui/display-types/<name>` edits one ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md)) with the fields of its kind, the rotation of an image display ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)), the physical size computed from `ppi`, the pages that name a variant for it and the devices that reference it, and the current file text.
 
 The `ppi` field has a helper. It converts the diagonal of the panel in inches or one side of its active area in millimetres into `ppi` from the pixel size in the form. It says so when the two disagree, because an inch diagonal is usually rounded. *Rename* moves only the file ([ADR 0079](adr/0079-rename-config-items.md), [0110](adr/0110-pages-serve-their-kind-and-name-variants.md)). *Delete* removes the file after naming the pages and devices that reference it ([ADR 0073](adr/0073-edit-creates-and-deletes.md)).
+
+#### Config editor
+
+`/ui/config` edits the manifest ([ADR 0184](adr/0184-a-config-editor-and-a-history-restore.md)): language, timezone, the default refresh, the firmware update and its pin, the download section and the UI password and hosts. `format` stays read-only, because a change is a migration. `/ui/config/plugins` lists the plugin files and opens a new name; `/ui/config/plugins/<name>` edits `version`, `timeout`, `env` as `KEY=value` lines and the plugin's `config` block. A new file is only created when the name resolves to a program.
+
+Every page shows the form next to the raw YAML. A save validates with the runtime loader and names the line of a parse error, checks the hash and answers `409` on a file that changed on disk, replaces the file atomically and keeps the version it overwrites. A form save changes the YAML nodes, so comments survive and an untouched field keeps its spelling. A `${VAR}` reference stays raw and shows only the reference; an unset variable fails the save. A literal secret stays hidden in the form and shows as `$PAPERBOY_STORED_SECRET` in the raw text. A read-only `config/` shows a read-only state, and a save answers `403`. The watcher applies a save like a hand edit, so no reload is needed.
+
+#### History
+
+`/ui/history` lists every object with versions ([ADR 0184](adr/0184-a-config-editor-and-a-history-restore.md)). `/ui/history/<kind>/<label>` lists the versions of one object, newest first, with time, source and hash. A version opens read-only; *Restore* writes it back through the normal write path and keeps a version of the content it replaces, so the restore can be undone. An object whose file is gone keeps its versions and is marked *gone*; the history card on Maintenance links it.
 
 ## Device API
 
