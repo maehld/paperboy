@@ -317,6 +317,16 @@ func historySources(versions []historyVersion) string {
 	return strings.Join(out, ", ")
 }
 
+// displayHistoryVersion redacts a stored literal secret in a manifest version
+// before the page or the API shows it. The restore keeps the raw bytes (ADR
+// 0184).
+func displayHistoryVersion(kind string, v historyVersion) historyVersion {
+	if kind == historyConfig {
+		v.Content = []byte(historyYAML(kind, v.Content))
+	}
+	return v
+}
+
 // validateHistoryData checks bytes as the runtime reads that kind of file, so a
 // restore never writes a file the loader rejects.
 func validateHistoryData(cfg *Config, kind, label string, data []byte) error {
@@ -349,6 +359,17 @@ func validateHistoryData(cfg *Config, kind, label string, data []byte) error {
 		}
 		if err := f.validate(label); err != nil {
 			return err
+		}
+		// The self-contained checks of the loader: protocol, MAC, refresh,
+		// power, rotation, plan and actions. A missing display type stays
+		// allowed, because the loader marks that device with a Problem
+		// (ADR 0079, 0184).
+		dev := f.device(label)
+		if err := cfg.normalizeDevice(&dev); err != nil {
+			return err
+		}
+		if p, ok := cfg.Profiles[dev.Profile]; ok {
+			return checkDeviceRotation(&dev, p)
 		}
 		return nil
 	case historyDisplays:
@@ -396,12 +417,7 @@ func (s *Server) restoreHistoryVersion(cfg *Config, kind, label, stamp, hash str
 	if current.exists && bytes.Equal(current.data, version.Content) {
 		return version, 0, nil
 	}
-	if current.exists {
-		if err := s.recordHistory(cfg, kind, label, current.data, historySourceUI); err != nil {
-			return version, http.StatusInternalServerError, fmt.Errorf("cannot keep a version of the %s: %w", noun, err)
-		}
-	}
-	if err := writeAtomic(target, version.Content); err != nil {
+	if err := s.keepAndWrite(cfg, current, kind, label, version.Content, noun); err != nil {
 		return version, writeStatus(err), err
 	}
 	return version, 0, nil
@@ -545,9 +561,7 @@ func (s *Server) handleHistoryObject(w http.ResponseWriter, r *http.Request) {
 			renderHistoryDetail(w, v, http.StatusNotFound)
 			return
 		}
-		if kind == historyConfig {
-			chosen.Content = []byte(historyYAML(kind, chosen.Content))
-		}
+		chosen = displayHistoryVersion(kind, chosen)
 		v.Selected = &chosen
 	}
 	if r.URL.Query().Get("restored") != "" {
@@ -595,6 +609,7 @@ func renderRestoreError(s *Server, w http.ResponseWriter, r *http.Request, kind,
 		v.OpenURL = historyOpenURL(kind, label)
 	}
 	if version.Stamp != "" {
+		version = displayHistoryVersion(kind, version)
 		v.Selected = &version
 	}
 	renderHistoryDetail(w, v, status)
@@ -633,6 +648,18 @@ func (s *Server) handleHistoryObjectAPI(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleHistoryVersionAPI(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	kind, label, stamp := r.PathValue("kind"), r.PathValue("label"), r.PathValue("version")
+	if !historyKindValid(kind) {
+		writeAPIError(w, http.StatusNotFound, "unknown history kind %q", kind)
+		return
+	}
+	if _, _, err := historyTargetPath(cfg, kind, label); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	if !validHistoryStamp(stamp) {
+		writeAPIError(w, http.StatusBadRequest, "version %q: expected the number of the version", stamp)
+		return
+	}
 	version, err := readHistoryVersion(cfg, kind, label, stamp, timezoneOf(cfg))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

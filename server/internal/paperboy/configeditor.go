@@ -189,6 +189,8 @@ type manifestState struct {
 	// Redacted says that YAML shows a marker instead of a stored literal
 	// secret; a save with the marker keeps the value (ADR 0184).
 	Redacted bool `json:"redacted,omitempty"`
+	// Missing says that there is no config/paperboy.yaml; a raw save creates it.
+	Missing bool `json:"missing,omitempty"`
 }
 
 // manifestSave is the body of a manifest write: the form with the hash of the
@@ -297,16 +299,9 @@ func compactDuration(d time.Duration) string {
 		fmt.Fprintf(&b, "%dm", m)
 		d -= m * time.Minute
 	}
-	if s := d / time.Second; s > 0 {
-		fmt.Fprintf(&b, "%ds", s)
-		d -= s * time.Second
-	}
 	if d > 0 {
-		if b.Len() == 0 {
-			b.WriteString(d.String())
-		} else {
-			b.WriteString(strconv.FormatInt(int64(d), 10) + "ns")
-		}
+		// Seconds with a decimal read as the file does: 0.5s, not 500000000ns.
+		b.WriteString(strconv.FormatFloat(float64(d)/float64(time.Second), 'f', -1, 64) + "s")
 	}
 	if neg {
 		return "-" + b.String()
@@ -316,7 +311,7 @@ func compactDuration(d time.Duration) string {
 
 // manifestFormFrom turns the parsed manifest into the form. It keeps every
 // value raw, so no `${VAR}` is expanded.
-func manifestFormFrom(f *fileConfig) *manifestFormState {
+func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 	st := &manifestFormState{
 		Language:        f.Language,
 		Timezone:        f.Timezone,
@@ -324,6 +319,9 @@ func manifestFormFrom(f *fileConfig) *manifestFormState {
 		FirmwareUpdate:  f.Firmware.Update,
 		FirmwareVersion: f.Firmware.Version,
 		UI:              uiState{Hosts: append([]string{}, f.UI.Hosts...)},
+	}
+	if downloadEnabled {
+		st.Download = &downloadState{}
 	}
 	if f.Download != nil {
 		st.Download = &downloadState{
@@ -345,8 +343,13 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 	if err != nil && !missing {
 		return manifestState{}, err
 	}
-	st := manifestState{Kind: "manifest", Path: relativePath(cfg, path), Hash: fileHash(data),
-		YAML: string(data), ReadOnly: !writableFor(cfg.ManifestPath())}
+	st := manifestState{Kind: "manifest", Path: relativePath(cfg, path),
+		YAML: string(data), ReadOnly: !writableFor(cfg.ManifestPath()), Missing: missing}
+	// A missing file has no hash: the empty string is what creates it
+	// (ADR 0066, 0184). The hash of empty content would read as a stale file.
+	if !missing {
+		st.Hash = fileHash(data)
+	}
 	if redacted, changed := redactManifestSecrets(data); changed {
 		st.YAML, st.Redacted = redacted, true
 	}
@@ -359,7 +362,9 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 		return st, nil
 	}
 	st.Format = f.Format
-	st.Form = manifestFormFrom(f)
+	// A bare "download:" means the section is enabled with every default
+	// (ADR 0060); the form mirrors that switch.
+	st.Form = manifestFormFrom(f, f.Download != nil || hasKey(data, "download"))
 	st.PasswordRef, st.PasswordSet = secretReference(f.UI.Password)
 	if f.Download != nil {
 		st.TokenRef, st.TokenSet = secretReference(f.Download.Token)
@@ -429,20 +434,24 @@ func restoreManifestSecrets(cfg *Config, data []byte) ([]byte, error) {
 	var failed bool
 	restore := func(section, key string) {
 		m := root
-		cur := currentRoot
 		if section != "" {
 			m = mappingValue(root, section)
-			cur = mappingValue(currentRoot, section)
 		}
-		if m == nil || cur == nil {
-			failed = true
-			return
+		if m == nil {
+			return // the section is absent, so there is nothing to restore
 		}
 		node := mappingValue(m, key)
 		if node == nil || node.Value != storedSecretMarker {
 			return
 		}
-		stored := mappingValue(cur, key)
+		cur := currentRoot
+		if section != "" {
+			cur = mappingValue(currentRoot, section)
+		}
+		var stored *yaml.Node
+		if cur != nil {
+			stored = mappingValue(cur, key)
+		}
 		if stored == nil || stored.Value == "" || stored.Value == storedSecretMarker {
 			failed = true
 			return
@@ -527,7 +536,7 @@ func ensureMapping(m *yaml.Node, key string) *yaml.Node {
 // setScalar writes a string under key. An empty value removes the key, so the
 // default of the loader applies. An unchanged value stays untouched, which keeps
 // its comments and its spelling.
-func setScalar(m *yaml.Node, key, value string) {
+func setScalar(m *yaml.Node, key, value string) bool {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value != key {
 			continue
@@ -535,23 +544,24 @@ func setScalar(m *yaml.Node, key, value string) {
 		node := m.Content[i+1]
 		if value == "" {
 			if isNullNode(node) || node.Kind == yaml.ScalarNode && node.Value == "" {
-				return
+				return false
 			}
 			removeMappingKey(m, key)
-			return
+			return true
 		}
 		if node.Kind == yaml.ScalarNode && node.Value == value && node.Tag == "!!str" {
-			return
+			return false
 		}
 		node.Kind, node.Tag, node.Value, node.Style = yaml.ScalarNode, "!!str", value, 0
 		node.Content = nil
-		return
+		return true
 	}
 	if value == "" {
-		return
+		return false
 	}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value})
+	return true
 }
 
 // setNestedScalar writes a string below a section, e.g. defaults.refresh. The
@@ -569,34 +579,35 @@ func setNestedScalar(root *yaml.Node, section, key, value string) {
 
 // setSequence writes a list of strings under key. An empty list removes the
 // key; an unchanged list stays untouched.
-func setSequence(m *yaml.Node, key string, values []string) {
+func setSequence(m *yaml.Node, key string, values []string) bool {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value != key {
 			continue
 		}
 		node := m.Content[i+1]
 		if node.Kind == yaml.SequenceNode && sameStrings(node, values) {
-			return
+			return false
 		}
 		if len(values) == 0 {
 			removeMappingKey(m, key)
-			return
+			return true
 		}
 		seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		for _, v := range values {
 			seq.Content = append(seq.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v})
 		}
 		replaceMappingValue(m, key, seq)
-		return
+		return true
 	}
 	if len(values) == 0 {
-		return
+		return false
 	}
 	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for _, v := range values {
 		seq.Content = append(seq.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v})
 	}
 	replaceMappingValue(m, key, seq)
+	return true
 }
 
 func sameStrings(node *yaml.Node, values []string) bool {
@@ -628,42 +639,47 @@ func normalizeHosts(hosts []string) []string {
 
 // applyManifestForm writes the form into the document. It compares with the
 // state the file had, so an untouched field keeps its exact text and comments.
-func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormState) {
+func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormState) bool {
+	changed := false
 	if want.Language != have.Language {
-		setScalar(root, "language", want.Language)
+		changed = setScalar(root, "language", want.Language) || changed
 	}
 	if want.Timezone != have.Timezone {
-		setScalar(root, "timezone", want.Timezone)
+		changed = setScalar(root, "timezone", want.Timezone) || changed
 	}
 	if want.Refresh != have.Refresh {
 		setNestedScalar(root, "defaults", "refresh", want.Refresh)
+		changed = true
 	}
 	if want.FirmwareUpdate != have.FirmwareUpdate {
 		setNestedScalar(root, "firmware", "update", want.FirmwareUpdate)
+		changed = true
 	}
 	if want.FirmwareVersion != have.FirmwareVersion {
 		setNestedScalar(root, "firmware", "version", want.FirmwareVersion)
+		changed = true
 	}
 	switch {
 	case want.Download == nil && have.Download == nil:
 	case want.Download == nil:
 		removeMappingKey(root, "download")
+		changed = true
 	default:
 		d := ensureMapping(root, "download")
 		if have.Download == nil || want.Download.Source != have.Download.Source {
-			setScalar(d, "source", want.Download.Source)
+			changed = setScalar(d, "source", want.Download.Source) || changed
 		}
 		if want.Download.Token != nil {
-			setScalar(d, "token", *want.Download.Token)
+			changed = setScalar(d, "token", *want.Download.Token) || changed
 		}
 		if have.Download == nil || want.Download.Interval != have.Download.Interval {
-			setScalar(d, "interval", want.Download.Interval)
+			changed = setScalar(d, "interval", want.Download.Interval) || changed
 		}
 		if have.Download == nil || want.Download.PluginChannel != have.Download.PluginChannel {
-			setScalar(d, "plugin_channel", want.Download.PluginChannel)
+			changed = setScalar(d, "plugin_channel", want.Download.PluginChannel) || changed
 		}
 		if have.Download == nil || want.Download.FirmwareChannel != have.Download.FirmwareChannel {
-			setScalar(d, "firmware_channel", want.Download.FirmwareChannel)
+			changed = setScalar(d, "firmware_channel", want.Download.FirmwareChannel) || changed
 		}
 	}
 	hosts := normalizeHosts(want.UI.Hosts)
@@ -671,23 +687,28 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 	if want.UI.Password != nil || len(hosts) > 0 || ui != nil {
 		u := ensureMapping(root, "ui")
 		if want.UI.Password != nil {
-			setScalar(u, "password", *want.UI.Password)
+			changed = setScalar(u, "password", *want.UI.Password) || changed
 		}
 		if !sameStrings(mappingValue(u, "hosts"), hosts) {
-			setSequence(u, "hosts", hosts)
+			changed = setSequence(u, "hosts", hosts) || changed
 		}
 	}
+	return changed
 }
 
 // mergeManifestForm writes the form into the current bytes and returns the new
 // document. Comments and `${VAR}` references survive.
-func mergeManifestForm(current []byte, want *manifestForm, have *manifestFormState) ([]byte, error) {
+func mergeManifestForm(current []byte, want *manifestForm, have *manifestFormState) ([]byte, bool, error) {
 	doc, root, err := yamlDocumentRoot(current)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	applyManifestForm(root, want, have)
-	return marshalDocument(doc)
+	changed := applyManifestForm(root, want, have)
+	if !changed {
+		return current, false, nil
+	}
+	data, err := marshalDocument(doc)
+	return data, true, err
 }
 
 // saveManifestState writes the manifest through the shared write rules. It
@@ -721,9 +742,13 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 		if state.Form == nil {
 			return state, http.StatusBadRequest, fmt.Errorf("the form cannot edit this file: %s", state.Error)
 		}
-		data, err = mergeManifestForm(current.data, body.Form, state.Form)
+		var changed bool
+		data, changed, err = mergeManifestForm(current.data, body.Form, state.Form)
 		if err != nil {
 			return state, http.StatusBadRequest, err
+		}
+		if !changed {
+			return state, 0, nil
 		}
 	default:
 		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")
@@ -734,12 +759,7 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 	if current.exists && bytes.Equal(current.data, data) {
 		return state, 0, nil
 	}
-	if current.exists {
-		if err := s.recordHistory(cfg, historyConfig, manifestHistoryLabel, current.data, historySourceUI); err != nil {
-			return state, http.StatusInternalServerError, fmt.Errorf("cannot keep a version of the manifest: %w", err)
-		}
-	}
-	if err := writeAtomic(cfg.ManifestPath(), data); err != nil {
+	if err := s.keepAndWrite(cfg, current, historyConfig, manifestHistoryLabel, data, "manifest"); err != nil {
 		return state, writeStatus(err), err
 	}
 	next, err := s.readManifestState(cfg)
@@ -854,24 +874,27 @@ func setConfig(root *yaml.Node, text string) error {
 
 // applyPluginForm writes the form into the document, comparing with the state
 // the file had so that an untouched block keeps its comments.
-func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState) error {
+func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState) (bool, error) {
+	changed := false
 	if want.Version != have.Version {
-		setScalar(root, "version", want.Version)
+		changed = setScalar(root, "version", want.Version) || changed
 	}
 	if want.Timeout != have.Timeout {
-		setScalar(root, "timeout", want.Timeout)
+		changed = setScalar(root, "timeout", want.Timeout) || changed
 	}
 	if normalizeText(want.Env) != normalizeText(have.Env) {
 		if err := setEnv(root, want.Env); err != nil {
-			return err
+			return false, err
 		}
+		changed = true
 	}
 	if normalizeText(want.Config) != normalizeText(have.Config) {
 		if err := setConfig(root, want.Config); err != nil {
-			return err
+			return false, err
 		}
+		changed = true
 	}
-	return nil
+	return changed, nil
 }
 
 func normalizeText(s string) string {
@@ -879,15 +902,20 @@ func normalizeText(s string) string {
 }
 
 // mergePluginForm writes the form into the current bytes.
-func mergePluginForm(current []byte, want *pluginForm, have *pluginFormState) ([]byte, error) {
+func mergePluginForm(current []byte, want *pluginForm, have *pluginFormState) ([]byte, bool, error) {
 	doc, root, err := yamlDocumentRoot(current)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := applyPluginForm(root, want, have); err != nil {
-		return nil, err
+	changed, err := applyPluginForm(root, want, have)
+	if err != nil {
+		return nil, false, err
 	}
-	return marshalDocument(doc)
+	if !changed {
+		return current, false, nil
+	}
+	data, err := marshalDocument(doc)
+	return data, true, err
 }
 
 // readPluginState reads one plugin file for the editor. A missing file answers
@@ -902,8 +930,11 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 	if err != nil && !missing {
 		return pluginState{}, err
 	}
-	st := pluginState{Kind: "plugin", Name: name, Path: relativePath(cfg, path), Hash: fileHash(data),
+	st := pluginState{Kind: "plugin", Name: name, Path: relativePath(cfg, path),
 		YAML: string(data), Missing: missing, ReadOnly: !writableFor(cfg.PluginConfigPath(name))}
+	if !missing {
+		st.Hash = fileHash(data)
+	}
 	f, err := parsePluginDocument(name, data)
 	if err != nil {
 		st.Error = err.Error()
@@ -951,9 +982,13 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 			}
 			have = state.Form
 		}
-		data, err = mergePluginForm(current.data, body.Form, have)
+		var changed bool
+		data, changed, err = mergePluginForm(current.data, body.Form, have)
 		if err != nil {
 			return state, http.StatusBadRequest, err
+		}
+		if !changed && current.exists {
+			return state, 0, nil
 		}
 	default:
 		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")
@@ -975,12 +1010,7 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 	if current.exists && bytes.Equal(current.data, data) {
 		return state, 0, nil
 	}
-	if current.exists {
-		if err := s.recordHistory(cfg, historyPlugins, name, current.data, historySourceUI); err != nil {
-			return state, http.StatusInternalServerError, fmt.Errorf("cannot keep a version of the plugin file: %w", err)
-		}
-	}
-	if err := writeAtomic(cfg.PluginConfigPath(name), data); err != nil {
+	if err := s.keepAndWrite(cfg, current, historyPlugins, name, data, "plugin file"); err != nil {
 		return state, writeStatus(err), err
 	}
 	next, err := s.readPluginState(cfg, name)
@@ -1011,7 +1041,10 @@ func (s *Server) readAllPluginStates(cfg *Config) ([]pluginState, error) {
 		}
 		st, err := s.readPluginState(cfg, name)
 		if err != nil {
-			continue
+			// A file with a name that is not an ident still breaks the load;
+			// list it with its error, like the pages list (ADR 0184).
+			st = pluginState{Kind: "plugin", Name: name,
+				Path: relativePath(cfg, cfg.PluginConfigPath(name)), Error: err.Error()}
 		}
 		states = append(states, st)
 	}

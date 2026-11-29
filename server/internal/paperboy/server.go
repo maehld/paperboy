@@ -187,7 +187,6 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/config", s.handleManifestEditor},
 		{"POST /ui/config", s.handleManifestForm},
 		{"GET /ui/config/plugins", s.handleConfigPlugins},
-		{"GET /ui/config/plugins/new", uiCreate("/ui/config/plugins", "name")},
 		{"GET /ui/config/plugins/{name}", s.handlePluginConfigEditor},
 		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
 		{"GET /ui/history", s.handleHistory},

@@ -395,6 +395,11 @@ func TestConfigEditorReadOnly(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Read-only:") {
 		t.Fatalf("the page does not show the read-only state: %d", page.Code)
 	}
+	// The Save button in the title bar is disabled too, so a stale page cannot
+	// post an all-empty form.
+	if !strings.Contains(page.Body.String(), `form="manifest-form" disabled>Save</button>`) {
+		t.Fatalf("the title Save button is enabled in the read-only state")
+	}
 }
 
 // TestManifestEditorAtomicReplace proves that a failed write leaves the old
@@ -531,7 +536,7 @@ func TestPluginConfigEditor(t *testing.T) {
 	// The plugin list and a form save work without JavaScript.
 	page := htmlRequest(t, s, "/ui/config/plugins")
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/ui/config/plugins/weather"`) ||
-		!strings.Contains(page.Body.String(), `action="/ui/config/plugins/new"`) {
+		!strings.Contains(page.Body.String(), `action="/ui/config/plugins"`) {
 		t.Fatalf("plugin list: %d %s", page.Code, page.Body)
 	}
 	var current pluginState
@@ -929,7 +934,7 @@ func TestYAMLNodeMergeKeepsComments(t *testing.T) {
 func TestCompactDuration(t *testing.T) {
 	for in, want := range map[time.Duration]string{
 		0: "", 90 * time.Second: "1m30s", 5 * time.Minute: "5m", 2 * time.Hour: "2h",
-		90 * time.Minute: "1h30m", 500 * time.Millisecond: "500ms",
+		90 * time.Minute: "1h30m", 500 * time.Millisecond: "0.5s", 1500 * time.Millisecond: "1.5s",
 	} {
 		if got := compactDuration(in); got != want {
 			t.Fatalf("compactDuration(%v) = %q, want %q", in, got, want)

@@ -44,8 +44,7 @@ td.name { font-weight: 600; }
   {{else}}
   <p class="empty">No plugin configuration. The editor creates the file of a plugin whose program exists.</p>
   {{end}}
-  <form class="new" method="get" action="/ui/config/plugins/new">
-    <input type="hidden" name="new" value="1">
+  <form class="new" method="get" action="/ui/config/plugins">
     <label>New plugin file <input name="name" placeholder="calendar" autocomplete="off" spellcheck="false" pattern="[a-z0-9-]+"></label>
     <button type="submit">Open</button>
   </form>

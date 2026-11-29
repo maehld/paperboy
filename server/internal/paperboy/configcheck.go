@@ -169,25 +169,6 @@ func flattenStrings(v any, path string, refs map[string]string) {
 	}
 }
 
-// envReferencePattern matches the reference form the documentation uses. A
-// mixed value counts as a secret and is never echoed.
-var envReferencePattern = func(s string) bool {
-	if len(s) < 4 || !strings.HasPrefix(s, "${") || !strings.HasSuffix(s, "}") {
-		return false
-	}
-	name := s[2 : len(s)-1]
-	if name == "" {
-		return false
-	}
-	for i, r := range name {
-		if r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
 // envReferences lists the variables a value expands, without expanding them.
 // `$$` stays a literal dollar sign, like the loader reads it (ADR 0049).
 func envReferences(s string) []string {

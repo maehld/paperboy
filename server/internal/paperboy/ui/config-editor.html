@@ -1,4 +1,4 @@
-{{define "title-actions"}}<a class="button" href="/ui/history/config/{{.ManifestLabel}}">Versions</a><a class="button" href="/ui/config">Reload</a><button class="primary" type="submit" form="manifest-form">Save</button>{{end}}
+{{define "title-actions"}}{{if not .State.Missing}}<a class="button" href="/ui/history/config/{{.ManifestLabel}}">Versions</a>{{end}}<a class="button" href="/ui/config">Reload</a><button class="primary" type="submit" form="manifest-form"{{if .State.ReadOnly}} disabled{{end}}>Save</button>{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -88,7 +88,7 @@ textarea.hosts { min-height: 4.5rem; font: .85rem/1.4 ui-monospace, Consolas, mo
           <label class="field wide"><span>password</span><input type="password" name="ui_password" value="" placeholder="{{if .State.PasswordRef}}{{.State.PasswordRef}}{{else if .State.PasswordSet}}stored — type to replace{{else}}open — no password{{end}}" autocomplete="new-password"></label>
           <label class="field wide"><span>hosts</span><textarea name="ui_hosts" class="hosts" placeholder="paperboy.local&#10;192.168.1.20">{{range .State.Form.UI.Hosts}}{{.}}
 {{end}}</textarea></label>
-          <p class="hint">One host per line. An empty field removes the list, so the UI accepts every host. The password is stored as you type it; keep `${VAR}` to leave the secret in the environment.</p>
+          <p class="hint">One host per line; an empty field removes the list, so the UI accepts every host. An empty password field keeps the stored value. Use the raw YAML to clear the password. Keep `${VAR}` to leave the secret in the environment.</p>
         </section>
         <button class="primary save" type="submit"{{if .State.ReadOnly}} disabled{{end}}>Save</button>
       </fieldset>
@@ -97,8 +97,12 @@ textarea.hosts { min-height: 4.5rem; font: .85rem/1.4 ui-monospace, Consolas, mo
   <div class="col">
     <section class="panel">
       <h3>History</h3>
+      {{if .State.Missing}}
+      <p class="hint">No versions yet. A raw save creates the manifest and keeps the content it overwrites.</p>
+      {{else}}
       <p class="hint">{{.Versions}} versions of this manifest. Every save keeps the content it overwrites, up to ten versions.</p>
       <p><a class="button" href="/ui/history/config/{{.ManifestLabel}}">Open the versions</a></p>
+      {{end}}
     </section>
     <section class="panel">
       <h3>Raw YAML</h3>

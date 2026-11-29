@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -204,7 +205,7 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 		version, goVersion := editorVersion(cfg)
 		v := s.manifestView(cfg)
 		v.Version, v.GoVersion = version, goVersion
-		v.Nav = navFor("Manifest")
+		v.Nav = navFor("Plugin files")
 		v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
 		v.State = state
 		blankManifestForm(&v.State)
@@ -217,6 +218,12 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 
 // handleConfigPlugins lists config/plugins/ and offers a new file.
 func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
+	// The create form sends the name here, so no literal route shadows a plugin
+	// file called "new" (ADR 0184).
+	if name := r.URL.Query().Get("name"); name != "" {
+		http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"?new=1", http.StatusFound)
+		return
+	}
 	cfg := s.config()
 	states, err := s.readAllPluginStates(cfg)
 	if err != nil {
@@ -225,7 +232,7 @@ func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 	version, goVersion := editorVersion(cfg)
 	v := configPluginsView{Version: version, GoVersion: goVersion,
-		Nav:        navFor("Manifest"),
+		Nav:        navFor("Plugin files"),
 		Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: "Plugin files"}),
 		FileHint:   fmt.Sprintf("%d plugin files", len(states)),
 		Rows:       pluginRows(states)}
@@ -254,7 +261,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		version, goVersion := editorVersion(cfg)
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
-			Nav:        navFor("Manifest"),
+			Nav:        navFor("Plugin files"),
 			Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 			Error:      err.Error()}
 		renderPluginEditor(w, v, http.StatusBadRequest)
@@ -263,7 +270,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 	if state.Missing && r.URL.Query().Get("new") != "1" {
 		version, goVersion := editorVersion(cfg)
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
-			Nav:        navFor("Manifest"),
+			Nav:        navFor("Plugin files"),
 			Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 			FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 			State:      state,
@@ -275,7 +282,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 	count, last := s.historySummary(cfg, historyPlugins, name)
 	version, goVersion := editorVersion(cfg)
 	v := pluginEditorView{Version: version, GoVersion: goVersion,
-		Nav:        navFor("Manifest"),
+		Nav:        navFor("Plugin files"),
 		Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 		FileHint:   historyFileHint(state.Path, count, last),
 		State:      state, Versions: count, LastSave: last}
@@ -321,7 +328,7 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 		count, last := s.historySummary(cfg, historyPlugins, name)
 		version, goVersion := editorVersion(cfg)
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
-			Nav:        navFor("Manifest"),
+			Nav:        navFor("Plugin files"),
 			Breadcrumb: crumbPath(crumb{Label: "Manifest", URL: "/ui/config"}, crumb{Label: name}),
 			FileHint:   historyFileHint(state.Path, count, last),
 			State:      state, Versions: count, LastSave: last, Error: err.Error()}

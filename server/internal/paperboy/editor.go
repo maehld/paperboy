@@ -94,18 +94,24 @@ func readEditedFile(w http.ResponseWriter, path, hash, noun string) (editedFile,
 	return editedFile{}, false
 }
 
+// keepAndWrite keeps a version of the content an editor overwrites and then
+// writes the new bytes, so every editor follows the same order (ADR 0184): a
+// version that cannot be kept leaves the file unchanged.
+func (s *Server) keepAndWrite(cfg *Config, f editedFile, kind, label string, data []byte, noun string) error {
+	if f.exists {
+		if err := s.recordHistory(cfg, kind, label, f.data, historySourceUI); err != nil {
+			return fmt.Errorf("cannot keep a version of the %s: %w", noun, err)
+		}
+	}
+	return writeAtomic(f.path, data)
+}
+
 // saveEditedFile keeps a backup of the old content and writes data. It answers
 // the request itself when the backup or the write fails, so no caller writes
 // without one.
 func (s *Server) saveEditedFile(w http.ResponseWriter, cfg *Config, f editedFile, kind, label string, data []byte, noun string) bool {
-	if f.exists {
-		if err := s.backupFile(cfg, kind, label, f.data); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "cannot keep a backup of the %s: %v", noun, err)
-			return false
-		}
-	}
-	if err := writeAtomic(f.path, data); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	if err := s.keepAndWrite(cfg, f, kind, label, data, noun); err != nil {
+		writeAPIError(w, writeStatus(err), "%v", err)
 		return false
 	}
 	return true

@@ -39,7 +39,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		{"/ui/display-types", "Display types"},
 		{"/ui/display-types/small", "Display types"},
 		{"/ui/config", "Manifest"},
-		{"/ui/config/plugins", "Manifest"},
+		{"/ui/config/plugins", "Plugin files"},
 		{"/ui/history", "History"},
 		{"/ui/pages", "Pages"},
 		{"/ui/pages/eins?display=small", "Pages"},
