@@ -244,14 +244,19 @@ func splitManifest(data []byte) ([]byte, []string, error) {
 	root := doc.Content[0]
 	var plugins []string
 	if node := mappingValue(root, "plugins"); node != nil {
-		if node.Kind != yaml.MappingNode {
+		switch {
+		case isNullNode(node):
+			// A bare "plugins:" declares no plugin and loads none.
+			removeMappingKey(root, "plugins")
+		case node.Kind != yaml.MappingNode:
 			return nil, nil, errors.New("plugins: expected a mapping")
+		default:
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				plugins = append(plugins, node.Content[i].Value)
+			}
+			sort.Strings(plugins)
+			removeMappingKey(root, "plugins")
 		}
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			plugins = append(plugins, node.Content[i].Value)
-		}
-		sort.Strings(plugins)
-		removeMappingKey(root, "plugins")
 	}
 	removeMappingKey(root, "defaults", "battery")
 	removeMappingKey(root, "firmware", "min_battery_volts")
@@ -277,7 +282,7 @@ func pluginDocuments(data []byte) (map[string][]byte, error) {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		name := node.Content[i].Value
 		value := node.Content[i+1]
-		if value.Kind == 0 {
+		if value.Kind == 0 || isNullNode(value) {
 			value = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		}
 		value.HeadComment = node.Content[i].HeadComment
@@ -302,6 +307,13 @@ func marshalDocument(doc *yaml.Node) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(b.String()), nil
+}
+
+// isNullNode reports a key written without a value, e.g. "config:" or a plugin
+// name alone. Such a key still loads the plugin in v3, so the migration writes
+// an empty mapping instead of "null" (ADR 0183).
+func isNullNode(n *yaml.Node) bool {
+	return n != nil && n.Kind == yaml.ScalarNode && n.Tag == "!!null"
 }
 
 // mappingValue returns the value of a key in a mapping node.
