@@ -31,8 +31,8 @@ A plugin is a child process. Paperboy starts it on first use, sends its configur
 
 Background loops keep the service warm:
 
-- The configuration watcher reloads `paperboy.yaml` when it changes ([ADR 0047](../adr/0047-config-reload.md)).
-- A stamp of name, size and modification time reloads when a file under `displays/` or `devices/` changes.
+- The configuration watcher reloads `config/paperboy.yaml` when it changes ([ADR 0047](../adr/0047-config-reload.md)).
+- A stamp of name, size and modification time reloads when a file under `config/displays/`, `config/devices/` or `config/plugins/` changes.
 - The widget host renders cached widgets again before they expire and after a plugin reports a change ([ADR 0049](../adr/0049-plugin-widgets.md)).
 - The download check runs at startup and then once per `download.interval` ([ADR 0060](../adr/0060-download-from-releases.md)).
 
@@ -56,46 +56,53 @@ Two memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-cac
 
 ## Instance directory
 
-All content lives in one directory, selected with `-config <dir>`; the default is `.` ([ADR 0037](../adr/0037-instance-directory-layout.md), [0049](../adr/0049-plugin-widgets.md), [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md)).
+All content lives in one directory, selected with `-instance <dir>`; the default is `.` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Four roots separate the files by what a loss means.
 
 ```text
-paperboy.yaml                       configuration
-displays/<name>.yaml                display types
-devices/<id>.yaml                   devices
-pages/<page>.yaml                   a page for its kind, with its variants map
-pages/<page>.<label>.yaml           a layout that the page names for a display type
-plans/<name>.yaml                   plans
-plugins/<plugin>-v<version>         plugin programs, optional
-firmware/<hardware>-v<version>.bin  firmware images
-state/devices/<MAC>.json            device state
-state/plugins/<plugin>/state.json   plugin state Paperboy writes (ADR 0081)
-state/plugins/<plugin>/blobs/<name>  files a plugin hands to Paperboy
-state/editor/                       backups of edited and deleted files (ADR 0066)
-state/download/<train>/cache.json   release lists per release train (ADR 0090)
+config/paperboy.yaml                       the instance manifest, with format: 4
+config/displays/<name>.yaml                display types
+config/devices/<id>.yaml                   devices
+config/pages/<page>.yaml                   a page for its kind, with its variants map
+config/pages/<page>.<label>.yaml           a layout that the page names for a display type
+config/plans/<name>.yaml                   plans
+config/plugins/<name>.yaml                 one plugin: version, timeout, env, config
+bin/plugins/<plugin>[-v<version>]          plugin programs, optional
+bin/firmware/<hardware>-v<version>.bin     firmware images
+state/devices/<MAC>.json                   device state
+state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 0081)
+state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
+state/history/<kind>/<label>/               versions Paperboy wrote, with metadata
+state/migrations/v3-<stamp>/               snapshot of a v3 migration
+cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
+cache/tmp/                                 download staging, emptied at startup
 ```
+
+`config/` is a decision, `state/` is continuity, `bin/` is function and `cache/` is time. The backup is `config/` and `state/`; `cache/` is never backed up. `bin/` is backed up only for hand-built programs and images.
 
 The file name is the stable name. A variant is named by the label that the page file gives it in `variants`; a device file is named after the device ID. A display type file carries the name that pages and devices refer to. Renaming a file therefore means renaming a reference; the editor names the references and moves the file only ([ADR 0079](../adr/0079-rename-config-items.md), [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)).
 
-`plugins/` is optional. Paperboy finds a program in `plugins/` first and on `PATH` second ([ADR 0060](../adr/0060-download-from-releases.md), [0075](../adr/0075-plugin-versions.md)).
+`bin/` is optional. Paperboy finds a program in `bin/plugins/` first and on `PATH` second. A pin and the highest downloaded version decide between several programs ([ADR 0060](../adr/0060-download-from-releases.md), [0075](../adr/0075-plugin-versions.md)).
+
+A v3 instance has no `config/` and no `format`. The loader rejects it with a hint to run `paperboy migrate -instance <dir>`. The migration is manual and snapshots the config content under `state/migrations/` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
 
 Old instances from version 1 still carry `providers/` and `icons/`. Nothing reads them, and they can be deleted by hand.
 
 ## Configuration
 
-`paperboy.yaml` is parsed strictly: an unknown key is an error with its line. The top level holds:
+`config/paperboy.yaml` is the manifest. It is parsed strictly: an unknown key is an error with its line. The top level holds singletons only:
 
 | Key | Content |
 |---|---|
+| `format` | `4`; a missing value is a v3 instance, a higher value needs a newer Paperboy |
 | `language`, `timezone` | Language and zone for every page, plan and plugin ([ADR 0033](../adr/0033-global-language-and-timezone.md)) |
-| `plugins` | One entry per plugin: `version`, `timeout`, `env`, `config` ([ADR 0049](../adr/0049-plugin-widgets.md), [0060](../adr/0060-download-from-releases.md)) |
 | `download` | `source`, `token`, `interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md)) |
 | `defaults` | `refresh` |
-| `firmware` | `version` pin for the images an instance installs |
-| `ui` | `password` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md)) |
+| `firmware` | `update` and the `version` pin for the images an instance installs |
+| `ui` | `password` and `hosts` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md), [0136](../adr/0136-harden-the-operator-ui.md)) |
 
-A plugin entry expands `${VAR}` from the environment, `$$` becomes `$`, and an unset variable is an error. Secrets therefore stay out of the file. The plugin name `paperboy` is reserved for the built-in plugin, and a `command` key is rejected with a hint.
+Each plugin has its own file, `config/plugins/<name>.yaml`, with `version`, `timeout`, `env` and `config` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). The file name is the plugin name. The values expand `${VAR}` from the environment, `$$` becomes `$`, and an unset variable is an error. Secrets therefore stay out of the file. The plugin name `paperboy` is reserved for the built-in plugin, and a `command` key is rejected with a hint.
 
-The sections `display_types` and `devices` of version 1 are rejected with a hint. Display types are files under `displays/` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)), devices are files under `devices/` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). The version 1 sections `server` and `providers` are rejected the same way.
+The sections `plugins`, `display_types` and `devices` of v3 are rejected with a hint. Display types are files under `config/displays/` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)), devices are files under `config/devices/` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). `server` and `providers` are rejected the same way. The removed battery keys `defaults.battery`, a device `battery` block and `firmware.min_battery_volts` are rejected with a hint to the code profiles ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
 
 ## Reload
 
@@ -103,7 +110,7 @@ The whole configuration reloads on change ([ADR 0047](../adr/0047-config-reload.
 
 - A broken file keeps the last valid configuration and logs the error. The service never stops because of a typo.
 - A start with a broken file serves an empty configuration until the file loads.
-- The background loop hands the plugin section to the widget host every two seconds. A changed specification restarts the plugin, and a removed one drops its cached results.
+- The background loop hands the plugin files to the widget host every two seconds. A changed specification restarts the plugin, and a removed one drops its cached results.
 - A named plan that is missing no longer aborts the start.
 - A device whose display type is not configured still loads, but carries a `Problem`. Its sync and text poll answer 503 with the reason ([ADR 0079](../adr/0079-rename-config-items.md)).
 
@@ -113,8 +120,8 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 
 | Path | Responsibility |
 |---|---|
-| `server/cmd/paperboy/` | Startup, options and the example configuration |
-| `server/internal/paperboy/` | Configuration, device API, plans, state, operator UI, downloads |
+| `server/cmd/paperboy/` | Startup, `migrate`, options and the example configuration |
+| `server/internal/paperboy/` | Configuration, layout and migration, device API, plans, state and history, operator UI, downloads |
 | `server/internal/atomicfile/` | Replace a file in one step |
 | `server/internal/page/` | Page parsing and composition from widgets and values |
 | `server/internal/plan/` | Plans: pages, refresh windows and triggers |
@@ -137,4 +144,4 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 
 ## Decisions
 
-[ADR 0028](../adr/0028-paperboy-eigenes-repository.md), [0029](../adr/0029-repository-trennung-umgesetzt.md) (own repository) · [0031](../adr/0031-everything-in-english.md) (English) · [0033](../adr/0033-global-language-and-timezone.md) (language and timezone) · [0037](../adr/0037-instance-directory-layout.md) (instance directory) · [0047](../adr/0047-config-reload.md) (reload) · [0049](../adr/0049-plugin-widgets.md) (v2 and plugin widgets) · [0056](../adr/0056-repository-layout-and-release-trains.md) (repository and release trains) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0079](../adr/0079-rename-config-items.md) (renaming) · [0096](../adr/0096-a-password-for-the-operator-ui.md) (UI password) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0138](../adr/0138-resolve-plans-outside-the-state-lock.md) (plans outside the state lock) · [0139](../adr/0139-bound-the-page-caches.md) (bounded page caches) · [0146](../adr/0146-server-plugins-and-firmware-in-their-own-directories.md) (one directory per deliverable)
+[ADR 0028](../adr/0028-paperboy-eigenes-repository.md), [0029](../adr/0029-repository-trennung-umgesetzt.md) (own repository) · [0031](../adr/0031-everything-in-english.md) (English) · [0033](../adr/0033-global-language-and-timezone.md) (language and timezone) · [0037](../adr/0037-instance-directory-layout.md) (instance directory, layout superseded by [ADR-0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)) · [0047](../adr/0047-config-reload.md) (reload) · [0049](../adr/0049-plugin-widgets.md) (v2 and plugin widgets) · [0056](../adr/0056-repository-layout-and-release-trains.md) (repository and release trains) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0079](../adr/0079-rename-config-items.md) (renaming) · [0096](../adr/0096-a-password-for-the-operator-ui.md) (UI password) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0138](../adr/0138-resolve-plans-outside-the-state-lock.md) (plans outside the state lock) · [0139](../adr/0139-bound-the-page-caches.md) (bounded page caches) · [0146](../adr/0146-server-plugins-and-firmware-in-their-own-directories.md) (one directory per deliverable)

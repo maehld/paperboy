@@ -1,23 +1,22 @@
 # Example: Paperboy as a container.
-# Create an instance directory first (ADR 0037) with paperboy.yaml, pages/,
-# plans/ and plugins/; Paperboy creates state/ itself. Unpack the plugin zip
-# for linux/amd64 (paperboy-plugins-linux-amd64.zip from the release or the
-# Plugins workflow) in the instance directory to get plugins/. Copy the example
-# from server/cmd/paperboy/paperboy.example.yaml and mount the directory at /config. Secrets for plugin configs, e.g. PAPERBOY_CALDAV_PASSWORD, go
-# into a .env file and reach paperboy.yaml as ${VAR} (ADR 0049).
+# Create an instance directory first (ADR 0183) with config/paperboy.yaml,
+# config/displays/, config/pages/, config/plans/, config/devices/ and one
+# config/plugins/<name>.yaml per plugin. Paperboy creates state/ and cache/
+# itself. Unpack the plugin zip for linux/amd64
+# (paperboy-plugins-linux-amd64.zip from the release or the Plugins workflow)
+# into bin/ to get bin/plugins/. Copy the example from
+# server/cmd/paperboy/paperboy.example.yaml and mount the four roots at
+# /instance. Secrets for plugin configs, e.g. PAPERBOY_CALDAV_PASSWORD, go into
+# a .env file and reach the plugin file as ${VAR} (ADR 0049).
 services:
   paperboy:
     build: .
     environment:
       PAPERBOY_CALDAV_PASSWORD: ${PAPERBOY_CALDAV_PASSWORD:-}
     ports: ["8090:8090"]
-    volumes: ["./paperboy:/config"]
+    volumes:
+      - "./paperboy/config:/instance/config"
+      - "./paperboy/state:/instance/state"
+      - "./paperboy/bin:/instance/bin"
+      - "./paperboy/cache:/instance/cache"
     restart: unless-stopped
-    # Read-only configuration: replace the volumes line above with the
-    # following, so that only state/ is writable.
-    # volumes:
-    #   - "./paperboy/paperboy.yaml:/config/paperboy.yaml:ro"
-    #   - "./paperboy/pages:/config/pages:ro"
-    #   - "./paperboy/plans:/config/plans:ro"
-    #   - "./paperboy/plugins:/config/plugins:ro"
-    #   - "./paperboy/state:/config/state"

@@ -9,10 +9,6 @@ import (
 )
 
 func TestNextBatteryLevel(t *testing.T) {
-	b := &Battery{WarnVolts: 3.45, CriticalVolts: 3.3}
-	if err := b.validate("test"); err != nil {
-		t.Fatal(err)
-	}
 	steps := []struct {
 		volts, want string
 	}{
@@ -31,25 +27,54 @@ func TestNextBatteryLevel(t *testing.T) {
 	}
 	level := batteryOK
 	for _, s := range steps {
-		level = nextBatteryLevel(b, level, s.volts)
+		level = nextBatteryLevel("unknown", level, s.volts, nil)
 		if level != s.want {
 			t.Fatalf("%s V: level %q, want %q", s.volts, level, s.want)
 		}
 	}
-	if nextBatteryLevel(nil, batteryWarn, "3.0") != batteryOK {
-		t.Fatal("no warning without configuration")
-	}
 }
 
-func TestBatteryConfig(t *testing.T) {
-	if err := (&Battery{WarnVolts: 3.3, CriticalVolts: 3.45}).validate("x"); err == nil {
-		t.Fatal("critical threshold above warn threshold must be rejected")
+func TestBatteryProfiles(t *testing.T) {
+	percent := func(v float64) *float64 { return &v }
+	// The Sticky and the current E1001/E1003 firmware report a percentage,
+	// which wins over the voltage of the same sync.
+	if got := nextBatteryLevel("sticky", batteryOK, "4.00", percent(15)); got != batteryWarn {
+		t.Fatalf("sticky at 15 %%: %q", got)
+	}
+	if got := nextBatteryLevel("e1001", batteryOK, "4.00", percent(9)); got != batteryCritical {
+		t.Fatalf("e1001 at 9 %%: %q", got)
+	}
+	// Old firmware reports no percentage; the profile falls back to voltage.
+	if got := nextBatteryLevel("e1003", batteryOK, "3.40", nil); got != batteryWarn {
+		t.Fatalf("e1003 without percent: %q", got)
+	}
+	// Mains hardware never warns, and unknown hardware uses volts even when a
+	// percentage arrives.
+	if got := nextBatteryLevel("lcd2004", batteryOK, "3.00", percent(1)); got != batteryOK {
+		t.Fatalf("mains: %q", got)
+	}
+	if got := nextBatteryLevel("unbekannt", batteryOK, "4.00", percent(1)); got != batteryOK {
+		t.Fatalf("unknown hardware must use volts: %q", got)
+	}
+	if !batteryAllowsUpdate("lcd2004", 0, false, nil) {
+		t.Fatal("mains always allows an update")
+	}
+	if batteryAllowsUpdate("sticky", 4.0, true, percent(29)) {
+		t.Fatal("the update gate must block below 30 %")
+	}
+	if !batteryAllowsUpdate("sticky", 4.0, true, percent(31)) {
+		t.Fatal("the update gate must open above 30 %")
+	}
+	if batteryAllowsUpdate("unknown", 3.5, true, nil) {
+		t.Fatal("unknown hardware gates below 3.6 V")
+	}
+	if batteryAllowsUpdate("e1001", 0, false, nil) {
+		t.Fatal("no measurement, no update")
 	}
 }
 
 func TestBatteryWarningFlow(t *testing.T) {
 	s, _ := planServer(t, "pages: [eins, zwei]\n")
-	s.config().Battery = &Battery{WarnVolts: 3.45, CriticalVolts: 3.3, HysteresisVolts: 0.1}
 	dev := planDevice(t, s)
 	setVolts := func(v float64) { dev.req.Battery = &syncBattery{Volts: v} }
 	setVolts(3.74)

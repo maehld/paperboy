@@ -47,11 +47,12 @@ type deviceFile struct {
 	// (ADR 0132). nil or an empty list keeps the device silent.
 	AlertMethods *[]string `yaml:"alert_methods,omitempty" json:"alert_methods,omitempty"`
 	// MenuShow exists only to reject the removed key with a hint (ADR 0161).
-	MenuShow any      `yaml:"menu_show_duration" json:"-"`
-	Touch    *bool    `yaml:"touch,omitempty" json:"touch,omitempty"`
-	Rotation *int     `yaml:"rotation,omitempty" json:"rotation,omitempty"` // overrides the display type, ADR 0102
-	Battery  *Battery `yaml:"battery,omitempty" json:"battery,omitempty"`
-	Firmware string   `yaml:"firmware,omitempty" json:"firmware,omitempty"`
+	MenuShow any   `yaml:"menu_show_duration" json:"-"`
+	Touch    *bool `yaml:"touch,omitempty" json:"touch,omitempty"`
+	Rotation *int  `yaml:"rotation,omitempty" json:"rotation,omitempty"` // overrides the display type, ADR 0102
+	// Battery exists only to reject the removed key with a hint (ADR 0183).
+	Battery  any    `yaml:"battery" json:"-"`
+	Firmware string `yaml:"firmware,omitempty" json:"firmware,omitempty"`
 }
 
 // parseDeviceFile reads one device file strictly: an unknown key or a second
@@ -71,6 +72,9 @@ func parseDeviceFile(data []byte) (deviceFile, error) {
 func (f deviceFile) validate(id string) error {
 	if f.MenuShow != nil {
 		return fmt.Errorf("device %s: menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", id)
+	}
+	if f.Battery != nil {
+		return fmt.Errorf("device %s: the battery block was removed: the warning and the update gate are code profiles per hardware type (ADR 0183); remove it", id)
 	}
 	switch f.Firmware {
 	case "", firmwareHold:
@@ -94,16 +98,14 @@ func (f deviceFile) validate(id string) error {
 	return nil
 }
 
-// device builds the runtime device from a file; the default battery thresholds
-// of paperboy.yaml fill an unset device override.
-func (f deviceFile) device(id string, defaults *Battery) Device {
+// device builds the runtime device from a file.
+func (f deviceFile) device(id string) Device {
 	return Device{
 		ID:           id,
 		Type:         f.Protocol,
 		MAC:          f.MAC,
 		Profile:      f.DisplayType,
 		Refresh:      f.Refresh,
-		Battery:      copyBattery(defaults, f.Battery),
 		Plan:         f.Plan,
 		Hold:         f.Firmware == firmwareHold,
 		Power:        f.Power,
@@ -131,20 +133,6 @@ func (d *Device) alertMethods() (beep, blink bool) {
 		}
 	}
 	return beep, blink
-}
-
-// copyBattery merges a device's thresholds into the defaults without sharing a
-// pointer: validation fills hysteresis in, which must not reach the defaults.
-func copyBattery(defaults, override *Battery) *Battery {
-	if override == nil && defaults == nil {
-		return nil
-	}
-	if override == nil {
-		d := *defaults
-		return &d
-	}
-	o := *override
-	return mergeBattery(defaults, &o)
 }
 
 // deviceFileNames lists the device files of a directory; a missing directory
@@ -177,7 +165,7 @@ func deviceID(file string) string {
 // loadDevices reads devices/<id>.yaml of an instance directory (ADR 0070). A
 // device file that does not parse aborts the load, like an invalid
 // paperboy.yaml; the caller keeps its last valid configuration (ADR 0047).
-func loadDevices(dir string, defaults *Battery) ([]Device, error) {
+func loadDevices(dir string) ([]Device, error) {
 	names, err := deviceFileNames(dir)
 	if err != nil {
 		return nil, err
@@ -196,7 +184,7 @@ func loadDevices(dir string, defaults *Battery) ([]Device, error) {
 		if err := f.validate(deviceID(name)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		devices = append(devices, f.device(deviceID(name), defaults))
+		devices = append(devices, f.device(deviceID(name)))
 	}
 	return devices, nil
 }
@@ -239,24 +227,6 @@ func encodeDeviceFile(f *deviceFile) ([]byte, error) {
 	}
 	if f.Rotation != nil {
 		set("rotation", intScalar(*f.Rotation))
-	}
-	if b := f.Battery; b != nil && (b.WarnVolts > 0 || b.CriticalVolts > 0 || b.HysteresisVolts > 0) {
-		node := mapping()
-		for _, field := range []struct {
-			key   string
-			value float64
-		}{
-			{"warn_volts", b.WarnVolts},
-			{"critical_volts", b.CriticalVolts},
-			{"hysteresis_volts", b.HysteresisVolts},
-		} {
-			if field.value > 0 {
-				node.Content = append(node.Content, plainScalar(field.key), &yaml.Node{
-					Kind: yaml.ScalarNode, Tag: "!!float",
-					Value: strconv.FormatFloat(field.value, 'f', -1, 64)})
-			}
-		}
-		set("battery", node)
 	}
 	if f.Firmware != "" {
 		set("firmware", plainScalar(f.Firmware))

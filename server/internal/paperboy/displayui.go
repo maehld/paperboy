@@ -65,7 +65,7 @@ func (s *Server) handleDisplayEditor(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	name := q.Get("name")
 	version, goVersion := editorVersion(cfg)
-	v := displayEditorView{Version: version, GoVersion: goVersion, Name: name, FileHint: "displays/" + name + ".yaml",
+	v := displayEditorView{Version: version, GoVersion: goVersion, Name: name, FileHint: "config/displays/" + name + ".yaml",
 		Nav:        navFor("Display types"),
 		Breadcrumb: crumbPath(crumb{Label: "Display types", URL: "/ui/display-types"}, crumb{Label: "Display type " + name}),
 	}

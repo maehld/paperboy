@@ -87,7 +87,7 @@ func TestMaintenanceRemovesStaleDeviceState(t *testing.T) {
 func TestMaintenanceRemovesOrphanedBackups(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	cfg := s.config()
-	root := filepath.Join(cfg.Dir, stateDirName, "editor")
+	root := cfg.HistoryDir
 	writePageFile(t, filepath.Join(root, "pages", "eins", "1.yaml"), "old eins")
 	writePageFile(t, filepath.Join(root, "pages", "gone", "1.yaml"), "old gone")
 	writePageFile(t, filepath.Join(root, "pages", "gone", "2.yaml"), "older gone")

@@ -252,12 +252,15 @@ func TestNewCreatesOnlyStateDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.config().Pages != filepath.Join(dir, "pages") || s.config().Plans != filepath.Join(dir, "plans") ||
-		s.config().PluginsDir != filepath.Join(dir, "plugins") {
+	if s.config().Pages != filepath.Join(dir, configDirName, pagesDirName) || s.config().Plans != filepath.Join(dir, configDirName, plansDirName) ||
+		s.config().PluginsDir != filepath.Join(dir, binDirName, pluginsDirName) {
 		t.Fatalf("derived directories: %q %q %q", s.config().Pages, s.config().Plans, s.config().PluginsDir)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "state")); err != nil || !fi.IsDir() {
 		t.Fatalf("state directory: %v", err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, cacheDirName, tmpDirName)); err != nil || !fi.IsDir() {
+		t.Fatalf("download staging: %v", err)
 	}
 	for _, name := range []string{"pages", "plans", "plugins"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {

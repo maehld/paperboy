@@ -133,7 +133,7 @@ func (x *syncSession) apply() {
 		}
 	}
 	x.prevLevel = st.BatteryLevel
-	st.BatteryLevel = nextBatteryLevel(cfg.battery(d), x.prevLevel, st.BatteryVoltage)
+	st.BatteryLevel = nextBatteryLevel(st.Hardware, x.prevLevel, st.BatteryVoltage, st.BatteryPercent)
 	x.critical = st.BatteryLevel == batteryCritical
 	if !opt.virtual {
 		s.settleFirmwareLocked(d, st)

@@ -19,10 +19,10 @@ cells:
   - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: {text: x} }
 `
 
-// backupFiles counts the versions of one edited file under state/editor/.
+// backupFiles counts the versions of one edited file under state/history/.
 func backupFiles(t *testing.T, s *Server, kind, label string) []string {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", kind, label, "*.yaml"))
+	files, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", kind, label, "*.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestRenameVariantLabel(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
 	}
-	if out.Name != "solar" || out.File != "neu" || out.Path != "pages/solar.neu.yaml" || out.Variants["small"] != "neu" {
+	if out.Name != "solar" || out.File != "neu" || out.Path != "config/pages/solar.neu.yaml" || out.Variants["small"] != "neu" {
 		t.Fatalf("answer: %+v", out)
 	}
 	// The answer links the editor of the new file for the type it serves.
@@ -168,7 +168,7 @@ func TestMoveVariant(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("conflict: %d %s", rec.Code, rec.Body)
 	}
-	for _, want := range []string{`display type \"small\"`, "pages/ziel.anders.yaml", "pages/solar.hochkant.yaml"} {
+	for _, want := range []string{`display type \"small\"`, "config/pages/ziel.anders.yaml", "config/pages/solar.hochkant.yaml"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("conflict lacks %q: %s", want, rec.Body)
 		}
@@ -179,7 +179,7 @@ func TestMoveVariant(t *testing.T) {
 	writePage(t, s, "ziel", "hochkant", variantPage)
 	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant/move?from=hochkant",
 		variantMove{Page: "ziel", Hash: read.Hash}, nil); rec.Code != http.StatusConflict ||
-		!strings.Contains(rec.Body.String(), "pages/ziel.hochkant.yaml already exists") {
+		!strings.Contains(rec.Body.String(), "config/pages/ziel.hochkant.yaml already exists") {
 		t.Fatalf("taken file: %d %s", rec.Code, rec.Body)
 	}
 	os.Remove(filepath.Join(s.config().Pages, "ziel.hochkant.yaml"))
@@ -191,7 +191,7 @@ func TestMoveVariant(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	if out.Name != "ziel" || out.File != "hochkant" || out.Path != "pages/ziel.hochkant.yaml" || out.Variants["small"] != "hochkant" {
+	if out.Name != "ziel" || out.File != "hochkant" || out.Path != "config/pages/ziel.hochkant.yaml" || out.Variants["small"] != "hochkant" {
 		t.Fatalf("answer: %+v", out)
 	}
 	if !strings.Contains(out.URL, "/ui/pages/ziel") || !strings.Contains(out.URL, "file=hochkant") {

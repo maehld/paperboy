@@ -66,7 +66,7 @@ func TestFirmwareVersions(t *testing.T) {
 func firmwareServer(t *testing.T) (*Server, *testDevice) {
 	t.Helper()
 	s, _ := planServer(t, testPlan)
-	s.config().Firmware = FirmwareConfig{Update: firmwareAuto, MinBatteryVolts: 3.6}
+	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
 	dir := s.config().FirmwareDir
 	writePageFile(t, filepath.Join(dir, "sticky-v0.9.2.bin"), "old image")
 	writePageFile(t, filepath.Join(dir, "sticky-v0.10.0.bin"), "new image")
@@ -250,12 +250,13 @@ func TestFirmwareOfferConditions(t *testing.T) {
 	if offerOf(displayPage(t, s, dev)) != nil {
 		t.Fatal("no offer without a battery reading")
 	}
-	s.config().Battery = &Battery{WarnVolts: 4.0, CriticalVolts: 3.3, HysteresisVolts: 0.1}
-	dev.req.Battery = &syncBattery{Volts: 3.9}
+	warning := 15.0
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &warning}
 	if offerOf(displayPage(t, s, dev)) != nil {
 		t.Fatal("no offer at battery warning level")
 	}
-	s.config().Battery = nil
+	full := 40.0
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &full}
 	if offerOf(displayPage(t, s, dev)) == nil {
 		t.Fatal("offer once every condition holds")
 	}

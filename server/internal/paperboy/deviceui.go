@@ -70,7 +70,7 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	id := q.Get("id")
 	version, goVersion := editorVersion(cfg)
-	v := deviceEditorView{Version: version, GoVersion: goVersion, ID: id, FileHint: "devices/" + id + ".yaml",
+	v := deviceEditorView{Version: version, GoVersion: goVersion, ID: id, FileHint: "config/devices/" + id + ".yaml",
 		Nav:        navFor("Devices"),
 		Breadcrumb: crumbPath(crumb{Label: "Devices", URL: "/ui/devices"}, crumb{Label: "Device " + id}),
 	}

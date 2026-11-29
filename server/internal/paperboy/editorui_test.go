@@ -28,7 +28,7 @@ func TestEditorOverview(t *testing.T) {
 		`<td class="page name" data-label="Page"><a href="/ui/pages/solar?display=small">solar</a></td>`,
 		// The row opens the page file; the preview type is one the file serves.
 		`class="rowlink" data-href="/ui/pages/solar?display=small"`,
-		`title="pages/solar.hochkant.yaml — serves small"`,
+		`title="config/pages/solar.hochkant.yaml — serves small"`,
 		`<a href="/ui/pages/solar?display=small&amp;file=hochkant">hochkant</a>`,
 		"New page",
 		`data-dialog="new-page"`, `id="new-page"`, `action="/ui/pages/new"`,
@@ -61,7 +61,7 @@ func TestEditorOverview(t *testing.T) {
 	body = request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
 	for _, want := range []string{
 		`<span class="missing" title="No page file. Create it with New page.">broken</span>`,
-		`class="chip orphan" title="pages/broken.klein.yaml — no display type names it — yaml: unmarshal errors`,
+		`class="chip orphan" title="config/pages/broken.klein.yaml — no display type names it — yaml: unmarshal errors`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview lacks %q:\n%s", want, body)
@@ -73,7 +73,7 @@ func TestEditorOverview(t *testing.T) {
 	writePage(t, s, "clock", "old", variantPage)
 	body = request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
 	for _, want := range []string{
-		`title="pages/clock.old.yaml — no display type names it"`,
+		`title="config/pages/clock.old.yaml — no display type names it"`,
 		`<span class="missing" title="No page file. Create it with New page.">clock</span>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -94,7 +94,7 @@ func TestEditorMissingPageFile(t *testing.T) {
 	body := request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
 	for _, want := range []string{
 		`<span class="missing" title="No page file. Create it with New page.">alt</span>`,
-		`class="chip orphan" title="pages/alt.klein.yaml`,
+		`class="chip orphan" title="config/pages/alt.klein.yaml`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview lacks %q:\n%s", want, body)
@@ -200,11 +200,11 @@ func TestEditorPageRows(t *testing.T) {
 		// The page file wins the row; the preview type is a display type it
 		// serves for each file.
 		`class="rowlink" data-href="/ui/pages/solar?display=small"`,
-		`title="pages/solar.hochkant.yaml — serves small"`,
-		`title="pages/solar.lcd.yaml — no display type names it"`,
+		`title="config/pages/solar.hochkant.yaml — serves small"`,
+		`title="config/pages/solar.lcd.yaml — no display type names it"`,
 		// A variant no display type names stays a candidate in the Variants
 		// select, so it is only styled and offers no dialog of its own.
-		`class="chip unused" title="pages/solar.lcd.yaml — no display type names it"`,
+		`class="chip unused" title="config/pages/solar.lcd.yaml — no display type names it"`,
 		// A page file of the text kind opens for the text type.
 		`class="rowlink" data-href="/ui/pages/clock?display=lcd"`,
 	} {
@@ -244,8 +244,8 @@ func TestEditorVariantsPanel(t *testing.T) {
 	body := request(t, s, http.MethodGet, "/ui/pages/solar?display=small", nil, nil).Body.String()
 	for _, want := range []string{
 		`<h3>Variants</h3>`,
-		`<a href="/ui/pages/solar?display=small&amp;file=hochkant" title="Edit pages/solar.hochkant.yaml for small">small</a>`,
-		`<select data-serves="small" data-value="hochkant" title="pages/solar.hochkant.yaml" aria-label="File that serves small"><option value="">page file</option><option value="hochkant" selected>hochkant</option></select>`,
+		`<a href="/ui/pages/solar?display=small&amp;file=hochkant" title="Edit config/pages/solar.hochkant.yaml for small">small</a>`,
+		`<select data-serves="small" data-value="hochkant" title="config/pages/solar.hochkant.yaml" aria-label="File that serves small"><option value="">page file</option><option value="hochkant" selected>hochkant</option></select>`,
 		`<option value="lcd">lcd</option><option value="__none__" selected>— none —</option>`,
 		`<select class="none" data-serves="lcd" data-value="__none__" title="page is for image displays (kind: image)"`,
 		// One dialog creates a variant; no table row carries its own button.
@@ -276,7 +276,7 @@ func TestEditorVariantsPanel(t *testing.T) {
 	for _, want := range []string{
 		`"page_title":"Solar"`,
 		`<h3>Variant</h3>`,
-		`<p class="page-parent"><a href="/ui/pages/solar?display=small" title="pages/solar.yaml">Solar</a></p>`,
+		`<p class="page-parent"><a href="/ui/pages/solar?display=small" title="config/pages/solar.yaml">Solar</a></p>`,
 		`<p class="types-label">Assigned display types</p>`,
 		`<ul class="variant-types"><li><a href="/ui/pages/solar?display=small&amp;file=hochkant" class="active" aria-current="true">small</a></li></ul>`,
 	} {
@@ -328,7 +328,7 @@ func TestEditorUnusedEntry(t *testing.T) {
 		// The row names the type and the kind of the file that is still there.
 		`<td class="type">gone</td>`,
 		`<span class="kind">image</span>`,
-		`<select class="none" data-serves="gone" data-value="alt" title="pages/solar.alt.yaml"`,
+		`<select class="none" data-serves="gone" data-value="alt" title="config/pages/solar.alt.yaml"`,
 		`<option value="alt" selected>alt</option><option value="__none__">— none —</option>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -437,7 +437,7 @@ func TestEditorCreateVariantDialog(t *testing.T) {
 		`<dialog id="create-variant">`,
 		`<select name="display">`,
 		`<option value="lcd" data-label="lcd" selected>lcd</option>`,
-		`<option value="small" data-label="small" title="served by pages/solar.hochkant.yaml">small</option>`,
+		`<option value="small" data-label="small" title="served by config/pages/solar.hochkant.yaml">small</option>`,
 		`<input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="lcd"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -459,7 +459,7 @@ cells:
 	body = request(t, s, http.MethodGet, "/ui/pages/clock?display=small", nil, nil).Body.String()
 	for _, want := range []string{
 		`<option value="small" data-label="quer">small</option>`,
-		`title="pages/clock.quer.yaml is missing"`,
+		`title="config/pages/clock.quer.yaml is missing"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing variant lacks %q:\n%s", want, body)

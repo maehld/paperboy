@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,6 +20,16 @@ import (
 	"github.com/maehld/paperboy/server/internal/page"
 	"github.com/maehld/paperboy/server/internal/semver"
 )
+
+// ErrMigrating marks a start on an instance that a migration has touched but
+// not finished (ADR 0183). The server refuses to start instead of serving a
+// half-moved tree.
+var ErrMigrating = errors.New("a migration is in progress")
+
+// ErrLayout marks an instance directory that this binary cannot serve: a v3
+// tree that needs `paperboy migrate`, or a newer format. The server does not
+// start degraded on such a directory, because no file edit can repair it.
+var ErrLayout = errors.New("instance layout")
 
 func hasSection(data []byte, key string) bool {
 	var doc yaml.Node
@@ -40,26 +49,33 @@ func hasSection(data []byte, key string) bool {
 }
 
 // LoadConfig reads and validates the configuration of an instance directory
-// (ADR 0037): <dir>/paperboy.yaml, with pages, plans, plugins and state as
-// fixed subdirectories. Secrets stay out of the file: plugin config values
-// may reference the environment as ${VAR} (ADR 0049).
+// (ADR 0183): config/paperboy.yaml, with the hand-editable content beside it
+// and state, programs and cache in their own roots. Secrets stay out of the
+// file: plugin config values may reference the environment as ${VAR} (ADR 0049).
 func LoadConfig(dir string) (*Config, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
 	}
 	if !fi.IsDir() {
-		return nil, fmt.Errorf("%s: -config expects the instance directory that contains %s, not a file", dir, configFileName)
+		return nil, fmt.Errorf("%s: -instance expects the instance directory that contains %s, not a file", dir, layoutOf(dir).ManifestPath())
 	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	path := filepath.Join(dir, configFileName)
+	l := layoutOf(dir)
+	if _, err := os.Stat(filepath.Join(l.StateDir, migratingMarker)); err == nil {
+		return nil, fmt.Errorf("%s: %w (state/%s); restore the snapshot or finish the migration before starting Paperboy", dir, ErrMigrating, migratingMarker)
+	}
+	path := l.ManifestPath()
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Stat(filepath.Join(dir, "paperboy.json")); err == nil {
-			return nil, fmt.Errorf("%s: JSON configuration is no longer supported; convert it to %s (see paperboy.example.yaml)", filepath.Join(dir, "paperboy.json"), configFileName)
+		if _, err := os.Stat(filepath.Join(dir, configFileName)); err == nil {
+			return nil, fmt.Errorf("%s: %w: this is a v3 instance layout; run `paperboy migrate -instance %s` (ADR 0183)", dir, ErrLayout, dir)
 		}
-		return nil, fmt.Errorf("%s: no %s in the instance directory", dir, configFileName)
+		if _, err := os.Stat(filepath.Join(dir, "paperboy.json")); err == nil {
+			return nil, fmt.Errorf("%s: JSON configuration is no longer supported; convert it to %s (see paperboy.example.yaml)", filepath.Join(dir, "paperboy.json"), path)
+		}
+		return nil, fmt.Errorf("%s: no %s in the instance directory", dir, path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -79,6 +95,12 @@ func LoadConfig(dir string) (*Config, error) {
 		return nil, fmt.Errorf("%s: only one YAML document is allowed", path)
 	}
 
+	if f.Format == 0 || f.Format < FormatVersion {
+		return nil, fmt.Errorf("%s: %w: format: 4 is missing; this is a v3 instance layout, run `paperboy migrate -instance %s` (ADR 0183)", path, ErrLayout, dir)
+	}
+	if f.Format > FormatVersion {
+		return nil, fmt.Errorf("%s: %w: instance format %d needs a newer Paperboy (this one knows format %d)", path, ErrLayout, f.Format, FormatVersion)
+	}
 	tz := time.Local
 	if f.Timezone != "" {
 		loc, err := time.LoadLocation(f.Timezone)
@@ -88,18 +110,20 @@ func LoadConfig(dir string) (*Config, error) {
 		tz = loc
 	}
 	c := &Config{
-		Dir:         dir,
-		Language:    f.Language,
-		Timezone:    tz,
-		Refresh:     f.Defaults.Refresh,
-		Battery:     f.Defaults.Battery,
-		Pages:       filepath.Join(dir, pagesDirName),
-		Plans:       filepath.Join(dir, plansDirName),
-		DisplaysDir: filepath.Join(dir, displaysDirName),
-		DevicesDir:  filepath.Join(dir, devicesDirName),
-		PluginsDir:  filepath.Join(dir, pluginsDirName),
-		FirmwareDir: filepath.Join(dir, firmwareDirName),
-		Firmware:    FirmwareConfig{Update: f.Firmware.Update, MinBatteryVolts: f.Firmware.MinBatteryVolts, Version: f.Firmware.Version},
+		Layout:   l,
+		Language: f.Language,
+		Timezone: tz,
+		Refresh:  f.Defaults.Refresh,
+		Firmware: FirmwareConfig{Update: f.Firmware.Update, Version: f.Firmware.Version},
+	}
+	if f.Plugins != nil {
+		return nil, fmt.Errorf("%s: the plugins section moved to one file per plugin: create config/plugins/<name>.yaml for every plugin and remove the section (ADR 0183)", path)
+	}
+	if f.Defaults.Battery != nil {
+		return nil, fmt.Errorf("%s: defaults.battery was removed: the battery warning and the update gate are code profiles per hardware type (ADR 0183); remove it", path)
+	}
+	if f.Firmware.MinBatteryVolts != nil {
+		return nil, fmt.Errorf("%s: firmware.min_battery_volts was removed: the update gate is a code profile per hardware type (ADR 0183); remove it", path)
 	}
 	if f.Server != nil {
 		return nil, fmt.Errorf("%s: the server section was removed in Paperboy v2: there is no data API and no token any more (ADR 0049); remove it", path)
@@ -114,36 +138,25 @@ func LoadConfig(dir string) (*Config, error) {
 		return nil, fmt.Errorf("%s: defaults.menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", path)
 	}
 	if f.DisplayTypes != nil {
-		return nil, fmt.Errorf("%s: display types moved to files of their own: create displays/<name>.yaml for every display type and remove the display_types section (ADR 0071)", path)
+		return nil, fmt.Errorf("%s: display types moved to files of their own: create config/displays/<name>.yaml for every display type and remove the display_types section (ADR 0071)", path)
 	}
 	c.Profiles, err = loadDisplays(c.DisplaysDir)
 	if err != nil {
 		return nil, err
 	}
 	if f.Devices != nil {
-		return nil, fmt.Errorf("%s: devices moved to files of their own: create devices/<id>.yaml for every device and remove the devices section (ADR 0070)", path)
+		return nil, fmt.Errorf("%s: devices moved to files of their own: create config/devices/<id>.yaml for every device and remove the devices section (ADR 0070)", path)
 	}
-	devices, err := loadDevices(filepath.Join(dir, devicesDirName), f.Defaults.Battery)
+	devices, err := loadDevices(c.DevicesDir)
 	if err != nil {
 		return nil, err
 	}
 	c.Devices = devices
-	pluginNames := make([]string, 0, len(f.Plugins))
-	for name := range f.Plugins {
-		pluginNames = append(pluginNames, name)
+	plugins, err := loadPluginConfigs(c.PluginConfigDir)
+	if err != nil {
+		return nil, err
 	}
-	sort.Strings(pluginNames)
-	for _, name := range pluginNames {
-		p := f.Plugins[name]
-		if p.Command != nil {
-			return nil, fmt.Errorf("%s: plugin %s: command is no longer supported (ADR 0060); name the program %s-v<version> in the plugins directory", path, name, name)
-		}
-		cfg, err := expandConfig(p.Config)
-		if err != nil {
-			return nil, fmt.Errorf("%s: plugin %s: config: %w", path, name, err)
-		}
-		c.Plugins = append(c.Plugins, Plugin{Name: name, Version: p.Version, Timeout: p.Timeout, Env: p.Env, Config: cfg})
-	}
+	c.Plugins = plugins
 	// "download:" without a value decodes as null, which the pointer reads as a
 	// missing section, but the section's presence is the opt-in (ADR 0060): a
 	// bare key enables the checks with every default.
@@ -209,21 +222,12 @@ func (c *Config) validate() error {
 	if time.Duration(c.Refresh) < minRefresh {
 		return fmt.Errorf("defaults: refresh must be at least 1m")
 	}
-	if err := c.Battery.validate("battery"); err != nil {
-		return err
-	}
 	switch c.Firmware.Update {
 	case "":
 		c.Firmware.Update = firmwareOff
 	case firmwareOff, firmwareAuto:
 	default:
 		return fmt.Errorf("firmware: update %q: expected auto or off", c.Firmware.Update)
-	}
-	if c.Firmware.MinBatteryVolts == 0 {
-		c.Firmware.MinBatteryVolts = defaultFirmwareVolts
-	}
-	if c.Firmware.MinBatteryVolts < 0 || c.Firmware.MinBatteryVolts > 5 {
-		return fmt.Errorf("firmware: invalid min_battery_volts")
 	}
 	if v := strings.TrimPrefix(strings.TrimSpace(c.Firmware.Version), "v"); v != "" {
 		if _, ok := semver.Parse(v); !ok {
@@ -442,9 +446,6 @@ func (c *Config) normalizeDevice(d *Device) error {
 		return fmt.Errorf("device %s: protocol %q was replaced by the device API (ADR 0044); set protocol: paperboy", d.ID, d.Type)
 	default:
 		return fmt.Errorf("device %s: unknown protocol %q", d.ID, d.Type)
-	}
-	if err := d.Battery.validate("device " + d.ID); err != nil {
-		return err
 	}
 	if d.Refresh == 0 {
 		d.Refresh = c.Refresh

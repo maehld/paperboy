@@ -6,7 +6,7 @@ A device is one panel with Paperboy's firmware. It identifies itself by MAC, kee
 
 ## Display types
 
-A display type is a file under `displays/<name>.yaml` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)). The file name is the stable name that pages and devices use.
+A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)). The file name is the stable name that pages and devices use.
 
 | Key | Meaning |
 |---|---|
@@ -25,21 +25,20 @@ The loader and the API validate with the same function. An image type needs `ppi
 
 ## Device files
 
-A device is a file under `devices/<id>.yaml` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). The file name is the stable ID.
+A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). The file name is the stable ID.
 
 | Key | Meaning |
 |---|---|
-| `display_type` | Name of a file under `displays/` |
+| `display_type` | Name of a file under `config/displays/` |
 | `protocol` | `paperboy`, the only protocol |
 | `mac` | The MAC the device registers with; one device per MAC |
-| `plan` | Name of a file under `plans/` |
+| `plan` | Name of a file under `config/plans/` |
 | `refresh` | Seconds between syncs, down to 1 |
 | `power` | Overrides the display type ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
 | `actions` | `allow` (default) or `deny`: whether the device may run actions ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md)) |
 | `alert_methods` | The methods an alert may use: a list of `beep` and `blink`; omitted or empty = silent ([ADR 0132](../adr/0132-alert-methods-per-device.md)) |
 | `touch` | Lets a tap run an action; without it the keys operate the action mode ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md)) |
 | `rotation` | Overrides the display type's rotation ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)) |
-| `battery` | Thresholds of the battery warning |
 | `firmware` | `hold` keeps the device on its firmware |
 
 A device whose `display_type` is not configured still loads, with a `Problem` set ([ADR 0079](../adr/0079-rename-config-items.md)). Its sync and text poll answer 503 with the reason, never 401, so the firmware keeps its key and cannot loop through registration.
@@ -96,7 +95,7 @@ stateDiagram-v2
 
 The register of a configured display answers 403 with a six-character code until the operator confirmed it ([ADR 0109](../adr/0109-pair-a-display.md)). The panel shows the code. The operator enters it in the device editor, which posts it to `POST /api/state/devices/{mac}/pair`, a UI route. The confirmation authorizes exactly the next register. `Forget` requires a new pairing.
 
-While `paperboy.yaml` is unusable (a degraded start), register, sync and text poll answer 503. The firmware keeps its key and retries, so a server problem never forces a pairing ([ADR 0047](../adr/0047-config-reload.md), [0079](../adr/0079-rename-config-items.md)).
+While the manifest is unusable (a degraded start), register, sync and text poll answer 503. The firmware keeps its key and retries, so a server problem never forces a pairing ([ADR 0047](../adr/0047-config-reload.md), [0079](../adr/0079-rename-config-items.md)).
 
 **`POST /api/device/sync`** requires the bearer key and answers 401 without it; the firmware then drops its key and registers again. The body is strict:
 
@@ -156,7 +155,8 @@ The charger and the power source drive three things: the refresh floor, the char
 
 - `power: auto` uses the report of the device and falls back to `battery`. The report is stored as `reported_power`.
 - A change of the report or of the charger state gets one `power changed` journal line instead of one per sync.
-- Below `warn_volts` the battery warning draws a bar on plan pages. Below `critical_volts` it replaces the page with a full-screen warning, with `hysteresis_volts` to avoid flapping ([ADR 0020](../adr/0020-akkuwarnung-trmnl.md)).
+- The battery warning uses the code profile of the hardware type ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Below 20 % it draws a bar on plan pages. Below 10 % it replaces the page with a full-screen warning. `lcd2004` runs on mains and has no warning. Unknown hardware uses 3.45 V and 3.3 V. A percentage wins over voltage; old firmware without one falls back to the profile's voltage values. The hysteresis is 2 percentage points or 0.1 V, so a reading around a threshold does not make the warning flicker.
+- The firmware update gate is part of the same profile: no offer below 30 % or 3.6 V. A wrong device file cannot lower it.
 - The dashboard reads the last charge from the gauge current (`charge.go`). It estimates the runtime from the hourly samples (`runtime.go`): the gauge's capacity first, then its percentage, then the voltage, with a least-squares slope.
 
 ## Readings
@@ -199,7 +199,7 @@ The firmware lives in `firmware/esphome/` and is built on ESPHome ([ADR 0041](..
 | `paperboy.h` | Sync body with the readings, event queue, log ring, wake helpers, rotation, QOI paint, the lockup of the setup screens, text rows and the scroll engine |
 | `sticky.yaml`, `e1001.yaml`, `e1003.yaml` | Hardware, buttons, panel driver, buzzer, LED, battery, charger and the room sensor |
 | `text-common.yaml`, `lcd2004.yaml` | Text displays, text poll and the marquee script |
-| `build.ps1` | Build with a pinned ESPHome (2026.11.1); `-Instance` publishes `firmware/<hardware>-v<version>.bin` |
+| `build.ps1` | Build with a pinned ESPHome (2026.11.1); `-Instance` publishes to `bin/firmware/<hardware>-v<version>.bin` |
 
 A sync answer with `beep` or `blink` runs the script of that method after the paint, also when the page did not change ([ADR 0131](../adr/0131-a-plan-rule-alerts-the-device.md)). The device file's `alert_methods` selects the two flags; without the key the device stays silent ([ADR 0132](../adr/0132-alert-methods-per-device.md)). The Sticky beeps; the E1001 and E1003 beep and blink the green LED; the LCD2004 blinks its backlight. The beep is three tones of 90 ms with 70 ms gaps. The cycle waits for the scripts, so deep sleep does not cut the signal off. The buzzer pins are GPIO48 on the Sticky and GPIO45 on the E1001 and E1003; the green LED is on GPIO6 and GPIO16.
 
@@ -227,4 +227,4 @@ Facts from the hardware, kept because they cost time to find.
 
 ## Decisions
 
-[ADR 0020](../adr/0020-akkuwarnung-trmnl.md) (battery warning) · [0041](../adr/0041-esphome-firmware.md) (firmware) · [0042](../adr/0042-device-protocol.md) (device protocol) · [0043](../adr/0043-firmware-distribution.md) (firmware distribution) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0051](../adr/0051-power-source-refresh-policy.md) (power source) · [0064](../adr/0064-device-protocol-v4.md) (protocol v4) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0072](../adr/0072-pages-as-qoi.md), [0088](../adr/0088-pages-that-do-not-fit-the-buffer.md) (QOI and the buffer) · [0079](../adr/0079-rename-config-items.md) (a missing display type) · [0080](../adr/0080-device-state-per-mac.md) (state per MAC) · [0083](../adr/0083-device-address.md) (address) · [0086](../adr/0086-four-gray-levels-on-the-e1001.md), [0087](../adr/0087-panel-settings-live-on-the-device.md) (gray levels and panel settings on the E1001) · [0097](../adr/0097-page-downloads-take-the-device-key.md) (the device key on downloads) · [0098](../adr/0098-the-device-shows-the-lockup-and-its-version.md) (lockup and version) · [0102](../adr/0102-rotate-pages-onto-the-panel.md) (rotation) · [0105](../adr/0105-sixteen-gray-levels.md) (16 gray levels) · [0123](../adr/0123-a-sample-device-in-previews.md) (the sample device in previews) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (the alert) · [0132](../adr/0132-alert-methods-per-device.md) (alert methods per device) · [0134](../adr/0134-readings-from-the-device.md) (readings from the device) · [0137](../adr/0137-bound-unclaimed-device-registration.md) (bounded unclaimed registration) · [0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md) (a manual alert)
+[ADR 0020](../adr/0020-akkuwarnung-trmnl.md) (battery warning) · [0041](../adr/0041-esphome-firmware.md) (firmware) · [0042](../adr/0042-device-protocol.md) (device protocol) · [0043](../adr/0043-firmware-distribution.md) (firmware distribution) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0051](../adr/0051-power-source-refresh-policy.md) (power source) · [0064](../adr/0064-device-protocol-v4.md) (protocol v4) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0072](../adr/0072-pages-as-qoi.md), [0088](../adr/0088-pages-that-do-not-fit-the-buffer.md) (QOI and the buffer) · [0079](../adr/0079-rename-config-items.md) (a missing display type) · [0080](../adr/0080-device-state-per-mac.md) (state per MAC) · [0083](../adr/0083-device-address.md) (address) · [0086](../adr/0086-four-gray-levels-on-the-e1001.md), [0087](../adr/0087-panel-settings-live-on-the-device.md) (gray levels and panel settings on the E1001) · [0097](../adr/0097-page-downloads-take-the-device-key.md) (the device key on downloads) · [0098](../adr/0098-the-device-shows-the-lockup-and-its-version.md) (lockup and version) · [0102](../adr/0102-rotate-pages-onto-the-panel.md) (rotation) · [0105](../adr/0105-sixteen-gray-levels.md) (16 gray levels) · [0123](../adr/0123-a-sample-device-in-previews.md) (the sample device in previews) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (the alert) · [0132](../adr/0132-alert-methods-per-device.md) (alert methods per device) · [0134](../adr/0134-readings-from-the-device.md) (readings from the device) · [0137](../adr/0137-bound-unclaimed-device-registration.md) (bounded unclaimed registration) · [0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md) (a manual alert) · [0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md) (battery profiles)

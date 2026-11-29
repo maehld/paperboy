@@ -201,7 +201,7 @@ func (s *Server) finishDownloadCheck(cfg *Config, err error) {
 // would use cannot collide when the trains split into repositories (ADR 0090).
 func (s *Server) downloadClient(cfg *Config, train string) *download.Client {
 	return download.New(cfg.Download.Source, cfg.Download.Token,
-		filepath.Join(cfg.Dir, stateDirName, "download", train))
+		filepath.Join(cfg.ReleasesDir, train))
 }
 
 // downloadOnce fetches the programs of configured plugins (missing or newer

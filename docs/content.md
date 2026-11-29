@@ -4,7 +4,7 @@
 
 ## Pages
 
-A page is a grid of cells, and every cell shows one widget ([ADR 0049](adr/0049-plugin-widgets.md)). An image display type may carry a header band above the grid; a page hides it with `header: false` ([ADR 0167](adr/0167-a-header-band-outside-the-page-grid.md), [0168](adr/0168-a-header-band-per-display-type.md)). The page file `pages/<page>.yaml` carries the layout and serves every display type of its kind. Its `variants` map names the exceptions ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)): `sticky: hochkant` means that `pages/<page>.hochkant.yaml` serves the sticky display type. The variant file carries the layout without the title and without `variants`.
+A page is a grid of cells, and every cell shows one widget ([ADR 0049](adr/0049-plugin-widgets.md)). An image display type may carry a header band above the grid; a page hides it with `header: false` ([ADR 0167](adr/0167-a-header-band-outside-the-page-grid.md), [0168](adr/0168-a-header-band-per-display-type.md)). The page file `config/pages/<page>.yaml` carries the layout and serves every display type of its kind. Its `variants` map names the exceptions ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)): `sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky display type. The variant file carries the layout without the title and without `variants`.
 
 ```yaml
 title: Übersicht
@@ -21,7 +21,7 @@ cells:
 ```
 
 ```yaml
-# pages/uebersicht.hochkant.yaml: the same screen on the portrait panel
+# config/pages/uebersicht.hochkant.yaml: the same screen on the portrait panel
 kind: image
 grid: [6, 7]
 cells:
@@ -30,7 +30,7 @@ cells:
 
 - `widget` is `<plugin>/<widget>`. Paperboy passes `args` to the widget unchanged. `at` is the top-left cell (column, row, from 0), and `span` is the size in cells (default `[1, 1]`). `action` names one action of the widget's plugin (see [Actions](#actions)). Cells must stay inside the grid and must not overlap. Empty cells stay white.
 - `grid` is `[columns, rows]`, 1 to 80 each. A plugin offers its sizes in halves and quarters of a 6 × 8 reference grid, and the editor maps them onto the page's grid. The display type names the grid a new page starts with, for example `8 × 6` on a 4:3 panel and `10 × 6` on 5:3 ([ADR 0128](adr/0128-a-default-grid-per-display-type.md)). A page keeps its own grid, so a change to the display type never rewrites a page.
-- `header: false` hides the header band of the display type. Without the key the page shows it. A page carries no header settings; the band lives in `displays/<name>.yaml` ([ADR 0168](adr/0168-a-header-band-per-display-type.md)). The title stays page-specific because the band reads the page title.
+- `header: false` hides the header band of the display type. Without the key the page shows it. A page carries no header settings; the band lives in `config/displays/<name>.yaml` ([ADR 0168](adr/0168-a-header-band-per-display-type.md)). The title stays page-specific because the band reads the page title.
 - On an image display the grid divides the pixels below the header band. Paperboy asks every plugin for its widgets in exactly the pixel size of the cell and the gray levels of the panel. It quantizes the PNG to the palette (nearest gray, no dithering) and pastes it 1:1, so Paperboy never scales a widget. The PNG has 1, 2 or 4 bits (2, 4 or 16 gray levels), depending on the display type. A plugin that answers with another size gets a notice in its cell.
 - `style` is in points (1 pt = 1/72 inch, [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). Paperboy passes it to every widget and converts it to pixels with the `ppi` of the display type. `padding` is the inner margin (default 4.5 pt ≈ 1.6 mm). `rule` is the separator width (default 0.6 pt ≈ 0.2 mm, never thinner than 1 px). `text_size` is the base text height (4–144 pt, default 16 pt, at most 0.12 of the display height), so widgets of different plugins match. `divider` (points, at least 1 px, default 0 = none) draws lines between the cells; Paperboy draws them, not the widgets. The `style` of a cell overrides the page style.
 - The **built-in plugin** `paperboy` needs no configuration and provides `paperboy/text`, `paperboy/clock`, `paperboy/logo`, `paperboy/battery`, `paperboy/device-status` and `paperboy/reading` (see [docs/plugins/paperboy.md](plugins/paperboy.md)).
@@ -83,7 +83,7 @@ The built-in plugin declares `paperboy/title`, `paperboy/time`, `paperboy/date`,
 
 ## Plans
 
-Which pages a device shows is decided by a plan, `<name>.yaml` in `plans/`. A device points to it with `plan: wohnzimmer` in its `devices/<id>.yaml`, and several devices may share a plan. A plan only names pages, so it works for devices of different display types. Create and edit a plan in the browser at `/ui/plans` ([ADR 0069](adr/0069-plan-editor-ui.md), [0072](adr/0072-pages-as-qoi.md)): the list creates one, `/ui/plans/<plan>` edits it, and the device page assigns it ([ADR 0070](adr/0070-devices-in-their-own-files.md)). When you delete a plan, a copy stays under `state/editor/`; the confirmation names the devices that still use it.
+Which pages a device shows is decided by a plan, `<name>.yaml` in `config/plans/`. A device points to it with `plan: wohnzimmer` in its `config/devices/<id>.yaml`, and several devices may share a plan. A plan only names pages, so it works for devices of different display types. Create and edit a plan in the browser at `/ui/plans` ([ADR 0069](adr/0069-plan-editor-ui.md), [0072](adr/0072-pages-as-qoi.md)): the list creates one, `/ui/plans/<plan>` edits it, and the device page assigns it ([ADR 0070](adr/0070-devices-in-their-own-files.md)). When you delete a plan, a version stays under `state/history/`; the confirmation names the devices that still use it.
 
 ```yaml
 pages:

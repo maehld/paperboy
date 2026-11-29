@@ -119,7 +119,7 @@ document.getElementById('ask-text').addEventListener('click', async () => {
   if (name) alert('would rename to ' + name);
 });
 document.getElementById('ask-confirm').addEventListener('click', async () => {
-  const ok = await pbAsk.confirm({ title: 'Delete pages/uebersicht.yaml?', text: 'Plans that name it: tour, standard.\n\nA copy stays under state/editor/.', ok: 'Delete', danger: true });
+  const ok = await pbAsk.confirm({ title: 'Delete config/pages/uebersicht.yaml?', text: 'Plans that name it: tour, standard.\n\nA copy stays under state/history/.', ok: 'Delete', danger: true });
   if (ok) alert('would delete');
 });
 </script>

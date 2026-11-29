@@ -397,9 +397,9 @@ func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, im
 			break
 		}
 		return s.makeOfferLocked(d, st, img, now)
-	case !haveVolts:
+	case !haveVolts && st.BatteryPercent == nil:
 		reason = "battery unknown"
-	case volts < cfg.Firmware.MinBatteryVolts || st.BatteryLevel != batteryOK:
+	case st.BatteryLevel != batteryOK || !batteryAllowsUpdate(st.Hardware, volts, haveVolts, st.BatteryPercent):
 		reason = "battery low"
 	case st.FirmwareOffered == img.Version && st.FirmwareOfferedMD5 == img.MD5 && st.FirmwareFailures >= firmwareFailureLimit:
 		reason = "failed " + strconv.Itoa(st.FirmwareFailures) + " times"

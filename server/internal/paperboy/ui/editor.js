@@ -85,7 +85,7 @@
     }
     return true;
   };
-  const targetPath = () => 'pages/' + state.name + (state.file ? '.' + state.file : '') + '.yaml';
+  const targetPath = () => 'config/pages/' + state.name + (state.file ? '.' + state.file : '') + '.yaml';
 
   // ---- status and where ----
 
@@ -2843,7 +2843,7 @@
     const used = state.usedBy || [];
     let text = (used.length ? 'Plans that name it: ' + used.join(', ') + '.' : 'No plan names this page.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
-      '\n\nA copy stays under state/editor/.';
+      '\n\nA copy stays under state/history/.';
     if (state.file && state.named) {
       text += '\n\nThe page still names this file: its display type has no page until the file is back or the entry is removed.';
     }

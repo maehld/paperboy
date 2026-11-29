@@ -24,13 +24,13 @@ const planDeviceMAC = "AA:BB:CC:DD:EE:01"
 func planServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	t.Helper()
 	dir := t.TempDir()
-	pages := filepath.Join(dir, "pages")
+	pages := filepath.Join(dir, configDirName, pagesDirName)
 	for _, name := range []string{"eins", "zwei", "drei", "vier", "alarm"} {
 		writePageFile(t, filepath.Join(pages, name+".yaml"), textPage(name))
 	}
 	// A text page for a trigger whose page does not fit an image display.
 	writePageFile(t, filepath.Join(pages, "textseite.yaml"), "kind: text\ncells:\n  - {at: [0, 0], text: hi}\n")
-	plans := filepath.Join(dir, "plans")
+	plans := filepath.Join(dir, configDirName, plansDirName)
 	writePageFile(t, filepath.Join(plans, "zimmer.yaml"), planYAML)
 
 	cfg := &Config{Dir: dir, Timezone: time.UTC,

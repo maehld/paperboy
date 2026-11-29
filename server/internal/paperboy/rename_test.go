@@ -50,7 +50,7 @@ func TestRenamePage(t *testing.T) {
 	// One taken variant target refuses the whole set, before anything moves.
 	writePage(t, s, "sun", "quer", variantPage)
 	rec = request(t, s, http.MethodPost, "/api/pages/solar/rename?hash="+page.Hash, map[string]string{"name": "sun"}, nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "pages/sun.quer.yaml already exists") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "config/pages/sun.quer.yaml already exists") {
 		t.Fatalf("taken variant target: %d %s", rec.Code, rec.Body)
 	}
 	for _, name := range []string{"solar.yaml", "solar.hochkant.yaml", "solar.quer.yaml"} {
@@ -75,7 +75,7 @@ func TestRenamePage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
 	}
-	want := []string{"pages/sun.yaml", "pages/sun.hochkant.yaml", "pages/sun.quer.yaml"}
+	want := []string{"config/pages/sun.yaml", "config/pages/sun.hochkant.yaml", "config/pages/sun.quer.yaml"}
 	if out.Name != "sun" || len(out.Files) != len(want) {
 		t.Fatalf("answer: %+v", out)
 	}

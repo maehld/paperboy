@@ -157,7 +157,7 @@ func run(out, only, binDir string, keep, serve bool) error {
 	}
 	defer logFile.Close()
 	addr := freeAddr()
-	cmd := exec.Command(paperboy, "-config", instance, "-listen", addr)
+	cmd := exec.Command(paperboy, "-instance", instance, "-listen", addr)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		return err
@@ -211,7 +211,7 @@ func repoRoot() (string, error) {
 // from there.
 func build(root, tmp, instance, binDir string) (string, error) {
 	paperboy := filepath.Join(binDir, "paperboy")
-	pluginsDir := filepath.Join(instance, "plugins")
+	pluginsDir := filepath.Join(instance, "bin", "plugins")
 	if binDir == "" {
 		paperboy = filepath.Join(tmp, "paperboy")
 		if err := goBuild(root, paperboy, "./server/cmd/paperboy"); err != nil {
@@ -248,84 +248,93 @@ func goBuild(root, target, pkg string) error {
 }
 
 // prepareInstance copies the examples and creates the directories Paperboy
-// expects (ADR 0037).
+// expects (ADR 0183).
 func prepareInstance(root, instance, binDir string) error {
 	for _, dir := range []string{"displays", "pages", "plans", "devices"} {
-		if err := copyTree(filepath.Join(root, "examples", dir), filepath.Join(instance, dir)); err != nil {
+		if err := copyTree(filepath.Join(root, "examples", dir), filepath.Join(instance, "config", dir)); err != nil {
 			return err
 		}
 	}
-	return os.MkdirAll(filepath.Join(instance, "plugins"), 0o755)
+	for _, dir := range []string{"config/plugins", "bin/plugins"} {
+		if err := os.MkdirAll(filepath.Join(instance, filepath.FromSlash(dir)), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// writeConfig writes paperboy.yaml. Every plugin that reaches a remote service
-// points at the mock; unifi points at its TLS listener.
+// writeConfig writes config/paperboy.yaml and one file per plugin. Every plugin
+// that reaches a remote service points at the mock; unifi points at its TLS
+// listener.
 func writeConfig(instance, base, tlsBase string) error {
-	config := fmt.Sprintf(`language: de
+	manifest := `format: 4
+language: de
 timezone: Europe/Berlin
-plugins:
-  weather:
-    config: {lat: 52.52, lon: 13.405, base: %[1]q, refresh: 1h}
-  evcc:
-    config: {url: %[1]q}
-  fuel:
-    config: {apikey: demo, lat: 52.52, lon: 13.405, radius: 5, base: %[1]q}
-  pokedex:
-    config: {pokemon: pikachu, base: %[2]q}
-  xkcd:
-    config: {comic: 927, base: %[1]q}
-  countdown: {}
-  dexcom:
-    config:
-      account_name: demo@example.com
-      password: demo
-      app_id: d89443d2-327c-4a6f-89e5-496bbb0317db
-      region: eu
-      base: %[1]q
-      unit: mg/dL
-      refresh: 5m
-  departures:
-    config:
-      base: %[3]q
-      stops:
-        - {name: Marktplatz, stop: "Demo, Marktplatz"}
-        - {name: Hauptbahnhof, stop: "Demo, Hauptbahnhof"}
-      walk_minutes: 4
-  myskoda:
-    config: {api_key: demo, vin: TMBJB9NY5RF999999, base: %[1]q, refresh: 1h}
-  vicare:
-    config: {client_id: demo, refresh_token: demo, base: %[1]q, iam: %[1]q, refresh: 10m}
-  prusalink:
-    config: {url: %[1]q, api_key: demo, refresh: 1m}
-  unifi:
-    config: {url: %[8]q, api_key: demo, insecure: true, refresh: 1m}
-  armory:
-    config:
-      region: eu
-      characters: [Thrall@frostwolf]
-      client_id: demo
-      client_secret: demo
-      base: %[1]q
-      api_base: %[1]q
-      oauth_base: %[1]q
-  rss:
-    config:
-      feeds:
-        - {name: Tagesschau, url: %[6]q}
-        - {name: Heise, url: %[7]q}
-  calendar:
-    config:
-      caldav: %[4]q
-      carddav: %[5]q
-      user: demo@example.com
-      password: demo
-      calendars: [Privat, Arbeit]
 defaults:
   refresh: 5m
-`, base,
-		base+"/api/v2", base+"/efa", base+"/cal", base+"/card",
-		base+"/feeds/tagesschau.xml", base+"/feeds/heise.xml", tlsBase)
-	return os.WriteFile(filepath.Join(instance, "paperboy.yaml"), []byte(config), 0o644)
+`
+	plugins := map[string]string{
+		"weather":   fmt.Sprintf("config: {lat: 52.52, lon: 13.405, base: %q, refresh: 1h}\n", base),
+		"evcc":      fmt.Sprintf("config: {url: %q}\n", base),
+		"fuel":      fmt.Sprintf("config: {apikey: demo, lat: 52.52, lon: 13.405, radius: 5, base: %q}\n", base),
+		"pokedex":   fmt.Sprintf("config: {pokemon: pikachu, base: %q}\n", base+"/api/v2"),
+		"xkcd":      fmt.Sprintf("config: {comic: 927, base: %q}\n", base),
+		"countdown": "config: {}\n",
+		"dexcom": fmt.Sprintf(`config:
+  account_name: demo@example.com
+  password: demo
+  app_id: d89443d2-327c-4a6f-89e5-496bbb0317db
+  region: eu
+  base: %q
+  unit: mg/dL
+  refresh: 5m
+`, base),
+		"departures": fmt.Sprintf(`config:
+  base: %q
+  stops:
+    - {name: Marktplatz, stop: "Demo, Marktplatz"}
+    - {name: Hauptbahnhof, stop: "Demo, Hauptbahnhof"}
+  walk_minutes: 4
+`, base+"/efa"),
+		"myskoda":   fmt.Sprintf("config: {api_key: demo, vin: TMBJB9NY5RF999999, base: %q, refresh: 1h}\n", base),
+		"vicare":    fmt.Sprintf("config: {client_id: demo, refresh_token: demo, base: %q, iam: %q, refresh: 10m}\n", base, base),
+		"prusalink": fmt.Sprintf("config: {url: %q, api_key: demo, refresh: 1m}\n", base),
+		"unifi":     fmt.Sprintf("config: {url: %q, api_key: demo, insecure: true, refresh: 1m}\n", tlsBase),
+		"armory": fmt.Sprintf(`config:
+  region: eu
+  characters: [Thrall@frostwolf]
+  client_id: demo
+  client_secret: demo
+  base: %q
+  api_base: %q
+  oauth_base: %q
+`, base, base, base),
+		"rss": fmt.Sprintf(`config:
+  feeds:
+    - {name: Tagesschau, url: %q}
+    - {name: Heise, url: %q}
+`, base+"/feeds/tagesschau.xml", base+"/feeds/heise.xml"),
+		"calendar": fmt.Sprintf(`config:
+  caldav: %q
+  carddav: %q
+  user: demo@example.com
+  password: demo
+  calendars: [Privat, Arbeit]
+`, base+"/cal", base+"/card"),
+	}
+	dir := filepath.Join(instance, "config", "plugins")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(instance, "config", "paperboy.yaml"), []byte(manifest), 0o644); err != nil {
+		return err
+	}
+	for name, text := range plugins {
+		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedState fills the fuel history, which grows one point per refresh. The

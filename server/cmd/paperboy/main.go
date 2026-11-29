@@ -17,30 +17,96 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := runMigrate(os.Args[2:]); err != nil {
+			slog.Error("migration failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("startup failed", "error", err)
 		os.Exit(1)
 	}
 }
 
+// runMigrate converts a v3 instance once (ADR 0183). It never runs from the
+// server: the operator stops Paperboy first.
+func runMigrate(args []string) error {
+	fs := flag.NewFlagSet("paperboy migrate", flag.ExitOnError)
+	dir := fs.String("instance", "", "Instance directory to migrate")
+	dry := fs.Bool("dry-run", false, "Print the plan and write nothing")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if *dir == "" {
+		return errors.New("-instance names the instance directory to migrate")
+	}
+	report, err := paperboy.Migrate(paperboy.MigrationOptions{Dir: *dir, DryRun: *dry})
+	if err != nil {
+		return err
+	}
+	if report.AlreadyV4 {
+		fmt.Println("the instance is already format 4; nothing to do")
+		return nil
+	}
+	prefix := "moved"
+	if report.DryRun {
+		prefix = "would move"
+	}
+	for _, line := range report.Moved {
+		fmt.Printf("%s: %s\n", prefix, line)
+	}
+	for _, name := range report.Split {
+		fmt.Printf("%s plugin configuration: config/plugins/%s.yaml\n", prefix, name)
+	}
+	for _, id := range report.Battery {
+		fmt.Printf("removed battery thresholds of device %s; the code profile applies\n", id)
+	}
+	for _, line := range report.Skipped {
+		fmt.Printf("skipped: %s\n", line)
+	}
+	if report.Snapshot != "" {
+		fmt.Printf("snapshot: %s\n", report.Snapshot)
+	}
+	return nil
+}
+
 func run() error {
-	dir := flag.String("config", ".", "Instance directory with paperboy.yaml, pages, plans and state")
+	instance := flag.String("instance", "", "Instance directory with config/, state/, bin/ and cache/")
+	config := flag.String("config", "", "Deprecated alias for -instance")
 	listen := flag.String("listen", ":8090", "HTTP listen address; must be reachable for the displays on Wi-Fi")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", flag.Args())
 	}
-	cfg, err := paperboy.LoadConfig(*dir)
+	// -config named the instance directory before v4; it stays for one release.
+	dir := *instance
+	if *config != "" {
+		if dir != "" && dir != *config {
+			return errors.New("-instance and -config name different directories")
+		}
+		dir = *config
+		slog.Warn("-config is deprecated: use -instance (ADR 0183)")
+	}
+	if dir == "" {
+		dir = "."
+	}
+	cfg, err := paperboy.LoadConfig(dir)
 	if err != nil {
-		// A wrong -config stays fatal. Only a broken or missing paperboy.yaml in
-		// an existing instance directory degrades, so the operator can repair it
-		// while the server runs (ADR 0047).
-		if info, statErr := os.Stat(*dir); statErr != nil || !info.IsDir() {
+		// A wrong -instance stays fatal. Only a broken or missing
+		// config/paperboy.yaml in an existing instance directory degrades, so
+		// the operator can repair it while the server runs (ADR 0047).
+		if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
+			return err
+		}
+		if errors.Is(err, paperboy.ErrMigrating) || errors.Is(err, paperboy.ErrLayout) {
 			return err
 		}
 		slog.Error("paperboy.yaml not usable; starting degraded (it will be applied without a restart once it is valid)",
-			"dir", *dir, "error", err)
-		cfg = paperboy.DegradedConfig(*dir)
+			"dir", dir, "error", err)
+		cfg = paperboy.DegradedConfig(dir)
 	}
 	srv, err := paperboy.New(cfg)
 	if err != nil {

@@ -28,13 +28,13 @@ cells:
 func virtualServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	t.Helper()
 	dir := t.TempDir()
-	pages := filepath.Join(dir, "pages")
+	pages := filepath.Join(dir, configDirName, pagesDirName)
 	for _, name := range []string{"eins", "zwei"} {
 		writePageFile(t, filepath.Join(pages, name+".yaml"),
 			"title: "+name+"\n"+strings.Replace(textPage(name), "kind: image", "kind: image\nvariants: {lcd: lcd}", 1))
 		writePageFile(t, filepath.Join(pages, name+".lcd.yaml"), lcdPage(name))
 	}
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), planYAML)
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), planYAML)
 	cfg := &Config{Dir: dir, Language: "en", Timezone: time.UTC,
 		Profiles: map[string]Profile{
 			"small": {Width: 400, Height: 300, PPI: 125, Levels: 4},

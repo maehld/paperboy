@@ -11,20 +11,21 @@ import (
 )
 
 const validConfig = `
+format: 4
 language: en
 timezone: Europe/Berlin
 defaults:
   refresh: 10m
-  battery: { warn_volts: 3.45, critical_volts: 3.3 }
 firmware:
   update: auto
-  min_battery_volts: 3.7
-plugins:
-  weather:
-    version: 2.1.0
-    timeout: 20s
-    env: { OPEN_METEO_KEY: secret }
-    config: { lat: 52.52, lon: 13.4, place: "${TEST_PLACE}", price: "5 $$", list: ["${TEST_PLACE}"] }
+`
+
+// The weather plugin of validConfig: one file per plugin (ADR 0183).
+const pluginWeather = `
+version: 2.1.0
+timeout: 20s
+env: { OPEN_METEO_KEY: secret }
+config: { lat: 52.52, lon: 13.4, place: "${TEST_PLACE}", price: "5 $$", list: ["${TEST_PLACE}"] }
 `
 
 // The display type files of validConfig (ADR 0071).
@@ -60,7 +61,6 @@ display_type: e1001
 protocol: paperboy
 mac: "AA:BB:CC:DD:EE:01"
 plan: standard
-battery: { warn_volts: 3.5 }
 firmware: hold
 `
 
@@ -99,10 +99,27 @@ func loadConfigWith(t *testing.T, text string, devices map[string]string) (*Conf
 // into a fresh instance directory and loads it (ADR 0070, 0071).
 func loadInstance(t *testing.T, text string, displays, devices map[string]string) (*Config, string, error) {
 	t.Helper()
+	return loadInstancePlugins(t, text, displays, devices, nil)
+}
+
+// loadInstancePlugins also writes plugin configuration files (ADR 0183). The
+// helper adds "format: 4" when a test names no format, so an error case can
+// focus on its own key.
+func loadInstancePlugins(t *testing.T, text string, displays, devices, plugins map[string]string) (*Config, string, error) {
+	t.Helper()
+	if strings.TrimSpace(text) != "" && !strings.Contains(text, "format:") {
+		text = "format: 4\n" + text
+	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "paperboy.yaml")
+	path := filepath.Join(dir, configDirName, configFileName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	for name, content := range plugins {
+		writePluginConfig(t, dir, name, content)
 	}
 	for name, content := range displays {
 		writeDisplayFile(t, dir, name, content)
@@ -116,7 +133,7 @@ func loadInstance(t *testing.T, text string, displays, devices map[string]string
 
 func TestLoadConfig(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")
-	cfg, dir, err := loadConfigWith(t, validConfig, validDevices)
+	cfg, dir, err := loadInstancePlugins(t, validConfig, validDisplays, validDevices, map[string]string{"weather": pluginWeather})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,12 +143,17 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.Timezone == nil || cfg.Timezone.String() != "Europe/Berlin" {
 		t.Fatalf("timezone: %v", cfg.Timezone)
 	}
-	if cfg.Dir != dir || cfg.Pages != filepath.Join(dir, "pages") || cfg.Plans != filepath.Join(dir, "plans") ||
-		cfg.DisplaysDir != filepath.Join(dir, "displays") || cfg.DevicesDir != filepath.Join(dir, "devices") {
-		t.Fatalf("instance layout: %q %q %q %q %q", cfg.Dir, cfg.Pages, cfg.Plans, cfg.DisplaysDir, cfg.DevicesDir)
+	config := filepath.Join(dir, "config")
+	if cfg.Dir != dir || cfg.Config != config || cfg.Pages != filepath.Join(config, "pages") ||
+		cfg.Plans != filepath.Join(config, "plans") || cfg.DisplaysDir != filepath.Join(config, "displays") ||
+		cfg.DevicesDir != filepath.Join(config, "devices") || cfg.PluginConfigDir != filepath.Join(config, "plugins") {
+		t.Fatalf("instance layout: %q %q %q %q %q %q", cfg.Dir, cfg.Pages, cfg.Plans, cfg.DisplaysDir, cfg.DevicesDir, cfg.PluginConfigDir)
 	}
-	if cfg.PluginsDir != filepath.Join(dir, "plugins") {
-		t.Fatalf("plugins directory: %q", cfg.PluginsDir)
+	if cfg.PluginsDir != filepath.Join(dir, "bin", "plugins") || cfg.FirmwareDir != filepath.Join(dir, "bin", "firmware") {
+		t.Fatalf("bin directories: %q %q", cfg.PluginsDir, cfg.FirmwareDir)
+	}
+	if cfg.HistoryDir != filepath.Join(dir, "state", "history") || cfg.ReleasesDir != filepath.Join(dir, "cache", "releases") {
+		t.Fatalf("state and cache: %q %q", cfg.HistoryDir, cfg.ReleasesDir)
 	}
 	if len(cfg.Plugins) != 1 {
 		t.Fatalf("plugins: %+v", cfg.Plugins)
@@ -171,15 +193,8 @@ func TestLoadConfig(t *testing.T) {
 	if living.Type != TypePaperboy || living.MAC != "AA:BB:CC:DD:EE:01" || living.Plan != "standard" || !living.Hold || flur.Hold {
 		t.Fatalf("wohnzimmer: %+v", living)
 	}
-	if cfg.Firmware.Update != firmwareAuto || cfg.Firmware.MinBatteryVolts != 3.7 || cfg.FirmwareDir != filepath.Join(dir, "firmware") {
-		t.Fatalf("firmware: %+v %q", cfg.Firmware, cfg.FirmwareDir)
-	}
-	b := cfg.battery(&living)
-	if b == nil || b.WarnVolts != 3.5 || b.CriticalVolts != 3.3 || b.HysteresisVolts != 0.1 {
-		t.Fatalf("device battery override: %+v", b)
-	}
-	if cfg.battery(&flur) == nil || cfg.battery(&flur).WarnVolts != 3.45 {
-		t.Fatalf("flur must inherit the default battery: %+v", cfg.battery(&flur))
+	if cfg.Firmware.Update != firmwareAuto {
+		t.Fatalf("firmware: %+v", cfg.Firmware)
 	}
 }
 
@@ -250,16 +265,14 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"bad plan", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", `plan: "Standard"`), "only a-z"},
 		{"bad language", strings.Replace(validConfig, "language: en", "language: fr", 1), nil, nil, "expected de or en"},
 		{"bad timezone", strings.Replace(validConfig, "timezone: Europe/Berlin", "timezone: Mars/Olympus", 1), nil, nil, "timezone"},
-		{"plugin command", strings.Replace(validConfig, "    version: 2.1.0\n", "    command: [weather]\n", 1), nil, nil, "command is no longer supported"},
-		{"plugin version", strings.Replace(validConfig, "version: 2.1.0", "version: latest", 1), nil, nil, "expected a version like v2.1.0 or v2.1.0-rc.1"},
-		{"firmware version", strings.Replace(validConfig, "min_battery_volts: 3.7", "min_battery_volts: 3.7\n  version: main", 1), nil, nil, "expected a version like 1.0.0 or 1.0.0-rc.1"},
-		{"plugin name", strings.Replace(validConfig, "  weather:\n", "  Weather:\n", 1), nil, nil, "name must use"},
-		{"plugin reserved", strings.Replace(validConfig, "  weather:\n", "  paperboy:\n", 1), nil, nil, "reserved"},
-		{"plugin variable", strings.Replace(validConfig, "${TEST_PLACE}", "${TEST_MISSING}", 1), nil, nil, "TEST_MISSING is not set"},
+		{"firmware version", strings.Replace(validConfig, "update: auto", "update: auto\n  version: main", 1), nil, nil, "expected a version like 1.0.0 or 1.0.0-rc.1"},
 		{"gray levels", validConfig, replaceDisplay("e1001", "gray_levels: 4", "gray_levels: 2"), nil, "gray_levels must be 1, 4 or 16"},
 		{"directories", "directories:\n  pages: pages\n" + validConfig, nil, nil, "field directories not found"},
 		{"firmware update", strings.Replace(validConfig, "update: auto", "update: always", 1), nil, nil, "expected auto or off"},
-		{"firmware volts", strings.Replace(validConfig, "min_battery_volts: 3.7", "min_battery_volts: 7", 1), nil, nil, "min_battery_volts"},
+		{"firmware volts", strings.Replace(validConfig, "update: auto", "update: auto\n  min_battery_volts: 3.6", 1), nil, nil, "min_battery_volts"},
+		{"battery section", strings.Replace(validConfig, "  refresh: 10m", "  refresh: 10m\n  battery: { warn_volts: 3.4 }", 1), nil, nil, "defaults.battery"},
+		{"plugins section", validConfig + "plugins: {}\n", nil, nil, "moved to one file per plugin"},
+		{"device battery", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", "plan: standard\nbattery: { warn_volts: 3.5 }"), "battery block was removed"},
 		{"firmware hold", validConfig, nil, replaceDevice("wohnzimmer", "firmware: hold", "firmware: pin"), "only hold"},
 		{"device unknown key", validConfig, nil, replaceDevice("flur", "display_type: sticky", "display_typ: sticky"), "field display_typ not found"},
 		{"device id", validConfig, nil, map[string]string{"Flur": deviceFlur}, "id must use a-z, 0-9 and -"},
@@ -320,7 +333,7 @@ func TestLoadConfigRejectsFilePath(t *testing.T) {
 // cannot tell from a missing section, yet the section's presence is what turns
 // the release checks on; a source is optional (the official repository).
 func TestLoadConfigEmptyDownloadSection(t *testing.T) {
-	cfg, _, err := loadConfig(t, "timezone: UTC\ndownload:\n")
+	cfg, _, err := loadConfig(t, "format: 4\ntimezone: UTC\ndownload:\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,14 +348,14 @@ func TestLoadConfigEmptyDownloadSection(t *testing.T) {
 // TestLoadConfigDownloadSectionOptional guards the two neighbours of the bare
 // key: no section at all stays off, and a section without a source works.
 func TestLoadConfigDownloadSectionOptional(t *testing.T) {
-	cfg, _, err := loadConfig(t, "timezone: UTC\n")
+	cfg, _, err := loadConfig(t, "format: 4\ntimezone: UTC\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Download != nil {
 		t.Fatalf("a missing download section must stay off: %+v", cfg.Download)
 	}
-	cfg, _, err = loadConfig(t, "timezone: UTC\ndownload:\n  interval: 2h\n")
+	cfg, _, err = loadConfig(t, "format: 4\ntimezone: UTC\ndownload:\n  interval: 2h\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,8 +378,47 @@ func TestLoadConfigDefaultsLanguageAndTimezone(t *testing.T) {
 	if cfg.Language != "de" && cfg.Language != "en" {
 		t.Fatalf("default language: %q", cfg.Language)
 	}
-	cfg, _, err = loadConfig(t, strings.Replace(validConfig, "firmware:\n  update: auto\n  min_battery_volts: 3.7\n", "", 1))
-	if err != nil || cfg.Firmware.Update != firmwareOff || cfg.Firmware.MinBatteryVolts != defaultFirmwareVolts {
+	cfg, _, err = loadConfig(t, strings.Replace(validConfig, "firmware:\n  update: auto\n", "", 1))
+	if err != nil || cfg.Firmware.Update != firmwareOff {
 		t.Fatalf("firmware defaults: %+v %v", cfg, err)
+	}
+}
+
+// writePluginConfig writes one plugin configuration file (ADR 0183).
+func writePluginConfig(t *testing.T, dir, name, content string) {
+	t.Helper()
+	path := filepath.Join(dir, configDirName, pluginsDirName, name+".yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPluginConfigErrors checks the strict parser of one plugin file.
+func TestPluginConfigErrors(t *testing.T) {
+	t.Setenv("TEST_PLACE", "Berlin")
+	tests := []struct {
+		name, file, plugin, want string
+	}{
+		{"command", "weather", "command: [weather]", "command is no longer supported"},
+		{"version", "weather", "version: latest", "expected a version like v2.1.0 or v2.1.0-rc.1"},
+		{"name", "Weather", "version: v2.1.0", "name must use"},
+		{"reserved", "paperboy", "version: v2.1.0", "reserved"},
+		{"variable", "weather", "config: { place: \"${TEST_MISSING}\" }", "TEST_MISSING is not set"},
+		{"unknown key", "weather", "timeout: 1m\ncommands: []", "field commands not found"},
+		{"empty", "weather", "", "empty plugin configuration"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := loadInstancePlugins(t, validConfig, validDisplays, validDevices, map[string]string{tt.file: tt.plugin})
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error %q does not mention %q", err, tt.want)
+			}
+		})
 	}
 }

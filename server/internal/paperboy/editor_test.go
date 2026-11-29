@@ -157,7 +157,7 @@ func TestPagesListAndRead(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/pages/solar?file=hochkant", nil, &variant); rec.Code != http.StatusOK {
 		t.Fatalf("read variant: %d %s", rec.Code, rec.Body)
 	}
-	if variant.File != "hochkant" || variant.Path != "pages/solar.hochkant.yaml" || variant.Template == nil ||
+	if variant.File != "hochkant" || variant.Path != "config/pages/solar.hochkant.yaml" || variant.Template == nil ||
 		variant.Template.Title != "" || len(variant.Variants) != 0 || variant.Hash != byFile["solar/hochkant"].Hash {
 		t.Fatalf("read variant: %+v", variant)
 	}
@@ -205,7 +205,7 @@ cells:
 		t.Fatalf("read orphan: %d %s", rec.Code, rec.Body)
 	}
 	for _, c := range lost.Coverage {
-		if !c.Missing || !strings.Contains(c.Error, "pages/lost.yaml is missing") {
+		if !c.Missing || !strings.Contains(c.Error, "config/pages/lost.yaml is missing") {
 			t.Fatalf("coverage of an orphan: %+v", lost.Coverage)
 		}
 	}
@@ -257,8 +257,8 @@ func TestSavePage(t *testing.T) {
 		t.Fatalf("written page: %v", err)
 	}
 
-	// The old version is kept under state/editor.
-	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", "pages", "solar", "*.yaml"))
+	// The old version is kept under state/history.
+	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "pages", "solar", "*.yaml"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("backups: %v %v", backups, err)
 	}
@@ -298,7 +298,7 @@ func TestSavePage(t *testing.T) {
 	if _, err := page.ParseVariant(bytes.NewReader(variantData)); err != nil {
 		t.Fatalf("written variant: %v", err)
 	}
-	if files, _ := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", "pages", "solar.hochkant", "*.yaml")); len(files) != 1 {
+	if files, _ := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "pages", "solar.hochkant", "*.yaml")); len(files) != 1 {
 		t.Fatalf("variant backup: %v", files)
 	}
 
@@ -366,7 +366,7 @@ func TestCreateVariant(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
-	if created.File != "lcd" || created.Path != "pages/solar.lcd.yaml" || created.Template == nil ||
+	if created.File != "lcd" || created.Path != "config/pages/solar.lcd.yaml" || created.Template == nil ||
 		created.Template.Kind != page.KindText || len(created.Template.Cells) != 4 {
 		t.Fatalf("created variant: %+v", created)
 	}
@@ -406,18 +406,18 @@ func TestSavePageCreatesAndBacksUp(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("created page: %v", err)
 	}
-	for i := 0; i < editorBackups+3; i++ {
+	for i := 0; i < historyRetention+3; i++ {
 		tmpl.Title = strings.Repeat("x", i+1)
 		if rec := request(t, s, http.MethodPut, "/api/pages/neu", pageSave{Template: tmpl}, nil); rec.Code != http.StatusOK {
 			t.Fatalf("save %d: %d %s", i, rec.Code, rec.Body)
 		}
 	}
-	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", "pages", "neu", "*.yaml"))
+	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "pages", "neu", "*.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(backups) != editorBackups {
-		t.Fatalf("backups: %d, want %d", len(backups), editorBackups)
+	if len(backups) != historyRetention {
+		t.Fatalf("backups: %d, want %d", len(backups), historyRetention)
 	}
 }
 
@@ -473,14 +473,14 @@ func TestPlansListReadAndSave(t *testing.T) {
 
 // TestDeleteFiles removes a page, a plan, a device and a display type file. A
 // hash that no longer matches refuses the delete, and every removed file stays
-// under state/editor/ (ADR 0073).
+// under state/history/ (ADR 0073).
 // TestDeleteKeepsTheFileWhenTheBackupFails checks that a delete is not
 // destructive without a copy: a state directory that cannot be written leaves
 // the file in place.
 func TestDeleteKeepsTheFileWhenTheBackupFails(t *testing.T) {
 	s := editorServer(t)
 	writePlanFile(t, s, "tour", testEditablePlan)
-	blocker := filepath.Join(s.config().Dir, "state", "editor", "plans", "tour")
+	blocker := filepath.Join(s.config().Dir, "state", "history", "plans", "tour")
 	if err := os.MkdirAll(filepath.Dir(blocker), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestDeleteFiles(t *testing.T) {
 	s := editorServer(t)
 	backups := func(kind, label string) []string {
 		t.Helper()
-		files, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", kind, label, "*.yaml"))
+		files, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", kind, label, "*.yaml"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -519,7 +519,7 @@ func TestDeleteFiles(t *testing.T) {
 	}
 	var deleted struct{ Deleted string }
 	rec := request(t, s, http.MethodDelete, "/api/pages/solar?file=klein&hash="+read.Hash, nil, &deleted)
-	if rec.Code != http.StatusOK || deleted.Deleted != "pages/solar.klein.yaml" {
+	if rec.Code != http.StatusOK || deleted.Deleted != "config/pages/solar.klein.yaml" {
 		t.Fatalf("delete page: %d %s", rec.Code, rec.Body)
 	}
 	if _, err := os.Stat(pagePath); !errors.Is(err, fs.ErrNotExist) {

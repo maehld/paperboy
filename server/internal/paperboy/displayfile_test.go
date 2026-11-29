@@ -16,7 +16,7 @@ import (
 // (ADR 0071).
 func writeDisplayFile(t *testing.T, dir, name, content string) {
 	t.Helper()
-	path := filepath.Join(dir, displaysDirName, name+".yaml")
+	path := filepath.Join(dir, configDirName, displaysDirName, name+".yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestDisplayAPI(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
-	if created.Hash == "" || created.Path != "displays/kueche.yaml" || created.Display == nil || created.Display.PPI != 125 {
+	if created.Hash == "" || created.Path != "config/displays/kueche.yaml" || created.Display == nil || created.Display.PPI != 125 {
 		t.Fatalf("created: %+v", created)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "kueche.yaml"))
@@ -240,7 +240,7 @@ func TestDisplayAPI(t *testing.T) {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
 
-	// A second save keeps a backup under state/editor; a stale hash is a
+	// A second save keeps a backup under state/history; a stale hash is a
 	// conflict afterwards.
 	edited := *read.Display
 	edited.Power = powerMains
@@ -250,7 +250,7 @@ func TestDisplayAPI(t *testing.T) {
 	if saved, err := os.ReadFile(filepath.Join(dir, "kueche.yaml")); err != nil || !strings.Contains(string(saved), "power: mains") {
 		t.Fatalf("saved file: %s %v", saved, err)
 	}
-	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "editor", "displays", "kueche", "*.yaml"))
+	backups, err := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "displays", "kueche", "*.yaml"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("backups: %v %v", backups, err)
 	}

@@ -3,7 +3,7 @@
 The pages under `pages/` are grids of widgets from the shipped plugins
 ([ADR 0049](../docs/adr/0049-plugin-widgets.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
 `myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `armory` and the built-in `paperboy` plugin. Copy the
-files you need into the `pages/` directory of your instance and adapt the
+files you need into the `config/pages/` directory of your instance and adapt the
 grid, the spans and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
 date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
@@ -99,7 +99,7 @@ The plugin names in the pages are the keys under `plugins` in `paperboy.yaml`;
 
 `plans/standard.yaml` pages through its pages and keeps the day fast and the
 night quiet: the refresh is 30 minutes, with a 10-minute window from 07:00 to
-22:00. Copy it into the `plans/` directory of your instance and point a device
+22:00. Copy it into the `config/plans/` directory of your instance and point a device
 at it with `plan: standard`. Its commented trigger shows a glucose page while
 `dexcom/state` is low or urgent.
 
@@ -112,13 +112,13 @@ and every 30 minutes at night.
 `displays/e1001.yaml`, `displays/sticky.yaml`, `displays/e1003.yaml` and
 `displays/lcd2004.yaml` are four display types ([ADR 0071](../docs/adr/0071-display-types-in-files-of-their-own.md)): an 800 x 480 ePaper
 panel, the Sticky's denser panel, the E1003's 1872 x 1404 16-level panel and a
-20x4 text display. Copy them into the `displays/` directory of your instance;
+20x4 text display. Copy them into the `config/displays/` directory of your instance;
 the file name is what pages and devices use, and the editor at
 `/ui/display-types` creates more.
 
 `devices/wohnzimmer.yaml` and `devices/lcd.yaml` are two devices ([ADR 0070](../docs/adr/0070-devices-in-their-own-files.md)):
 an ePaper display on the tour plan and a 20×4 text display on the standard plan.
-Copy one into the `devices/` directory of your instance, set the MAC address and
+Copy one into the `config/devices/` directory of your instance, set the MAC address and
 the display type, or create the device in the editor at `/ui/devices`.
 
 `plugins/demo.ics` is a small calendar for trying the calendar plugin without

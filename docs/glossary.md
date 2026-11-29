@@ -7,7 +7,13 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | Term | Meaning | Not called |
 |---|---|---|
 | **Paperboy** | The service: one binary, one instance directory, one listener | display service, displayd, server |
-| **instance** | The directory that `-config` selects, with `paperboy.yaml`, the content and the state | data directory, config directory |
+| **instance** | The directory that `-instance` selects, with `config/`, `state/`, `bin/` and `cache/` | data directory |
+| **config directory** | `config/` inside the instance: the manifest, pages, plans, devices, display types and plugin configs; hand-editable and part of the backup | instance, data |
+| **state directory** | `state/` inside the instance: device and plugin state, history and migration snapshots; written by Paperboy and part of the backup | data, runtime |
+| **installation directory** | `bin/` inside the instance: plugin programs and firmware images; recreatable from a release or a build | programs, plugins |
+| **cache directory** | `cache/` inside the instance: release lists, archives and download staging; never part of a backup | downloads, state |
+| **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash | backups, editor backups, undo |
+| **migration** | The one-time command `paperboy migrate -instance <dir>` that converts a v3 tree to format 4 and snapshots the old config | upgrade, conversion |
 | **plugin** | A long-running program that draws widgets and answers actions | provider, backend, service |
 | **widget** | One drawing unit of a plugin, identified as `<plugin>/<widget>` | module, fragment, block |
 | **cell** | One box of a page: a widget on an image page, a value or literal text on a text page | tile, slot |
@@ -20,11 +26,11 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **sign** | The dexcom face that shows the glucose state: happy in the range, sad above or below, surprised with an O-mouth when urgent, gray when stale; drawn as an outline or filled | smiley |
 | **overflow** | A text box policy: `strip`, `wrap` or `scroll` | clip, fitting |
 | **page** | An image grid of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
-| **page file** | `pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
-| **variant** | `pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
+| **page file** | `config/pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
+| **variant** | `config/pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
 | **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi or charset, power, rotation | display, panel, profile, device type |
 | **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
-| **device** | One panel with Paperboy's firmware, identified by MAC and one file under `devices/` | display, node, client, target |
+| **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
 | **plan** | The pages, the refresh schedule and the triggers of one device | playlist, schedule |
 | **hidden page** | A page of a plan that is not in the rotation; only a trigger shows it | disabled page, parked page |
 | **on_refresh** | What a timed refresh shows: `cycle`, `first` or `current`; it also resolves a page that left the list | rotate, paging mode |
@@ -49,7 +55,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **release train** | One of the server, plugin or firmware line: `server-v<version>`, `plugins-<date>`, `firmware-<date>` | release channel |
 | **channel** | `stable` or `latest`: which releases an instance installs | train |
 | **bundle** | `paperboy-firmware.zip`, the archive with the image of every hardware type | package |
-| **inventory** | The programs in `plugins/` and the images in `firmware/` | cache, store |
+| **inventory** | The programs in `bin/plugins/` and the images in `bin/firmware/` | cache, store |
 
 ## Where the code differs
 

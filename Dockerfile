@@ -5,7 +5,7 @@
 # the git binary; the alpine Go image does not ship one. The final image copies
 # only the binary. Plugins are not part of the image: they come as a zip per
 # platform from the plugins workflow and are unpacked into the instance's
-# plugins/ directory (ADR 0049).
+# bin/ directory, which creates bin/plugins/ (ADR 0049, 0183).
 FROM golang:1.27-alpine AS build
 RUN apk add --no-cache git
 WORKDIR /src
@@ -25,9 +25,9 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -o /out/paperboy ./server/cmd/paperboy
 
 FROM alpine:3.22
-RUN apk add --no-cache tzdata && mkdir /config && chown 65532:65532 /config
+RUN apk add --no-cache tzdata && mkdir /instance && chown 65532:65532 /instance
 ENV TZ=Europe/Berlin
-WORKDIR /config
+WORKDIR /instance
 COPY --from=build /out/ /usr/local/bin/
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/paperboy"]

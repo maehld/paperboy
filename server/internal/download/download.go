@@ -69,7 +69,7 @@ func (r Release) Asset(name string) (Asset, bool) {
 type Client struct {
 	Source string // https://github.com/maehld/paperboy, or the API base of a mirror
 	Token  string // optional bearer token
-	Dir    string // cache directory: <instance>/state/download
+	Dir    string // cache directory: <instance>/cache/releases
 	HTTP   *http.Client
 
 	mu   sync.Mutex

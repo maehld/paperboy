@@ -49,7 +49,7 @@
 
   function updateWhere() {
     el('where').textContent =
-      'devices/' + state.id + '.yaml' + (state.dirty ? ' · unsaved changes' : '');
+      'config/devices/' + state.id + '.yaml' + (state.dirty ? ' · unsaved changes' : '');
   }
 
   function updateSave() {
@@ -410,7 +410,7 @@
     if (state.isNew) return;
     const text = 'The device cannot sync until a device file with ' + (state.device.mac || 'its MAC') + ' exists again.' +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
-      '\n\nA copy stays under state/editor/.';
+      '\n\nA copy stays under state/history/.';
     if (!(await pbAsk.confirm({ title: 'Delete devices/' + state.id + '.yaml?', text: text, ok: 'Delete', danger: true }))) return;
     setStatus('deleting…', '');
     let res;

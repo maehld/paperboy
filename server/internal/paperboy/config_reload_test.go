@@ -18,6 +18,7 @@ import (
 )
 
 const reloadConfig = `
+format: 4
 language: de
 `
 
@@ -38,7 +39,7 @@ mac: "AA:BB:CC:DD:EE:01"
 
 func writeConfig(t *testing.T, dir, content string) {
 	t.Helper()
-	writePageFile(t, filepath.Join(dir, configFileName), content)
+	writePageFile(t, filepath.Join(dir, configDirName, configFileName), content)
 }
 
 // configServer loads paperboy.yaml from dir like the binary does and fixes the
@@ -62,7 +63,7 @@ func configServer(t *testing.T, dir string) *Server {
 // being served (ADR 0047).
 func TestConfigReloadChangesDeviceList(t *testing.T) {
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "seite.yaml"), textPage("eins"))
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "seite.yaml"), textPage("eins"))
 	writeConfig(t, dir, reloadConfig)
 	writeDisplayFile(t, dir, "e1001", reloadDisplay)
 	writeDeviceFile(t, dir, "flur", reloadDevice)
@@ -90,7 +91,7 @@ func TestConfigReloadChangesDeviceList(t *testing.T) {
 
 	// The device file disappears from devices/; without a restart it must no
 	// longer register.
-	if err := os.Remove(filepath.Join(dir, devicesDirName, "flur.yaml")); err != nil {
+	if err := os.Remove(filepath.Join(dir, configDirName, devicesDirName, "flur.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if rec := register(t, s, `{"mac":"AA:BB:CC:DD:EE:01","hardware":"sticky"}`); rec.Code != http.StatusForbidden {
@@ -175,7 +176,7 @@ func TestConfigReloadKeepsLastValid(t *testing.T) {
 // configuration, and applies the file once it becomes valid.
 func TestDegradedStartAppliesConfig(t *testing.T) {
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "seite.yaml"), textPage("eins"))
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "seite.yaml"), textPage("eins"))
 	if _, err := LoadConfig(dir); err == nil {
 		t.Fatal("unexpected: directory without paperboy.yaml loads")
 	}
@@ -222,9 +223,12 @@ func installTestPlugin(t *testing.T, dir, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := filepath.Join(dir, pluginsDirName, name)
+	program := filepath.Join(dir, binDirName, pluginsDirName, name)
 	if runtime.GOOS == "windows" {
 		program += ".exe"
+	}
+	if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(program, data, 0o755); err != nil {
 		t.Fatal(err)
@@ -294,20 +298,15 @@ func TestConfigReloadReconfiguresPlugins(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
 	pluginYAML := func(black bool) string {
-		return fmt.Sprintf(timezoneConfig, "UTC") + `
-plugins:
-  test:
-    env: { PAPERBOY_TEST_PLUGIN: "1" }
-    config: { black: ` + fmt.Sprint(black) + `, secret: "${PAPERBOY_TEST_SECRET}" }
+		return `env: { PAPERBOY_TEST_PLUGIN: "1" }
+config: { black: ` + fmt.Sprint(black) + `, secret: "${PAPERBOY_TEST_SECRET}" }
 `
 	}
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), "kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), "pages: [eins]\n")
-	if err := os.MkdirAll(filepath.Join(dir, pluginsDirName), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), "kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	installTestPlugin(t, dir, "test")
-	writeConfig(t, dir, pluginYAML(true))
+	writeConfig(t, dir, fmt.Sprintf(timezoneConfig, "UTC"))
+	writePluginConfig(t, dir, "test", pluginYAML(true))
 	writeDisplayFile(t, dir, "e1001", reloadDisplay)
 	writeDeviceFile(t, dir, "flur", planDeviceFile)
 	s := configServer(t, dir)
@@ -318,7 +317,7 @@ plugins:
 	if n := blackPixels(t, s, pagePath(displayPage(t, s, dev))); n < 800*480/2 {
 		t.Fatalf("plugin with black: true drew %d black pixels", n)
 	}
-	writeConfig(t, dir, pluginYAML(false))
+	writePluginConfig(t, dir, "test", pluginYAML(false))
 	s.configurePlugins(s.config())
 	if n := blackPixels(t, s, pagePath(displayPage(t, s, dev))); n > 800*480/10 {
 		t.Fatalf("reconfigured plugin still draws black: %d pixels", n)
@@ -341,7 +340,7 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 // or a fixed permission must not need a restart or a touch (ADR 0047).
 func TestDegradedStartRetriesUnchangedFile(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, configFileName)
+	path := filepath.Join(dir, configDirName, configFileName)
 	// Same length as the valid file, only the language is unsupported.
 	broken := strings.Replace(reloadConfig, "language: de", "language: xx", 1)
 	if len(broken) != len(reloadConfig) {
@@ -410,6 +409,7 @@ func TestDegradedStartAnswers503(t *testing.T) {
 
 // timezoneConfig is one device on a plan, parameterized by the global timezone.
 const timezoneConfig = `
+format: 4
 timezone: %s
 `
 
@@ -433,8 +433,8 @@ plan: zimmer
 // move without a restart (ADR 0033, 0047, 0158).
 func TestConfigReloadMovesPlanWindows(t *testing.T) {
 	dir := t.TempDir()
-	writePageFile(t, filepath.Join(dir, "pages", "eins.yaml"), textPage("eins"))
-	writePageFile(t, filepath.Join(dir, "plans", "zimmer.yaml"), `
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), textPage("eins"))
+	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), `
 pages: [eins]
 refresh:
   default: 30m
