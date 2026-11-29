@@ -95,7 +95,11 @@ The save validates the staged bytes with the same reader the loader uses:
 - A parse error names its line and leaves the file unchanged.
 - A write carries the hash of the file it read and answers `409` when the file
   changed in between. The answer carries the current hash, like the page API.
-- The write replaces the file atomically.
+  A file that does not exist reports no hash, so a create page starts empty.
+  Such a page marks itself, and a file that appears before the save answers
+  `409` instead of being overwritten.
+- The write replaces the file atomically. A read-only tree or a missing
+  permission answers `403`, never `500`.
 - The content it overwrites goes to `state/history/` with source `ui` before
   the write. A version that cannot be written leaves the file unchanged.
 - Identical content adds no version.
