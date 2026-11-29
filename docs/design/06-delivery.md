@@ -63,7 +63,7 @@ download:
 
 One check builds one client per train – plugins, firmware and Paperboy – and then:
 
-1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)).
+1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)). A download is staged in `cache/tmp/` and renamed into the train directory when it is complete.
 2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A pin bypasses the channel.
 3. Installs the program of a configured plugin that has none as `bin/plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
 4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A `firmware.version` pin restricts this to one version.

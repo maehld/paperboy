@@ -70,16 +70,28 @@ func historyPath(kind, label string) string {
 // identical newest version is not kept again, so a save that changes nothing
 // costs no history entry (ADR 0183).
 func (s *Server) recordHistory(cfg *Config, kind, label string, data []byte, source string) error {
+	return recordHistoryTo(cfg, kind, label, data, source, time.Now())
+}
+
+// recordHistoryTo is recordHistory without a Server, for the migration.
+func recordHistoryTo(cfg *Config, kind, label string, data []byte, source string, when time.Time) error {
 	dir := filepath.Join(cfg.HistoryDir, kind, label)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	hash := fileHash(data)
 	if last, ok := newestHistoryMeta(dir); ok && last.Hash == hash {
 		return nil
 	}
-	stamp := nextHistoryStamp(dir)
-	meta := historyMeta{Time: time.Now(), Source: source, Path: historyPath(kind, label), Hash: hash}
+	return writeHistoryVersion(cfg, kind, label, nextHistoryStamp(dir), data, source, when)
+}
+
+// writeHistoryVersion writes one content file and its metadata under a known
+// stamp. The migration uses it for the old editor backups, whose stamp is the
+// file name (ADR 0183).
+func writeHistoryVersion(cfg *Config, kind, label, stamp string, data []byte, source string, when time.Time) error {
+	dir := filepath.Join(cfg.HistoryDir, kind, label)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	meta := historyMeta{Time: when, Source: source, Path: historyPath(kind, label), Hash: fileHash(data)}
 	encoded, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err

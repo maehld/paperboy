@@ -47,7 +47,7 @@ v4 changes the instance layout ([ADR 0183](adr/0183-a-role-based-instance-layout
 4. Run `paperboy migrate -instance <dir>`.
 5. Start Paperboy with `-instance <dir>`.
 
-The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and writes `format: 4`. It keeps the old config content under `state/migrations/v3-<stamp>/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
+The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and writes `format: 4`. It keeps the old config content under `state/migrations/v3-<stamp>/`. It needs no plugin secrets, because it validates the staged tree without expanding `${VAR}`. It never copies `state/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
 
 ## Downloads
 

@@ -94,7 +94,7 @@ The image display types under `displays/` carry a header band with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page
 without it writes `header: false`. The text display type has no header band.
 
-The plugin names in the pages are the keys under `plugins` in `paperboy.yaml`;
+The plugin names in the pages are the file names under `config/plugins/`;
 `server/cmd/paperboy/paperboy.example.yaml` declares all of them.
 
 `plans/standard.yaml` pages through its pages and keeps the day fast and the

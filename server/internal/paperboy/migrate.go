@@ -33,7 +33,15 @@ type MigrationReport struct {
 	Moved     []string
 	Split     []string
 	Skipped   []string
-	Battery   []string // devices whose battery block was removed
+	Battery   []BatteryMigration
+}
+
+// BatteryMigration names one device whose battery block the migration removed.
+// Hardware is the type the device last reported, so the report can name the
+// profile that now applies.
+type BatteryMigration struct {
+	Device   string
+	Hardware string
 }
 
 // Migrate converts a v3 instance directory to the v4 layout (ADR 0183). The
@@ -55,9 +63,23 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	}
 	l := layoutOf(dir)
 	report := &MigrationReport{DryRun: opts.DryRun}
+	marker := filepath.Join(l.StateDir, migratingMarker)
+	if _, err := os.Stat(marker); err == nil {
+		return nil, fmt.Errorf("%s: %w (state/%s); restore the snapshot or remove the marker after a manual rollback", dir, ErrMigrating, migratingMarker)
+	}
 	if _, err := os.Stat(l.ManifestPath()); err == nil {
+		format, err := manifestFormat(l.ManifestPath())
+		if err != nil {
+			return nil, err
+		}
+		if format != FormatVersion {
+			return nil, fmt.Errorf("%s: %w: config/paperboy.yaml has format %d, not %d; this instance needs a newer Paperboy or a repair", dir, ErrLayout, format, FormatVersion)
+		}
 		report.AlreadyV4 = true
 		return report, nil
+	}
+	if _, err := os.Stat(l.Config); err == nil {
+		return nil, fmt.Errorf("%s: config/ exists without config/paperboy.yaml; remove or restore it before a migration", dir)
 	}
 	oldManifest := filepath.Join(dir, configFileName)
 	data, err := os.ReadFile(oldManifest)
@@ -73,11 +95,21 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	}
 	report.Split = plugins
 	// The battery blocks of the device files go, so the code profile applies.
-	deviceFiles, battery, err := stripDeviceBatteries(filepath.Join(dir, devicesDirName))
+	devices, err := stripDeviceBatteries(filepath.Join(dir, devicesDirName))
 	if err != nil {
 		return nil, err
 	}
-	report.Battery = battery
+	deviceFiles := map[string][]byte{}
+	states, _ := loadDeviceStates(filepath.Join(l.StateDir, devicesStateDirName))
+	for _, d := range devices {
+		deviceFiles[d.File] = d.Data
+		key, _ := deviceStateKey(d.MAC)
+		hardware := ""
+		if st := states[key]; st != nil {
+			hardware = st.Hardware
+		}
+		report.Battery = append(report.Battery, BatteryMigration{Device: d.ID, Hardware: hardware})
+	}
 	report.Moved = []string{"paperboy.yaml -> config/paperboy.yaml"}
 	for _, m := range []struct{ from, to string }{
 		{displaysDirName, "config/displays/"},
@@ -86,7 +118,7 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		{devicesDirName, "config/devices/"},
 		{pluginsDirName, "bin/plugins/"},
 		{firmwareDirName, "bin/firmware/"},
-		{stateDirName + "/editor", "state/history/"},
+		{stateDirName + "/editor", "state/history/ (converted)"},
 		{stateDirName + "/download", "cache/releases/"},
 	} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(m.from))); err == nil {
@@ -102,39 +134,39 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	if opts.DryRun {
 		return report, nil
 	}
+	// The snapshot comes first: a validation failure keeps it, and it is the
+	// only way back (ADR 0183).
+	report.Snapshot = snapshotDir(l, time.Now())
+	if err := snapshot(l, dir, report.Snapshot, data); err != nil {
+		return nil, err
+	}
 	stage, err := stageTree(dir, manifest, data, deviceFiles)
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	// Validate before anything visible moves. The staged tree is a complete v4
-	// instance, so the same loader that runs the server accepts it.
-	if _, err := LoadConfig(stage); err != nil {
-		return nil, fmt.Errorf("the staged configuration is not valid, nothing was changed: %w", err)
+	// Validate without the runtime secrets: moving files must not need them.
+	// The staged tree is a complete v4 instance, so the same loader that runs
+	// the server accepts it.
+	if _, err := loadConfigInstance(stage, false); err != nil {
+		return nil, fmt.Errorf("the staged configuration is not valid, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
-	report.Snapshot = snapshotDir(l, time.Now())
-	if err := copyFileIfExists(oldManifest, filepath.Join(report.Snapshot, configFileName)); err != nil {
-		return nil, err
-	}
-	for _, name := range []string{displaysDirName, pagesDirName, plansDirName, devicesDirName} {
-		if err := copyTree(filepath.Join(dir, name), filepath.Join(report.Snapshot, name), nil); err != nil {
-			return nil, err
-		}
-	}
-	// The snapshot names the old tree, so a rollback is a copy back.
-	if err := os.WriteFile(filepath.Join(report.Snapshot, "README.txt"), []byte(migrationSnapshotNote), 0o644); err != nil {
-		return nil, err
-	}
-
-	marker := filepath.Join(l.StateDir, migratingMarker)
 	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(marker, []byte("migration in progress\n"), 0o644); err != nil {
+	if err := atomicfile.WriteFile(marker, []byte("migration in progress\n"), 0o644); err != nil {
 		return nil, err
 	}
 	if err := swapTree(dir, l, stage); err != nil {
 		return nil, fmt.Errorf("%w; the snapshot is at %s, remove state/%s after a rollback", err, report.Snapshot, migratingMarker)
+	}
+	// Old editor copies and the migration's own writes become history versions
+	// (ADR 0183).
+	if err := convertLegacyHistory(l); err != nil {
+		return nil, fmt.Errorf("history conversion failed, the snapshot is at %s: %w", report.Snapshot, err)
+	}
+	if err := recordMigrationHistory(l, manifest, data, devices); err != nil {
+		return nil, fmt.Errorf("history recording failed, the snapshot is at %s: %w", report.Snapshot, err)
 	}
 	if err := os.Remove(marker); err != nil {
 		return nil, err
@@ -150,6 +182,35 @@ directory back to the instance root. The instance root is the parent of state/.
 // snapshotDir names the snapshot directory of one run.
 func snapshotDir(l Layout, now time.Time) string {
 	return filepath.Join(l.MigrationsDir, "v3-"+now.Format("20060102-150405"))
+}
+
+// manifestFormat reads the format of an existing manifest.
+func manifestFormat(path string) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	var f struct {
+		Format int `yaml:"format"`
+	}
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return 0, fmt.Errorf("%s: %w", path, err)
+	}
+	return f.Format, nil
+}
+
+// snapshot copies the v3 config content below state/migrations/ before the
+// first visible change. It never copies state/ (ADR 0183).
+func snapshot(l Layout, dir, dest string, manifest []byte) error {
+	if err := atomicfile.WriteFileIn(filepath.Join(dest, configFileName), manifest, 0o755, 0o644); err != nil {
+		return err
+	}
+	for _, name := range []string{displaysDirName, pagesDirName, plansDirName, devicesDirName} {
+		if err := copyTree(filepath.Join(dir, name), filepath.Join(dest, name), nil); err != nil {
+			return err
+		}
+	}
+	return atomicfile.WriteFileIn(filepath.Join(dest, "README.txt"), []byte(migrationSnapshotNote), 0o755, 0o644)
 }
 
 // splitManifest builds config/paperboy.yaml with format 4 and one file per
@@ -273,34 +334,63 @@ func setFormat(root *yaml.Node, format int) {
 
 // stripDeviceBatteries removes the battery block from every device file and
 // returns the new content by file name, plus the device IDs that had one.
-func stripDeviceBatteries(dir string) (map[string][]byte, []string, error) {
+// strippedDevice is one device file whose battery block the migration removed.
+type strippedDevice struct {
+	ID   string
+	MAC  string
+	File string
+	Data []byte
+}
+
+func stripDeviceBatteries(dir string) ([]strippedDevice, error) {
 	names, err := deviceFileNames(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	files := make(map[string][]byte, len(names))
-	var removed []string
+	var out []strippedDevice
 	for _, name := range names {
 		path := filepath.Join(dir, name)
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		var doc yaml.Node
 		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if len(doc.Content) > 0 && removeMappingKey(doc.Content[0], "battery") {
-			removed = append(removed, deviceID(name))
-			out, err := marshalDocument(&doc)
-			if err != nil {
-				return nil, nil, err
-			}
-			files[name] = out
+		if len(doc.Content) == 0 || !removeMappingKey(doc.Content[0], "battery") {
+			continue
 		}
+		encoded, err := marshalDocument(&doc)
+		if err != nil {
+			return nil, err
+		}
+		mac := ""
+		if node := mappingValue(doc.Content[0], "mac"); node != nil {
+			mac = normalizeMAC(node.Value)
+		}
+		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded})
 	}
-	sort.Strings(removed)
-	return files, removed, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// withoutBattery removes the battery block from one YAML document; it reports
+// whether the block was there. The migration uses it for the old device
+// backups, so a restored version passes the v4 loader (ADR 0183).
+func withoutBattery(data []byte) ([]byte, bool, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, false, err
+	}
+	if len(doc.Content) == 0 || !removeMappingKey(doc.Content[0], "battery") {
+		return data, false, nil
+	}
+	out, err := marshalDocument(&doc)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
 }
 
 // stageTree builds a complete v4 tree in a temporary directory below the
@@ -434,8 +524,11 @@ func swapTree(dir string, l Layout, stage string) error {
 	if err := os.MkdirAll(l.TmpDir, 0o755); err != nil {
 		return err
 	}
-	moveIfExists(filepath.Join(l.StateDir, "editor"), l.HistoryDir)
-	moveIfExists(filepath.Join(l.StateDir, "download"), l.ReleasesDir)
+	// state/editor becomes state/history in convertLegacyHistory, which adds
+	// the metadata of the old copies (ADR 0183).
+	if err := moveIfExists(filepath.Join(l.StateDir, "download"), l.ReleasesDir); err != nil {
+		return err
+	}
 	for _, old := range []string{configFileName, pagesDirName, plansDirName, displaysDirName, devicesDirName, pluginsDirName, firmwareDirName} {
 		if err := os.RemoveAll(filepath.Join(dir, old)); err != nil {
 			return err
@@ -445,17 +538,89 @@ func swapTree(dir string, l Layout, stage string) error {
 }
 
 // moveIfExists renames a directory when it exists and the target does not.
-func moveIfExists(from, to string) {
+func moveIfExists(from, to string) error {
 	if _, err := os.Stat(from); err != nil {
-		return
+		return nil
 	}
 	if _, err := os.Stat(to); err == nil {
-		return
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return
+		return err
 	}
-	if err := os.Rename(from, to); err != nil {
-		return
+	return os.Rename(from, to)
+}
+
+// convertLegacyHistory turns the flat state/editor copies of v3 into history
+// versions with metadata, so dedupe, retention and a manual restore work for
+// them too (ADR 0183).
+func convertLegacyHistory(l Layout) error {
+	src := filepath.Join(l.StateDir, "editor")
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
+	cfg := &Config{Layout: l}
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".yaml") {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) != 3 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		stamp := strings.TrimSuffix(parts[2], ".yaml")
+		if _, err := os.Stat(filepath.Join(l.HistoryDir, parts[0], parts[1], stamp+".json")); err == nil {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if parts[0] == historyDevices {
+			if stripped, _, err := withoutBattery(data); err != nil {
+				return err
+			} else {
+				data = stripped
+			}
+		}
+		return writeHistoryVersion(cfg, parts[0], parts[1], stamp, data, historySourceUI, info.ModTime())
+	})
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(src)
+}
+
+// recordMigrationHistory keeps the files the migration wrote, with the source
+// migration, so the history names that write too (ADR 0183). The snapshot
+// keeps the v3 originals for a rollback.
+func recordMigrationHistory(l Layout, manifest, oldManifest []byte, devices []strippedDevice) error {
+	cfg := &Config{Layout: l}
+	when := time.Now()
+	if err := recordHistoryTo(cfg, historyConfig, "", manifest, historySourceMigration, when); err != nil {
+		return err
+	}
+	plugins, err := pluginDocuments(oldManifest)
+	if err != nil {
+		return err
+	}
+	for name, data := range plugins {
+		if err := recordHistoryTo(cfg, historyPlugins, strings.TrimSuffix(name, ".yaml"), data, historySourceMigration, when); err != nil {
+			return err
+		}
+	}
+	for _, device := range devices {
+		if err := recordHistoryTo(cfg, historyDevices, device.ID, device.Data, historySourceMigration, when); err != nil {
+			return err
+		}
+	}
+	return nil
 }

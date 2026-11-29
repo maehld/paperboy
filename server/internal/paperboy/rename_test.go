@@ -95,6 +95,13 @@ func TestRenamePage(t *testing.T) {
 			t.Fatalf("%s stayed under the old name", name)
 		}
 	}
+	// Every moved file keeps a history version under its old name.
+	for _, label := range []string{"solar", "solar.hochkant", "solar.quer"} {
+		files, err := filepath.Glob(filepath.Join(s.config().HistoryDir, "pages", label, "*.yaml"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("history of the rename %s: %v %v", label, files, err)
+		}
+	}
 	// The variants map is not rewritten: small still names hochkant.
 	var moved editorPage
 	request(t, s, http.MethodGet, "/api/pages/sun", nil, &moved)

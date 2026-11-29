@@ -43,6 +43,7 @@ func runMigrate(args []string) error {
 	if *dir == "" {
 		return errors.New("-instance names the instance directory to migrate")
 	}
+	fmt.Fprintln(os.Stderr, "Stop Paperboy before you migrate an instance.")
 	report, err := paperboy.Migrate(paperboy.MigrationOptions{Dir: *dir, DryRun: *dry})
 	if err != nil {
 		return err
@@ -61,8 +62,13 @@ func runMigrate(args []string) error {
 	for _, name := range report.Split {
 		fmt.Printf("%s plugin configuration: config/plugins/%s.yaml\n", prefix, name)
 	}
-	for _, id := range report.Battery {
-		fmt.Printf("removed battery thresholds of device %s; the code profile applies\n", id)
+	for _, device := range report.Battery {
+		hardware := device.Hardware
+		if hardware == "" {
+			hardware = "unknown"
+		}
+		fmt.Printf("removed battery thresholds of device %s; it now uses the %s profile (%s)\n",
+			device.Device, hardware, paperboy.BatteryProfileSummary(device.Hardware))
 	}
 	for _, line := range report.Skipped {
 		fmt.Printf("skipped: %s\n", line)

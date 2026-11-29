@@ -31,21 +31,32 @@ var ErrMigrating = errors.New("a migration is in progress")
 // start degraded on such a directory, because no file edit can repair it.
 var ErrLayout = errors.New("instance layout")
 
-func hasSection(data []byte, key string) bool {
+// hasKey reports whether a document names a key, even without a value. YAML
+// reads "battery:" as null, which an any field cannot tell from a missing key,
+// but a removed key must fail with its hint in both forms (ADR 0183).
+func hasKey(data []byte, path ...string) bool {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return false
 	}
-	m := doc.Content[0]
-	if m.Kind != yaml.MappingNode {
-		return false
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return true
+	node := doc.Content[0]
+	for _, key := range path {
+		if node.Kind != yaml.MappingNode {
+			return false
 		}
+		next := (*yaml.Node)(nil)
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if node.Content[i].Value == key {
+				next = node.Content[i+1]
+				break
+			}
+		}
+		if next == nil {
+			return false
+		}
+		node = next
 	}
-	return false
+	return true
 }
 
 // LoadConfig reads and validates the configuration of an instance directory
@@ -53,6 +64,13 @@ func hasSection(data []byte, key string) bool {
 // and state, programs and cache in their own roots. Secrets stay out of the
 // file: plugin config values may reference the environment as ${VAR} (ADR 0049).
 func LoadConfig(dir string) (*Config, error) {
+	return loadConfigInstance(dir, true)
+}
+
+// loadConfigInstance parses one instance. With expandSecrets false it keeps ${VAR}
+// raw: the migration validates the staged tree without the runtime secrets
+// (ADR 0183).
+func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
@@ -116,35 +134,35 @@ func LoadConfig(dir string) (*Config, error) {
 		Refresh:  f.Defaults.Refresh,
 		Firmware: FirmwareConfig{Update: f.Firmware.Update, Version: f.Firmware.Version},
 	}
-	if f.Plugins != nil {
+	if f.Plugins != nil || hasKey(data, "plugins") {
 		return nil, fmt.Errorf("%s: the plugins section moved to one file per plugin: create config/plugins/<name>.yaml for every plugin and remove the section (ADR 0183)", path)
 	}
-	if f.Defaults.Battery != nil {
+	if f.Defaults.Battery != nil || hasKey(data, "defaults", "battery") {
 		return nil, fmt.Errorf("%s: defaults.battery was removed: the battery warning and the update gate are code profiles per hardware type (ADR 0183); remove it", path)
 	}
-	if f.Firmware.MinBatteryVolts != nil {
+	if f.Firmware.MinBatteryVolts != nil || hasKey(data, "firmware", "min_battery_volts") {
 		return nil, fmt.Errorf("%s: firmware.min_battery_volts was removed: the update gate is a code profile per hardware type (ADR 0183); remove it", path)
 	}
-	if f.Server != nil {
+	if f.Server != nil || hasKey(data, "server") {
 		return nil, fmt.Errorf("%s: the server section was removed in Paperboy v2: there is no data API and no token any more (ADR 0049); remove it", path)
 	}
-	if f.Old != nil {
+	if f.Old != nil || hasKey(data, "providers") {
 		return nil, fmt.Errorf("%s: providers were replaced by plugins in Paperboy v2 (ADR 0049); move them to plugins with a config section", path)
 	}
-	if f.Defaults.PageTimeout != nil {
+	if f.Defaults.PageTimeout != nil || hasKey(data, "defaults", "page_timeout") {
 		return nil, fmt.Errorf("%s: defaults.page_timeout was removed: the plan decides with on_refresh (ADR 0130); remove it", path)
 	}
-	if f.Defaults.MenuShow != nil {
+	if f.Defaults.MenuShow != nil || hasKey(data, "defaults", "menu_show_duration") {
 		return nil, fmt.Errorf("%s: defaults.menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", path)
 	}
-	if f.DisplayTypes != nil {
+	if f.DisplayTypes != nil || hasKey(data, "display_types") {
 		return nil, fmt.Errorf("%s: display types moved to files of their own: create config/displays/<name>.yaml for every display type and remove the display_types section (ADR 0071)", path)
 	}
 	c.Profiles, err = loadDisplays(c.DisplaysDir)
 	if err != nil {
 		return nil, err
 	}
-	if f.Devices != nil {
+	if f.Devices != nil || hasKey(data, "devices") {
 		return nil, fmt.Errorf("%s: devices moved to files of their own: create config/devices/<id>.yaml for every device and remove the devices section (ADR 0070)", path)
 	}
 	devices, err := loadDevices(c.DevicesDir)
@@ -152,7 +170,7 @@ func LoadConfig(dir string) (*Config, error) {
 		return nil, err
 	}
 	c.Devices = devices
-	plugins, err := loadPluginConfigs(c.PluginConfigDir)
+	plugins, err := loadPluginConfigs(c.PluginConfigDir, expandSecrets)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +178,12 @@ func LoadConfig(dir string) (*Config, error) {
 	// "download:" without a value decodes as null, which the pointer reads as a
 	// missing section, but the section's presence is the opt-in (ADR 0060): a
 	// bare key enables the checks with every default.
-	if f.Download == nil && hasSection(data, "download") {
+	if f.Download == nil && hasKey(data, "download") {
 		f.Download = &downloadFile{}
 	}
 	if f.Download != nil {
 		token := ""
-		if f.Download.Token != "" {
+		if f.Download.Token != "" && expandSecrets {
 			v, err := expandValue(f.Download.Token)
 			if err != nil {
 				return nil, fmt.Errorf("%s: download: token: %w", path, err)
@@ -179,7 +197,7 @@ func LoadConfig(dir string) (*Config, error) {
 	}
 	// The UI password is a secret like a plugin's, so ${VAR} works here too
 	// (ADR 0031, 0096).
-	if f.UI.Password != "" {
+	if f.UI.Password != "" && expandSecrets {
 		v, err := expandValue(f.UI.Password)
 		if err != nil {
 			return nil, fmt.Errorf("%s: ui: password: %w", path, err)

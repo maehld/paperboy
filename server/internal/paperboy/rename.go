@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Renaming moves files (ADR 0079). References are not rewritten: a plan keeps
@@ -72,6 +73,22 @@ func moveFiles(moves []fileMove) error {
 			return err
 		}
 		done = append(done, m)
+	}
+	return nil
+}
+
+// backupMoves keeps a history version of every file a rename moves, so the
+// old name can come back from state/history (ADR 0183).
+func (s *Server) backupMoves(cfg *Config, kind string, moves []fileMove) error {
+	for _, m := range moves {
+		data, err := os.ReadFile(m.from)
+		if err != nil {
+			return err
+		}
+		label := strings.TrimSuffix(filepath.Base(m.from), ".yaml")
+		if err := s.backupFile(cfg, kind, label, data); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -179,6 +196,10 @@ func (s *Server) handleRenamePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.backupMoves(cfg, historyPages, moves); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a history version: %v", err)
+		return
+	}
 	if err := moveFiles(moves); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
@@ -226,6 +247,10 @@ func (s *Server) handleRenamePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	moves := []fileMove{{from: from, to: to}}
+	if err := s.backupMoves(cfg, historyPlans, moves); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a history version: %v", err)
+		return
+	}
 	if err := moveFiles(moves); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
@@ -274,6 +299,10 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	moves := []fileMove{{from: from, to: to}}
+	if err := s.backupMoves(cfg, historyDevices, moves); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a history version: %v", err)
+		return
+	}
 	if err := moveFiles(moves); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
@@ -326,6 +355,10 @@ func (s *Server) handleRenameDisplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	moves := []fileMove{{from: from, to: to}}
+	if err := s.backupMoves(cfg, historyDisplays, moves); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a history version: %v", err)
+		return
+	}
 	if err := moveFiles(moves); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return

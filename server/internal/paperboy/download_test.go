@@ -174,6 +174,10 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-v1.0.0.bin")); err != nil {
 		t.Fatalf("image of an unconfigured hardware type missing: %v", err)
 	}
+	// The archives are staged in cache/tmp and leave nothing behind.
+	if entries, err := os.ReadDir(cfg.TmpDir); err != nil || len(entries) != 0 {
+		t.Fatalf("download staging not empty: %v %v", entries, err)
+	}
 	// The host now runs the downloaded program (spec changed, ADR 0049).
 	spec := cfg.pluginSpecs()["testplugin"]
 	if spec.Version != "v2.1.0" || !strings.HasSuffix(spec.Command[0], "testplugin-v2.1.0"+exeSuffix()) {

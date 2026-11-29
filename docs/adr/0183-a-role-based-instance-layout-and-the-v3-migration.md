@@ -61,9 +61,10 @@ The test is what a loss means.
 ```
 
 The backup is `config/` and `state/`. Never `cache/`. `bin/` only when it
-holds hand-built files. `cache/tmp/` holds download staging only. Atomic
-writes keep their temporary file in the target directory, so a rename never
-crosses a filesystem.
+holds hand-built files. `cache/tmp/` stages downloads: the download client
+writes there and renames the finished archive into `cache/releases/`. Other
+atomic writes keep their temporary file in the target directory, so a rename
+never crosses a filesystem.
 
 ### 2. `config/paperboy.yaml` is the manifest
 
@@ -121,8 +122,11 @@ Kinds: `config`, `plugins`, `pages`, `plans`, `devices`, `displays`. One
 content file and one metadata file per version: time, source (`ui`,
 `migration`, `import`), relative path and hash. Retention is 10 versions per
 object, one constant. Identical content adds no version. History records
-Paperboy writes only; hand edits stay the operator's business. A restore UI is
-v4.1. The files are enough for a manual restore.
+Paperboy writes only; hand edits stay the operator's business. The migration
+converts the old `state/editor/` copies into versions with metadata, and
+records the files it wrote with the source `migration`. A rename keeps
+a version of every file it moves. A restore UI is v4.1. The files are enough
+for a manual restore.
 
 ### 6. The migration is a command, never automatic
 
@@ -131,27 +135,31 @@ paperboy migrate -instance <dir> [--dry-run]
 ```
 
 1. Detect the v3 layout.
-2. Stage `config/` and `bin/` in a temporary tree below the instance, with
+2. Copy the old config content to `state/migrations/v3-<stamp>/`.
+3. Stage `config/` and `bin/` in a temporary tree below the instance, with
    `yaml.Node`, so comments and `${VAR}` survive.
-3. Split `plugins:` into one file per plugin.
-4. Remove the battery config from the manifest and from every device file.
-5. Validate the staged tree with the v4 loader.
-6. Copy the old config content to `state/migrations/v3-<stamp>/`, set the
-   `state/migrating` marker, swap the roots and remove the marker.
-7. Print a report: moved files, split plugins, battery devices, snapshot path.
+4. Split `plugins:` into one file per plugin.
+5. Remove the battery config from the manifest and from every device file.
+6. Validate the staged tree with the v4 loader, without expanding `${VAR}`.
+7. Set the `state/migrating` marker, swap the roots, convert the old editor
+   copies to history and record the migration writes, then remove the marker.
+8. Print a report: moved files, split plugins, battery devices with their
+   hardware profile, skipped files, snapshot path.
 
-The snapshot holds the config content only. It never holds `state/`: a copy of
-the device state is not part of a migration. `--dry-run` prints the plan and
-writes nothing. A second run says "already format 4". A validation failure
-keeps the old tree and removes the staging directory. The `state/migrating`
-marker stops a server from starting on a half-moved instance.
+The snapshot comes before the validation, so a validation failure keeps it.
+It holds the config content only. It never holds `state/`: the issue owner
+decided against `--with-state`. A copy of the device state is not part of a
+migration. `--dry-run` prints the plan and writes nothing. A second run says
+"already format 4", and a remaining `state/migrating` marker fails both the
+server and the command with the file to remove. The `state/migrating` marker
+stops a server from starting on a half-moved instance.
 
 ### 7. The flag is `-instance`
 
 `-instance <dir>` names the instance directory. `-config` stays as an alias for
 one release and logs a deprecation. The container mounts `/instance` and sets
-`WORKDIR /instance`. The container keeps the four volumes separate, so an
-operator can mount `config/` read-only.
+`WORKDIR /instance`. The container keeps the four volumes separate, so a
+backup copies `config/` and `state/` and never `cache/`.
 
 ## Consequences
 
@@ -162,8 +170,9 @@ operator can mount `config/` read-only.
 - A wrong battery value can no longer lower a safety gate.
 - **Breaking change:** every v3 instance needs one migration run. The release
   notes name the steps.
-- A read-only `config/` is not a supported mode in v4.0. An editor write fails
-  with its normal error instead of a special read-only state.
+- A read-only `config/` is not a supported mode in v4.0. The issue owner
+  decided against a detection mode; an editor write fails with its normal
+  error instead of a special read-only state.
 - `bin/` already belongs to the build scripts, so an instance at the repository
   root shares that name. A development instance uses the same `.gitignore`
   entries as production.

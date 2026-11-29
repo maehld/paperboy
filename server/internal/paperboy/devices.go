@@ -50,9 +50,12 @@ type deviceFile struct {
 	MenuShow any   `yaml:"menu_show_duration" json:"-"`
 	Touch    *bool `yaml:"touch,omitempty" json:"touch,omitempty"`
 	Rotation *int  `yaml:"rotation,omitempty" json:"rotation,omitempty"` // overrides the display type, ADR 0102
-	// Battery exists only to reject the removed key with a hint (ADR 0183).
-	Battery  any    `yaml:"battery" json:"-"`
-	Firmware string `yaml:"firmware,omitempty" json:"firmware,omitempty"`
+	// Battery and MenuShow exist only to reject the removed keys with a hint,
+	// also when they are written without a value (ADR 0161, 0183).
+	Battery     any `yaml:"battery" json:"-"`
+	batterySet  bool
+	menuShowSet bool
+	Firmware    string `yaml:"firmware,omitempty" json:"firmware,omitempty"`
 }
 
 // parseDeviceFile reads one device file strictly: an unknown key or a second
@@ -65,15 +68,17 @@ func parseDeviceFile(data []byte) (deviceFile, error) {
 		}
 		return f, err
 	}
+	f.batterySet = hasKey(data, "battery")
+	f.menuShowSet = hasKey(data, "menu_show_duration")
 	return f, nil
 }
 
 // validate checks what the file itself decides, before it becomes a Device.
 func (f deviceFile) validate(id string) error {
-	if f.MenuShow != nil {
+	if f.MenuShow != nil || f.menuShowSet {
 		return fmt.Errorf("device %s: menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", id)
 	}
-	if f.Battery != nil {
+	if f.Battery != nil || f.batterySet {
 		return fmt.Errorf("device %s: the battery block was removed: the warning and the update gate are code profiles per hardware type (ADR 0183); remove it", id)
 	}
 	switch f.Firmware {

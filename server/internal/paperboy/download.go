@@ -200,8 +200,10 @@ func (s *Server) finishDownloadCheck(cfg *Config, err error) {
 // own cache directory, so a tag that both a plugin and a firmware repository
 // would use cannot collide when the trains split into repositories (ADR 0090).
 func (s *Server) downloadClient(cfg *Config, train string) *download.Client {
-	return download.New(cfg.Download.Source, cfg.Download.Token,
+	c := download.New(cfg.Download.Source, cfg.Download.Token,
 		filepath.Join(cfg.ReleasesDir, train))
+	c.Tmp = cfg.TmpDir
+	return c
 }
 
 // downloadOnce fetches the programs of configured plugins (missing or newer

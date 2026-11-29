@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -74,6 +75,20 @@ func batteryProfileFor(hardware string) batteryProfile {
 		return p
 	}
 	return unknownBatteryProfile
+}
+
+// BatteryProfileSummary names the thresholds of a hardware profile for the
+// migration report (ADR 0183).
+func BatteryProfileSummary(hardware string) string {
+	p := batteryProfileFor(hardware)
+	switch {
+	case p.Mains:
+		return "mains, no battery warning"
+	case p.Percent:
+		return fmt.Sprintf("%g %%/%g %% warning, %g %% update gate", p.Warn, p.Critical, p.Gate)
+	default:
+		return fmt.Sprintf("%.2f V/%.2f V warning, %.2f V update gate", p.WarnVolts, p.CriticalVolts, p.GateVolts)
+	}
 }
 
 // limits returns the two thresholds and the hysteresis of the measurement the

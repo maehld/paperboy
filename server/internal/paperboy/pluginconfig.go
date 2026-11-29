@@ -17,7 +17,7 @@ import (
 // plugin (ADR 0183). The file name is the plugin name, so the manifest stays a
 // list of instance-wide settings and an editor can rewrite one plugin without
 // touching the rest of the file.
-func loadPluginConfigs(dir string) ([]Plugin, error) {
+func loadPluginConfigs(dir string, expandSecrets bool) ([]Plugin, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -48,15 +48,22 @@ func loadPluginConfigs(dir string) ([]Plugin, error) {
 			}
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if f.Command != nil {
+		if f.Command != nil || hasKey(data, "command") {
 			return nil, fmt.Errorf("%s: command is no longer supported (ADR 0060); name the program %s-v<version> in bin/plugins", path, name)
 		}
-		cfg, err := expandConfig(f.Config)
-		if err != nil {
-			return nil, fmt.Errorf("%s: config: %w", path, err)
+		cfg := f.Config
+		if expandSecrets {
+			cfg, err = expandConfig(f.Config)
+			if err != nil {
+				return nil, fmt.Errorf("%s: config: %w", path, err)
+			}
 		}
 		env := make(map[string]string, len(f.Env))
 		for k, v := range f.Env {
+			if !expandSecrets {
+				env[k] = v
+				continue
+			}
 			expanded, err := expandValue(v)
 			if err != nil {
 				return nil, fmt.Errorf("%s: env: %s: %w", path, k, err)
