@@ -1,0 +1,8 @@
+{
+  "raids": [
+    {"slug": "tier-mn-1", "name": "MN Tier 1 (VS / DR / MQD)", "starts": {"eu": "2026-03-18T04:00:00Z"}, "ends": {"eu": "2026-08-19T04:00:00Z"}},
+    {"slug": "the-venomous-abyss", "name": "The Venomous Abyss", "starts": {"eu": "2026-08-19T04:00:00Z"}, "ends": {"eu": "2030-01-01T00:00:00Z"}},
+    {"slug": "the-tidebound-grotto", "name": "The Tidebound Grotto", "starts": {"eu": "2026-08-19T04:00:00Z"}, "ends": {"eu": "2030-01-01T00:00:00Z"}},
+    {"slug": "the-unbinding-of-kithix", "name": "The Unbinding of Kith'ix", "starts": {"eu": "2026-10-14T04:00:00Z"}, "ends": {"eu": "2030-01-01T00:00:00Z"}}
+  ]
+}
