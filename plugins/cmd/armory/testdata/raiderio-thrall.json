@@ -11,6 +11,9 @@
     {"dungeon": "The Dawnbreaker", "short_name": "DAWN", "mythic_level": 12}
   ],
   "raid_progression": {
-    "manaforge-omega": {"summary": "8/8 H", "total_bosses": 8, "normal_bosses_killed": 8, "heroic_bosses_killed": 8, "mythic_bosses_killed": 5}
+    "tier-mn-1": {"summary": "9/9 H", "expansion_id": 11, "total_bosses": 9, "normal_bosses_killed": 9, "heroic_bosses_killed": 9, "mythic_bosses_killed": 4},
+    "the-venomous-abyss": {"summary": "8/8 H", "expansion_id": 11, "total_bosses": 8, "normal_bosses_killed": 8, "heroic_bosses_killed": 8, "mythic_bosses_killed": 0},
+    "the-tidebound-grotto": {"summary": "1/1 H", "expansion_id": 11, "total_bosses": 1, "normal_bosses_killed": 1, "heroic_bosses_killed": 1, "mythic_bosses_killed": 0},
+    "the-unbinding-of-kithix": {"summary": "", "expansion_id": 11, "total_bosses": 1, "normal_bosses_killed": 0, "heroic_bosses_killed": 0, "mythic_bosses_killed": 0}
   }
 }

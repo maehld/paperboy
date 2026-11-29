@@ -92,9 +92,11 @@ score the widget shows a dash and "no score".
 
 ## Widget `raid`
 
-The current tier and its progress per difficulty: normal, heroic and mythic,
-each as killed bosses of all bosses. Raider.IO names the tier; a short cell
-keeps the tier name and drops the rows.
+One row per running raid of the current expansion. The main tier comes first.
+A row shows the raid's name and the highest difficulty with at least one kill,
+e.g. `8/8 H`. Without a kill the row shows the normal difficulty. A tier that
+ended or has not started yet stays out. Raider.IO's static data names the
+raids. A short cell shows the raids that fit.
 
 ## Widget `gear`
 
@@ -127,7 +129,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `item-level` | number | 0 | equipped item level |
 | `achievements` | number | 0 | achievement points |
 | `mythic-score` | number | 0 | Mythic+ score of the season |
-| `raid-progress` | text | | e.g. `8/8 H` |
+| `raid-progress` | text | | summed over the running raids, e.g. `9/10 H` |
 | `last-login` | timestamp | | last logout |
 
 ## Attribution

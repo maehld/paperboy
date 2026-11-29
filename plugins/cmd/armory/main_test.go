@@ -58,6 +58,8 @@ func fixture(t *testing.T) (*httptest.Server, *atomic.Int32) {
 			file("raiderio-thrall.json", srv.URL+"/render.jpg", w)
 		case strings.HasSuffix(r.URL.Path, "/character-media"):
 			file("blizzard-media.json", srv.URL+"/render.jpg", w)
+		case r.URL.Path == "/api/v1/raiding/static-data":
+			file("raiderio-raids.json", "", w)
 		case strings.HasSuffix(r.URL.Path, "/equipment"):
 			file("blizzard-equipment.json", "", w)
 		case strings.Contains(r.URL.Path, "/profile/wow/character/"):
@@ -148,6 +150,99 @@ func TestTierName(t *testing.T) {
 		if got := tierName(slug); got != want {
 			t.Fatalf("%q: got %q, want %q", slug, got, want)
 		}
+	}
+}
+
+func TestPickRaid(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	raids := map[string]raidInfo{
+		"tier-mn-1":               {name: "MN Tier 1 (VS / DR / MQD)", start: time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC), end: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)},
+		"the-venomous-abyss":      {name: "The Venomous Abyss", start: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"the-unbinding-of-kithix": {name: "The Unbinding of Kith'ix", start: time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"the-next-tier":           {name: "The Next Tier", start: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	p := map[string]tierProgress{
+		"tier-mn-1":               {ExpansionID: 11, TotalBosses: 9, Normal: 9, Heroic: 9, Summary: "9/9 H"},
+		"the-venomous-abyss":      {ExpansionID: 11, TotalBosses: 8, Normal: 8, Heroic: 8, Summary: "8/8 H"},
+		"the-unbinding-of-kithix": {ExpansionID: 11, TotalBosses: 1, Normal: 1, Heroic: 1, Summary: "1/1 H"},
+		"the-next-tier":           {ExpansionID: 11, TotalBosses: 10},
+	}
+	slug, best := pickRaid(p, raids, now)
+	if slug != "the-venomous-abyss" || best.TotalBosses != 8 {
+		t.Fatalf("current raid: got %q with %d bosses", slug, best.TotalBosses)
+	}
+
+	// A broken catalog keeps the tier with the most bosses.
+	if slug, _ := pickRaid(p, nil, now); slug != "the-next-tier" {
+		t.Fatalf("without a catalog: got %q", slug)
+	}
+	// When every raid ended, the most bosses still name a tier.
+	if slug, _ := pickRaid(p, raids, time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)); slug != "the-next-tier" {
+		t.Fatalf("after every raid ended: got %q", slug)
+	}
+}
+
+func TestRaidProgressListsRunningRaids(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	a := &armory{region: "eu", raids: map[int]*raidCatalog{11: {
+		fetched: now,
+		raids: map[string]raidInfo{
+			"tier-mn-1":               {name: "MN Tier 1 (VS / DR / MQD)", start: time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC), end: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)},
+			"the-venomous-abyss":      {name: "The Venomous Abyss", start: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+			"the-tidebound-grotto":    {name: "The Tidebound Grotto", start: time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+			"the-unbinding-of-kithix": {name: "The Unbinding of Kith'ix", start: time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC), end: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+		},
+	}}}
+	c := &character{}
+	a.raidProgress(context.Background(), c, map[string]tierProgress{
+		"tier-mn-1":               {ExpansionID: 11, TotalBosses: 9, Normal: 9, Heroic: 9},
+		"the-venomous-abyss":      {ExpansionID: 11, TotalBosses: 8, Normal: 8, Heroic: 8},
+		"the-tidebound-grotto":    {ExpansionID: 11, TotalBosses: 1, Normal: 1, Heroic: 1},
+		"the-unbinding-of-kithix": {ExpansionID: 11, TotalBosses: 1},
+	})
+	if len(c.raids) != 3 {
+		t.Fatalf("raids: %+v", c.raids)
+	}
+	want := []string{"The Venomous Abyss", "The Tidebound Grotto", "The Unbinding of Kith'ix"}
+	for i, name := range want {
+		if c.raids[i].name != name {
+			t.Fatalf("raid %d: got %q, want %q", i, c.raids[i].name, name)
+		}
+	}
+	if got := raidSummary(c.raids); got != "9/10 H" {
+		t.Fatalf("summary: %q", got)
+	}
+}
+
+func TestRaidSummary(t *testing.T) {
+	none := []raidProgress{
+		{tiers: raidTiers(tierProgress{TotalBosses: 8})},
+		{tiers: raidTiers(tierProgress{TotalBosses: 1})},
+		{tiers: raidTiers(tierProgress{TotalBosses: 1})},
+	}
+	if got := raidSummary(none); got != "0/10 N" {
+		t.Fatalf("without a kill: %q", got)
+	}
+	if got := raidSummary(nil); got != "" {
+		t.Fatalf("without raids: %q", got)
+	}
+}
+
+func TestRaidCatalog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/raiding/static-data" || r.URL.Query().Get("expansion_id") != "11" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Write([]byte(`{"raids":[{"slug":"tier-mn-1","name":"MN Tier 1 (VS / DR / MQD)",
+			"starts":{"eu":"2026-03-18T04:00:00Z"},"ends":{"eu":"2026-08-19T04:00:00Z"}}]}`))
+	}))
+	defer srv.Close()
+	a := &armory{region: "eu", base: srv.URL}
+	raids := a.raidCatalog(context.Background(), 11)
+	info, ok := raids["tier-mn-1"]
+	if !ok || info.name != "MN Tier 1 (VS / DR / MQD)" || info.end.IsZero() {
+		t.Fatalf("catalog: %+v", raids)
 	}
 }
 
@@ -359,7 +454,7 @@ func TestValues(t *testing.T) {
 	if *got["mythic-score"].Number != 2847.4 {
 		t.Fatalf("score: %v", *got["mythic-score"].Number)
 	}
-	if *got["raid-progress"].Text != "8/8 H" {
+	if *got["raid-progress"].Text != "9/10 H" {
 		t.Fatalf("raid progress: %v", *got["raid-progress"].Text)
 	}
 	if ts, err := got["last-login"].Time(time.UTC); err != nil || ts.Year() != 2025 {
