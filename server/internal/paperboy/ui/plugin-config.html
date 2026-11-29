@@ -1,4 +1,4 @@
-{{define "title-actions"}}<a class="button" href="/ui/history/plugins/{{.State.Name}}">Versions</a><a class="button" href="/ui/config/plugins/{{.State.Name}}">Reload</a><button class="primary" type="submit" form="plugin-form">Save</button>{{end}}
+{{define "title-actions"}}{{if not .State.Missing}}<a class="button" href="/ui/history/plugins/{{.State.Name}}">Versions</a>{{end}}<a class="button" href="/ui/config/plugins/{{.State.Name}}">Reload</a><button class="primary" type="submit" form="plugin-form">Save</button>{{end}}
 <!doctype html>
 <html lang="en">
 <head>

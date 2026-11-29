@@ -520,8 +520,11 @@ func (s *Server) handleHistoryObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(versions) == 0 {
-		http.NotFound(w, r)
-		return
+		// A link from an editor may point at an object that has no version yet.
+		if _, statErr := os.Stat(target); errors.Is(statErr, fs.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	version, goVersion := editorVersion(cfg)
 	v := historyDetailView{Version: version, GoVersion: goVersion,

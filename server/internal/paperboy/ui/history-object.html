@@ -1,4 +1,4 @@
-{{define "title-actions"}}<a class="button" href="{{.OpenURL}}">Open the file</a>{{end}}
+{{define "title-actions"}}{{if .OpenURL}}<a class="button" href="{{.OpenURL}}">Open the file</a>{{end}}{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -47,7 +47,7 @@ dd { margin: 0; min-width: 0; word-break: break-word; }
         {{end}}
         </tbody>
       </table>
-      <p class="hint">Newest first. The hash names the content, so two versions with the same hash are the same file.</p>
+      {{if .Versions}}<p class="hint">Newest first. The hash names the content, so two versions with the same hash are the same file.</p>{{else}}<p class="hint">No versions yet. The first save keeps the content it overwrites.</p>{{end}}
     </section>
     <section class="panel">
       <h3>Object</h3>
