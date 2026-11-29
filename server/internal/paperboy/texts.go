@@ -49,7 +49,7 @@ func (t texts) lowBattery(rest string) string {
 	if rest == "" {
 		return text
 	}
-	return text + t.variant(" · noch ", " · ") + rest + t.variant("", " left")
+	return text + t.variant(" – noch ", " – ") + rest + t.variant("", " left")
 }
 
 // actionTooSmall is the tile of a cell that cannot hold its options (ADR 0162).
