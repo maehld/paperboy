@@ -17,7 +17,7 @@ The top bar shows version, commit and commit date. The commit and its date come 
 
 The version name cannot come from VCS stamping. Go stamps any working-tree build with a pseudo-version derived from the commit (`v0.0.0-…`), even when the exact commit is tagged. Release builds therefore pass the tag in: `-ldflags "-X github.com/maehld/paperboy/server/internal/paperboy.version=v2.0.0"`. `release.yml`, the container image (`--build-arg VERSION=…`) and `scripts/build.ps1 -Version` do this. A build without it reports `dev` plus the short commit. A build without a repository or with `-buildvcs=false` reports `dev`. `go version -m <binary>` shows what was stamped.
 
-The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layout-and-release-trains.md), [ADR 0147](adr/0147-separate-server-plugin-and-firmware-releases.md)). *CI* runs formatting, vet, tests and a cross-build on every change. *Plugins* and *Firmware* build their artifacts only for changes in their sources. The firmware builds only the affected hardware types; a release builds all four. *Docker* checks the image on pull requests, and *Release* builds the train of the pushed tag, publishes the image for a server release and attaches the assets to one GitHub release ([ADR 0148](adr/0148-the-container-image-is-the-primary-server-artifact.md)).
+The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layout-and-release-trains.md), [ADR 0147](adr/0147-separate-server-plugin-and-firmware-releases.md)). *CI* runs formatting, vet, tests and a cross-build on every change. *Plugins* and *Firmware* build their artifacts only for changes in their sources. The firmware builds only the affected hardware types; a release builds all four. *Docker* checks the image on pull requests. *Release* builds the train of the pushed tag, publishes the image for a server release and attaches the assets to one GitHub release ([ADR 0148](adr/0148-the-container-image-is-the-primary-server-artifact.md)).
 
 ## Repository layout
 
@@ -58,15 +58,30 @@ docs/glossary.md                 The terms that all documents use
 docs/adr/                        Architecture decisions
 ```
 
+## Working with coding agents
+
+A coding agent implements a change, and an independent review agent checks it. The operator decides before work starts whether the change needs a review and how deep the review goes. The mandatory rules are in [AGENTS.md](../AGENTS.md). This section gives the order of the work.
+
+0. **Assess.** The operator states whether the change needs a review and whether the review is light or full. Work does not start without this decision. The decision stays in the conversation, and the operator repeats it to a later agent. The basis is risk in behavior, API, data and security, not the size of the diff. A docs, format or examples change needs no review by default.
+1. **Start.** Pick or create the issue and assign it. Create one worktree per issue, based on `origin/main`, with its own branch.
+2. **Implement.** The coding agent reads `AGENTS.md`, the issue and the design document that owns the behavior. It implements, tests, updates the docs and commits.
+3. **Review.** The review agent reads the diff, the tests, the docs and the rules. A light review checks the diff and the affected checks; a full review runs the complete check set. The review agent changes nothing.
+4. **Report.** The review agent reports a verdict: ready for the PR, or the blocking findings. It lists non-blocking findings separately.
+5. **Fix.** The coding agent fixes the blocking findings, and the review agent checks the delta. Three review rounds are the limit; after that the operator decides.
+6. **Deliver.** Rebase onto `origin/main`, run the checks, push and open the PR. The operator merges.
+7. **Keep the worktree** until the PR is merged or closed.
+
+The review focuses on behavior, tests, docs, a new dependency or a build step, and the commit format. Two agents and up to three rounds can be slower than one agent for a small change.
+
 ## Writing documentation
 
 English documents follow the rules of ASD-STE100 as the house style. This does not claim formal conformance to the standard. A sentence has at most 25 words, and the active voice and the present tense carry the text. Steps are imperative, one term stands for one concept, and a noun cluster has at most three words. The [glossary](glossary.md) fixes the terms; a new word for a known thing is a bug.
 
-`./scripts/check-docs.sh` checks the part that needs no dictionary: sentence length and filler words. It covers the design documents and the glossary by default and takes other files as arguments.
+`./scripts/check-docs.sh` checks the part that needs no dictionary: sentence length and filler words. It covers the design documents, the glossary and this page by default, and takes other files as arguments.
 
 `./scripts/design-preview.sh` renders the gallery of the shared design language into `docs/images/design/`. It shows the type scale, tiles, a hero, meters, arrows and trend charts in four gray levels and in one bit. The design document embeds `components.png` ([Design language](design/07-design-language.md)).
 
-`./scripts/screenshots.sh` renders the pictures of the plugin pages into `docs/images/plugins/`. It builds Paperboy and the plugins, copies the examples into a temporary instance and starts a mock of every upstream service, so it needs no network and no credentials. `-only <plugin>` renders one plugin, `-keep` keeps the temporary instance and its log, and `-bin <dir>` reuses built programs. The xkcd page and the Pokémon card show drawn placeholder art, because the repository ships neither the comic nor the sprites.
+`./scripts/screenshots.sh` renders the pictures of the plugin pages into `docs/images/plugins/`. It builds Paperboy and the plugins, and copies the examples into a temporary instance. It starts a mock of every upstream service, so it needs no network and no credentials. `-only <plugin>` renders one plugin, `-keep` keeps the temporary instance and its log, and `-bin <dir>` reuses built programs. The xkcd page and the Pokémon card show drawn placeholder art, because the repository ships neither the comic nor the sprites.
 
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 
