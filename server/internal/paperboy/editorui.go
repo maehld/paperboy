@@ -144,6 +144,8 @@ type editorPageView struct {
 	FileHint       string        // the file path in the title line
 	Notice         string        // the preview type is not the file the editor shows
 	NoticeWarn     bool          // the notice is a warning, not a hint
+	CopiedFrom     string        // the page this one was copied from (ADR 0185)
+	CopiedPlans    []string      // plans that already name the copy (ADR 0185)
 	Orphan         bool          // the open variant has no page file
 	NoPage         bool          // the page has no page file
 	IsVariant      bool          // a variant is open; the page file owns the map
@@ -234,6 +236,7 @@ type editorState struct {
 	Args        map[string]string   `json:"args,omitempty"`   // the args from the link, still as text
 	UsedBy      []string            `json:"usedBy,omitempty"` // plans that name the page, for the delete warning
 	Rename      *renameAction       `json:"rename,omitempty"` // nil for a new page (ADR 0079)
+	Copy        *copyAction         `json:"copy,omitempty"`   // nil for a new page or a variant (ADR 0185)
 	Orphan      string              `json:"orphan,omitempty"` // the variant has no page file (ADR 0110)
 }
 
@@ -1113,6 +1116,13 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("plan list for the page editor failed", "error", err)
 	}
 	usedBy := plansByPage(plans)[name]
+	// The copy names its source once, so the operator sees where the page came
+	// from. The plans that already name the new name decide the rest of the
+	// note (ADR 0185).
+	if copied := q.Get("copied"); page.ValidName(copied) {
+		v.CopiedFrom = copied
+		v.CopiedPlans = usedBy
+	}
 	pageHash := ""
 	if pageExists {
 		pageHash = pageFile.Hash
@@ -1131,6 +1141,7 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 		// A variant carries no page rename: its own Rename changes the label,
 		// and the page is renamed from its page file (ADR 0110).
 		Rename: renameForPage(cfg, name, label),
+		Copy:   pageCopyAction(cfg, name, label),
 		Orphan: orphanLabel(v.Orphan, label),
 	})
 	renderEditorPage(w, v, http.StatusOK)

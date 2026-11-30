@@ -170,7 +170,7 @@ try {
 ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre><p id="preview-error" hidden></p>
 <section id="inspector"></section><button id="copy-cell" type="button"></button><pre id="snippet"></pre>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
-<button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
+<button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
 <input id="title"><input id="cols" type="number"><input id="rows" type="number">
 <button id="grid-lock" type="button"></button>
 <label class="field"><span>Header</span><span><input id="show-header" type="checkbox"> show</span></label><p id="header-note"></p>
@@ -272,6 +272,32 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     check(window.document.getElementById("header-note").textContent.includes("display type e1001"), "the header note does not name the display type");
     check(window.document.getElementById("show-header").checked, "the show-header switch ignores the page");
     check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the header height");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A page file offers Copy page…; a variant does not, and a dirty draft asks
+  // for a save before it copies (ADR 0185).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h", copy: { url: "/api/pages/demo/copy" } }, { page });
+    const button = window.document.getElementById("copy");
+    check(!button.hidden, "the page file does not show Copy page…");
+    const title = window.document.getElementById("title");
+    title.value = "Neu";
+    title.dispatchEvent(new window.Event("input"));
+    button.click();
+    check(window.document.getElementById("status").textContent.includes("save the page first"), "Copy page… copies an unsaved draft");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+  // A variant belongs to its page file and offers no copy (ADR 0185).
+  {
+    const page = { file: "lcd", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
+      { ...start, file: "lcd", page_title: "Solar" }, { page });
+    check(window.document.getElementById("copy").hidden, "a variant offers Copy page…");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -749,6 +775,7 @@ zwei</pre></button>
   const script = await readFile(join(root, "server/internal/paperboy/ui/titlebar.js"), "utf8");
   const html = `<!doctype html><html><body>
 <div class="topbar-end"><div class="title-actions">
+<button id="copy" type="button">Copy page…</button>
 <button id="rename" type="button" hidden>Rename</button>
 <button id="delete" type="button" class="danger">Delete</button>
 <button id="reload" type="button">Reload</button>
@@ -777,6 +804,7 @@ zwei</pre></button>
   check(!more.hidden, "the narrow title bar has no overflow button");
   check(actions.contains(byId("save")), "the primary action left the title bar");
   check(menu.contains(byId("rename")) && menu.contains(byId("delete")) && menu.contains(byId("reload")), "the secondary actions are not in the menu");
+  check(menu.contains(byId("copy")), "Copy page… did not move into the overflow menu");
   check(!actions.contains(byId("reload")), "a secondary action stayed in the title bar");
 
   more.click();
@@ -787,7 +815,8 @@ zwei</pre></button>
   media.matches = false;
   for (const fn of listeners) fn();
   check(more.hidden, "the wide title bar still shows the overflow button");
-  check(["rename", "delete", "reload", "save"].every((id) => actions.contains(byId(id))), "the wide title bar lost an action");
+  check(["copy", "rename", "delete", "reload", "save"].every((id) => actions.contains(byId(id))), "the wide title bar lost an action");
+  check(byId("copy").nextElementSibling === byId("rename"), "the wide title bar moved Copy page… behind Rename");
   check(byId("save").nextElementSibling === null, "the wide title bar changed the action order");
 
   if (problems.length) {

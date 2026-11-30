@@ -1,4 +1,4 @@
-{{define "title-actions"}}{{if not .WidgetsPage}}<button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
+{{define "title-actions"}}{{if not .WidgetsPage}}<button id="copy" type="button" hidden>Copy page…</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -196,6 +196,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 {{else}}
 {{if not .WidgetsPage}}{{if .Notice}}{{if .NoticeWarn}}<p class="warn" id="file-notice">{{.Notice}}</p>{{else}}<p class="hint" id="file-notice">{{.Notice}}</p>{{end}}{{end}}
 {{if .Orphan}}<p class="warn">This file belongs to no page. Create <code>pages/{{.Name}}.yaml</code> with New page in the pages list to use it.</p>{{end}}{{end}}
+{{if .CopiedFrom}}<p class="hint" id="copy-notice">Copied from <a href="/ui/pages/{{.CopiedFrom}}">{{.CopiedFrom}}</a>. {{if .CopiedPlans}}Plans that already name it: {{range $i, $plan := .CopiedPlans}}{{if $i}}, {{end}}{{$plan}}{{end}}.{{else}}The copy is in no plan; add it in the plan editor.{{end}}</p>{{end}}
 {{if .Displays}}<div class="switch" id="display-switch">
   <span class="muted">Display type:</span>
   {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}

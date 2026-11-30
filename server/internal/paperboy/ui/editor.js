@@ -33,6 +33,7 @@
     widgetsPage: !!start.widgets_page, // the widgets page: one widget, no page
     usedBy: start.usedBy || [], // plans that name the page, for the delete warning
     rename: start.rename || null, // endpoint and confirmation for a rename (ADR 0079)
+    copy: start.copy || null, // endpoint of a page copy (ADR 0185)
     orphan: start.orphan || '', // the variant has no page file (ADR 0110)
     hash: '',
     template: null,
@@ -132,6 +133,10 @@
     if (del) del.hidden = state.widgetsPage || !state.hash;
     const rename = el('rename');
     if (rename) rename.hidden = state.widgetsPage || !state.rename;
+    // Copy page… writes the saved page file and its variants under a new name;
+    // a new page, a variant and a broken file have none (ADR 0185).
+    const copyButton = el('copy');
+    if (copyButton) copyButton.hidden = state.widgetsPage || !state.copy || state.readOnly;
   }
 
   // Rebuilding the board and the preview after a change, without touching the
@@ -2793,6 +2798,53 @@
     openMovedFile(res.doc, res.doc.name || page, res.doc.file || state.file);
   }
 
+  // copyPage writes the saved page file and every variant file under a new
+  // name and opens the copy (ADR 0185). The draft stays in the editor: the
+  // action copies the file, so unsaved changes ask for a save first.
+  async function copyPage() {
+    if (!state.copy) return;
+    if (state.dirty) {
+      setStatus('save the page first; Copy page… copies the saved file', 'error');
+      return;
+    }
+    const name = await pbAsk.text({
+      title: 'Copy page',
+      label: 'New name for ' + state.name,
+      value: '',
+      placeholder: state.name + '-copy',
+      pattern: '[a-z0-9-]{1,40}',
+      hint: 'Lower case letters, digits and -. The copy keeps the title and the variants map.',
+    });
+    if (!name || name === state.name) return;
+    setStatus('copying…', '');
+    let res;
+    try {
+      res = await fetch(state.copy.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, hash: state.pageHash }),
+      });
+    } catch (e) {
+      setStatus('copy failed: ' + e, 'error');
+      return;
+    }
+    if (res.status === 401) {
+      setStatus(signedOut(), 'error');
+      return;
+    }
+    if (!res.ok) {
+      let msg = '(' + res.status + ')';
+      try {
+        msg = (await res.json()).error || msg;
+      } catch (e) { /* not JSON */ }
+      setStatus('copy failed: ' + msg, 'error');
+      return;
+    }
+    state.dirty = false;
+    const params = new URLSearchParams({ display: state.display, copied: state.name });
+    location.href = pageHref(name, params);
+  }
+
   // rename moves the page file and its variants, so the open page keeps its
   // files under the new name; the plans that name the page keep the old name,
   // so the confirmation names them (ADR 0079, 0113).
@@ -2898,6 +2950,7 @@
   on('reload', 'click', () => location.reload());
   on('delete', 'click', remove);
   on('rename', 'click', rename);
+  on('copy', 'click', copyPage);
   // The Variants table writes the page's variants map: the select names the
   // file of one display type (ADR 0110).
   for (const select of document.querySelectorAll('select[data-serves]')) {
