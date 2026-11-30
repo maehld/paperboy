@@ -117,7 +117,7 @@ func secretReference(raw string) (reference string, set bool) {
 // manifestForm is the editable part of the manifest. An empty string removes a
 // key, so the runtime default applies. A nil secret keeps the stored value; an
 // empty string still keeps it, because the form cannot tell "unchanged" from
-// "cleared". The raw YAML removes a secret.
+// "cleared". Clear a secret in the file.
 type manifestForm struct {
 	Language        string        `json:"language"`
 	Timezone        string        `json:"timezone"`
@@ -348,7 +348,7 @@ func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 }
 
 // readManifestState reads and parses the manifest for the editor. A file that
-// does not parse still answers, so the raw tab can repair it.
+// does not parse still answers, so the page names the error.
 func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 	path := cfg.ManifestPath()
 	data, err := os.ReadFile(path)
