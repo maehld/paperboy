@@ -655,7 +655,11 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	c := planChoice{page: index, pages: len(pages), name: st.PageName, refresh: refresh, interval: interval,
 		alert: alert}
 	if st.BatteryLevel == batteryWarn {
-		c.banners = append(c.banners, cfg.texts().lowBattery(voltageKey(st.BatteryVoltage)))
+		rest := ""
+		if e := estimateBattery(*st); e.Runtime > 0 {
+			rest = runtimeText(e.Runtime, cfg.Language)
+		}
+		c.banners = append(c.banners, cfg.texts().lowBattery(rest))
 	}
 	return c
 }

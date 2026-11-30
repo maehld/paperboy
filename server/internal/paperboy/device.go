@@ -551,7 +551,6 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	st.LastSeen = now
 	st.ClientIP = clientIP(r)
 	critical := st.BatteryLevel == batteryCritical
-	voltage := st.BatteryVoltage
 	var choice planChoice
 	switch {
 	case critical:
@@ -569,7 +568,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	var served servedPage
 	switch {
 	case critical:
-		title, text := cfg.texts().criticalBattery(voltageKey(voltage))
+		title, text := cfg.texts().criticalBattery()
 		served = s.hint(cfg, d.Profile, title, text)
 	case d.Plan != "":
 		served = s.renderPlan(cfg, d, choice, now, true)

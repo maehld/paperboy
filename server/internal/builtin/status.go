@@ -110,7 +110,7 @@ func statusParts(req *plugin.Request, d plugin.DeviceStatus, a plugin.Values) []
 		}
 	}
 	if a.Bool("runtime", true) && d.RuntimeS > 0 {
-		parts = append(parts, format.Runtime(time.Duration(d.RuntimeS)*time.Second))
+		parts = append(parts, format.Runtime(time.Duration(d.RuntimeS)*time.Second, req.Language))
 	}
 	if a.Bool("seen", true) {
 		if v := seenText(req, d.SeenS); v != "" {

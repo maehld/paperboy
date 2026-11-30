@@ -86,7 +86,7 @@ Registration, sync, state and what a device receives. See [`03-devices.md`](../d
 | Nr. | Title | Status |
 |---|---|---|
 | [0017](0017-display-service-trmnl.md) | Eigener Display-Service mit TRMNL-Protokoll | Akzeptiert; TRMNL-Firmware und -Protokoll abgelöst durch [ADR-0041](0041-esphome-firmware.md) und [ADR-0042](0042-device-protocol.md) |
-| [0020](0020-akkuwarnung-trmnl.md) | Akkuwarnung für TRMNL-Geräte | Akzeptiert |
+| [0020](0020-akkuwarnung-trmnl.md) | Akkuwarnung für TRMNL-Geräte | Akzeptiert; the warning texts of its points 2 and 3 amended by [ADR-0184](0184-the-battery-warning-names-the-remaining-runtime.md) |
 | [0027](0027-textdisplays-und-http-geraete.md) | Textdisplays und einfache HTTP-Geräte | Akzeptiert; Textvorlagen umgesetzt mit [ADR-0044](0044-text-displays-on-the-device-api.md), `text-http` abgelöst durch [ADR-0044](0044-text-displays-on-the-device-api.md), `image-http` abgelöst durch [ADR-0042](0042-device-protocol.md) |
 | [0039](0039-device-status.md) | Device status in the devices API | Accepted, implemented |
 | [0042](0042-device-protocol.md) | Paperboy device protocol | Accepted, implemented |
@@ -113,6 +113,7 @@ Registration, sync, state and what a device receives. See [`03-devices.md`](../d
 | [0163](0163-the-readings-in-the-device-status-and-a-reading-widget.md) | The readings in the device status and a reading widget | Accepted, implemented; adds `readings` to `server_status` without a protocol version, the widget `paperboy/reading` and the values `paperboy/temperature` and `paperboy/humidity` of [ADR-0134](0134-readings-from-the-device.md), drawn with [ADR-0151](0151-a-shared-design-language-for-plugin-widgets.md) |
 | [0170](0170-a-battery-runtime-follows-the-measurable-series.md) | A battery runtime follows the measurable series | Accepted, implemented; the estimate of issue #207 and #236 follows the first scale with a measurable discharge, judges the voltage against its fit's noise, shows `over a year` beyond `maxRuntime`, and averages the E1001's ADC samples |
 | [0171](0172-the-firmware-measures-a-press-for-five-seconds.md) | The firmware measures a press for five seconds | Accepted, implemented; widens the hold window of [ADR-0067](0067-buttons-and-the-menu.md) so that `hold_ms` carries the real duration up to 5 s and the server threshold can move without a firmware release |
+| [0184](0184-the-battery-warning-names-the-remaining-runtime.md) | The battery warning names the remaining runtime | Accepted, implemented; drops the voltage from the texts of [ADR-0020](0020-akkuwarnung-trmnl.md), appends the estimate of [ADR-0170](0170-a-battery-runtime-follows-the-measurable-series.md) to the bar, and draws the warning page with the gauge of [ADR-0166](0166-a-shared-battery-gauge.md) |
 
 ## Displays, panels and firmware
 

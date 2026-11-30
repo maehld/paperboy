@@ -84,7 +84,8 @@ fill never paints over the outer line. On a tall gauge the outline is drawn
 after the fill, and a small gap separates the two. On a short gauge the fill is
 drawn over the inner edge, so it sits on the wall without a white pixel. The
 cap is flat on the left and sits on the body
-([ADR 0166](../adr/0166-a-shared-battery-gauge.md)).
+([ADR 0166](../adr/0166-a-shared-battery-gauge.md)). The full-screen battery
+warning uses the same component, so its icon has the same shape.
 
 While the charge is below 100 %, the body is empty and a black bolt stands over
 it. A 1 px white gap follows the bolt. The top and bottom wall stay open a few

@@ -189,17 +189,21 @@ func TestBatteryEstimateShortVoltageSeries(t *testing.T) {
 func TestRuntimeText(t *testing.T) {
 	for _, c := range []struct {
 		d    time.Duration
+		lang string
 		want string
 	}{
-		{0, ""},
-		{-time.Hour, ""},
-		{18 * time.Hour, "~18 h"},
-		{47 * time.Hour, "~47 h"},
-		{48 * time.Hour, "~2 d"},
-		{12*24*time.Hour + 11*time.Hour, "~12 d"},
+		{0, "en", ""},
+		{-time.Hour, "en", ""},
+		{18 * time.Hour, "en", "~18 h"},
+		{18 * time.Hour, "de", "~18 Stunden"},
+		{47 * time.Hour, "de", "~47 Stunden"},
+		{48 * time.Hour, "en", "~2 d"},
+		{48 * time.Hour, "de", "~2 Tage"},
+		{12*24*time.Hour + 11*time.Hour, "en", "~12 d"},
+		{12*24*time.Hour + 11*time.Hour, "de", "~12 Tage"},
 	} {
-		if got := runtimeText(c.d); got != c.want {
-			t.Errorf("%v: %q, want %q", c.d, got, c.want)
+		if got := runtimeText(c.d, c.lang); got != c.want {
+			t.Errorf("%v in %s: %q, want %q", c.d, c.lang, got, c.want)
 		}
 	}
 }
