@@ -408,6 +408,107 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   }
 }
 
+// plan-editor.js reorders the page rows by pointer drag and keeps the ↑/↓
+// buttons as the keyboard path (issue #527). jsdom has no layout, so the check
+// gives the rows a fixed height and drives pointerdown/move/up.
+{
+  const script = await readFile(join(root, "server/internal/paperboy/ui/plan-editor.js"), "utf8");
+  const data = {
+    name: "tour",
+    new: false,
+    devices: [],
+    displays: [],
+    pages: [{ name: "a" }, { name: "b" }, { name: "c" }],
+  };
+  const html = `<!doctype html><html><body>
+<span id="where"></span><span id="status"></span>
+<button id="rename" type="button" hidden></button><button id="delete" type="button" hidden></button>
+<button id="reload" type="button"></button><button id="save" type="button"></button>
+<div id="pages"></div><select id="add-page-select"></select><button id="add-page" type="button"></button><div id="page-warnings"></div>
+<button id="add-window" type="button"></button><input id="refresh-default"><select id="on-refresh"><option value="current">current</option></select>
+<div id="windows"></div><div id="refresh-warnings"></div>
+<button id="add-trigger" type="button"></button><div id="triggers"></div><div id="trigger-warnings"></div>
+<div id="devices"></div>
+<script id="plan-data" type="application/json">${JSON.stringify(data)}</script>
+</body></html>`;
+  const dom = new JSDOM(html, { url: "http://localhost/ui/plans/tour", runScripts: "outside-only", pretendToBeVisual: true });
+  const { window } = dom;
+  const failures = [];
+  window.addEventListener("error", (event) => failures.push(event.error || event.message));
+  window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
+  const plan = { hash: "h", plan: { pages: ["a", "b", "c"] } };
+  window.fetch = async (target) => {
+    const path = String(target);
+    const answer = { ok: true, status: 200, json: async () => ({ plugins: [] }), text: async () => "" };
+    if (path.startsWith("/api/plans/")) return { ...answer, json: async () => plan };
+    return answer;
+  };
+  window.eval(script);
+  await sleep(30);
+
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
+  const order = () => Array.from(window.document.querySelectorAll("#pages .page-row .name")).map((name) => name.textContent);
+  const rows = () => Array.from(window.document.querySelectorAll("#pages .page-row"));
+  const layOut = () => {
+    const box = window.document.getElementById("pages");
+    const list = rows();
+    box.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: list.length * 40, width: 400, height: list.length * 40 });
+    list.forEach((row, i) => {
+      row.getBoundingClientRect = () => ({ left: 0, right: 400, top: i * 40, bottom: i * 40 + 32, width: 400, height: 32 });
+    });
+  };
+  const pointer = (target, type, x, y) => target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }));
+  const drag = (from, toY) => {
+    layOut();
+    pointer(rows()[from].querySelector(".drag-handle"), "pointerdown", 40, from * 40 + 16);
+    pointer(window, "pointermove", 40, toY);
+    const marker = rows().some((row) => row.classList.contains("drop-before") || row.classList.contains("drop-after"));
+    check(marker, "a drag over the list showed no drop marker");
+    pointer(window, "pointerup", 40, toY);
+  };
+
+  check(order().join(",") === "a,b,c", "the editor did not list the plan pages: " + order().join(","));
+  check(rows()[0].querySelector(".drag-handle"), "a page row has no drag handle");
+
+  // A drop outside the list and on the source row change nothing.
+  layOut();
+  pointer(rows()[0].querySelector(".drag-handle"), "pointerdown", 40, 16);
+  pointer(window, "pointermove", 40, 160);
+  pointer(window, "pointerup", 40, 160);
+  check(order().join(",") === "a,b,c", "a drop outside the list reordered the pages: " + order().join(","));
+  layOut();
+  pointer(rows()[0].querySelector(".drag-handle"), "pointerdown", 40, 16);
+  pointer(window, "pointermove", 40, 10);
+  pointer(window, "pointerup", 40, 10);
+  check(order().join(",") === "a,b,c", "a drop on the source reordered the pages: " + order().join(","));
+
+  // Drag the first page below the last and the last page above the first.
+  drag(0, 110);
+  check(order().join(",") === "b,c,a", "a drag to the end gave " + order().join(","));
+  check(window.document.getElementById("status").textContent === "unsaved changes", "a drop did not mark the plan dirty");
+  drag(2, 5);
+  check(order().join(",") === "a,b,c", "a drag to the front gave " + order().join(","));
+  check(!rows()[0].classList.contains("dragging"), "a finished drag kept its row marked");
+
+  // The ↑ and ↓ buttons still move a page after a drag.
+  const down = Array.from(rows()[0].querySelectorAll("button")).find((button) => button.textContent === "↓");
+  check(!!down && !down.disabled, "the first row lost its ↓ button");
+  if (down) down.click();
+  check(order().join(",") === "b,a,c", "a ↓ click after a drag gave " + order().join(","));
+
+  for (const failure of failures) problems.push(failure);
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("plan-editor.js reordered pages by drag and kept ↑/↓");
+  }
+  dom.window.close();
+}
+
 // command.js names the shortcut of the platform in the Search link at the foot
 // of the rail (ADR 0152). A hardcoded key in the template told every Windows
 // operator to press Cmd, so the check runs both platforms.

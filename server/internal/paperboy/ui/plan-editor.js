@@ -188,6 +188,18 @@
     return b;
   }
 
+  // dragHandle is the pointer target of a page row; the ↑ and ↓ buttons stay
+  // the keyboard path. It is not a button, so it takes no focus and runs no
+  // action on a click.
+  function dragHandle() {
+    const handle = document.createElement('span');
+    handle.className = 'drag-handle';
+    handle.textContent = '⠿';
+    handle.title = 'Drag to reorder';
+    handle.setAttribute('aria-hidden', 'true');
+    return handle;
+  }
+
   function renderMessages(box, messages) {
     box.innerHTML = '';
     const unique = [...new Set(messages)];
@@ -249,7 +261,10 @@
       ? info.error || (info.serves && info.serves.length ? info.serves.join(' · ') : 'no display type')
       : 'no page file';
     labels.appendChild(meta);
+    const handle = dragHandle();
+    handle.addEventListener('pointerdown', (e) => startPageDrag(e, i));
     row.append(
+      handle,
       labels,
       small(entry.hidden ? 'Show' : 'Hide', () => {
         entry.hidden = !entry.hidden;
@@ -268,13 +283,123 @@
     return row;
   }
 
-  function movePage(i, step) {
-    const to = i + step;
-    if (to < 0 || to >= state.plan.pages.length) return;
-    const [entry] = state.plan.pages.splice(i, 1);
+  // reorderPage moves one page entry to a new index; movePage and a drop use it.
+  function reorderPage(from, to) {
+    if (from === to) return;
+    const [entry] = state.plan.pages.splice(from, 1);
     state.plan.pages.splice(to, 0, entry);
     changed();
     renderPages();
+  }
+
+  function movePage(i, step) {
+    const to = i + step;
+    if (to < 0 || to >= state.plan.pages.length) return;
+    reorderPage(i, to);
+  }
+
+  // ---- page drag and drop ----
+
+  let pageDrag = null; // {i, handle, pointerId, start, moved, target} while a row moves
+
+  function pageRows() {
+    return Array.from(el('pages').querySelectorAll('.page-row'));
+  }
+
+  function clearDropMarker() {
+    for (const row of pageRows()) row.classList.remove('drop-before', 'drop-after');
+  }
+
+  // pageDropBoundary maps a pointer to the gap before a row: 0 is above the
+  // first row, pageRows().length below the last. A pointer outside the list
+  // names no gap, so a drop there changes nothing.
+  function pageDropBoundary(e) {
+    const box = el('pages');
+    const rows = pageRows();
+    if (!box || !rows.length) return null;
+    const r = box.getBoundingClientRect();
+    if (!r.height || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return null;
+    let boundary = 0;
+    rows.forEach((row, i) => {
+      const b = row.getBoundingClientRect();
+      if (e.clientY > b.top + b.height / 2) boundary = i + 1;
+    });
+    return boundary;
+  }
+
+  // pageInsertion turns a gap of the original list into the index after the
+  // dragged row left it.
+  function pageInsertion(from, boundary) {
+    return boundary > from ? boundary - 1 : boundary;
+  }
+
+  function showDropMarker(boundary) {
+    const rows = pageRows();
+    clearDropMarker();
+    if (boundary === null || !rows.length) return;
+    if (boundary < rows.length) rows[boundary].classList.add('drop-before');
+    else rows[rows.length - 1].classList.add('drop-after');
+  }
+
+  function startPageDrag(e, i) {
+    if (pageDrag || e.button !== 0 || !state.plan) return;
+    const handle = e.currentTarget;
+    pageDrag = {
+      i: i, handle: handle, pointerId: e.pointerId,
+      start: [e.clientX, e.clientY], moved: false, target: null,
+    };
+    document.body.classList.add('page-dragging');
+    if (handle.setPointerCapture && e.pointerId !== undefined) {
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* the window listens as well */ }
+    }
+    window.addEventListener('pointermove', pageDragMove);
+    window.addEventListener('pointerup', pageDragEnd);
+    window.addEventListener('pointercancel', pageDragCancel);
+    e.preventDefault();
+  }
+
+  function pageDragMove(e) {
+    const d = pageDrag;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 4) return;
+    if (!d.moved) {
+      d.moved = true;
+      const row = d.handle.closest('.page-row');
+      if (row) row.classList.add('dragging');
+    }
+    const boundary = pageDropBoundary(e);
+    const target = boundary === null ? null : pageInsertion(d.i, boundary);
+    d.target = target === d.i ? null : target;
+    if (d.target === null) {
+      clearDropMarker();
+    } else {
+      showDropMarker(boundary);
+    }
+    e.preventDefault();
+  }
+
+  function pageDragEnd() {
+    const d = pageDrag;
+    pageDrag = null;
+    window.removeEventListener('pointermove', pageDragMove);
+    window.removeEventListener('pointerup', pageDragEnd);
+    window.removeEventListener('pointercancel', pageDragCancel);
+    document.body.classList.remove('page-dragging');
+    clearDropMarker();
+    if (!d) return;
+    const row = d.handle.closest('.page-row');
+    if (row) row.classList.remove('dragging');
+    if (d.handle.hasPointerCapture && d.pointerId !== undefined && d.handle.hasPointerCapture(d.pointerId)) {
+      try { d.handle.releasePointerCapture(d.pointerId); } catch (err) { /* already gone */ }
+    }
+    if (d.moved && d.target !== null && d.target !== d.i) reorderPage(d.i, d.target);
+  }
+
+  // pageDragCancel abandons a drag, e.g. when the browser cancels the pointer.
+  function pageDragCancel() {
+    if (!pageDrag) return;
+    pageDrag.target = null;
+    pageDragEnd();
   }
 
   // renderAddPage offers the page files the plan does not name yet.

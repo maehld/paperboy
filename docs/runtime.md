@@ -68,7 +68,7 @@ Nothing is written before *Save*. A file that does not parse is listed with its 
 
 #### Plan editor
 
-`/ui/plans/<plan>` edits a plan ([ADR 0069](adr/0069-plan-editor-ui.md)). A missing file opens as a new plan that the first save writes. The editor edits the pages in their order with a hide switch, `on_refresh`, the refresh default and its windows, and the triggers in their order. A trigger names its page, its alert and its conditions; each condition picks one value and then edits the keys of an enum, the window of `time` or the range of `date` ([ADR 0158](adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). The editor warns about a page file that is missing, a trigger page outside the pages list, an empty trigger and windows that overlap.
+`/ui/plans/<plan>` edits a plan ([ADR 0069](adr/0069-plan-editor-ui.md)). A missing file opens as a new plan that the first save writes. The editor edits the pages in their order with a hide switch, `on_refresh`, the refresh default and its windows, and the triggers in their order. A drag handle reorders the pages; the `↑` and `↓` buttons stay for the keyboard. A trigger names its page, its alert and its conditions; each condition picks one value and then edits the keys of an enum, the window of `time` or the range of `date` ([ADR 0158](adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). The editor warns about a page file that is missing, a trigger page outside the pages list, an empty trigger and windows that overlap.
 
 The side panel links each device of the plan to its `/ui/devices/<id>/plan` preview and to its device page. *Delete* removes the plan after naming the devices that use it. *Rename* moves the file ([ADR 0079](adr/0079-rename-config-items.md)).
 
