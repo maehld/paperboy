@@ -365,7 +365,7 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`<form id="manifest-form" method="post" action="/ui/config">`,
-		`<input name="timezone" value="Europe/Berlin"`,
+		`<input name="timezone" list="timezones" value="Europe/Berlin"`,
 		`<option value="de" selected>de</option>`,
 		`<a href="/ui/config" class="active" aria-current="page">Manifest</a>`,
 	} {
@@ -391,6 +391,32 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 	}
 	if !strings.Contains(mustReadFile(t, s.config().ManifestPath()), "language: en") {
 		t.Fatal("the form did not save")
+	}
+}
+
+// TestManifestFormKeepsTheFirmwarePin checks that the form does not show the
+// instance-wide firmware pin and a form save leaves the key untouched.
+func TestManifestFormKeepsTheFirmwarePin(t *testing.T) {
+	manifest := `format: 4
+language: de
+timezone: Europe/Berlin
+defaults:
+  refresh: 5m
+firmware:
+  update: auto
+  version: v1.2.3
+`
+	s := configEditorServer(t, manifest, nil)
+	if body := htmlRequest(t, s, "/ui/config").Body.String(); strings.Contains(body, "firmware_version") {
+		t.Fatalf("the form shows the firmware pin:\n%s", body)
+	}
+	values := url.Values{"hash": {readHash(t, s)}, "language": {"en"}, "timezone": {"Europe/Berlin"},
+		"refresh": {"5m"}, "firmware_update": {"auto"}}
+	if rec := formRequest(t, s, http.MethodPost, "/ui/config", values); rec.Code != http.StatusSeeOther {
+		t.Fatalf("form save: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(mustReadFile(t, s.config().ManifestPath()), "version: v1.2.3") {
+		t.Fatalf("the form save dropped the firmware pin")
 	}
 }
 

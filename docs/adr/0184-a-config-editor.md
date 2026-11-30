@@ -34,8 +34,10 @@ second set.
 `GET /ui/config` edits `config/paperboy.yaml`:
 
 - `format` is read-only. A change means a migration, not an edit.
-- `language`, `timezone` and `defaults.refresh`.
-- `firmware.update` and `firmware.version`.
+- `language`, `timezone` and `defaults.refresh`. The timezone field suggests
+  common IANA zones; any valid zone stays possible.
+- `firmware.update`. The instance-wide `firmware.version` pin stays a hand-edit
+  key; the form does not show it.
 - `download.source`, `download.token`, `download.interval`,
   `download.plugin_channel` and `download.firmware_channel`. The section is
   enabled by one switch, because its presence is the opt-in ([ADR-0060](0060-download-from-releases.md)).

@@ -138,12 +138,11 @@ func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 // manifestFormFromPost reads the manifest form of the HTML page.
 func manifestFormFromPost(r *http.Request) *manifestForm {
 	f := &manifestForm{
-		Language:        strings.TrimSpace(r.PostFormValue("language")),
-		Timezone:        strings.TrimSpace(r.PostFormValue("timezone")),
-		Refresh:         strings.TrimSpace(r.PostFormValue("refresh")),
-		FirmwareUpdate:  strings.TrimSpace(r.PostFormValue("firmware_update")),
-		FirmwareVersion: strings.TrimSpace(r.PostFormValue("firmware_version")),
-		UI:              uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
+		Language:       strings.TrimSpace(r.PostFormValue("language")),
+		Timezone:       strings.TrimSpace(r.PostFormValue("timezone")),
+		Refresh:        strings.TrimSpace(r.PostFormValue("refresh")),
+		FirmwareUpdate: strings.TrimSpace(r.PostFormValue("firmware_update")),
+		UI:             uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
 	}
 	if v := r.PostFormValue("ui_password"); v != "" {
 		f.UI.Password = &v

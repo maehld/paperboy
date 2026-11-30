@@ -119,13 +119,12 @@ func secretReference(raw string) (reference string, set bool) {
 // empty string still keeps it, because the form cannot tell "unchanged" from
 // "cleared". Clear a secret in the file.
 type manifestForm struct {
-	Language        string        `json:"language"`
-	Timezone        string        `json:"timezone"`
-	Refresh         string        `json:"refresh"`
-	FirmwareUpdate  string        `json:"firmware_update"`
-	FirmwareVersion string        `json:"firmware_version"`
-	Download        *downloadForm `json:"download"`
-	UI              uiForm        `json:"ui"`
+	Language       string        `json:"language"`
+	Timezone       string        `json:"timezone"`
+	Refresh        string        `json:"refresh"`
+	FirmwareUpdate string        `json:"firmware_update"`
+	Download       *downloadForm `json:"download"`
+	UI             uiForm        `json:"ui"`
 }
 
 type downloadForm struct {
@@ -144,13 +143,12 @@ type uiForm struct {
 // manifestFormState is the form as the API reads it: durations in the compact
 // form of the file, without a secret value.
 type manifestFormState struct {
-	Language        string         `json:"language"`
-	Timezone        string         `json:"timezone"`
-	Refresh         string         `json:"refresh"`
-	FirmwareUpdate  string         `json:"firmware_update"`
-	FirmwareVersion string         `json:"firmware_version"`
-	Download        *downloadState `json:"download,omitempty"`
-	UI              uiState        `json:"ui"`
+	Language       string         `json:"language"`
+	Timezone       string         `json:"timezone"`
+	Refresh        string         `json:"refresh"`
+	FirmwareUpdate string         `json:"firmware_update"`
+	Download       *downloadState `json:"download,omitempty"`
+	UI             uiState        `json:"ui"`
 }
 
 type downloadState struct {
@@ -210,8 +208,8 @@ func manifestSaveForm(st *manifestFormState) *manifestForm {
 		return &manifestForm{}
 	}
 	f := &manifestForm{Language: st.Language, Timezone: st.Timezone, Refresh: st.Refresh,
-		FirmwareUpdate: st.FirmwareUpdate, FirmwareVersion: st.FirmwareVersion,
-		UI: uiForm{Hosts: append([]string{}, st.UI.Hosts...)}}
+		FirmwareUpdate: st.FirmwareUpdate,
+		UI:             uiForm{Hosts: append([]string{}, st.UI.Hosts...)}}
 	if st.Download != nil {
 		f.Download = &downloadForm{Source: st.Download.Source, Interval: st.Download.Interval,
 			PluginChannel: st.Download.PluginChannel, FirmwareChannel: st.Download.FirmwareChannel}
@@ -227,8 +225,8 @@ func manifestFormStateFrom(f *manifestForm) *manifestFormState {
 		return &manifestFormState{}
 	}
 	st := &manifestFormState{Language: f.Language, Timezone: f.Timezone, Refresh: f.Refresh,
-		FirmwareUpdate: f.FirmwareUpdate, FirmwareVersion: f.FirmwareVersion,
-		UI: uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
+		FirmwareUpdate: f.FirmwareUpdate,
+		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
 	if f.Download != nil {
 		st.Download = &downloadState{Source: f.Download.Source, Interval: f.Download.Interval,
 			PluginChannel: f.Download.PluginChannel, FirmwareChannel: f.Download.FirmwareChannel}
@@ -326,12 +324,11 @@ func compactDuration(d time.Duration) string {
 // value raw, so no `${VAR}` is expanded.
 func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 	st := &manifestFormState{
-		Language:        f.Language,
-		Timezone:        f.Timezone,
-		Refresh:         compactDuration(time.Duration(f.Defaults.Refresh)),
-		FirmwareUpdate:  f.Firmware.Update,
-		FirmwareVersion: f.Firmware.Version,
-		UI:              uiState{Hosts: append([]string{}, f.UI.Hosts...)},
+		Language:       f.Language,
+		Timezone:       f.Timezone,
+		Refresh:        compactDuration(time.Duration(f.Defaults.Refresh)),
+		FirmwareUpdate: f.Firmware.Update,
+		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)},
 	}
 	if downloadEnabled {
 		st.Download = &downloadState{}
@@ -574,10 +571,6 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 	}
 	if want.FirmwareUpdate != have.FirmwareUpdate {
 		setNestedScalar(root, "firmware", "update", want.FirmwareUpdate)
-		changed = true
-	}
-	if want.FirmwareVersion != have.FirmwareVersion {
-		setNestedScalar(root, "firmware", "version", want.FirmwareVersion)
 		changed = true
 	}
 	switch {

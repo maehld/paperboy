@@ -38,7 +38,53 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
           <option value="en"{{if eq .State.Form.Language "en"}} selected{{end}}>en</option>
         </select>
       </label>
-      <label class="field wide"><span>timezone</span><input name="timezone" value="{{.State.Form.Timezone}}" placeholder="system timezone" autocomplete="off" spellcheck="false"></label>
+      <label class="field wide"><span>timezone</span><input name="timezone" list="timezones" value="{{.State.Form.Timezone}}" placeholder="system timezone" autocomplete="off" spellcheck="false"></label>
+      <datalist id="timezones">
+        <option value="UTC"></option>
+        <option value="Africa/Cairo"></option>
+        <option value="Africa/Johannesburg"></option>
+        <option value="Africa/Lagos"></option>
+        <option value="Africa/Nairobi"></option>
+        <option value="America/Argentina/Buenos_Aires"></option>
+        <option value="America/Chicago"></option>
+        <option value="America/Denver"></option>
+        <option value="America/Los_Angeles"></option>
+        <option value="America/Mexico_City"></option>
+        <option value="America/New_York"></option>
+        <option value="America/Sao_Paulo"></option>
+        <option value="America/Toronto"></option>
+        <option value="America/Vancouver"></option>
+        <option value="Asia/Dubai"></option>
+        <option value="Asia/Hong_Kong"></option>
+        <option value="Asia/Jerusalem"></option>
+        <option value="Asia/Kolkata"></option>
+        <option value="Asia/Seoul"></option>
+        <option value="Asia/Shanghai"></option>
+        <option value="Asia/Singapore"></option>
+        <option value="Asia/Tokyo"></option>
+        <option value="Australia/Melbourne"></option>
+        <option value="Australia/Perth"></option>
+        <option value="Australia/Sydney"></option>
+        <option value="Europe/Amsterdam"></option>
+        <option value="Europe/Athens"></option>
+        <option value="Europe/Berlin"></option>
+        <option value="Europe/Budapest"></option>
+        <option value="Europe/Copenhagen"></option>
+        <option value="Europe/Helsinki"></option>
+        <option value="Europe/Istanbul"></option>
+        <option value="Europe/London"></option>
+        <option value="Europe/Madrid"></option>
+        <option value="Europe/Moscow"></option>
+        <option value="Europe/Oslo"></option>
+        <option value="Europe/Paris"></option>
+        <option value="Europe/Prague"></option>
+        <option value="Europe/Rome"></option>
+        <option value="Europe/Stockholm"></option>
+        <option value="Europe/Vienna"></option>
+        <option value="Europe/Warsaw"></option>
+        <option value="Europe/Zurich"></option>
+        <option value="Pacific/Auckland"></option>
+      </datalist>
       <label class="field wide"><span>defaults.refresh</span><input name="refresh" value="{{.State.Form.Refresh}}" placeholder="5m" autocomplete="off" spellcheck="false"></label>
     </section>
     <section class="panel">
@@ -50,7 +96,6 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
           <option value="off"{{if eq .State.Form.FirmwareUpdate "off"}} selected{{end}}>off</option>
         </select>
       </label>
-      <label class="field wide"><span>version</span><input name="firmware_version" value="{{.State.Form.FirmwareVersion}}" placeholder="newest image" autocomplete="off" spellcheck="false"></label>
     </section>
     <section class="panel">
       <h3>Download</h3>
