@@ -408,6 +408,212 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   }
 }
 
+// plan-editor.js reorders the page rows by pointer drag and keeps the ↑/↓
+// buttons as the keyboard path (issue #527). jsdom has no layout, so the check
+// gives the rows a fixed height and drives pointerdown/move/up.
+{
+  const script = await readFile(join(root, "server/internal/paperboy/ui/plan-editor.js"), "utf8");
+  const data = {
+    name: "tour",
+    new: false,
+    devices: [],
+    displays: [],
+    pages: [{ name: "a" }, { name: "b" }, { name: "c" }],
+  };
+  const html = `<!doctype html><html><body>
+<span id="where"></span><span id="status"></span>
+<button id="rename" type="button" hidden></button><button id="delete" type="button" hidden></button>
+<button id="reload" type="button"></button><button id="save" type="button"></button>
+<div id="pages"></div><select id="add-page-select"></select><button id="add-page" type="button"></button><div id="page-warnings"></div>
+<button id="add-window" type="button"></button><input id="refresh-default"><select id="on-refresh"><option value="current">current</option></select>
+<div id="windows"></div><div id="refresh-warnings"></div>
+<button id="add-trigger" type="button"></button><div id="triggers"></div><div id="trigger-warnings"></div>
+<div id="devices"></div>
+<script id="plan-data" type="application/json">${JSON.stringify(data)}</script>
+</body></html>`;
+  const dom = new JSDOM(html, { url: "http://localhost/ui/plans/tour", runScripts: "outside-only", pretendToBeVisual: true });
+  const { window } = dom;
+  const failures = [];
+  window.addEventListener("error", (event) => failures.push(event.error || event.message));
+  window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
+  const plan = {
+    hash: "h",
+    plan: {
+      pages: ["a", "b", "c"],
+      triggers: [{ when: { value: "weekday", is: ["mon"] }, page: "a", alert: "" }],
+    },
+  };
+  let lastPut = null;
+  window.fetch = async (target, options = {}) => {
+    const path = String(target);
+    if (path.startsWith("/api/plans/")) {
+      if (options.method === "PUT") {
+        lastPut = JSON.parse(options.body);
+        const doc = { hash: "h2", plan: lastPut.plan };
+        const text = JSON.stringify(doc);
+        return { ok: true, status: 200, json: async () => doc, text: async () => text };
+      }
+      return { ok: true, status: 200, json: async () => plan, text: async () => "" };
+    }
+    return { ok: true, status: 200, json: async () => ({ plugins: [] }), text: async () => "" };
+  };
+  window.eval(script);
+  await sleep(30);
+
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
+  const order = () => Array.from(window.document.querySelectorAll("#pages .page-row .name")).map((name) => name.textContent);
+  const rows = () => Array.from(window.document.querySelectorAll("#pages .page-row"));
+  const layOut = () => {
+    const box = window.document.getElementById("pages");
+    const list = rows();
+    box.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: list.length * 40, width: 400, height: list.length * 40 });
+    list.forEach((row, i) => {
+      row.getBoundingClientRect = () => ({ left: 0, right: 400, top: i * 40, bottom: i * 40 + 32, width: 400, height: 32 });
+    });
+  };
+  const pointer = (target, type, x, y, buttons, pointerId) => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: buttons || 0, clientX: x, clientY: y });
+    if (pointerId !== undefined) Object.defineProperty(event, "pointerId", { value: pointerId });
+    target.dispatchEvent(event);
+  };
+  const press = (index, y, pointerId) => {
+    layOut();
+    pointer(rows()[index].querySelector(".drag-handle"), "pointerdown", 40, y === undefined ? index * 40 + 16 : y, 1, pointerId);
+  };
+  const move = (y, buttons, pointerId) => pointer(window, "pointermove", 40, y, buttons === undefined ? 1 : buttons, pointerId);
+  const drop = (pointerId) => pointer(window, "pointerup", 40, 0, 0, pointerId);
+  const cancel = (pointerId) => pointer(window, "pointercancel", 40, 0, 0, pointerId);
+  const marker = () => {
+    const list = rows();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].classList.contains("drop-before")) return i + ":before";
+      if (list[i].classList.contains("drop-after")) return i + ":after";
+    }
+    return "";
+  };
+  const checkMarker = (expected, message) => check(marker() === expected, message + " (marker: " + (marker() || "none") + ")");
+  const checkClean = (label) => {
+    check(!window.document.body.classList.contains("page-dragging"), label + ": body kept page-dragging");
+    check(!rows().some((row) => row.classList.contains("dragging")), label + ": a row kept dragging");
+    check(marker() === "", label + ": a drop marker stayed");
+  };
+  const triggerPages = () => {
+    const select = window.document.querySelector("#triggers .trigger-grid select");
+    return select ? Array.from(select.options).slice(1).map((option) => option.value) : [];
+  };
+
+  check(order().join(",") === "a,b,c", "the editor did not list the plan pages: " + order().join(","));
+  check(!!rows()[0].querySelector(".drag-handle"), "a page row has no drag handle");
+
+  // Drag the first row into the gap between the second and the third. A second
+  // pointer must not move the active drag.
+  press(0, 16, 7);
+  move(110, 1, 8);
+  check(order().join(",") === "a,b,c", "a second pointer reordered the pages: " + order().join(","));
+  checkMarker("", "a second pointer marked a gap");
+  move(70, 1, 7);
+  checkMarker("2:before", "a middle drag marked the wrong gap");
+  check(rows()[0].classList.contains("dragging"), "the dragged row is not marked");
+  drop(7);
+  check(order().join(",") === "b,a,c", "a middle drop gave " + order().join(","));
+  check(window.document.getElementById("status").textContent === "unsaved changes", "a drop did not mark the plan dirty");
+  check(triggerPages().join(",") === "b,a,c", "the trigger page select kept the old page order: " + triggerPages().join(","));
+
+  // Drops above and below the source row, outside the list and without movement
+  // change nothing and clean up the drag state.
+  press(0, 16);
+  move(10);
+  checkMarker("", "a drop above the source marked a gap");
+  drop();
+  check(order().join(",") === "b,a,c", "a drop above the source gave " + order().join(","));
+  checkClean("a drop above the source");
+  press(0, 16);
+  move(30);
+  checkMarker("", "a drop below the source marked a gap");
+  drop();
+  check(order().join(",") === "b,a,c", "a drop below the source gave " + order().join(","));
+  checkClean("a drop below the source");
+  press(0, 16);
+  move(160);
+  checkMarker("", "a drop outside the list marked a gap");
+  drop();
+  check(order().join(",") === "b,a,c", "a drop outside the list gave " + order().join(","));
+  checkClean("a drop outside the list");
+  press(0, 16);
+  drop();
+  check(order().join(",") === "b,a,c", "a click on the handle gave " + order().join(","));
+  checkClean("a click on the handle");
+
+  // A cancelled drag keeps the order, cleans up and does not block the next drag.
+  press(0, 16);
+  move(110);
+  checkMarker("2:after", "a cancelled drag marked the wrong gap");
+  cancel();
+  check(order().join(",") === "b,a,c", "a cancelled drag gave " + order().join(","));
+  checkClean("a cancelled drag");
+  press(2, 96);
+  move(5);
+  checkMarker("0:before", "a drag above the first row marked the wrong gap");
+  drop();
+  check(order().join(",") === "c,b,a", "a drag to the front gave " + order().join(","));
+
+  // A lost pointerup ends the drag instead of blocking the next one.
+  press(0, 16);
+  move(30, 0);
+  checkClean("a lost pointerup");
+  press(0, 16);
+  move(70);
+  checkMarker("2:before", "a drag after a lost pointerup marked the wrong gap");
+  drop();
+  check(order().join(",") === "b,c,a", "a drag after a lost pointerup gave " + order().join(","));
+
+  // The ↑ and ↓ buttons still move a page after a drag.
+  const down = Array.from(rows()[0].querySelectorAll("button")).find((button) => button.textContent === "↓");
+  check(!!down && !down.disabled, "the first row lost its ↓ button");
+  if (down) down.click();
+  check(order().join(",") === "c,b,a", "a ↓ click after a drag gave " + order().join(","));
+
+  // Save writes the new order and clears the unsaved state.
+  const saveButton = window.document.getElementById("save");
+  check(!saveButton.disabled, "Save is disabled after a drag");
+  saveButton.click();
+  await sleep(30);
+  check(!!lastPut, "Save sent no PUT request");
+  if (lastPut) {
+    check(lastPut.plan.pages.join(",") === "c,b,a", "Save sent the pages as " + lastPut.plan.pages.join(","));
+  }
+  check(window.document.getElementById("status").textContent.startsWith("saved "), "Save did not report success: " + window.document.getElementById("status").textContent);
+  check(!window.document.getElementById("where").textContent.includes("unsaved changes"), "Save kept the unsaved state");
+  check(order().join(",") === "c,b,a", "Save changed the page order");
+  check(triggerPages().join(",") === "c,b,a", "Save kept the old trigger page order: " + triggerPages().join(","));
+
+  // A lost pointerup with a marked gap is a cancel, not a drop.
+  press(0, 16);
+  move(70);
+  checkMarker("2:before", "a lost pointerup over a gap marked the wrong gap");
+  move(70, 0);
+  check(order().join(",") === "c,b,a", "a lost pointerup over a gap reordered the pages: " + order().join(","));
+  checkClean("a lost pointerup over a gap");
+  check(!window.document.getElementById("where").textContent.includes("unsaved changes"), "a lost pointerup over a gap marked the plan dirty");
+  press(0, 16);
+  move(70);
+  checkMarker("2:before", "a drag after a lost pointerup over a gap marked the wrong gap");
+  drop();
+  check(order().join(",") === "b,c,a", "a drag after a lost pointerup over a gap gave " + order().join(","));
+
+  for (const failure of failures) problems.push(failure);
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("plan-editor.js reordered pages by drag and kept ↑/↓");
+  }
+  dom.window.close();
+}
+
 // command.js names the shortcut of the platform in the Search link at the foot
 // of the rail (ADR 0152). A hardcoded key in the template told every Windows
 // operator to press Cmd, so the check runs both platforms.
