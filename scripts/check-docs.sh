@@ -1,11 +1,11 @@
 #!/bin/sh
-# Checks the house style of the English documents (README, docs/design,
-# docs/glossary): a sentence has at most 25 words, and filler words are not
-# used. The rules follow ASD-STE100, which this script approximates without its
-# dictionary.
+# Checks the house style of the English documents (docs/design, docs/glossary,
+# docs/development.md): a sentence has at most 25 words, and filler words are
+# not used. The rules follow ASD-STE100, which this script approximates without
+# its dictionary.
 #
-#   ./scripts/check-docs.sh                 # the design documents and the glossary
-#   ./scripts/check-docs.sh docs/design/*.md docs/glossary.md
+#   ./scripts/check-docs.sh                 # the design documents, the glossary and the development page
+#   ./scripts/check-docs.sh docs/design/*.md docs/glossary.md docs/development.md
 #
 # Tables, headings, code blocks and the "Decisions" lines are not sentences and
 # are skipped. A violation prints its file and line and fails the script.
@@ -15,7 +15,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 if [ "$#" -eq 0 ]; then
-	set -- docs/design/*.md docs/glossary.md
+	set -- docs/design/*.md docs/glossary.md docs/development.md
 fi
 
 awk '
