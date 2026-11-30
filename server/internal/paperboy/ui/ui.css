@@ -75,7 +75,7 @@ main { padding: 1rem 1.5rem 3rem; min-width: 0; }
   .brand { width: auto; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; flex-direction: row; flex-wrap: wrap; min-height: 0; padding: .35rem .9rem .4rem; border-right: 0; border-bottom: 1px solid var(--pb-hairline); }
-  .rail-head { display: none; }
+  .rail-head { display: block; flex-basis: 100%; padding: .5rem .6rem .1rem; }
   .rail-foot { flex-basis: 100%; margin-top: .2rem; padding-top: .3rem; border-top: 1px solid var(--pb-hairline); flex-direction: row; align-items: center; justify-content: flex-end; }
   .rail-search { width: auto; }
   .rail-search kbd { display: none; }

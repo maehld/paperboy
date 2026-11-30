@@ -1,0 +1,56 @@
+{{define "title-actions"}}<a class="button" href="/ui/config/plugins/{{.State.Name}}{{if .State.Missing}}?new=1{{end}}">Reload</a><button class="primary" type="submit" form="plugin-form"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>{{end}}
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>{{.State.Name}} · Plugins · Paperboy</title>
+<style>
+a.button { display: inline-block; text-decoration: none; color: inherit; font-size: var(--pb-text-sm); padding: .2rem .65rem; border-radius: var(--pb-radius-md); border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface); }
+a.button:hover { background: var(--pb-surface-hover); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.panel h4 { font-size: .78rem; margin: .9rem 0 .35rem; color: var(--pb-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
+.panel h4:first-child { margin-top: 0; }
+.ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: var(--pb-text-sm); }
+.notice { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: var(--pb-text-sm); }
+textarea.block { width: 100%; min-height: 8rem; font: .8rem/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
+textarea.block.tall { min-height: 16rem; }
+.save { margin-top: .8rem; }
+dd { margin: 0; min-width: 0; word-break: break-word; }
+dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .2rem .6rem; margin: 0; font-size: var(--pb-text-sm); }
+dt { color: var(--pb-ink-muted); }
+</style>
+</head>
+<body>
+{{template "chrome" .}}
+{{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{if .State.ReadOnly}}<p class="notice"><strong>Read-only:</strong> <code>config/</code> takes no write on this instance. The form is shown, and a save answers an error.</p>{{end}}
+{{if .State.Error}}<p class="notice">{{if .Unparsed}}The form is unavailable: {{.State.Error}}. Repair the file by hand.{{else}}This file does not load: {{.State.Error}}. An unchanged save is refused; correct the field here.{{end}}</p>{{end}}
+<form id="plugin-form" method="post" action="/ui/config/plugins/{{.State.Name}}">
+  <input type="hidden" name="hash" value="{{.State.Hash}}">
+  {{if .State.Missing}}<input type="hidden" name="create" value="1">{{end}}
+  <fieldset{{if .State.ReadOnly}} disabled{{end}}>
+    <section class="panel">
+      <h3>Plugin</h3>
+      <dl>
+        <dt>Name</dt><dd>{{.State.Name}}</dd>
+        <dt>Program</dt><dd>{{if .State.Program}}<code>{{.State.Program}}</code>{{else}}<span class="missing">not resolvable</span>{{end}}{{if .State.ProgramVersion}} <span class="muted">{{.State.ProgramVersion}}</span>{{end}}</dd>
+      </dl>
+      <label class="field"><span>version</span>
+        <select name="version">{{range .VersionOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      </label>
+      <label class="field"><span>timeout</span><input name="timeout" value="{{.State.Form.Timeout}}" placeholder="30s" autocomplete="off" spellcheck="false"></label>
+    </section>
+    <section class="panel">
+      <h3>Environment</h3>
+      <textarea class="block" name="env" spellcheck="false" placeholder="HTTPS_PROXY=http://proxy:3128">{{.State.Form.Env}}</textarea>
+    </section>
+    <section class="panel">
+      <h3>Config</h3>
+      <textarea class="block tall" name="config" spellcheck="false" placeholder="caldav: https://caldav.icloud.com">{{.State.Form.Config}}</textarea>
+    </section>
+    <button class="primary save" type="submit"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>
+  </fieldset>
+</form>
+{{template "chrome-end"}}</body>
+</html>

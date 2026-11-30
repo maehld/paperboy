@@ -3,14 +3,11 @@ package paperboy
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/maehld/paperboy/server/internal/strictyaml"
 )
 
 // Plugin configuration lives in config/plugins/<name>.yaml, one file per
@@ -41,14 +38,10 @@ func loadPluginConfigs(dir string, expandSecrets bool) ([]Plugin, error) {
 		if err != nil {
 			return nil, err
 		}
-		var f pluginFile
-		if err := strictyaml.Decode(data, &f); err != nil && !errors.Is(err, io.EOF) {
-			// An empty file or one with comments only is a plugin with its
-			// default config: the file itself declares the plugin.
+		var f *pluginFile
+		f, err = parsePluginDocument(name, data)
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if f.Command != nil || hasKey(data, "command") {
-			return nil, fmt.Errorf("%s: command is no longer supported (ADR 0060); name the program %s-v<version> in bin/plugins", path, name)
 		}
 		cfg := f.Config
 		if expandSecrets {

@@ -1,10 +1,8 @@
 package paperboy
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/url"
@@ -99,33 +97,9 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	var f fileConfig
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&f); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("%s: empty configuration", path)
-		}
+	f, tz, err := parseManifestDocument(data, dir)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	var extra yaml.Node
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s: only one YAML document is allowed", path)
-	}
-
-	if f.Format == 0 || f.Format < FormatVersion {
-		return nil, fmt.Errorf("%s: %w: format: 4 is missing; this is a v3 instance layout, run `paperboy migrate -instance %s` (ADR 0183)", path, ErrLayout, dir)
-	}
-	if f.Format > FormatVersion {
-		return nil, fmt.Errorf("%s: %w: instance format %d needs a newer Paperboy (this one knows format %d)", path, ErrLayout, f.Format, FormatVersion)
-	}
-	tz := time.Local
-	if f.Timezone != "" {
-		loc, err := time.LoadLocation(f.Timezone)
-		if err != nil {
-			return nil, fmt.Errorf("%s: timezone %q: %w", path, f.Timezone, err)
-		}
-		tz = loc
 	}
 	c := &Config{
 		Layout:   l,
@@ -134,36 +108,9 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 		Refresh:  f.Defaults.Refresh,
 		Firmware: FirmwareConfig{Update: f.Firmware.Update, Version: f.Firmware.Version},
 	}
-	if f.Plugins != nil || hasKey(data, "plugins") {
-		return nil, fmt.Errorf("%s: the plugins section moved to one file per plugin: create config/plugins/<name>.yaml for every plugin and remove the section (ADR 0183)", path)
-	}
-	if f.Defaults.Battery != nil || hasKey(data, "defaults", "battery") {
-		return nil, fmt.Errorf("%s: defaults.battery was removed: the battery warning and the update gate are code profiles per hardware type (ADR 0183); remove it", path)
-	}
-	if f.Firmware.MinBatteryVolts != nil || hasKey(data, "firmware", "min_battery_volts") {
-		return nil, fmt.Errorf("%s: firmware.min_battery_volts was removed: the update gate is a code profile per hardware type (ADR 0183); remove it", path)
-	}
-	if f.Server != nil || hasKey(data, "server") {
-		return nil, fmt.Errorf("%s: the server section was removed in Paperboy v2: there is no data API and no token any more (ADR 0049); remove it", path)
-	}
-	if f.Old != nil || hasKey(data, "providers") {
-		return nil, fmt.Errorf("%s: providers were replaced by plugins in Paperboy v2 (ADR 0049); move them to plugins with a config section", path)
-	}
-	if f.Defaults.PageTimeout != nil || hasKey(data, "defaults", "page_timeout") {
-		return nil, fmt.Errorf("%s: defaults.page_timeout was removed: the plan decides with on_refresh (ADR 0130); remove it", path)
-	}
-	if f.Defaults.MenuShow != nil || hasKey(data, "defaults", "menu_show_duration") {
-		return nil, fmt.Errorf("%s: defaults.menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", path)
-	}
-	if f.DisplayTypes != nil || hasKey(data, "display_types") {
-		return nil, fmt.Errorf("%s: display types moved to files of their own: create config/displays/<name>.yaml for every display type and remove the display_types section (ADR 0071)", path)
-	}
 	c.Profiles, err = loadDisplays(c.DisplaysDir)
 	if err != nil {
 		return nil, err
-	}
-	if f.Devices != nil || hasKey(data, "devices") {
-		return nil, fmt.Errorf("%s: devices moved to files of their own: create config/devices/<id>.yaml for every device and remove the devices section (ADR 0070)", path)
 	}
 	devices, err := loadDevices(c.DevicesDir)
 	if err != nil {
@@ -212,7 +159,71 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 	}
 	return c, nil
 }
+
+// validate checks the whole instance: the manifest and the files beside it.
 func (c *Config) validate() error {
+	if err := c.validateManifest(); err != nil {
+		return err
+	}
+	if len(c.Profiles) == 0 {
+		return fmt.Errorf("no display type: create displays/<name>.yaml (ADR 0071)")
+	}
+	for name, p := range c.Profiles {
+		if err := validateProfile(name, &p); err != nil {
+			return err
+		}
+		c.Profiles[name] = p
+	}
+	seenID := map[string]bool{}
+	seenMAC := map[string]string{}
+	for i := range c.Devices {
+		d := &c.Devices[i]
+		if err := c.normalizeDevice(d); err != nil {
+			return err
+		}
+		if p, ok := c.Profiles[d.Profile]; !ok {
+			// A device whose display type is gone stays loaded: renaming the
+			// type must not take the whole server down, and the operator can
+			// repair the file in the editor (ADR 0079).
+			d.Problem = fmt.Sprintf("display type %q is not configured", d.Profile)
+		} else if err := checkDeviceRotation(d, p); err != nil {
+			return err
+		}
+		if seenID[d.key()] {
+			return fmt.Errorf("duplicate device %s", d.key())
+		}
+		seenID[d.key()] = true
+		if other, ok := seenMAC[d.MAC]; ok {
+			return fmt.Errorf("duplicate device %s: MAC %s is already used by %s", d.ID, d.MAC, other)
+		}
+		seenMAC[d.MAC] = d.ID
+	}
+	for i := range c.Plugins {
+		p := &c.Plugins[i]
+		if !validName(p.Name) {
+			return fmt.Errorf("plugin %q: name must use a-z, 0-9 and -", p.Name)
+		}
+		if p.Name == builtin.Name {
+			return fmt.Errorf("plugin %q: the name is reserved for the built-in plugin", p.Name)
+		}
+		if p.Version != "" {
+			v, ok := pluginPin(p.Version)
+			if !ok {
+				return fmt.Errorf("plugin %s: version %q: expected a version like v2.1.0 or v2.1.0-rc.1", p.Name, p.Version)
+			}
+			p.Version = v
+		}
+		if p.Timeout < 0 {
+			return fmt.Errorf("plugin %s: timeout must not be negative", p.Name)
+		}
+	}
+	return nil
+}
+
+// validateManifest checks the instance-wide settings of the manifest alone and
+// fills their defaults. The config editor runs it without the files beside the
+// manifest, so a broken device file does not block a manifest save (ADR 0184).
+func (c *Config) validateManifest() error {
 	if c.Timezone == nil {
 		c.Timezone = time.Local
 	}
@@ -275,58 +286,6 @@ func (c *Config) validate() error {
 		u, err := url.Parse(d.Source)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return fmt.Errorf("download: source %q: expected an http(s) address", d.Source)
-		}
-	}
-	if len(c.Profiles) == 0 {
-		return fmt.Errorf("no display type: create displays/<name>.yaml (ADR 0071)")
-	}
-	for name, p := range c.Profiles {
-		if err := validateProfile(name, &p); err != nil {
-			return err
-		}
-		c.Profiles[name] = p
-	}
-	seenID := map[string]bool{}
-	seenMAC := map[string]string{}
-	for i := range c.Devices {
-		d := &c.Devices[i]
-		if err := c.normalizeDevice(d); err != nil {
-			return err
-		}
-		if p, ok := c.Profiles[d.Profile]; !ok {
-			// A device whose display type is gone stays loaded: renaming the
-			// type must not take the whole server down, and the operator can
-			// repair the file in the editor (ADR 0079).
-			d.Problem = fmt.Sprintf("display type %q is not configured", d.Profile)
-		} else if err := checkDeviceRotation(d, p); err != nil {
-			return err
-		}
-		if seenID[d.key()] {
-			return fmt.Errorf("duplicate device %s", d.key())
-		}
-		seenID[d.key()] = true
-		if other, ok := seenMAC[d.MAC]; ok {
-			return fmt.Errorf("duplicate device %s: MAC %s is already used by %s", d.ID, d.MAC, other)
-		}
-		seenMAC[d.MAC] = d.ID
-	}
-	for i := range c.Plugins {
-		p := &c.Plugins[i]
-		if !validName(p.Name) {
-			return fmt.Errorf("plugin %q: name must use a-z, 0-9 and -", p.Name)
-		}
-		if p.Name == builtin.Name {
-			return fmt.Errorf("plugin %q: the name is reserved for the built-in plugin", p.Name)
-		}
-		if p.Version != "" {
-			v, ok := pluginPin(p.Version)
-			if !ok {
-				return fmt.Errorf("plugin %s: version %q: expected a version like v2.1.0 or v2.1.0-rc.1", p.Name, p.Version)
-			}
-			p.Version = v
-		}
-		if p.Timeout < 0 {
-			return fmt.Errorf("plugin %s: timeout must not be negative", p.Name)
 		}
 	}
 	return nil

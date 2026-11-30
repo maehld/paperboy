@@ -37,7 +37,8 @@ Where the instance lives, how it is configured and how its files relate. See [`0
 | [0071](0071-display-types-in-files-of-their-own.md) | Display types in files of their own | Accepted, implemented; renaming in the editor added by [ADR-0079](0079-rename-config-items.md) |
 | [0079](0079-rename-config-items.md) | Renaming pages, plans, devices and display types | Accepted, implemented; supersedes the manual rename of [ADR-0071](0071-display-types-in-files-of-their-own.md) and the load failure of [ADR-0070](0070-devices-in-their-own-files.md); a device rename no longer moves state ([ADR-0080](0080-device-state-per-mac.md)) |
 | [0139](0139-bound-the-page-caches.md) | Bound the in-memory page caches | Accepted, implemented; caps the rendered and notice pages and the refusal notes |
-| [0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) | A role-based instance layout and the v3 migration | Accepted, implemented; replaces the flat root of [ADR-0037](0037-instance-directory-layout.md), moves the editor backups of [ADR-0073](0073-edit-creates-and-deletes.md) to `state/history/` and the battery thresholds of [ADR-0020](0020-akkuwarnung-trmnl.md) to code profiles |
+| [0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) | A role-based instance layout and the v3 migration | Accepted, implemented; replaces the flat root of [ADR-0037](0037-instance-directory-layout.md), moves the editor backups of [ADR-0073](0073-edit-creates-and-deletes.md) to `state/history/` and the battery thresholds of [ADR-0020](0020-akkuwarnung-trmnl.md) to code profiles; its read-only decision is amended by [ADR-0184](0184-a-config-editor.md) |
+| [0184](0184-a-config-editor.md) | A config editor | Accepted, implemented; edits `config/paperboy.yaml` and one `config/plugins/<name>.yaml` with the write rules of [ADR-0066](0066-page-and-plan-api.md) |
 
 ## Pages, widgets and plans
 

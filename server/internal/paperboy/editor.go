@@ -46,40 +46,72 @@ type editedFile struct {
 	exists bool
 }
 
+// hashConflictError says that a file changed since an editor read it. The
+// current hash lets the editor reload and try again.
+type hashConflictError struct {
+	msg  string
+	hash string // the current content, empty when the file is gone
+}
+
+func (e *hashConflictError) Error() string { return e.msg }
+
+// readCurrentFile reads the file an editor is about to replace and checks the
+// hash it sent. A missing file is no error, because a save creates it.
+func readCurrentFile(path, hash, noun string) (editedFile, error) {
+	data, err := os.ReadFile(path)
+	exists := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return editedFile{}, err
+	}
+	if exists && hash != "" && fileHash(data) != hash {
+		return editedFile{}, &hashConflictError{
+			msg:  fmt.Sprintf("the %s changed on disk; read it again before saving", noun),
+			hash: fileHash(data),
+		}
+	}
+	if !exists && hash != "" {
+		return editedFile{}, &hashConflictError{
+			msg: fmt.Sprintf("the %s was removed on disk; read it again before saving", noun),
+		}
+	}
+	return editedFile{path: path, data: data, exists: exists}, nil
+}
+
 // readEditedFile reads the file an editor is about to replace and checks the
 // hash it sent. A missing file is no error, because a save creates it. It
 // answers the request itself on a conflict or a read error.
 func readEditedFile(w http.ResponseWriter, path, hash, noun string) (editedFile, bool) {
-	data, err := os.ReadFile(path)
-	exists := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	f, err := readCurrentFile(path, hash, noun)
+	if err == nil {
+		return f, true
+	}
+	var conflict *hashConflictError
+	if errors.As(err, &conflict) {
+		writeJSON(w, http.StatusConflict, conflictAnswer{Error: conflict.msg, Hash: conflict.hash})
 		return editedFile{}, false
 	}
-	if exists && hash != "" && fileHash(data) != hash {
-		writeJSON(w, http.StatusConflict, conflictAnswer{
-			Error: fmt.Sprintf("the %s changed on disk; read it again before saving", noun), Hash: fileHash(data)})
-		return editedFile{}, false
+	writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	return editedFile{}, false
+}
+
+// keepAndWrite keeps a version of the content an editor overwrites and then
+// writes the new bytes, so every editor follows the same order (ADR 0184): a
+// version that cannot be kept leaves the file unchanged.
+func (s *Server) keepAndWrite(cfg *Config, f editedFile, kind, label string, data []byte, noun string) error {
+	if f.exists {
+		if err := s.recordHistory(cfg, kind, label, f.data, historySourceUI); err != nil {
+			return fmt.Errorf("cannot keep a version of the %s: %w", noun, err)
+		}
 	}
-	if !exists && hash != "" {
-		writeAPIError(w, http.StatusConflict, "the %s was removed on disk; read it again before saving", noun)
-		return editedFile{}, false
-	}
-	return editedFile{path: path, data: data, exists: exists}, true
+	return writeAtomic(f.path, data)
 }
 
 // saveEditedFile keeps a backup of the old content and writes data. It answers
 // the request itself when the backup or the write fails, so no caller writes
 // without one.
 func (s *Server) saveEditedFile(w http.ResponseWriter, cfg *Config, f editedFile, kind, label string, data []byte, noun string) bool {
-	if f.exists {
-		if err := s.backupFile(cfg, kind, label, f.data); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "cannot keep a backup of the %s: %v", noun, err)
-			return false
-		}
-	}
-	if err := writeAtomic(f.path, data); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+	if err := s.keepAndWrite(cfg, f, kind, label, data, noun); err != nil {
+		writeAPIError(w, writeStatus(err), "%v", err)
 		return false
 	}
 	return true

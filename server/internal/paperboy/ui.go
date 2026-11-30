@@ -105,7 +105,9 @@ func pageTemplate(name, page string, funcs template.FuncMap) *template.Template 
 }
 
 // navItem is one entry of the rail. A head is a group label and links nowhere.
+// Key marks the active entry, so two entries may share a label (ADR 0152).
 type navItem struct {
+	Key    string
 	Label  string
 	URL    string
 	Active bool
@@ -127,26 +129,30 @@ func crumbPath(items ...crumb) []crumb {
 	return items
 }
 
-// navFor returns the rail with the section marked (ADR 0152).
+// navFor returns the rail with the section marked (ADR 0152). The key names the
+// active entry: the config plugins and the release train both read "Plugins",
+// and only one of them may be marked.
 func navFor(section string) []navItem {
 	items := []navItem{
-		{Label: "Overview", URL: "/ui"},
-		{Label: "Pages", URL: "/ui/pages"},
-		{Label: "Plans", URL: "/ui/plans"},
-		{Label: "Configuration", Head: true},
-		{Label: "Devices", URL: "/ui/devices"},
-		{Label: "Display types", URL: "/ui/display-types"},
-		{Label: "System", Head: true},
-		{Label: "Playground", URL: "/ui/playground"},
-		{Label: "Plugins", URL: "/ui/system/plugins"},
-		{Label: "Firmware", URL: "/ui/system/firmware"},
-		{Label: "Maintenance", URL: "/ui/system/maintenance"},
-		{Label: "Stats", URL: "/ui/system/stats"},
-		{Label: "Styleguide", URL: "/ui/system/styleguide"},
-		{Label: "About", URL: "/ui/system/about"},
+		{Key: "Overview", Label: "Overview", URL: "/ui"},
+		{Key: "Pages", Label: "Pages", URL: "/ui/pages"},
+		{Key: "Plans", Label: "Plans", URL: "/ui/plans"},
+		{Key: "Configuration", Label: "Configuration", Head: true},
+		{Key: "Manifest", Label: "Manifest", URL: "/ui/config"},
+		{Key: "Plugin config", Label: "Plugins", URL: "/ui/config/plugins"},
+		{Key: "Devices", Label: "Devices", URL: "/ui/devices"},
+		{Key: "Display types", Label: "Display types", URL: "/ui/display-types"},
+		{Key: "System", Label: "System", Head: true},
+		{Key: "Playground", Label: "Playground", URL: "/ui/playground"},
+		{Key: "Plugins", Label: "Plugins", URL: "/ui/system/plugins"},
+		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware"},
+		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance"},
+		{Key: "Stats", Label: "Stats", URL: "/ui/system/stats"},
+		{Key: "Styleguide", Label: "Styleguide", URL: "/ui/system/styleguide"},
+		{Key: "About", Label: "About", URL: "/ui/system/about"},
 	}
 	for i := range items {
-		items[i].Active = items[i].Label == section
+		items[i].Active = items[i].Key == section
 	}
 	return items
 }

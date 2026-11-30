@@ -72,6 +72,7 @@ state/devices/<MAC>.json                   device state
 state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 0081)
 state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
 state/history/<kind>/<label>/               versions Paperboy wrote, with metadata
+state/history/config/<version>              the manifest versions, without a label (ADR 0183)
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
 cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
 cache/tmp/                                 download staging, emptied at startup
@@ -102,11 +103,15 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 
 Each plugin has its own file, `config/plugins/<name>.yaml`, with `version`, `timeout`, `env` and `config` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). The file name is the plugin name. An empty file loads the plugin with its default config. The values expand `${VAR}` from the environment, `$$` becomes `$`, and an unset variable is an error. Secrets therefore stay out of the file. The plugin name `paperboy` is reserved for the built-in plugin, and a `command` key is rejected with a hint.
 
+`GET /ui/config` edits the manifest and `GET /ui/config/plugins/<name>` edits one plugin file ([ADR 0184](../adr/0184-a-config-editor.md)). A form save changes the `yaml.Node` of the file, so comments and `${VAR}` references survive. The editor validates with the loader's reader. It keeps `format` at 4, replaces the file atomically and keeps the content it overwrites as a version with source `ui`. A read-only `config/` shows a read-only state, and a save answers `403`.
+
 The sections `plugins`, `display_types` and `devices` of v3 are rejected with a hint. Display types are files under `config/displays/` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)), devices are files under `config/devices/` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). `server` and `providers` are rejected the same way. The removed battery keys `defaults.battery`, a device `battery` block and `firmware.min_battery_volts` are rejected with a hint to the code profiles ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
 
 ## Reload
 
 The whole configuration reloads on change ([ADR 0047](../adr/0047-config-reload.md)). Each handler reads a snapshot through `Server.config()`, so a request that runs during a reload works on one consistent view.
+
+A save through the config editor is a file change like a hand edit. The watcher applies it without a reload endpoint ([ADR 0184](../adr/0184-a-config-editor.md)).
 
 - A broken file keeps the last valid configuration and logs the error. The service never stops because of a typo.
 - A start with a broken file serves an empty configuration until the file loads.

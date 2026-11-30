@@ -1,0 +1,384 @@
+package paperboy
+
+import (
+	_ "embed"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/maehld/paperboy/server/internal/builtin"
+)
+
+// The config editor page (ADR 0184): one server-rendered form for the fields of
+// the manifest or of one plugin file. It posts to a UI route, so a save works
+// without JavaScript; the JSON API next to it serves scripts and the tests.
+
+//go:embed ui/config-editor.html
+var configEditorTemplate string
+
+var configEditorTmpl = pageTemplate("config-editor", configEditorTemplate, nil)
+
+//go:embed ui/plugin-config.html
+var pluginConfigTemplate string
+
+var pluginConfigTmpl = pageTemplate("plugin-config", pluginConfigTemplate, nil)
+
+//go:embed ui/config-plugins.html
+var configPluginsTemplate string
+
+var configPluginsTmpl = pageTemplate("config-plugins", configPluginsTemplate, nil)
+
+// configEditorView is the manifest page.
+type configEditorView struct {
+	Version    string
+	GoVersion  string
+	Nav        []navItem
+	Breadcrumb []crumb
+	FileHint   string
+	State      manifestState
+	Notice     string
+	Error      string
+	Unparsed   bool // the file did not parse; the form is blank
+}
+
+// configPluginsView lists the plugin configuration files.
+type configPluginsView struct {
+	Version    string
+	GoVersion  string
+	Nav        []navItem
+	Breadcrumb []crumb
+	FileHint   string
+	Rows       []pluginFileRow
+	Available  []uiOption // programs that have no config file yet
+	Notice     string
+	Error      string
+}
+
+// pluginEditorView is one plugin configuration file.
+type pluginEditorView struct {
+	Version        string
+	GoVersion      string
+	Nav            []navItem
+	Breadcrumb     []crumb
+	FileHint       string
+	State          pluginState
+	VersionOptions []uiOption
+	Notice         string
+	Error          string
+	Unparsed       bool // the file did not parse; the form is blank
+}
+
+func (s *Server) manifestView() configEditorView {
+	return configEditorView{FileHint: "config/" + configFileName}
+}
+
+// blankManifestForm keeps the HTML form usable when the file does not parse:
+// the form shows empty fields.
+func blankManifestForm(state *manifestState) {
+	if state.Form == nil {
+		state.Form = &manifestFormState{}
+	}
+}
+
+// blankPluginForm keeps the HTML form usable when the file does not parse.
+func blankPluginForm(state *pluginState) {
+	if state.Form == nil {
+		state.Form = &pluginFormState{}
+	}
+}
+
+func renderConfigEditor(w http.ResponseWriter, v configEditorView, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := configEditorTmpl.Execute(w, v); err != nil {
+		slog.Error("config editor rendering failed", "error", err)
+	}
+}
+
+func renderPluginEditor(w http.ResponseWriter, v pluginEditorView, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := pluginConfigTmpl.Execute(w, v); err != nil {
+		slog.Error("plugin editor rendering failed", "error", err)
+	}
+}
+
+// handleManifestEditor shows config/paperboy.yaml as a form. A missing file
+// starts an empty form that creates it with format: 4.
+func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	state, err := s.readManifestState(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	version, goVersion := editorVersion(cfg)
+	v := s.manifestView()
+	v.Version, v.GoVersion = version, goVersion
+	v.Nav = navFor("Manifest")
+	v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+	// A missing manifest starts a create form; its "there is no" message is not
+	// an error of the form.
+	if state.Missing {
+		state.Error = ""
+	}
+	v.Unparsed = state.Form == nil
+	v.State = state
+	blankManifestForm(&v.State)
+	if r.URL.Query().Get("saved") != "" {
+		v.Notice = "Saved."
+	}
+	renderConfigEditor(w, v, http.StatusOK)
+}
+
+// manifestFormFromPost reads the manifest form of the HTML page.
+func manifestFormFromPost(r *http.Request) *manifestForm {
+	f := &manifestForm{
+		Language:       strings.TrimSpace(r.PostFormValue("language")),
+		Timezone:       strings.TrimSpace(r.PostFormValue("timezone")),
+		Refresh:        strings.TrimSpace(r.PostFormValue("refresh")),
+		FirmwareUpdate: strings.TrimSpace(r.PostFormValue("firmware_update")),
+		UI:             uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
+	}
+	if v := r.PostFormValue("ui_password"); v != "" {
+		f.UI.Password = &v
+	}
+	if r.PostFormValue("download_enabled") != "" {
+		f.Download = &downloadForm{
+			Source:          strings.TrimSpace(r.PostFormValue("download_source")),
+			Interval:        strings.TrimSpace(r.PostFormValue("download_interval")),
+			PluginChannel:   strings.TrimSpace(r.PostFormValue("plugin_channel")),
+			FirmwareChannel: strings.TrimSpace(r.PostFormValue("firmware_channel")),
+		}
+		if v := r.PostFormValue("download_token"); v != "" {
+			f.Download.Token = &v
+		}
+	}
+	return f
+}
+
+// applyManifestDraft shows the submitted form again after a failed save, so the
+// operator keeps the draft and the field the error names (ADR 0184). A typed
+// secret stays out of the answer.
+func applyManifestDraft(state *manifestState, body manifestSave) {
+	if body.Form != nil {
+		state.Form = manifestFormStateFrom(body.Form)
+	}
+}
+
+// applyPluginDraft is applyManifestDraft for a plugin file.
+func applyPluginDraft(state *pluginState, body pluginSave) {
+	if body.Form != nil {
+		state.Form = &pluginFormState{Version: body.Form.Version, Timeout: body.Form.Timeout,
+			Env: body.Form.Env, Config: body.Form.Config}
+	}
+}
+
+// splitHosts reads the host list of the form: one per line or comma.
+func splitHosts(text string) []string {
+	fields := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
+	return normalizeHosts(fields)
+}
+
+// handleManifestForm saves the manifest form.
+func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	cfg := s.config()
+	body := manifestSave{Hash: r.PostFormValue("hash"), Create: r.PostFormValue("create") != "",
+		Form: manifestFormFromPost(r)}
+	_, status, err := s.saveManifestState(cfg, body)
+	if err != nil {
+		state, readErr := s.readManifestState(cfg)
+		if readErr != nil {
+			http.Error(w, readErr.Error(), http.StatusInternalServerError)
+			return
+		}
+		version, goVersion := editorVersion(cfg)
+		v := s.manifestView()
+		v.Version, v.GoVersion = version, goVersion
+		v.Nav = navFor("Manifest")
+		v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+		if state.Missing {
+			state.Error = ""
+		}
+		v.Unparsed = state.Form == nil
+		applyManifestDraft(&state, body)
+		v.State = state
+		blankManifestForm(&v.State)
+		v.Error = err.Error()
+		renderConfigEditor(w, v, status)
+		return
+	}
+	http.Redirect(w, r, "/ui/config?saved=1", http.StatusSeeOther)
+}
+
+// handleConfigPlugins lists config/plugins/ and offers a new file. The create
+// form sends the name as a query, so no literal route shadows a plugin file
+// called "new" (ADR 0184).
+func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
+	if name := r.URL.Query().Get("name"); name != "" {
+		http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"?new=1", http.StatusFound)
+		return
+	}
+	cfg := s.config()
+	states, err := s.readAllPluginStates(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	version, goVersion := editorVersion(cfg)
+	v := configPluginsView{Version: version, GoVersion: goVersion,
+		Nav:        navFor("Plugin config"),
+		Breadcrumb: crumbPath(crumb{Label: "Plugins"}),
+		FileHint:   fmt.Sprintf("%d plugins", len(states)),
+		Rows:       pluginRows(states),
+		Available:  availablePluginNames(cfg, states)}
+	if r.URL.Query().Get("saved") != "" {
+		v.Notice = "Saved."
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := configPluginsTmpl.Execute(w, v); err != nil {
+		slog.Error("plugin list rendering failed", "error", err)
+	}
+}
+
+// availablePluginNames lists the programs that have no config file yet: one
+// entry per plugin name, excluding the built-in plugin and names that already
+// have a file (ADR 0184).
+func availablePluginNames(cfg *Config, states []pluginState) []uiOption {
+	configured := make(map[string]bool, len(states))
+	for _, st := range states {
+		configured[st.Name] = true
+	}
+	options := []uiOption{}
+	for _, name := range pluginProgramNames(cfg.PluginsDir) {
+		if name == builtin.Name || configured[name] {
+			continue
+		}
+		if program, _ := pluginProgram(cfg.PluginsDir, name, ""); program == "" {
+			continue
+		}
+		options = append(options, uiOption{Value: name, Label: name})
+	}
+	return options
+}
+
+// pluginVersionOptions builds the version select: the highest available, every
+// downloaded version, and a stored pin that no file offers (ADR 0184).
+func pluginVersionOptions(state pluginState) []uiOption {
+	pin := ""
+	if state.Form != nil {
+		pin = state.Form.Version
+	}
+	options := []uiOption{{Value: "", Label: "highest available", Selected: pin == ""}}
+	for _, version := range state.Versions {
+		options = append(options, uiOption{Value: version, Label: version, Selected: version == pin})
+	}
+	if pin != "" {
+		found := false
+		for _, version := range state.Versions {
+			if version == pin {
+				found = true
+			}
+		}
+		if !found {
+			options = append(options, uiOption{Value: pin, Label: pin + " (not available)", Selected: true})
+		}
+	}
+	return options
+}
+
+// handlePluginConfigEditor shows or creates one plugin configuration file.
+func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	name := r.PathValue("name")
+	state, err := s.readPluginState(cfg, name)
+	if err != nil {
+		version, goVersion := editorVersion(cfg)
+		v := pluginEditorView{Version: version, GoVersion: goVersion,
+			Nav:        navFor("Plugin config"),
+			Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+			Error:      err.Error()}
+		renderPluginEditor(w, v, http.StatusBadRequest)
+		return
+	}
+	if state.Missing && r.URL.Query().Get("new") != "1" {
+		version, goVersion := editorVersion(cfg)
+		v := pluginEditorView{Version: version, GoVersion: goVersion,
+			Nav:        navFor("Plugin config"),
+			Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+			FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
+			State:      state,
+			Error:      fmt.Sprintf("there is no plugin file config/plugins/%s.yaml; create it from the list", name)}
+		v.Unparsed = state.Form == nil
+		blankPluginForm(&v.State)
+		renderPluginEditor(w, v, http.StatusNotFound)
+		return
+	}
+	version, goVersion := editorVersion(cfg)
+	v := pluginEditorView{Version: version, GoVersion: goVersion,
+		Nav:            navFor("Plugin config"),
+		Breadcrumb:     crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+		FileHint:       state.Path,
+		State:          state,
+		VersionOptions: pluginVersionOptions(state)}
+	v.Unparsed = state.Form == nil
+	blankPluginForm(&v.State)
+	if r.URL.Query().Get("saved") != "" {
+		v.Notice = "Saved."
+	}
+	renderPluginEditor(w, v, http.StatusOK)
+}
+
+// pluginFormFromPost reads the plugin form of the HTML page.
+func pluginFormFromPost(r *http.Request) *pluginForm {
+	return &pluginForm{
+		Version: strings.TrimSpace(r.PostFormValue("version")),
+		Timeout: strings.TrimSpace(r.PostFormValue("timeout")),
+		Env:     r.PostFormValue("env"),
+		Config:  r.PostFormValue("config"),
+	}
+}
+
+// handlePluginConfigForm saves one plugin configuration file.
+func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	cfg := s.config()
+	name := r.PathValue("name")
+	body := pluginSave{Hash: r.PostFormValue("hash"), Create: r.PostFormValue("create") != "",
+		Form: pluginFormFromPost(r)}
+	_, status, err := s.savePluginState(cfg, name, body)
+	if err != nil {
+		state, readErr := s.readPluginState(cfg, name)
+		if readErr != nil {
+			http.Error(w, readErr.Error(), http.StatusInternalServerError)
+			return
+		}
+		version, goVersion := editorVersion(cfg)
+		unparsed := state.Form == nil
+		applyPluginDraft(&state, body)
+		v := pluginEditorView{Version: version, GoVersion: goVersion,
+			Nav:            navFor("Plugin config"),
+			Breadcrumb:     crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+			FileHint:       state.Path,
+			State:          state,
+			VersionOptions: pluginVersionOptions(state),
+			Error:          err.Error(),
+			Unparsed:       unparsed}
+		blankPluginForm(&v.State)
+		renderPluginEditor(w, v, status)
+		return
+	}
+	http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"?saved=1", http.StatusSeeOther)
+}

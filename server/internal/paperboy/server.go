@@ -182,6 +182,13 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/plans/{name}", s.uiObject("name", "name", s.handlePlanEditor)},
 		{"GET /ui/display-types", s.uiList("displays")},
 		{"GET /ui/display-types/{name}", s.uiObject("name", "name", s.handleDisplayEditor)},
+		// The config editor edits the manifest and one plugin file at a time
+		// (ADR 0184); the history view restores what Paperboy wrote.
+		{"GET /ui/config", s.handleManifestEditor},
+		{"POST /ui/config", s.handleManifestForm},
+		{"GET /ui/config/plugins", s.handleConfigPlugins},
+		{"GET /ui/config/plugins/{name}", s.handlePluginConfigEditor},
+		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
 		// A creation form sends its fields as the query, so these routes move the
 		// new name into the path and open the editor (ADR 0152).
 		{"GET /ui/pages/new", uiCreate("/ui/pages", "name")},
@@ -228,6 +235,12 @@ func (s *Server) uiRoutes() []route {
 		{"POST /api/state/devices/{mac}/pair", s.handlePairDevice},
 		{"GET /api/preview/{display}/{page}", s.handlePreview},
 		{"GET /api/widget/{plugin}/{widget}", s.handleWidget},
+		// The config editor and the history restore (ADR 0184).
+		{"GET /api/config", s.handleConfig},
+		{"PUT /api/config", s.handleSaveConfig},
+		{"GET /api/config/plugins", s.handlePluginConfigs},
+		{"GET /api/config/plugins/{name}", s.handlePluginConfig},
+		{"PUT /api/config/plugins/{name}", s.handleSavePluginConfig},
 		// Page and plan editing (ADR 0066, ADR 0073, ADR 0110).
 		{"GET /api/pages", s.handlePages},
 		{"GET /api/pages/{name}", s.handlePage},
