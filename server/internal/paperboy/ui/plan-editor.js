@@ -284,12 +284,14 @@
   }
 
   // reorderPage moves one page entry to a new index; movePage and a drop use it.
+  // The trigger selects list the pages in order too, so they follow.
   function reorderPage(from, to) {
     if (from === to) return;
     const [entry] = state.plan.pages.splice(from, 1);
     state.plan.pages.splice(to, 0, entry);
     changed();
     renderPages();
+    renderTriggers();
   }
 
   function movePage(i, step) {
@@ -358,9 +360,19 @@
     e.preventDefault();
   }
 
+  // samePointer keeps a second finger away from the active drag.
+  function samePointer(e, d) {
+    return e.pointerId === undefined || d.pointerId === undefined || e.pointerId === d.pointerId;
+  }
+
   function pageDragMove(e) {
     const d = pageDrag;
-    if (!d) return;
+    if (!d || !samePointer(e, d)) return;
+    if (e.buttons === 0) {
+      // The pointerup was lost; finish the drag instead of blocking the next.
+      pageDragEnd(e);
+      return;
+    }
     if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 4) return;
     if (!d.moved) {
       d.moved = true;
@@ -378,15 +390,15 @@
     e.preventDefault();
   }
 
-  function pageDragEnd() {
+  function pageDragEnd(e) {
     const d = pageDrag;
+    if (!d || (e && !samePointer(e, d))) return;
     pageDrag = null;
     window.removeEventListener('pointermove', pageDragMove);
     window.removeEventListener('pointerup', pageDragEnd);
     window.removeEventListener('pointercancel', pageDragCancel);
     document.body.classList.remove('page-dragging');
     clearDropMarker();
-    if (!d) return;
     const row = d.handle.closest('.page-row');
     if (row) row.classList.remove('dragging');
     if (d.handle.hasPointerCapture && d.pointerId !== undefined && d.handle.hasPointerCapture(d.pointerId)) {
@@ -396,10 +408,11 @@
   }
 
   // pageDragCancel abandons a drag, e.g. when the browser cancels the pointer.
-  function pageDragCancel() {
-    if (!pageDrag) return;
-    pageDrag.target = null;
-    pageDragEnd();
+  function pageDragCancel(e) {
+    const d = pageDrag;
+    if (!d || !samePointer(e, d)) return;
+    d.target = null;
+    pageDragEnd(e);
   }
 
   // renderAddPage offers the page files the plan does not name yet.
