@@ -294,27 +294,31 @@ func TestCopyPageRefused(t *testing.T) {
 	}
 }
 
-// TestCopyPageRollback fails the write of a later variant file. The page file
-// that was already written must go again, and the source must stay as it was
-// (ADR 0185).
+// TestCopyPageRollback fails the write of the second variant file. The page
+// file and the first variant that were already written must go again, and the
+// source must stay as it was (ADR 0185).
 func TestCopyPageRollback(t *testing.T) {
 	s := editorServer(t)
 	dir := s.config().Pages
 	writePage(t, s, "solar", "", pageWithVariant)
 	writePage(t, s, "solar", "hochkant", variantPage)
+	writePage(t, s, "solar", "quer", variantPage)
 	source, err := os.ReadFile(filepath.Join(dir, "solar.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := pageSnapshot(t, dir)
 	targetPage := filepath.Join(dir, "solar-kopie.yaml")
-	targetVariant := filepath.Join(dir, "solar-kopie.hochkant.yaml")
+	firstVariant := filepath.Join(dir, "solar-kopie.hochkant.yaml")
+	blockedVariant := filepath.Join(dir, "solar-kopie.quer.yaml")
 
 	oldWrite := atomicWrite
+	var written []string
 	atomicWrite = func(path string, data []byte, dirPerm, perm fs.FileMode) error {
-		if path == targetVariant {
+		if path == blockedVariant {
 			return errors.New("variant write blocked")
 		}
+		written = append(written, path)
 		return oldWrite(path, data, dirPerm, perm)
 	}
 	defer func() { atomicWrite = oldWrite }()
@@ -324,14 +328,44 @@ func TestCopyPageRollback(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("failed variant write: %d %s", rec.Code, rec.Body)
 	}
+	// The test must have written the earlier variant, or it proves no rollback.
+	earlier := false
+	for _, path := range written {
+		if path == firstVariant {
+			earlier = true
+		}
+	}
+	if !earlier {
+		t.Fatalf("the test did not copy the earlier variant before the failure: %v", written)
+	}
 	if fileExists(t, targetPage) {
 		t.Fatal("the page file of a failed copy stayed")
 	}
-	if fileExists(t, targetVariant) {
+	if fileExists(t, firstVariant) {
+		t.Fatal("the first copied variant of a failed copy stayed")
+	}
+	if fileExists(t, blockedVariant) {
 		t.Fatal("the blocked variant file appeared")
 	}
 	if !sameSnapshot(t, dir, before) {
 		t.Fatal("a failed copy changed the source or left a file behind")
+	}
+	noTemporaryFiles(t, dir)
+}
+
+// noTemporaryFiles fails when the directory holds a temporary file of an atomic
+// write or of a move preflight. Both names start with a dot, so no page file
+// matches them.
+func noTemporaryFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
 	}
 }
 

@@ -137,7 +137,7 @@ func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 	// server refuses it too instead of copying text it cannot vouch for
 	// (ADR 0185).
 	if _, err := page.Parse(bytes.NewReader(data)); err != nil {
-		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", old, err)
+		writeAPIError(w, http.StatusBadRequest, "%s does not read as a page: %v", relativePath(cfg, from), err)
 		return
 	}
 	// Any file of the new page name refuses the copy, also a variant file that
