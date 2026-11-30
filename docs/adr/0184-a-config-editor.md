@@ -107,6 +107,8 @@ The save validates the staged bytes with the same reader the loader uses:
 - The content it overwrites goes to `state/history/` with source `ui` before
   the write. A version that cannot be written leaves the file unchanged.
 - Identical content adds no version, and an untouched form save writes nothing.
+- A failed save shows the submitted fields again, so the operator corrects the
+  field the error names instead of retyping the form.
 
 The JSON API sits next to the forms: `GET /api/config`, `PUT /api/config`,
 `GET /api/config/plugins`, `GET /api/config/plugins/{name}` and
