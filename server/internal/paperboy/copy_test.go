@@ -3,6 +3,8 @@ package paperboy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -138,9 +140,50 @@ func TestCopyPageWithoutVariants(t *testing.T) {
 	}
 }
 
+// textPage is a text page file for the LCD of editorServer: a character grid of
+// values, no pixel grid (ADR 0111, 0185).
+const textPageFile = `
+title: LCD
+kind: text
+cells:
+  - { at: [0, 0], span: [20, 1], value: paperboy/title }
+  - { at: [0, 1], span: [20, 1], value: paperboy/time, align: right }
+`
+
+// TestCopyPageText copies a text page and keeps its kind and character grid, so
+// the copy renders on the LCD like the source (ADR 0185).
+func TestCopyPageText(t *testing.T) {
+	s := editorServer(t)
+	writePage(t, s, "lcd", "", textPageFile)
+	before, err := os.ReadFile(filepath.Join(s.config().Pages, "lcd.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, s, http.MethodPost, "/api/pages/lcd/copy",
+		pageCopy{Name: "lcd-kopie", Hash: fileHash(before)}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("copy: %d %s", rec.Code, rec.Body)
+	}
+	copied, err := os.ReadFile(filepath.Join(s.config().Pages, "lcd-kopie.yaml"))
+	if err != nil || !bytes.Equal(copied, before) {
+		t.Fatalf("copied text page: %s %v", copied, err)
+	}
+	var read editorPage
+	request(t, s, http.MethodGet, "/api/pages/lcd-kopie", nil, &read)
+	if read.Template == nil || read.Template.Kind != "text" {
+		t.Fatalf("the copy is not a text page: %+v", read.Template)
+	}
+	if len(read.Template.Cells) != 2 || read.Template.Cells[0].Span != [2]int{20, 1} {
+		t.Fatalf("the copy lost its character grid: %+v", read.Template.Cells)
+	}
+	if c := coverageOf(t, read, "lcd"); c.Missing || c.Error != "" {
+		t.Fatalf("the copy cannot render the LCD: %+v", c)
+	}
+}
+
 // TestCopyPageRefused covers the checks before the first write: a taken target,
-// an invalid name, a stale hash and a missing source. Each leaves every file in
-// place (ADR 0185).
+// a taken name with an orphan variant, an invalid name, a missing hash, a stale
+// hash, a broken source and a missing source. Each leaves every file in place
+// (ADR 0185).
 func TestCopyPageRefused(t *testing.T) {
 	s := editorServer(t)
 	dir := s.config().Pages
@@ -178,6 +221,18 @@ func TestCopyPageRefused(t *testing.T) {
 		t.Fatal("the copy wrote the page file of a refused set")
 	}
 
+	// A variant file under the new name that no page names refuses the copy
+	// too: the stray file would attach to the copy (ADR 0185).
+	writePage(t, s, "waise", "lcd", textVariant)
+	before = pageSnapshot(t, dir)
+	if rec := request(t, s, http.MethodPost, "/api/pages/solar/copy",
+		pageCopy{Name: "waise", Hash: hash}, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("orphan variant target: %d %s", rec.Code, rec.Body)
+	}
+	if !sameSnapshot(t, dir, before) || fileExists(t, filepath.Join(dir, "waise.yaml")) {
+		t.Fatal("a copy to an orphan variant name changed files")
+	}
+
 	// An invalid page name never becomes a file name.
 	if rec := request(t, s, http.MethodPost, "/api/pages/solar/copy",
 		pageCopy{Name: "Kein Name", Hash: hash}, nil); rec.Code != http.StatusBadRequest {
@@ -191,6 +246,15 @@ func TestCopyPageRefused(t *testing.T) {
 	if rec := request(t, s, http.MethodPost, "/api/pages/solar/copy",
 		pageCopy{Name: "solar", Hash: hash}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("same name: %d %s", rec.Code, rec.Body)
+	}
+
+	// The hash is required: a copy never guesses the version it reads.
+	if rec := request(t, s, http.MethodPost, "/api/pages/solar/copy",
+		pageCopy{Name: "ohne-hash"}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty hash: %d %s", rec.Code, rec.Body)
+	}
+	if !sameSnapshot(t, dir, before) {
+		t.Fatal("a missing hash changed files")
 	}
 
 	// A stale hash refuses the copy and names the current content.
@@ -207,10 +271,67 @@ func TestCopyPageRefused(t *testing.T) {
 		t.Fatal("a stale hash changed files")
 	}
 
+	// A broken page file opens read-only in the editor, so the server refuses
+	// to copy it too (ADR 0185).
+	writePage(t, s, "kaputt", "", "title: [\n")
+	broken, err := os.ReadFile(filepath.Join(dir, "kaputt.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = pageSnapshot(t, dir)
+	if rec := request(t, s, http.MethodPost, "/api/pages/kaputt/copy",
+		pageCopy{Name: "kaputte-kopie", Hash: fileHash(broken)}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("broken source: %d %s", rec.Code, rec.Body)
+	}
+	if !sameSnapshot(t, dir, before) || fileExists(t, filepath.Join(dir, "kaputte-kopie.yaml")) {
+		t.Fatal("a broken source was copied")
+	}
+
 	// A missing source is a 404, not an empty page.
 	if rec := request(t, s, http.MethodPost, "/api/pages/fehlt/copy",
 		pageCopy{Name: "neu"}, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing source: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestCopyPageRollback fails the write of a later variant file. The page file
+// that was already written must go again, and the source must stay as it was
+// (ADR 0185).
+func TestCopyPageRollback(t *testing.T) {
+	s := editorServer(t)
+	dir := s.config().Pages
+	writePage(t, s, "solar", "", pageWithVariant)
+	writePage(t, s, "solar", "hochkant", variantPage)
+	source, err := os.ReadFile(filepath.Join(dir, "solar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := pageSnapshot(t, dir)
+	targetPage := filepath.Join(dir, "solar-kopie.yaml")
+	targetVariant := filepath.Join(dir, "solar-kopie.hochkant.yaml")
+
+	oldWrite := atomicWrite
+	atomicWrite = func(path string, data []byte, dirPerm, perm fs.FileMode) error {
+		if path == targetVariant {
+			return errors.New("variant write blocked")
+		}
+		return oldWrite(path, data, dirPerm, perm)
+	}
+	defer func() { atomicWrite = oldWrite }()
+
+	rec := request(t, s, http.MethodPost, "/api/pages/solar/copy",
+		pageCopy{Name: "solar-kopie", Hash: fileHash(source)}, nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("failed variant write: %d %s", rec.Code, rec.Body)
+	}
+	if fileExists(t, targetPage) {
+		t.Fatal("the page file of a failed copy stayed")
+	}
+	if fileExists(t, targetVariant) {
+		t.Fatal("the blocked variant file appeared")
+	}
+	if !sameSnapshot(t, dir, before) {
+		t.Fatal("a failed copy changed the source or left a file behind")
 	}
 }
 
@@ -233,11 +354,16 @@ func TestEditorCopyAction(t *testing.T) {
 		t.Fatal("Copy page… is not before Rename and Delete")
 	}
 
-	// The copy names its source and says once that no plan uses it (ADR 0185).
+	// The copy names its source and says once whether a plan uses it (ADR 0185).
 	writePage(t, s, "solar-kopie", "", pageWithVariant)
 	copied := request(t, s, http.MethodGet, "/ui/pages/solar-kopie?display=small&copied=solar", nil, nil).Body.String()
 	if !strings.Contains(copied, `id="copy-notice"`) || !strings.Contains(copied, "The copy is in no plan") {
 		t.Fatal("the copy does not name its source and its missing plan")
+	}
+	writePlanFile(t, s, "tour", "pages: [solar-kopie]\n")
+	listed := request(t, s, http.MethodGet, "/ui/pages/solar-kopie?display=small&copied=solar", nil, nil).Body.String()
+	if !strings.Contains(listed, "Plans that already name it: tour.") || strings.Contains(listed, "in no plan") {
+		t.Fatal("a copy names no plan although a plan names it")
 	}
 	for _, url := range []string{
 		"/ui/pages/solar?display=small&file=hochkant",

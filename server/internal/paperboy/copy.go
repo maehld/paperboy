@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -8,12 +9,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"github.com/maehld/paperboy/server/internal/page"
 )
 
 // A copy writes a new page and every variant file of a page under a new name
 // (ADR 0185). The page file keeps its title and its variants map, so the copy
-// serves the same display types. The source stays unchanged and the copy is in
-// no plan.
+// serves the same display types. The source stays unchanged.
 
 // pageCopy is the body of a copy: the new page name and the hash of the page
 // file the editor read (ADR 0066, 0185).
@@ -85,7 +87,7 @@ func removeCopies(paths []string) {
 // handleCopyPage writes a new page and every variant file of the source page
 // under a new name (ADR 0185). The page file keeps its title and its variants
 // map, so the copy serves the same display types through files of its own. The
-// optional hash guards the page file; a taken target refuses the whole copy
+// body carries the hash of the page file; a taken name refuses the whole copy
 // before anything is written.
 func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
@@ -118,11 +120,31 @@ func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	if body.Hash != "" && fileHash(data) != body.Hash {
+	// The hash is required, so a copy always names the version it read. A save
+	// or a hand edit between reading and copying answers 409.
+	if body.Hash == "" {
+		writeAPIError(w, http.StatusBadRequest, "hash missing; read the page before copying")
+		return
+	}
+	if fileHash(data) != body.Hash {
 		writeJSON(w, http.StatusConflict, conflictAnswer{
 			Error: "the page changed on disk; read it again before copying",
 			Hash:  fileHash(data),
 		})
+		return
+	}
+	// A page file that does not parse opens read-only in the editor, so the
+	// server refuses it too instead of copying text it cannot vouch for
+	// (ADR 0185).
+	if _, err := page.Parse(bytes.NewReader(data)); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", old, err)
+		return
+	}
+	// Any file of the new page name refuses the copy, also a variant file that
+	// no page names. Otherwise the stray file would attach to the copy
+	// (ADR 0185).
+	if path, taken := pageNameFile(cfg.Pages, body.Name); taken {
+		writeAPIError(w, http.StatusConflict, "%s already exists", relativePath(cfg, path))
 		return
 	}
 	copies := []fileMove{{from: from, to: to}}
@@ -132,13 +154,6 @@ func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	copies = append(copies, variants...)
-	// One taken target of the set is enough to refuse the whole copy, so a
-	// typo never overwrites a file of the new name (ADR 0113, 0185).
-	for _, c := range copies {
-		if targetExists(w, cfg, c.to) {
-			return
-		}
-	}
 	if err := copyFiles(copies); err != nil {
 		writeAPIError(w, writeStatus(err), "%v", err)
 		return
@@ -146,9 +161,29 @@ func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, renameAnswer(cfg, body.Name, copies))
 }
 
-// pageVariantFiles lists the copy of every variant file of a page. The label
+// pageNameFile returns the file of a page name, when any exists: the page file
+// or a variant file, named or not (ADR 0185). A copy would adopt a stray file,
+// so the name counts as taken.
+func pageNameFile(dir, name string) (string, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	for _, e := range entries { // sorted by name
+		if e.IsDir() {
+			continue
+		}
+		if filePage, _, ok := pageFileParts(e.Name()); ok && filePage == name {
+			return filepath.Join(dir, e.Name()), true
+		}
+	}
+	return "", false
+}
+
+// pageVariantFiles lists the copy of every variant file that exists. The label
 // stays, so the copied page file's variants map still names its files (ADR
-// 0110, 0113).
+// 0110, 0113). A variant that the map names but no file fills stays missing in
+// the copy.
 func pageVariantFiles(cfg *Config, old, name string) ([]fileMove, error) {
 	entries, err := os.ReadDir(cfg.Pages)
 	if err != nil {

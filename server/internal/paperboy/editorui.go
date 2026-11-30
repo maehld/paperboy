@@ -145,6 +145,7 @@ type editorPageView struct {
 	Notice         string        // the preview type is not the file the editor shows
 	NoticeWarn     bool          // the notice is a warning, not a hint
 	CopiedFrom     string        // the page this one was copied from (ADR 0185)
+	CopiedPlans    []string      // plans that already name the copy (ADR 0185)
 	Orphan         bool          // the open variant has no page file
 	NoPage         bool          // the page has no page file
 	IsVariant      bool          // a variant is open; the page file owns the map
@@ -1116,9 +1117,11 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 	}
 	usedBy := plansByPage(plans)[name]
 	// The copy names its source once, so the operator sees where the page came
-	// from and that no plan uses it yet (ADR 0185).
+	// from. The plans that already name the new name decide the rest of the
+	// note (ADR 0185).
 	if copied := q.Get("copied"); page.ValidName(copied) {
 		v.CopiedFrom = copied
+		v.CopiedPlans = usedBy
 	}
 	pageHash := ""
 	if pageExists {
