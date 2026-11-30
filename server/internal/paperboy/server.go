@@ -251,6 +251,7 @@ func (s *Server) uiRoutes() []route {
 		{"POST /api/pages/{name}/variant/move", s.handleMoveVariant},
 		{"POST /api/pages/{name}/serves", s.handleSetServes},
 		{"POST /api/pages/{name}/rename", s.handleRenamePage},
+		{"POST /api/pages/{name}/copy", s.handleCopyPage},
 		{"GET /api/plans", s.handlePlans},
 		{"GET /api/plans/{name}", s.handlePlan},
 		{"PUT /api/plans/{name}", s.handleSavePlan},

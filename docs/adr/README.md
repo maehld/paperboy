@@ -176,6 +176,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0167](0167-a-header-band-outside-the-page-grid.md) | A header band outside the page grid | Accepted, implemented; amends the grid of [ADR-0049](0049-plugin-widgets.md), adds `paperboy/title` and `format: auto` to `paperboy/clock`, and keeps `paperboy/header` for existing pages; its three zones are superseded by [ADR-0168](0168-a-header-band-per-display-type.md) |
 | [0168](0168-a-header-band-per-display-type.md) | A header band per display type | Accepted, implemented; replaces the zones and the free part list of [ADR-0167](0167-a-header-band-outside-the-page-grid.md) with one fixed band in the display type, switches for the page indicator, readings, clock and battery, `header: false` on a page, and removes the `paperboy/header` and `paperboy/title` widgets |
 | [0171](0171-a-tap-on-the-active-option-closes-the-action-mode.md) | A tap on the active option closes the action mode | Accepted, implemented; amends point 7 of [ADR-0165](0165-a-plugin-describes-its-action-options.md) |
+| [0185](0185-copying-a-page.md) | Copying a page and its variants | Accepted, implemented; adds `POST /api/pages/{name}/copy` and *Copy page…* to the page editor, builds on the page file of [ADR-0110](0110-pages-serve-their-kind-and-name-variants.md) and the write rules of [ADR-0066](0066-page-and-plan-api.md) and [ADR-0113](0113-a-page-rename-moves-its-variants.md) |
 
 ## Plugins
 
