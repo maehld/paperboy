@@ -366,6 +366,22 @@ func TestFailedManifestSaveKeepsTheSectionAndDraft(t *testing.T) {
 	}
 }
 
+// TestFailedRawSaveKeepsATypedSecret shows the submitted draft back, so a
+// literal the operator typed survives the error (ADR 0184).
+func TestFailedRawSaveKeepsATypedSecret(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	hash := readHash(t, s)
+	draft := "format: 4\nui:\n  password: typed-secret\n  language: de\n"
+	rec := formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
+		"mode": {"yaml"}, "hash": {hash}, "yaml": {draft}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad raw save: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "typed-secret") {
+		t.Fatalf("the failed save lost the typed draft:\n%s", rec.Body)
+	}
+}
+
 // TestDeletedManifestWithVersionsKeepsTheHistoryLink shows the versions of a
 // missing manifest instead of "No versions yet" (ADR 0184).
 func TestDeletedManifestWithVersionsKeepsTheHistoryLink(t *testing.T) {
@@ -383,7 +399,7 @@ func TestDeletedManifestWithVersionsKeepsTheHistoryLink(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(body, `href="/ui/history/config/paperboy"`) {
 		t.Fatalf("the page hides the versions: %d", page.Code)
 	}
-	if !strings.Contains(body, "1 versions of this manifest") || !strings.Contains(body, "The file is gone") {
+	if !strings.Contains(body, "1 version of this manifest") || !strings.Contains(body, "The file is gone") {
 		t.Fatalf("the panel does not name the versions of the missing file:\n%s", body)
 	}
 	if strings.Contains(body, "No versions yet") {

@@ -68,7 +68,8 @@ a pure reference, and only the reference: the value stays in the environment.
 A literal secret stays out of the form. The raw text and the history show it as
 `$PAPERBOY_STORED_SECRET`, and a save with that marker puts the stored value
 back. An unset reference is a save error, never an empty secret. `$$` stays a
-literal dollar sign, as the loader reads it.
+literal dollar sign, as the loader reads it. A failed save returns the submitted
+draft unchanged, because it is the operator's own input.
 
 Plugin `env` and `config` values show what the file holds: a `${VAR}` reference
 or a literal. A plugin knows its own secret keys; per-key secret metadata is
@@ -161,8 +162,9 @@ results. The editor adds no second reload path.
 - A form save keeps the comments, the order and every field the operator did
   not touch. The YAML encoder may re-indent the file, so a hand-written
   indentation can change without a change in meaning.
-- A literal secret is still a bad idea. The editor never shows it in the form
-  and hides it in the raw text, but the file holds it. `${VAR}` stays the rule.
+- A literal secret is still a bad idea. The editor never shows a stored one in
+  the form and hides it in the raw text and the history, but the file holds it.
+  `${VAR}` stays the rule.
 - The form covers the keys it names. A removed key (`plugins:`, a battery
   block) is repaired in the raw tab, because the form has no field for it.
 - A read-only `config/` is now a visible state. The rest of the editor still

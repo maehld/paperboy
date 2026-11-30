@@ -178,13 +178,12 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 }
 
 // applyManifestDraft shows the submitted body again after a failed save, so the
-// operator keeps the draft and the line of the error (ADR 0184). A raw draft
-// is redacted like the file; a typed literal secret stays hidden.
+// operator keeps the draft and the line of the error (ADR 0184). The raw draft
+// is the operator's own input; a stored secret in it is already a marker.
 func applyManifestDraft(state *manifestState, body manifestSave) {
 	switch {
 	case body.YAML != nil:
-		draft, _ := redactManifestSecrets([]byte(*body.YAML))
-		state.YAML = draft
+		state.YAML = *body.YAML
 	case body.Form != nil:
 		state.Form = manifestFormStateFrom(body.Form)
 	}
