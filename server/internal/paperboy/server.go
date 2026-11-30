@@ -189,9 +189,6 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/config/plugins", s.handleConfigPlugins},
 		{"GET /ui/config/plugins/{name}", s.handlePluginConfigEditor},
 		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
-		{"GET /ui/history", s.handleHistory},
-		{"GET /ui/history/{kind}/{label}", s.handleHistoryObject},
-		{"POST /ui/history/{kind}/{label}/restore", s.handleHistoryRestore},
 		// A creation form sends its fields as the query, so these routes move the
 		// new name into the path and open the editor (ADR 0152).
 		{"GET /ui/pages/new", uiCreate("/ui/pages", "name")},
@@ -244,10 +241,6 @@ func (s *Server) uiRoutes() []route {
 		{"GET /api/config/plugins", s.handlePluginConfigs},
 		{"GET /api/config/plugins/{name}", s.handlePluginConfig},
 		{"PUT /api/config/plugins/{name}", s.handleSavePluginConfig},
-		{"GET /api/history", s.handleHistoryAPI},
-		{"GET /api/history/{kind}/{label}", s.handleHistoryObjectAPI},
-		{"GET /api/history/{kind}/{label}/{version}", s.handleHistoryVersionAPI},
-		{"POST /api/history/{kind}/{label}/restore", s.handleHistoryRestoreAPI},
 		// Page and plan editing (ADR 0066, ADR 0073, ADR 0110).
 		{"GET /api/pages", s.handlePages},
 		{"GET /api/pages/{name}", s.handlePage},

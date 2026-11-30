@@ -39,8 +39,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		{"/ui/display-types", "Display types"},
 		{"/ui/display-types/small", "Display types"},
 		{"/ui/config", "Manifest"},
-		{"/ui/config/plugins", "Plugin files"},
-		{"/ui/history", "History"},
+		{"/ui/config/plugins", "Plugins"},
 		{"/ui/pages", "Pages"},
 		{"/ui/pages/eins?display=small", "Pages"},
 		{"/ui/plans", "Plans"},
@@ -85,7 +84,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		`<span class="rail-head">Configuration</span>`,
 		`<span class="rail-head">System</span>`,
 		`href="/ui/devices"`, `href="/ui/display-types"`, `href="/ui/playground"`,
-		`href="/ui/config"`, `href="/ui/config/plugins"`, `href="/ui/history"`,
+		`href="/ui/config"`, `href="/ui/config/plugins"`,
 	} {
 		if !strings.Contains(rail, want) {
 			t.Fatalf("the rail misses %q: %s", want, rail)
@@ -119,8 +118,7 @@ func TestListsNameThemselvesInTheBreadcrumb(t *testing.T) {
 		{"/ui/devices", `<h1>Devices</h1>`},
 		{"/ui/display-types", `<h1>Display types</h1>`},
 		{"/ui/config", `<h1>Manifest</h1>`},
-		{"/ui/config/plugins", `<h1>Plugin files</h1>`},
-		{"/ui/history", `<h1>History</h1>`},
+		{"/ui/config/plugins", `<h1>Plugins</h1>`},
 		{"/ui/playground?display=small", `<h1>Playground</h1>`},
 		{"/ui/system/plugins", `<h1>Plugins</h1>`},
 		{"/ui/system/firmware", `<h1>Firmware</h1>`},

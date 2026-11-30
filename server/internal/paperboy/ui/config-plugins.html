@@ -1,8 +1,9 @@
+{{define "title-actions"}}<button class="new" type="button" data-dialog="new-plugin">New plugin</button>{{end}}
 <!doctype html>
 <html lang="en">
 <head>
 {{template "head" .}}
-<title>Plugin files · Paperboy</title>
+<title>Plugins · Paperboy</title>
 <style>
 .card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
 .card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
@@ -14,11 +15,20 @@ th { font-weight: 600; color: var(--pb-ink-muted); font-size: .78rem; text-trans
 td.file { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; word-break: break-all; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.name { font-weight: 600; }
+td.name a { color: var(--pb-accent); text-decoration: none; }
+td.name a:hover { text-decoration: underline; }
 .empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
 .ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: var(--pb-text-sm); }
 .missing { color: var(--pb-error); }
-.new { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-top: .8rem; }
-.new label { display: flex; flex-direction: column; gap: .2rem; font-size: var(--pb-text-sm); color: var(--pb-ink-muted); }
+button.new { border-color: var(--pb-accent); background: var(--pb-accent); color: var(--pb-surface); }
+button.new:hover { background: var(--pb-accent-hover); }
+dialog { border: 1px solid var(--pb-hairline); border-radius: 8px; padding: 1rem 1.1rem; width: min(26rem, 92vw); box-shadow: var(--pb-shadow-dialog); }
+dialog::backdrop { background: var(--pb-backdrop); }
+dialog h3 { margin: 0 0 .7rem; font-size: 1rem; }
+dialog label { display: block; margin-bottom: .6rem; font-size: .9rem; }
+dialog label select { display: block; width: 100%; margin-top: .2rem; }
+dialog p { margin: .2rem 0 0; font-size: .9rem; color: var(--pb-ink-muted); }
+dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
 </style>
 </head>
 <body>
@@ -26,7 +36,7 @@ td.name { font-weight: 600; }
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <section class="card">
-  <h2>Plugin files <span class="muted">{{len .Rows}}</span></h2>
+  <h2>Plugins <span class="muted">{{len .Rows}}</span></h2>
   {{if .Rows}}
   <table class="cards">
     <thead><tr><th>Plugin</th><th>Version</th><th>Timeout</th><th>Program</th></tr></thead>
@@ -42,13 +52,41 @@ td.name { font-weight: 600; }
     </tbody>
   </table>
   {{else}}
-  <p class="empty">No plugin configuration. The editor creates the file of a plugin whose program exists.</p>
+  <p class="empty">No plugin configuration yet.</p>
   {{end}}
-  <form class="new" method="get" action="/ui/config/plugins">
-    <label>New plugin file <input name="name" placeholder="calendar" autocomplete="off" spellcheck="false" pattern="[a-z0-9-]+"></label>
-    <button type="submit">Open</button>
-  </form>
-  <p class="hint">Each plugin has its own file, <code>config/plugins/&lt;name&gt;.yaml</code>, with version, timeout, environment and config. An empty file loads the plugin with its default config. A new file is only created for a name that resolves to a program through the pin, the highest version or <code>PATH</code>.</p>
 </section>
+<dialog id="new-plugin">
+  <form method="get" action="/ui/config/plugins">
+    <h3>New plugin</h3>
+    {{if .Available}}
+    <label>Plugin <select name="name">{{range .Available}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
+    {{else}}
+    <p>No plugin program is available without a config file.</p>
+    <div class="dialog-actions"><button type="button" data-close>Close</button><button class="primary" type="submit" disabled>Create</button></div>
+    {{end}}
+  </form>
+</dialog>
+<script>
+// The New plugin button opens the dialog; the form still submits as a plain
+// GET into the editor of the new file (ADR 0084, 0184).
+for (const b of document.querySelectorAll('button[data-dialog]')) {
+  b.addEventListener('click', () => {
+    const d = document.getElementById(b.dataset.dialog);
+    if (!d) return;
+    d.showModal();
+    const select = d.querySelector('select[name]');
+    if (select) select.focus();
+  });
+}
+for (const d of document.querySelectorAll('dialog')) {
+  for (const b of d.querySelectorAll('button[data-close]')) {
+    b.addEventListener('click', () => d.close());
+  }
+  d.addEventListener('click', (e) => {
+    if (e.target === d) d.close();
+  });
+}
+</script>
 {{template "chrome-end"}}</body>
 </html>

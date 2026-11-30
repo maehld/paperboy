@@ -32,11 +32,6 @@ const (
 	// configProbePattern names the temporary file that tests whether config/
 	// accepts a write. It does not end in .yaml, so no loader sees it.
 	configProbePattern = ".paperboy-probe-*"
-
-	// storedSecretMarker stands in for a literal secret in the raw text the
-	// editor shows and in a version of the manifest. A save puts the stored
-	// value back, so the secret never leaves the server (ADR 0184).
-	storedSecretMarker = "$PAPERBOY_STORED_SECRET"
 )
 
 // errConfigReadOnly answers a write to a read-only config directory. v4.1
@@ -174,7 +169,6 @@ type manifestState struct {
 	Kind   string             `json:"kind"`
 	Path   string             `json:"path"`
 	Hash   string             `json:"hash"`
-	YAML   string             `json:"yaml"`
 	Format int                `json:"format"`
 	Form   *manifestFormState `json:"form,omitempty"`
 	Error  string             `json:"error,omitempty"`
@@ -186,19 +180,15 @@ type manifestState struct {
 	PasswordSet bool   `json:"password_set,omitempty"`
 	TokenRef    string `json:"token_ref,omitempty"`
 	TokenSet    bool   `json:"token_set,omitempty"`
-	// Redacted says that YAML shows a marker instead of a stored literal
-	// secret; a save with the marker keeps the value (ADR 0184).
-	Redacted bool `json:"redacted,omitempty"`
-	// Missing says that there is no config/paperboy.yaml; a raw save creates it.
+	// Missing says that there is no config/paperboy.yaml; the form creates it.
 	Missing bool `json:"missing,omitempty"`
 }
 
 // manifestSave is the body of a manifest write: the form with the hash of the
-// file the editor read, or the raw text.
+// file the editor read.
 type manifestSave struct {
 	Hash string        `json:"hash"`
 	Form *manifestForm `json:"form"`
-	YAML *string       `json:"yaml"`
 	// Create marks a write from a create page. The file must still be missing,
 	// or a stale page would overwrite a file that appeared in between (ADR 0184).
 	Create bool `json:"create,omitempty"`
@@ -260,7 +250,6 @@ type pluginState struct {
 	Name    string           `json:"name"`
 	Path    string           `json:"path"`
 	Hash    string           `json:"hash"`
-	YAML    string           `json:"yaml"`
 	Form    *pluginFormState `json:"form,omitempty"`
 	Error   string           `json:"error,omitempty"`
 	Missing bool             `json:"missing,omitempty"`
@@ -271,6 +260,9 @@ type pluginState struct {
 	Program        string `json:"program,omitempty"`
 	ProgramVersion string `json:"program_version,omitempty"`
 	ProgramMissing bool   `json:"program_missing,omitempty"`
+	// Versions lists the downloaded programs, newest first, for the select of
+	// the editor (ADR 0184).
+	Versions []string `json:"versions,omitempty"`
 }
 
 type pluginFormState struct {
@@ -283,7 +275,6 @@ type pluginFormState struct {
 type pluginSave struct {
 	Hash string      `json:"hash"`
 	Form *pluginForm `json:"form"`
-	YAML *string     `json:"yaml"`
 	// Create marks a write from a create page; see manifestSave.
 	Create bool `json:"create,omitempty"`
 }
@@ -366,14 +357,11 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 		return manifestState{}, err
 	}
 	st := manifestState{Kind: "manifest", Path: relativePath(cfg, path),
-		YAML: string(data), ReadOnly: !writableFor(cfg.ManifestPath()), Missing: missing}
+		ReadOnly: !writableFor(cfg.ManifestPath()), Missing: missing}
 	// A missing file has no hash: the empty string is what creates it
 	// (ADR 0066, 0184). The hash of empty content would read as a stale file.
 	if !missing {
 		st.Hash = fileHash(data)
-	}
-	if redacted, changed := redactManifestSecrets(data); changed {
-		st.YAML, st.Redacted = redacted, true
 	}
 	f, _, err := parseManifestDocument(data, cfg.Dir)
 	if err != nil {
@@ -397,100 +385,6 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 		st.Error = err.Error()
 	}
 	return st, nil
-}
-
-// redactManifestSecrets replaces a stored literal secret with
-// storedSecretMarker, so neither the API nor the page echoes it. A pure
-// `${VAR}` reference stays as it is: the reference is not the secret. The
-// boolean says that the text changed (ADR 0184).
-func redactManifestSecrets(data []byte) (string, bool) {
-	doc, root, err := yamlDocumentRoot(data)
-	if err != nil {
-		return string(data), false
-	}
-	changed := false
-	redact := func(section, key string) {
-		m := root
-		if section != "" {
-			m = mappingValue(root, section)
-		}
-		if m == nil {
-			return
-		}
-		node := mappingValue(m, key)
-		if node == nil || node.Kind != yaml.ScalarNode || node.Value == "" {
-			return
-		}
-		if referencePattern.MatchString(node.Value) {
-			return
-		}
-		node.Value, node.Tag, node.Style = storedSecretMarker, "!!str", 0
-		changed = true
-	}
-	redact("ui", "password")
-	redact("download", "token")
-	if !changed {
-		return string(data), false
-	}
-	out, err := marshalDocument(doc)
-	if err != nil {
-		return string(data), false
-	}
-	return string(out), true
-}
-
-// restoreManifestSecrets puts the stored value back where the raw text carries
-// the marker. A literal secret is therefore edited as a marker, never as
-// itself (ADR 0184).
-func restoreManifestSecrets(cfg *Config, data []byte) ([]byte, error) {
-	if !bytes.Contains(data, []byte(storedSecretMarker)) {
-		return data, nil
-	}
-	current, err := os.ReadFile(cfg.ManifestPath())
-	if err != nil {
-		return nil, errors.New("the file keeps a stored secret that is not readable; type the secret again")
-	}
-	doc, root, err := yamlDocumentRoot(data)
-	if err != nil {
-		return nil, err
-	}
-	_, currentRoot, err := yamlDocumentRoot(current)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the stored secret: %w", err)
-	}
-	var failed bool
-	restore := func(section, key string) {
-		m := root
-		if section != "" {
-			m = mappingValue(root, section)
-		}
-		if m == nil {
-			return // the section is absent, so there is nothing to restore
-		}
-		node := mappingValue(m, key)
-		if node == nil || node.Value != storedSecretMarker {
-			return
-		}
-		cur := currentRoot
-		if section != "" {
-			cur = mappingValue(currentRoot, section)
-		}
-		var stored *yaml.Node
-		if cur != nil {
-			stored = mappingValue(cur, key)
-		}
-		if stored == nil || stored.Value == "" || stored.Value == storedSecretMarker {
-			failed = true
-			return
-		}
-		node.Value, node.Tag, node.Style = stored.Value, "!!str", 0
-	}
-	restore("ui", "password")
-	restore("download", "token")
-	if failed {
-		return nil, errors.New("the stored secret is gone; type the secret again instead of the marker")
-	}
-	return marshalDocument(doc)
 }
 
 // yamlDocumentRoot parses data into a document and returns its mapping root. An
@@ -749,6 +643,9 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 	if state.ReadOnly {
 		return state, http.StatusForbidden, errConfigReadOnly
 	}
+	if body.Form == nil {
+		return state, http.StatusBadRequest, errors.New("form missing")
+	}
 	current, err := readCurrentFile(cfg.ManifestPath(), body.Hash, "manifest")
 	if err != nil {
 		return state, conflictStatus(err), err
@@ -760,18 +657,7 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 		}
 	}
 	var data []byte
-	switch {
-	case body.YAML != nil && body.Form != nil:
-		return state, http.StatusBadRequest, errors.New("send either the form or the raw YAML, not both")
-	case body.YAML != nil:
-		data = []byte(*body.YAML)
-		if data, err = restoreManifestSecrets(cfg, data); err != nil {
-			return state, http.StatusBadRequest, err
-		}
-	case body.Form != nil:
-		if !current.exists {
-			return state, http.StatusBadRequest, errors.New("there is no config/paperboy.yaml; save the raw YAML first")
-		}
+	if current.exists {
 		if state.Form == nil {
 			return state, http.StatusBadRequest, fmt.Errorf("the form cannot edit this file: %s", state.Error)
 		}
@@ -784,8 +670,12 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 			// The draft is the file itself; validate it before saying "saved".
 			data = current.data
 		}
-	default:
-		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")
+	} else {
+		// A missing manifest is created from the form, with format: 4.
+		data, err = createManifestData(body.Form)
+		if err != nil {
+			return state, http.StatusBadRequest, err
+		}
 	}
 	if err := checkManifestDocument(data, cfg.Dir); err != nil {
 		return state, http.StatusBadRequest, err
@@ -801,6 +691,18 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 		return state, http.StatusInternalServerError, err
 	}
 	return next, 0, nil
+}
+
+// createManifestData writes a missing manifest from the form. A new instance
+// needs format: 4, because the loader rejects a tree without it (ADR 0183).
+func createManifestData(want *manifestForm) ([]byte, error) {
+	doc, root, err := yamlDocumentRoot(nil)
+	if err != nil {
+		return nil, err
+	}
+	setFormat(root, FormatVersion)
+	applyManifestForm(root, want, &manifestFormState{})
+	return marshalDocument(doc)
 }
 
 // envText writes the env map as KEY=value lines, sorted by key.
@@ -965,10 +867,11 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 		return pluginState{}, err
 	}
 	st := pluginState{Kind: "plugin", Name: name, Path: relativePath(cfg, path),
-		YAML: string(data), Missing: missing, ReadOnly: !writableFor(cfg.PluginConfigPath(name))}
+		Missing: missing, ReadOnly: !writableFor(cfg.PluginConfigPath(name))}
 	if !missing {
 		st.Hash = fileHash(data)
 	}
+	st.Versions = pluginVersions(cfg.PluginsDir, name)
 	f, err := parsePluginDocument(name, data)
 	if err != nil {
 		st.Error = err.Error()
@@ -1011,31 +914,24 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 			hash: fileHash(current.data),
 		}
 	}
+	if body.Form == nil {
+		return state, http.StatusBadRequest, errors.New("form missing")
+	}
+	have := &pluginFormState{}
+	if current.exists {
+		if state.Form == nil {
+			return state, http.StatusBadRequest, fmt.Errorf("the form cannot edit this file: %s", state.Error)
+		}
+		have = state.Form
+	}
 	var data []byte
-	switch {
-	case body.YAML != nil && body.Form != nil:
-		return state, http.StatusBadRequest, errors.New("send either the form or the raw YAML, not both")
-	case body.YAML != nil:
-		data = []byte(*body.YAML)
-	case body.Form != nil:
-		have := &pluginFormState{}
-		if current.exists {
-			if state.Form == nil {
-				return state, http.StatusBadRequest, fmt.Errorf("the form cannot edit this file: %s", state.Error)
-			}
-			have = state.Form
-		}
-		var changed bool
-		data, changed, err = mergePluginForm(current.data, body.Form, have)
-		if err != nil {
-			return state, http.StatusBadRequest, err
-		}
-		if !changed && current.exists {
-			// The draft is the file itself; validate it before saying "saved".
-			data = current.data
-		}
-	default:
-		return state, http.StatusBadRequest, errors.New("nothing to save: send form or yaml")
+	data, changed, err := mergePluginForm(current.data, body.Form, have)
+	if err != nil {
+		return state, http.StatusBadRequest, err
+	}
+	if !changed && current.exists {
+		// The draft is the file itself; validate it before saying "saved".
+		data = current.data
 	}
 	f, err := parsePluginDocument(name, data)
 	if err != nil {
@@ -1114,16 +1010,6 @@ func (p *pluginFormState) OrBlank() *pluginFormState {
 		return &pluginFormState{}
 	}
 	return p
-}
-
-// historySummary counts the versions of one object and names the newest one,
-// for the title line of an editor (ADR 0184).
-func (s *Server) historySummary(cfg *Config, kind, label string) (int, string) {
-	versions, err := historyVersions(cfg, kind, label, timezoneOf(cfg))
-	if err != nil || len(versions) == 0 {
-		return 0, ""
-	}
-	return len(versions), versions[0].TimeText
 }
 
 // API handlers.

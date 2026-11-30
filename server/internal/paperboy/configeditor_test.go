@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// configServer builds a v4 instance with a real manifest, one display type and
-// optional extra files, then loads it as the server does. The config editor
+// configEditorServer builds a v4 instance with a real manifest, one display type
+// and optional extra files, then loads it as the server does. The config editor
 // needs the file on disk, not a configuration built in code.
 func configEditorServer(t *testing.T, manifest string, extra map[string]string) *Server {
 	t.Helper()
@@ -50,6 +50,15 @@ firmware:
   update: auto
 `
 
+func mustReadFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 // probeLeftBehind reports whether the writability probe left a file.
 func probeLeftBehind(t *testing.T, dir string) bool {
 	t.Helper()
@@ -63,15 +72,6 @@ func probeLeftBehind(t *testing.T, dir string) bool {
 		}
 	}
 	return false
-}
-
-func mustReadFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func lastHistoryMeta(t *testing.T, cfg *Config, kind, label string) historyMeta {
@@ -141,7 +141,7 @@ func TestManifestEditorWritesWithHistory(t *testing.T) {
 		t.Fatalf("the old language stayed:\n%s", written)
 	}
 	m := lastHistoryMeta(t, cfg, historyConfig, manifestHistoryLabel)
-	if m.Source != historySourceUI || m.Path != "config/paperboy.yaml" || stringOfFile(t, cfg, historyConfig, manifestHistoryLabel) != old {
+	if m.Source != historySourceUI || m.Path != "config/paperboy.yaml" || stringOfHistory(t, cfg, historyConfig, manifestHistoryLabel) != old {
 		t.Fatalf("history: %+v", m)
 	}
 	if state.Hash == fileHash([]byte(old)) || state.Hash != fileHash([]byte(written)) {
@@ -149,51 +149,19 @@ func TestManifestEditorWritesWithHistory(t *testing.T) {
 	}
 }
 
-func stringOfFile(t *testing.T, cfg *Config, kind, label string) string {
+func stringOfHistory(t *testing.T, cfg *Config, kind, label string) string {
 	t.Helper()
-	versions, err := historyVersions(cfg, kind, label, time.UTC)
-	if err != nil || len(versions) == 0 {
-		t.Fatalf("versions: %v", err)
+	dir := historyDir(cfg, kind, label)
+	names, err := historyMetas(dir)
+	if err != nil || len(names) == 0 {
+		t.Fatalf("history: %v", err)
 	}
-	version, err := readHistoryVersion(cfg, kind, label, versions[0].Stamp, time.UTC)
+	stamp := strings.TrimSuffix(names[len(names)-1], ".json")
+	data, err := os.ReadFile(filepath.Join(dir, stamp+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(version.Content)
-}
-
-// TestManifestEditorRejectsParseError checks that a parse error names its line
-// and leaves the file unchanged.
-func TestManifestEditorRejectsParseError(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	cfg := s.config()
-	old := mustReadFile(t, cfg.ManifestPath())
-	var state manifestState
-	request(t, s, http.MethodGet, "/api/config", nil, &state)
-	bad := "format: 4\n  language: de\n"
-	rec := request(t, s, http.MethodPut, "/api/config", manifestSave{Hash: state.Hash, YAML: &bad}, nil)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "line") {
-		t.Fatalf("parse error: %d %s", rec.Code, rec.Body)
-	}
-	if mustReadFile(t, cfg.ManifestPath()) != old {
-		t.Fatal("a rejected save changed the file")
-	}
-	if historyCount(t, cfg, historyConfig, manifestHistoryLabel) != 0 {
-		t.Fatal("a rejected save kept a version")
-	}
-}
-
-// TestManifestEditorKeepsFormat puts the manifest read-only in the form and
-// refuses a raw change of format (ADR 0183).
-func TestManifestEditorKeepsFormat(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	var state manifestState
-	request(t, s, http.MethodGet, "/api/config", nil, &state)
-	raw := "format: 3\nlanguage: de\ntimezone: Europe/Berlin\n"
-	rec := request(t, s, http.MethodPut, "/api/config", manifestSave{Hash: state.Hash, YAML: &raw}, nil)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "format: 4 is missing") {
-		t.Fatalf("format: %d %s", rec.Code, rec.Body)
-	}
+	return string(data)
 }
 
 // TestManifestEditorConflictRefusesAStaleHash checks the 409 of the write
@@ -251,7 +219,7 @@ ui:
 			t.Fatalf("the answer echoes %q: %s", secret, rec.Body)
 		}
 	}
-	if strings.Contains(rec.Body.String(), "${PAPERBOY_TEST_TOKEN}") == false {
+	if !strings.Contains(rec.Body.String(), "${PAPERBOY_TEST_TOKEN}") {
 		t.Fatal("the reference itself is safe and must be shown")
 	}
 
@@ -286,52 +254,12 @@ ui:
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "PAPERBOY_MISSING_TOKEN") {
 		t.Fatalf("unset variable: %d %s", rec.Code, rec.Body)
 	}
-	// It stays raw: the file never holds a resolved value.
 	if !strings.Contains(mustReadFile(t, cfg.ManifestPath()), "${PAPERBOY_TEST_TOKEN}") {
 		t.Fatal("the reference was replaced")
 	}
 }
 
 func strPtr(s string) *string { return &s }
-
-// authRequest is request with the UI password, for an instance that protects
-// its UI.
-func authRequest(t *testing.T, s *Server, password, method, path string, body any, out any) *httptest.ResponseRecorder {
-	t.Helper()
-	var reader *bytes.Reader
-	switch b := body.(type) {
-	case nil:
-		reader = bytes.NewReader(nil)
-	case string:
-		reader = bytes.NewReader([]byte(b))
-	default:
-		data, err := json.Marshal(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reader = bytes.NewReader(data)
-	}
-	req := httptest.NewRequest(method, path, reader)
-	req.SetBasicAuth("paperboy", password)
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, req)
-	if out != nil && rec.Code == http.StatusOK {
-		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
-			t.Fatalf("%s %s: %v (%s)", method, path, err, rec.Body)
-		}
-	}
-	return rec
-}
-
-// writePluginProgram puts an executable program into bin/plugins, so the
-// resolver finds it.
-func writePluginProgram(t *testing.T, path string) {
-	t.Helper()
-	writePageFile(t, path, "program")
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // TestManifestEditorRemovesEmptyKeys checks that an empty form field removes
 // the key, so the runtime default applies, and that the section goes with its
@@ -356,7 +284,7 @@ func TestManifestEditorRemovesEmptyKeys(t *testing.T) {
 		}
 	}
 	if !strings.Contains(written, "defaults:") {
-		t.Fatalf("the comment or the section is gone:\n%s", written)
+		t.Fatalf("the section or the comment is gone:\n%s", written)
 	}
 }
 
@@ -427,8 +355,7 @@ func TestManifestEditorAtomicReplace(t *testing.T) {
 }
 
 // TestManifestEditorNoJSPage checks the server-rendered form: the fields carry
-// the file values, the raw tab carries the text, and the page has one main
-// element (ADR 0152, 0184).
+// the file values and the form saves without JavaScript (ADR 0152, 0184).
 func TestManifestEditorNoJSPage(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
 	rec := htmlRequest(t, s, "/ui/config")
@@ -438,15 +365,17 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`<form id="manifest-form" method="post" action="/ui/config">`,
-		`<input type="hidden" name="mode" value="form">`,
 		`<input name="timezone" value="Europe/Berlin"`,
 		`<option value="de" selected>de</option>`,
-		`<textarea class="code" name="yaml" spellcheck="false"># the instance manifest`,
-		`href="/ui/history/config/paperboy"`,
 		`<a href="/ui/config" class="active" aria-current="page">Manifest</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the page lacks %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{`name="yaml"`, `name="mode"`, "<textarea class=\"code\""} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("the page still carries the raw editor (%q):\n%s", unwanted, body)
 		}
 	}
 	if strings.Count(body, "<main") != 1 {
@@ -454,15 +383,22 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 	}
 
 	// The form fills the file without JavaScript.
-	form := url.Values{"mode": {"form"}, "hash": {readHash(t, s)}, "language": {"en"}, "timezone": {"Europe/Berlin"},
+	values := url.Values{"hash": {readHash(t, s)}, "language": {"en"}, "timezone": {"Europe/Berlin"},
 		"refresh": {"5m"}, "firmware_update": {"auto"}, "ui_hosts": {"paperboy.local"}}
-	rec = formRequest(t, s, http.MethodPost, "/ui/config", form)
+	rec = formRequest(t, s, http.MethodPost, "/ui/config", values)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/config?saved=1" {
 		t.Fatalf("form save: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
 	if !strings.Contains(mustReadFile(t, s.config().ManifestPath()), "language: en") {
 		t.Fatal("the form did not save")
 	}
+}
+
+func readHash(t *testing.T, s *Server) string {
+	t.Helper()
+	var state manifestState
+	request(t, s, http.MethodGet, "/api/config", nil, &state)
+	return state.Hash
 }
 
 func readPluginHash(t *testing.T, s *Server, name string) string {
@@ -472,11 +408,43 @@ func readPluginHash(t *testing.T, s *Server, name string) string {
 	return state.Hash
 }
 
-func readHash(t *testing.T, s *Server) string {
+// writePluginProgram puts an executable program into bin/plugins, so the
+// resolver finds it.
+func writePluginProgram(t *testing.T, path string) {
 	t.Helper()
-	var state manifestState
-	request(t, s, http.MethodGet, "/api/config", nil, &state)
-	return state.Hash
+	writePageFile(t, path, "program")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// authRequest is request with the UI password, for an instance that protects
+// its UI.
+func authRequest(t *testing.T, s *Server, password, method, path string, body any, out any) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader *bytes.Reader
+	switch b := body.(type) {
+	case nil:
+		reader = bytes.NewReader(nil)
+	case string:
+		reader = bytes.NewReader([]byte(b))
+	default:
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	req := httptest.NewRequest(method, path, reader)
+	req.SetBasicAuth("paperboy", password)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if out != nil && rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			t.Fatalf("%s %s: %v (%s)", method, path, err, rec.Body)
+		}
+	}
+	return rec
 }
 
 func formRequest(t *testing.T, s *Server, method, path string, values url.Values) *httptest.ResponseRecorder {
@@ -541,7 +509,7 @@ func TestPluginConfigEditor(t *testing.T) {
 	}
 	var current pluginState
 	request(t, s, http.MethodGet, "/api/config/plugins/weather", nil, &current)
-	values := url.Values{"mode": {"form"}, "hash": {current.Hash}, "version": {"v1.2.3"}, "timeout": {"45s"},
+	values := url.Values{"hash": {current.Hash}, "version": {"v1.2.3"}, "timeout": {"45s"},
 		"env": {"PROXY=http://proxy:3128\nEXTRA=1\n"}, "config": {current.Form.Config}}
 	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/weather", values)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/config/plugins/weather?saved=1" {
@@ -551,29 +519,26 @@ func TestPluginConfigEditor(t *testing.T) {
 		t.Fatal("the form save did not write the plugin file")
 	}
 
-	// An unknown key is refused with the loader's line hint.
-	hash := readPluginHash(t, s, "weather")
-	bad := "timeout: 30s\nnope: 1\n"
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/weather", pluginSave{Hash: hash, YAML: &bad}, nil)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "line") {
-		t.Fatalf("unknown key: %d %s", rec.Code, rec.Body)
-	}
-
-	// A file that does not parse still reads, so the raw tab repairs it.
+	// A file that does not parse reads with its error and a blank form.
 	writePageFile(t, s.config().PluginConfigPath("weather"), "nope: 1\n")
-	rec = request(t, s, http.MethodGet, "/api/config/plugins/weather", nil, &state)
-	if rec.Code != http.StatusOK || state.Error == "" || state.YAML == "" {
-		t.Fatalf("broken file: %d %+v", rec.Code, state)
+	var broken pluginState
+	rec = request(t, s, http.MethodGet, "/api/config/plugins/weather", nil, &broken)
+	if rec.Code != http.StatusOK || broken.Error == "" || broken.Form != nil {
+		t.Fatalf("broken file: %d %+v", rec.Code, broken)
+	}
+	page = htmlRequest(t, s, "/ui/config/plugins/weather")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Repair the file by hand") {
+		t.Fatalf("the page hides the broken file: %d", page.Code)
 	}
 
 	// A new name only resolves when a program exists.
-	empty := ""
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/unknown", pluginSave{YAML: &empty}, nil)
+	empty := &pluginForm{}
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/unknown", pluginSave{Create: true, Form: empty}, nil)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not resolvable") {
 		t.Fatalf("unresolvable create: %d %s", rec.Code, rec.Body)
 	}
 	writePluginProgram(t, filepath.Join(l.PluginsDir, "plain"))
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/plain", pluginSave{YAML: &empty}, &state)
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/plain", pluginSave{Create: true, Form: empty}, &state)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
@@ -581,7 +546,7 @@ func TestPluginConfigEditor(t *testing.T) {
 		t.Fatalf("created state: %+v", state)
 	}
 	// The built-in name stays reserved.
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/paperboy", pluginSave{YAML: &empty}, nil)
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/paperboy", pluginSave{Create: true, Form: empty}, nil)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "reserved") {
 		t.Fatalf("reserved name: %d %s", rec.Code, rec.Body)
 	}
@@ -591,20 +556,25 @@ func TestPluginConfigEditor(t *testing.T) {
 // save error on a plugin file too.
 func TestPluginConfigUnsetVariableRefusesSave(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
-	empty := ""
-	rec := request(t, s, http.MethodPut, "/api/config/plugins/calendar", pluginSave{YAML: &empty}, nil)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("create without a program: %d %s", rec.Code, rec.Body)
-	}
 	l := layoutOf(s.config().Dir)
 	writePluginProgram(t, filepath.Join(l.PluginsDir, "calendar"))
-	body := "config:\n  password: ${PAPERBOY_CALDAV_PASSWORD}\n"
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/calendar", pluginSave{YAML: &body}, nil)
+	// The editor warns before a save when the reference does not resolve.
+	writePageFile(t, s.config().PluginConfigPath("calendar"), "config:\n  password: ${PAPERBOY_CALDAV_PASSWORD}\n")
+	var warned pluginState
+	request(t, s, http.MethodGet, "/api/config/plugins/calendar", nil, &warned)
+	if !strings.Contains(warned.Error, "PAPERBOY_CALDAV_PASSWORD") {
+		t.Fatalf("the editor hides the unset variable: %+v", warned)
+	}
+	if err := os.Remove(s.config().PluginConfigPath("calendar")); err != nil {
+		t.Fatal(err)
+	}
+	body := &pluginForm{Config: "password: ${PAPERBOY_CALDAV_PASSWORD}\n"}
+	rec := request(t, s, http.MethodPut, "/api/config/plugins/calendar", pluginSave{Create: true, Form: body}, nil)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "PAPERBOY_CALDAV_PASSWORD") {
 		t.Fatalf("unset variable: %d %s", rec.Code, rec.Body)
 	}
 	t.Setenv("PAPERBOY_CALDAV_PASSWORD", "x")
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/calendar", pluginSave{YAML: &body}, nil)
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/calendar", pluginSave{Create: true, Form: body}, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("set variable: %d %s", rec.Code, rec.Body)
 	}
@@ -643,265 +613,6 @@ func TestConfigSaveReloads(t *testing.T) {
 	}
 	if time.Duration(after["two"].Timeout) != 20*time.Second || after["two"].Version != before["two"].Version {
 		t.Fatalf("an unchanged plugin changed: %+v", after["two"])
-	}
-}
-
-// TestHistoryRestoreEveryKind restores one version of every kind through the
-// normal write path and checks the content, the undoable write and the hash
-// check (ADR 0184).
-func TestHistoryRestoreEveryKind(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	cfg := s.config()
-	l := layoutOf(cfg.Dir)
-	writePluginProgram(t, filepath.Join(l.PluginsDir, "weather"))
-	// Every kind has a current file and an older version with other, valid
-	// content.
-	type fixture struct {
-		kind, label, file, current, older string
-	}
-	fixtures := []fixture{
-		{historyConfig, manifestHistoryLabel, "config/paperboy.yaml", baseManifest,
-			"format: 4\nlanguage: en\n"},
-		{historyPlugins, "weather", "config/plugins/weather.yaml", "timeout: 10s\n", "timeout: 5s\n"},
-		{historyPages, "start", "config/pages/start.yaml",
-			"title: Start\nkind: image\ngrid: [1, 1]\ncells:\n  - { at: [0, 0], span: [1, 1], widget: paperboy/text, args: { text: x } }\n",
-			"title: Older\nkind: image\ngrid: [1, 1]\ncells:\n  - { at: [0, 0], span: [1, 1], widget: paperboy/text, args: { text: x } }\n"},
-		{historyPlans, "tour", "config/plans/tour.yaml", "pages: [start]\n", "pages: [start]\non_refresh: first\n"},
-		{historyDevices, "flur", "config/devices/flur.yaml",
-			"display_type: small\nmac: \"AA:BB:CC:DD:EE:01\"\n",
-			"display_type: small\nmac: \"AA:BB:CC:DD:EE:02\"\n"},
-		{historyDisplays, "small", "config/displays/small.yaml",
-			"kind: image\nsize: [40, 20]\nppi: 125\n", "kind: image\nsize: [40, 20]\nppi: 126\n"},
-	}
-	for _, f := range fixtures {
-		path := filepath.Join(cfg.Dir, filepath.FromSlash(f.file))
-		writePageFile(t, path, f.current)
-		if err := s.recordHistory(cfg, f.kind, f.label, []byte(f.older), historySourceUI); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := LoadConfig(cfg.Dir); err != nil {
-		t.Fatalf("the fixtures do not load: %v", err)
-	}
-
-	for _, f := range fixtures {
-		versions, err := historyVersions(cfg, f.kind, f.label, time.UTC)
-		if err != nil || len(versions) == 0 {
-			t.Fatalf("%s: %v", f.kind, err)
-		}
-		var answer struct {
-			Restored string `json:"restored"`
-		}
-		rec := request(t, s, http.MethodPost, "/api/history/"+f.kind+"/"+url.PathEscape(f.label)+"/restore",
-			historyRestoreBody{Version: versions[0].Stamp, Hash: fileHash([]byte(f.current))}, &answer)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s restore: %d %s", f.kind, rec.Code, rec.Body)
-		}
-		path := filepath.Join(cfg.Dir, filepath.FromSlash(f.file))
-		if got := mustReadFile(t, path); got != f.older {
-			t.Fatalf("%s content: %q", f.kind, got)
-		}
-		// The replaced content is now a version, so the restore can be undone.
-		if newest := stringOfFile(t, cfg, f.kind, f.label); newest != f.current {
-			t.Fatalf("%s: the replaced content is not the newest version: %q", f.kind, newest)
-		}
-	}
-
-	// A stale hash refuses the restore and leaves the file alone.
-	versions, _ := historyVersions(cfg, historyPages, "start", time.UTC)
-	path := filepath.Join(cfg.Pages, "start.yaml")
-	before := mustReadFile(t, path)
-	rec := request(t, s, http.MethodPost, "/api/history/pages/start/restore",
-		historyRestoreBody{Version: versions[0].Stamp, Hash: fileHash([]byte("stale"))}, nil)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("stale restore: %d %s", rec.Code, rec.Body)
-	}
-	if mustReadFile(t, path) != before {
-		t.Fatal("a refused restore changed the file")
-	}
-}
-
-// TestHistoryRestoreDedupes checks that restoring the content a file already
-// has adds no version and writes nothing.
-func TestHistoryRestoreDedupes(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	cfg := s.config()
-	current := mustReadFile(t, cfg.ManifestPath())
-	if err := s.recordHistory(cfg, historyConfig, manifestHistoryLabel,
-		[]byte("format: 4\nlanguage: en\n"), historySourceUI); err != nil {
-		t.Fatal(err)
-	}
-	versions, _ := historyVersions(cfg, historyConfig, manifestHistoryLabel, time.UTC)
-	// The newest version is the older content; restores it once.
-	rec := request(t, s, http.MethodPost, "/api/history/config/paperboy/restore",
-		historyRestoreBody{Version: versions[0].Stamp, Hash: fileHash([]byte(current))}, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
-	}
-	count := historyCount(t, cfg, historyConfig, manifestHistoryLabel)
-	// A second restore of the same version is the current content: no write, no
-	// version.
-	rec = request(t, s, http.MethodPost, "/api/history/config/paperboy/restore",
-		historyRestoreBody{Version: versions[0].Stamp, Hash: fileHash([]byte("format: 4\nlanguage: en\n"))}, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("second restore: %d %s", rec.Code, rec.Body)
-	}
-	if got := historyCount(t, cfg, historyConfig, manifestHistoryLabel); got != count {
-		t.Fatalf("an identical restore added a version: %d -> %d", count, got)
-	}
-}
-
-// TestHistoryOrphanKeepsVersions lists an object whose file is gone and links
-// it from the System page (ADR 0184).
-func TestHistoryOrphanKeepsVersions(t *testing.T) {
-	s := configEditorServer(t, baseManifest, map[string]string{
-		"pages/gone.yaml": "title: Gone\nkind: image\ngrid: [1, 1]\ncells: []\n",
-	})
-	cfg := s.config()
-	if err := s.recordHistory(cfg, historyPages, "gone", []byte("title: Gone\n"), historySourceUI); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(cfg.Pages, "gone.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	objects, err := historyObjects(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, o := range objects {
-		if o.Kind == historyPages && o.Label == "gone" {
-			found = true
-			if !o.Orphan || o.Versions != 1 {
-				t.Fatalf("orphan: %+v", o)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("the orphan is not listed")
-	}
-	page := htmlRequest(t, s, "/ui/history")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/ui/history/pages/gone"`) ||
-		!strings.Contains(page.Body.String(), "gone</span>") {
-		t.Fatalf("the overview lacks the orphan: %d", page.Code)
-	}
-	// The System page links the same object.
-	maint := htmlRequest(t, s, "/ui/system/maintenance?preview=backups")
-	if !strings.Contains(maint.Body.String(), `href="/ui/history/pages/gone"`) {
-		t.Fatalf("the maintenance page does not link the orphan:\n%s", maint.Body.String())
-	}
-}
-
-// TestHistoryViewsReadOneVersion opens a version read-only and shows its
-// metadata.
-func TestHistoryViewsReadOneVersion(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	cfg := s.config()
-	if err := s.recordHistory(cfg, historyConfig, manifestHistoryLabel, []byte("format: 4\nlanguage: en\n"), historySourceUI); err != nil {
-		t.Fatal(err)
-	}
-	versions, _ := historyVersions(cfg, historyConfig, manifestHistoryLabel, time.UTC)
-	if len(versions) != 1 {
-		t.Fatalf("versions: %d", len(versions))
-	}
-	rec := htmlRequest(t, s, versions[0].URL)
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, "format: 4\nlanguage: en") ||
-		!strings.Contains(body, historySourceUI) || !strings.Contains(body, versions[0].Short) {
-		t.Fatalf("version page: %d\n%s", rec.Code, body)
-	}
-	if !strings.Contains(body, "Restore this version") {
-		t.Fatal("the version page has no restore button")
-	}
-	var out struct {
-		Version string `json:"version"`
-		Source  string `json:"source"`
-		YAML    string `json:"yaml"`
-	}
-	rec = request(t, s, http.MethodGet, "/api/history/config/paperboy/"+versions[0].Stamp, nil, &out)
-	if rec.Code != http.StatusOK || out.Version != versions[0].Stamp || out.Source != historySourceUI ||
-		out.YAML != "format: 4\nlanguage: en\n" {
-		t.Fatalf("API version: %d %+v", rec.Code, out)
-	}
-
-	// The restore button is a plain form, so it works without JavaScript.
-	rec = formRequest(t, s, http.MethodPost, "/ui/history/config/paperboy/restore",
-		url.Values{"version": {versions[0].Stamp}, "hash": {fileHash([]byte(baseManifest))}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("restore form: %d %s", rec.Code, rec.Body)
-	}
-	if got := mustReadFile(t, cfg.ManifestPath()); got != "format: 4\nlanguage: en\n" {
-		t.Fatalf("the form restore wrote %q", got)
-	}
-}
-
-// TestHistoryRejectsBadPaths keeps a restore inside the instance: an unknown
-// kind or label and a non-numeric version are refused.
-func TestHistoryRejectsBadPaths(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	for _, path := range []string{
-		"/api/history/secrets/x",
-		"/api/history/pages/Bad_Label",
-		"/api/history/config/other",
-	} {
-		if rec := request(t, s, http.MethodGet, path, nil, nil); rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
-			t.Fatalf("%s: %d", path, rec.Code)
-		}
-	}
-	rec := request(t, s, http.MethodPost, "/api/history/config/paperboy/restore",
-		historyRestoreBody{Version: "../x", Hash: ""}, nil)
-	if rec.Code != http.StatusNotFound && rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad stamp: %d %s", rec.Code, rec.Body)
-	}
-}
-
-// TestHistoryManifestUsesTheMigrationLayout finds the manifest version that a
-// v3 migration wrote with an empty label directly under state/history/config/
-// (ADR 0183, 0184), and shows the manifest as gone when its file is missing.
-func TestHistoryManifestUsesTheMigrationLayout(t *testing.T) {
-	s := configEditorServer(t, baseManifest, nil)
-	cfg := s.config()
-	when := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	if err := recordHistoryTo(cfg, historyConfig, "", []byte("format: 4\nlanguage: en\n"),
-		historySourceMigration, when); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(cfg.HistoryDir, historyConfig, "paperboy")); !os.IsNotExist(err) {
-		t.Fatalf("the manifest versions must stay directly under state/history/config/")
-	}
-	objects, err := historyObjects(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, o := range objects {
-		if o.Kind == historyConfig {
-			found = true
-			if o.Label != manifestHistoryLabel || o.Versions != 1 || o.Sources != historySourceMigration ||
-				o.Path != "config/paperboy.yaml" || o.Orphan {
-				t.Fatalf("manifest object: %+v", o)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("the migrated manifest version is not listed")
-	}
-
-	// The manifest is gone: its versions stay and the System card links them.
-	if err := os.Remove(cfg.ManifestPath()); err != nil {
-		t.Fatal(err)
-	}
-	section := s.backupSection(cfg, s.now(), time.UTC)
-	if len(section.Orphans) != 1 || section.Orphans[0].Kind != historyConfig || section.Orphans[0].Files != 1 {
-		t.Fatalf("backups: %+v", section.Orphans)
-	}
-	maint := htmlRequest(t, s, "/ui/system/maintenance?preview=backups")
-	if !strings.Contains(maint.Body.String(), `href="/ui/history/config/paperboy"`) {
-		t.Fatalf("the maintenance page does not link the manifest versions")
-	}
-	page := htmlRequest(t, s, "/ui/history")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `href="/ui/history/config/paperboy"`) {
-		t.Fatalf("the overview does not list the manifest")
 	}
 }
 
