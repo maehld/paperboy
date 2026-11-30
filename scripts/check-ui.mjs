@@ -590,6 +590,20 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(order().join(",") === "c,b,a", "Save changed the page order");
   check(triggerPages().join(",") === "c,b,a", "Save kept the old trigger page order: " + triggerPages().join(","));
 
+  // A lost pointerup with a marked gap is a cancel, not a drop.
+  press(0, 16);
+  move(70);
+  checkMarker("2:before", "a lost pointerup over a gap marked the wrong gap");
+  move(70, 0);
+  check(order().join(",") === "c,b,a", "a lost pointerup over a gap reordered the pages: " + order().join(","));
+  checkClean("a lost pointerup over a gap");
+  check(!window.document.getElementById("where").textContent.includes("unsaved changes"), "a lost pointerup over a gap marked the plan dirty");
+  press(0, 16);
+  move(70);
+  checkMarker("2:before", "a drag after a lost pointerup over a gap marked the wrong gap");
+  drop();
+  check(order().join(",") === "b,c,a", "a drag after a lost pointerup over a gap gave " + order().join(","));
+
   for (const failure of failures) problems.push(failure);
   if (problems.length) {
     for (const problem of problems) console.error(problem);

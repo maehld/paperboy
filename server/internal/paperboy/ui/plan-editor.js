@@ -369,8 +369,8 @@
     const d = pageDrag;
     if (!d || !samePointer(e, d)) return;
     if (e.buttons === 0) {
-      // The pointerup was lost; finish the drag instead of blocking the next.
-      pageDragEnd(e);
+      // A lost pointerup is not a drop: cancel and free the next drag.
+      pageDragCancel(e);
       return;
     }
     if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 4) return;
