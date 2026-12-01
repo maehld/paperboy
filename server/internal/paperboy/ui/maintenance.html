@@ -86,12 +86,13 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 <section class="card">
   <h2>Config history <span class="muted">{{.Backups.Dirs}} directories</span></h2>
   <p>Each save and each delete keeps up to ten versions under <code>state/history/</code>. A deleted page, plan, device, display type or plugin keeps its versions; this removes them.</p>
+  <div class="actions"><a class="button" href="/ui/system/maintenance/history">Browse versions</a></div>
   {{if eq .Preview "backups"}}
     {{if .Backups.Orphans}}
     <table class="cards">
-      <thead><tr><th>Kind</th><th>Object</th><th>Copies</th><th>Size</th><th>Newest</th></tr></thead>
+      <thead><tr><th>Kind</th><th>Object</th><th>Copies</th><th>Size</th><th>Newest</th><th></th></tr></thead>
       <tbody>
-      {{range .Backups.Orphans}}<tr><td data-label="Kind">{{.Kind}}</td><td class="file" data-label="Object">{{.Label}}</td><td class="num" data-label="Copies">{{.Files}}</td><td class="num" data-label="Size">{{.Size}}</td><td class="num" data-label="Newest">{{.Newest}}</td></tr>{{end}}
+      {{range .Backups.Orphans}}<tr><td data-label="Kind">{{.Kind}}</td><td class="file" data-label="Object">{{.Label}}</td><td class="num" data-label="Copies">{{.Files}}</td><td class="num" data-label="Size">{{.Size}}</td><td class="num" data-label="Newest">{{.Newest}}</td><td><a href="/ui/system/maintenance/history/{{.Kind}}/{{.Label}}">Versions</a></td></tr>{{end}}
       </tbody>
     </table>
     <div class="actions">
