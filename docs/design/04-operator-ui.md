@@ -8,7 +8,7 @@ The operator UI runs on the same listener as the device API. It shows what the i
 
 One layout renders the head, the top bar, the rail, the title line and the theme toggle for every page ([ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md), amended by [ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)). A page parses the layout with its own template and keeps its title and its styles.
 
-- The rail groups its entries. Overview, Pages and Plans stand without a head. *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugins, Firmware, Maintenance, Stats, the Styleguide and About ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md), [0184](../adr/0184-a-config-editor.md)). Below 64rem the rail wraps into a strip under the brand, and its foot becomes a second row.
+- The rail groups its entries. Overview, Pages and Plans stand without a head. *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugins, Firmware, Maintenance, Stats and About ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md), [0184](../adr/0184-a-config-editor.md)). Below 64rem the rail wraps into a strip under the brand, and its foot becomes a second row.
 - The top bar carries the logo lockup, the title line and the page actions. The rail foot carries the search hint, the build label and the theme link.
 - The title line replaces the breadcrumb and the editor bar ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)). It reads `Plans / Plan solar`, and the file follows as a muted hint. Every step but the current one is a link. The current object is the `h1`. Below 40rem the file, the status and the build disappear, and the secondary actions move into a `⋯` menu.
 - The shell owns the only `main` element. A page lays out its columns in a `div`, so a page rule never restyles the shell.
@@ -16,7 +16,6 @@ One layout renders the head, the top bar, the rail, the title line and the theme
 - The first entry is the overview. It names itself as `Overview` in the title line, and the lists reach it through the rail instead of a sub-navigation.
 - Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`. A rename asks for the name with its pattern, and a delete names the references and marks its button as danger.
 - `⌘K` or `Ctrl+K` opens the command palette. It searches the sections, the pages, the plans, the devices, the display types and the widgets. It reads the list APIs in the browser, so the server has no search route. The Search link at the foot of the rail opens the same palette; it names the shortcut of the platform.
-- `GET /ui/system/styleguide` renders every token and every component, so a change to the look has one page to check. It links the same stylesheets as the other pages, so it shows the theme in use.
 
 The routes name their object. `/ui/pages/{name}`, `/ui/plans/{name}`, `/ui/devices/{id}`, `/ui/devices/{id}/plan` and `/ui/display-types/{name}` open one object. The lists sit at `/ui/pages`, `/ui/plans`, `/ui/devices` and `/ui/display-types`. Downloads and Stats answer at `/ui/system/downloads` and `/ui/system/stats`. The routes of ADR 0068 and ADR 0076 are gone.
 
@@ -24,7 +23,7 @@ The config editor answers at `/ui/config`, `/ui/config/plugins` and `/ui/config/
 
 ## Look
 
-The UI looks like a well-printed instrument: paper, ink, hairlines, machine data in monospace, and colour only where it means something ([ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md)).
+The UI looks like a well-printed instrument: paper, ink, hairlines, machine data in monospace, and colour only where it means something ([ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md)). [08-operator-ui.md](08-operator-ui.md) owns the roles, the type scale and the components ([ADR 0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md)).
 
 `tokens.css` holds every value: colour, type scale, spacing, radius, shadow and motion. `ui.css` holds the components that every page shares. A page links both and keeps layout rules only, and it names no colour of its own.
 
@@ -85,7 +84,7 @@ The overview, the stats page and the two release trains poll themselves ([ADR 01
 
 ## About
 
-`GET /ui/system/about` is read-only and names what the installation runs. It shows the build label of the top bar again, with the full commit and its date, and the Go toolchain. The licence line links `LICENSE`, and the source line links the repository.
+`GET /ui/system/about` is read-only and names what the installation runs. It shows the build label of the top bar again, with the full commit and its date, and the Go toolchain. The licence line links `LICENSE`, the source line links the repository, and the style guide line links `docs/design/08-operator-ui.md` ([ADR 0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md)).
 
 One table lists every configured plugin with its version and its data source. A source the operator runs ("the operator's evcc") carries no link; a third-party service links its provider. A paragraph points to `docs/plugins` for the terms of each source. The built-in plugin has its own row, because it is never configured.
 

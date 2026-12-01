@@ -49,7 +49,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		{"/ui/system/firmware", "Firmware"},
 		{"/ui/system/maintenance", "Maintenance"},
 		{"/ui/system/stats", "Stats"},
-		{"/ui/system/styleguide", "Styleguide"},
+		{"/ui/system/about", "About"},
 	} {
 		rec := htmlRequest(t, s, page.path)
 		if rec.Code != http.StatusOK {
@@ -124,7 +124,7 @@ func TestListsNameThemselvesInTheBreadcrumb(t *testing.T) {
 		{"/ui/system/firmware", `<h1>Firmware</h1>`},
 		{"/ui/system/maintenance", `<h1>Maintenance</h1>`},
 		{"/ui/system/stats", `<h1>Stats</h1>`},
-		{"/ui/system/styleguide", `<h1>Styleguide</h1>`},
+		{"/ui/system/about", `<h1>About</h1>`},
 	} {
 		body := htmlRequest(t, s, page.path).Body.String()
 		if !strings.Contains(body, `<nav class="titleline"`) {
