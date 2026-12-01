@@ -18,7 +18,7 @@ func TestManualAlertOnNextSync(t *testing.T) {
 	displayPage(t, s, dev) // the first contact settles the rule
 
 	rec := request(t, s, http.MethodPost, "/api/devices/test/alert", nil, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui?alert=test" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/devices/test?alert=test" {
 		t.Fatalf("queue: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	s.lock("test")
@@ -119,15 +119,15 @@ func TestManualAlertRefused(t *testing.T) {
 	}
 }
 
-// TestDashboardOffersSignal checks the card: the button posts to the device,
+// TestDeviceEditorOffersSignal checks the card: the button posts to the device,
 // a queued request shows in the details, and a device without methods names why
-// it cannot signal.
-func TestDashboardOffersSignal(t *testing.T) {
+// it cannot signal (ADR 0189).
+func TestDeviceEditorOffersSignal(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	s.config().Devices[0].AlertMethods = &[]string{alertBeep}
 	planDevice(t, s)
 
-	body := request(t, s, http.MethodGet, "/ui", nil, nil).Body.String()
+	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
 	if !strings.Contains(body, `action="/api/devices/test/alert"`) {
 		t.Fatalf("the card must offer the form: %s", body)
 	}
@@ -137,13 +137,13 @@ func TestDashboardOffersSignal(t *testing.T) {
 	if rec := request(t, s, http.MethodPost, "/api/devices/test/alert", nil, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("queue: %d %s", rec.Code, rec.Body)
 	}
-	body = request(t, s, http.MethodGet, "/ui?alert=test", nil, nil).Body.String()
+	body = request(t, s, http.MethodGet, "/ui/devices/test?alert=test", nil, nil).Body.String()
 	if !strings.Contains(body, "Signal queued") || !strings.Contains(body, "queued just now") {
 		t.Fatalf("the card must confirm the request: %s", body)
 	}
 
 	s.config().Devices[0].AlertMethods = nil
-	body = request(t, s, http.MethodGet, "/ui", nil, nil).Body.String()
+	body = request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
 	if !strings.Contains(body, `title="Signal unavailable: the device file names no alert method: enable beep or blink"`) {
 		t.Fatalf("a silent device must name the reason in the tooltip: %s", body)
 	}

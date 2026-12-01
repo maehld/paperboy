@@ -40,14 +40,14 @@ func TestSyncReadings(t *testing.T) {
 		t.Fatalf("humidity: %+v", hum)
 	}
 
-	body := htmlRequest(t, s, "/ui").Body.String()
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{
 		"<dt>Readings</dt>",
 		`title="temperature, humidity"`,
 		"21.5 °C · 45 %",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q: %s", want, body)
+			t.Fatalf("device card misses %q: %s", want, body)
 		}
 	}
 
@@ -102,17 +102,17 @@ func TestDashboardReadingsStale(t *testing.T) {
 	dev := planDevice(t, s)
 	dev.req.Readings = []syncReading{{Name: "temperature", Value: at(21.5)}}
 	displayPage(t, s, dev)
-	if body := htmlRequest(t, s, "/ui").Body.String(); strings.Contains(body, "since") {
+	if body := htmlRequest(t, s, "/ui/devices/test").Body.String(); strings.Contains(body, "since") {
 		t.Fatalf("a fresh reading must carry no age: %s", body)
 	}
 
 	*now = now.Add(2 * time.Hour)
 	dev.req.Readings = nil
 	displayPage(t, s, dev)
-	body := htmlRequest(t, s, "/ui").Body.String()
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"21.5 °C", "since 2 h ago"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q: %s", want, body)
+			t.Fatalf("device card misses %q: %s", want, body)
 		}
 	}
 }

@@ -88,6 +88,13 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - A delete names the references and marks its button as danger.
 - The dialog carries the only backdrop and the only shadow of the interface.
 
+### Device card
+
+- One template renders the card on the overview and in the device editor ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)).
+- The overview shows the simple form: header, preview, plan, last contact and power.
+- The editor adds the details block and the *Plan preview*, *Virtual display* and *Signal* actions.
+- A click on the preview opens the zoom dialog. The dialog sits outside the polled region.
+
 ### Rail and title bar
 
 - The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
@@ -113,4 +120,4 @@ The palette uses `light-dark()`. `color-scheme` selects the branch, so a dark sy
 
 ## Decisions
 
-[ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md) (the design system and the rail) · [0153](../adr/0153-an-overview-page-and-a-grouped-rail.md) (the grouped rail) · [0156](../adr/0156-a-title-line-for-the-operator-shell.md) (the title line) · [0157](../adr/0157-drop-the-recent-widgets.md) (no recent widgets) · [0106](../adr/0106-self-updating-pages-with-htmx.md) (self-updating pages) · [0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md) (the style guide is a document)
+[ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md) (the design system and the rail) · [0153](../adr/0153-an-overview-page-and-a-grouped-rail.md) (the grouped rail) · [0156](../adr/0156-a-title-line-for-the-operator-shell.md) (the title line) · [0157](../adr/0157-drop-the-recent-widgets.md) (no recent widgets) · [0106](../adr/0106-self-updating-pages-with-htmx.md) (self-updating pages) · [0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md) (the style guide is a document) · [0191](../adr/0191-the-device-card-lives-in-the-device-editor.md) (the device card)

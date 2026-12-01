@@ -139,7 +139,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 
 | Nr. | Title | Status |
 |---|---|---|
-| [0040](0040-operator-dashboard.md) | Operator dashboard as a Go template | Accepted, implemented |
+| [0040](0040-operator-dashboard.md) | Operator dashboard as a Go template | Accepted, implemented; the device card superseded by [ADR-0191](0191-the-device-card-lives-in-the-device-editor.md) |
 | [0054](0054-plan-preview-in-the-web-ui.md) | Plan preview per device in the web UI | Accepted, implemented |
 | [0066](0066-page-and-plan-api.md) | A page and plan API for an editor | Accepted, implemented |
 | [0068](0068-page-editor-ui.md) | A page editor in the web UI | Accepted, implemented |
@@ -155,7 +155,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0094](0094-the-pages-list-is-a-list.md) | The pages list is a list | Accepted, implemented |
 | [0096](0096-a-password-for-the-operator-ui.md) | A password for the operator UI | Accepted, implemented; supersedes the "no token" decision of [ADR-0040](0040-operator-dashboard.md) and [ADR-0049](0049-plugin-widgets.md) for the operator UI; the device API keeps its key ([ADR-0042](0042-device-protocol.md)) |
 | [0104](0104-runtime-stats-in-the-web-ui.md) | Runtime stats in the web UI | Accepted, implemented |
-| [0106](0106-self-updating-pages-with-htmx.md) | Self-updating operator pages with htmx | Accepted, implemented; replaces the `<meta http-equiv="refresh">` of [ADR-0040](0040-operator-dashboard.md) for the dashboard, the stats page and the downloads page |
+| [0106](0106-self-updating-pages-with-htmx.md) | Self-updating operator pages with htmx | Accepted, implemented; replaces the `<meta http-equiv="refresh">` of [ADR-0040](0040-operator-dashboard.md) for the dashboard, the stats page and the downloads page, and polls the device card in the editor ([ADR-0191](0191-the-device-card-lives-in-the-device-editor.md)) |
 | [0116](0116-a-pixel-font-for-text-previews.md) | A pixel font for text previews | Accepted, implemented; builds on the board of [ADR-0074](0074-editor-board-shows-the-preview.md), the one stylesheet of [ADR-0076](0076-one-stylesheet-and-one-navigation.md), the virtual display of [ADR-0091](0091-virtual-display.md) and the text pages of [ADR-0111](0111-text-pages-from-plugin-values.md) |
 | [0123](0123-a-sample-device-in-previews.md) | A sample device in previews | Accepted, implemented; builds on the device status of [ADR-0115](0115-device-status-in-a-widget.md) and adds a computed `enum` to the argument values of [ADR-0055](0055-allowed-arg-values-and-gallery-form.md); its point 4 (the empty choice label) superseded by [ADR-0186](0186-the-empty-device-choice-reads-current.md) |
 | [0124](0124-the-playground-shows-image-display-types.md) | The Playground shows image display types only | Accepted, implemented; supersedes the sentence about the LCD block in [ADR-0074](0074-editor-board-shows-the-preview.md); the `text` action it left in the protocol is removed by [ADR-0125](0125-remove-the-text-widget-path.md) |
@@ -163,7 +163,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0136](0136-harden-the-operator-ui.md) | Harden the operator UI against framing and DNS rebinding | Accepted, implemented; amends the same-origin check of [ADR-0096](0096-a-password-for-the-operator-ui.md) with a host allowlist and response headers |
 | [0140](0140-an-explicit-devices-api-answer.md) | An explicit answer for the devices API | Accepted, implemented; replaces the embedded device state with a fixed field set |
 | [0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) | A design system and a rail for the operator UI | Accepted; amends the one-file rule and the flat navigation of [ADR-0076](0076-one-stylesheet-and-one-navigation.md), the variant flow follows in issue #384, the shell amended by [ADR-0156](0156-a-title-line-for-the-operator-shell.md), the recent widgets dropped by [ADR-0157](0157-drop-the-recent-widgets.md) |
-| [0153](0153-an-overview-page-and-a-grouped-rail.md) | An overview page and a grouped rail | Accepted, implemented; replaces the first rail entry and the sub-navigation of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) |
+| [0153](0153-an-overview-page-and-a-grouped-rail.md) | An overview page and a grouped rail | Accepted, implemented; replaces the first rail entry and the sub-navigation of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md); the device card superseded by [ADR-0191](0191-the-device-card-lives-in-the-device-editor.md) |
 | [0154](0154-split-the-release-trains-and-add-maintenance.md) | Split the release trains and add a maintenance page | Accepted, implemented; moves the cleanup of [ADR-0090](0090-download-cache-and-inventory.md) to its own page and adds the state and backup cleanup |
 | [0156](0156-a-title-line-for-the-operator-shell.md) | A title line for the operator shell | Accepted, implemented; amends the top bar, the editor action bars and the list heads of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) |
 | [0157](0157-drop-the-recent-widgets.md) | Drop the recent widgets from the palette | Accepted, implemented; keeps the pinned widgets of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) and removes the recent ones |
@@ -180,6 +180,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0186](0186-the-empty-device-choice-reads-current.md) | The empty device choice reads "current" | Accepted, implemented; supersedes point 4 of [ADR-0123](0123-a-sample-device-in-previews.md) |
 | [0187](0187-a-history-view-in-maintenance.md) | A history view in Maintenance | Accepted, implemented; shows the versions of [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) and restores one under the write rules of [ADR-0066](0066-page-and-plan-api.md) and [ADR-0184](0184-a-config-editor.md) |
 | [0189](0189-the-ui-style-lives-in-the-design-documents.md) | The UI style lives in the design documents | Accepted, implemented; supersedes the styleguide page of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) with [`08-operator-ui.md`](../design/08-operator-ui.md) |
+| [0191](0191-the-device-card-lives-in-the-device-editor.md) | The device card lives in the device editor | Accepted, implemented; supersedes the device-card part of [ADR-0040](0040-operator-dashboard.md) and [ADR-0153](0153-an-overview-page-and-a-grouped-rail.md), moves the alert redirect of [ADR-0142](0142-a-manual-alert-waits-for-the-next-sync.md) to the editor, and drops the battery and file panels of the device editor |
 
 ## Plugins
 

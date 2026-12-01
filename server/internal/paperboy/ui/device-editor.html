@@ -3,7 +3,10 @@
 <html lang="en">
 <head>
 {{template "head" .}}
+<meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
 <title>{{.ID}} · Device editor · Paperboy</title>
+<script src="/ui/htmx.js" defer></script>
+<script src="/ui/zoom.js" defer></script>
 <style>
 a { color: var(--pb-accent); }
 .error { margin: .5rem 0; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
@@ -14,10 +17,6 @@ a { color: var(--pb-accent); }
 label.field { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .3rem .5rem; align-items: center; font-size: .85rem; margin-bottom: .4rem; }
 label.field > span:first-child { color: var(--pb-ink-muted); }
 input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%; }
-.battery { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .4rem .8rem; }
-.battery label { display: flex; flex-direction: column; gap: .15rem; font-size: .8rem; color: var(--pb-ink-muted); }
-pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; font: .8rem/1.35 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: pre; }
-#links a { display: block; font-size: .88rem; padding: .1rem 0; }
 .log { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; font: .78rem/1.4 ui-monospace, Consolas, monospace; }
 .log li { padding: .2rem 0; border-top: 1px solid var(--pb-hairline); word-break: break-word; }
 .log time { color: var(--pb-ink-muted); }
@@ -56,20 +55,20 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
     </section>
   </div>
   <div class="col">
-    <section class="panel">
-      <h3>Battery warning</h3>
-      <div class="battery">
-        <label>warn_volts <input id="warn" type="number" step="0.01" min="0" max="5"></label>
-        <label>critical_volts <input id="critical" type="number" step="0.01" min="0" max="5"></label>
-        <label>hysteresis_volts <input id="hysteresis" type="number" step="0.01" min="0" max="5"></label>
-      </div>
-      <p class="hint">Empty values inherit <code>defaults.battery</code> of paperboy.yaml (ADR 0020).</p>
-    </section>
-    <section class="panel">
-      <h3>Links</h3>
-      <div id="links"></div>
-      <p class="hint">The preview shows the plan the device uses, page by page (ADR 0054).</p>
-    </section>
+    {{/* The card polls itself every 30 seconds, like the overview did: the
+         request is the editor again, but htmx swaps only the card, so an
+         opened Details block and the form keep their state (ADR 0106, 0189). */}}
+    {{if .Device}}
+    <div id="live"
+         hx-get="/ui/devices/{{.ID}}"
+         hx-select="#live > *"
+         hx-swap="innerMorph"
+         hx-trigger="every 30s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
+      {{template "device-card" .Device}}
+    </div>
+    {{else}}
+    <p class="empty">The card shows after the first save.</p>
+    {{end}}
     <section class="panel">
       <h3>Recent log</h3>
       {{if .Log}}
@@ -81,12 +80,10 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
       <p class="hint">No log lines yet. The device sends them with its next sync.</p>
       {{end}}
     </section>
-    <section class="panel">
-      <h3>File</h3>
-      <pre class="file" id="yaml"></pre>
-    </section>
   </div>
 </div>
+{{/* The dialog lives outside #live, so the poll does not close it (issue #398). */}}
+{{template "zoom-dialog" .}}
 <script id="device-data" type="application/json">{{.Data}}</script>
 <script src="/ui/dialog.js"></script>
 <script src="/ui/device-editor.js"></script>

@@ -333,18 +333,18 @@ func TestRuntimeCard(t *testing.T) {
 	}
 }
 
-// TestDashboardRuntime checks that the card names the estimate and its data,
+// TestDeviceCardRuntime checks that the card names the estimate and its data,
 // and that a fresh device says that it is still collecting.
-func TestDashboardRuntime(t *testing.T) {
+func TestDeviceCardRuntime(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	ma, percent := 0.0, 60.0
 	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}
 	displayPage(t, s, dev)
-	body := htmlRequest(t, s, "/ui").Body.String()
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"<dt>Runtime</dt>", "still collecting", "waiting for the second sample"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q: %s", want, body)
+			t.Fatalf("device card misses %q: %s", want, body)
 		}
 	}
 
@@ -354,10 +354,10 @@ func TestDashboardRuntime(t *testing.T) {
 		displayPage(t, s, dev)
 		percent -= 1.0 / 24
 	}
-	body = htmlRequest(t, s, "/ui").Body.String()
+	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"<dt>Runtime</dt>", "~58 d", "estimated", "2 d of data"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q after two days: %s", want, body)
+			t.Fatalf("device card misses %q after two days: %s", want, body)
 		}
 	}
 }

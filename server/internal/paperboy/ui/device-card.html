@@ -1,0 +1,73 @@
+{{/* The device card (ADR 0189). The overview shows it simple: the header, the
+     preview, the plan and the state. The device editor shows the same card in
+     full: the details block, the readings and the actions. One template keeps
+     the two in step; the view sets Full. */}}
+{{define "device-card"}}
+<section class="device-card" id="device-{{.ID}}">
+  <h2><a href="/ui/devices/{{.ID}}" title="Edit the device file">{{.ID}}</a> <span class="badge {{.Status}}">{{.Status}}</span></h2>
+  <div class="screen">
+  {{if .ImageURL}}
+  <button class="zoom" type="button" data-zoom data-kind="image" data-device="{{.ID}}" data-page="{{.Content}}"{{if .PageURL}} data-page-url="{{.PageURL}}"{{end}}{{if .ServedAgo}} data-served="{{.ServedAgo}}"{{end}} aria-label="Enlarge the page {{.Content}} of {{.ID}}">
+    <img class="preview" id="preview-{{.ID}}" src="{{.ImageURL}}" alt="" {{if .Width}}width="{{.Width}}" height="{{.Height}}"{{end}}>
+  </button>
+  {{else if .Text}}
+  <button class="zoom zoom-text" type="button" data-zoom data-kind="text" data-device="{{.ID}}" data-page="{{.Content}}"{{if .PageURL}} data-page-url="{{.PageURL}}"{{end}}{{if .ServedAgo}} data-served="{{.ServedAgo}}"{{end}} aria-label="Enlarge the text page of {{.ID}}">
+    <pre class="lcd">{{range $i, $l := .Text}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>
+  </button>
+  {{else}}
+  <p class="empty">{{.Waiting}}</p>
+  {{end}}
+  </div>
+  <dl>
+    <dt>Plan</dt>
+    <dd>{{if .PlanURL}}<a href="{{.PlanURL}}">{{.Plan}}</a>{{else}}{{.Plan}}{{end}}{{if .Trigger}} · {{.Trigger}}{{end}}</dd>
+    {{if .Content}}<dt>Showing</dt><dd>{{if .PageURL}}<a href="{{.PageURL}}">{{.Content}}</a>{{else}}{{.Content}}{{end}}{{if .ServedAgo}} · {{.ServedAgo}}{{end}}</dd>{{end}}
+    <dt>Last seen</dt>
+    <dd>{{.SeenAgo}}</dd>
+    <dt>Power</dt><dd class="oneline">{{.Power}}</dd>
+  </dl>
+  {{if .Full}}
+  <details class="more" id="details-{{.ID}}">
+    <summary>Details</summary>
+    <dl>
+      <dt>Type</dt><dd class="oneline">{{.Type}}{{if .Hardware}} <span class="muted">({{.Hardware}})</span>{{else}} <span class="muted">(hardware unknown)</span>{{end}}</dd>
+      {{if .Battery}}<dt>Battery</dt><dd>{{.Battery}}</dd>{{end}}
+      {{if .LastCharge}}<dt>Last charge</dt><dd>{{.LastCharge}}</dd>{{end}}
+      {{if .Runtime}}<dt>Runtime</dt><dd title="{{.RuntimeHint}}">{{.Runtime}}{{if .RuntimeNote}} <span class="muted">{{.RuntimeNote}}</span>{{end}}</dd>{{end}}
+      {{if .Readings}}<dt>Readings</dt><dd title="{{.ReadingsKeys}}">{{.Readings}}{{if .ReadingsSince}} <span class="muted">{{.ReadingsSince}}</span>{{end}}</dd>{{end}}
+      {{if .Refresh}}<dt>Refresh</dt><dd>{{.Refresh}}</dd>{{end}}
+      {{if .Actions}}<dt>Actions</dt><dd>{{.Actions}}</dd>{{end}}
+      {{if .Signal}}<dt>Signal</dt><dd>{{.Signal}}</dd>{{end}}
+      {{if .Address}}<dt>Address</dt><dd>{{.Address}}</dd>{{end}}
+      {{if .Firmware}}<dt>Firmware</dt><dd>{{.Firmware}}</dd>{{end}}
+    </dl>
+  </details>
+  <div class="actions">
+    <a href="/ui/devices/{{.ID}}/plan">Plan preview</a>
+    {{if .VirtualURL}}<a href="{{.VirtualURL}}">Virtual display</a>{{end}}
+    <form method="post" action="/api/devices/{{.ID}}/alert"{{if .Alert}} title="Signal unavailable: {{.Alert}}"{{end}}><button type="submit"{{if .Alert}} disabled{{end}}>Signal</button></form>
+  </div>
+  {{if .Alerted}}<p class="queued">Signal queued · the device signals at its next sync</p>{{end}}
+  {{if .Refused}}<p class="error">No signal: {{.Refused}}</p>{{end}}
+  {{end}}
+  {{if .Problem}}<p class="error">{{.Problem}} · <a href="/ui/devices/{{.ID}}">edit the device file</a></p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+</section>
+{{end}}
+
+{{/* The zoom dialog of a card preview (issue #398). It sits outside the polled
+     region, so a tick does not close it. */}}
+{{define "zoom-dialog"}}
+<dialog id="zoom" class="zoom">
+  <button class="zoom-close" type="button" data-close aria-label="Close">×</button>
+  <figure>
+    <img alt="">
+    <pre class="lcd" hidden></pre>
+    <figcaption>
+      <p class="zoom-title"><strong class="zoom-device"></strong> · <a class="zoom-page"></a></p>
+      <p class="zoom-served" hidden></p>
+    </figcaption>
+  </figure>
+</dialog>
+{{end}}

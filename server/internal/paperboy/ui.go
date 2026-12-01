@@ -20,7 +20,20 @@ import (
 //go:embed ui/index.html
 var dashboardTemplate string
 
-var dashboardTmpl = pageTemplate("dashboard", dashboardTemplate, nil)
+var dashboardTmpl = pageTemplateCards("dashboard", dashboardTemplate)
+
+// deviceCardTemplate is the one device card (ADR 0189). The overview renders
+// it simple, the device editor renders it full, so the two pages cannot drift
+// apart.
+//
+//go:embed ui/device-card.html
+var deviceCardTemplate string
+
+// pageTemplateCards parses a page that renders the device card, together with
+// the shared shell and the card templates.
+func pageTemplateCards(name, page string) *template.Template {
+	return template.Must(template.New(name).Parse(uiLayout + deviceCardTemplate + page))
+}
 
 // uiCSS is the stylesheet every operator page links, so the header, the action
 // bar and the buttons cannot drift apart between the pages (ADR 0076).
@@ -294,6 +307,7 @@ func (s *Server) handleUIArgsJS(w http.ResponseWriter, r *http.Request) {
 // so the template holds no formatting logic.
 type dashboardDevice struct {
 	ID            string
+	Full          bool   // the device editor shows the details and the actions (ADR 0189)
 	Status        string // ok, late, never or unregistered
 	Type          string // display type: the operator's label for the page layout
 	Hardware      string // hardware the device reports; empty until it registered
@@ -375,68 +389,18 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	cfg := s.config()
-	profiles := cfg.Profiles
 	loc := cfg.Timezone
 	if loc == nil {
 		loc = time.UTC
 	}
-	devices := map[string]*Device{}
-	for i := range cfg.Devices {
-		devices[cfg.Devices[i].ID] = &cfg.Devices[i]
-	}
+	devices := devicesByID(cfg)
 	// The alert form posts and redirects here: ?alert=<id> names the card that
 	// asked, and ?refused=<code> why the request was not taken (ADR 0142).
 	q := r.URL.Query()
 	cards := []dashboardDevice{}
 	for _, d := range s.deviceInfos() {
-		image, waiting := imageText(d, profiles[d.Profile].text())
-		runtimeValue, runtimeNote, runtimeHint := runtimeCard(d.Power, d.deviceState)
-		readingsValue, readingsKeys, readingsSince := readingsText(d.deviceState, now)
-		card := dashboardDevice{
-			ID:            d.ID,
-			Status:        d.Status,
-			Type:          d.Profile,
-			Hardware:      d.Hardware,
-			Plan:          planText(d.Plan),
-			PlanURL:       planURLFor(d.Plan),
-			Trigger:       d.Trigger,
-			Content:       contentText(d.deviceState),
-			PageURL:       pageURLFor(d.deviceState),
-			ImageURL:      image,
-			Waiting:       waiting,
-			Power:         powerText(d.Power, d.deviceState),
-			Battery:       batteryText(d.deviceState),
-			LastCharge:    chargeText(d.deviceState, now),
-			Runtime:       runtimeValue,
-			RuntimeNote:   runtimeNote,
-			RuntimeHint:   runtimeHint,
-			Readings:      readingsValue,
-			ReadingsKeys:  readingsKeys,
-			ReadingsSince: readingsSince,
-			Width:         profiles[d.Profile].Width,
-			Height:        profiles[d.Profile].Height,
-			Text:          d.LastText,
-			Refresh:       refreshText(d.deviceState, now, profiles[d.Profile].text()),
-			SeenAgo:       agoText(d.LastSeen, now),
-			Address:       d.ClientIP,
-			ServedAgo:     agoText(d.LastPageTime, now),
-			Firmware:      firmwareText(d),
-			Actions:       actionsText(devices[d.ID]),
-			Alert:         alertOffer(devices[d.ID], d),
-			Signal:        alertQueuedText(d.PendingAlert, now, loc),
-			Problem:       d.Problem,
-			Error:         d.LastError,
-			VirtualURL:    virtualURL(d.Plan, d.Profile),
-		}
-		if q.Get("alert") == d.ID {
-			// A code Paperboy does not know stays silent instead of claiming
-			// that the request was queued.
-			if code := q.Get("refused"); code != "" {
-				card.Refused = alertRefusalText(code)
-			} else {
-				card.Alerted = true
-			}
-		}
+		card := s.dashboardCard(cfg, d, now, devices, loc)
+		card.applyAlertQuery(q)
 		cards = append(cards, card)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -452,6 +416,78 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := dashboardTmpl.Execute(w, page); err != nil {
 		slog.Error("dashboard rendering failed", "error", err)
+	}
+}
+
+// devicesByID indexes the configured devices by their id, so a card can read
+// what the file decides and what only the runtime knows.
+func devicesByID(cfg *Config) map[string]*Device {
+	devices := map[string]*Device{}
+	for i := range cfg.Devices {
+		devices[cfg.Devices[i].ID] = &cfg.Devices[i]
+	}
+	return devices
+}
+
+// applyAlertQuery marks the card the alert form came back to: ?alert=<id>
+// names it, and ?refused=<code> why the request was not taken (ADR 0142). A
+// code Paperboy does not know stays silent instead of claiming that the request
+// was queued.
+func (card *dashboardDevice) applyAlertQuery(q url.Values) {
+	if q.Get("alert") != card.ID {
+		return
+	}
+	if code := q.Get("refused"); code != "" {
+		card.Refused = alertRefusalText(code)
+	} else {
+		card.Alerted = true
+	}
+}
+
+// dashboardCard builds one device card. The overview renders it simple, the
+// device editor renders the same card with Full, which adds the details and
+// the actions (ADR 0189). Both pages take their facts from the devices API, so
+// a status has exactly one implementation.
+func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices map[string]*Device, loc *time.Location) dashboardDevice {
+	profile := cfg.Profiles[d.Profile]
+	image, waiting := imageText(d, profile.text())
+	runtimeValue, runtimeNote, runtimeHint := runtimeCard(d.Power, d.deviceState)
+	readingsValue, readingsKeys, readingsSince := readingsText(d.deviceState, now)
+	return dashboardDevice{
+		ID:            d.ID,
+		Status:        d.Status,
+		Type:          d.Profile,
+		Hardware:      d.Hardware,
+		Plan:          planText(d.Plan),
+		PlanURL:       planURLFor(d.Plan),
+		Trigger:       d.Trigger,
+		Content:       contentText(d.deviceState),
+		PageURL:       pageURLFor(d.deviceState),
+		ImageURL:      image,
+		Waiting:       waiting,
+		Power:         powerText(d.Power, d.deviceState),
+		Battery:       batteryText(d.deviceState),
+		LastCharge:    chargeText(d.deviceState, now),
+		Runtime:       runtimeValue,
+		RuntimeNote:   runtimeNote,
+		RuntimeHint:   runtimeHint,
+		Readings:      readingsValue,
+		ReadingsKeys:  readingsKeys,
+		ReadingsSince: readingsSince,
+		Width:         profile.Width,
+		Height:        profile.Height,
+		Text:          d.LastText,
+		Refresh:       refreshText(d.deviceState, now, profile.text()),
+		SeenAgo:       agoText(d.LastSeen, now),
+		Address:       d.ClientIP,
+		ServedAgo:     agoText(d.LastPageTime, now),
+		Firmware:      firmwareText(d),
+		Actions:       actionsText(devices[d.ID]),
+		Alert:         alertOffer(devices[d.ID], d),
+		Signal:        alertQueuedText(d.PendingAlert, now, loc),
+		Problem:       d.Problem,
+		Error:         d.LastError,
+		VirtualURL:    virtualURL(d.Plan, d.Profile),
 	}
 }
 

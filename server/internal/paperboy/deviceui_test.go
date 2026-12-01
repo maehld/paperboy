@@ -51,17 +51,31 @@ func TestDeviceEditorPage(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`<script id="device-data" type="application/json">`, `"id":"kueche"`, `"displays":["lcd","small"]`,
-		`src="/ui/device-editor.js"`, `id="mac"`, `id="plan"`, `id="warn"`,
+		`src="/ui/device-editor.js"`, `id="mac"`, `id="plan"`,
+		// The overview card with its details and actions lives here now
+		// (ADR 0189), and it polls itself.
+		`class="device-card" id="device-kueche"`, `id="live"`, `hx-trigger="every 30s`,
+		`<summary>Details</summary>`, `action="/api/devices/kueche/alert"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("device page lacks %q:\n%s", want, body)
 		}
 	}
+	// The battery block and the raw file left the editor: the thresholds are
+	// code profiles and the card names the state (ADR 0183, 0189).
+	for _, gone := range []string{`id="warn"`, `id="links"`, `id="yaml"`} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("the editor must not carry %q:\n%s", gone, body)
+		}
+	}
 
 	// A device without a file opens as a new one, but only when asked for.
-	if rec := request(t, s, http.MethodGet, "/ui/devices/neu?new=1", nil, nil); rec.Code != http.StatusOK ||
-		!strings.Contains(rec.Body.String(), `"new":true`) {
+	rec = request(t, s, http.MethodGet, "/ui/devices/neu?new=1", nil, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"new":true`) {
 		t.Fatalf("new device: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), `class="device-card"`) {
+		t.Fatalf("a new device has no card yet:\n%s", rec.Body)
 	}
 	if rec := request(t, s, http.MethodGet, "/ui/devices/neu", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing device: %d %s", rec.Code, rec.Body)

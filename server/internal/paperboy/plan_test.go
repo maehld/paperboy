@@ -32,6 +32,8 @@ func planServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	writePageFile(t, filepath.Join(pages, "textseite.yaml"), "kind: text\ncells:\n  - {at: [0, 0], text: hi}\n")
 	plans := filepath.Join(dir, configDirName, plansDirName)
 	writePageFile(t, filepath.Join(plans, "zimmer.yaml"), planYAML)
+	// The device file, so its editor and its card answer like the instance does.
+	writeDeviceFile(t, dir, "test", "display_type: small\nmac: \""+planDeviceMAC+"\"\nplan: zimmer\n")
 
 	cfg := &Config{Dir: dir, Timezone: time.UTC,
 		Profiles: map[string]Profile{"small": {Width: 40, Height: 20, PPI: 125, Levels: 4}},

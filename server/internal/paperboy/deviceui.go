@@ -24,7 +24,7 @@ import (
 //go:embed ui/device-editor.html
 var deviceEditorTemplate string
 
-var deviceEditorTmpl = pageTemplate("device-editor", deviceEditorTemplate, nil)
+var deviceEditorTmpl = pageTemplateCards("device-editor", deviceEditorTemplate)
 
 //go:embed ui/device-editor.js
 var deviceEditorJS []byte
@@ -39,6 +39,7 @@ type deviceEditorView struct {
 	FileHint   string // devices/<id>.yaml in the title
 	New        bool
 	Error      string
+	Device     *dashboardDevice // the device card with its details and actions (ADR 0189)
 	Data       template.JS
 	Log        []deviceLogRow // the device's recent log, newest first (ADR 0171)
 }
@@ -107,6 +108,7 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 	if !missing {
 		st.Rename = &renameAction{URL: "/api/devices/" + url.PathEscape(id) + "/rename"}
 		v.Log = s.deviceLogRows(cfg, id)
+		v.Device = s.deviceCardOf(cfg, id, q)
 	}
 	plans, err := planFiles(cfg.Plans, cfg.Timezone)
 	if err != nil {
@@ -126,6 +128,43 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Data = template.JS(data)
 	renderDeviceEditor(w, v, http.StatusOK)
+}
+
+// deviceCardOf returns the full card of one configured device: the device
+// editor shows the same status as the overview, plus the details and the
+// actions (ADR 0189). It answers nil for an id no device file names.
+func (s *Server) deviceCardOf(cfg *Config, id string, q url.Values) *dashboardDevice {
+	loc := cfg.Timezone
+	if loc == nil {
+		loc = time.UTC
+	}
+	now := s.now()
+	devices := devicesByID(cfg)
+	for _, d := range s.deviceInfos() {
+		if d.ID != id {
+			continue
+		}
+		card := s.dashboardCard(cfg, d, now, devices, loc)
+		card.Full = true
+		card.applyAlertQuery(q)
+		return &card
+	}
+	// A device file that the running configuration does not carry yet (written
+	// on disk and not reloaded) still gets a card from the file alone.
+	if list, err := deviceFileList(cfg.DevicesDir); err == nil {
+		for _, f := range list {
+			if f.ID != id || f.Error != "" {
+				continue
+			}
+			dev := Device{ID: f.ID, Profile: f.Display, MAC: f.MAC, Plan: f.Plan}
+			d := deviceInfo{ID: f.ID, Profile: f.Display, MAC: f.MAC, Plan: f.Plan, Status: deviceStatus(dev, deviceState{}, now)}
+			card := s.dashboardCard(cfg, d, now, map[string]*Device{f.ID: &dev}, loc)
+			card.Full = true
+			card.applyAlertQuery(q)
+			return &card
+		}
+	}
+	return nil
 }
 
 // deviceLogRows renders the stored log of one device, newest first, for the
