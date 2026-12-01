@@ -33,6 +33,20 @@
     s.className = 'status' + (kind ? ' ' + kind : '');
   }
 
+  // showWarnings names the old keys the server read, so the operator knows
+  // that the next save writes the new form (ADR 0192).
+  function showWarnings(warnings) {
+    const note = el('plan-note');
+    if (!note) return;
+    note.innerHTML = '';
+    if (!warnings.length) return;
+    for (const text of warnings) {
+      const line = document.createElement('p');
+      line.textContent = text + ' — the next save writes the new key.';
+      note.appendChild(line);
+    }
+  }
+
   function updateWhere() {
     el('where').textContent = 'config/plans/' + state.name + '.yaml' +
       (state.isNew ? ' · not saved yet' : '') +
@@ -82,10 +96,28 @@
     };
   }
 
+  // asVisibility reads the written form: always, never, one window or a list
+  // of windows. The editor keeps a flag and a list, so the controls stay
+  // simple (ADR 0192).
+  function asVisibility(v) {
+    if (v === 'never') return { never: true, windows: [] };
+    if (!v || v === 'always') return { never: false, windows: [] };
+    return { never: false, windows: Array.isArray(v) ? v.map(String) : [String(v)] };
+  }
+
   function normalize(p) {
+    p.windows = Object.entries(p.windows || {})
+      .map(([name, span]) => ({
+        name,
+        from: (span && span.from) || '',
+        to: (span && span.to) || '',
+        weekdays: ((span && span.weekdays) || []).map(String),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
     p.pages = (p.pages || []).map((entry) => {
-      if (typeof entry === 'string') return { page: entry, hidden: false };
-      return { page: (entry && entry.page) || '', hidden: !!(entry && entry.hidden) };
+      if (typeof entry === 'string') return { page: entry, never: false, windows: [] };
+      const vis = asVisibility(entry && entry.visible);
+      return { page: (entry && entry.page) || '', never: vis.never, windows: vis.windows };
     });
     p.on_refresh = p.on_refresh || 'current';
     const refresh = p.refresh;
@@ -93,7 +125,7 @@
     else if (typeof refresh === 'string') p.refresh = { default: refresh, windows: [] };
     else p.refresh = {
       default: refresh.default || '',
-      windows: (refresh.windows || []).map((w) => ({ from: w.from || '', to: w.to || '', interval: w.interval || '' })),
+      windows: (refresh.windows || []).map((w) => ({ window: w.window || '', interval: w.interval || '' })),
     };
     p.triggers = (p.triggers || []).map((t) => {
       const when = Array.isArray(t.when) ? t.when : t.when ? [t.when] : [];
@@ -121,11 +153,26 @@
   // empty windows, durations and optional keys left out.
   function serialize() {
     const p = state.plan;
-    const out = { pages: p.pages.map((e) => (e.hidden ? { page: e.page, hidden: true } : e.page)) };
+    const out = {
+      pages: p.pages.map((e) => {
+        if (e.never) return { page: e.page, visible: 'never' };
+        if (e.windows.length) return { page: e.page, visible: e.windows.slice() };
+        return e.page;
+      }),
+    };
+    if (p.windows.length) {
+      const windows = {};
+      for (const w of p.windows) {
+        if (!w.name) continue;
+        windows[w.name] = { from: w.from, to: w.to };
+        if (w.weekdays.length) windows[w.name].weekdays = w.weekdays.slice();
+      }
+      out.windows = windows;
+    }
     if (p.on_refresh && p.on_refresh !== 'current') out.on_refresh = p.on_refresh;
     const windows = p.refresh.windows
-      .filter((w) => w.from && w.to && w.interval)
-      .map((w) => ({ from: w.from, to: w.to, interval: w.interval }));
+      .filter((w) => w.window && w.interval)
+      .map((w) => ({ window: w.window, interval: w.interval }));
     if (windows.length) {
       const refresh = { windows };
       if (p.refresh.default) refresh.default = p.refresh.default;
@@ -240,7 +287,7 @@
 
   function pageRow(entry, i) {
     const row = document.createElement('div');
-    row.className = 'page-row' + (entry.hidden ? ' hidden' : '');
+    row.className = 'page-row' + (entry.never || entry.windows.length ? ' limited' : '');
     const info = pageInfo(entry.page);
     if (entry.page && !info) row.classList.add('missing');
     const labels = document.createElement('span');
@@ -249,10 +296,10 @@
     name.className = 'name';
     name.textContent = entry.page || '(no page)';
     labels.appendChild(name);
-    if (entry.hidden) {
+    if (entry.never || entry.windows.length) {
       const flag = document.createElement('span');
       flag.className = 'flag';
-      flag.textContent = 'hidden';
+      flag.textContent = visibilityLabel(entry);
       labels.appendChild(flag);
     }
     const meta = document.createElement('span');
@@ -266,11 +313,7 @@
     row.append(
       handle,
       labels,
-      small(entry.hidden ? 'Show' : 'Hide', () => {
-        entry.hidden = !entry.hidden;
-        changed();
-        renderPages();
-      }, entry.hidden ? 'Put the page back into the rotation' : 'Take the page out of the rotation; only a trigger shows it'),
+      visibilityControl(entry),
       small('↑', i > 0 ? () => movePage(i, -1) : null),
       small('↓', i < state.plan.pages.length - 1 ? () => movePage(i, 1) : null),
       small('×', () => {
@@ -281,6 +324,52 @@
       }, 'Remove the page from the plan'),
     );
     return row;
+  }
+
+  // visibilityLabel names the visibility of a page entry.
+  function visibilityLabel(entry) {
+    return entry.never ? 'never' : entry.windows.join(', ');
+  }
+
+  // visibilityControl switches a page between always, never and the windows of
+  // the plan. Always is the empty choice; never and windows exclude each other.
+  function visibilityControl(entry) {
+    const wrap = document.createElement('span');
+    wrap.className = 'vis';
+    wrap.title = 'When this page is in the rotation';
+    const add = (label, checked, toggle) => {
+      const l = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = checked;
+      box.addEventListener('change', () => {
+        toggle();
+        changed();
+        renderPages();
+        renderTriggers();
+      });
+      const text = document.createElement('span');
+      text.textContent = label;
+      l.append(box, text);
+      wrap.appendChild(l);
+    };
+    add('always', !entry.never && !entry.windows.length, () => {
+      entry.never = false;
+      entry.windows = [];
+    });
+    add('never', entry.never, () => {
+      entry.never = !entry.never;
+      entry.windows = [];
+    });
+    for (const w of state.plan.windows) {
+      add(w.name, entry.windows.includes(w.name), () => {
+        entry.never = false;
+        const at = entry.windows.indexOf(w.name);
+        if (at >= 0) entry.windows.splice(at, 1);
+        else entry.windows.push(w.name);
+      });
+    }
+    return wrap;
   }
 
   // reorderPage moves one page entry to a new index; movePage and a drop use it.
@@ -437,11 +526,123 @@
     el('add-page').addEventListener('click', () => {
       const name = el('add-page-select').value;
       if (!name || !state.plan) return;
-      state.plan.pages.push({ page: name, hidden: false });
+      state.plan.pages.push({ page: name, never: false, windows: [] });
       changed();
       renderPages();
       renderTriggers();
     });
+  }
+
+  // ---- windows ----
+
+  function renderWindows() {
+    const box = el('window-list');
+    box.innerHTML = '';
+    if (state.readOnly || !state.plan) {
+      box.innerHTML = '<p class="hint">The file does not read as a plan; fix it by hand and reload.</p>';
+      return;
+    }
+    if (!state.plan.windows.length) {
+      box.innerHTML = '<p class="hint">No window; every page stays in the rotation.</p>';
+    }
+    state.plan.windows.forEach((w, i) => box.appendChild(windowDefinitionRow(w, i)));
+  }
+
+  function windowDefinitionRow(w, i) {
+    const row = document.createElement('div');
+    row.className = 'entry';
+    const head = document.createElement('div');
+    head.className = 'entry-head';
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = '#' + (i + 1);
+    const buttons = document.createElement('div');
+    buttons.className = 'buttons';
+    buttons.append(small('×', () => removeWindow(w), 'Remove the window from the plan'));
+    head.append(num, buttons);
+    row.appendChild(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'entry-grid';
+    const name = textInput(w.name, 'e.g. day');
+    name.addEventListener('change', () => renameWindow(w, name));
+    grid.appendChild(field('Name', name));
+    const from = timeInput(w.from);
+    from.addEventListener('change', () => {
+      w.from = from.value;
+      changed();
+      renderWarnings();
+    });
+    grid.appendChild(field('From', from));
+    const to = timeInput(w.to);
+    to.addEventListener('change', () => {
+      w.to = to.value;
+      changed();
+      renderWarnings();
+    });
+    grid.appendChild(field('To', to));
+    row.appendChild(grid);
+
+    const days = document.createElement('div');
+    days.className = 'days';
+    for (const key of DAYS) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = w.weekdays.includes(key);
+      box.addEventListener('change', () => {
+        const at = w.weekdays.indexOf(key);
+        if (at >= 0) w.weekdays.splice(at, 1);
+        else w.weekdays.push(key);
+        changed();
+        renderWarnings();
+      });
+      const text = document.createElement('span');
+      text.textContent = key;
+      label.append(box, text);
+      days.appendChild(label);
+    }
+    row.appendChild(days);
+    return row;
+  }
+
+  // renameWindow renames the definition and every page and refresh entry that
+  // names it, so the plan never points at a window that is gone.
+  function renameWindow(w, input) {
+    const next = input.value.trim();
+    if (next === w.name) return;
+    const mistake = !/^[a-z0-9-]{1,40}$/.test(next)
+      ? 'only a-z, 0-9 and -'
+      : next === 'always' || next === 'never'
+        ? 'always and never are visibilities, not windows'
+        : state.plan.windows.some((x) => x !== w && x.name === next)
+          ? next + ' already exists'
+          : '';
+    if (mistake) {
+      input.value = w.name;
+      setStatus('window ' + w.name + ': ' + mistake, 'error');
+      return;
+    }
+    for (const entry of state.plan.pages) {
+      entry.windows = entry.windows.map((n) => (n === w.name ? next : n));
+    }
+    for (const r of state.plan.refresh.windows) {
+      if (r.window === w.name) r.window = next;
+    }
+    w.name = next;
+    changed();
+    renderAll();
+  }
+
+  // removeWindow drops the definition and every reference to it.
+  function removeWindow(w) {
+    state.plan.windows = state.plan.windows.filter((x) => x !== w);
+    for (const entry of state.plan.pages) {
+      entry.windows = entry.windows.filter((n) => n !== w.name);
+    }
+    state.plan.refresh.windows = state.plan.refresh.windows.filter((r) => r.window !== w.name);
+    changed();
+    renderAll();
   }
 
   // ---- refresh ----
@@ -450,7 +651,7 @@
     if (state.readOnly || !state.plan) return;
     el('refresh-default').value = state.plan.refresh.default;
     el('on-refresh').value = state.plan.on_refresh;
-    const box = el('windows');
+    const box = el('refresh-windows-list');
     box.innerHTML = '';
     if (!state.plan.refresh.windows.length) {
       box.innerHTML = '<p class="hint">No window; the default applies all day.</p>';
@@ -483,18 +684,30 @@
 
     const grid = document.createElement('div');
     grid.className = 'entry-grid';
-    const from = timeInput(w.from);
-    from.addEventListener('change', () => {
-      w.from = from.value;
+    const select = document.createElement('select');
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'choose a window…';
+    select.appendChild(none);
+    for (const win of state.plan.windows) {
+      const option = document.createElement('option');
+      option.value = win.name;
+      option.textContent = win.name;
+      select.appendChild(option);
+    }
+    if (w.window && !state.plan.windows.some((x) => x.name === w.window)) {
+      const option = document.createElement('option');
+      option.value = w.window;
+      option.textContent = w.window + ' (not declared)';
+      select.appendChild(option);
+    }
+    select.value = w.window;
+    select.addEventListener('change', () => {
+      w.window = select.value;
       changed();
+      renderWarnings();
     });
-    grid.appendChild(field('From', from));
-    const to = timeInput(w.to);
-    to.addEventListener('change', () => {
-      w.to = to.value;
-      changed();
-    });
-    grid.appendChild(field('To', to));
+    grid.appendChild(field('Window', select));
     const interval = textInput(w.interval, 'e.g. 10m');
     interval.addEventListener('input', () => {
       w.interval = interval.value.trim();
@@ -517,7 +730,8 @@
   if (el('add-window')) {
     el('add-window').addEventListener('click', () => {
       if (!state.plan) return;
-      state.plan.refresh.windows.push({ from: '08:00', to: '16:00', interval: '10m' });
+      const first = state.plan.windows[0];
+      state.plan.refresh.windows.push({ window: first ? first.name : '', interval: '10m' });
       changed();
       renderRefresh();
     });
@@ -530,6 +744,17 @@
       if (!state.plan) return;
       state.plan.on_refresh = el('on-refresh').value;
       changed();
+    });
+  }
+
+  if (el('add-window-def')) {
+    el('add-window-def').addEventListener('click', () => {
+      if (!state.plan) return;
+      let n = 1;
+      while (state.plan.windows.some((w) => w.name === 'window-' + n)) n++;
+      state.plan.windows.push({ name: 'window-' + n, from: '08:00', to: '16:00', weekdays: [] });
+      changed();
+      renderAll();
     });
   }
 
@@ -576,7 +801,8 @@
     const grid = document.createElement('div');
     grid.className = 'entry-grid trigger-grid';
 
-    // The target page must be one of the plan's pages; a hidden page is fine.
+    // The target page must be one of the plan's pages; a page that is never
+    // visible is fine.
     const page = document.createElement('select');
     const none = document.createElement('option');
     none.value = '';
@@ -585,7 +811,7 @@
     for (const entry of state.plan.pages) {
       const option = document.createElement('option');
       option.value = entry.page;
-      option.textContent = entry.page + (entry.hidden ? ' (hidden)' : '');
+      option.textContent = entry.page + (entry.never ? ' (never)' : entry.windows.length ? ' (' + entry.windows.join(', ') + ')' : '');
       page.appendChild(option);
     }
     if (trigger.page && !planPages().includes(trigger.page)) {
@@ -662,7 +888,7 @@
   function addTrigger() {
     if (!state.plan) return;
     const first = allValues()[0];
-    const page = state.plan.pages.find((p) => p.hidden) || state.plan.pages[0];
+    const page = state.plan.pages.find((p) => p.never) || state.plan.pages[0];
     state.plan.triggers.push({
       when: first ? [{ value: first.value, is: [], from: '', to: '' }] : [],
       page: page ? page.page : '',
@@ -678,15 +904,18 @@
     return /^\d+(\.\d+)?(ns|us|µs|ms|s|m|h)(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))*$/.test(s);
   }
 
-  // minuteSet expands a window to the minutes it covers, so overlaps are
-  // visible on a day that wraps at midnight.
-  function minuteSet(w) {
+  // spanSet expands a window to the minutes it covers on each weekday, so
+  // overlaps and gaps are visible on a week that wraps at midnight.
+  function spanSet(span) {
     const out = new Set();
-    if (!w.from || !w.to) return out;
-    const from = toMinutes(w.from);
-    const to = toMinutes(w.to);
-    if (from < 0 || to < 0) return out;
-    for (let m = from; m !== to; m = (m + 1) % 1440) out.add(m);
+    if (!span || !span.from || !span.to) return out;
+    const from = toMinutes(span.from);
+    const to = toMinutes(span.to);
+    if (from < 0 || to < 0 || from === to) return out;
+    const days = span.weekdays && span.weekdays.length ? span.weekdays : DAYS;
+    for (const day of days) {
+      for (let m = from; m !== to; m = (m + 1) % 1440) out.add(day + ':' + m);
+    }
     return out;
   }
 
@@ -696,10 +925,31 @@
     return Number(match[1]) * 60 + Number(match[2]);
   }
 
+  // minuteText writes a minute of the day as HH:MM.
+  function minuteText(minute) {
+    return String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+  }
+
+  // windowMessages checks the window definitions.
+  function windowMessages() {
+    const messages = [];
+    const seen = {};
+    for (const w of state.plan.windows) {
+      const label = w.name || '(no name)';
+      if (!w.name) messages.push('a window has no name');
+      else if (!/^[a-z0-9-]{1,40}$/.test(w.name)) messages.push(label + ': only a-z, 0-9 and -');
+      else if (w.name === 'always' || w.name === 'never') messages.push(label + ': a visibility, not a window');
+      if (seen[w.name]) messages.push(label + ': declared twice');
+      seen[w.name] = true;
+      if (!w.from || !w.to) messages.push(label + ': from and to are required');
+      else if (w.from === w.to) messages.push(label + ': from and to must differ');
+    }
+    return messages;
+  }
+
   function pageMessages() {
     const messages = [];
     const seen = {};
-    let visible = 0;
     for (const entry of state.plan.pages) {
       if (!entry.page) {
         messages.push('a page entry is empty');
@@ -707,7 +957,11 @@
       }
       if (seen[entry.page]) messages.push(entry.page + ': listed twice');
       seen[entry.page] = true;
-      if (!entry.hidden) visible++;
+      for (const name of entry.windows) {
+        if (!state.plan.windows.some((w) => w.name === name)) {
+          messages.push(entry.page + ': window ' + name + ' is not declared');
+        }
+      }
       const info = pageInfo(entry.page);
       if (!info) {
         messages.push(entry.page + ': no page file');
@@ -718,7 +972,27 @@
         messages.push(entry.page + ': fits no display type of this plan');
       }
     }
-    if (state.plan.pages.length && !visible) messages.push('every page is hidden; the device would only show a trigger page');
+    // Without a page that is always visible the windows must cover the week;
+    // otherwise the device has no page at some moment (ADR 0192).
+    if (state.plan.pages.length && !state.plan.pages.some((e) => !e.never && !e.windows.length)) {
+      const covered = new Set();
+      for (const entry of state.plan.pages) {
+        for (const name of entry.windows) {
+          const span = state.plan.windows.find((w) => w.name === name);
+          for (const key of spanSet(span)) covered.add(key);
+        }
+      }
+      for (const day of DAYS) {
+        let gap = -1;
+        for (let m = 0; m < 1440 && gap < 0; m++) {
+          if (!covered.has(day + ':' + m)) gap = m;
+        }
+        if (gap >= 0) {
+          messages.push('no page is visible on ' + day + ' at ' + minuteText(gap));
+          break;
+        }
+      }
+    }
     return messages;
   }
 
@@ -727,11 +1001,11 @@
     const refresh = state.plan.refresh;
     if (refresh.default && !looksDuration(refresh.default)) messages.push('default ' + refresh.default + ': expected a duration such as 1h');
     if (!refresh.default && !refresh.windows.length) messages.push('no default and no window: the device keeps its own refresh');
-    const sets = refresh.windows.map((w) => minuteSet(w));
+    const sets = refresh.windows.map((w) => spanSet(state.plan.windows.find((x) => x.name === w.window)));
     refresh.windows.forEach((w, i) => {
       const label = 'window #' + (i + 1);
-      if (!w.from || !w.to) messages.push(label + ': from and to are required');
-      else if (w.from === w.to) messages.push(label + ': from and to must differ');
+      if (!w.window) messages.push(label + ': choose a window');
+      else if (!state.plan.windows.some((x) => x.name === w.window)) messages.push(label + ': ' + w.window + ' is not declared');
       if (!w.interval) messages.push(label + ': interval is missing');
       else if (!looksDuration(w.interval)) messages.push(label + ': ' + w.interval + ' is not a duration such as 10m');
       for (let j = 0; j < i; j++) {
@@ -808,6 +1082,7 @@
 
   function renderWarnings() {
     if (state.readOnly || !state.plan) return;
+    renderMessages(el('window-warnings'), windowMessages());
     renderMessages(el('page-warnings'), pageMessages());
     renderMessages(el('refresh-warnings'), refreshMessages());
     state.plan.triggers.forEach((trigger, i) => {
@@ -1047,6 +1322,7 @@
       state.plan = normalize(doc.plan || { pages: [] });
       state.readOnly = false;
     }
+    showWarnings(doc.warnings || []);
     renderAll();
   }
 
@@ -1083,6 +1359,7 @@
     if (doc.plan) state.plan = normalize(doc.plan);
     state.isNew = false;
     state.dirty = false;
+    showWarnings([]);
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     renderAll();
   }
@@ -1164,6 +1441,7 @@
   }
 
   function renderAll() {
+    renderWindows();
     renderPages();
     renderRefresh();
     renderTriggers();

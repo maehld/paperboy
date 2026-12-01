@@ -373,6 +373,9 @@ func (l *planLoader) get(dir, name string, loc *time.Location) (*plan.Plan, erro
 		}
 	} else {
 		slog.Info("plan loaded", "plan", name, "pages", len(p.Pages))
+		for _, warning := range p.Warnings {
+			slog.Warn("plan uses an older key", "plan", name, "hint", warning)
+		}
 	}
 	l.entries[name] = entry
 	return entry.p, entry.err
@@ -434,7 +437,7 @@ func (s *Server) resolvePlan(cfg *Config, d *Device, now time.Time, values plan.
 		if err := s.fits(cfg, d.Profile, pg.Name); err != nil {
 			r.fit[pg.Name] = err.Error()
 		}
-		if !pg.Hidden {
+		if r.plan.InRotation(pg.Name, now) {
 			r.noted[pg.Name] = r.fit[pg.Name]
 			if r.fit[pg.Name] != "" {
 				r.skipped = append(r.skipped, pg.Name+": "+r.fit[pg.Name])
@@ -454,11 +457,11 @@ func (s *Server) resolvePlan(cfg *Config, d *Device, now time.Time, values plan.
 	return r
 }
 
-// effective returns the page order a device sees, without the pages that do
-// not fit its display type.
-func (r planResolution) effective(trigger string) []string {
+// effective returns the page order a device sees at the moment, without the
+// pages that do not fit its display type.
+func (r planResolution) effective(trigger string, at time.Time) []string {
 	out := make([]string, 0, len(r.plan.Pages))
-	for _, name := range r.plan.Effective(trigger) {
+	for _, name := range r.plan.Effective(trigger, at) {
 		if r.fit[name] == "" {
 			out = append(out, name)
 		}
@@ -467,8 +470,11 @@ func (r planResolution) effective(trigger string) []string {
 }
 
 // resolve puts a cursor on a page of the list. A page that left the list is
-// resolved by the refresh mode (ADR 0158): current takes the page before the
-// trigger, cycle the next page at the declared position, first the first page.
+// resolved by the refresh mode (ADR 0158, 0192): current keeps the page before
+// the trigger, cycle the next page at the declared position, first the first
+// page. A page that time removed from the rotation hands its position to the
+// next declared page, also under current; a page the plan no longer lists
+// falls back to the first page.
 func (r planResolution) resolve(name string, pages []string, mode plan.RefreshMode, before string) string {
 	if len(pages) == 0 {
 		return ""
@@ -480,6 +486,9 @@ func (r planResolution) resolve(name string, pages []string, mode plan.RefreshMo
 	case plan.RefreshCurrent:
 		if before != "" && slices.Contains(pages, before) {
 			return before
+		}
+		if next := r.nextAfter(name, pages); next != "" {
+			return next
 		}
 	case plan.RefreshCycle:
 		if next := r.nextAfter(name, pages); next != "" {
@@ -552,7 +561,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		slog.Warn("plan invalid, using the last valid version", "device", d.ID, "plan", d.Plan, "error", err)
 	}
 	s.announceSkippedLocked(d, res)
-	base := res.effective("")
+	base := res.effective("", now)
 	if len(base) == 0 {
 		title, text := cfg.texts().noFittingPage(d.Profile)
 		return planChoice{title: title, text: shorten(text + " " + joinReasons(res.skipped)),
@@ -576,7 +585,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	if paused {
 		listTrigger = prev
 	}
-	pages := res.effective(listTrigger)
+	pages := res.effective(listTrigger, now)
 	missing := !slices.Contains(pages, st.PageName)
 	// The cursor holds the page, not its index: a plan edit follows the name
 	// (ADR 0133), and a page that left the list is resolved by the mode.
@@ -648,8 +657,10 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	}
 	interval = max(interval, floor)
 	refresh := interval
-	// Wake up at the next window edge instead of sleeping through it.
-	if until := p.UntilNextChange(now); until > 0 && until < refresh {
+	// Wake up at the next edge instead of sleeping through it. A visibility
+	// edge only counts when the page the device shows leaves the rotation
+	// (ADR 0192); on_refresh: first also watches the first page.
+	if until := p.UntilNextChange(now, st.PageName, mode); until > 0 && until < refresh {
 		refresh = max(floor, until)
 	}
 	c := planChoice{page: index, pages: len(pages), name: st.PageName, refresh: refresh, interval: interval,

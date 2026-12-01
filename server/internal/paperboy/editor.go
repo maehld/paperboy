@@ -199,6 +199,9 @@ type editorPlan struct {
 	YAML  string     `json:"yaml"`
 	Plan  *plan.Plan `json:"plan,omitempty"`
 	Error string     `json:"error,omitempty"`
+	// Warnings name the keys of an older file that still work, such as hidden
+	// (ADR 0192). A save writes the new form.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // pageSave is the body of a write: the model and the hash of the file the
@@ -868,7 +871,7 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 	if p, err := plan.Parse(bytes.NewReader(data), cfg.Timezone); err != nil {
 		out.Error = shortError(err)
 	} else {
-		out.Plan = p
+		out.Plan, out.Warnings = p, p.Warnings
 	}
 	writeJSON(w, http.StatusOK, out)
 }

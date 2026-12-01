@@ -33,7 +33,7 @@ input[type=checkbox] { width: auto; }
 .days label { display: flex; gap: .15rem; align-items: center; }
 label.field.wide { grid-column: 1 / -1; }
 .page-row { display: flex; gap: .35rem; align-items: center; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 4px; padding: .1rem .35rem; font-size: .84rem; margin-top: .3rem; position: relative; }
-.page-row.hidden { opacity: .62; }
+.page-row.limited { opacity: .75; }
 .page-row.dragging { opacity: .55; box-shadow: inset 0 0 0 1px var(--pb-accent); }
 .page-row .drag-handle { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin: -.2rem 0; color: var(--pb-ink-faint); cursor: grab; user-select: none; touch-action: none; }
 .page-row .drag-handle:hover { color: var(--pb-ink); }
@@ -47,6 +47,12 @@ body.page-dragging .page-row .drag-handle { cursor: grabbing; }
 .page-row .labels .muted { min-width: 0; font-size: .78rem; overflow-wrap: anywhere; }
 .page-row.missing { background: var(--pb-error-bg); border-color: var(--pb-error-border); }
 .page-row .flag { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); border: 1px solid var(--pb-hairline-strong); border-radius: 999px; padding: 0 .35rem; }
+/* visibility picks: always, never or the windows of the plan */
+.page-row .vis { flex: none; display: inline-flex; flex-wrap: wrap; gap: .1rem .45rem; align-items: center; font-size: .78rem; }
+.page-row .vis label { display: inline-flex; gap: .15rem; align-items: center; white-space: nowrap; }
+.page-row .vis input[type=checkbox] { margin: 0; }
+#plan-note { margin: 0 0 1rem; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: .85rem; }
+#plan-note p { margin: 0; }
 .add-row { display: flex; gap: .4rem; align-items: center; margin-top: .45rem; font-size: .84rem; }
 .add-row select { flex: 1; }
 .conditions { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
@@ -75,8 +81,18 @@ body.page-dragging .page-row .drag-handle { cursor: grabbing; }
 {{if .Error}}
 <p class="error">{{.Error}}</p>
 {{else}}
+<div id="plan-note"></div>
 <div class="columns">
   <div class="col">
+    <section class="panel">
+      <div class="panel-head">
+        <h3>Windows</h3>
+        <button id="add-window-def" type="button">Add window</button>
+      </div>
+      <p class="hint">A window is a part of the day that pages and the refresh schedule name. Without a window a page stays in the rotation all day.</p>
+      <div id="window-list"></div>
+      <div id="window-warnings"></div>
+    </section>
     <section class="panel">
       <div class="panel-head">
         <h3>Pages</h3>
@@ -91,7 +107,7 @@ body.page-dragging .page-row .drag-handle { cursor: grabbing; }
     <section class="panel">
       <div class="panel-head">
         <h3>Refresh</h3>
-        <button id="add-window" type="button">Add window</button>
+        <button id="add-window" type="button">Add schedule window</button>
       </div>
       <div class="rule-grid">
         <label class="field"><span>Default</span><input id="refresh-default" type="text" autocomplete="off" placeholder="e.g. 1h"></label>
@@ -103,7 +119,7 @@ body.page-dragging .page-row .drag-handle { cursor: grabbing; }
           </select>
         </label>
       </div>
-      <div id="windows"></div>
+      <div id="refresh-windows-list"></div>
       <div id="refresh-warnings"></div>
     </section>
     <section class="panel">

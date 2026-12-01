@@ -29,7 +29,8 @@ func TestPlanViewShowsPagesAndInterval(t *testing.T) {
 		"next change Wed 19:00 → every 30 min",
 		"/api/preview/small/eins?at=2026-10-21T08%3A00&amp;device=test",
 		"alarm",
-		"hidden",
+		"never",
+		"not in the rotation",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("plan view misses %q: %s", want, body)
@@ -106,5 +107,36 @@ func TestPlanViewUnknownDevice(t *testing.T) {
 	}
 	if rec := htmlRequest(t, s, "/ui/plan"); rec.Code != http.StatusNotFound {
 		t.Fatalf("the old plan route: %d, want it gone", rec.Code)
+	}
+}
+
+// TestPlanViewShowsWindows marks the visibility of a page and names the
+// rotation change at the next edge (ADR 0192).
+func TestPlanViewShowsWindows(t *testing.T) {
+	s, _ := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, {page: zwei, visible: day}, drei]
+`)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
+	for _, want := range []string{
+		`<span class="badge">day</span>`,
+		"next change Wed 19:00 → rotation out zwei",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("plan view misses %q: %s", want, body)
+		}
+	}
+	// At 20:30 the page is outside its window and the next edge adds it again.
+	body = htmlRequest(t, s, "/ui/devices/test/plan?at=2026-10-21T20%3A30").Body.String()
+	for _, want := range []string{
+		`<span class="badge off">not in the rotation</span>`,
+		"next change Thu 07:00 → rotation in zwei",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("plan view at 20:30 misses %q: %s", want, body)
+		}
 	}
 }
