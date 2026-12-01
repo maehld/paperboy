@@ -923,3 +923,52 @@ func TestPageRoles(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanFirstWatchesTheDevicePage checks that on_refresh: first wakes at a
+// visibility edge that changes the first page the device shows. A page its
+// display type does not serve must not hide that change (ADR 0192).
+func TestPlanFirstWatchesTheDevicePage(t *testing.T) {
+	s, now := planServer(t, `
+windows:
+  day: { from: "06:03", to: "22:03" }
+pages: [textseite, {page: zwei, visible: day}, drei]
+on_refresh: first
+`)
+	dev := planDevice(t, s)
+	// textseite is a text page and does not fit the image display, so the first
+	// page of the device is drei until zwei joins the rotation at 06:03.
+	*now = time.Date(2026, time.October, 21, 6, 1, 0, 0, time.UTC)
+	out := displayPage(t, s, dev)
+	if got := pagePath(out); !strings.Contains(got, "/drei/") {
+		t.Fatalf("first page of the device: %q", got)
+	}
+	if refresh := out["refresh_s"].(float64); refresh != 120 {
+		t.Fatalf("the first page changes at 06:03, so the sleep must cap at 120 s: %v s", refresh)
+	}
+}
+
+// TestPlanWindowEndHandsOver checks the cursor resolution of the other modes
+// when a window ends (ADR 0192).
+func TestPlanWindowEndHandsOver(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{"cycle", "/drei/"},
+		{"first", "/eins/"},
+	} {
+		s, now := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, {page: zwei, visible: day}, drei]
+on_refresh: `+tc.mode+`
+`)
+		dev := planDevice(t, s)
+		displayPage(t, s, dev)
+		press(t, s, dev, buttonNext)
+		*now = time.Date(2026, time.October, 21, 19, 0, 0, 0, time.UTC)
+		if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, tc.want) {
+			t.Fatalf("%s after the window: %q, want %q", tc.mode, got, tc.want)
+		}
+	}
+}

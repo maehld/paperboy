@@ -107,22 +107,27 @@ func TestVisibilityEdges(t *testing.T) {
 	p := parse(t, visibilityPlan)
 	sunday := at(t, 2026, time.October, 18, 5, 59)
 	// The shown page leaves at 06:00.
-	if got := p.UntilNextChange(sunday, "nacht", RefreshCurrent); got != time.Minute {
+	if got := p.UntilNextChange(sunday, "nacht", nil); got != time.Minute {
 		t.Fatalf("leaving page: %s", got)
 	}
 	// An entering page does not wake the device.
-	if got := p.UntilNextChange(sunday, "immer", RefreshCurrent); got != 0 {
+	if got := p.UntilNextChange(sunday, "immer", nil); got != 0 {
 		t.Fatalf("entering page must not wake: %s", got)
 	}
 	// Nothing changes for a never page, so nothing wakes it.
-	if got := p.UntilNextChange(sunday, "alarm", RefreshCurrent); got != 0 {
+	if got := p.UntilNextChange(sunday, "alarm", nil); got != 0 {
 		t.Fatalf("never page: %s", got)
 	}
 	// first watches the first page of the rotation.
-	if got := p.UntilNextChange(sunday, "immer", RefreshFirst); got != time.Minute {
+	if got := p.UntilNextChange(sunday, "immer", func(at time.Time) string {
+		if list := p.Effective("", at); len(list) > 0 {
+			return list[0]
+		}
+		return ""
+	}); got != time.Minute {
 		t.Fatalf("first page changes at 06:00: %s", got)
 	}
-	if got := p.UntilNextChange(sunday, "immer", RefreshCurrent); got != 0 {
+	if got := p.UntilNextChange(sunday, "immer", nil); got != 0 {
 		t.Fatalf("current keeps the page: %s", got)
 	}
 	// The preview names every edge.
@@ -140,11 +145,11 @@ windows:
 pages: [immer, { page: freitag, visible: friday }]
 `)
 	// Friday 23:00: the page belongs to Friday only, so midnight ends it.
-	if got := p.UntilNextChange(at(t, 2026, time.October, 23, 23, 0), "freitag", RefreshCurrent); got != time.Hour {
+	if got := p.UntilNextChange(at(t, 2026, time.October, 23, 23, 0), "freitag", nil); got != time.Hour {
 		t.Fatalf("midnight edge: %s", got)
 	}
 	// An always page does not care about the weekday boundary.
-	if got := p.UntilNextChange(at(t, 2026, time.October, 23, 23, 0), "immer", RefreshCurrent); got != 0 {
+	if got := p.UntilNextChange(at(t, 2026, time.October, 23, 23, 0), "immer", nil); got != 0 {
 		t.Fatalf("always page: %s", got)
 	}
 }
@@ -160,7 +165,7 @@ func TestVisibilityParseErrors(t *testing.T) {
 			`window "nacht" is not declared`},
 		{"reserved name", "windows:\n  never: {from: \"06:00\", to: \"22:00\"}\npages: [a]\n", "is a visibility, not a window"},
 		{"coverage gap", "windows:\n  m: {from: \"08:00\", to: \"16:00\"}\npages: [{page: a, visible: m}]\n", "no page is visible at"},
-		{"all never", "pages: [{page: a, visible: never}]\n", "every page is hidden"},
+		{"all never", "pages: [{page: a, visible: never}]\n", "no page is ever visible"},
 		{"hidden and visible", "windows:\n  d: {from: \"06:00\", to: \"22:00\"}\npages: [{page: a, hidden: true, visible: d}]\n",
 			"hidden and visible name the same thing"},
 		{"empty list", "pages: [{page: a, visible: []}]\n", "visible takes always, never or a window"},
@@ -177,6 +182,7 @@ func TestVisibilityParseErrors(t *testing.T) {
 		{"refresh window with edges", "windows:\n  d: {from: \"06:00\", to: \"22:00\"}\npages: [a]\nrefresh:\n  windows:\n    - {window: d, from: \"06:00\", to: \"22:00\", interval: 10m}\n",
 			"takes no from and to"},
 		{"unknown window key", "windows:\n  d: {from: \"06:00\", to: \"22:00\", x: 1}\npages: [a]\n", "field x not found"},
+		{"duplicate window", "windows:\n  d: {from: \"06:00\", to: \"22:00\"}\npages: [{page: a, visible: [d, d]}]\n", "is listed twice"},
 	} {
 		if err := parseErr(t, tc.src); !strings.Contains(err, tc.want) {
 			t.Fatalf("%s: got %q, want %q", tc.name, err, tc.want)
@@ -281,5 +287,94 @@ func TestVisibilityJSON(t *testing.T) {
 	}
 	if len(many.Pages[0].Visible.Windows) != 2 {
 		t.Fatalf("list: %+v", many.Pages[0].Visible)
+	}
+}
+
+// TestWindowsCoverTheWeek checks that two windows can cover the week without a
+// page that is always visible.
+func TestWindowsCoverTheWeek(t *testing.T) {
+	p := parse(t, `
+windows:
+  day:   { from: "06:00", to: "22:00" }
+  night: { from: "22:00", to: "06:00" }
+pages:
+  - { page: tag,   visible: day }
+  - { page: nacht, visible: night }
+`)
+	for _, tc := range []struct {
+		when time.Time
+		want string
+	}{
+		{at(t, 2026, time.October, 20, 12, 0), "tag"},
+		{at(t, 2026, time.October, 20, 23, 0), "nacht"},
+		{at(t, 2026, time.October, 24, 3, 0), "nacht"},
+	} {
+		if got := strings.Join(p.Effective("", tc.when), ","); got != tc.want {
+			t.Fatalf("%s: %q, want %q", tc.when.Format("Mon 15:04"), got, tc.want)
+		}
+	}
+}
+
+// TestHiddenFalseWarns names the key that visible replaces also when it is
+// false, because the key itself is old (ADR 0192).
+func TestHiddenFalseWarns(t *testing.T) {
+	p := parse(t, "pages: [a, {page: b, hidden: false}]\n")
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "hidden: false") {
+		t.Fatalf("warnings: %v", p.Warnings)
+	}
+	if p.Pages[1].Visible.Never || len(p.Pages[1].Visible.Windows) != 0 {
+		t.Fatalf("hidden: false must stay always: %+v", p.Pages[1].Visible)
+	}
+}
+
+// TestRefreshWindowWithWeekdays checks the interval and the edges of a refresh
+// window that names one weekday.
+func TestRefreshWindowWithWeekdays(t *testing.T) {
+	p := parse(t, `
+windows:
+  work: { from: "08:00", to: "17:00", weekdays: [mon] }
+pages: [immer]
+refresh:
+  default: 1h
+  windows:
+    - { window: work, interval: 10m }
+`)
+	if got := p.Interval(at(t, 2026, time.October, 19, 12, 0)); got != 10*time.Minute {
+		t.Fatalf("monday noon: %s", got)
+	}
+	if got := p.Interval(at(t, 2026, time.October, 20, 12, 0)); got != time.Hour {
+		t.Fatalf("tuesday noon: %s", got)
+	}
+	// Monday noon ends at 17:00, five hours away.
+	if got := p.UntilNextChange(at(t, 2026, time.October, 19, 12, 0), "", nil); got != 5*time.Hour {
+		t.Fatalf("monday edge: %s", got)
+	}
+	// Wednesday noon: neither midnight nor 17:00 changes the interval, so the
+	// next change is next Monday 08:00. The week of the DST change is one hour
+	// longer.
+	if got := p.UntilNextChange(at(t, 2026, time.October, 21, 12, 0), "", nil); got != 117*time.Hour {
+		t.Fatalf("wednesday edge: %s", got)
+	}
+}
+
+// TestUntilNextChangeWithinEightDays ignores an edge further away.
+func TestUntilNextChangeWithinEightDays(t *testing.T) {
+	p := parse(t, `
+pages: [a]
+triggers:
+  - when: [{ value: date, from: "2026-11-01" }]
+    page: a
+`)
+	if got := p.UntilNextChange(at(t, 2026, time.October, 21, 12, 0), "", nil); got != 0 {
+		t.Fatalf("a date ten days away must not wake: %s", got)
+	}
+}
+
+// TestSpanJSONRejectsUnknownKeys keeps the editor API as strict as the file.
+func TestSpanJSONRejectsUnknownKeys(t *testing.T) {
+	var p Plan
+	err := json.Unmarshal([]byte(`{"pages":["a"],"windows":{"d":{"from":"06:00","to":"22:00","weekday":["mon"]}}}`), &p)
+	if err == nil || !strings.Contains(err.Error(), "field weekday not found") {
+		t.Fatalf("error: %v", err)
 	}
 }

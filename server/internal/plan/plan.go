@@ -166,6 +166,7 @@ func (v *Visibility) set(line int, names []string) error {
 	if len(names) == 0 {
 		return fmt.Errorf("%svisible takes always, never or a window", at)
 	}
+	seen := map[string]bool{}
 	for _, name := range names {
 		if name == "always" || name == "never" {
 			if len(names) > 1 {
@@ -177,6 +178,10 @@ func (v *Visibility) set(line int, names []string) error {
 		if !validName(name) {
 			return fmt.Errorf("%swindow %q: only a-z, 0-9 and -", at, name)
 		}
+		if seen[name] {
+			return fmt.Errorf("%swindow %q is listed twice", at, name)
+		}
+		seen[name] = true
 	}
 	v.Windows = names
 	return nil
@@ -250,12 +255,13 @@ type Page struct {
 	Visible Visibility `yaml:"visible" json:"visible"`
 	// Hidden is the key that visible replaces. A plan file may still write it
 	// for one release; the parser warns and Encode never writes it (ADR 0192).
-	Hidden bool `yaml:"hidden" json:"hidden,omitempty"`
+	// A pointer tells a written false from an absent key, so both warn.
+	Hidden *bool `yaml:"hidden" json:"hidden,omitempty"`
 }
 
 // UnmarshalYAML reads a page entry as a name or as {page: <name>, visible: …}.
 func (p *Page) UnmarshalYAML(v *yaml.Node) error {
-	p.Name, p.Visible, p.Hidden = "", Visibility{}, false
+	p.Name, p.Visible, p.Hidden = "", Visibility{}, nil
 	switch v.Kind {
 	case yaml.ScalarNode:
 		return v.Decode(&p.Name)
@@ -270,7 +276,7 @@ func (p *Page) UnmarshalYAML(v *yaml.Node) error {
 		if err := v.Decode((*plain)(p)); err != nil {
 			return err
 		}
-		if p.Hidden {
+		if p.Hidden != nil && *p.Hidden {
 			p.Visible = Visibility{Never: true}
 		}
 		return nil
@@ -292,7 +298,7 @@ func (p Page) MarshalYAML() (any, error) {
 
 // UnmarshalJSON reads the two forms the editor API uses.
 func (p *Page) UnmarshalJSON(b []byte) error {
-	p.Name, p.Visible, p.Hidden = "", Visibility{}, false
+	p.Name, p.Visible, p.Hidden = "", Visibility{}, nil
 	b = bytes.TrimSpace(b)
 	if len(b) > 0 && b[0] == '"' {
 		return json.Unmarshal(b, &p.Name)
@@ -325,7 +331,7 @@ func (p *Page) UnmarshalJSON(b []byte) error {
 		if err := json.Unmarshal(v, &p.Hidden); err != nil {
 			return fmt.Errorf("hidden: expected true or false")
 		}
-		if p.Hidden {
+		if p.Hidden != nil && *p.Hidden {
 			p.Visible = Visibility{Never: true}
 		}
 	}
@@ -410,6 +416,40 @@ type Span struct {
 // contains reports whether the local moment belongs to the span.
 func (s Span) contains(at time.Time) bool {
 	return s.containsMinute(at.Hour()*60+at.Minute(), WeekdayKey(at))
+}
+
+// UnmarshalJSON rejects a key the span does not know, like the YAML parser.
+func (s *Span) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("expected {from: \"06:00\", to: \"22:00\"}")
+	}
+	*s = Span{}
+	for key, val := range raw {
+		switch key {
+		case "from", "to":
+			var text string
+			if err := json.Unmarshal(val, &text); err != nil {
+				return fmt.Errorf("%s: expected a time of day as \"HH:MM\"", key)
+			}
+			clock, err := parseClock(text)
+			if err != nil {
+				return err
+			}
+			if key == "from" {
+				s.From = &clock
+			} else {
+				s.To = &clock
+			}
+		case "weekdays":
+			if err := json.Unmarshal(val, &s.Weekdays); err != nil {
+				return fmt.Errorf("weekdays: expected a list of keys")
+			}
+		default:
+			return fmt.Errorf("field %s not found in type plan.Span", key)
+		}
+	}
+	return nil
 }
 
 // containsMinute reports whether a minute of the day belongs to the span on a
@@ -1125,7 +1165,7 @@ func Parse(r io.Reader, loc *time.Location) (*Plan, error) {
 	}
 	p.Warnings = append(warnings, p.legacyPageWarnings()...)
 	for i := range p.Pages {
-		p.Pages[i].Hidden = false
+		p.Pages[i].Hidden = nil
 	}
 	return &p, nil
 }
@@ -1167,8 +1207,14 @@ func (p *Plan) adoptLegacyRefreshWindows() []string {
 func (p *Plan) legacyPageWarnings() []string {
 	var out []string
 	for _, pg := range p.Pages {
-		if pg.Hidden {
+		if pg.Hidden == nil {
+			continue
+		}
+		switch {
+		case *pg.Hidden:
 			out = append(out, fmt.Sprintf("page %s writes hidden: true; write visible: never", pg.Name))
+		default:
+			out = append(out, fmt.Sprintf("page %s writes hidden: false; write no visible key", pg.Name))
 		}
 	}
 	return out
@@ -1237,13 +1283,18 @@ func (p *Plan) Interval(now time.Time) time.Duration {
 }
 
 // UntilNextChange returns the time until the next change that the device must
-// see: a refresh window edge, a trigger edge, or an edge that removes the
-// shown page from the rotation. An edge that only adds a page does not wake
-// the device; on_refresh: first also watches the first page. 0 means no edge
-// exists within eight days.
-func (p *Plan) UntilNextChange(now time.Time, shown string, mode RefreshMode) time.Duration {
+// see: an interval change at a refresh window edge, a trigger edge, or an edge
+// that removes the shown page from the rotation. An edge that only adds a page
+// does not wake the device. first names the page the device would show under
+// on_refresh: first at a moment, because that page depends on the display
+// type; nil leaves it out. 0 means no edge exists within eight days.
+func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.Time) string) time.Duration {
+	baseFirst := ""
+	if first != nil {
+		baseFirst = first(now)
+	}
 	return p.nextEdge(now, func(at time.Time) bool {
-		if mode == RefreshFirst && p.firstVisible(at) != p.firstVisible(now) {
+		if first != nil && baseFirst != "" && first(at) != baseFirst {
 			return true
 		}
 		return shown != "" && p.InRotation(shown, now) && !p.InRotation(shown, at)
@@ -1280,6 +1331,9 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 	if p.weekly() {
 		days = 8
 	}
+	// A refresh edge wakes only when the interval changes: a window that ends
+	// on a day without the window keeps the interval.
+	interval := p.Interval(now)
 	for _, w := range p.Refresh.Windows {
 		span, ok := p.span(w)
 		if !ok {
@@ -1287,8 +1341,11 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 		}
 		for day := 0; day < days; day++ {
 			d := local.AddDate(0, 0, day)
-			consider(atClock(d, *span.From))
-			consider(atClock(d, *span.To))
+			for _, edge := range []Clock{*span.From, *span.To} {
+				if at := atClock(d, edge); p.Interval(at) != interval {
+					consider(at)
+				}
+			}
 		}
 	}
 	for _, span := range p.Windows {
@@ -1338,7 +1395,9 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 	// weekday of the moment changes there.
 	if p.weeklyRefresh() {
 		for day := 1; day <= 8; day++ {
-			consider(atClock(local.AddDate(0, 0, day), 0))
+			if at := atClock(local.AddDate(0, 0, day), 0); p.Interval(at) != interval {
+				consider(at)
+			}
 		}
 	}
 	// A visibility window with weekdays changes there too, but only counts
@@ -1354,15 +1413,6 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 		return 0
 	}
 	return best
-}
-
-// firstVisible names the first page of the rotation at the moment.
-func (p *Plan) firstVisible(at time.Time) string {
-	list := p.Effective("", at)
-	if len(list) == 0 {
-		return ""
-	}
-	return list[0]
 }
 
 // weekly reports whether any span carries weekdays, so the edges of a week
@@ -1529,7 +1579,7 @@ func (p *Plan) validateCoverage() error {
 		}
 	}
 	if optional == 0 {
-		return fmt.Errorf("every page is hidden; at least one page must be in the rotation")
+		return fmt.Errorf("no page is ever visible; at least one page must be in the rotation")
 	}
 	var covered [7][24 * 60]bool
 	for _, pg := range p.Pages {

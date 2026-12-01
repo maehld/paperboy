@@ -706,6 +706,15 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(saved.includes('"visible":"never"'), "the save lost the page visibility: " + saved);
   check(!!lastPut && lastPut.plan.windows && lastPut.plan.windows.hell !== undefined, "the save lost the window: " + saved);
 
+  // Removing the window drops it from the page chips.
+  const remove = window.document.querySelector("#window-list .entry-head button");
+  check(!!remove, "the window row has no remove button");
+  if (remove) remove.click();
+  await sleep(10);
+  const after = Array.from(rows()[2].querySelectorAll(".vis label")).map((label) => label.textContent);
+  check(!after.includes("hell"), "a removed window stayed on the page: " + after.join(","));
+  check(!!window.document.querySelector("#window-list .hint"), "the window panel kept a row after the removal");
+
   for (const failure of failures) problems.push(failure);
   if (problems.length) {
     for (const problem of problems) console.error(problem);
@@ -940,4 +949,3 @@ zwei</pre></button>
   }
   dom.window.close();
 }
-

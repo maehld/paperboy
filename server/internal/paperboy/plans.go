@@ -659,8 +659,18 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	refresh := interval
 	// Wake up at the next edge instead of sleeping through it. A visibility
 	// edge only counts when the page the device shows leaves the rotation
-	// (ADR 0192); on_refresh: first also watches the first page.
-	if until := p.UntilNextChange(now, st.PageName, mode); until > 0 && until < refresh {
+	// (ADR 0192); on_refresh: first also watches the first page of this
+	// device, which leaves out the pages its display type does not fit.
+	var first func(at time.Time) string
+	if mode == plan.RefreshFirst {
+		first = func(at time.Time) string {
+			if list := res.effective("", at); len(list) > 0 {
+				return list[0]
+			}
+			return ""
+		}
+	}
+	if until := p.UntilNextChange(now, st.PageName, first); until > 0 && until < refresh {
 		refresh = max(floor, until)
 	}
 	c := planChoice{page: index, pages: len(pages), name: st.PageName, refresh: refresh, interval: interval,

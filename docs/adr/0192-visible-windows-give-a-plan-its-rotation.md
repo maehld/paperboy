@@ -3,7 +3,7 @@
 - Status: Accepted, implemented
 - Date: 2026-12-01
 - Supersedes: points 1 and 7 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the hidden page and the trigger that lifts it)
-- Amends: points 4 and 11 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the refresh windows and the sleep boundaries), [ADR 0130](0130-what-a-plan-refresh-does.md) (what a refresh does), [ADR 0133](0133-the-page-cursor-holds-the-page.md) (the cursor)
+- Amends: points 3, 4 and 11 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the lost cursor, the refresh windows and the sleep boundaries), [ADR 0130](0130-what-a-plan-refresh-does.md) (what a refresh does), [ADR 0133](0133-the-page-cursor-holds-the-page.md) (the cursor)
 - Related: [ADR 0066](0066-page-and-plan-api.md) (the plan API), [ADR 0069](0069-plan-editor-ui.md) (the plan editor), [ADR 0054](0054-plan-preview-in-the-web-ui.md) (the plan preview), [ADR 0033](0033-global-language-and-timezone.md) (the timezone), [ADR 0188](0188-a-firmware-pin-per-device.md) (the pattern of a deprecated key), issue #529
 
 ## Context
@@ -52,8 +52,10 @@ trigger condition, so a weekend-only page also had to be a trigger.
 
 7. **The cursor keeps its position.** A page that time removed from the
    rotation hands the cursor to the next declared page that is visible, also
-   under `current`. A page the plan no longer lists keeps the `pages[0]`
-   fallback. `first` stays the first page of the current rotation.
+   under `current`. A plan edit that makes the shown page invisible counts as
+   such a removal, because `visible: never` replaces `hidden`. A page the plan
+   no longer lists keeps the `pages[0]` fallback. `first` stays the first page
+   of the current rotation.
 
 8. **A visibility edge wakes the device only when it removes the shown page.**
    A page that joins the rotation waits for the next sync. Under

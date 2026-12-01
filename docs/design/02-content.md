@@ -213,7 +213,7 @@ The page editor places the same boxes on the board. Drag moves a box and its edg
 
 ## Which page a device gets
 
-A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). It has an ordered page list, a refresh schedule and ordered triggers.
+A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)). It has named windows, an ordered page list, a refresh schedule and ordered triggers.
 
 ```yaml
 windows:
@@ -248,7 +248,7 @@ triggers:
 
 `pages` is the rotation, in order. An entry is a page name or `{page: <name>, visible: …}`. `visible` is `always` (the default), `never`, one window or a list of windows. A page outside its windows is not in the rotation; a `never` page never is. A trigger still shows both. The parser requires a visible page at every moment of the week, so a plan with a gap is rejected.
 
-`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
+`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. A page the plan no longer names falls back to the first page. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
 
 `refresh` is the interval outside its windows. `default` falls back to the interval of the device. An entry names a window and its `interval`. Two refresh entries must not overlap; two visibility windows may. The next edge caps the sleep, so the device changes its interval on time. A trigger also caps the sleep: a time window at its `from` and `to`, and a date at its start and end midnight. `weekday` caps it at the next local midnight.
 

@@ -185,11 +185,11 @@ func TestUntilNextChange(t *testing.T) {
 		{at(t, 2026, time.October, 21, 12, 0), 4 * time.Hour},    // to 16:00
 		{at(t, 2026, time.October, 21, 21, 59), 1 * time.Minute}, // to 22:00
 	} {
-		if got := p.UntilNextChange(tc.when, "", RefreshCurrent); got != tc.want {
+		if got := p.UntilNextChange(tc.when, "", nil); got != tc.want {
 			t.Fatalf("%s: got %s, want %s", tc.when.Format("Mon 15:04"), got, tc.want)
 		}
 	}
-	if got := parse(t, "pages: [a]").UntilNextChange(at(t, 2026, time.October, 21, 12, 0), "", RefreshCurrent); got != 0 {
+	if got := parse(t, "pages: [a]").UntilNextChange(at(t, 2026, time.October, 21, 12, 0), "", nil); got != 0 {
 		t.Fatalf("no schedule: %s", got)
 	}
 	// A trigger window and a date also wake the device.
@@ -201,13 +201,13 @@ triggers:
   - when: [{ value: date, from: "2026-10-22" }]
     page: a
 `)
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 5, 50), "", RefreshCurrent); got != 10*time.Minute {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 5, 50), "", nil); got != 10*time.Minute {
 		t.Fatalf("trigger start: %s", got)
 	}
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 8, 50), "", RefreshCurrent); got != 10*time.Minute {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 8, 50), "", nil); got != 10*time.Minute {
 		t.Fatalf("trigger end: %s", got)
 	}
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", RefreshCurrent); got != 4*time.Hour {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", nil); got != 4*time.Hour {
 		t.Fatalf("date start: %s", got)
 	}
 	// A weekday changes at local midnight, so a plan with that condition wakes
@@ -218,10 +218,10 @@ triggers:
   - when: [{ value: weekday, is: [mon, tue] }]
     page: a
 `)
-	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", RefreshCurrent); got != 4*time.Hour {
+	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", nil); got != 4*time.Hour {
 		t.Fatalf("weekday midnight: %s", got)
 	}
-	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 0, 0), "", RefreshCurrent); got != 24*time.Hour {
+	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 0, 0), "", nil); got != 24*time.Hour {
 		t.Fatalf("weekday at midnight: %s", got)
 	}
 }
@@ -367,7 +367,7 @@ func TestParseErrors(t *testing.T) {
 		want string
 	}{
 		{"no pages", "on_refresh: cycle\n", "pages missing"},
-		{"all hidden", "pages: [{page: a, hidden: true}]\n", "every page is hidden"},
+		{"all never", "pages: [{page: a, hidden: true}]\n", "no page is ever visible"},
 		{"duplicate page", "pages: [a, a]\n", "duplicate page"},
 		{"bad page name", "pages: [A]\n", "only a-z, 0-9 and -"},
 		{"bad mode", "pages: [a]\non_refresh: rotate\n", "expected cycle, first or current"},
