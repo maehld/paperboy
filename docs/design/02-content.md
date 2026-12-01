@@ -216,17 +216,23 @@ The page editor places the same boxes on the board. Drag moves a box and its edg
 A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md)). It has an ordered page list, a refresh schedule and ordered triggers.
 
 ```yaml
+windows:
+  day:   { from: "07:00", to: "22:00" }
+  night: { from: "22:00", to: "07:00" }
+  work:  { from: "08:00", to: "17:00", weekdays: [mon, tue, wed, thu, fri] }
+
 pages:
+  - { page: wetter, visible: day }
+  - { page: nacht,  visible: night }
+  - { page: buero,  visible: work }
   - energie
-  - prusa
-  - wetter
-  - { page: zucker, hidden: true }
+  - { page: zucker, visible: never }
 
 on_refresh: cycle
 refresh:
   default: 1h
   windows:
-    - { from: "07:00", to: "22:00", interval: 10m }
+    - { window: day, interval: 10m }
 
 triggers:
   - when: [{ value: github/state, is: [failing] }]
@@ -238,11 +244,15 @@ triggers:
     page: prusa
 ```
 
-`pages` is the rotation, in order. An entry is a page name or `{page: <name>, hidden: true}`. A hidden page is not in the rotation; only a trigger shows it. At least one page is visible.
+`windows` declares named parts of the day. A window has `from` and `to`; `from` is inclusive and `to` exclusive. A later `to` than `from` crosses midnight. `weekdays` limits the window to the named keys; the weekday of the moment counts, so `[fri, sat]` is a Friday night. Without `weekdays` the window applies every day. A window name is lowercase, digits and `-`, and `always` and `never` are reserved.
 
-`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode. `cycle` takes the next page at its declared position, `first` the first page and `current` the page a trigger displaced. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
+`pages` is the rotation, in order. An entry is a page name or `{page: <name>, visible: …}`. `visible` is `always` (the default), `never`, one window or a list of windows. A page outside its windows is not in the rotation; a `never` page never is. A trigger still shows both. The parser requires a visible page at every moment of the week, so a plan with a gap is rejected.
 
-`refresh` is the interval outside its windows. `default` falls back to the interval of the device. A window has `from`, `to` and `interval`. `from` is inclusive and `to` exclusive; a later `to` than `from` crosses midnight. Windows must not overlap. The next edge caps the sleep, so the device changes its interval on time. A trigger also caps the sleep: a time window at its `from` and `to`, and a date at its start and end midnight. `weekday` caps it at the next local midnight.
+`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
+
+`refresh` is the interval outside its windows. `default` falls back to the interval of the device. An entry names a window and its `interval`. Two refresh entries must not overlap; two visibility windows may. The next edge caps the sleep, so the device changes its interval on time. A trigger also caps the sleep: a time window at its `from` and `to`, and a date at its start and end midnight. `weekday` caps it at the next local midnight.
+
+A visibility edge wakes the device only when it removes the page the device shows. A page that joins the rotation waits for the next sync. Under `first` the edge also wakes when it changes the first page.
 
 `triggers` are tried in order and the first match wins. A trigger has `when` conditions, a `page` that must be in `pages`, and an optional `alert`. The page of the first matching trigger that fits the display type is delivered on every sync without button input. A button sync pages the extended list: the visible pages plus the page of the active trigger. A short home keeps the served page and the trigger decision. A trigger re-asserts at the next sync without input. A trigger whose page does not fit is skipped, and the next matching trigger may apply.
 
@@ -255,7 +265,7 @@ A condition tests a value:
 
 Every condition of a trigger must match (AND). The keys within `is` are alternatives (OR). `weekday`, `time` and `date` are built into the plan and evaluated from the local moment, so they need no plugin. The plan's names are bare; `paperboy/time` and `paperboy/date` stay values of a text page. A trigger needs at least one condition.
 
-A trigger lifts the hidden flag of its page while it holds. Its page keeps the declared place in the extended list. When the trigger ends, the page is hidden again and the cursor is resolved by `on_refresh`. A visible trigger page stays where it is.
+A trigger lifts its page into the extended list while it holds. The page keeps the declared place, also outside its window and with `visible: never`. When the trigger ends, the page leaves the list again and the cursor is resolved by `on_refresh`. A visible trigger page stays where it is.
 
 `alert` asks the device to signal ([ADR 0131](../adr/0131-a-plan-rule-alerts-the-device.md)). `once` alerts in the sync that starts the trigger. `refresh` alerts at the start and on every sync without button input while it holds, so a low glucose value reminds each time. A trigger without the key stays quiet. The device decides what an alert is: a beep, a blink or both.
 

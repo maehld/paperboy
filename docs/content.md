@@ -86,17 +86,23 @@ The built-in plugin declares `paperboy/title`, `paperboy/time`, `paperboy/date`,
 Which pages a device shows is decided by a plan, `<name>.yaml` in `config/plans/`. A device points to it with `plan: wohnzimmer` in its `config/devices/<id>.yaml`, and several devices may share a plan. A plan only names pages, so it works for devices of different display types. Create and edit a plan in the browser at `/ui/plans` ([ADR 0069](adr/0069-plan-editor-ui.md), [0072](adr/0072-pages-as-qoi.md)): the list creates one, `/ui/plans/<plan>` edits it, and the device page assigns it ([ADR 0070](adr/0070-devices-in-their-own-files.md)). When you delete a plan, a version stays under `state/history/`; the confirmation names the devices that still use it.
 
 ```yaml
+windows:
+  day:   { from: "07:00", to: "22:00" }
+  night: { from: "22:00", to: "07:00" }
+  work:  { from: "08:00", to: "17:00", weekdays: [mon, tue, wed, thu, fri] }
+
 pages:
   - uebersicht
-  - wetter
+  - { page: wetter, visible: day }
+  - { page: nacht,  visible: night }
   - energie
-  - { page: zucker, hidden: true }
+  - { page: zucker, visible: never }
 
 on_refresh: cycle
 refresh:
   default: 1h
   windows:
-    - { from: "07:00", to: "22:00", interval: 10m }
+    - { window: day, interval: 10m }
 
 triggers:
   - when: [{ value: github/state, is: [failing] }]
@@ -109,17 +115,20 @@ triggers:
 
 ```
 
-- `pages` is the rotation, in order. A hidden page is not in it; only a trigger shows it. At least one page stays visible.
+- `windows` is the list of named parts of the day that pages and the refresh schedule use. A window has `from` and `to`; `from` counts and `to` does not. A later `to` than `from` crosses midnight. `weekdays` limits the window to those days; the day of the moment counts, so `[fri, sat]` covers a Friday night. Without `weekdays` it applies every day. `always` and `never` are reserved names.
+- `pages` is the rotation, in order. An entry is a page name or `{page: <name>, visible: …}`. `visible` is `always` (the default), `never`, one window or a list of windows. A page outside its windows is not in the rotation; a `never` page never is. A trigger still shows both. At least one page is visible at every moment; a plan with a gap is rejected.
 - `on_refresh` decides what a timed refresh shows: `cycle` moves to the next page, `first` shows the first page, `current` keeps the page (the default). Buttons page the visible pages plus the page of the active trigger; a long `previous` goes to the first page and a long `next` to the last ([ADR 0170](adr/0170-a-long-page-key-jumps-to-the-end-of-the-list.md)). A page that leaves the list is resolved by this mode ([ADR 0130](adr/0130-what-a-plan-refresh-does.md), [ADR 0133](adr/0133-the-page-cursor-holds-the-page.md)).
-- `refresh` is the interval outside its windows; `default` falls back to the device interval. `from` is inclusive and `to` exclusive; a later `to` than `from` crosses midnight. Windows must not overlap. Paperboy caps the interval at the next edge, so the device changes its cadence on time.
+- `refresh` is the interval outside its windows; `default` falls back to the device interval. An entry names a window and its `interval`. Two refresh entries must not overlap; two visibility windows may. Paperboy caps the interval at the next edge, so the device changes its cadence on time.
+- A window edge wakes the device only when the shown page leaves the rotation. A page that joins waits for the next sync. With `on_refresh: first` the edge also wakes when the first page changes.
 - Times and days use the global `timezone` of the configuration ([ADR 0033](adr/0033-global-language-and-timezone.md)). A plan has no timezone of its own.
-- A plan needs at least one page, and each page name appears once. A hidden page is still a page of the plan.
+- A plan needs at least one page, and each page name appears once. A page outside its windows is still a page of the plan, so its plugins keep their data ready.
+- Older plans may still write `hidden: true` and an inline refresh window. The editor and the log warn, and the next save writes `visible: never` and named windows.
 
 ### Triggers
 
 A trigger brings a page to the front while its conditions hold. Triggers are tried in order and the first match wins. The first matching trigger whose page fits the display type is delivered on every sync without button input. `next` or `previous` pages instead, and the next sync without input brings the page back. A short `home` keeps the served page. A trigger whose page does not fit is skipped, and the next matching trigger may apply ([ADR 0158](adr/0158-plans-are-pages-refresh-windows-and-triggers.md)).
 
-- The page must be in `pages`. A hidden page is fine: the trigger lifts it while it holds and hides it again afterwards.
+- The page must be in `pages`. A page outside its windows and a `never` page are fine: the trigger lifts the page while it holds and hides it again afterwards.
 - `alert` lets the device signal: `once` when the trigger starts, `refresh` at the start and on every sync without input while it holds, or absent to stay quiet ([ADR 0131](adr/0131-a-plan-rule-alerts-the-device.md)). The device decides what an alert is: the Sticky beeps, the E1001 and E1003 beep and blink, the LCD2004 blinks.
 - Every condition must match (AND). The keys within `is` are alternatives (OR). A missing value, a failing plugin and an unknown key do not match, so missing data never shows a warning page.
 

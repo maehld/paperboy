@@ -1,18 +1,27 @@
 # A plan is an ordered list of pages and a refresh schedule. The device cycles
 # through the pages on every timed refresh; the schedule keeps the day fast and
 # the night quiet. `hinweise` is a text page, so image displays skip it.
-pages: [uebersicht, kalender, wetter, laden, hinweise]
+# `wetter` is in the rotation only during the `day` window.
+windows:
+  day: { from: "07:00", to: "22:00" }
+
+pages:
+  - uebersicht
+  - kalender
+  - { page: wetter, visible: day }
+  - laden
+  - hinweise
 
 on_refresh: cycle
 refresh:
   default: 30m
   windows:
-    - { from: "07:00", to: "22:00", interval: 10m }
+    - { window: day, interval: 10m }
 
 # A trigger brings a page to the front while a plugin value matches (ADR 0127).
-# This one needs the dexcom plugin and a page named glukose; a hidden page is
-# not in the rotation and only a trigger shows it. A missing value never
-# matches, so the device continues with its pages.
+# This one needs the dexcom plugin and a page named glukose; a page that is
+# never visible is not in the rotation and only a trigger shows it. A missing
+# value never matches, so the device continues with its pages.
 # triggers:
 #   - when: { value: dexcom/state, is: [low, urgent] }
 #     page: glukose

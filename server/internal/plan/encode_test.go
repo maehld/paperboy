@@ -37,6 +37,7 @@ func TestEncodeExamplesRoundTrip(t *testing.T) {
 				t.Fatalf("reparse: %v\n%s", err, data)
 			}
 			if !reflect.DeepEqual(want.Pages, got.Pages) ||
+				!reflect.DeepEqual(want.Windows, got.Windows) ||
 				!reflect.DeepEqual(want.Refresh, got.Refresh) ||
 				!reflect.DeepEqual(want.Triggers, got.Triggers) ||
 				want.Mode() != got.Mode() ||
