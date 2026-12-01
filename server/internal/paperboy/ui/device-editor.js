@@ -15,7 +15,6 @@
     defaults: { refresh: start.refresh || '' },
     device: empty(),
     hash: '',
-    yaml: '',
     readOnly: false,
     dirty: false,
     rename: start.rename || null,
@@ -36,7 +35,6 @@
       power: '',
       rotation: null,
       firmware: '',
-      battery: null,
     };
   }
 
@@ -156,12 +154,6 @@
     el('rotation').value = d.rotation === null || d.rotation === undefined ? '' : String(d.rotation);
     fillFirmware();
     el('firmware').value = firmwareValue(d.firmware);
-    const b = d.battery || {};
-    el('warn').value = b.warn_volts || '';
-    el('critical').value = b.critical_volts || '';
-    el('hysteresis').value = b.hysteresis_volts || '';
-    el('yaml').textContent = state.yaml || '(no file yet)';
-    renderLinks();
     updateWhere();
     updateSave();
   }
@@ -189,27 +181,6 @@
     display.value = current || '';
   }
 
-  // renderLinks turns the references of the device into a way onward: its plan,
-  // its preview and its display type (ADR 0152).
-  function renderLinks() {
-    const box = el('links');
-    box.innerHTML = '';
-    const link = (href, label) => {
-      const a = document.createElement('a');
-      a.href = href;
-      a.textContent = label;
-      box.appendChild(a);
-    };
-    if (state.device.plan) {
-      link('/ui/devices/' + encodeURIComponent(state.id) + '/plan', 'Plan preview');
-      link('/ui/plans/' + encodeURIComponent(state.device.plan), 'Plan ' + state.device.plan);
-    }
-    if (state.device.display_type) {
-      link('/ui/display-types/' + encodeURIComponent(state.device.display_type), 'Display type ' + state.device.display_type);
-    }
-    link('/ui', 'All devices');
-  }
-
   // serialize builds the body of PUT /api/devices: only what is set, so the
   // file stays close to what the operator wrote.
   function serialize() {
@@ -224,12 +195,6 @@
     else if (d.alert_methods === 'both') out.alert_methods = ['beep', 'blink'];
     if (d.touch) out.touch = true;
     if (d.rotation !== null && d.rotation !== undefined && d.rotation !== '') out.rotation = Number(d.rotation);
-    const b = {};
-    for (const key of ['warn_volts', 'critical_volts', 'hysteresis_volts']) {
-      const v = Number(d.battery && d.battery[key]);
-      if (v > 0) b[key] = v;
-    }
-    if (Object.keys(b).length) out.battery = b;
     return out;
   }
 
@@ -242,14 +207,6 @@
       methods.length > 1 ? 'both' :
       methods[0] === 'beep' ? 'beep' : 'blink';
     d.rotation = d.rotation === undefined || d.rotation === null || d.rotation === '' ? null : Number(d.rotation);
-    d.battery =
-      d.battery && (d.battery.warn_volts || d.battery.critical_volts || d.battery.hysteresis_volts)
-        ? {
-            warn_volts: d.battery.warn_volts || 0,
-            critical_volts: d.battery.critical_volts || 0,
-            hysteresis_volts: d.battery.hysteresis_volts || 0,
-          }
-        : null;
     return d;
   }
 
@@ -268,7 +225,6 @@
       state.device = empty();
       if (start.mac) state.device.mac = start.mac;
       state.hash = '';
-      state.yaml = '';
       state.dirty = false;
       state.readOnly = false;
       show();
@@ -283,7 +239,6 @@
     }
     const doc = await res.json();
     state.hash = doc.hash || '';
-    state.yaml = doc.yaml || '';
     state.pairing = doc.pairing || null;
     state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
@@ -334,7 +289,6 @@
       return;
     }
     state.hash = doc.hash || '';
-    state.yaml = doc.yaml || '';
     state.pairing = doc.pairing || null;
     state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
@@ -483,7 +437,6 @@
       if (state.readOnly) return;
       state.device[key] = el(id).value;
       changed();
-      if (key === 'plan') renderLinks();
     });
   }
 
@@ -493,15 +446,6 @@
     el(id).addEventListener('change', () => {
       if (state.readOnly) return;
       state.device[key] = el(id).checked;
-      changed();
-    });
-  }
-
-  function onBattery(id, key) {
-    el(id).addEventListener('change', () => {
-      if (state.readOnly) return;
-      state.device.battery = state.device.battery || { warn_volts: 0, critical_volts: 0, hysteresis_volts: 0 };
-      state.device.battery[key] = Number(el(id).value) || 0;
       changed();
     });
   }
@@ -525,9 +469,6 @@
     state.device.rotation = el('rotation').value === '' ? null : Number(el('rotation').value);
     changed();
   });
-  onBattery('warn', 'warn_volts');
-  onBattery('critical', 'critical_volts');
-  onBattery('hysteresis', 'hysteresis_volts');
   window.addEventListener('beforeunload', (e) => {
     if (!state.dirty) return;
     e.preventDefault();

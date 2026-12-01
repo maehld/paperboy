@@ -159,13 +159,13 @@ The charger and the power source drive three things: the refresh floor, the char
 - A change of the report or of the charger state gets one `power changed` journal line instead of one per sync.
 - The battery warning uses the code profile of the hardware type ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Below 20 % it draws a bar on plan pages; the bar names the estimated runtime when the history has one ([ADR 0184](../adr/0184-the-battery-warning-names-the-remaining-runtime.md)). Below 10 % it replaces the page with a full-screen warning that draws the shared battery gauge ([ADR 0166](../adr/0166-a-shared-battery-gauge.md)). `lcd2004` runs on mains and has no warning. Unknown hardware uses 3.45 V and 3.3 V. A percentage wins over voltage; old firmware without one falls back to the profile's voltage values. The hysteresis is 2 percentage points or 0.1 V, so a reading around a threshold does not make the warning flicker.
 - The firmware update gate is part of the same profile: no offer below 30 % or 3.6 V. A wrong device file cannot lower it.
-- The dashboard reads the last charge from the gauge current (`charge.go`). It estimates the runtime from the hourly samples (`runtime.go`): the gauge's capacity first, then its percentage, then the voltage, with a least-squares slope.
+- The device card reads the last charge from the gauge current (`charge.go`). It estimates the runtime from the hourly samples (`runtime.go`): the gauge's capacity first, then its percentage, then the voltage, with a least-squares slope.
 
 ## Readings
 
 Every reTerminal E series device and the Sticky carry a Sensirion SHT4x temperature and humidity sensor. The firmware takes one measurement per wake, before the sync, and reports it as `temperature` and `humidity` ([ADR 0134](../adr/0134-readings-from-the-device.md)). A failed read sends no value, and the last value with its old time stays.
 
-The catalog in `server/internal/reading` owns the unit, the precision and the plausible range of every reading. A device sends bare numbers, so a wrong firmware offset cannot label a value falsely. Paperboy stores the last value per device and MAC ([ADR 0080](../adr/0080-device-state-per-mac.md)). The dashboard shows the values as a `Readings` row in the card's details, with the catalog names as the tooltip. A reading the last sync did not bring shows its age.
+The catalog in `server/internal/reading` owns the unit, the precision and the plausible range of every reading. A device sends bare numbers, so a wrong firmware offset cannot label a value falsely. Paperboy stores the last value per device and MAC ([ADR 0080](../adr/0080-device-state-per-mac.md)). The device card shows the values as a `Readings` row in its details, with the catalog names as the tooltip. A reading the last sync did not bring shows its age.
 
 A page shows the values through `paperboy/reading`, or through the values `paperboy/temperature` and `paperboy/humidity` on a text page ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)). Both read the device that renders the page, unless the widget names another device. A reading older than an hour shows its age, so a fresh page never implies a fresh measurement.
 
@@ -177,13 +177,13 @@ The sensor sits next to the panel and the battery, so it reads slightly warm. Th
 
 A preview without a device gets a sample device ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)). Its id is `preview`; its status is `ok` and its display type the previewed one. It shows 78 %, 4.05 V, not charging, a runtime of about 12 days, 21.5 °C and 45 %. It reads no state file and writes no render cache, so every preview shows the same row.
 
-`GET /api/preview/{display}/{page}?device=<id>` draws the page for that device, so the widgets show its real values. The dashboard fallback and the plan preview pass the parameter. A page that names an unknown id keeps its `unknown` row.
+`GET /api/preview/{display}/{page}?device=<id>` draws the page for that device, so the widgets show its real values. The card fallback and the plan preview pass the parameter. A page that names an unknown id keeps its `unknown` row.
 
 ## Pages to the device
 
 A composed page is served as `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). Both carry the device key and only serve the display type of the downloading device ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md)). A notice is `/hints/{hash}.png` in the same two formats.
 
-- Rendered pages live in memory only. After a restart the dashboard omits `last_page_url` and falls back to the page preview.
+- Rendered pages live in memory only. After a restart the card omits `last_page_url` and falls back to the page preview.
 - QOI never exceeds the firmware's 512 KiB response buffer. No page of the shipped panels can: a paletted page costs at most one QOI byte per pixel ([ADR 0088](../adr/0088-pages-that-do-not-fit-the-buffer.md)). A page above the limit loses its dither and logs a line.
 - `rotation` turns the page onto the panel: 0, 90, 180 or 270 degrees clockwise, omitted when 0 ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)). The firmware applies it to the image and to the touch coordinates.
 

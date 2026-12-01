@@ -90,8 +90,9 @@ func takeManualAlert(d *Device, st *deviceState, now time.Time, critical bool) b
 }
 
 // handleDeviceAlert queues a manual alert for the next sync of one device. The
-// dashboard posts a form, so the answer is a redirect to the cards; a refusal
-// travels as a code in the query, and a lost page does not answer with JSON.
+// device card posts a form, so the answer is a redirect to the device editor; a
+// refusal travels as a code in the query, and a lost page does not answer with
+// JSON.
 func (s *Server) handleDeviceAlert(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	id := r.PathValue("id")
@@ -106,7 +107,7 @@ func (s *Server) handleDeviceAlert(w http.ResponseWriter, r *http.Request) {
 	if d != nil {
 		refused = s.queueAlert(d)
 	}
-	target := "/ui?alert=" + url.QueryEscape(id)
+	target := "/ui/devices/" + url.PathEscape(id) + "?alert=" + url.QueryEscape(id)
 	if refused != "" {
 		target += "&refused=" + refused
 	}

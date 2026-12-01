@@ -51,8 +51,8 @@ func TestDeviceAddressIsShown(t *testing.T) {
 	if info := s.deviceInfos(); len(info) != 1 || info[0].ClientIP != "192.0.2.1" {
 		t.Fatalf("the devices API lacks the address: %+v", info)
 	}
-	if body := htmlRequest(t, s, "/ui").Body.String(); !strings.Contains(body, "192.0.2.1") {
-		t.Fatalf("the dashboard lacks the address:\n%s", body)
+	if body := htmlRequest(t, s, "/ui/devices/test").Body.String(); !strings.Contains(body, "192.0.2.1") {
+		t.Fatalf("the device card lacks the address:\n%s", body)
 	}
 	writeDeviceFile(t, s.config().Dir, "test", "display_type: small\nmac: \""+planDeviceMAC+"\"\nplan: zimmer\n")
 	if body := htmlRequest(t, s, "/ui/devices").Body.String(); !strings.Contains(body, "192.0.2.1") {

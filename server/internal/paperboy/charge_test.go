@@ -162,7 +162,7 @@ func TestDashboardLastCharge(t *testing.T) {
 	dev.req.Battery = &syncBattery{Volts: 3.72, Percent: &percent, MA: &ma}
 	displayPage(t, s, dev)
 
-	body := htmlRequest(t, s, "/ui").Body.String()
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
 	if strings.Contains(body, "Last charge") {
 		t.Fatalf("a running charge adds no line: %s", body)
 	}
@@ -170,10 +170,10 @@ func TestDashboardLastCharge(t *testing.T) {
 	*now = now.Add(2 * time.Hour)
 	ma, percent = 0, 50
 	displayPage(t, s, dev)
-	body = htmlRequest(t, s, "/ui").Body.String()
+	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"<dt>Last charge</dt>", "just now · 41 → 50 %"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q: %s", want, body)
+			t.Fatalf("device card misses %q: %s", want, body)
 		}
 	}
 }

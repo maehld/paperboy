@@ -54,6 +54,7 @@ func TestDashboardShowsDevices(t *testing.T) {
 		`<a href="/ui/pages"><span class="label">Pages</span><span class="count">`,
 		`<a href="/ui/plans"><span class="label">Plans</span><span class="count">`,
 		`<a href="/ui/display-types"><span class="label">Display types</span><span class="count">1</span></a>`,
+		`<a href="/ui/config/plugins"><span class="label">Plugins</span><span class="count">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview misses %q: %s", want, body)
@@ -73,17 +74,26 @@ func TestDashboardShowsDevices(t *testing.T) {
 	if !strings.Contains(body, lastImagePath("test")+"?h=") {
 		t.Fatalf("the served image must name its hash: %s", body)
 	}
-	for _, want := range []string{"zimmer", "eins", "every 5 min · next in 5 min", "3.74 V · 61 %", "small <span class=\"muted\">(sticky)</span>"} {
+	for _, want := range []string{"zimmer", "eins", "Discharging · 61 %"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard misses %q: %s", want, body)
 		}
 	}
-	// The power row names the state and the charge; the raw reading, the type
-	// and the other static facts sit in the collapsed details, without the old
-	// origin hint.
-	for _, want := range []string{"Discharging · 61 %", `<details class="more" id="details-test">`, "<summary>Details</summary>"} {
+	// The overview card is the simple form: the preview, the plan and the
+	// state. The details and the actions belong to the device editor (ADR 0189).
+	for _, unwanted := range []string{`<details class="more"`, "Plan preview", `action="/api/devices/test/alert"`} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("the overview card must not carry %q: %s", unwanted, body)
+		}
+	}
+
+	// The device editor renders the same card with its details and its actions.
+	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
+	for _, want := range []string{"every 5 min · next in 5 min", "3.74 V · 61 %", `small <span class="muted">(sticky)</span>`,
+		`<details class="more" id="details-test">`, "<summary>Details</summary>",
+		`<a href="/ui/devices/test/plan">Plan preview</a>`, `action="/api/devices/test/alert"`} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses %q: %s", want, body)
+			t.Fatalf("device card misses %q: %s", want, body)
 		}
 	}
 	if strings.Contains(body, "reported by firmware") {
@@ -96,7 +106,7 @@ func TestDashboardShowsDevices(t *testing.T) {
 		`<a href="/ui/virtual?display=small&amp;plan=zimmer">Virtual display</a>`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard misses the action %q: %s", want, body)
+			t.Fatalf("device card misses the action %q: %s", want, body)
 		}
 	}
 
