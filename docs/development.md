@@ -63,7 +63,7 @@ docs/adr/                        Architecture decisions
 A coding agent implements a change, and an independent review agent checks it. The operator decides before work starts whether the change needs a review and how deep the review goes. The mandatory rules are in [AGENTS.md](../AGENTS.md). This section gives the order of the work.
 
 0. **Assess.** The operator states whether the change needs a review and whether the review is light or full. Work does not start without this decision. The decision stays in the conversation, and the operator repeats it to a later agent. The basis is risk in behavior, API, data and security, not the size of the diff. A docs, format or examples change needs no review by default.
-1. **Start.** Pick or create the issue and assign it. Create one worktree per issue, based on `origin/main`, with its own branch.
+1. **Start.** Pick or create the issue and assign it. Run `git fetch origin` before you create the worktree: a new worktree starts at the local checkout's `HEAD`, not at the remote ref. Create one worktree per issue, on its own branch.
 2. **Implement.** The coding agent reads `AGENTS.md`, the issue and the design document that owns the behavior. It implements, tests, updates the docs and commits.
 3. **Review.** The review agent reads the diff, the tests, the docs and the rules. A light review checks the diff and the affected checks; a full review runs the complete check set. The review agent changes nothing.
 4. **Report.** The review agent reports a verdict: ready for the PR, or the blocking findings. It lists non-blocking findings separately.
