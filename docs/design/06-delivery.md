@@ -64,9 +64,9 @@ download:
 One check builds one client per train – plugins, firmware and Paperboy – and then:
 
 1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)). A download is staged in `cache/tmp/` and renamed into the train directory when it is complete.
-2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A pin bypasses the channel.
+2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A plugin pin bypasses the channel.
 3. Installs the program of a configured plugin that has none as `bin/plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
-4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A `firmware.version` pin restricts this to one version.
+4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
 The inventory is never touched automatically. A check keeps one archive per asset: the previous one is dropped after the next one was installed.
@@ -90,7 +90,7 @@ The inventory is never touched automatically. A check keeps one archive per asse
 The maintenance page lists what *Preview* would delete, and the button deletes exactly that ([ADR 0090](../adr/0090-download-cache-and-inventory.md), [0154](../adr/0154-split-the-release-trains-and-add-maintenance.md)). It also removes the state of devices without a device file and the history of deleted objects. The inventory is `bin/`; `config/`, `state/` and `cache/` are not inventories. `prune.go` keeps:
 
 - the resolved program of every plugin,
-- every version that a pin names,
+- every image a device pins,
 - what a device reports or is offered as firmware,
 - names without a version,
 - the newest two versions per plugin and hardware type.

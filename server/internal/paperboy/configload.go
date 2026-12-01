@@ -106,8 +106,9 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 		Language: f.Language,
 		Timezone: tz,
 		Refresh:  f.Defaults.Refresh,
-		Firmware: FirmwareConfig{Update: f.Firmware.Update, Version: f.Firmware.Version},
+		Firmware: FirmwareConfig{Update: f.Firmware.Update},
 	}
+	c.DeprecatedFirmwareVersion = strings.TrimSpace(f.Firmware.Version)
 	c.Profiles, err = loadDisplays(c.DisplaysDir)
 	if err != nil {
 		return nil, err
@@ -257,14 +258,6 @@ func (c *Config) validateManifest() error {
 	case firmwareOff, firmwareAuto:
 	default:
 		return fmt.Errorf("firmware: update %q: expected auto or off", c.Firmware.Update)
-	}
-	if v := strings.TrimPrefix(strings.TrimSpace(c.Firmware.Version), "v"); v != "" {
-		if _, ok := semver.Parse(v); !ok {
-			return fmt.Errorf("firmware: version %q: expected a version like 1.0.0 or 1.0.0-rc.1", c.Firmware.Version)
-		}
-		c.Firmware.Version = v
-	} else {
-		c.Firmware.Version = ""
 	}
 	if d := c.Download; d != nil {
 		if d.Source == "" {

@@ -392,6 +392,19 @@ func (s *Server) deviceByKeyLocked(r *http.Request, cfg *Config) (*Device, *devi
 	return nil, nil
 }
 
+// deviceFirmwarePin returns the image version the device with this key pins, or
+// "" when the device is unknown or pins nothing. The sync reads the firmware
+// directory with it before it takes the state lock (ADR 0188).
+func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, _ := s.deviceByKeyLocked(r, cfg)
+	if d == nil {
+		return ""
+	}
+	return d.FirmwarePin
+}
+
 // handleSync is the single request of a wake (ADR 0042): it records what the
 // device reports, applies its button events to the plan cursor, renders the
 // page and tells the device what to show and how long to sleep.
@@ -410,10 +423,11 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "configuration unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	// The firmware directory is read before taking the state lock.
+	// The firmware directory is read before taking the state lock. The pin is
+	// the device's own (ADR 0188), so a short lock resolves it first.
 	var img *firmwareImage
 	if req.Hardware != "" {
-		img, _ = s.firmware.latest(req.Hardware, cfg.Firmware.Version)
+		img, _ = s.firmware.latest(req.Hardware, s.deviceFirmwarePin(cfg, r))
 	}
 	s.lock("sync.lock")
 	d, st := s.deviceByKeyLocked(r, cfg)

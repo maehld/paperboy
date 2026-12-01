@@ -65,6 +65,42 @@ func pinVersion(pin string) (semver.Version, bool) {
 	return semver.Parse(pin)
 }
 
+// devicePin returns the image version a device file pins. An empty field and
+// "hold" pin nothing (ADR 0188).
+func devicePin(firmware string) string {
+	if firmware == "" || firmware == firmwareHold {
+		return ""
+	}
+	return firmware
+}
+
+// deviceFirmwareVersions lists the versions the device files pin. The prune
+// keeps every image a device pins, whatever its hardware (ADR 0188).
+func deviceFirmwareVersions(cfg *Config) []semver.Version {
+	var out []semver.Version
+	for _, d := range cfg.Devices {
+		if v, ok := pinVersion(d.FirmwarePin); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// devicesPinning names the devices that pin one image version.
+func devicesPinning(cfg *Config, version string) []string {
+	want, ok := semver.Parse(version)
+	if !ok {
+		return nil
+	}
+	var ids []string
+	for _, d := range cfg.Devices {
+		if v, ok := pinVersion(d.FirmwarePin); ok && semver.Compare(v, want) == 0 {
+			ids = append(ids, d.ID)
+		}
+	}
+	return ids
+}
+
 // sameVersion reports whether the device runs the image's version.
 func sameVersion(reported string, img *firmwareImage) bool {
 	ver, ok := semver.Parse(reported)

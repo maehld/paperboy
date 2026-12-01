@@ -20,6 +20,7 @@ defaults:
   battery: { warn_volts: 3.4, critical_volts: 3.2 }
 firmware:
   update: auto
+  version: v0.9.2
   min_battery_volts: 3.7
 plugins:
   # the weather plugin
@@ -87,7 +88,8 @@ func TestMigrateV3Instance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(manifest), "format: 4") || strings.Contains(string(manifest), "battery") ||
-		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") {
+		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") ||
+		strings.Contains(string(manifest), "version") {
 		t.Fatalf("manifest:\n%s", manifest)
 	}
 	if !strings.Contains(string(manifest), "# the manifest") {
@@ -108,6 +110,9 @@ func TestMigrateV3Instance(t *testing.T) {
 	}
 	if strings.Contains(string(device), "battery") {
 		t.Fatalf("device battery block survived:\n%s", device)
+	}
+	if !strings.Contains(string(device), "firmware: v0.9.2") {
+		t.Fatalf("the instance pin did not move to the device:\n%s", device)
 	}
 	if report.Snapshot == "" {
 		t.Fatal("no snapshot")

@@ -87,7 +87,7 @@ func checkManifestDocument(data []byte, dir string) error {
 		Language: f.Language,
 		Timezone: tz,
 		Refresh:  f.Defaults.Refresh,
-		Firmware: FirmwareConfig{Update: f.Firmware.Update, Version: f.Firmware.Version},
+		Firmware: FirmwareConfig{Update: f.Firmware.Update},
 		UI:       UIConfig{Hosts: append([]string(nil), f.UI.Hosts...)},
 	}
 	switch {

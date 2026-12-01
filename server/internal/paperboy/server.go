@@ -186,6 +186,7 @@ func (s *Server) uiRoutes() []route {
 		// (ADR 0184); the history view restores what Paperboy wrote.
 		{"GET /ui/config", s.handleManifestEditor},
 		{"POST /ui/config", s.handleManifestForm},
+		{"POST /ui/config/pin-devices", s.handlePinDevices},
 		{"GET /ui/config/plugins", s.handleConfigPlugins},
 		{"GET /ui/config/plugins/{name}", s.handlePluginConfigEditor},
 		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
@@ -574,10 +575,11 @@ func (s *Server) deviceInfos() []deviceInfo {
 	images := map[string]*firmwareImage{}
 	for i := range list {
 		hw := list[i].Hardware
-		img, ok := images[hw]
+		key := hw + "\x00" + devices[i].FirmwarePin
+		img, ok := images[key]
 		if !ok {
-			img, _ = s.firmware.latest(hw, cfg.Firmware.Version)
-			images[hw] = img
+			img, _ = s.firmware.latest(hw, devices[i].FirmwarePin)
+			images[key] = img
 		}
 		if img != nil {
 			list[i].FirmwareAvailable = img.Version

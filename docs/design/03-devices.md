@@ -39,7 +39,9 @@ A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devi
 | `alert_methods` | The methods an alert may use: a list of `beep` and `blink`; omitted or empty = silent ([ADR 0132](../adr/0132-alert-methods-per-device.md)) |
 | `touch` | Lets a tap run an action; without it the keys operate the action mode ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md)) |
 | `rotation` | Overrides the display type's rotation ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)) |
-| `firmware` | `hold` keeps the device on its firmware |
+| `firmware` | `hold` keeps the device on its firmware; `v1.2.3` pins an image; empty offers the newest ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
+
+A device pins one image of its own hardware with `firmware: v1.2.3`. The sync offers that image, also when a newer image lies in `bin/firmware/`. An empty field offers the newest image, and `hold` keeps the device on its version. A pin whose image is missing logs a line and offers nothing. The instance-wide `firmware.version` of [ADR 0060](../adr/0060-download-from-releases.md) has no effect any more ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 
 A device whose `display_type` is not configured still loads, with a `Problem` set ([ADR 0079](../adr/0079-rename-config-items.md)). Its sync and text poll answer 503 with the reason, never 401, so the firmware keeps its key and cannot loop through registration.
 
@@ -212,6 +214,8 @@ A display in setup repeats its register every 15 seconds for 15 minutes. A claim
 An `https://` Paperboy URL is verified against the ESP-IDF CA bundle, which contains the Let's Encrypt roots ([ADR 0108](../adr/0108-verify-the-tls-certificate.md)). `http://` in the LAN stays unencrypted. The check needs a clock. SNTP provides it after a power-on, the RTC keeps it across deep sleep, and the sync answer sets it from `time`. A device without a clock shows the setup screen with the reason.
 
 The only update path is `ota: http_request` with the offer from Paperboy. There is no native ESPHome OTA and no upload in the web UI; a rescue needs USB. Before the flash the panel draws the update screen: the lockup, the offered version and *Installing update…*. A text display prints `Installing update` with the version in its lines. The device stays quiet until it reboots, so the screen says why.
+
+The offer carries the image the device's pin selects, or the newest image of its hardware ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). The battery gate and the failure limit apply as before. A pin does not change which bundle Paperboy downloads.
 
 ## Hardware findings
 

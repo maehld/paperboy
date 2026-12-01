@@ -180,6 +180,11 @@ type manifestState struct {
 	TokenSet    bool   `json:"token_set,omitempty"`
 	// Missing says that there is no config/paperboy.yaml; the form creates it.
 	Missing bool `json:"missing,omitempty"`
+	// FirmwarePin is the deprecated firmware.version the manifest still sets;
+	// empty when there is none. DevicesToPin counts the device files without a
+	// pin, so the editor can offer the move (ADR 0188).
+	FirmwarePin  string `json:"firmware_pin,omitempty"`
+	DevicesToPin int    `json:"devices_to_pin,omitempty"`
 }
 
 // manifestSave is the body of a manifest write: the form with the hash of the
@@ -369,6 +374,11 @@ func (s *Server) readManifestState(cfg *Config) (manifestState, error) {
 		return st, nil
 	}
 	st.Format = f.Format
+	st.FirmwarePin = strings.TrimSpace(f.Firmware.Version)
+	if st.FirmwarePin != "" {
+		st.FirmwarePin = "v" + strings.TrimPrefix(st.FirmwarePin, "v")
+		st.DevicesToPin = devicesWithoutPin(cfg)
+	}
 	// A bare "download:" means the section is enabled with every default
 	// (ADR 0060); the form mirrors that switch.
 	st.Form = manifestFormFrom(f, f.Download != nil || hasKey(data, "download"))

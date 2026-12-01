@@ -100,7 +100,7 @@ Each train has a page of its own ([ADR 0154](../adr/0154-split-the-release-train
 - the plugin and firmware bundle that the last check used (`plugins-YYYY.MM.DD`, `firmware-YYYY.MM.DD`), a dash before the first use
 - a `Paperboy` row with the newer version or the state of the comparison ([ADR 0101](../adr/0101-a-hint-about-a-newer-paperboy.md))
 
-The *Plugins* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. Each page names the size of its directory and links *Maintenance* for the cleanup.
+The *Plugins* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. An image a device pins carries `(pinned by <id>)` ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Each page names the size of its directory and links *Maintenance* for the cleanup.
 
 ## Maintenance
 

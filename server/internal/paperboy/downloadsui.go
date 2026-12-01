@@ -79,8 +79,9 @@ type downloadFirmwareRow struct {
 	Hardware       string
 	Version        string
 	File           string
-	Downloaded     string // when the image arrived, empty when unknown
-	Pinned         bool   // firmware.version names this image
+	Downloaded     string   // when the image arrived, empty when unknown
+	PinnedBy       []string // device IDs that pin this version (ADR 0188)
+	Pinned         bool
 	OutsideChannel bool
 }
 
@@ -132,11 +133,11 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		Breadcrumb: crumbPath(crumb{Label: "Firmware"}),
 		Issues:     s.firmware.invalidNames()}
 	s.fillCheck(&v, cfg, loc)
-	pinned, hasPin := pinVersion(cfg.Firmware.Version)
 	for _, img := range s.firmware.installed() {
 		row := downloadFirmwareRow{Hardware: img.Hardware, Version: img.Version, File: img.File,
 			Downloaded: fileTime(img.path, s.now(), loc),
-			Pinned:     hasPin && semver.Compare(pinned, img.ver) == 0}
+			PinnedBy:   devicesPinning(cfg, img.Version)}
+		row.Pinned = len(row.PinnedBy) > 0
 		row.OutsideChannel = cfg.Download != nil && !row.Pinned &&
 			outsideChannel(cfg.Download.FirmwareChannel, row.Version)
 		v.Firmware = append(v.Firmware, row)

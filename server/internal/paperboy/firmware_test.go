@@ -155,10 +155,10 @@ func TestFirmwareOldLayout(t *testing.T) {
 }
 
 // TestFirmwarePin verifies that a pinned version is offered even when a higher
-// image lies in the directory: the pin is the rollback switch (ADR 0060).
+// image lies in the directory: the pin is the rollback switch (ADR 0188).
 func TestFirmwarePin(t *testing.T) {
 	s, dev := firmwareServer(t)
-	s.config().Firmware.Version = "0.9.2"
+	s.config().Devices[0].FirmwarePin = "v0.9.2"
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "0.9.2" {
 		t.Fatalf("pinned offer: %v", offer)
 	}

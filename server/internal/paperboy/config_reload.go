@@ -39,6 +39,7 @@ type configLoader struct {
 	cfg      *Config
 	lastErr  string // message of the last load failure; the same failure logs once
 	missing  bool   // the last stat failed; the problem is logged once
+	pinNote  string // the last deprecated firmware.version that was logged
 }
 
 func newConfigLoader(cfg *Config) *configLoader {
@@ -107,6 +108,13 @@ func (l *configLoader) get() *Config {
 		return l.cfg
 	}
 	l.lastErr = ""
+	if note := cfg.DeprecatedFirmwareVersion; note != l.pinNote {
+		l.pinNote = note
+		if note != "" {
+			slog.Warn("firmware.version has no effect; pin the devices in the manifest editor",
+				"version", note)
+		}
+	}
 	slog.Info("configuration loaded", "display_types", len(cfg.Profiles),
 		"devices", len(cfg.Devices), "plugins", len(cfg.Plugins))
 	l.cfg = cfg

@@ -589,52 +589,33 @@ func (s *Server) installPlugins(ctx context.Context, cfg *Config, c *download.Cl
 
 // downloadFirmware installs the images of the release's bundle: all of them,
 // because a display type's name says nothing about the hardware a device
-// reports. A pin picks the release whose bundle carries that image version and
-// bypasses the channel (ADR 0060, 0061, 0089).
+// reports. It takes the newest bundle of the channel; a device pin selects the
+// offered image, not the download (ADR 0188).
 func (s *Server) downloadFirmware(ctx context.Context, cfg *Config) error {
 	c := s.downloadClient(cfg, "firmware")
 	channel := cfg.Download.FirmwareChannel
-	pin := cfg.Firmware.Version
 	releases, err := c.List(ctx)
 	if err != nil {
 		return err
 	}
 	var archive string
 	defer func() { keepNewest(c, archive) }()
-	if pin == "" {
-		rel, ok := newestRelease(releases, channel, func(a download.Asset) bool {
-			return a.Name == download.FirmwareAsset
-		})
-		if !ok {
-			return errors.New("firmware: no release with a bundle in channel " + channel)
-		}
-		s.download.usedFirmwareBundle(rel.Tag)
-		entries, local, err := c.Bundle(ctx, rel)
-		if err != nil {
-			return err
-		}
-		archive = local
-		if !bundleHas(entries, pin) {
-			return fmt.Errorf("%s: no images", rel.Tag)
-		}
-		return s.installFirmwareFiles(ctx, cfg, c, rel, archive, pin, channel)
+	rel, ok := newestRelease(releases, channel, func(a download.Asset) bool {
+		return a.Name == download.FirmwareAsset
+	})
+	if !ok {
+		return errors.New("firmware: no release with a bundle in channel " + channel)
 	}
-	for _, rel := range releases {
-		if _, ok := rel.Asset(download.FirmwareAsset); !ok {
-			continue // a release of another train carries no bundle
-		}
-		entries, local, err := c.Bundle(ctx, rel)
-		if err != nil {
-			return err
-		}
-		if local == "" || !bundleHas(entries, pin) {
-			continue
-		}
-		s.download.usedFirmwareBundle(rel.Tag)
-		archive = local
-		return s.installFirmwareFiles(ctx, cfg, c, rel, archive, pin, channel)
+	s.download.usedFirmwareBundle(rel.Tag)
+	entries, local, err := c.Bundle(ctx, rel)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("firmware: no release carries images of %s", pin)
+	archive = local
+	if !bundleHas(entries, "") {
+		return fmt.Errorf("%s: no images", rel.Tag)
+	}
+	return s.installFirmwareFiles(ctx, cfg, c, rel, archive, "", channel)
 }
 
 // bundleHas reports whether the bundle carries an image of the given version

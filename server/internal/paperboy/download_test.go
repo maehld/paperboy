@@ -268,10 +268,10 @@ func TestDownloadHonoursPins(t *testing.T) {
 			zipOf(t, map[string]string{"firmware/e1001-v" + rel.image + ".bin": "image " + rel.tag}))
 	}
 
-	// A pin names a plugin version, not a release tag (ADR 0075).
+	// A pin names a plugin version, not a release tag (ADR 0075). The firmware
+	// has no instance-wide pin any more: the newest bundle installs (ADR 0188).
 	config := downloadConfig(t, srv.URL+"/repos/me/paperboy/releases",
-		"    version: v1.2.0\n", `  version: v0.9.0
-`)
+		"    version: v1.2.0\n", "")
 	s := testDownloadServer(t, config)
 	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
 		t.Fatal(err)
@@ -286,23 +286,24 @@ func TestDownloadHonoursPins(t *testing.T) {
 			t.Fatalf("a pinned plugin must not install %s", other)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v0.9.0.bin")); err != nil {
-		t.Fatalf("pinned image missing: %v", err)
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v1.1.0.bin")); err != nil {
+		t.Fatalf("the newest bundle must install: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v1.0.0.bin")); !os.IsNotExist(err) {
-		t.Fatal("the newer image must not be installed with a pin")
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v0.9.0.bin")); !os.IsNotExist(err) {
+		t.Fatal("an older bundle must not install")
 	}
 	dev := planDevice(t, s)
 	dev.req.Hardware = "e1001"
-	dev.req.Firmware = "1.0.0" // the device runs a newer image: the pin is a rollback
+	dev.req.Firmware = "1.0.0" // a newer image than the device runs is offered
 	dev.req.Battery = &syncBattery{Volts: 3.9}
-	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "0.9.0" {
-		t.Fatalf("pinned offer: %v", offer)
+	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "1.1.0" {
+		t.Fatalf("newest offer: %v", offer)
 	}
-	// A train page marks a version a pin selects instead of a pin column.
+	// A device pin marks its image on the train page.
+	s.config().Devices[0].FirmwarePin = "v1.1.0"
 	for _, page := range []struct{ path, pinned string }{
 		{"/ui/system/plugins", "v1.2.0 <span class=\"muted\">(pinned)</span>"},
-		{"/ui/system/firmware", "0.9.0 <span class=\"muted\">(pinned)</span>"},
+		{"/ui/system/firmware", "1.1.0 <span class=\"muted\">(pinned by "},
 	} {
 		body := htmlRequest(t, s, page.path).Body.String()
 		if !strings.Contains(body, page.pinned) {

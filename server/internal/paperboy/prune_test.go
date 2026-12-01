@@ -135,3 +135,17 @@ func TestPruneWithoutDownloadSection(t *testing.T) {
 		t.Fatalf("the preview needs no download section: %s", body)
 	}
 }
+
+// TestPruneKeepsAPinnedImage keeps an image a device pins, even when it is not
+// one of the newest two (ADR 0188).
+func TestPruneKeepsAPinnedImage(t *testing.T) {
+	s := pruneServer(t)
+	cfg := s.config()
+	cfg.Devices[0].FirmwarePin = "v1.0.0"
+	remove, _ := s.prunePlan(cfg)
+	for _, f := range remove {
+		if f.File == "sticky-v1.0.0.bin" {
+			t.Fatal("a pinned image must stay")
+		}
+	}
+}

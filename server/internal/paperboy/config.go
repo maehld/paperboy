@@ -100,7 +100,10 @@ type Device struct {
 	Refresh Duration
 	Plan    string // page plan under config/plans/; empty = notice page
 	Hold    bool   // firmware: hold keeps the device on its firmware version (ADR 0043)
-	Power   string // auto, battery or mains; empty = the display type's (ADR 0051)
+	// FirmwarePin names the image version the device file pins; empty offers
+	// the newest image of its hardware (ADR 0188). Hold stays separate.
+	FirmwarePin string
+	Power       string // auto, battery or mains; empty = the display type's (ADR 0051)
 	// Actions allows the device to run actions: "allow" (default) or "deny".
 	Actions string
 	// Touch says the operator wants the device's digitiser used. Empty = use
@@ -118,11 +121,10 @@ type Device struct {
 	Problem string
 }
 
-// FirmwareConfig controls firmware updates offered in the sync (ADR 0043) and
-// which images Paperboy downloads (ADR 0060).
+// FirmwareConfig controls firmware updates offered in the sync (ADR 0043). The
+// image version is pinned per device (ADR 0188).
 type FirmwareConfig struct {
-	Update  string // "auto" or "off"
-	Version string // pinned image version ("v1.0.0" or "1.0.0"); empty = newest
+	Update string // "auto" or "off"
 }
 
 // DownloadConfig enables fetching plugins and firmware from releases (ADR 0060).
@@ -177,11 +179,15 @@ type Config struct {
 	Timezone *time.Location // plans and built-in dates
 	Refresh  Duration       // default interval of a device; a plan refresh window may override it
 	Firmware FirmwareConfig
-	Download *DownloadConfig // nil = fetch nothing (ADR 0060)
-	Profiles map[string]Profile
-	Devices  []Device
-	Plugins  []Plugin // plugins (ADR 0049)
-	UI       UIConfig // operator UI password (ADR 0096)
+	// DeprecatedFirmwareVersion is the instance-wide pin a v4.1 manifest still
+	// carries. It has no effect; the manifest editor offers the move to the
+	// device files (ADR 0188).
+	DeprecatedFirmwareVersion string
+	Download                  *DownloadConfig // nil = fetch nothing (ADR 0060)
+	Profiles                  map[string]Profile
+	Devices                   []Device
+	Plugins                   []Plugin // plugins (ADR 0049)
+	UI                        UIConfig // operator UI password (ADR 0096)
 
 	// degraded marks a start without a usable paperboy.yaml (ADR 0047). Such a
 	// configuration is retried from disk even when the file did not change.
@@ -284,7 +290,10 @@ type fileConfig struct {
 	Firmware struct {
 		Update          string `yaml:"update"`
 		MinBatteryVolts any    `yaml:"min_battery_volts"` // removed by ADR 0183; rejected with a hint
-		Version         string `yaml:"version"`           // pin for downloads and offers (ADR 0060)
+		// Version is the instance-wide pin before ADR 0188. It still parses, so
+		// the manifest editor can offer the move to the device files. It has no
+		// effect on offers or downloads.
+		Version string `yaml:"version"`
 	} `yaml:"firmware"`
 	Download *downloadFile `yaml:"download"`
 	UI       struct {
