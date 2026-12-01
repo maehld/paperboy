@@ -54,6 +54,7 @@ func TestDashboardShowsDevices(t *testing.T) {
 		`<a href="/ui/pages"><span class="label">Pages</span><span class="count">`,
 		`<a href="/ui/plans"><span class="label">Plans</span><span class="count">`,
 		`<a href="/ui/display-types"><span class="label">Display types</span><span class="count">1</span></a>`,
+		`<a href="/ui/config/plugins"><span class="label">Plugins</span><span class="count">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview misses %q: %s", want, body)

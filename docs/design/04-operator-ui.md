@@ -46,7 +46,7 @@ Every answer carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-an
 
 ## Overview
 
-`GET /ui` is the operator's first page; `/` redirects to it ([ADR 0040](../adr/0040-operator-dashboard.md)). It heads the device cards with *Devices*. Below them, *Everything else* holds one card per list of the instance: Pages, Plans and Display types, each with its count and a link ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
+`GET /ui` is the operator's first page; `/` redirects to it ([ADR 0040](../adr/0040-operator-dashboard.md)). It heads the device cards with *Devices*. Below them, *Everything else* holds one card per list of the instance, each with its count and a link ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). The lists are Pages, Plans, Display types and Plugins.
 
 A card names the device as a link to its device file and shows the essentials ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)):
 

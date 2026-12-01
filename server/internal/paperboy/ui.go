@@ -494,8 +494,9 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 // contentCards counts the lists below the device cards, so the overview names
 // what the instance holds without opening every list (ADR 0153). Pages and
 // plans count from a directory listing, because the configuration holds only
-// their paths; the display types count from the configuration, which loads
-// them. A list that does not read stays out instead of showing a wrong count.
+// their paths; the display types and the plugins count from the configuration,
+// which loads them. A list that does not read stays out instead of showing a
+// wrong count.
 func contentCards(cfg *Config) []dashboardLink {
 	cards := []dashboardLink{}
 	if n, err := pageCount(cfg.Pages); err == nil {
@@ -509,6 +510,7 @@ func contentCards(cfg *Config) []dashboardLink {
 		slog.Warn("plan count for the overview failed", "error", err)
 	}
 	cards = append(cards, dashboardLink{Label: "Display types", URL: "/ui/display-types", Count: len(cfg.Profiles)})
+	cards = append(cards, dashboardLink{Label: "Plugins", URL: "/ui/config/plugins", Count: len(cfg.Plugins)})
 	return cards
 }
 
