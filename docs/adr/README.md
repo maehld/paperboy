@@ -178,6 +178,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0171](0171-a-tap-on-the-active-option-closes-the-action-mode.md) | A tap on the active option closes the action mode | Accepted, implemented; amends point 7 of [ADR-0165](0165-a-plugin-describes-its-action-options.md) |
 | [0185](0185-copying-a-page.md) | Copying a page and its variants | Accepted, implemented; adds `POST /api/pages/{name}/copy` and *Copy page…* to the page editor, builds on the page file of [ADR-0110](0110-pages-serve-their-kind-and-name-variants.md) and the write rules of [ADR-0066](0066-page-and-plan-api.md) and [ADR-0113](0113-a-page-rename-moves-its-variants.md) |
 | [0186](0186-the-empty-device-choice-reads-current.md) | The empty device choice reads "current" | Accepted, implemented; supersedes point 4 of [ADR-0123](0123-a-sample-device-in-previews.md) |
+| [0187](0187-a-history-view-in-maintenance.md) | A history view in Maintenance | Accepted, implemented; shows the versions of [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) and restores one under the write rules of [ADR-0066](0066-page-and-plan-api.md) and [ADR-0184](0184-a-config-editor.md) |
 
 ## Plugins
 
