@@ -139,9 +139,11 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 			token, _ = v.(string)
 		}
 		c.Download = &DownloadConfig{Source: f.Download.Source, Token: token,
-			Interval:        time.Duration(f.Download.Interval),
-			PluginChannel:   f.Download.PluginChannel,
-			FirmwareChannel: f.Download.FirmwareChannel}
+			Interval:         time.Duration(f.Download.Interval),
+			PluginInterval:   time.Duration(f.Download.PluginInterval),
+			FirmwareInterval: time.Duration(f.Download.FirmwareInterval),
+			PluginChannel:    f.Download.PluginChannel,
+			FirmwareChannel:  f.Download.FirmwareChannel}
 	}
 	// The UI password is a secret like a plugin's, so ${VAR} works here too
 	// (ADR 0031, 0096).
@@ -275,6 +277,18 @@ func (c *Config) validateManifest() error {
 		}
 		if d.Interval < minDownloadInterval {
 			return fmt.Errorf("download: interval %s: expected at least %s", d.Interval, minDownloadInterval)
+		}
+		if d.PluginInterval == 0 {
+			d.PluginInterval = d.Interval
+		}
+		if d.PluginInterval < minDownloadInterval {
+			return fmt.Errorf("download: plugin_interval %s: expected at least %s", d.PluginInterval, minDownloadInterval)
+		}
+		if d.FirmwareInterval == 0 {
+			d.FirmwareInterval = d.Interval
+		}
+		if d.FirmwareInterval < minDownloadInterval {
+			return fmt.Errorf("download: firmware_interval %s: expected at least %s", d.FirmwareInterval, minDownloadInterval)
 		}
 		u, err := url.Parse(d.Source)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

@@ -128,11 +128,13 @@ type manifestForm struct {
 }
 
 type downloadForm struct {
-	Source          string  `json:"source"`
-	Token           *string `json:"token"`
-	Interval        string  `json:"interval"`
-	PluginChannel   string  `json:"plugin_channel"`
-	FirmwareChannel string  `json:"firmware_channel"`
+	Source           string  `json:"source"`
+	Token            *string `json:"token"`
+	Interval         string  `json:"interval"`
+	PluginInterval   string  `json:"plugin_interval"`
+	FirmwareInterval string  `json:"firmware_interval"`
+	PluginChannel    string  `json:"plugin_channel"`
+	FirmwareChannel  string  `json:"firmware_channel"`
 }
 
 type uiForm struct {
@@ -152,10 +154,12 @@ type manifestFormState struct {
 }
 
 type downloadState struct {
-	Source          string `json:"source"`
-	Interval        string `json:"interval"`
-	PluginChannel   string `json:"plugin_channel"`
-	FirmwareChannel string `json:"firmware_channel"`
+	Source           string `json:"source"`
+	Interval         string `json:"interval"`
+	PluginInterval   string `json:"plugin_interval"`
+	FirmwareInterval string `json:"firmware_interval"`
+	PluginChannel    string `json:"plugin_channel"`
+	FirmwareChannel  string `json:"firmware_channel"`
 }
 
 type uiState struct {
@@ -217,7 +221,9 @@ func manifestSaveForm(st *manifestFormState) *manifestForm {
 		UI:             uiForm{Hosts: append([]string{}, st.UI.Hosts...)}}
 	if st.Download != nil {
 		f.Download = &downloadForm{Source: st.Download.Source, Interval: st.Download.Interval,
-			PluginChannel: st.Download.PluginChannel, FirmwareChannel: st.Download.FirmwareChannel}
+			PluginInterval:   st.Download.PluginInterval,
+			FirmwareInterval: st.Download.FirmwareInterval,
+			PluginChannel:    st.Download.PluginChannel, FirmwareChannel: st.Download.FirmwareChannel}
 	}
 	return f
 }
@@ -234,7 +240,9 @@ func manifestFormStateFrom(f *manifestForm) *manifestFormState {
 		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
 	if f.Download != nil {
 		st.Download = &downloadState{Source: f.Download.Source, Interval: f.Download.Interval,
-			PluginChannel: f.Download.PluginChannel, FirmwareChannel: f.Download.FirmwareChannel}
+			PluginInterval:   f.Download.PluginInterval,
+			FirmwareInterval: f.Download.FirmwareInterval,
+			PluginChannel:    f.Download.PluginChannel, FirmwareChannel: f.Download.FirmwareChannel}
 	}
 	return st
 }
@@ -340,10 +348,12 @@ func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 	}
 	if f.Download != nil {
 		st.Download = &downloadState{
-			Source:          f.Download.Source,
-			Interval:        compactDuration(time.Duration(f.Download.Interval)),
-			PluginChannel:   f.Download.PluginChannel,
-			FirmwareChannel: f.Download.FirmwareChannel,
+			Source:           f.Download.Source,
+			Interval:         compactDuration(time.Duration(f.Download.Interval)),
+			PluginInterval:   compactDuration(time.Duration(f.Download.PluginInterval)),
+			FirmwareInterval: compactDuration(time.Duration(f.Download.FirmwareInterval)),
+			PluginChannel:    f.Download.PluginChannel,
+			FirmwareChannel:  f.Download.FirmwareChannel,
 		}
 	}
 	return st
@@ -598,6 +608,12 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 		}
 		if have.Download == nil || want.Download.Interval != have.Download.Interval {
 			changed = setScalar(d, "interval", want.Download.Interval) || changed
+		}
+		if have.Download == nil || want.Download.PluginInterval != have.Download.PluginInterval {
+			changed = setScalar(d, "plugin_interval", want.Download.PluginInterval) || changed
+		}
+		if have.Download == nil || want.Download.FirmwareInterval != have.Download.FirmwareInterval {
+			changed = setScalar(d, "firmware_interval", want.Download.FirmwareInterval) || changed
 		}
 		if have.Download == nil || want.Download.PluginChannel != have.Download.PluginChannel {
 			changed = setScalar(d, "plugin_channel", want.Download.PluginChannel) || changed

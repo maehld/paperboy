@@ -26,19 +26,59 @@ const (
 	minDownloadInterval     = time.Hour
 )
 
-// downloadStatus is what the dashboard shows about the release checks.
+// train names one release train. A check runs per train, so a failure in one
+// never hides or blocks another (ADR 0190).
+type train string
+
+const (
+	trainPlugins  train = "plugins"
+	trainFirmware train = "firmware"
+	trainPaperboy train = "paperboy"
+)
+
+// trainLabel is the train's name on a page.
+func trainLabel(t train) string {
+	switch t {
+	case trainFirmware:
+		return "Firmware"
+	case trainPaperboy:
+		return "Paperboy"
+	}
+	return "Plugins"
+}
+
+// downloadStatus is what the train pages and the dashboard show about the
+// release checks: one state per train, and the installed versions of both
+// installable trains (ADR 0060, 0190).
 type downloadStatus struct {
-	mu             sync.Mutex
-	running        bool
-	lastCheck      time.Time
-	lastOK         time.Time
-	lastError      string
-	plugins        map[string]string // plugin -> installed version
-	firmware       map[string]string // hardware -> installed version
-	pluginBundle   string            // release tag of the last plugin bundle the check used
-	firmwareBundle string            // release tag of the last firmware bundle the check used
-	update         paperboyUpdate    // what the last check learned about Paperboy itself (ADR 0101)
-	notified       string            // version the journal already named, so a check does not repeat it
+	plugins  *trainStatus
+	firmware *trainStatus
+	paperboy *trainStatus
+
+	mu         sync.Mutex
+	pluginsIn  map[string]string // plugin -> installed version
+	firmwareIn map[string]string // hardware -> installed version
+	update     paperboyUpdate    // what the last hint check learned about Paperboy itself (ADR 0101)
+	notified   string            // version the journal already named, so a check does not repeat it
+}
+
+// trainStatus is the state of one release train.
+type trainStatus struct {
+	mu        sync.Mutex
+	running   bool
+	lastCheck time.Time
+	lastOK    time.Time
+	lastError string
+	bundle    string // release tag of the last bundle the check used
+}
+
+// trainView is a copy of one train's state for a page.
+type trainView struct {
+	Running   bool
+	LastCheck time.Time
+	LastOK    time.Time
+	Error     string
+	Bundle    string
 }
 
 // paperboyUpdate is the result of looking at Paperboy's own release train: the
@@ -52,79 +92,95 @@ type paperboyUpdate struct {
 }
 
 func newDownloadStatus() *downloadStatus {
-	return &downloadStatus{plugins: map[string]string{}, firmware: map[string]string{}}
+	return &downloadStatus{
+		plugins:    &trainStatus{},
+		firmware:   &trainStatus{},
+		paperboy:   &trainStatus{},
+		pluginsIn:  map[string]string{},
+		firmwareIn: map[string]string{},
+	}
 }
 
-// view returns a copy for the dashboard.
-func (d *downloadStatus) view() (running bool, lastCheck, lastOK time.Time, lastError string, plugins, firmware map[string]string, update paperboyUpdate) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	plugins = make(map[string]string, len(d.plugins))
-	for k, v := range d.plugins {
-		plugins[k] = v
+// train returns the state of one release train.
+func (d *downloadStatus) train(t train) *trainStatus {
+	switch t {
+	case trainFirmware:
+		return d.firmware
+	case trainPaperboy:
+		return d.paperboy
 	}
-	firmware = make(map[string]string, len(d.firmware))
-	for k, v := range d.firmware {
-		firmware[k] = v
-	}
-	return d.running, d.lastCheck, d.lastOK, d.lastError, plugins, firmware, d.update
+	return d.plugins
 }
 
-// begin marks a check as running; false when one is already running, so a
-// second click on the dashboard and the background loop never overlap.
-func (d *downloadStatus) begin() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.running {
+// view returns a copy of one train's state for a page.
+func (d *downloadStatus) view(t train) trainView {
+	state := d.train(t)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return trainView{Running: state.running, LastCheck: state.lastCheck, LastOK: state.lastOK,
+		Error: state.lastError, Bundle: state.bundle}
+}
+
+// running reports whether any train runs a check right now.
+func (d *downloadStatus) running() bool {
+	for _, t := range []train{trainPlugins, trainFirmware, trainPaperboy} {
+		if d.view(t).Running {
+			return true
+		}
+	}
+	return false
+}
+
+// begin marks one train's check as running; false when that train already runs
+// one, so a second click and the background loop never overlap (ADR 0190).
+func (d *downloadStatus) begin(t train) bool {
+	state := d.train(t)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.running {
 		return false
 	}
-	d.running = true
+	state.running = true
 	return true
 }
 
-func (d *downloadStatus) checked(now time.Time, err error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.running = false
-	d.lastCheck = now
+// checked records the outcome of one train's check.
+func (d *downloadStatus) checked(t train, now time.Time, err error) {
+	state := d.train(t)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.running = false
+	state.lastCheck = now
 	if err != nil {
-		d.lastError = err.Error()
+		state.lastError = err.Error()
 		return
 	}
-	d.lastOK, d.lastError = now, ""
+	state.lastOK, state.lastError = now, ""
 }
 
+// lastCheck returns when a train last checked, zero before the first check.
+func (d *downloadStatus) lastCheck(t train) time.Time {
+	return d.view(t).LastCheck
+}
+
+// installed records the versions a check installed.
 func (d *downloadStatus) installed(plugins, firmware map[string]string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for name, version := range plugins {
-		d.plugins[name] = version
+		d.pluginsIn[name] = version
 	}
 	for hw, version := range firmware {
-		d.firmware[hw] = version
+		d.firmwareIn[hw] = version
 	}
 }
 
-// usedPluginBundle records the plugin release the last check used.
-func (d *downloadStatus) usedPluginBundle(tag string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.pluginBundle = tag
-}
-
-// usedFirmwareBundle records the firmware release the last check used.
-func (d *downloadStatus) usedFirmwareBundle(tag string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.firmwareBundle = tag
-}
-
-// bundles returns the release tags of the last used bundles, empty before a
-// check used one.
-func (d *downloadStatus) bundles() (plugin, firmware string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.pluginBundle, d.firmwareBundle
+// usedBundle records the release a train's check used.
+func (d *downloadStatus) usedBundle(t train, tag string) {
+	state := d.train(t)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.bundle = tag
 }
 
 // pluginVersion returns the version a check installed for a plugin during this
@@ -132,13 +188,13 @@ func (d *downloadStatus) bundles() (plugin, firmware string) {
 func (d *downloadStatus) pluginVersion(name string) (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	version, ok := d.plugins[name]
+	version, ok := d.pluginsIn[name]
 	return version, ok
 }
 
-// notice records what a check learned about Paperboy's own train and answers
-// whether the journal should name the version: one line per release, not one
-// per check (ADR 0101).
+// notice records what a hint check learned about Paperboy's own train and
+// answers whether the journal should name the version: one line per release,
+// not one per check (ADR 0101).
 func (d *downloadStatus) notice(u paperboyUpdate) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -150,9 +206,17 @@ func (d *downloadStatus) notice(u paperboyUpdate) bool {
 	return true
 }
 
-// downloadLoop checks the release at startup and then when the configured
+// hint returns what the last hint check learned about Paperboy's own train.
+func (d *downloadStatus) hint() paperboyUpdate {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.update
+}
+
+// downloadLoop checks each release train at startup and then when its own
 // interval has passed. It wakes every minute so that a configuration change is
-// picked up quickly; the check itself only runs when one is due (ADR 0062).
+// picked up quickly; a train only runs when its interval is due (ADR 0062,
+// 0190).
 func (s *Server) downloadLoop(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -166,7 +230,9 @@ func (s *Server) downloadLoop(ctx context.Context) {
 	}
 }
 
-// checkDownloads runs one release check when the interval has passed.
+// checkDownloads starts every train whose own interval has passed. Each train
+// runs on its own goroutine and lock, so a slow or failing train never holds
+// back another (ADR 0190).
 func (s *Server) checkDownloads(ctx context.Context) {
 	if s.download == nil {
 		return
@@ -175,57 +241,61 @@ func (s *Server) checkDownloads(ctx context.Context) {
 	if cfg.Download == nil {
 		return
 	}
-	_, last, _, _, _, _, _ := s.download.view()
-	if !last.IsZero() && s.now().Sub(last) < cfg.Download.Interval {
-		return
+	for _, t := range []train{trainPlugins, trainFirmware, trainPaperboy} {
+		if !s.downloadDue(t, cfg) || !s.download.begin(t) {
+			continue
+		}
+		go s.runTrain(ctx, cfg, t)
 	}
-	if !s.download.begin() {
-		return
-	}
-	s.finishDownloadCheck(cfg, s.downloadOnce(ctx, cfg))
 }
 
-// finishDownloadCheck records the outcome of one check (ADR 0062).
-func (s *Server) finishDownloadCheck(cfg *Config, err error) {
+// downloadDue reports whether a train's interval has passed.
+func (s *Server) downloadDue(t train, cfg *Config) bool {
+	last := s.download.lastCheck(t)
+	return last.IsZero() || s.now().Sub(last) >= cfg.Download.interval(t)
+}
+
+// runTrain runs one release check and records its outcome.
+func (s *Server) runTrain(ctx context.Context, cfg *Config, t train) {
+	var err error
+	switch t {
+	case trainPlugins:
+		var changed bool
+		changed, err = s.downloadPlugins(ctx, cfg)
+		if err == nil && changed {
+			// A new file changes the resolved command; the host restarts the
+			// plugin on its next use (ADR 0049).
+			s.configurePlugins(s.config())
+		}
+	case trainFirmware:
+		err = s.downloadFirmware(ctx, cfg)
+	case trainPaperboy:
+		// The hint only reads the release list and installs nothing, so it
+		// never fails its train (ADR 0101).
+		s.checkPaperboyRelease(ctx, cfg)
+	}
+	s.finishDownloadCheck(t, cfg, err)
+}
+
+// finishDownloadCheck records the outcome of one train's check (ADR 0062).
+func (s *Server) finishDownloadCheck(t train, cfg *Config, err error) {
 	if err != nil {
-		slog.Warn("release download incomplete", "error", err)
-		s.download.checked(s.now(), err)
+		slog.Warn("release check incomplete", "train", string(t), "error", err)
+		s.download.checked(t, s.now(), err)
 		return
 	}
-	s.download.checked(s.now(), nil)
-	slog.Info("release check done", "source", cfg.Download.Source)
+	s.download.checked(t, s.now(), nil)
+	slog.Info("release check done", "train", string(t), "source", cfg.Download.Source)
 }
 
 // downloadClient returns the client of one release train. Every train has its
 // own cache directory, so a tag that both a plugin and a firmware repository
 // would use cannot collide when the trains split into repositories (ADR 0090).
-func (s *Server) downloadClient(cfg *Config, train string) *download.Client {
+func (s *Server) downloadClient(cfg *Config, t train) *download.Client {
 	c := download.New(cfg.Download.Source, cfg.Download.Token,
-		filepath.Join(cfg.ReleasesDir, train))
+		filepath.Join(cfg.ReleasesDir, string(t)))
 	c.Tmp = cfg.TmpDir
 	return c
-}
-
-// downloadOnce fetches the programs of configured plugins (missing or newer
-// than the one in use) and the firmware images of the newest bundle (ADR 0060,
-// 0062). Both halves run even when one of them fails.
-func (s *Server) downloadOnce(ctx context.Context, cfg *Config) error {
-	var errs []error
-	changed, err := s.downloadPlugins(ctx, cfg)
-	if err != nil {
-		errs = append(errs, err)
-	} else if changed {
-		// A new file changes the resolved command; the host restarts the plugin
-		// on its next use (ADR 0049).
-		s.configurePlugins(s.config())
-	}
-	if err := s.downloadFirmware(ctx, cfg); err != nil {
-		errs = append(errs, err)
-	}
-	// The hint about Paperboy itself only reads the release list and installs
-	// nothing, so it runs after both halves and never fails the check (ADR 0101).
-	s.checkPaperboyRelease(ctx, cfg)
-	return errors.Join(errs...)
 }
 
 // checkPaperboyRelease names the newest release of Paperboy's own train when it
@@ -245,9 +315,9 @@ func (s *Server) checkPaperboyRelease(ctx context.Context, cfg *Config) {
 	if running.Prerelease() {
 		channel = channelLatest
 	}
-	releases, err := s.downloadClient(cfg, "paperboy").List(ctx)
+	releases, err := s.downloadClient(cfg, trainPaperboy).List(ctx)
 	if err != nil {
-		slog.Warn("paperboy release list unavailable", "train", "paperboy", "error", err)
+		slog.Warn("paperboy release list unavailable", "train", string(trainPaperboy), "error", err)
 		return
 	}
 	update := paperboyUpdate{Checked: true, Compared: true}
@@ -343,6 +413,13 @@ func newestRelease(releases []download.Release, channel string, pick func(downlo
 	return download.Release{}, false
 }
 
+// newestPluginRelease returns the newest release that carries a plugin zip.
+func newestPluginRelease(releases []download.Release, channel string) (download.Release, bool) {
+	return newestRelease(releases, channel, func(a download.Asset) bool {
+		return a.Name == download.PluginAsset()
+	})
+}
+
 // prereleaseHint names the newest prerelease that carries a plugin whose zip the
 // cache already read, so a missing plugin is explained instead of "not in the
 // release zip" (ADR 0089). It downloads nothing.
@@ -368,7 +445,7 @@ func prereleaseHint(c *download.Client, releases []download.Release, channel, pl
 // release whose zip carries it (ADR 0062, 0075, 0089). An unversioned program
 // and a pin stay where they are.
 func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error) {
-	c := s.downloadClient(cfg, "plugins")
+	c := s.downloadClient(cfg, trainPlugins)
 	channel := cfg.Download.PluginChannel
 	var missing, candidates []Plugin
 	current := map[string]string{}
@@ -392,14 +469,19 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 			current[p.Name] = programVersion
 		}
 	}
-	if len(missing)+len(candidates)+len(pinned) == 0 {
-		return false, nil
-	}
 	// The release list is fetched once and serves the channel and every pin
 	// (ADR 0089); it is cached with its ETag.
 	releases, err := c.List(ctx)
 	if err != nil {
 		return false, err
+	}
+	if len(missing)+len(candidates)+len(pinned) == 0 {
+		// Nothing to install, but the train still read its source and records
+		// the bundle it would use, so its page names a result (ADR 0190).
+		if rel, ok := newestPluginRelease(releases, channel); ok {
+			s.download.usedBundle(trainPlugins, rel.Tag)
+		}
+		return false, nil
 	}
 	// The zip of the newest release this check looked at is the one the cache
 	// keeps; earlier ones are dropped afterwards (ADR 0090).
@@ -411,7 +493,7 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 		if err != nil {
 			return changed, err
 		}
-		s.download.usedPluginBundle(rel.Tag)
+		s.download.usedBundle(trainPlugins, rel.Tag)
 		archive = pinnedArchive
 		installed, err := s.installPlugins(ctx, cfg, c, rel, archive, targets)
 		if err != nil {
@@ -420,13 +502,11 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 		changed = changed || len(installed) > 0
 	}
 	if len(missing)+len(candidates) > 0 {
-		rel, ok := newestRelease(releases, channel, func(a download.Asset) bool {
-			return a.Name == download.PluginAsset()
-		})
+		rel, ok := newestPluginRelease(releases, channel)
 		if !ok {
 			return changed, fmt.Errorf("plugins: no release with %s in channel %s", download.PluginAsset(), channel)
 		}
-		s.download.usedPluginBundle(rel.Tag)
+		s.download.usedBundle(trainPlugins, rel.Tag)
 		versions, pluginArchive, err := c.PluginZip(ctx, rel)
 		if err != nil {
 			return changed, err
@@ -592,7 +672,7 @@ func (s *Server) installPlugins(ctx context.Context, cfg *Config, c *download.Cl
 // reports. It takes the newest bundle of the channel; a device pin selects the
 // offered image, not the download (ADR 0188).
 func (s *Server) downloadFirmware(ctx context.Context, cfg *Config) error {
-	c := s.downloadClient(cfg, "firmware")
+	c := s.downloadClient(cfg, trainFirmware)
 	channel := cfg.Download.FirmwareChannel
 	releases, err := c.List(ctx)
 	if err != nil {
@@ -606,7 +686,7 @@ func (s *Server) downloadFirmware(ctx context.Context, cfg *Config) error {
 	if !ok {
 		return errors.New("firmware: no release with a bundle in channel " + channel)
 	}
-	s.download.usedFirmwareBundle(rel.Tag)
+	s.download.usedBundle(trainFirmware, rel.Tag)
 	entries, local, err := c.Bundle(ctx, rel)
 	if err != nil {
 		return err

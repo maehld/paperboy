@@ -351,12 +351,19 @@ type dashboardLink struct {
 }
 
 // dashboardDownloads is the hint above the device grid: the details live on the
-// downloads page, so a running check no longer reloads every card.
+// train pages, so a running check no longer reloads every card.
 type dashboardDownloads struct {
-	Running   bool   // a check is running right now
-	Error     string // last error, empty when the check succeeded
-	Available string // a newer Paperboy release, "2.14.0 is available" (ADR 0101)
-	URL       string // its release page, empty when the source has none
+	Running   bool                      // a check is running right now
+	Errors    []dashboardDownloadFailed // one entry per train whose last check failed
+	Available string                    // a newer Paperboy release, "2.14.0 is available" (ADR 0101)
+	URL       string                    // its release page, empty when the source has none
+}
+
+// dashboardDownloadFailed names one train whose last check failed (ADR 0190).
+type dashboardDownloadFailed struct {
+	Train string
+	URL   string
+	Error string
 }
 
 // handleRoot sends the bare root to the dashboard so that the instance needs
@@ -469,32 +476,40 @@ func contentCards(cfg *Config) []dashboardLink {
 	return cards
 }
 
-// handleDownloadCheck starts a release check in the background and returns to
-// the train page that asked at once; a second request while one runs changes
-// nothing (ADR 0062). It is the page's only action, so it needs no form token.
+// handleDownloadCheck starts a check of the named train in the background and
+// returns to that train's page at once; a second request while the train runs
+// changes nothing (ADR 0062, 0190). It is a page's only action, so it needs no
+// form token.
 func (s *Server) handleDownloadCheck(w http.ResponseWriter, r *http.Request) {
+	t := train(r.FormValue("train"))
+	switch t {
+	case trainPlugins, trainFirmware:
+	default:
+		http.Error(w, "unknown release train", http.StatusBadRequest)
+		return
+	}
 	cfg := s.config()
-	if cfg.Download != nil && s.download.begin() {
-		go func() {
-			s.finishDownloadCheck(cfg, s.downloadOnce(s.ctx, cfg))
-		}()
+	if cfg.Download != nil && s.download.begin(t) {
+		go s.runTrain(s.ctx, cfg, t)
 	}
-	target := "/ui/system/plugins"
-	if r.FormValue("from") == "firmware" {
-		target = "/ui/system/firmware"
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, "/ui/system/"+string(t), http.StatusSeeOther)
 }
 
 // downloadHint is the dashboard's line about the release checks; nil without a
-// download section. Details are on the two train pages.
+// download section. It names each failing train and links its page, so a
+// failure in one train never reads as a failure of the other (ADR 0190).
 func (s *Server) downloadHint(cfg *Config) *dashboardDownloads {
 	if cfg.Download == nil {
 		return nil
 	}
-	running, _, _, lastErr, _, _, update := s.download.view()
-	hint := &dashboardDownloads{Running: running, Error: lastErr}
-	if update.Version != "" {
+	hint := &dashboardDownloads{Running: s.download.running()}
+	for _, t := range []train{trainPlugins, trainFirmware} {
+		if state := s.download.view(t); state.Error != "" {
+			hint.Errors = append(hint.Errors, dashboardDownloadFailed{
+				Train: trainLabel(t), URL: "/ui/system/" + string(t), Error: state.Error})
+		}
+	}
+	if update := s.download.hint(); update.Version != "" {
 		hint.Available, hint.URL = paperboyUpdateText(update)
 	}
 	return hint

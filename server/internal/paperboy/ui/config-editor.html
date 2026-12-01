@@ -105,6 +105,8 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
       <label class="field wide"><span>source</span><input name="download_source" value="{{if .State.Form.Download}}{{.State.Form.Download.Source}}{{end}}" placeholder="the official repository" autocomplete="off" spellcheck="false"></label>
       <label class="field wide"><span>token</span><input type="password" name="download_token" value="" placeholder="{{if .State.TokenRef}}{{.State.TokenRef}}{{else if .State.TokenSet}}stored — leave empty to keep{{else}}none{{end}}" autocomplete="new-password"></label>
       <label class="field wide"><span>interval</span><input name="download_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.Interval}}{{end}}" placeholder="24h" autocomplete="off" spellcheck="false"></label>
+      <label class="field wide"><span>plugin_interval</span><input name="plugin_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.PluginInterval}}{{end}}" placeholder="the interval" autocomplete="off" spellcheck="false"></label>
+      <label class="field wide"><span>firmware_interval</span><input name="firmware_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.FirmwareInterval}}{{end}}" placeholder="the interval" autocomplete="off" spellcheck="false"></label>
       <label class="field wide"><span>plugin_channel</span>
         <select name="plugin_channel">
           <option value=""{{if not .State.Form.Download}} selected{{end}}>stable (default)</option>

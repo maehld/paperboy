@@ -56,7 +56,7 @@ type Server struct {
 	pageKeyNotes map[string]pageKeyNote   // page path → last logged reason for refusing it (ADR 0097)
 	unknownNotes map[string]time.Time     // MAC key → last log about its unclaimed registration (ADR 0137)
 	widgets      *widget.Host             // plugins and their widget cache (ADR 0049; own lock)
-	download     *downloadStatus          // release checks (ADR 0060; own lock)
+	download     *downloadStatus          // the release checks, one state per train (ADR 0060, 0190)
 
 	// Runtime numbers of the operator page (ADR 0104): the named timings of
 	// the device handlers, when the server started, and the CPU gauges that

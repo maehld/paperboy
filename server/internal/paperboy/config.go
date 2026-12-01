@@ -132,12 +132,38 @@ type FirmwareConfig struct {
 type DownloadConfig struct {
 	Source   string        // release origin; empty = the official repository
 	Token    string        // optional bearer token for the release API
-	Interval time.Duration // between release checks; default 24h, at least 1h
+	Interval time.Duration // default interval and the hint's interval; default 24h, at least 1h
+
+	// PluginInterval and FirmwareInterval are the intervals of the two
+	// installable trains. Each defaults to Interval, so one key still sets both
+	// (ADR 0190).
+	PluginInterval   time.Duration
+	FirmwareInterval time.Duration
 
 	// PluginChannel and FirmwareChannel say which deliveries a check may
 	// install (ADR 0089): stable skips prereleases, latest takes them.
 	PluginChannel   string
 	FirmwareChannel string
+}
+
+// interval returns the check interval of one train: its own key when set, the
+// shared interval otherwise (ADR 0190).
+func (c *DownloadConfig) interval(t train) time.Duration {
+	d := c.Interval
+	switch t {
+	case trainPlugins:
+		if c.PluginInterval > 0 {
+			d = c.PluginInterval
+		}
+	case trainFirmware:
+		if c.FirmwareInterval > 0 {
+			d = c.FirmwareInterval
+		}
+	}
+	if d <= 0 {
+		return defaultDownloadInterval
+	}
+	return d
 }
 
 // The two release channels (ADR 0089).
@@ -267,11 +293,13 @@ func (c *Config) minRefresh(d *Device, reported string) time.Duration {
 
 // downloadFile mirrors the download section of paperboy.yaml (ADR 0060).
 type downloadFile struct {
-	Source          string   `yaml:"source"`           // empty = the official repository
-	Token           string   `yaml:"token"`            // optional bearer token for the release API
-	Interval        Duration `yaml:"interval"`         // between release checks
-	PluginChannel   string   `yaml:"plugin_channel"`   // stable or latest (ADR 0089)
-	FirmwareChannel string   `yaml:"firmware_channel"` // stable or latest (ADR 0089)
+	Source           string   `yaml:"source"`            // empty = the official repository
+	Token            string   `yaml:"token"`             // optional bearer token for the release API
+	Interval         Duration `yaml:"interval"`          // default interval and the hint's interval
+	PluginInterval   Duration `yaml:"plugin_interval"`   // the plugin train's interval (ADR 0190)
+	FirmwareInterval Duration `yaml:"firmware_interval"` // the firmware train's interval (ADR 0190)
+	PluginChannel    string   `yaml:"plugin_channel"`    // stable or latest (ADR 0089)
+	FirmwareChannel  string   `yaml:"firmware_channel"`  // stable or latest (ADR 0089)
 }
 
 // fileConfig mirrors config/paperboy.yaml, the instance manifest (ADR 0183).

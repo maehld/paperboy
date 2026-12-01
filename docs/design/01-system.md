@@ -34,7 +34,7 @@ Background loops keep the service warm:
 - The configuration watcher reloads `config/paperboy.yaml` when it changes ([ADR 0047](../adr/0047-config-reload.md)).
 - A stamp of name, size and modification time reloads when a file under `config/displays/`, `config/devices/` or `config/plugins/` changes.
 - The widget host renders cached widgets again before they expire and after a plugin reports a change ([ADR 0049](../adr/0049-plugin-widgets.md)).
-- The download check runs at startup and then once per `download.interval` ([ADR 0060](../adr/0060-download-from-releases.md)).
+- Each release train checks at startup and then once per its own interval ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
 
 Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices.
 
@@ -96,7 +96,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 |---|---|
 | `format` | `4`; a missing value is a v3 instance, a higher value needs a newer Paperboy |
 | `language`, `timezone` | Language and zone for every page, plan and plugin ([ADR 0033](../adr/0033-global-language-and-timezone.md)) |
-| `download` | `source`, `token`, `interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md)) |
+| `download` | `source`, `token`, `interval`, `plugin_interval`, `firmware_interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md), [0190](../adr/0190-check-the-release-trains-separately.md)) |
 | `defaults` | `refresh` |
 | `firmware` | `update`; a pin belongs to the device file ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
 | `ui` | `password` and `hosts` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md), [0136](../adr/0136-harden-the-operator-ui.md)) |

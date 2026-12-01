@@ -93,9 +93,11 @@ func checkManifestDocument(data []byte, dir string) error {
 	switch {
 	case f.Download != nil:
 		c.Download = &DownloadConfig{Source: f.Download.Source, Token: f.Download.Token,
-			Interval:        time.Duration(f.Download.Interval),
-			PluginChannel:   f.Download.PluginChannel,
-			FirmwareChannel: f.Download.FirmwareChannel}
+			Interval:         time.Duration(f.Download.Interval),
+			PluginInterval:   time.Duration(f.Download.PluginInterval),
+			FirmwareInterval: time.Duration(f.Download.FirmwareInterval),
+			PluginChannel:    f.Download.PluginChannel,
+			FirmwareChannel:  f.Download.FirmwareChannel}
 	case hasKey(data, "download"):
 		c.Download = &DownloadConfig{}
 	}

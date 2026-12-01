@@ -55,6 +55,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **plugin host** | The part of Paperboy that starts plugins and caches their widgets and values | widget host, plugin manager |
 | **playground** | `GET /ui/playground`: the page editor without a page, so one widget can be tried on a display type | gallery, widget preview |
 | **release train** | One of the server, plugin or firmware line: `server-v<version>`, `plugins-<date>`, `firmware-<date>` | release channel |
+| **release check** | One train's visit to its release list and its install; each train has its own check, interval and result | download run |
 | **channel** | `stable` or `latest`: which releases an instance installs | train |
 | **bundle** | `paperboy-firmware.zip`, the archive with the image of every hardware type | package |
 | **pin** | A device file's `firmware: v<version>`: the image the sync offers for that device; a plugin file's `version:` is a plugin pin | hold |
