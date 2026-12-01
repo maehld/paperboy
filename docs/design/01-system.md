@@ -129,7 +129,7 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 | `server/internal/paperboy/` | Configuration, layout and migration, device API, plans, state and history, operator UI, downloads |
 | `server/internal/atomicfile/` | Replace a file in one step |
 | `server/internal/page/` | Page parsing and composition from widgets and values |
-| `server/internal/plan/` | Plans: pages, refresh windows and triggers |
+| `server/internal/plan/` | Plans: windows, pages, refresh windows and triggers |
 | `server/internal/widget/` | Plugin processes, widget and value cache, background refresh |
 | `server/internal/builtin/` | Built-in plugin `paperboy`: header, title, text, clock, logo, battery, device status, readings |
 | `server/internal/download/` | Release lists, archives and verification |

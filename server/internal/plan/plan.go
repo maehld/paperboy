@@ -1,8 +1,8 @@
 // Package plan parses display plans and answers which pages a device shows
-// (ADR 0158). A plan is an ordered list of pages, a refresh schedule and
-// ordered triggers. Plans know nothing about display types: they only name
-// pages, and the server picks the file per device. The timezone comes from the
-// service configuration (ADR 0033).
+// (ADR 0158, 0192). A plan is an ordered list of pages, named windows, a
+// refresh schedule and ordered triggers. Plans know nothing about display
+// types: they only name pages, and the server picks the file per device. The
+// timezone comes from the service configuration (ADR 0033).
 package plan
 
 import (
@@ -156,21 +156,26 @@ func (v Visibility) Label() string {
 }
 
 // set reads the written form: always, never, one window or a list of windows.
+// A line of 0 names no place, which is the case of the editor API.
 func (v *Visibility) set(line int, names []string) error {
+	at := ""
+	if line > 0 {
+		at = fmt.Sprintf("line %d: ", line)
+	}
 	*v = Visibility{}
 	if len(names) == 0 {
-		return fmt.Errorf("line %d: visible takes always, never or a window", line)
+		return fmt.Errorf("%svisible takes always, never or a window", at)
 	}
 	for _, name := range names {
 		if name == "always" || name == "never" {
 			if len(names) > 1 {
-				return fmt.Errorf("line %d: %s cannot stand in a list of windows", line, name)
+				return fmt.Errorf("%s%s cannot stand in a list of windows", at, name)
 			}
 			v.Never = name == "never"
 			return nil
 		}
 		if !validName(name) {
-			return fmt.Errorf("line %d: window %q: only a-z, 0-9 and -", line, name)
+			return fmt.Errorf("%swindow %q: only a-z, 0-9 and -", at, name)
 		}
 	}
 	v.Windows = names
@@ -212,6 +217,10 @@ func (v Visibility) MarshalYAML() (any, error) {
 
 func (v *Visibility) UnmarshalJSON(b []byte) error {
 	b = bytes.TrimSpace(b)
+	if len(b) == 0 || string(b) == "null" {
+		*v = Visibility{}
+		return nil
+	}
 	var one string
 	if len(b) > 0 && b[0] == '"' {
 		if err := json.Unmarshal(b, &one); err != nil {
@@ -1241,16 +1250,19 @@ func (p *Plan) UntilNextChange(now time.Time, shown string, mode RefreshMode) ti
 	})
 }
 
-// NextChange returns the time until the next edge of any kind. The plan
-// preview follows no page cursor, so it names every change. 0 means no edge
-// exists within eight days.
+// NextChange returns the time until the next edge that changes the plan: the
+// interval, the trigger or the rotation. The plan preview follows no page
+// cursor, so it names every such change. 0 means no edge exists within eight
+// days.
 func (p *Plan) NextChange(now time.Time) time.Duration {
-	return p.nextEdge(now, nil)
+	before := p.Effective("", now)
+	return p.nextEdge(now, func(at time.Time) bool {
+		return !slices.Equal(before, p.Effective("", at))
+	})
 }
 
 // nextEdge finds the next moment that changes the plan's behaviour at the
-// earliest. watch decides whether an edge of a window counts; nil counts every
-// edge.
+// earliest. watch decides whether an edge of a window counts.
 func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Duration {
 	loc := p.zone()
 	local := now.In(loc)
@@ -1283,7 +1295,7 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 		for day := 0; day < days; day++ {
 			d := local.AddDate(0, 0, day)
 			for _, edge := range []Clock{*span.From, *span.To} {
-				if at := atClock(d, edge); watch == nil || watch(at) {
+				if at := atClock(d, edge); watch(at) {
 					consider(at)
 				}
 			}
@@ -1333,7 +1345,7 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 	// when it changes the page the device shows.
 	if p.weeklyVisibility() {
 		for day := 1; day <= 8; day++ {
-			if at := atClock(local.AddDate(0, 0, day), 0); watch == nil || watch(at) {
+			if at := atClock(local.AddDate(0, 0, day), 0); watch(at) {
 				consider(at)
 			}
 		}

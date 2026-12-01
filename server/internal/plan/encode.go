@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
-	"strconv"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -176,51 +174,6 @@ func quoted(s string) *yaml.Node {
 	n := str(s)
 	n.Style = yaml.DoubleQuotedStyle
 	return n
-}
-
-// valueNode encodes an action arg deterministically: maps keep a sorted key
-// order and stay in flow style, so an action remains a few lines.
-func valueNode(v any) *yaml.Node {
-	switch x := v.(type) {
-	case nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}
-	case string:
-		return str(x)
-	case bool:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(x)}
-	case int:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(x)}
-	case int64:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(x, 10)}
-	case float64:
-		if x == float64(int64(x)) {
-			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(x), 10)}
-		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: strconv.FormatFloat(x, 'g', -1, 64)}
-	case []any:
-		n := newSeq(true)
-		for _, e := range x {
-			n.Content = append(n.Content, valueNode(e))
-		}
-		return n
-	case map[string]any:
-		n := newMap()
-		n.Style = yaml.FlowStyle
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			add(n, k, valueNode(x[k]))
-		}
-		return n
-	}
-	var n yaml.Node
-	if err := n.Encode(v); err != nil {
-		return str(fmt.Sprint(v))
-	}
-	return &n
 }
 
 func marshalNode(root *yaml.Node) ([]byte, error) {
