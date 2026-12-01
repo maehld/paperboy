@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -15,22 +17,42 @@ import (
 
 // Encode writes a plan as a plan file the way Parse reads it (ADR 0066). It
 // rejects an invalid plan before anything is written. The layout is stable and
-// hand-readable: the page list, the refresh schedule and one block per trigger.
+// hand-readable: the windows, the page list, the refresh schedule and one block
+// per trigger.
 func Encode(p *Plan) ([]byte, error) {
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
 	root := newMap()
+	if len(p.Windows) > 0 {
+		named := newMap()
+		for _, name := range slices.Sorted(maps.Keys(p.Windows)) {
+			span := p.Windows[name]
+			n := newMap()
+			n.Style = yaml.FlowStyle
+			add(n, "from", quoted(clockString(*span.From)))
+			add(n, "to", quoted(clockString(*span.To)))
+			if len(span.Weekdays) > 0 {
+				days := newSeq(true)
+				for _, key := range span.Weekdays {
+					days.Content = append(days.Content, str(key))
+				}
+				add(n, "weekdays", days)
+			}
+			named.Content = append(named.Content, str(name), n)
+		}
+		add(root, "windows", named)
+	}
 	pages := newSeq(false)
 	for _, pg := range p.Pages {
-		if !pg.Hidden {
+		if pg.Visible.Always() {
 			pages.Content = append(pages.Content, str(pg.Name))
 			continue
 		}
 		n := newMap()
 		n.Style = yaml.FlowStyle
 		add(n, "page", str(pg.Name))
-		add(n, "hidden", valueNode(true))
+		add(n, "visible", visibilityNode(pg.Visible))
 		pages.Content = append(pages.Content, n)
 	}
 	add(root, "pages", pages)
@@ -47,8 +69,12 @@ func Encode(p *Plan) ([]byte, error) {
 		for _, w := range p.Refresh.Windows {
 			wn := newMap()
 			wn.Style = yaml.FlowStyle
-			add(wn, "from", quoted(clockString(w.From)))
-			add(wn, "to", quoted(clockString(w.To)))
+			if w.Window != "" {
+				add(wn, "window", str(w.Window))
+			} else {
+				add(wn, "from", quoted(clockString(*w.From)))
+				add(wn, "to", quoted(clockString(*w.To)))
+			}
 			add(wn, "interval", str(duration.Text(time.Duration(w.Interval))))
 			windows.Content = append(windows.Content, wn)
 		}
@@ -123,6 +149,23 @@ func newSeq(flow bool) *yaml.Node {
 
 func add(n *yaml.Node, key string, v *yaml.Node) {
 	n.Content = append(n.Content, str(key), v)
+}
+
+// visibilityNode writes always, never, one window or a list of windows.
+func visibilityNode(v Visibility) *yaml.Node {
+	switch {
+	case v.Never:
+		return str("never")
+	case len(v.Windows) == 0:
+		return str("always")
+	case len(v.Windows) == 1:
+		return str(v.Windows[0])
+	}
+	n := newSeq(true)
+	for _, name := range v.Windows {
+		n.Content = append(n.Content, str(name))
+	}
+	return n
 }
 
 func str(s string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s} }

@@ -56,10 +56,11 @@ func TestEncodeKeepsPlanLayout(t *testing.T) {
 	}
 	out := string(data)
 	for _, want := range []string{
-		"pages:\n  - energie\n  - prusa\n  - wetter\n  - {page: zucker, hidden: true}\n",
+		"windows:\n  day: {from: \"08:00\", to: \"16:00\"}\n  night: {from: \"22:00\", to: \"06:00\"}\n",
+		"pages:\n  - energie\n  - prusa\n  - wetter\n  - {page: zucker, visible: never}\n",
 		"on_refresh: cycle\n",
 		"refresh:\n  default: 1h\n",
-		`    - {from: "08:00", to: "16:00", interval: 10m}`,
+		"    - {window: day, interval: 10m}\n",
 		"triggers:\n  - when: [{value: dexcom/state, is: [low, urgent]}]\n    page: zucker\n    alert: refresh\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -107,7 +108,7 @@ triggers:
 func TestEncodeRejectsInvalidPlan(t *testing.T) {
 	for name, p := range map[string]*Plan{
 		"no pages":         {},
-		"all hidden":       {Pages: []Page{{Name: "home", Hidden: true}}},
+		"all hidden":       {Pages: []Page{{Name: "home", Visible: Visibility{Never: true}}}},
 		"bad name":         {Pages: []Page{{Name: "Bad"}}},
 		"duplicate page":   {Pages: []Page{{Name: "home"}, {Name: "home"}}},
 		"bad refresh mode": {Pages: []Page{{Name: "home"}}, OnRefresh: "rotate"},
@@ -115,9 +116,9 @@ func TestEncodeRejectsInvalidPlan(t *testing.T) {
 			Triggers: []Trigger{{When: Conditions{{Value: "a/b", Is: []string{"ok"}}}, Page: "home", Alert: "sometimes"}}},
 		"missing trigger page": {Pages: []Page{{Name: "home"}},
 			Triggers: []Trigger{{When: Conditions{{Value: "a/b", Is: []string{"ok"}}}}}},
-		"overlapping windows": {Pages: []Page{{Name: "home"}}, Refresh: Refresh{Windows: []Window{
-			{From: Clock(8 * 60), To: Clock(16 * 60), Interval: Duration(time.Minute)},
-			{From: Clock(12 * 60), To: Clock(18 * 60), Interval: Duration(time.Minute)},
+		"overlapping windows": {Pages: []Page{{Name: "home"}}, Refresh: Refresh{Windows: []RefreshWindow{
+			{From: clk(8 * 60), To: clk(16 * 60), Interval: Duration(time.Minute)},
+			{From: clk(12 * 60), To: clk(18 * 60), Interval: Duration(time.Minute)},
 		}}},
 	} {
 		if _, err := Encode(p); err == nil {
@@ -174,7 +175,9 @@ func TestPlanJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"pages":["energie","prusa","wetter",{"page":"zucker","hidden":true}]`,
+		`"pages":["energie","prusa","wetter",{"page":"zucker","visible":"never"}]`,
+		`"windows":{"day":{"from":"08:00","to":"16:00"}`,
+		`"window":"day","interval":"10m"`,
 		`"from":"08:00"`,
 		`"default":"1h"`,
 		`"on_refresh":"cycle"`,
