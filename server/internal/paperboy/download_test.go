@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -146,6 +147,46 @@ func testDownloadServer(t *testing.T, config string) *Server {
 	return configServer(t, dir)
 }
 
+// runAllTrains runs the three release trains once, as a due check does, and
+// returns the joined error of the two installable trains (ADR 0190).
+func runAllTrains(ctx context.Context, s *Server) error {
+	cfg := s.config()
+	var errs []error
+	if _, err := s.downloadPlugins(ctx, cfg); err != nil {
+		errs = append(errs, err)
+	}
+	if err := s.downloadFirmware(ctx, cfg); err != nil {
+		errs = append(errs, err)
+	}
+	s.checkPaperboyRelease(ctx, cfg)
+	return errors.Join(errs...)
+}
+
+// checkAndWait starts every due train and waits until they all finish.
+func checkAndWait(t *testing.T, s *Server) {
+	t.Helper()
+	s.checkDownloads(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for s.download.running() {
+		if time.Now().After(deadline) {
+			t.Fatal("a release check did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitTrain waits until one train's check finishes.
+func waitTrain(t *testing.T, s *Server, tr train) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.download.view(tr).Running {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s check did not finish", tr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{
@@ -158,7 +199,7 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	}))
 
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	cfg := s.config()
@@ -273,7 +314,7 @@ func TestDownloadHonoursPins(t *testing.T) {
 	config := downloadConfig(t, srv.URL+"/repos/me/paperboy/releases",
 		"    version: v1.2.0\n", "")
 	s := testDownloadServer(t, config)
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	cfg := s.config()
@@ -329,7 +370,7 @@ func TestDownloadSkipsHandPlacedProgram(t *testing.T) {
 	if err := os.WriteFile(own, []byte("own build"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(s.config().PluginsDir)
@@ -351,7 +392,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "old program"}))
 	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 
@@ -360,7 +401,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	feed.tags = []string{"plugins-2026.11.22", "firmware-2026.11.22", "plugins-2026.11.21", "firmware-2026.11.21"}
 	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "same program"}))
 	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.0.0" {
@@ -374,7 +415,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	}
 	feed.add("plugins-2026.11.23", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0"): "new program"}))
 	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0.bin": "image"}))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 
@@ -398,7 +439,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	if err := os.Remove(filepath.Join(cfg.PluginsDir, "testplugin-v1.1.0"+exeSuffix())); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	program, version = pluginProgram(cfg.PluginsDir, "testplugin", "")
@@ -410,10 +451,8 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	}
 }
 
-// TestDownloadInterval verifies the configurable cadence and that a reload with
-// a shorter interval applies without a restart (ADR 0062).
-// TestDownloadsShowsLastBundles names the release tags of the plugin and
-// firmware bundles that the last check used.
+// TestDownloadsShowsLastBundles names the release tag a train's page used: a
+// page names its own bundle and not the other train's (ADR 0190).
 func TestDownloadsShowsLastBundles(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-2026.11.21", "firmware-2026.11.21")
 	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{
@@ -423,104 +462,206 @@ func TestDownloadsShowsLastBundles(t *testing.T) {
 		"firmware/e1001-v1.0.0.bin": "image",
 	}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	body := htmlRequest(t, s, "/ui/system/plugins").Body.String()
-	for _, want := range []string{"Last bundles", "plugins-2026.11.21", "firmware-2026.11.21"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("downloads page lacks %q: %s", want, body)
+	for _, page := range []struct{ path, want, absent string }{
+		{"/ui/system/plugins", "plugins-2026.11.21", "firmware-2026.11.21"},
+		{"/ui/system/firmware", "firmware-2026.11.21", "plugins-2026.11.21"},
+	} {
+		body := htmlRequest(t, s, page.path).Body.String()
+		if !strings.Contains(body, "Last bundle") || !strings.Contains(body, page.want) {
+			t.Fatalf("%s lacks its bundle %q: %s", page.path, page.want, body)
+		}
+		if strings.Contains(body, page.absent) {
+			t.Fatalf("%s names the other train's bundle: %s", page.path, body)
 		}
 	}
 }
 
+// TestDownloadInterval verifies that each train follows its own interval and
+// that a reload with a shorter interval applies without a restart (ADR 0062,
+// 0190).
 func TestDownloadInterval(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-2026.11.21", "firmware-2026.11.21")
 	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "old program"}))
 	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
 	source := srv.URL + "/repos/me/paperboy/releases"
-	config := downloadConfigInterval(t, source, "", "", "  interval: 6h\n")
+	config := downloadConfigInterval(t, source, "", "",
+		"  interval: 24h\n  plugin_interval: 2h\n  firmware_interval: 6h\n")
 	s := testDownloadServer(t, config)
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
-	// The first check is due right away.
-	s.checkDownloads(context.Background())
+	// The first check is due right away for both installable trains.
+	checkAndWait(t, s)
 
 	feed.tags = []string{"plugins-2026.11.22", "firmware-2026.11.22", "plugins-2026.11.21", "firmware-2026.11.21"}
 	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0"): "new program"}))
-	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
-	now = now.Add(5 * time.Hour)
-	s.checkDownloads(context.Background())
-	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.0.0" {
-		t.Fatalf("a check before the interval must not run, got %q", version)
+	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0.bin": "new image"}))
+
+	// After three hours the plugin train is due, the firmware train is not.
+	now = now.Add(3 * time.Hour)
+	checkAndWait(t, s)
+	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.1.0" {
+		t.Fatalf("the plugin train must follow its own interval, got %q", version)
+	}
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.1.0.bin")); !os.IsNotExist(err) {
+		t.Fatalf("the firmware train ran before its interval: %v", err)
 	}
 
-	// A reload with a shorter interval makes the next wake-up check at once.
-	writeConfig(t, s.config().Dir, downloadConfigInterval(t, source, "", "", "  interval: 1h0m\n"))
+	// After six hours the firmware train is due too.
+	now = now.Add(3 * time.Hour)
+	checkAndWait(t, s)
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.1.0.bin")); err != nil {
+		t.Fatalf("the firmware train must follow its own interval: %v", err)
+	}
+
+	// A reload with a shorter plugin interval applies at once, while the
+	// firmware train keeps its longer one.
+	writeConfig(t, s.config().Dir, downloadConfigInterval(t, source, "", "",
+		"  interval: 24h\n  plugin_interval: 1h\n  firmware_interval: 12h\n"))
+	feed.tags = []string{"plugins-2026.11.23", "firmware-2026.11.23", "plugins-2026.11.22", "firmware-2026.11.22",
+		"plugins-2026.11.21", "firmware-2026.11.21"}
+	feed.add("plugins-2026.11.23", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.2.0"): "newest program"}))
+	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.2.0.bin": "newest image"}))
 	now = now.Add(2 * time.Hour)
-	s.checkDownloads(context.Background())
-	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.1.0" {
-		t.Fatalf("the shorter interval from the reload must apply, got %q", version)
+	checkAndWait(t, s)
+	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.2.0" {
+		t.Fatalf("the shorter plugin interval from the reload must apply, got %q", version)
+	}
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.2.0.bin")); !os.IsNotExist(err) {
+		t.Fatalf("the firmware train ignored its longer interval: %v", err)
 	}
 }
 
 func TestDownloadIntervalValidation(t *testing.T) {
 	cfg, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "", "")))
-	if err != nil || cfg.Download.Interval != defaultDownloadInterval {
-		t.Fatalf("default interval: %v %v", cfg, err)
+	if err != nil || cfg.Download.Interval != defaultDownloadInterval ||
+		cfg.Download.PluginInterval != defaultDownloadInterval ||
+		cfg.Download.FirmwareInterval != defaultDownloadInterval {
+		t.Fatalf("default intervals: %+v %v", cfg.Download, err)
 	}
-	if _, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "", "  interval: 30m\n"))); err == nil ||
-		!strings.Contains(err.Error(), "at least 1h") {
-		t.Fatalf("short interval: %v", err)
+	cfg, _, err = loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "",
+		"  plugin_interval: 2h\n")))
+	if err != nil || cfg.Download.PluginInterval != 2*time.Hour ||
+		cfg.Download.FirmwareInterval != defaultDownloadInterval {
+		t.Fatalf("one train interval: %+v %v", cfg.Download, err)
+	}
+	if _, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "",
+		"  interval: 30m\n"))); err == nil || !strings.Contains(err.Error(), "at least 1h") {
+		t.Fatalf("short shared interval: %v", err)
+	}
+	if _, _, err := loadConfig(t, withoutPlugins(t, downloadConfigInterval(t, "https://example.invalid", "", "",
+		"  firmware_interval: 30m\n"))); err == nil || !strings.Contains(err.Error(), "firmware_interval") {
+		t.Fatalf("short firmware interval: %v", err)
 	}
 }
 
 // TestDownloadCheckEndpoint verifies that a train page's button starts a check
-// in the background and returns to that page at once (ADR 0062, 0154).
+// of that train only and returns to the page at once (ADR 0062, 0190).
 func TestDownloadCheckEndpoint(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "program"}))
 	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 
-	// Both pages carry the button, and it comes back to the page that asked:
-	// one check installs both trains (ADR 0060).
-	for _, page := range []struct{ from, target string }{
-		{"", "/ui/system/plugins"},
-		{"plugins", "/ui/system/plugins"},
-		{"firmware", "/ui/system/firmware"},
-	} {
+	post := func(form string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/ui/download", strings.NewReader("from="+page.from))
+		req := httptest.NewRequest("POST", "/ui/download", strings.NewReader(form))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		s.Handler().ServeHTTP(rec, req)
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != page.target {
-			t.Fatalf("from %q: %d %q", page.from, rec.Code, rec.Header().Get("Location"))
-		}
-		for {
-			if running, _, _, _, _, _, _ := s.download.view(); !running {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		return rec
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if running, _, _, _, _, _, _ := s.download.view(); !running {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the check did not finish")
-		}
-		time.Sleep(10 * time.Millisecond)
+
+	// The plugin page's button checks the plugin train and installs nothing of
+	// the firmware train.
+	rec := post("train=plugins")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/plugins" {
+		t.Fatalf("plugins button: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
+	waitTrain(t, s, trainPlugins)
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.0.0" {
-		t.Fatalf("the button must install the plugin, got %q", version)
+		t.Fatalf("the plugin button must install the plugin, got %q", version)
 	}
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); !os.IsNotExist(err) {
+		t.Fatalf("the plugin button installed firmware too: %v", err)
+	}
+
+	// The firmware page's button checks the firmware train only.
+	rec = post("train=firmware")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/firmware" {
+		t.Fatalf("firmware button: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	waitTrain(t, s, trainFirmware)
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); err != nil {
+		t.Fatalf("the firmware button must install the image: %v", err)
+	}
+
+	// A request without a train names no train to check.
+	if rec := post(""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing train: %d", rec.Code)
+	}
+
 	for _, path := range []string{"/ui/system/plugins", "/ui/system/firmware"} {
 		body := htmlRequest(t, s, path).Body.String()
 		if !strings.Contains(body, "Check now") {
 			t.Fatalf("%s lacks the check button: %s", path, body)
+		}
+	}
+}
+
+// TestDownloadTrainsFailIndependently covers the separate locks and statuses: a
+// failing plugin train leaves the firmware train and its result untouched
+// (ADR 0190).
+func TestDownloadTrainsFailIndependently(t *testing.T) {
+	feed, srv := newReleaseFeed(t, "v2.1.0")
+	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "program"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "    version: v9.9.9\n", ""))
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	checkAndWait(t, s)
+
+	plugins, firmware := s.download.view(trainPlugins), s.download.view(trainFirmware)
+	if !strings.Contains(plugins.Error, "no release carries v9.9.9") {
+		t.Fatalf("plugin error: %q", plugins.Error)
+	}
+	if firmware.Error != "" || firmware.LastOK.IsZero() {
+		t.Fatalf("firmware train: %+v", firmware)
+	}
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); err != nil {
+		t.Fatalf("the firmware train must run although plugins failed: %v", err)
+	}
+	if body := htmlRequest(t, s, "/ui/system/firmware").Body.String(); strings.Contains(body, "no release carries v9.9.9") {
+		t.Fatalf("the firmware page shows the plugin error: %s", body)
+	}
+	dash := htmlRequest(t, s, "/ui").Body.String()
+	if !strings.Contains(dash, "The last Plugins check failed") || !strings.Contains(dash, "no release carries v9.9.9") {
+		t.Fatalf("dashboard does not name the failing train: %s", dash)
+	}
+	if strings.Contains(dash, "The last Firmware check failed") {
+		t.Fatalf("dashboard blames the firmware train: %s", dash)
+	}
+}
+
+// TestDownloadDashboardNamesEachFailedTrain names both failing trains with
+// their own error and page (ADR 0190).
+func TestDownloadDashboardNamesEachFailedTrain(t *testing.T) {
+	_, srv := newReleaseFeed(t)
+	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
+	checkAndWait(t, s)
+
+	if s.download.view(trainPlugins).Error == "" || s.download.view(trainFirmware).Error == "" {
+		t.Fatalf("both trains must record their own error: %+v %+v",
+			s.download.view(trainPlugins), s.download.view(trainFirmware))
+	}
+	dash := htmlRequest(t, s, "/ui").Body.String()
+	for _, want := range []string{
+		"The last Plugins check failed", "The last Firmware check failed",
+		`href="/ui/system/plugins"`, `href="/ui/system/firmware"`,
+	} {
+		if !strings.Contains(dash, want) {
+			t.Fatalf("dashboard lacks %q: %s", want, dash)
 		}
 	}
 }
@@ -587,9 +728,9 @@ func TestPaperboyReleaseHint(t *testing.T) {
 			s := testDownloadServer(t, paperboyConfig(t, source))
 			// The feed carries no firmware bundle, so the firmware half fails;
 			// the hint still runs and stays out of the check's error (ADR 0101).
-			_ = s.downloadOnce(context.Background(), s.config())
+			_ = runAllTrains(context.Background(), s)
 
-			_, _, _, _, _, _, update := s.download.view()
+			update := s.download.hint()
 			if !update.Compared || !update.Found || update.Version != tc.want {
 				t.Fatalf("hint after %s: %+v, want version %q", tc.running, update, tc.want)
 			}
@@ -620,8 +761,8 @@ func TestPaperboyReleaseHintForDevBuild(t *testing.T) {
 	s := testDownloadServer(t, paperboyConfig(t, srv.URL+"/repos/me/paperboy/releases"))
 	setBuildVersion(t, "v0.0.0-20261030223002-0bb9c234b652")
 
-	_ = s.downloadOnce(context.Background(), s.config())
-	_, _, _, _, _, _, update := s.download.view()
+	_ = runAllTrains(context.Background(), s)
+	update := s.download.hint()
 	if !update.Checked || update.Compared || update.Found || update.Version != "" {
 		t.Fatalf("a dev build must not compare: %+v", update)
 	}
@@ -640,8 +781,8 @@ func TestPaperboyReleaseHintWithoutPaperboyTrain(t *testing.T) {
 	s := testDownloadServer(t, paperboyConfig(t, srv.URL+"/repos/me/paperboy/releases"))
 	setBuildVersion(t, "v2.0.0")
 
-	_ = s.downloadOnce(context.Background(), s.config())
-	_, _, _, _, _, _, update := s.download.view()
+	_ = runAllTrains(context.Background(), s)
+	update := s.download.hint()
 	if !update.Compared || update.Found || update.Version != "" {
 		t.Fatalf("a source without Paperboy releases: %+v", update)
 	}
@@ -704,7 +845,7 @@ func TestDownloadChannels(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, srv := prereleaseFeed(t)
 			s := testDownloadServer(t, downloadConfigInterval(t, srv.URL+"/repos/me/paperboy/releases", "", "", tc.channel))
-			if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+			if err := runAllTrains(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
 			cfg := s.config()
@@ -737,7 +878,7 @@ func TestDownloadPinBypassesChannel(t *testing.T) {
 	feed.add("plugins-2026.11.21-rc.1", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.5.0-rc.1"): "pinned rc"}))
 	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "    version: v1.5.0-rc.1\n", ""))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	program, version := pluginProgram(s.config().PluginsDir, "testplugin", "v1.5.0-rc.1")
@@ -753,7 +894,7 @@ func TestDownloadChannelSkipsPrereleaseInAStableRelease(t *testing.T) {
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0-rc.1"): "rc program"}))
 	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0-rc.1.bin": "rc image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
-	if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if program, _ := pluginProgram(s.config().PluginsDir, "testplugin", ""); program != "" {
@@ -795,7 +936,7 @@ func TestDownloadCacheKeepsOneFilePerTrain(t *testing.T) {
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	check := func() {
 		t.Helper()
-		if err := s.downloadOnce(context.Background(), s.config()); err != nil {
+		if err := runAllTrains(context.Background(), s); err != nil {
 			t.Fatal(err)
 		}
 		for _, train := range []string{"plugins", "firmware"} {

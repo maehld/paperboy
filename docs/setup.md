@@ -49,7 +49,9 @@ firmware:
 download:              # optional: fetch plugins and firmware from the releases and name a newer Paperboy (ADR 0060, 0101)
   source: https://github.com/maehld/paperboy
   token: ${GITHUB_TOKEN}
-  interval: 24h        # optional: between checks, at least 1h (ADR 0062)
+  interval: 24h        # optional: the Paperboy hint and the default of both train intervals, at least 1h (ADR 0062, 0190)
+  plugin_interval: 24h # optional: the plugin train's interval (default: interval)
+  firmware_interval: 24h # optional: the firmware train's interval (default: interval)
   plugin_channel: stable    # optional: stable (default) or latest (ADR 0089)
   firmware_channel: stable  # optional: stable or latest
 ui:                    # optional: the password of the operator UI (ADR 0096)

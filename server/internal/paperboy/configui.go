@@ -186,10 +186,12 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 	}
 	if r.PostFormValue("download_enabled") != "" {
 		f.Download = &downloadForm{
-			Source:          strings.TrimSpace(r.PostFormValue("download_source")),
-			Interval:        strings.TrimSpace(r.PostFormValue("download_interval")),
-			PluginChannel:   strings.TrimSpace(r.PostFormValue("plugin_channel")),
-			FirmwareChannel: strings.TrimSpace(r.PostFormValue("firmware_channel")),
+			Source:           strings.TrimSpace(r.PostFormValue("download_source")),
+			Interval:         strings.TrimSpace(r.PostFormValue("download_interval")),
+			PluginInterval:   strings.TrimSpace(r.PostFormValue("plugin_interval")),
+			FirmwareInterval: strings.TrimSpace(r.PostFormValue("firmware_interval")),
+			PluginChannel:    strings.TrimSpace(r.PostFormValue("plugin_channel")),
+			FirmwareChannel:  strings.TrimSpace(r.PostFormValue("firmware_channel")),
 		}
 		if v := r.PostFormValue("download_token"); v != "" {
 			f.Download.Token = &v

@@ -45,15 +45,15 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <dl>
     <dt>Source</dt><dd>{{.Source}}</dd>
     <dt>Interval</dt><dd>{{.Interval}}</dd>
-    <dt>Channels</dt><dd>Plugins {{.PluginChannel}} · Firmware {{.FirmwareChannel}}</dd>
-    <dt>Last bundles</dt><dd>Plugins {{if .PluginBundle}}{{.PluginBundle}}{{else}}<span class="muted">–</span>{{end}} · Firmware {{if .FirmwareBundle}}{{.FirmwareBundle}}{{else}}<span class="muted">–</span>{{end}}</dd>
+    <dt>Channel</dt><dd>{{.Channel}}</dd>
+    <dt>Last bundle</dt><dd>{{if .Bundle}}{{.Bundle}}{{else}}<span class="muted">–</span>{{end}}</dd>
     <dt>Paperboy</dt><dd>{{if .UpdateURL}}<a href="{{.UpdateURL}}">{{.Updates}}</a>{{else}}{{.Updates}}{{end}}</dd>
     <dt>Last check</dt><dd>{{.LastCheck}}{{if .Running}} <span class="muted">· checking now</span>{{else if .LastOK}} <span class="muted">· last success {{.LastOK}}</span>{{end}}</dd>
   </dl>
   <div class="actions">
-    <form method="post" action="/ui/download"><input type="hidden" name="from" value="plugins"><button type="submit"{{if .Running}} disabled{{end}}>Check now</button></form>
+    <form method="post" action="/ui/download"><input type="hidden" name="train" value="plugins"><button type="submit"{{if .Running}} disabled{{end}}>Check now</button></form>
   </div>
-  <p class="hint">One check covers both trains: it installs a newer plugin bundle and a newer firmware bundle.</p>
+  <p class="hint">This check installs the plugin train only. The firmware train has its own page and interval.</p>
 </section>
 {{else}}
 <p class="empty">No download section in <code>paperboy.yaml</code>. Add <code>download: {source: …}</code> to let Paperboy check for releases (ADR 0060).</p>

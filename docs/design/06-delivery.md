@@ -55,13 +55,15 @@ download:
   source: https://github.com/maehld/paperboy
   token: ${GITHUB_TOKEN}
   interval: 24h
+  plugin_interval: 12h
+  firmware_interval: 7d
   plugin_channel: stable
   firmware_channel: latest
 ```
 
-`download.go` runs at startup and then once per `interval` (default 24 hours, at least 1 hour). `POST /ui/download` starts a check at once.
+Each train checks at startup and then when its own interval has passed. `plugin_interval` and `firmware_interval` default to `interval`; every interval defaults to 24 hours and is at least 1 hour ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)). `POST /ui/download` with `train=plugins` or `train=firmware` starts one train's check at once.
 
-One check builds one client per train – plugins, firmware and Paperboy – and then:
+One check builds one client for its train and then:
 
 1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)). A download is staged in `cache/tmp/` and renamed into the train directory when it is complete.
 2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A plugin pin bypasses the channel.
@@ -69,11 +71,13 @@ One check builds one client per train – plugins, firmware and Paperboy – and
 4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
+A train with nothing to install still reads its source and records the check and the bundle it would use. A lock per train prevents two checks of the same train from overlapping, and a failure in one train neither blocks nor hides the other.
+
 The inventory is never touched automatically. A check keeps one archive per asset: the previous one is dropped after the next one was installed.
 
 ## The Paperboy version
 
-`checkPaperboyRelease` names a newer Paperboy without installing it ([ADR 0101](../adr/0101-a-hint-about-a-newer-paperboy.md)). It reads the `server-vX.Y.Z` train and compares the newest release with the version that was stamped into the running binary.
+`checkPaperboyRelease` names a newer Paperboy without installing it ([ADR 0101](../adr/0101-a-hint-about-a-newer-paperboy.md)). It reads the `server-vX.Y.Z` train and compares the newest release with the version that was stamped into the running binary. The hint is a third, read-only train and runs on `download.interval` ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
 
 - The channel follows the running version: a final version hears about finals, a prerelease also about prereleases.
 - A development build and a source without a Paperboy release stay silent.
@@ -97,4 +101,4 @@ The maintenance page lists what *Preview* would delete, and the button deletes e
 
 ## Decisions
 
-[ADR 0056](../adr/0056-repository-layout-and-release-trains.md) (release trains), [0147](../adr/0147-separate-server-plugin-and-firmware-releases.md) (separate releases), [0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md) (the image is primary), [0150](../adr/0150-start-a-release-from-the-actions-ui.md) (releases from the UI) · [0059](../adr/0059-firmware-bundle.md), [0061](../adr/0061-install-every-bundle-image.md), [0063](../adr/0063-constant-firmware-bundle-name.md) (the firmware bundle) · [0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md) (downloads and intervals) · [0075](../adr/0075-plugin-versions.md), [0107](../adr/0107-plugin-builds-reach-installations.md) (a version per plugin) · [0089](../adr/0089-release-channels.md) (channels and prereleases) · [0090](../adr/0090-download-cache-and-inventory.md) (cache and inventory) · [0101](../adr/0101-a-hint-about-a-newer-paperboy.md) (a hint about a newer Paperboy) · [0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md) (the role-based layout, `bin/` and `cache/`)
+[ADR 0056](../adr/0056-repository-layout-and-release-trains.md) (release trains), [0147](../adr/0147-separate-server-plugin-and-firmware-releases.md) (separate releases), [0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md) (the image is primary), [0150](../adr/0150-start-a-release-from-the-actions-ui.md) (releases from the UI) · [0059](../adr/0059-firmware-bundle.md), [0061](../adr/0061-install-every-bundle-image.md), [0063](../adr/0063-constant-firmware-bundle-name.md) (the firmware bundle) · [0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md) (downloads and intervals) · [0075](../adr/0075-plugin-versions.md), [0107](../adr/0107-plugin-builds-reach-installations.md) (a version per plugin) · [0089](../adr/0089-release-channels.md) (channels and prereleases) · [0090](../adr/0090-download-cache-and-inventory.md) (cache and inventory) · [0101](../adr/0101-a-hint-about-a-newer-paperboy.md) (a hint about a newer Paperboy) · [0190](../adr/0190-check-the-release-trains-separately.md) (a check per train) · [0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md) (the role-based layout, `bin/` and `cache/`)

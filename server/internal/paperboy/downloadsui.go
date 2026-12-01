@@ -30,8 +30,8 @@ var firmwarePageTemplate string
 
 var firmwarePageTmpl = pageTemplate("firmware", firmwarePageTemplate, nil)
 
-// trainPage is one release train. The check belongs to both trains at once, so
-// the page names both channels and both bundles (ADR 0060, 0089).
+// trainPage is one release train. The check belongs to that train alone, so the
+// page names its own channel, interval and bundle (ADR 0190).
 type trainPage struct {
 	Version    string
 	GoVersion  string
@@ -40,22 +40,20 @@ type trainPage struct {
 	FileHint   string
 	Self       string // this page's URI, so a poll keeps its query string (ADR 0106)
 
-	Kind  string // "plugins" or "firmware", for the ids of the page
+	Kind  string // "plugins" or "firmware", for the ids of the page and its form
 	Title string
 
-	Configured      bool   // paperboy.yaml has a download section
-	Source          string // release source
-	Interval        string // "every 24 h"
-	PluginChannel   string // stable or latest (ADR 0089)
-	FirmwareChannel string
-	PluginBundle    string // release tag of the last plugin bundle the check used
-	FirmwareBundle  string
-	Running         bool   // a check is running right now
-	LastCheck       string // time of the last check, "never" before the first one
-	LastOK          string // time of the last successful check, empty when unknown
-	Error           string // last error, empty when the check succeeded
-	Updates         string // what the check says about Paperboy itself (ADR 0101)
-	UpdateURL       string // release page of that version, empty when unknown
+	Configured bool   // paperboy.yaml has a download section
+	Source     string // release source
+	Interval   string // "every 24 h"
+	Channel    string // stable or latest (ADR 0089)
+	Bundle     string // release tag of the last bundle this train used
+	Running    bool   // this train's check is running right now
+	LastCheck  string // time of this train's last check, "never" before the first one
+	LastOK     string // time of this train's last successful check, empty when unknown
+	Error      string // this train's last error, empty when the check succeeded
+	Updates    string // what the hint says about Paperboy itself (ADR 0101)
+	UpdateURL  string // release page of that version, empty when unknown
 
 	Plugins   []downloadPluginRow
 	Firmware  []downloadFirmwareRow
@@ -95,7 +93,7 @@ func (s *Server) handlePluginsPage(w http.ResponseWriter, r *http.Request) {
 		Kind: "plugins", Title: "Plugins",
 		Nav:        navFor("Plugins"),
 		Breadcrumb: crumbPath(crumb{Label: "Plugins"})}
-	s.fillCheck(&v, cfg, loc)
+	s.fillCheck(&v, cfg, loc, trainPlugins)
 	specs := cfg.pluginSpecs()
 	for _, p := range cfg.Plugins {
 		row := downloadPluginRow{Name: p.Name, Program: "not found"}
@@ -132,7 +130,7 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		Nav:        navFor("Firmware"),
 		Breadcrumb: crumbPath(crumb{Label: "Firmware"}),
 		Issues:     s.firmware.invalidNames()}
-	s.fillCheck(&v, cfg, loc)
+	s.fillCheck(&v, cfg, loc, trainFirmware)
 	for _, img := range s.firmware.installed() {
 		row := downloadFirmwareRow{Hardware: img.Hardware, Version: img.Version, File: img.File,
 			Downloaded: fileTime(img.path, s.now(), loc),
@@ -147,25 +145,27 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 	s.renderTrain(w, firmwarePageTmpl, v)
 }
 
-// fillCheck puts the state of the release check into a train page. One check
-// covers both trains, so a page that shows its own channel also names the
-// other one (ADR 0060).
-func (s *Server) fillCheck(v *trainPage, cfg *Config, loc *time.Location) {
+// fillCheck puts the state of one release train into its page. The page shows
+// only that train; the Paperboy hint stays a read-only row (ADR 0101, 0190).
+func (s *Server) fillCheck(v *trainPage, cfg *Config, loc *time.Location, t train) {
 	if cfg.Download == nil {
 		return
 	}
 	v.Configured = true
 	v.Source = cfg.Download.Source
-	v.Interval = downloadIntervalText(cfg.Download.Interval)
-	v.PluginChannel = cfg.Download.PluginChannel
-	v.FirmwareChannel = cfg.Download.FirmwareChannel
-	running, lastCheck, lastOK, lastErr, _, _, update := s.download.view()
-	v.Running = running
-	v.LastCheck = downloadTime(lastCheck, s.now(), loc)
-	v.LastOK = downloadTime(lastOK, s.now(), loc)
-	v.Error = lastErr
-	v.Updates, v.UpdateURL = paperboyUpdateText(update)
-	v.PluginBundle, v.FirmwareBundle = s.download.bundles()
+	v.Interval = downloadIntervalText(cfg.Download.interval(t))
+	if t == trainFirmware {
+		v.Channel = cfg.Download.FirmwareChannel
+	} else {
+		v.Channel = cfg.Download.PluginChannel
+	}
+	state := s.download.view(t)
+	v.Running = state.Running
+	v.LastCheck = downloadTime(state.LastCheck, s.now(), loc)
+	v.LastOK = downloadTime(state.LastOK, s.now(), loc)
+	v.Error = state.Error
+	v.Bundle = state.Bundle
+	v.Updates, v.UpdateURL = paperboyUpdateText(s.download.hint())
 }
 
 func (s *Server) renderTrain(w http.ResponseWriter, tmpl *template.Template, v trainPage) {
