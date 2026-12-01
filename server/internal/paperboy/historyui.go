@@ -348,10 +348,13 @@ func (s *Server) selectHistoryVersion(w http.ResponseWriter, cfg *Config, v hist
 	s.selectHistoryVersionValue(cfg, &v, stamp)
 	if v.Selected == nil {
 		def, _ := historyKindDefOf(v.Kind)
-		if v.Error == "" {
+		status := http.StatusNotFound
+		if v.Error != "" {
+			status = http.StatusInternalServerError
+		} else {
 			v.Error = fmt.Sprintf("there is no version %s of the %s", stamp, def.Noun)
 		}
-		renderHistoryPage(w, historyObjectTmpl, v, http.StatusNotFound)
+		renderHistoryPage(w, historyObjectTmpl, v, status)
 		return
 	}
 	renderHistoryPage(w, historyObjectTmpl, v, http.StatusOK)
@@ -501,7 +504,7 @@ func readHistoryTarget(path, hash string) (editedFile, error) {
 	}
 	if !exists {
 		if hash != historyMissing {
-			return editedFile{}, &hashConflictError{msg: "the file was removed or replaced on disk; open the history again before restoring"}
+			return editedFile{}, &hashConflictError{msg: "the file was removed on disk; open the history again before restoring"}
 		}
 		return editedFile{path: path}, nil
 	}

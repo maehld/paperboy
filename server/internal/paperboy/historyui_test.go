@@ -327,8 +327,12 @@ func TestHistoryRestoreDeviceAndPlan(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("device restore: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.DevicesDir, "zwei.yaml")); err != nil {
+	written, err := os.ReadFile(filepath.Join(cfg.DevicesDir, "zwei.yaml"))
+	if err != nil {
 		t.Fatalf("the device was not created: %v", err)
+	}
+	if f, err := parseDeviceFile(written); err != nil || f.MAC != "AA:BB:CC:DD:EE:09" {
+		t.Fatalf("the device does not read back: %v %q", err, written)
 	}
 
 	planPath := filepath.Join(cfg.Plans, "zimmer.yaml")
@@ -336,10 +340,15 @@ func TestHistoryRestoreDeviceAndPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	older := "pages: [eins, zwei]\nrefresh: {default: 1h}\n"
+	recordVersion(t, s, historyPlans, "zimmer", versionNew, older, now.Add(-time.Minute))
 	rec = formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/plans/zimmer",
-		url.Values{"version": {versionOld}, "hash": {fileHash(current)}})
+		url.Values{"version": {versionNew}, "hash": {fileHash(current)}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("plan restore: %d %s", rec.Code, rec.Body)
+	}
+	if restored, err := os.ReadFile(planPath); err != nil || string(restored) != older {
+		t.Fatalf("the plan does not read back: %v %q", err, restored)
 	}
 }
 
@@ -359,6 +368,47 @@ func TestHistoryRestoreManifest(t *testing.T) {
 	written, err := os.ReadFile(cfg.ManifestPath())
 	if err != nil || string(written) != manifest {
 		t.Fatalf("the manifest was not written: %v %q", err, written)
+	}
+}
+
+// TestHistoryVersionStatus separates a missing version from one that exists
+// but does not read: 404 against 500, on GET and POST alike.
+func TestHistoryVersionStatus(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	cfg := s.config()
+	recordVersion(t, s, historyPages, "eins", versionOld, textPage("first"), time.Now().Add(-time.Hour))
+	// A metadata file without content: the version lists, but does not read.
+	broken := filepath.Join(historyDir(cfg, historyPages, "eins"), versionNew+".json")
+	if err := os.WriteFile(broken, []byte(`{"time":"2026-10-21T06:00:00Z","source":"ui"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := htmlRequest(t, s, "/ui/system/maintenance/history/pages/eins?version=1700000000000000099"); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing version: %d", rec.Code)
+	}
+	if rec := htmlRequest(t, s, "/ui/system/maintenance/history/pages/eins?version="+versionNew); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unreadable version: %d", rec.Code)
+	}
+	if rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
+		url.Values{"version": {"1700000000000000099"}, "hash": {historyMissing}}); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing version on POST: %d", rec.Code)
+	}
+	if rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
+		url.Values{"version": {versionNew}, "hash": {historyMissing}}); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unreadable version on POST: %d", rec.Code)
+	}
+}
+
+// TestHistoryRestoreRefusesAnAppearedFile answers 409 when the page showed a
+// missing file and the file exists at the restore.
+func TestHistoryRestoreRefusesAnAppearedFile(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	recordVersion(t, s, historyPages, "eins", versionOld, textPage("first"), now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "changed on disk") {
+		t.Fatalf("an appeared file: %d %s", rec.Code, rec.Body)
 	}
 }
 
