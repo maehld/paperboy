@@ -45,8 +45,7 @@ timezone: Europe/Berlin # IANA zone; default: system timezone
 defaults:
   refresh: 5m          # regular interval; a plan refresh window may override it (ADR 0129 aligns the sleep)
 firmware:
-  update: auto         # auto or off (default); offers the images in bin/firmware/ (ADR 0043)
-  version: v1.0.0      # optional: pin the offered image version (ADR 0060)
+  update: auto         # auto or off (default); offers the images in bin/firmware/ (ADR 0043); a pin belongs to the device file (ADR 0188)
 download:              # optional: fetch plugins and firmware from the releases and name a newer Paperboy (ADR 0060, 0101)
   source: https://github.com/maehld/paperboy
   token: ${GITHUB_TOKEN}
@@ -77,6 +76,7 @@ config:              # sent to the plugin once after its start
 - `-instance` names the instance directory (default `.`). `-config` stays as a deprecated alias for one release. Paperboy reads `<dir>/config/paperboy.yaml` and finds all other directories there. Paperboy rejects a file argument with an explanation and does not read a `.json` configuration.
 - Paperboy reloads the configuration on change without a restart ([ADR 0047](adr/0047-config-reload.md)). Handlers pick up a modified manifest, a changed file under `config/displays/`, `config/devices/` or `config/plugins/` on the next request. Plugins whose section changed are restarted, and their cached widgets are dropped. A broken file keeps the last valid configuration. If the manifest is not usable at startup in an existing instance directory, the server still starts in degraded mode. It serves no display types and no devices, and applies the file as soon as it loads, also when its mod time did not change. A wrong `-instance` stays fatal.
 - The config editor writes the manifest at `/ui/config` and one plugin file at `/ui/config/plugins/<name>` ([ADR 0184](adr/0184-a-config-editor.md)). A form save keeps comments and `${VAR}` references, validates with the loader and keeps the content it overwrites as a version with source `ui`. The form shows a pure `${VAR}` reference; a literal secret stays hidden. An unset variable fails the save. An empty field removes its key, except `ui.password` and `download.token`, where it keeps the stored value; clear a secret in the file by hand. *New plugin* offers the programs without a config file, and a new file is only created for a name that resolves to a program. A read-only `config/` shows a read-only state, and a save answers `403`.
+- `firmware.version` moved to the device files ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)). A manifest that still carries the key loads, but the key has no effect. The manifest page offers *Move the pin to the devices*: it writes the pin into every device file without one and removes the key. A v3 migration does the same.
 
 ## Operator UI
 
@@ -139,7 +139,7 @@ plan: standard          # config/plans/standard.yaml; without one a notice page
 refresh: 10m            # optional, else defaults.refresh
 power: mains            # optional, overrides the display type (E1001 on USB, ADR 0051)
 rotation: 0             # optional, overrides the display type (ADR 0102)
-firmware: hold          # optional: keep the device on its firmware (ADR 0043)
+firmware: v1.2.3        # optional: hold, or pin an image of this hardware (ADR 0188)
 actions: allow          # optional: allow (default) or deny actions (ADR 0162)
 touch: false            # optional: run widget actions with a tap (ADR 0162)
 ```
@@ -150,5 +150,6 @@ touch: false            # optional: run widget actions with a tap (ADR 0162)
 - Paperboy keeps the source address of the last register, sync or text poll in the state file of the device (`client_ip`, [ADR 0083](adr/0083-device-address.md)). It shows the address on the dashboard, in the devices tab and in `GET /api/devices`. The address comes from the connection, never from a header, so a reverse proxy in front of Paperboy would show its own address.
 - Pages and notice pages go only to a device that identifies itself with its key ([ADR 0097](adr/0097-page-downloads-take-the-device-key.md)); the firmware sends it with the image download. A key only reaches pages of its own display type. The dashboard shows the last served image through the UI route `/api/devices/<id>/image`, which needs `ui.password` like the rest of the operator UI.
 - A display that registers without a key shows a six-character code on its panel. Press *Pair* in the device editor and type the code; the display takes its key within seconds while its setup screen is up ([ADR 0109](adr/0109-pair-a-display.md)). The display repeats its register, so no reset is needed. The code is valid for ten minutes and five attempts. A display that is forgotten with *Forget* pairs again.
+- `firmware` accepts `hold` or a version like `v1.2.3`. A version pins the image of the device's own hardware, so a newer image in `bin/firmware/` is not offered. An empty field offers the newest image. A pin whose image is missing offers nothing and logs a line ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)).
 - `touch: true` lets a tap run a widget action ([ADR 0162](adr/0162-widget-actions-and-the-plugins-choices.md)). Without a digitiser a short `home` shows the widget actions and the keys select and run one ([ADR 0163](adr/0163-the-action-mode-works-with-the-keys.md)). If the key is absent, the value the firmware reported counts.
 - `rotation: 0|90|180|270` overrides the rotation of the display type for one mounting ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)): the same `sticky-portrait` type serves a panel that hangs the other way up with `rotation: 270` on its device file. Absent inherits the display type's value; text displays reject a rotation. The firmware applies it while painting and maps touches into the same page, so a tap lands on the point it shows.

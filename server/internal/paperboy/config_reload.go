@@ -39,6 +39,7 @@ type configLoader struct {
 	cfg      *Config
 	lastErr  string // message of the last load failure; the same failure logs once
 	missing  bool   // the last stat failed; the problem is logged once
+	pinNote  string // the last deprecated firmware.version that was logged
 }
 
 func newConfigLoader(cfg *Config) *configLoader {
@@ -94,6 +95,7 @@ func (l *configLoader) get() *Config {
 	// permission applies without touching it; the same failure is logged once
 	// (ADR 0047).
 	if !changed && !l.cfg.degraded {
+		l.warnDeprecatedPin(l.cfg)
 		return l.cfg
 	}
 	l.entry = configEntry{mod: info.ModTime(), size: info.Size()}
@@ -107,10 +109,25 @@ func (l *configLoader) get() *Config {
 		return l.cfg
 	}
 	l.lastErr = ""
+	l.warnDeprecatedPin(cfg)
 	slog.Info("configuration loaded", "display_types", len(cfg.Profiles),
 		"devices", len(cfg.Devices), "plugins", len(cfg.Plugins))
 	l.cfg = cfg
 	return l.cfg
+}
+
+// warnDeprecatedPin logs the ineffective firmware.version once per value, so a
+// start with a pinned v4.1 manifest names the move (ADR 0188).
+func (l *configLoader) warnDeprecatedPin(cfg *Config) {
+	note := cfg.DeprecatedFirmwareVersion
+	if note == l.pinNote {
+		return
+	}
+	l.pinNote = note
+	if note != "" {
+		slog.Warn("firmware.version has no effect; pin the devices in the manifest editor",
+			"version", note)
+	}
 }
 
 // DegradedConfig returns a minimal configuration for a startup without a

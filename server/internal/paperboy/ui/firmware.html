@@ -61,7 +61,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
     <thead><tr><th>Hardware</th><th>Version</th><th>Downloaded</th><th>File</th></tr></thead>
     <tbody>
     {{range .Firmware}}
-    <tr><td data-label="Hardware">{{.Hardware}}</td><td class="num" data-label="Version">{{.Version}}{{if .Pinned}} <span class="muted">(pinned)</span>{{end}}{{if .OutsideChannel}} <span class="muted">· not in the channel</span>{{end}}</td><td class="num" data-label="Downloaded">{{if .Downloaded}}{{.Downloaded}}{{else}}<span class="muted">–</span>{{end}}</td><td class="file" data-label="File">{{.File}}</td></tr>
+    <tr><td data-label="Hardware">{{.Hardware}}</td><td class="num" data-label="Version">{{.Version}}{{if .Pinned}} <span class="muted">(pinned by {{range $i, $d := .PinnedBy}}{{if $i}}, {{end}}{{$d}}{{end}})</span>{{end}}{{if .OutsideChannel}} <span class="muted">· not in the channel</span>{{end}}</td><td class="num" data-label="Downloaded">{{if .Downloaded}}{{.Downloaded}}{{else}}<span class="muted">–</span>{{end}}</td><td class="file" data-label="File">{{.File}}</td></tr>
     {{end}}
     </tbody>
   </table>

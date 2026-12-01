@@ -119,12 +119,14 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 		}
 		byHardware[hardware] = append(byHardware[hardware], image{e.Name(), parsed})
 	}
-	pin, pinned := semver.Parse(cfg.Firmware.Version)
+	pins := deviceFirmwareVersions(cfg)
 	reported := s.reportedFirmware()
 	for hardware, images := range byHardware {
 		for _, img := range images {
-			if pinned && semver.Compare(img.version, pin) == 0 {
-				keep[img.file] = true
+			for _, pin := range pins {
+				if semver.Compare(pin, img.version) == 0 {
+					keep[img.file] = true
+				}
 			}
 			for _, text := range reported[hardware] {
 				if version, ok := semver.Parse(text); ok && semver.Compare(version, img.version) == 0 {
@@ -132,8 +134,8 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 				}
 			}
 		}
-		// The image the store picks: the highest, or the pin (ADR 0060).
-		if img, _ := s.firmware.latest(hardware, cfg.Firmware.Version); img != nil {
+		// The image the store picks: the highest of the hardware (ADR 0060).
+		if img, _ := s.firmware.latest(hardware, ""); img != nil {
 			keep[img.File] = true
 		}
 		sort.Slice(images, func(i, j int) bool {

@@ -156,7 +156,7 @@ func TestDeviceFileValidation(t *testing.T) {
 	}
 
 	hold, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nfirmware: pin\n"))
-	if err := hold.validate("kueche"); err == nil || !strings.Contains(err.Error(), "only hold") {
+	if err := hold.validate("kueche"); err == nil || !strings.Contains(err.Error(), "expected hold or a version") {
 		t.Fatalf("firmware pin: %v", err)
 	}
 	unknown, _ := parseDeviceFile([]byte("display_type: fehlt\nmac: \"aa:bb:cc:dd:ee:01\"\n"))

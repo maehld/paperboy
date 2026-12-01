@@ -20,6 +20,7 @@
     dirty: false,
     rename: start.rename || null,
     pairing: null, // set by the API: whether the display may take a key (ADR 0109)
+    firmwareVersions: [], // image versions on disk, with whether this device can use them (ADR 0188)
   };
 
   function empty() {
@@ -106,19 +107,41 @@
     option(rotation, '180', '180°');
     option(rotation, '270', '270° clockwise');
 
-    const firmware = el('firmware');
-    option(firmware, '', 'offer updates');
-    option(firmware, 'hold', 'hold');
-
     el('refresh').placeholder = 'default ' + (state.defaults.refresh || '5m');
     el('refresh-note').textContent =
       'Default: ' + (state.defaults.refresh || '5m') + '; a plan refresh window may override it.';
   }
 
+  // fillFirmware offers the newest image, hold and the versions on disk. A
+  // version without an image for this hardware, and a stored pin without an
+  // image, stay visible instead of vanishing from the form (ADR 0188).
+  function fillFirmware() {
+    const firmware = el('firmware');
+    firmware.textContent = '';
+    option(firmware, '', 'offer updates (newest image)');
+    option(firmware, 'hold', 'hold');
+    const known = new Set();
+    for (const v of state.firmwareVersions || []) {
+      const value = 'v' + v.version;
+      known.add(value);
+      option(firmware, value, value + (v.image ? '' : ' · no image for this hardware'));
+    }
+    const current = firmwareValue(state.device.firmware);
+    if (current && current !== 'hold' && !known.has(current)) {
+      option(firmware, current, current + ' · no image on disk');
+    }
+  }
+
+  // firmwareValue gives the option value of a stored pin: the file accepts
+  // "1.2.3" and "v1.2.3", the select uses the v form.
+  function firmwareValue(pin) {
+    if (!pin || pin === 'hold') return pin || '';
+    return 'v' + String(pin).replace(/^v/, '');
+  }
+
   function durations() {
     return [state.device.refresh];
   }
-
   // show fills the form from the model; it is called once per load or save.
   function show() {
     const d = state.device;
@@ -131,7 +154,8 @@
     el('touch').checked = !!d.touch;
     el('power').value = d.power || '';
     el('rotation').value = d.rotation === null || d.rotation === undefined ? '' : String(d.rotation);
-    el('firmware').value = d.firmware || '';
+    fillFirmware();
+    el('firmware').value = firmwareValue(d.firmware);
     const b = d.battery || {};
     el('warn').value = b.warn_volts || '';
     el('critical').value = b.critical_volts || '';
@@ -261,6 +285,7 @@
     state.hash = doc.hash || '';
     state.yaml = doc.yaml || '';
     state.pairing = doc.pairing || null;
+    state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
     state.isNew = false;
     if (doc.error) {
@@ -311,6 +336,7 @@
     state.hash = doc.hash || '';
     state.yaml = doc.yaml || '';
     state.pairing = doc.pairing || null;
+    state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
     state.isNew = false;
     if (doc.device) state.device = normalize(doc.device);

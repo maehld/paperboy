@@ -155,10 +155,10 @@ func TestFirmwareOldLayout(t *testing.T) {
 }
 
 // TestFirmwarePin verifies that a pinned version is offered even when a higher
-// image lies in the directory: the pin is the rollback switch (ADR 0060).
+// image lies in the directory: the pin is the rollback switch (ADR 0188).
 func TestFirmwarePin(t *testing.T) {
 	s, dev := firmwareServer(t)
-	s.config().Firmware.Version = "0.9.2"
+	s.config().Devices[0].FirmwarePin = "v0.9.2"
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "0.9.2" {
 		t.Fatalf("pinned offer: %v", offer)
 	}
@@ -278,5 +278,25 @@ func TestFirmwareOfferConditions(t *testing.T) {
 	}
 	if info := deviceInfoOf(t, s); info["firmware_status"] != fwNone {
 		t.Fatalf("no images: %v", info)
+	}
+}
+
+// TestFirmwarePinWithoutImage offers nothing and names the pin once in the log
+// (ADR 0188). A typo in the device file must not disable updates silently.
+func TestFirmwarePinWithoutImage(t *testing.T) {
+	logs := captureLog(t)
+	s, dev := firmwareServer(t)
+	s.config().Devices[0].FirmwarePin = "v9.9.9"
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a pin without an image offers nothing: %v", offer)
+	}
+	displayPage(t, s, dev)
+	if n := strings.Count(logs(), "firmware pin has no image"); n != 1 {
+		t.Fatalf("the log names the pin %d times:\n%s", n, logs())
+	}
+	// The note clears once the image exists, and the pin offers it.
+	writePageFile(t, filepath.Join(s.config().FirmwareDir, "sticky-v9.9.9.bin"), "pinned image")
+	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "9.9.9" {
+		t.Fatalf("the pin must offer its image once it exists: %v", offer)
 	}
 }

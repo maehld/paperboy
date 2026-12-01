@@ -97,7 +97,10 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	}
 	report.Split = plugins
 	// The battery blocks of the device files go, so the code profile applies.
-	devices, err := stripDeviceBatteries(filepath.Join(dir, devicesDirName))
+	// The instance-wide firmware pin moves to every device without one
+	// (ADR 0188).
+	pin := manifestFirmwarePin(data)
+	devices, err := migrateDeviceFiles(filepath.Join(dir, devicesDirName), pin)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +108,9 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	states, _ := loadDeviceStates(filepath.Join(l.StateDir, devicesStateDirName))
 	for _, d := range devices {
 		deviceFiles[d.File] = d.Data
+		if !d.Battery {
+			continue
+		}
 		key, _ := deviceStateKey(d.MAC)
 		hardware := ""
 		if st := states[key]; st != nil {
@@ -260,6 +266,7 @@ func splitManifest(data []byte) ([]byte, []string, error) {
 	}
 	removeMappingKey(root, "defaults", "battery")
 	removeMappingKey(root, "firmware", "min_battery_volts")
+	removeMappingKey(root, "firmware", "version")
 	setFormat(root, FormatVersion)
 	out, err := marshalDocument(&doc)
 	return out, plugins, err
@@ -362,17 +369,18 @@ func setFormat(root *yaml.Node, format int) {
 	root.Content = append([]*yaml.Node{key, value}, root.Content...)
 }
 
-// stripDeviceBatteries removes the battery block from every device file and
-// returns the new content by file name, plus the device IDs that had one.
-// strippedDevice is one device file whose battery block the migration removed.
+// migrateDeviceFiles removes the battery block from every device file and adds
+// the instance-wide firmware pin where a device has none (ADR 0183, 0188). It
+// returns the new content by file name.
 type strippedDevice struct {
-	ID   string
-	MAC  string
-	File string
-	Data []byte
+	ID      string
+	MAC     string
+	File    string
+	Data    []byte
+	Battery bool // the file had a battery block
 }
 
-func stripDeviceBatteries(dir string) ([]strippedDevice, error) {
+func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
 	names, err := deviceFileNames(dir)
 	if err != nil {
 		return nil, err
@@ -388,7 +396,18 @@ func stripDeviceBatteries(dir string) ([]strippedDevice, error) {
 		if err := yaml.Unmarshal(data, &doc); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if len(doc.Content) == 0 || !removeMappingKey(doc.Content[0], "battery") {
+		if len(doc.Content) == 0 {
+			continue
+		}
+		battery := removeMappingKey(doc.Content[0], "battery")
+		changed := battery
+		if pin != "" {
+			// A key without a value pins nothing, so it takes the instance pin.
+			if fw := mappingValue(doc.Content[0], "firmware"); fw == nil || isNullNode(fw) {
+				changed = setScalar(doc.Content[0], "firmware", pin) || changed
+			}
+		}
+		if !changed {
 			continue
 		}
 		encoded, err := marshalDocument(&doc)
@@ -399,10 +418,29 @@ func stripDeviceBatteries(dir string) ([]strippedDevice, error) {
 		if node := mappingValue(doc.Content[0], "mac"); node != nil {
 			mac = normalizeMAC(node.Value)
 		}
-		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded})
+		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded,
+			Battery: battery})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+// manifestFirmwarePin reads the instance-wide pin of a v3 manifest. An invalid
+// version pins nothing, so the migration never writes a file the loader rejects.
+func manifestFirmwarePin(data []byte) string {
+	var f struct {
+		Firmware struct {
+			Version string `yaml:"version"`
+		} `yaml:"firmware"`
+	}
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(f.Firmware.Version)
+	if _, ok := pinVersion(v); !ok {
+		return ""
+	}
+	return "v" + strings.TrimPrefix(v, "v")
 }
 
 // withoutBattery removes the battery block from one YAML document; it reports

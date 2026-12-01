@@ -81,10 +81,12 @@ func (f deviceFile) validate(id string) error {
 	if f.Battery != nil || f.batterySet {
 		return fmt.Errorf("device %s: the battery block was removed: the warning and the update gate are code profiles per hardware type (ADR 0183); remove it", id)
 	}
-	switch f.Firmware {
-	case "", firmwareHold:
+	switch {
+	case f.Firmware == "", f.Firmware == firmwareHold:
 	default:
-		return fmt.Errorf("device %s: firmware %q: only hold is allowed", id, f.Firmware)
+		if _, ok := pinVersion(f.Firmware); !ok {
+			return fmt.Errorf("device %s: firmware %q: expected hold or a version like v1.2.3", id, f.Firmware)
+		}
 	}
 	if f.AlertMethods != nil {
 		seen := map[string]bool{}
@@ -113,6 +115,7 @@ func (f deviceFile) device(id string) Device {
 		Refresh:      f.Refresh,
 		Plan:         f.Plan,
 		Hold:         f.Firmware == firmwareHold,
+		FirmwarePin:  devicePin(f.Firmware),
 		Power:        f.Power,
 		Actions:      f.Actions,
 		AlertMethods: f.AlertMethods,

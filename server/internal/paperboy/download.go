@@ -589,69 +589,44 @@ func (s *Server) installPlugins(ctx context.Context, cfg *Config, c *download.Cl
 
 // downloadFirmware installs the images of the release's bundle: all of them,
 // because a display type's name says nothing about the hardware a device
-// reports. A pin picks the release whose bundle carries that image version and
-// bypasses the channel (ADR 0060, 0061, 0089).
+// reports. It takes the newest bundle of the channel; a device pin selects the
+// offered image, not the download (ADR 0188).
 func (s *Server) downloadFirmware(ctx context.Context, cfg *Config) error {
 	c := s.downloadClient(cfg, "firmware")
 	channel := cfg.Download.FirmwareChannel
-	pin := cfg.Firmware.Version
 	releases, err := c.List(ctx)
 	if err != nil {
 		return err
 	}
 	var archive string
 	defer func() { keepNewest(c, archive) }()
-	if pin == "" {
-		rel, ok := newestRelease(releases, channel, func(a download.Asset) bool {
-			return a.Name == download.FirmwareAsset
-		})
-		if !ok {
-			return errors.New("firmware: no release with a bundle in channel " + channel)
-		}
-		s.download.usedFirmwareBundle(rel.Tag)
-		entries, local, err := c.Bundle(ctx, rel)
-		if err != nil {
-			return err
-		}
-		archive = local
-		if !bundleHas(entries, pin) {
-			return fmt.Errorf("%s: no images", rel.Tag)
-		}
-		return s.installFirmwareFiles(ctx, cfg, c, rel, archive, pin, channel)
+	rel, ok := newestRelease(releases, channel, func(a download.Asset) bool {
+		return a.Name == download.FirmwareAsset
+	})
+	if !ok {
+		return errors.New("firmware: no release with a bundle in channel " + channel)
 	}
-	for _, rel := range releases {
-		if _, ok := rel.Asset(download.FirmwareAsset); !ok {
-			continue // a release of another train carries no bundle
-		}
-		entries, local, err := c.Bundle(ctx, rel)
-		if err != nil {
-			return err
-		}
-		if local == "" || !bundleHas(entries, pin) {
-			continue
-		}
-		s.download.usedFirmwareBundle(rel.Tag)
-		archive = local
-		return s.installFirmwareFiles(ctx, cfg, c, rel, archive, pin, channel)
+	s.download.usedFirmwareBundle(rel.Tag)
+	entries, local, err := c.Bundle(ctx, rel)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("firmware: no release carries images of %s", pin)
+	archive = local
+	if !bundleHas(entries) {
+		return fmt.Errorf("%s: no images", rel.Tag)
+	}
+	return s.installFirmwareFiles(ctx, cfg, c, rel, archive, channel)
 }
 
-// bundleHas reports whether the bundle carries an image of the given version
-// (empty = any image).
-func bundleHas(entries []string, pin string) bool {
-	want, pinned := semver.Parse(pin)
+// bundleHas reports whether the bundle carries an image at all.
+func bundleHas(entries []string) bool {
 	for _, entry := range entries {
 		name := filepath.Base(entry)
 		hw, ok := splitFirmwareName(name)
 		if !ok {
 			continue
 		}
-		_, ver, ok := parseFirmwareName(hw, name)
-		if !ok {
-			continue
-		}
-		if !pinned || semver.Compare(ver, want) == 0 {
+		if _, _, ok := parseFirmwareName(hw, name); ok {
 			return true
 		}
 	}
@@ -659,28 +634,24 @@ func bundleHas(entries []string, pin string) bool {
 }
 
 // installFirmwareFiles extracts the images from the bundle into the firmware
-// directory: all hardware types, only the pinned version, or only the versions
-// the channel allows (ADR 0089). Existing files are never overwritten, and the
-// previous bundle of the cache is dropped afterwards (ADR 0090).
-func (s *Server) installFirmwareFiles(ctx context.Context, cfg *Config, c *download.Client, rel download.Release, archive, pin, channel string) error {
+// directory: all hardware types, with the versions the channel allows
+// (ADR 0089). Existing files are never overwritten, and the previous bundle of
+// the cache is dropped afterwards (ADR 0090). A device pin selects the offered
+// image and does not change the download (ADR 0188).
+func (s *Server) installFirmwareFiles(ctx context.Context, cfg *Config, c *download.Client, rel download.Release, archive, channel string) error {
 	archive, err := c.Ensure(ctx, rel, download.FirmwareAsset, archive)
 	if err != nil {
 		return err
 	}
-	want, pinned := semver.Parse(pin)
 	installed := map[string]string{}
 	names, err := download.Extract(archive, cfg.FirmwareDir, func(name string) bool {
 		hw, ok := splitFirmwareName(name)
 		if !ok {
 			return false
 		}
-		imgVersion, ver, ok := parseFirmwareName(hw, name)
+		imgVersion, _, ok := parseFirmwareName(hw, name)
 		if !ok {
 			return false
-		}
-		if pinned {
-			// A pin bypasses the channel: it names the exact image (ADR 0089).
-			return semver.Compare(ver, want) == 0
 		}
 		return channelAllowsVersion(channel, imgVersion)
 	})

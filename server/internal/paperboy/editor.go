@@ -21,6 +21,7 @@ import (
 
 	"github.com/maehld/paperboy/server/internal/page"
 	"github.com/maehld/paperboy/server/internal/plan"
+	"github.com/maehld/paperboy/server/internal/semver"
 )
 
 // Page and plan editing (ADR 0066): the API an editor builds on. The YAML
@@ -923,6 +924,16 @@ type editorDevice struct {
 	Error  string      `json:"error,omitempty"`
 	// Pairing tells the editor whether the display may take a key (ADR 0109).
 	Pairing pairingInfo `json:"pairing"`
+	// Hardware is the type the device last reported; empty when it never did.
+	// FirmwareVersions lists the image versions the editor offers (ADR 0188).
+	Hardware         string           `json:"hardware,omitempty"`
+	FirmwareVersions []firmwareChoice `json:"firmware_versions,omitempty"`
+}
+
+// firmwareChoice is one version in the firmware select of the device editor.
+type firmwareChoice struct {
+	Version string `json:"version"`
+	Image   bool   `json:"image"` // an image of the device's hardware exists
 }
 
 // deviceSave is the body of a device write: the model and the hash of the file
@@ -957,8 +968,41 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 	} else {
 		out.Device = &f
 		out.Pairing = s.pairingOf(f.MAC)
+		out.Hardware, out.FirmwareVersions = s.firmwareChoices(f)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// firmwareChoices lists the image versions the device editor offers: every
+// version on disk, newest first, with whether an image of the device's reported
+// hardware exists (ADR 0188).
+func (s *Server) firmwareChoices(f deviceFile) (string, []firmwareChoice) {
+	hardware := ""
+	if key, err := deviceStateKey(f.MAC); err == nil {
+		s.mu.Lock()
+		if st := s.state[key]; st != nil {
+			hardware = st.Hardware
+		}
+		s.mu.Unlock()
+	}
+	hasImage := map[string]bool{}
+	versions := map[string]semver.Version{}
+	for _, img := range s.firmware.installed() {
+		versions[img.Version] = img.ver
+		if hardware == "" || img.Hardware == hardware {
+			hasImage[img.Version] = true
+		}
+	}
+	list := make([]string, 0, len(versions))
+	for v := range versions {
+		list = append(list, v)
+	}
+	sort.Slice(list, func(i, j int) bool { return semver.Compare(versions[list[i]], versions[list[j]]) > 0 })
+	choices := make([]firmwareChoice, 0, len(list))
+	for _, v := range list {
+		choices = append(choices, firmwareChoice{Version: v, Image: hasImage[v]})
+	}
+	return hardware, choices
 }
 
 // handleSaveDevice validates a device like the runtime would on a reload, then
@@ -1013,8 +1057,10 @@ func (s *Server) handleSaveDevice(w http.ResponseWriter, r *http.Request) {
 	if !s.saveEditedFile(w, cfg, current, "devices", id, data, "device") {
 		return
 	}
+	hardware, choices := s.firmwareChoices(written)
 	writeJSON(w, http.StatusOK, editorDevice{ID: id, Path: relativePath(cfg, path), Hash: fileHash(data),
-		YAML: string(data), Device: &written, Pairing: s.pairingOf(written.MAC)})
+		YAML: string(data), Device: &written, Pairing: s.pairingOf(written.MAC),
+		Hardware: hardware, FirmwareVersions: choices})
 }
 
 // editorDisplayType is one display type file with its model, the answer of a

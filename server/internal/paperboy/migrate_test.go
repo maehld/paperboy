@@ -20,6 +20,7 @@ defaults:
   battery: { warn_volts: 3.4, critical_volts: 3.2 }
 firmware:
   update: auto
+  version: v0.9.2
   min_battery_volts: 3.7
 plugins:
   # the weather plugin
@@ -87,7 +88,8 @@ func TestMigrateV3Instance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(manifest), "format: 4") || strings.Contains(string(manifest), "battery") ||
-		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") {
+		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") ||
+		strings.Contains(string(manifest), "version") {
 		t.Fatalf("manifest:\n%s", manifest)
 	}
 	if !strings.Contains(string(manifest), "# the manifest") {
@@ -108,6 +110,9 @@ func TestMigrateV3Instance(t *testing.T) {
 	}
 	if strings.Contains(string(device), "battery") {
 		t.Fatalf("device battery block survived:\n%s", device)
+	}
+	if !strings.Contains(string(device), "firmware: v0.9.2") {
+		t.Fatalf("the instance pin did not move to the device:\n%s", device)
 	}
 	if report.Snapshot == "" {
 		t.Fatal("no snapshot")
@@ -363,5 +368,53 @@ func TestMigrateBarePluginsSection(t *testing.T) {
 	}
 	if len(cfg.Plugins) != 0 {
 		t.Fatalf("plugins: %+v", cfg.Plugins)
+	}
+}
+
+// TestMigrateKeepsDevicePins keeps hold and an own pin when the instance pin
+// moves (ADR 0188).
+func TestMigrateKeepsDevicePins(t *testing.T) {
+	dir := t.TempDir()
+	writePageFile(t, filepath.Join(dir, configFileName), "language: en\nfirmware:\n  version: v0.9.2\n")
+	writePageFile(t, filepath.Join(dir, displaysDirName, "e1001.yaml"), "kind: image\nsize: [800, 480]\nppi: 125\n")
+	devices := map[string]string{
+		"flur": "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:01\"\n",
+		"hold": "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:02\"\nfirmware: hold\n",
+		"own":  "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:03\"\nfirmware: v1.0.0\n",
+	}
+	for name, content := range devices {
+		writePageFile(t, filepath.Join(dir, devicesDirName, name+".yaml"), content)
+	}
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	l := layoutOf(dir)
+	for name, want := range map[string]string{
+		"flur": "firmware: v0.9.2",
+		"hold": "firmware: hold",
+		"own":  "firmware: v1.0.0",
+	} {
+		data, err := os.ReadFile(filepath.Join(l.DevicesDir, name+".yaml"))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("%s: %v\n%s", name, err, data)
+		}
+		if name != "flur" && strings.Contains(string(data), "v0.9.2") {
+			t.Fatalf("%s took the instance pin:\n%s", name, data)
+		}
+	}
+}
+
+// TestManifestFirmwarePin reads the instance pin and refuses a version that is
+// not one, so the migration never writes an invalid device file (ADR 0188).
+func TestManifestFirmwarePin(t *testing.T) {
+	for text, want := range map[string]string{
+		"firmware:\n  version: 1.2.3\n":  "v1.2.3",
+		"firmware:\n  version: v1.2.3\n": "v1.2.3",
+		"firmware:\n  version: main\n":   "",
+		"language: en\n":                 "",
+	} {
+		if got := manifestFirmwarePin([]byte(text)); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
 	}
 }

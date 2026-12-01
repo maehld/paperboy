@@ -57,6 +57,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **release train** | One of the server, plugin or firmware line: `server-v<version>`, `plugins-<date>`, `firmware-<date>` | release channel |
 | **channel** | `stable` or `latest`: which releases an instance installs | train |
 | **bundle** | `paperboy-firmware.zip`, the archive with the image of every hardware type | package |
+| **pin** | A device file's `firmware: v<version>`: the image the sync offers for that device; a plugin file's `version:` is a plugin pin | hold |
 | **inventory** | The programs in `bin/plugins/` and the images in `bin/firmware/` | cache, store |
 
 ## Where the code differs

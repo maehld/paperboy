@@ -132,7 +132,44 @@ func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
 	}
+	if pinned := r.URL.Query().Get("pinned"); pinned != "" {
+		word := "devices"
+		if pinned == "1" {
+			word = "device"
+		}
+		v.Notice = fmt.Sprintf("Pinned %s %s and removed firmware.version.", pinned, word)
+	}
+	if msg := r.URL.Query().Get("error"); msg != "" {
+		v.Error = msg
+	}
 	renderConfigEditor(w, v, http.StatusOK)
+}
+
+// renderManifestError shows the manifest page with an error and a status, so a
+// refused save or a refused pin move keeps the code the API would answer
+// (ADR 0066, 0184).
+func (s *Server) renderManifestError(w http.ResponseWriter, cfg *Config, status int, errText string, draft *manifestSave) {
+	state, err := s.readManifestState(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	version, goVersion := editorVersion(cfg)
+	v := s.manifestView()
+	v.Version, v.GoVersion = version, goVersion
+	v.Nav = navFor("Manifest")
+	v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+	if state.Missing {
+		state.Error = ""
+	}
+	v.Unparsed = state.Form == nil
+	if draft != nil {
+		applyManifestDraft(&state, *draft)
+	}
+	v.State = state
+	blankManifestForm(&v.State)
+	v.Error = errText
+	renderConfigEditor(w, v, status)
 }
 
 // manifestFormFromPost reads the manifest form of the HTML page.
@@ -195,25 +232,7 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 		Form: manifestFormFromPost(r)}
 	_, status, err := s.saveManifestState(cfg, body)
 	if err != nil {
-		state, readErr := s.readManifestState(cfg)
-		if readErr != nil {
-			http.Error(w, readErr.Error(), http.StatusInternalServerError)
-			return
-		}
-		version, goVersion := editorVersion(cfg)
-		v := s.manifestView()
-		v.Version, v.GoVersion = version, goVersion
-		v.Nav = navFor("Manifest")
-		v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
-		if state.Missing {
-			state.Error = ""
-		}
-		v.Unparsed = state.Form == nil
-		applyManifestDraft(&state, body)
-		v.State = state
-		blankManifestForm(&v.State)
-		v.Error = err.Error()
-		renderConfigEditor(w, v, status)
+		s.renderManifestError(w, cfg, status, err.Error(), &body)
 		return
 	}
 	http.Redirect(w, r, "/ui/config?saved=1", http.StatusSeeOther)

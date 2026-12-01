@@ -65,6 +65,42 @@ func pinVersion(pin string) (semver.Version, bool) {
 	return semver.Parse(pin)
 }
 
+// devicePin returns the image version a device file pins. An empty field and
+// "hold" pin nothing (ADR 0188).
+func devicePin(firmware string) string {
+	if firmware == "" || firmware == firmwareHold {
+		return ""
+	}
+	return firmware
+}
+
+// deviceFirmwareVersions lists the versions the device files pin. The prune
+// keeps every image a device pins, whatever its hardware (ADR 0188).
+func deviceFirmwareVersions(cfg *Config) []semver.Version {
+	var out []semver.Version
+	for _, d := range cfg.Devices {
+		if v, ok := pinVersion(d.FirmwarePin); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// devicesPinning names the devices that pin one image version.
+func devicesPinning(cfg *Config, version string) []string {
+	want, ok := semver.Parse(version)
+	if !ok {
+		return nil
+	}
+	var ids []string
+	for _, d := range cfg.Devices {
+		if v, ok := pinVersion(d.FirmwarePin); ok && semver.Compare(v, want) == 0 {
+			ids = append(ids, d.ID)
+		}
+	}
+	return ids
+}
+
 // sameVersion reports whether the device runs the image's version.
 func sameVersion(reported string, img *firmwareImage) bool {
 	ver, ok := semver.Parse(reported)
@@ -382,11 +418,27 @@ func (s *Server) settleFirmwareLocked(d *Device, st *deviceState) {
 // logs the decision when it changes. cfg is the configuration snapshot the
 // caller works with; callers hold s.mu.
 func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, img *firmwareImage, volts float64, haveVolts bool, now time.Time) *firmwareOffer {
+	// A pin without an image disables updates. Say so once, so a typo in the
+	// device file leaves a trace (ADR 0188).
+	if img == nil {
+		if d.FirmwarePin != "" && st.Hardware != "" {
+			if s.fwNotes[d.ID] != "pin without image" {
+				s.fwNotes[d.ID] = "pin without image"
+				slog.Warn("firmware pin has no image", "device", d.ID, "pin", d.FirmwarePin, "hardware", st.Hardware)
+			}
+		} else {
+			s.fwNotes[d.ID] = ""
+		}
+		return nil
+	}
+	if s.fwNotes[d.ID] == "pin without image" {
+		s.fwNotes[d.ID] = ""
+	}
 	reason := ""
 	// Text displays run on mains power (ADR 0044) and report no battery.
 	mains := cfg.Profiles[d.Profile].text()
 	switch {
-	case img == nil || sameVersion(st.Firmware, img):
+	case sameVersion(st.Firmware, img):
 	case cfg.Firmware.Update != firmwareAuto:
 		reason = "updates off"
 	case d.Hold:

@@ -265,10 +265,9 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"bad plan", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", `plan: "Standard"`), "only a-z"},
 		{"bad language", strings.Replace(validConfig, "language: en", "language: fr", 1), nil, nil, "expected de or en"},
 		{"bad timezone", strings.Replace(validConfig, "timezone: Europe/Berlin", "timezone: Mars/Olympus", 1), nil, nil, "timezone"},
-		{"firmware version", strings.Replace(validConfig, "update: auto", "update: auto\n  version: main", 1), nil, nil, "expected a version like 1.0.0 or 1.0.0-rc.1"},
+		{"firmware update", strings.Replace(validConfig, "update: auto", "update: always", 1), nil, nil, "expected auto or off"},
 		{"gray levels", validConfig, replaceDisplay("e1001", "gray_levels: 4", "gray_levels: 2"), nil, "gray_levels must be 1, 4 or 16"},
 		{"directories", "directories:\n  pages: pages\n" + validConfig, nil, nil, "field directories not found"},
-		{"firmware update", strings.Replace(validConfig, "update: auto", "update: always", 1), nil, nil, "expected auto or off"},
 		{"firmware volts", strings.Replace(validConfig, "update: auto", "update: auto\n  min_battery_volts: 3.6", 1), nil, nil, "min_battery_volts"},
 		{"battery section", strings.Replace(validConfig, "  refresh: 10m", "  refresh: 10m\n  battery: { warn_volts: 3.4 }", 1), nil, nil, "defaults.battery"},
 		{"bare battery", strings.Replace(validConfig, "  refresh: 10m", "  refresh: 10m\n  battery:", 1), nil, nil, "defaults.battery"},
@@ -284,7 +283,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"device battery", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", "plan: standard\nbattery: { warn_volts: 3.5 }"), "battery block was removed"},
 		{"bare device battery", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", "plan: standard\nbattery:"), "battery block was removed"},
 		{"bare device menu", validConfig, nil, replaceDevice("wohnzimmer", "plan: standard", "plan: standard\nmenu_show_duration:"), "menu_show_duration"},
-		{"firmware hold", validConfig, nil, replaceDevice("wohnzimmer", "firmware: hold", "firmware: pin"), "only hold"},
+		{"firmware hold", validConfig, nil, replaceDevice("wohnzimmer", "firmware: hold", "firmware: pin"), "expected hold or a version"},
 		{"device unknown key", validConfig, nil, replaceDevice("flur", "display_type: sticky", "display_typ: sticky"), "field display_typ not found"},
 		{"device id", validConfig, nil, map[string]string{"Flur": deviceFlur}, "id must use a-z, 0-9 and -"},
 		{"empty", "", nil, nil, "empty configuration"},
@@ -448,5 +447,38 @@ func TestPluginConfigEmptyFileLoadsPlugin(t *testing.T) {
 				t.Fatalf("plugins: %+v", cfg.Plugins)
 			}
 		})
+	}
+}
+
+// TestDeprecatedFirmwareVersionLoads keeps the instance-wide pin loadable but
+// ineffective, so the manifest editor can offer the move (ADR 0188).
+func TestDeprecatedFirmwareVersionLoads(t *testing.T) {
+	manifest := strings.Replace(validConfig, "update: auto", "update: auto\n  version: 0.9.2", 1)
+	cfg, _, err := loadInstance(t, manifest, validDisplays, validDevices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DeprecatedFirmwareVersion != "0.9.2" {
+		t.Fatalf("deprecated pin: %q", cfg.DeprecatedFirmwareVersion)
+	}
+	if cfg.Firmware.Update != firmwareAuto {
+		t.Fatalf("update: %q", cfg.Firmware.Update)
+	}
+}
+
+// TestDeviceFirmwarePin reads hold, a version and the empty field (ADR 0188).
+func TestDeviceFirmwarePin(t *testing.T) {
+	devices := replaceDevice("wohnzimmer", "firmware: hold", "firmware: v1.2.3")
+	cfg, _, err := loadInstance(t, validConfig, validDisplays, devices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	living := cfg.Devices[1]
+	if living.FirmwarePin != "v1.2.3" || living.Hold {
+		t.Fatalf("pin: %+v", living)
+	}
+	flur := cfg.Devices[0]
+	if flur.FirmwarePin != "" || flur.Hold {
+		t.Fatalf("a device without a firmware key: %+v", flur)
 	}
 }
