@@ -113,7 +113,7 @@ func TestHistoryRestoreWritesVersion(t *testing.T) {
 	}
 	// The replaced content is a version of its own, newest.
 	rows := historyVersionRows(cfg, historyPages, "eins", time.UTC)
-	if len(rows) != 3 || rows[0].Hash != fileHash(current) {
+	if len(rows) != 3 || rows[0].Hash != fileHash(current) || rows[0].Source != historySourceUI {
 		t.Fatalf("the replaced content is not the newest version: %+v", rows)
 	}
 	body := htmlRequest(t, s, "/ui/system/maintenance/history/pages/eins?restored="+versionOld).Body.String()
@@ -136,8 +136,8 @@ func TestHistoryRestoreRefusesBrokenVersion(t *testing.T) {
 
 	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
 		url.Values{"version": {versionOld}, "hash": {fileHash(current)}})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("a broken version answers 200 with the error: %d", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("a broken version answers 400: %d", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), "does not read as a page") {
 		t.Fatalf("no parser hint:\n%s", rec.Body)
@@ -216,6 +216,149 @@ func TestHistoryRestorePluginFile(t *testing.T) {
 	written, err := os.ReadFile(filepath.Join(cfg.PluginConfigDir, "weather.yaml"))
 	if err != nil || string(written) != "version: v1.2.3\n" {
 		t.Fatalf("the plugin file was not created: %v %q", err, written)
+	}
+}
+
+// TestHistoryRestoreReadOnly answers a restore on a read-only tree with 403
+// and never with 500 (ADR 0184, 0187). The test skips as root, which can write
+// anyway.
+func TestHistoryRestoreReadOnly(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the permission of the directory")
+	}
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	path := filepath.Join(cfg.Pages, "eins.yaml")
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordVersion(t, s, historyPages, "eins", versionOld, textPage("first"), now.Add(-time.Hour))
+	if err := os.Chmod(cfg.Pages, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(cfg.Pages, 0o755)
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
+		url.Values{"version": {versionOld}, "hash": {fileHash(current)}})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a read-only tree answers 403: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "read-only") {
+		t.Fatalf("no read-only hint:\n%s", rec.Body)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(current) {
+		t.Fatalf("the file changed: %v %q", err, after)
+	}
+}
+
+// TestHistoryRestoreRefusesMissingFileWhenTheFormSawOne answers 409 when the
+// file is gone although the page showed it.
+func TestHistoryRestoreRefusesMissingFileWhenTheFormSawOne(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	path := filepath.Join(cfg.Pages, "eins.yaml")
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordVersion(t, s, historyPages, "eins", versionOld, textPage("first"), now.Add(-time.Hour))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins",
+		url.Values{"version": {versionOld}, "hash": {fileHash(current)}})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("a removed file: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("the restore created the file anyway")
+	}
+}
+
+// TestHistoryRestoreDisplayValidatesTheProfile refuses a display type the
+// loader would reject, like the editor does (ADR 0184).
+func TestHistoryRestoreDisplayValidatesTheProfile(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	recordVersion(t, s, historyDisplays, "neu", versionOld, "kind: image\nsize: [800, 480]\n", now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/displays/neu",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "ppi is required") {
+		t.Fatalf("display without ppi: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DisplaysDir, "neu.yaml")); !os.IsNotExist(err) {
+		t.Fatal("the restore wrote the display type anyway")
+	}
+}
+
+// TestHistoryRestoreDeviceChecksTheMAC refuses a device whose MAC another
+// device already uses, like the editor does (ADR 0066).
+func TestHistoryRestoreDeviceChecksTheMAC(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	recordVersion(t, s, historyDevices, "zwei", versionOld,
+		"display_type: small\nmac: AA:BB:CC:DD:EE:01\n", now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/devices/zwei",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "already used by test") {
+		t.Fatalf("duplicate MAC: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DevicesDir, "zwei.yaml")); !os.IsNotExist(err) {
+		t.Fatal("the restore wrote the device anyway")
+	}
+}
+
+// TestHistoryRestoreDeviceAndPlan covers the remaining kinds: a device with a
+// free MAC and a plan are written.
+func TestHistoryRestoreDeviceAndPlan(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	recordVersion(t, s, historyDevices, "zwei", versionOld,
+		"display_type: small\nmac: AA:BB:CC:DD:EE:09\n", now.Add(-time.Hour))
+	recordVersion(t, s, historyPlans, "zimmer", versionOld, testPlan, now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/devices/zwei",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("device restore: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DevicesDir, "zwei.yaml")); err != nil {
+		t.Fatalf("the device was not created: %v", err)
+	}
+
+	planPath := filepath.Join(cfg.Plans, "zimmer.yaml")
+	current, err := os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/plans/zimmer",
+		url.Values{"version": {versionOld}, "hash": {fileHash(current)}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("plan restore: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestHistoryRestoreManifest writes the manifest back through the manifest
+// check.
+func TestHistoryRestoreManifest(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	manifest := "format: 4\ntimezone: UTC\n"
+	recordVersion(t, s, historyConfig, manifestHistoryLabel, versionOld, manifest, now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/config/paperboy",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("manifest restore: %d %s", rec.Code, rec.Body)
+	}
+	written, err := os.ReadFile(cfg.ManifestPath())
+	if err != nil || string(written) != manifest {
+		t.Fatalf("the manifest was not written: %v %q", err, written)
 	}
 }
 

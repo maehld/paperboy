@@ -173,7 +173,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		Breadcrumb: crumbPath(crumb{Label: "Maintenance", URL: "/ui/system/maintenance"}, crumb{Label: "History"}),
 		Kinds:      s.historyKindGroups(cfg, loc)}
 	v.Error = r.URL.Query().Get("error")
-	renderHistoryPage(w, historyTmpl, v)
+	renderHistoryPage(w, historyTmpl, v, http.StatusOK)
 }
 
 // handleHistoryObject shows the versions of one object. A version in the query
@@ -198,7 +198,7 @@ func (s *Server) handleHistoryObject(w http.ResponseWriter, r *http.Request) {
 		v.Notice = historyRestoreNotice(v.Versions, restored)
 	}
 	v.Error = r.URL.Query().Get("error")
-	renderHistoryPage(w, historyObjectTmpl, v)
+	renderHistoryPage(w, historyObjectTmpl, v, http.StatusOK)
 }
 
 // handleHistoryRestore writes one version back. The form carries the hash of
@@ -227,38 +227,46 @@ func (s *Server) handleHistoryRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.selectHistoryVersionValue(cfg, &v, stamp)
 	if v.Selected == nil {
-		def, _ := historyKindDefOf(kind)
-		v.Error = fmt.Sprintf("there is no version %s of the %s", stamp, def.Noun)
-		renderHistoryPage(w, historyObjectTmpl, v)
+		if v.Error == "" {
+			v.Error = fmt.Sprintf("there is no version %s of the %s", stamp, def.Noun)
+			renderHistoryPage(w, historyObjectTmpl, v, http.StatusNotFound)
+			return
+		}
+		renderHistoryPage(w, historyObjectTmpl, v, http.StatusInternalServerError)
 		return
 	}
 	data, _, err := readHistoryVersion(cfg, kind, label, stamp)
 	if err != nil {
 		v.Error = fmt.Sprintf("the version cannot be read: %v", err)
-		renderHistoryPage(w, historyObjectTmpl, v)
+		renderHistoryPage(w, historyObjectTmpl, v, http.StatusInternalServerError)
 		return
 	}
 	if err := checkHistoryDocument(cfg, kind, label, data); err != nil {
 		v.Error = fmt.Sprintf("the version does not read as a %s: %v", def.Noun, err)
-		renderHistoryPage(w, historyObjectTmpl, v)
+		renderHistoryPage(w, historyObjectTmpl, v, http.StatusBadRequest)
 		return
 	}
 	target := filepath.Join(cfg.Dir, filepath.FromSlash(historyPath(kind, label)))
+	if !writableFor(target) {
+		v.Error = "the target directory is read-only on this instance: the version cannot be restored"
+		renderHistoryPage(w, historyObjectTmpl, v, http.StatusForbidden)
+		return
+	}
 	f, err := readHistoryTarget(target, r.PostFormValue("hash"))
 	if err != nil {
 		var conflict *hashConflictError
 		if errors.As(err, &conflict) {
 			v.Error = conflict.msg
-			renderHistoryPageStatus(w, historyObjectTmpl, v, http.StatusConflict)
+			renderHistoryPage(w, historyObjectTmpl, v, http.StatusConflict)
 			return
 		}
 		v.Error = err.Error()
-		renderHistoryPageStatus(w, historyObjectTmpl, v, writeStatus(err))
+		renderHistoryPage(w, historyObjectTmpl, v, writeStatus(err))
 		return
 	}
 	if err := s.keepAndWrite(cfg, f, kind, label, data, def.Noun); err != nil {
 		v.Error = err.Error()
-		renderHistoryPageStatus(w, historyObjectTmpl, v, writeStatus(err))
+		renderHistoryPage(w, historyObjectTmpl, v, writeStatus(err))
 		return
 	}
 	slog.Info("history version restored", "kind", kind, "label", label, "version", stamp)
@@ -343,10 +351,10 @@ func (s *Server) selectHistoryVersion(w http.ResponseWriter, cfg *Config, v hist
 		if v.Error == "" {
 			v.Error = fmt.Sprintf("there is no version %s of the %s", stamp, def.Noun)
 		}
-		renderHistoryPageStatus(w, historyObjectTmpl, v, http.StatusNotFound)
+		renderHistoryPage(w, historyObjectTmpl, v, http.StatusNotFound)
 		return
 	}
-	renderHistoryPage(w, historyObjectTmpl, v)
+	renderHistoryPage(w, historyObjectTmpl, v, http.StatusOK)
 }
 
 // selectHistoryVersionValue reads one version into the page. It leaves
@@ -370,8 +378,9 @@ func (s *Server) selectHistoryVersionValue(cfg *Config, v *historyObjectPage, st
 	}
 }
 
-// checkHistoryDocument validates a version with the parser of its kind, so a
-// restore never writes a file the loader would reject (ADR 0184).
+// checkHistoryDocument validates a version with the parser and the rules of
+// its kind, so a restore never writes a file the loader would reject (ADR
+// 0184, 0187).
 func checkHistoryDocument(cfg *Config, kind, label string, data []byte) error {
 	switch kind {
 	case historyConfig:
@@ -393,13 +402,29 @@ func checkHistoryDocument(cfg *Config, kind, label string, data []byte) error {
 		if err != nil {
 			return err
 		}
-		return f.validate(label)
+		if err := f.validate(label); err != nil {
+			return err
+		}
+		dev := f.device(label)
+		if err := cfg.validateDevice(&dev); err != nil {
+			return err
+		}
+		for i := range cfg.Devices {
+			if other := &cfg.Devices[i]; other.ID != label && other.MAC == dev.MAC {
+				return fmt.Errorf("MAC %s is already used by %s", dev.MAC, other.ID)
+			}
+		}
+		return nil
 	case historyDisplays:
 		f, err := parseDisplayFile(data)
 		if err != nil {
 			return err
 		}
-		return f.check(label)
+		if err := f.check(label); err != nil {
+			return err
+		}
+		p := f.profile()
+		return validateProfile(label, &p)
 	}
 	return fmt.Errorf("unknown history kind %q", kind)
 }
@@ -476,7 +501,7 @@ func readHistoryTarget(path, hash string) (editedFile, error) {
 	}
 	if !exists {
 		if hash != historyMissing {
-			return editedFile{}, &hashConflictError{msg: "the file appeared on disk; open the history again before restoring"}
+			return editedFile{}, &hashConflictError{msg: "the file was removed or replaced on disk; open the history again before restoring"}
 		}
 		return editedFile{path: path}, nil
 	}
@@ -520,14 +545,9 @@ func historyRestoreNotice(rows []historyVersionRow, stamp string) string {
 	return "Restored a version."
 }
 
-// renderHistoryPage answers with one history template and 200.
-func renderHistoryPage(w http.ResponseWriter, tmpl *template.Template, v any) {
-	renderHistoryPageStatus(w, tmpl, v, http.StatusOK)
-}
-
-// renderHistoryPageStatus answers with a status, so a refused restore keeps
-// the code the API would answer (ADR 0066).
-func renderHistoryPageStatus(w http.ResponseWriter, tmpl *template.Template, v any, status int) {
+// renderHistoryPage answers with one history template and a status, so a
+// refused restore keeps the code the API would answer (ADR 0066).
+func renderHistoryPage(w http.ResponseWriter, tmpl *template.Template, v any, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
