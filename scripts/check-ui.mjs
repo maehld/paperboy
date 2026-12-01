@@ -434,6 +434,57 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   }
 }
 
+// device-editor.js offers the firmware images on disk in its select, keeps a
+// stored pin that has no image visible and normalizes "1.2.3" to "v1.2.3"
+// (ADR 0188).
+{
+  const script = await readFile(join(root, "server/internal/paperboy/ui/device-editor.js"), "utf8");
+  const body = `<span id="status"></span><span id="where"></span>
+<select id="display"></select><input id="mac"><select id="plan"></select><input id="refresh">
+<select id="actions"></select><select id="alert_methods"></select><input id="touch" type="checkbox">
+<select id="power"></select><select id="rotation"></select><select id="firmware"></select>
+<input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
+<div id="links"></div><pre id="yaml"></pre>
+<button id="save" type="button"></button><button id="delete" type="button"></button>
+<button id="rename" type="button"></button><button id="reload" type="button"></button><button id="pair" type="button"></button>
+<script id="device-data" type="application/json">${JSON.stringify({ id: "a", new: false, displays: ["small"], plans: ["zimmer"], refresh: "5m" })}</script>`;
+  const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`,
+    { url: "http://localhost/ui/devices/a", runScripts: "outside-only", pretendToBeVisual: true });
+  const { window } = dom;
+  const problems = [];
+  const check = (condition, message) => { if (!condition) problems.push(message); };
+  const failures = [];
+  window.addEventListener("error", (event) => failures.push(event.error || event.message));
+  window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
+  const device = { display_type: "small", protocol: "paperboy", mac: "AA:BB:CC:DD:EE:0A", firmware: "1.2.3" };
+  window.fetch = async (target) => {
+    const path = String(target);
+    const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "" };
+    if (path.startsWith("/api/devices/")) {
+      return { ...answer, json: async () => ({
+        hash: "h", yaml: "", device,
+        firmware_versions: [{ version: "1.2.0", image: true }, { version: "1.0.0", image: false }],
+      }) };
+    }
+    return answer;
+  };
+  window.eval(script);
+  await sleep(400);
+
+  const select = window.document.getElementById("firmware");
+  const values = Array.from(select.options).map((o) => o.value);
+  check(values.includes("v1.2.0"), "the firmware select misses an image on disk");
+  check(values.includes("v1.0.0"), "the firmware select misses a version without an image");
+  check(select.value === "v1.2.3", "the stored pin is not selected");
+  const pin = Array.from(select.options).find((o) => o.value === "v1.2.3");
+  check(!!pin && pin.textContent.includes("no image on disk"), "a stored pin without an image has no note");
+  const missing = Array.from(select.options).find((o) => o.value === "v1.0.0");
+  check(!!missing && missing.textContent.includes("no image for this hardware"), "a version for another hardware has no note");
+  for (const failure of failures) problems.push(failure);
+  if (problems.length === 0) console.log("device-editor.js offered the firmware images and kept the stored pin");
+  dom.window.close();
+}
+
 // plan-editor.js reorders the page rows by pointer drag and keeps the ↑/↓
 // buttons as the keyboard path (issue #527). jsdom has no layout, so the check
 // gives the rows a fixed height and drives pointerdown/move/up.

@@ -418,11 +418,27 @@ func (s *Server) settleFirmwareLocked(d *Device, st *deviceState) {
 // logs the decision when it changes. cfg is the configuration snapshot the
 // caller works with; callers hold s.mu.
 func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, img *firmwareImage, volts float64, haveVolts bool, now time.Time) *firmwareOffer {
+	// A pin without an image disables updates. Say so once, so a typo in the
+	// device file leaves a trace (ADR 0188).
+	if img == nil {
+		if d.FirmwarePin != "" {
+			if s.fwNotes[d.ID] != "pin without image" {
+				s.fwNotes[d.ID] = "pin without image"
+				slog.Warn("firmware pin has no image", "device", d.ID, "pin", d.FirmwarePin, "hardware", st.Hardware)
+			}
+		} else {
+			s.fwNotes[d.ID] = ""
+		}
+		return nil
+	}
+	if s.fwNotes[d.ID] == "pin without image" {
+		s.fwNotes[d.ID] = ""
+	}
 	reason := ""
 	// Text displays run on mains power (ADR 0044) and report no battery.
 	mains := cfg.Profiles[d.Profile].text()
 	switch {
-	case img == nil || sameVersion(st.Firmware, img):
+	case sameVersion(st.Firmware, img):
 	case cfg.Firmware.Update != firmwareAuto:
 		reason = "updates off"
 	case d.Hold:

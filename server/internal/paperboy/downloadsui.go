@@ -81,7 +81,7 @@ type downloadFirmwareRow struct {
 	File           string
 	Downloaded     string   // when the image arrived, empty when unknown
 	PinnedBy       []string // device IDs that pin this version (ADR 0188)
-	Pinned         bool
+	Pinned         bool     // at least one device pins this image
 	OutsideChannel bool
 }
 

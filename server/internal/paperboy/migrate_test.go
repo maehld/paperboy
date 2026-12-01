@@ -370,3 +370,36 @@ func TestMigrateBarePluginsSection(t *testing.T) {
 		t.Fatalf("plugins: %+v", cfg.Plugins)
 	}
 }
+
+// TestMigrateKeepsDevicePins keeps hold and an own pin when the instance pin
+// moves (ADR 0188).
+func TestMigrateKeepsDevicePins(t *testing.T) {
+	dir := t.TempDir()
+	writePageFile(t, filepath.Join(dir, configFileName), "language: en\nfirmware:\n  version: v0.9.2\n")
+	writePageFile(t, filepath.Join(dir, displaysDirName, "e1001.yaml"), "kind: image\nsize: [800, 480]\nppi: 125\n")
+	devices := map[string]string{
+		"flur": "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:01\"\n",
+		"hold": "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:02\"\nfirmware: hold\n",
+		"own":  "display_type: e1001\nmac: \"AA:BB:CC:DD:EE:03\"\nfirmware: v1.0.0\n",
+	}
+	for name, content := range devices {
+		writePageFile(t, filepath.Join(dir, devicesDirName, name+".yaml"), content)
+	}
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	l := layoutOf(dir)
+	for name, want := range map[string]string{
+		"flur": "firmware: v0.9.2",
+		"hold": "firmware: hold",
+		"own":  "firmware: v1.0.0",
+	} {
+		data, err := os.ReadFile(filepath.Join(l.DevicesDir, name+".yaml"))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("%s: %v\n%s", name, err, data)
+		}
+		if name != "flur" && strings.Contains(string(data), "v0.9.2") {
+			t.Fatalf("%s took the instance pin:\n%s", name, data)
+		}
+	}
+}

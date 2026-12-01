@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Supersedes: [ADR 0060](0060-download-from-releases.md) (the instance-wide `firmware.version` pin and its download bypass)
+- Amends: [ADR 0061](0061-install-every-bundle-image.md) (the pin no longer narrows the installation), [ADR 0089](0089-release-channels.md) (a firmware pin no longer bypasses the channel)
 - Related: [ADR 0043](0043-firmware-distribution.md) (firmware distribution), [ADR 0061](0061-install-every-bundle-image.md) (every bundle image), [ADR 0089](0089-release-channels.md) (channels), [ADR 0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) (the role-based layout), issue #526
 
 ## Context

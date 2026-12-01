@@ -98,7 +98,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 | `language`, `timezone` | Language and zone for every page, plan and plugin ([ADR 0033](../adr/0033-global-language-and-timezone.md)) |
 | `download` | `source`, `token`, `interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md)) |
 | `defaults` | `refresh` |
-| `firmware` | `update` and the `version` pin for the images an instance installs |
+| `firmware` | `update`; a pin belongs to the device file ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
 | `ui` | `password` and `hosts` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md), [0136](../adr/0136-harden-the-operator-ui.md)) |
 
 Each plugin has its own file, `config/plugins/<name>.yaml`, with `version`, `timeout`, `env` and `config` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). The file name is the plugin name. An empty file loads the plugin with its default config. The values expand `${VAR}` from the environment, `$$` becomes `$`, and an unset variable is an error. Secrets therefore stay out of the file. The plugin name `paperboy` is reserved for the built-in plugin, and a `command` key is rejected with a hint.

@@ -119,25 +119,34 @@ func TestPinDevicesReadOnly(t *testing.T) {
 }
 
 // TestDeviceEditorListsFirmwareVersions offers the images on disk, newest
-// first, and marks a version without an image for the hardware (ADR 0188).
+// first, and marks a version without an image for the reported hardware
+// (ADR 0188).
 func TestDeviceEditorListsFirmwareVersions(t *testing.T) {
 	s := configEditorServer(t, baseManifest, map[string]string{
 		"devices/a.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0A\"\n",
 	})
 	dir := s.config().FirmwareDir
 	writePageFile(t, filepath.Join(dir, "sticky-v1.2.0.bin"), "image")
-	writePageFile(t, filepath.Join(dir, "sticky-v1.0.0.bin"), "image")
+	writePageFile(t, filepath.Join(dir, "e1001-v1.3.0.bin"), "image")
+	key, err := deviceStateKey("AA:BB:CC:DD:EE:0A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDeviceState(t, s, key, &deviceState{Hardware: "sticky"})
 
 	var doc editorDevice
 	rec := request(t, s, http.MethodGet, "/api/devices/a", nil, &doc)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body)
 	}
-	if len(doc.FirmwareVersions) != 2 || doc.FirmwareVersions[0].Version != "1.2.0" ||
-		doc.FirmwareVersions[1].Version != "1.0.0" {
+	if len(doc.FirmwareVersions) != 2 || doc.FirmwareVersions[0].Version != "1.3.0" ||
+		doc.FirmwareVersions[1].Version != "1.2.0" {
 		t.Fatalf("versions: %+v", doc.FirmwareVersions)
 	}
-	if !doc.FirmwareVersions[0].Image || !doc.FirmwareVersions[1].Image {
-		t.Fatalf("an unknown hardware accepts every image: %+v", doc.FirmwareVersions)
+	if doc.FirmwareVersions[0].Image || !doc.FirmwareVersions[1].Image {
+		t.Fatalf("image flags for sticky: %+v", doc.FirmwareVersions)
+	}
+	if doc.Hardware != "sticky" {
+		t.Fatalf("hardware: %q", doc.Hardware)
 	}
 }

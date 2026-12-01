@@ -280,3 +280,18 @@ func TestFirmwareOfferConditions(t *testing.T) {
 		t.Fatalf("no images: %v", info)
 	}
 }
+
+// TestFirmwarePinWithoutImage offers nothing and names the pin once in the log
+// (ADR 0188). A typo in the device file must not disable updates silently.
+func TestFirmwarePinWithoutImage(t *testing.T) {
+	logs := captureLog(t)
+	s, dev := firmwareServer(t)
+	s.config().Devices[0].FirmwarePin = "v9.9.9"
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a pin without an image offers nothing: %v", offer)
+	}
+	displayPage(t, s, dev)
+	if n := strings.Count(logs(), "firmware pin has no image"); n != 1 {
+		t.Fatalf("the log names the pin %d times:\n%s", n, logs())
+	}
+}

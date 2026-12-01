@@ -45,8 +45,7 @@ timezone: Europe/Berlin # IANA zone; default: system timezone
 defaults:
   refresh: 5m          # regular interval; a plan refresh window may override it (ADR 0129 aligns the sleep)
 firmware:
-  update: auto         # auto or off (default); offers the images in bin/firmware/ (ADR 0043)
-                       # a pin belongs to the device file: firmware: v1.2.3 (ADR 0188)
+  update: auto         # auto or off (default); offers the images in bin/firmware/ (ADR 0043); a pin belongs to the device file (ADR 0188)
 download:              # optional: fetch plugins and firmware from the releases and name a newer Paperboy (ADR 0060, 0101)
   source: https://github.com/maehld/paperboy
   token: ${GITHUB_TOKEN}

@@ -108,6 +108,9 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	states, _ := loadDeviceStates(filepath.Join(l.StateDir, devicesStateDirName))
 	for _, d := range devices {
 		deviceFiles[d.File] = d.Data
+		if !d.Battery {
+			continue
+		}
 		key, _ := deviceStateKey(d.MAC)
 		hardware := ""
 		if st := states[key]; st != nil {
@@ -370,10 +373,12 @@ func setFormat(root *yaml.Node, format int) {
 // the instance-wide firmware pin where a device has none (ADR 0183, 0188). It
 // returns the new content by file name.
 type strippedDevice struct {
-	ID   string
-	MAC  string
-	File string
-	Data []byte
+	ID      string
+	MAC     string
+	File    string
+	Data    []byte
+	Battery bool // the file had a battery block
+	Pinned  bool // the file received the instance pin
 }
 
 func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
@@ -395,9 +400,14 @@ func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
 		if len(doc.Content) == 0 {
 			continue
 		}
-		changed := removeMappingKey(doc.Content[0], "battery")
-		if pin != "" && mappingValue(doc.Content[0], "firmware") == nil {
-			changed = setScalar(doc.Content[0], "firmware", pin) || changed
+		battery := removeMappingKey(doc.Content[0], "battery")
+		changed, pinned := battery, false
+		if pin != "" {
+			// A key without a value pins nothing, so it takes the instance pin.
+			if fw := mappingValue(doc.Content[0], "firmware"); fw == nil || isNullNode(fw) {
+				changed = setScalar(doc.Content[0], "firmware", pin) || changed
+				pinned = true
+			}
 		}
 		if !changed {
 			continue
@@ -410,13 +420,15 @@ func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
 		if node := mappingValue(doc.Content[0], "mac"); node != nil {
 			mac = normalizeMAC(node.Value)
 		}
-		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded})
+		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded,
+			Battery: battery, Pinned: pinned})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 
-// manifestFirmwarePin reads the instance-wide pin of a v3 manifest.
+// manifestFirmwarePin reads the instance-wide pin of a v3 manifest. An invalid
+// version pins nothing, so the migration never writes a file the loader rejects.
 func manifestFirmwarePin(data []byte) string {
 	var f struct {
 		Firmware struct {
@@ -427,7 +439,7 @@ func manifestFirmwarePin(data []byte) string {
 		return ""
 	}
 	v := strings.TrimSpace(f.Firmware.Version)
-	if v == "" {
+	if _, ok := pinVersion(v); !ok {
 		return ""
 	}
 	return "v" + strings.TrimPrefix(v, "v")
