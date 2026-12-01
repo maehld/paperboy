@@ -59,7 +59,8 @@ trigger condition, so a weekend-only page also had to be a trigger.
 
 8. **A visibility edge wakes the device only when it removes the shown page.**
    A page that joins the rotation waits for the next sync. Under
-   `on_refresh: first` the edge also wakes when it changes the first page. A
+   `on_refresh: first` the edge also wakes when it changes the first page of
+   the device's rotation. A
    refresh window with weekdays wakes at local midnight too, because the
    interval changes there.
 

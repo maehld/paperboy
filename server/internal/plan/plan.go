@@ -1313,7 +1313,8 @@ func (p *Plan) NextChange(now time.Time) time.Duration {
 }
 
 // nextEdge finds the next moment that changes the plan's behaviour at the
-// earliest. watch decides whether an edge of a window counts.
+// earliest. A refresh edge counts when the interval changes and a trigger edge
+// always counts. watch decides whether the edge of a visibility window counts.
 func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Duration {
 	loc := p.zone()
 	local := now.In(loc)

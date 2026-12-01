@@ -64,8 +64,9 @@ func (s *Server) pluginDemand() map[string]time.Time {
 		if p == nil {
 			continue
 		}
-		// The pages of a plan are static, so every page is warm, hidden or
-		// not, and a trigger page never arrives cold (ADR 0158).
+		// The pages of a plan are static, so every page is warm, in the
+		// rotation or not, and a trigger page never arrives cold (ADR 0158,
+		// 0192).
 		needed := map[string]bool{}
 		if header := cfg.Profiles[d.Profile].Header; header != nil {
 			for _, part := range header.Parts {

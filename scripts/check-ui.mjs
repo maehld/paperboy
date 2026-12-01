@@ -706,7 +706,11 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(saved.includes('"visible":"never"'), "the save lost the page visibility: " + saved);
   check(!!lastPut && lastPut.plan.windows && lastPut.plan.windows.hell !== undefined, "the save lost the window: " + saved);
 
-  // Removing the window drops it from the page chips.
+  // Removing the window drops it from the page chips and the saved plan.
+  const chip = Array.from(rows()[2].querySelectorAll(".vis label")).find((label) => label.textContent === "hell");
+  check(!!chip, "the page row lost the renamed window");
+  if (chip) chip.querySelector("input").click();
+  await sleep(10);
   const remove = window.document.querySelector("#window-list .entry-head button");
   check(!!remove, "the window row has no remove button");
   if (remove) remove.click();
@@ -714,6 +718,10 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const after = Array.from(rows()[2].querySelectorAll(".vis label")).map((label) => label.textContent);
   check(!after.includes("hell"), "a removed window stayed on the page: " + after.join(","));
   check(!!window.document.querySelector("#window-list .hint"), "the window panel kept a row after the removal");
+  window.document.getElementById("save").click();
+  await sleep(30);
+  const savedDeleted = lastPut ? JSON.stringify(lastPut.plan) : "";
+  check(!savedDeleted.includes("hell"), "the save kept the removed window: " + savedDeleted);
 
   for (const failure of failures) problems.push(failure);
   if (problems.length) {
