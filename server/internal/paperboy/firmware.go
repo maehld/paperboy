@@ -421,7 +421,7 @@ func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, im
 	// A pin without an image disables updates. Say so once, so a typo in the
 	// device file leaves a trace (ADR 0188).
 	if img == nil {
-		if d.FirmwarePin != "" {
+		if d.FirmwarePin != "" && st.Hardware != "" {
 			if s.fwNotes[d.ID] != "pin without image" {
 				s.fwNotes[d.ID] = "pin without image"
 				slog.Warn("firmware pin has no image", "device", d.ID, "pin", d.FirmwarePin, "hardware", st.Hardware)

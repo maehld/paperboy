@@ -378,7 +378,6 @@ type strippedDevice struct {
 	File    string
 	Data    []byte
 	Battery bool // the file had a battery block
-	Pinned  bool // the file received the instance pin
 }
 
 func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
@@ -401,12 +400,11 @@ func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
 			continue
 		}
 		battery := removeMappingKey(doc.Content[0], "battery")
-		changed, pinned := battery, false
+		changed := battery
 		if pin != "" {
 			// A key without a value pins nothing, so it takes the instance pin.
 			if fw := mappingValue(doc.Content[0], "firmware"); fw == nil || isNullNode(fw) {
 				changed = setScalar(doc.Content[0], "firmware", pin) || changed
-				pinned = true
 			}
 		}
 		if !changed {
@@ -421,7 +419,7 @@ func migrateDeviceFiles(dir, pin string) ([]strippedDevice, error) {
 			mac = normalizeMAC(node.Value)
 		}
 		out = append(out, strippedDevice{ID: deviceID(name), MAC: mac, File: name, Data: encoded,
-			Battery: battery, Pinned: pinned})
+			Battery: battery})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil

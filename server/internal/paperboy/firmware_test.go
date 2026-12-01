@@ -294,4 +294,9 @@ func TestFirmwarePinWithoutImage(t *testing.T) {
 	if n := strings.Count(logs(), "firmware pin has no image"); n != 1 {
 		t.Fatalf("the log names the pin %d times:\n%s", n, logs())
 	}
+	// The note clears once the image exists, and the pin offers it.
+	writePageFile(t, filepath.Join(s.config().FirmwareDir, "sticky-v9.9.9.bin"), "pinned image")
+	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "9.9.9" {
+		t.Fatalf("the pin must offer its image once it exists: %v", offer)
+	}
 }

@@ -403,3 +403,18 @@ func TestMigrateKeepsDevicePins(t *testing.T) {
 		}
 	}
 }
+
+// TestManifestFirmwarePin reads the instance pin and refuses a version that is
+// not one, so the migration never writes an invalid device file (ADR 0188).
+func TestManifestFirmwarePin(t *testing.T) {
+	for text, want := range map[string]string{
+		"firmware:\n  version: 1.2.3\n":  "v1.2.3",
+		"firmware:\n  version: v1.2.3\n": "v1.2.3",
+		"firmware:\n  version: main\n":   "",
+		"language: en\n":                 "",
+	} {
+		if got := manifestFirmwarePin([]byte(text)); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
