@@ -203,7 +203,6 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryObject)},
 		{"POST /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryRestore)},
 		{"GET /ui/system/stats", s.handleStats},
-		{"GET /ui/system/styleguide", s.handleStyleguide},
 		{"GET /ui/system/about", s.handleAbout},
 		{"GET /ui/playground", s.handleWidgetsPage},
 		{"GET /ui/virtual", s.handleVirtual},

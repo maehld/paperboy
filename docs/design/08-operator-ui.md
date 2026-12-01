@@ -1,0 +1,116 @@
+[← Paperboy](../../README.md)
+
+# Operator UI
+
+The operator UI is a server-rendered Go interface for one instance ([ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md)). Every page links `tokens.css` first and `ui.css` second. A page keeps its own title and its own styles for what is unique. No page names a colour of its own.
+
+This document describes the look. [`04-operator-ui.md`](04-operator-ui.md) describes the pages and their behavior.
+
+## Identity
+
+- The interface is ink on paper: warm light surfaces, dark ink and one interactive accent.
+- Machine data uses the monospace stack with tabular numbers: IDs, MAC addresses, hashes and versions.
+- The look stays calm. There are no gradients and no decorative colour.
+- The only shadows belong to a dialog and to a floating overlay.
+- Light and dark follow the system. The toggle at the foot of the rail stores the choice in the browser.
+
+## Colour roles
+
+| Role | Token | Meaning |
+|---|---|---|
+| Page | `--pb-bg` | The page behind the cards |
+| Card | `--pb-surface` | A card, a field or a panel |
+| Recessed | `--pb-surface-sunken` | Code, the text preview, an inset area |
+| Hover | `--pb-surface-hover` | A hovered row or button |
+| Ink | `--pb-ink` | Text |
+| Muted ink | `--pb-ink-muted` | Labels, hints, table heads |
+| Faint ink | `--pb-ink-faint` | Disabled and empty |
+| Hairline | `--pb-hairline` | A border |
+| Strong hairline | `--pb-hairline-strong` | An emphasised border |
+| Accent | `--pb-accent` | A link, the focus ring, the primary action |
+| Accent hover | `--pb-accent-hover` | A pressed primary action |
+| Accent background | `--pb-accent-bg` | The active rail entry |
+| Ok | `--pb-ok`, `--pb-ok-bg` | A device or a save succeeded |
+| Warn | `--pb-warn`, `--pb-warn-bg` | A device is late |
+| Error | `--pb-error`, `--pb-error-bg` | A device or a file failed |
+| Text preview | `--pb-lcd-panel`, `--pb-lcd-pixel` | The LCD preview keeps its own palette ([ADR 0116](../adr/0116-a-pixel-font-for-text-previews.md)) |
+
+Colour means state and nothing else. A green border means ok, never decoration. `tokens.css` holds every value. A new page uses the roles, not a hex value.
+
+## Type
+
+- `--pb-text-xs` (0.8125 rem): labels and hints.
+- `--pb-text-sm` (0.875 rem): table text and buttons.
+- `--pb-text-md` (0.9375 rem): body text on a 1.5 line height.
+- `--pb-text-lg` (1.5 rem): the page heading in the title line.
+- The body uses the system stack. Machine data uses `--pb-font-mono` and tabular numbers.
+
+## Space and shape
+
+- Spacing follows a 4 px step: `--pb-space-1` to `--pb-space-5` (0.25 to 1.5 rem).
+- Radii are 4, 6 and 8 px (`--pb-radius-sm`, `-md`, `-lg`).
+- A panel carries one radius and no shadow. A dialog carries the only shadow.
+- Motion is 120 ms (`--pb-motion`). A transition never delays an answer.
+
+## Components
+
+### Buttons
+
+- One primary action per surface. It is the save or the confirm.
+- A danger button names what it deletes.
+- A disabled button says why in a hint, not in a tooltip alone.
+
+### Fields
+
+- Every field carries a label. A hint below it explains the value or the consequence.
+- A field mirrors one key of the file. A form save changes only the keys it shows.
+- A rejected value names the key. It never moves the operator to another page.
+- The timezone field suggests common zones and keeps every valid zone.
+
+### Tables
+
+- A table lists objects. The name is the row title: bold and a link (`td.name`).
+- Numbers are tabular and right-aligned (`td.num`).
+- Machine data uses the monospace stack (`td.file`, `td.key`).
+- Below 64 rem a list turns into cards. Each cell carries its column name as `data-label`.
+
+### States
+
+- A badge says `ok`, `late` or `never`, and colour follows the state.
+- A status line under the title reports the last action.
+- A hint explains a field or a consequence. It is not an error.
+- An empty state says what to do next, for example which file to create.
+
+### Dialogs
+
+- Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`.
+- A rename asks for the name with its pattern.
+- A delete names the references and marks its button as danger.
+- The dialog carries the only backdrop and the only shadow of the interface.
+
+### Rail and title bar
+
+- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
+- The title line carries the breadcrumb, the object and the page actions ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)).
+- The primary action sits in the title bar. The secondary actions move into a `⋯` menu below 40 rem.
+- The command palette opens with `⌘K` or `Ctrl+K` and searches the sections and the objects.
+
+## Light and dark
+
+The palette uses `light-dark()`. `color-scheme` selects the branch, so a dark system switches every colour. The toggle sets `data-theme` on `<html>`.
+
+![The overview in light mode](../images/ui/overview-light.png)
+
+![The overview in dark mode](../images/ui/overview-dark.png)
+
+## A new page
+
+1. Parse the layout with `head`, `chrome` and `chrome-end`.
+2. Link `tokens.css` and `ui.css`. Add page styles only for what is unique.
+3. Name a role token, never a colour.
+4. Use the shared fields, tables, states and the dialog helper.
+5. Add the page to `scripts/ui-shots.mjs`, so a change has a before and an after.
+
+## Decisions
+
+[ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md) (the design system and the rail) · [0153](../adr/0153-an-overview-page-and-a-grouped-rail.md) (the grouped rail) · [0156](../adr/0156-a-title-line-for-the-operator-shell.md) (the title line) · [0157](../adr/0157-drop-the-recent-widgets.md) (no recent widgets) · [0106](../adr/0106-self-updating-pages-with-htmx.md) (self-updating pages) · [0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md) (the style guide is a document)

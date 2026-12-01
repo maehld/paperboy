@@ -26,6 +26,7 @@ Each fact lives in exactly one place. Update the page that owns a behavior, not 
 | `docs/design/05-plugins.md` | Protocol, plugin host, versions, state and blobs, value conditions, the shipped plugins |
 | `docs/design/06-delivery.md` | Release trains, assets, workflows, the download client, cache, inventory |
 | `docs/design/07-design-language.md` | The shared type scale and the components of plugin widgets |
+| `docs/design/08-operator-ui.md` | The operator UI style: roles, type, space, components, a new page |
 | `docs/glossary.md` | The terms. One term per thing; a second word for a known thing is a bug |
 | `docs/plugins/<plugin>.md` | One shipped plugin: config, widgets, args, data source |
 | `docs/adr/` | Why a decision was made. Never rewritten, superseded by a new ADR |

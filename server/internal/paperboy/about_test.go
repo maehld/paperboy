@@ -22,6 +22,7 @@ func TestAboutPage(t *testing.T) {
 		"Licence",
 		"MIT",
 		"https://github.com/maehld/paperboy",
+		"docs/design/08-operator-ui.md",
 		"Plugins",
 		"Data source",
 		`<td class="name">paperboy</td>`,
