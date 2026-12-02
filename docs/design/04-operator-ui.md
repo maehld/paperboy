@@ -8,7 +8,7 @@ The operator UI runs on the same listener as the device API. It shows what the i
 
 One layout renders the head, the top bar, the rail, the title line and the theme toggle for every page ([ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md), amended by [ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)). A page parses the layout with its own template and keeps its title and its styles.
 
-- The rail groups its entries. Overview, Pages and Plans stand without a head. *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugins, Firmware, Maintenance, Stats and About ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md), [0184](../adr/0184-a-config-editor.md)). Below 64rem the rail wraps into a strip under the brand, and its foot becomes a second row.
+- The rail groups its entries. Overview, Pages and Plans stand without a head. *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugin binaries, Firmware, Maintenance, Stats and About ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md), [0184](../adr/0184-a-config-editor.md), [0193](../adr/0193-plugin-binaries-names-the-plugin-train-page.md)). Below 64rem the rail wraps into a strip under the brand, and its foot becomes a second row.
 - The top bar carries the logo lockup, the title line and the page actions. The rail foot carries the search hint, the build label and the theme link.
 - The title line replaces the breadcrumb and the editor bar ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)). It reads `Plans / Plan solar`, and the file follows as a muted hint. Every step but the current one is a link. The current object is the `h1`. Below 40rem the file, the status and the build disappear, and the secondary actions move into a `⋯` menu.
 - The shell owns the only `main` element. A page lays out its columns in a `div`, so a page rule never restyles the shell.
@@ -98,7 +98,7 @@ Each train has a page of its own ([ADR 0154](../adr/0154-split-the-release-train
 
 The overview names each train whose last check failed, with its error and a link to its page. A running check links both train pages. A failure in one train therefore never reads as a failure of the other.
 
-The *Plugins* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. An image a device pins carries `(pinned by <id>)` ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Each page names the size of its directory and links *Maintenance* for the cleanup.
+The *Plugin binaries* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. An image a device pins carries `(pinned by <id>)` ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Each page names the size of its directory and links *Maintenance* for the cleanup.
 
 ## Maintenance
 

@@ -439,8 +439,8 @@ func TestAvailablePluginPrograms(t *testing.T) {
 	}
 }
 
-// TestNavigationMarksOnePluginsEntry keeps the two "Plugins" entries apart: the
-// config pages mark the config one, the release train marks its own.
+// TestNavigationMarksOnePluginsEntry keeps the two plugin entries apart: the
+// config pages mark *Plugins*, the release train marks *Plugin binaries*.
 func TestNavigationMarksOnePluginsEntry(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
 	rail := railOf(t, htmlRequest(t, s, "/ui/config/plugins").Body.String())
@@ -453,12 +453,12 @@ func TestNavigationMarksOnePluginsEntry(t *testing.T) {
 	if strings.Contains(rail, `<a href="/ui/system/plugins" class="active"`) {
 		t.Fatalf("the config list marks the release train too:\n%s", rail)
 	}
-	if strings.Count(rail, ">Plugins</a>") != 2 {
-		t.Fatalf("the rail should carry two Plugins entries:\n%s", rail)
+	if !strings.Contains(rail, `href="/ui/system/plugins"`) || !strings.Contains(rail, ">Plugin binaries</a>") {
+		t.Fatalf("the rail does not name the release train Plugin binaries:\n%s", rail)
 	}
 
 	rail = railOf(t, htmlRequest(t, s, "/ui/system/plugins").Body.String())
-	if !strings.Contains(rail, `<a href="/ui/system/plugins" class="active" aria-current="page">Plugins</a>`) {
+	if !strings.Contains(rail, `<a href="/ui/system/plugins" class="active" aria-current="page">Plugin binaries</a>`) {
 		t.Fatalf("the release train does not mark its own entry:\n%s", rail)
 	}
 	if strings.Contains(rail, `<a href="/ui/config/plugins" class="active"`) {

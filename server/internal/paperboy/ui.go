@@ -157,7 +157,7 @@ func navFor(section string) []navItem {
 		{Key: "Display types", Label: "Display types", URL: "/ui/display-types"},
 		{Key: "System", Label: "System", Head: true},
 		{Key: "Playground", Label: "Playground", URL: "/ui/playground"},
-		{Key: "Plugins", Label: "Plugins", URL: "/ui/system/plugins"},
+		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins"},
 		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware"},
 		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance"},
 		{Key: "Stats", Label: "Stats", URL: "/ui/system/stats"},

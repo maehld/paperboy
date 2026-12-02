@@ -19,7 +19,7 @@
     { label: "Pages", hint: "page files and variants", url: "/ui/pages", group: "Go to" },
     { label: "Plans", hint: "pages per device", url: "/ui/plans", group: "Go to" },
     { label: "Playground", hint: "one widget in its cell", url: "/ui/playground", group: "Go to" },
-    { label: "Plugins", hint: "installed programs and the release check", url: "/ui/system/plugins", group: "Go to" },
+    { label: "Plugin binaries", hint: "installed programs and the release check", url: "/ui/system/plugins", group: "Go to" },
     { label: "Firmware", hint: "installed images and the release check", url: "/ui/system/firmware", group: "Go to" },
     { label: "Maintenance", hint: "clean up what Paperboy no longer needs", url: "/ui/system/maintenance", group: "Go to" },
     { label: "Stats", hint: "runtime, plugins, caches", url: "/ui/system/stats", group: "Go to" },

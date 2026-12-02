@@ -90,9 +90,9 @@ func (s *Server) handlePluginsPage(w http.ResponseWriter, r *http.Request) {
 	loc := timezoneOf(cfg)
 	version, goVersion := editorVersion(cfg)
 	v := trainPage{Version: version, GoVersion: goVersion, Self: r.URL.RequestURI(),
-		Kind: "plugins", Title: "Plugins",
-		Nav:        navFor("Plugins"),
-		Breadcrumb: crumbPath(crumb{Label: "Plugins"})}
+		Kind: "plugins", Title: "Plugin binaries",
+		Nav:        navFor("Plugin binaries"),
+		Breadcrumb: crumbPath(crumb{Label: "Plugin binaries"})}
 	s.fillCheck(&v, cfg, loc, trainPlugins)
 	specs := cfg.pluginSpecs()
 	for _, p := range cfg.Plugins {
