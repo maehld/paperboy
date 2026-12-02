@@ -456,24 +456,129 @@ func TestAgendaPastToday(t *testing.T) {
 	}
 }
 
-// A full cell drops the oldest past line before it drops an event that has not
-// ended, and counts the dropped line in "+N more". A cell that holds only past
-// events keeps them.
+// A past line gives way only while the visible lines hold no upcoming event.
+// A cell with room for both keeps today's past events and cuts the list at the
+// end instead; a small cell names the hidden past events on the day heading.
 func TestAgendaPastGivesWay(t *testing.T) {
+	now := time.Date(2026, 11, 3, 13, 0, 0, 0, berlin)
+	p := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
+		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
+	))
+	args := map[string]any{"days": 1, "past_today": true}
+
+	// One line: the past gives way so the upcoming event stays visible. The
+	// cell has no heading to carry the count.
+	lines, hidden := p.agendaLines(1, p.agendaArgs(args, false))
+	if len(lines) != 1 || !lines[0].event || lines[0].past || lines[0].text != "Abholen" || lines[0].note != "" || hidden != 0 {
+		t.Errorf("one line = %+v, hidden %d", lines, hidden)
+	}
+
+	// Two lines with a heading: the past gives way, the heading names it.
+	lines, hidden = p.agendaLines(2, p.agendaArgs(args, true))
+	if len(lines) != 2 || !lines[0].heading || lines[0].note != "+1 vergangener" || !lines[1].event || lines[1].past || hidden != 0 {
+		t.Errorf("two lines = %+v, hidden %d", lines, hidden)
+	}
+	p.lang = "en"
+	lines, _ = p.agendaLines(2, p.agendaArgs(args, true))
+	if len(lines) != 2 || lines[0].note != "+1 past" {
+		t.Errorf("english note = %+v", lines)
+	}
+
+	// A cell with room for both keeps the past and cuts the last upcoming event.
+	big := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
+		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
+		vevent("UID:c", "DTSTART;TZID=Europe/Berlin:20261103T150000", "DTEND;TZID=Europe/Berlin:20261103T160000", "SUMMARY:Kino"),
+	))
+	lines, hidden = big.agendaLines(3, big.agendaArgs(args, true))
+	if len(lines) != 3 || !lines[0].heading || !lines[1].past || lines[2].past || lines[2].text != "Abholen" || hidden != 1 {
+		t.Errorf("large cell = %+v, hidden %d", lines, hidden)
+	}
+	if lines[0].note != "" {
+		t.Errorf("a kept past line got a note: %+v", lines[0])
+	}
+
+	// A cell can hide past and upcoming events at the same time. The heading
+	// counts the past, the bottom summary counts the upcoming.
+	both := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T080000", "DTEND;TZID=Europe/Berlin:20261103T090000", "SUMMARY:Zahnarzt"),
+		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Apotheke"),
+		vevent("UID:c", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
+		vevent("UID:d", "DTSTART;TZID=Europe/Berlin:20261103T150000", "DTEND;TZID=Europe/Berlin:20261103T160000", "SUMMARY:Kino"),
+	))
+	lines, hidden = both.agendaLines(3, both.agendaArgs(args, true))
+	if len(lines) != 3 || lines[0].note != "+1 vergangener" || !lines[1].past || lines[2].past || hidden != 1 {
+		t.Errorf("past and upcoming hidden = %+v, hidden %d", lines, hidden)
+	}
+
+	// The heading uses the plural when more than one past event gives way.
+	many := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T080000", "DTEND;TZID=Europe/Berlin:20261103T090000", "SUMMARY:Zahnarzt"),
+		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Apotheke"),
+		vevent("UID:c", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
+	))
+	lines, hidden = many.agendaLines(2, many.agendaArgs(args, true))
+	if len(lines) != 2 || lines[0].note != "+2 vergangene" || !lines[1].event || lines[1].past || hidden != 0 {
+		t.Errorf("two past hidden = %+v, hidden %d", lines, hidden)
+	}
+
+	// A cell that holds only past events keeps them.
+	only := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
+	))
+	lines, hidden = only.agendaLines(1, only.agendaArgs(args, false))
+	if len(lines) != 1 || !lines[0].event || !lines[0].past || hidden != 0 {
+		t.Errorf("only past = %+v, hidden %d", lines, hidden)
+	}
+}
+
+// The past events that give way are named on the day heading in the secondary
+// ink, so a small cell still says that they exist. A narrow cell drops the
+// note instead of cutting the heading.
+func TestAgendaPastNoteInk(t *testing.T) {
 	p := agendaPluginAt(t, time.Date(2026, 11, 3, 13, 0, 0, 0, berlin), ics(
 		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
 		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
 	))
-	lines, hidden := p.agendaLines(1, p.agendaArgs(map[string]any{"days": 1, "past_today": true}, false))
-	if len(lines) != 1 || !lines[0].event || lines[0].past || lines[0].text != "Abholen" || hidden != 1 {
-		t.Errorf("one line = %+v, hidden %d", lines, hidden)
-	}
-	only := agendaPluginAt(t, time.Date(2026, 11, 3, 13, 0, 0, 0, berlin), ics(
-		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
-	))
-	lines, hidden = only.agendaLines(1, only.agendaArgs(map[string]any{"days": 1, "past_today": true}, false))
-	if len(lines) != 1 || !lines[0].event || !lines[0].past || hidden != 0 {
-		t.Errorf("only past = %+v, hidden %d", lines, hidden)
+	for _, tc := range []struct {
+		name          string
+		width, levels int
+		want          color.Color
+		absent        bool
+	}{
+		{"four levels", 400, 4, render.DarkGray, false},
+		{"sixteen levels", 400, 16, render.DarkGray, false},
+		{"one bit", 400, 2, render.Black, false},
+		{"narrow cell", 70, 4, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: "agenda", Width: tc.width, Height: 150,
+				Args:  map[string]any{"days": 1, "lines": 2, "past_today": true},
+				Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16}}
+			img := render.NewCanvas(tc.width, 150, tc.levels)
+			if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
+				t.Fatal(err)
+			}
+			area := img.Rect.Inset(w.Style.Padding)
+			lineH := area.Dy() / 2
+			size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
+			today := midnight(p.now.In(p.loc))
+			x := area.Min.X + render.Measure(p.dayLabel(today, today), size, true) + int(size*0.6)
+			note := image.Rect(x, area.Min.Y, area.Max.X, area.Min.Y+lineH)
+			if tc.absent {
+				if hasInk(img, note, render.DarkGray) || hasInk(img, note, render.Black) {
+					t.Error("a narrow cell drew the note")
+				}
+				return
+			}
+			if !hasInk(img, note, tc.want) {
+				t.Errorf("note missing in %v", tc.want)
+			}
+			if tc.levels >= 4 && hasInk(img, note, render.Black) {
+				t.Error("note is black, want the secondary ink")
+			}
+		})
 	}
 }
 
