@@ -104,14 +104,14 @@ body.page-dragging .page-row .drag-handle { cursor: grabbing; }
         <label class="field"><span>Default</span><input id="refresh-default" type="text" autocomplete="off" placeholder="e.g. 1h"></label>
         <label class="field"><span>On refresh</span>
           <select id="on-refresh">
-            <option value="current">current</option>
-            <option value="first">first</option>
             <option value="cycle">cycle</option>
+            <option value="first">first</option>
+            <option value="current">current</option>
           </select>
         </label>
       </div>
       <div id="refresh-windows-list"></div>
-      <p class="hint">A refresh row without a mode inherits On refresh; its mode applies only inside its window.</p>
+      <p class="hint">A refresh row without a mode inherits the plan's On refresh; its mode applies only inside its window.</p>
       <div id="refresh-warnings"></div>
     </section>
     <section class="panel">

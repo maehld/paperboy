@@ -1333,9 +1333,9 @@ func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.T
 }
 
 // NextChange returns the time until the next edge that changes the plan: the
-// interval, the trigger or the rotation. The plan preview follows no page
-// cursor, so it names every such change. 0 means no edge exists within eight
-// days.
+// interval, the mode, the trigger or the rotation. The plan preview follows no
+// page cursor, so it names every such change. 0 means no edge exists within
+// eight days.
 func (p *Plan) NextChange(now time.Time) time.Duration {
 	before := p.Effective("", now)
 	return p.nextEdge(now, func(at time.Time) bool {
@@ -1344,8 +1344,9 @@ func (p *Plan) NextChange(now time.Time) time.Duration {
 }
 
 // nextEdge finds the next moment that changes the plan's behaviour at the
-// earliest. A refresh edge counts when the interval changes and a trigger edge
-// always counts. watch decides whether the edge of a visibility window counts.
+// earliest. A refresh edge counts when the interval or the mode changes and a
+// trigger edge always counts. watch decides whether the edge of a visibility
+// window counts.
 func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Duration {
 	loc := p.zone()
 	local := now.In(loc)

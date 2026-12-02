@@ -2,7 +2,7 @@
 
 - Status: Accepted, implemented
 - Date: 2026-12-02
-- Amends: point 2 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the plan-wide mode), point 9 of [ADR 0192](0192-visible-windows-give-a-plan-its-rotation.md) (the refresh row of the editor)
+- Amends: point 2 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the plan-wide mode), point 3 of [ADR 0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the cursor resolves by the mode), point 9 of [ADR 0192](0192-visible-windows-give-a-plan-its-rotation.md) (the refresh row of the editor)
 - Related: [ADR 0130](0130-what-a-plan-refresh-does.md) (what a refresh does), [ADR 0133](0133-the-page-cursor-holds-the-page.md) (the cursor), [ADR 0054](0054-plan-preview-in-the-web-ui.md) (the plan preview), issue #544
 
 ## Context

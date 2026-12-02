@@ -156,6 +156,24 @@ refresh:
 	if got := p.ModeAt(at(t, 2026, time.October, 21, 12, 0)); got != RefreshFirst {
 		t.Fatalf("inherited mode: %q", got)
 	}
+	// A window with weekdays contains only the named weekday of the moment,
+	// also when it crosses midnight.
+	p = parse(t, `
+pages: [a]
+on_refresh: current
+windows:
+  night: { from: "22:00", to: "06:00", weekdays: [fri] }
+refresh:
+  default: 1h
+  windows:
+    - { window: night, interval: 30m, on_refresh: cycle }
+`)
+	if got := p.ModeAt(at(t, 2026, time.October, 23, 23, 0)); got != RefreshCycle {
+		t.Fatalf("Friday night: %q", got)
+	}
+	if got := p.ModeAt(at(t, 2026, time.October, 24, 1, 0)); got != RefreshCurrent {
+		t.Fatalf("Saturday is not the named weekday: %q", got)
+	}
 	// A bad mode in a window is rejected.
 	if err := parseErr(t, `
 pages: [a]
