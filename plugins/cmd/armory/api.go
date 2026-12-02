@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	_ "image/jpeg" // Blizzard's character renders are JPEG
 	_ "image/png"  // some character-media variants are PNG
 	"io"
@@ -214,7 +215,40 @@ func (a *armory) picture(ctx context.Context, u string) (image.Image, error) {
 	if len(body) > maxBody {
 		return nil, errors.New("picture too large")
 	}
-	return imagelimit.Decode(body)
+	img, err := imagelimit.Decode(body)
+	if err != nil {
+		return nil, err
+	}
+	return trimTransparent(img), nil
+}
+
+// trimTransparent cuts the transparent border of a render, so a full-body
+// picture on a transparent canvas fills the cell instead of its empty margin.
+func trimTransparent(img image.Image) image.Image {
+	b := img.Bounds()
+	minX, minY, maxX, maxY := b.Max.X, b.Max.Y, b.Min.X, b.Min.Y
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a > 0x0fff {
+				minX = min(minX, x)
+				minY = min(minY, y)
+				maxX = max(maxX, x)
+				maxY = max(maxY, y)
+			}
+		}
+	}
+	if minX > maxX || (minX == b.Min.X && minY == b.Min.Y && maxX == b.Max.X-1 && maxY == b.Max.Y-1) {
+		return img
+	}
+	cut := image.Rect(minX, minY, maxX+1, maxY+1)
+	if s, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}); ok {
+		return s.SubImage(cut)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, cut.Dx(), cut.Dy()))
+	draw.Draw(dst, dst.Rect, img, cut.Min, draw.Src)
+	return dst
 }
 
 // accessToken asks for an application token and caches it until it nearly
@@ -705,7 +739,7 @@ func (a *armory) fetchBlizzard(ctx context.Context, c *character) error {
 
 	var m blizzardMedia
 	if err := a.get(ctx, a.host()+path+"/character-media?"+q.Encode(), hdr, &m); err == nil {
-		for _, want := range []string{"main", "inset", "avatar"} {
+		for _, want := range []string{"main-raw", "main", "inset", "avatar"} {
 			for _, asset := range m.Assets {
 				if asset.Key == want && asset.Value != "" && c.renderURL == "" {
 					c.renderURL = asset.Value

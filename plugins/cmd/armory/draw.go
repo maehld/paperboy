@@ -28,12 +28,13 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 	col := r
 	side := 0
 	if c.portrait != nil {
-		side = min(int(float64(r.Dy())*portraitShare), r.Dx()*45/100)
+		side = min(int(float64(r.Dy())*portraitShare), r.Dx()*55/100)
 	}
 	if side >= 24 {
 		art := image.Rect(r.Min.X, r.Min.Y, r.Min.X+side, r.Max.Y)
-		drawArt(img, art, c.portrait)
-		col = image.Rect(art.Max.X+w.Style.Padding, r.Min.Y, r.Max.X, r.Max.Y)
+		if drawn := drawArt(img, art, c.portrait); !drawn.Empty() {
+			col = image.Rect(drawn.Max.X+w.Style.Padding, r.Min.Y, r.Max.X, r.Max.Y)
+		}
 	}
 	if col.Dx() < 60 {
 		// Only the render fits; the card stays a picture.
@@ -94,7 +95,7 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 }
 
 // portraitShare is the share of the cell height the render may take.
-const portraitShare = 0.55
+const portraitShare = 0.8
 
 // drawMythic draws the Mythic+ score as the hero value with the best run.
 func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
@@ -234,11 +235,12 @@ func dateText(t time.Time, req *plugin.Request) string {
 }
 
 // drawArt scales the render into r and reduces it to the gray levels of img
-// with error diffusion; flat areas would otherwise lose the character.
-func drawArt(img *image.Paletted, r image.Rectangle, art image.Image) {
+// with error diffusion; flat areas would otherwise lose the character. It
+// returns the rectangle the picture used inside r.
+func drawArt(img *image.Paletted, r image.Rectangle, art image.Image) image.Rectangle {
 	sb := art.Bounds()
 	if sb.Empty() || r.Empty() {
-		return
+		return image.Rectangle{}
 	}
 	w, h := r.Dx(), r.Dy()
 	if sb.Dx()*h > sb.Dy()*w {
@@ -249,7 +251,9 @@ func drawArt(img *image.Paletted, r image.Rectangle, art image.Image) {
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	xdraw.CatmullRom.Scale(dst, dst.Rect, art, sb, xdraw.Over, nil)
-	dither(img, image.Rect(0, 0, w, h).Add(image.Pt(r.Min.X+(r.Dx()-w)/2, r.Min.Y+(r.Dy()-h)/2)), dst)
+	drawn := image.Rect(0, 0, w, h).Add(image.Pt(r.Min.X+(r.Dx()-w)/2, r.Min.Y+(r.Dy()-h)/2))
+	dither(img, drawn, dst)
+	return drawn
 }
 
 // dither writes src into img at r with Floyd–Steinberg error diffusion onto

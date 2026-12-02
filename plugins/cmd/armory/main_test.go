@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"image"
+	"image/color"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -364,6 +365,28 @@ func TestRenderTooSmall(t *testing.T) {
 	err := a.Render(request(small), small, img)
 	if err == nil || !strings.Contains(err.Error(), "cell too small") {
 		t.Fatalf("want ErrTooSmall, got %v", err)
+	}
+}
+
+func TestTrimTransparent(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	for y := 5; y < 15; y++ {
+		for x := 6; x < 14; x++ {
+			img.Set(x, y, color.RGBA{A: 255})
+		}
+	}
+	if got := trimTransparent(img).Bounds(); got != image.Rect(6, 5, 14, 15) {
+		t.Fatalf("transparent border: %v", got)
+	}
+
+	opaque := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			opaque.Set(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	if got := trimTransparent(opaque).Bounds(); got != opaque.Bounds() {
+		t.Fatalf("opaque image changed: %v", got)
 	}
 }
 
