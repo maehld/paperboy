@@ -301,17 +301,20 @@ func TestDescribe(t *testing.T) {
 	if d.Version != version() || d.Title == "" {
 		t.Fatalf("describe: %+v", d)
 	}
-	names := map[string]bool{}
+	names := map[string]string{}
 	for _, w := range d.Widgets {
-		names[w.Widget] = true
+		names[w.Widget] = w.Title
 		if w.MinWidth == 0 || w.MinHeight == 0 {
 			t.Fatalf("widget %q: no minimum size", w.Widget)
 		}
 	}
-	for _, want := range []string{"character", "mythic", "raid", "gear"} {
-		if !names[want] {
+	for _, want := range []string{"character", "portrait", "stats", "mythic", "raid", "gear"} {
+		if _, ok := names[want]; !ok {
 			t.Fatalf("widget %q missing", want)
 		}
+	}
+	if names["portrait"] != "Character render" || names["stats"] != "Character stats" {
+		t.Fatalf("new widget titles: %+v", names)
 	}
 	if len(d.Values) != 10 {
 		t.Fatalf("values: %d", len(d.Values))
@@ -324,10 +327,26 @@ func TestDescribe(t *testing.T) {
 
 // ink counts the pixels that are not white.
 func ink(img *image.Paletted) int {
+	white := uint8(len(img.Palette) - 1)
 	n := 0
 	for _, px := range img.Pix {
-		if px != 0 {
+		if px != white {
 			n++
+		}
+	}
+	return n
+}
+
+// inkIn counts the pixels that are not white inside r.
+func inkIn(img *image.Paletted, r image.Rectangle) int {
+	white := uint8(len(img.Palette) - 1)
+	r = r.Intersect(img.Rect)
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				n++
+			}
 		}
 	}
 	return n
@@ -337,6 +356,9 @@ func TestRenderWidgets(t *testing.T) {
 	a, _ := started(t, fullConfig())
 	widgets := []plugin.WidgetRequest{
 		widget("character", 533, 480, nil),
+		widget("character", 480, 750, nil),
+		widget("portrait", 400, 480, nil),
+		widget("stats", 480, 280, nil),
 		widget("mythic", 267, 240, nil),
 		widget("raid", 267, 240, nil),
 		widget("gear", 800, 480, nil),
@@ -365,6 +387,131 @@ func TestRenderTooSmall(t *testing.T) {
 	err := a.Render(request(small), small, img)
 	if err == nil || !strings.Contains(err.Error(), "cell too small") {
 		t.Fatalf("want ErrTooSmall, got %v", err)
+	}
+}
+
+func TestCharacterCardLayout(t *testing.T) {
+	art := image.NewRGBA(image.Rect(0, 0, 200, 400))
+	padding := 8
+
+	tall := image.Rect(0, 0, 480, 750)
+	drawn, col := characterColumns(render.NewCanvas(480, 750, 4), tall, padding, art)
+	if drawn.Empty() || col.Empty() {
+		t.Fatalf("tall card: render %v, text %v", drawn, col)
+	}
+	if drawn.Dy() > tall.Dy()*56/100 {
+		t.Fatalf("tall card: render takes %d of %d rows", drawn.Dy(), tall.Dy())
+	}
+	if col.Min.Y <= drawn.Max.Y || col.Dx() != tall.Dx() {
+		t.Fatalf("tall card did not stack: render %v, text %v", drawn, col)
+	}
+
+	landscape := image.Rect(0, 0, 800, 480)
+	drawn, col = characterColumns(render.NewCanvas(800, 480, 4), landscape, padding, art)
+	if drawn.Empty() || col.Empty() {
+		t.Fatalf("landscape card: render %v, text %v", drawn, col)
+	}
+	if col.Min.X <= drawn.Max.X || col.Min.Y != landscape.Min.Y {
+		t.Fatalf("landscape card did not stay side by side: render %v, text %v", drawn, col)
+	}
+	if drawn.Max.X > landscape.Dx()*55/100 {
+		t.Fatalf("landscape card: render takes %d of %d columns", drawn.Dx(), landscape.Dx())
+	}
+}
+
+func TestPortraitWidget(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	w := widget("portrait", 400, 480, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	img := render.NewCanvas(w.Width, w.Height, 4)
+	if err := a.Render(request(w), w, img); err != nil {
+		t.Fatalf("portrait: %v", err)
+	}
+	if ink(img) < 1000 {
+		t.Fatalf("portrait drew almost nothing (%d pixels)", ink(img))
+	}
+
+	small := widget("portrait", 60, 40, nil)
+	if err := a.Prepare(request(small)); err != nil {
+		t.Fatal(err)
+	}
+	err := a.Render(request(small), small, render.NewCanvas(60, 40, 4))
+	if err == nil || !strings.Contains(err.Error(), "cell too small") {
+		t.Fatalf("want ErrTooSmall, got %v", err)
+	}
+}
+
+func TestPortraitWithoutRender(t *testing.T) {
+	a, _ := started(t, plugin.Values{"characters": []any{"Thrall@frostwolf"}})
+	w := widget("portrait", 400, 480, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.character(w.Arg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.portrait != nil {
+		t.Fatal("the fixture must answer without a render")
+	}
+	img := render.NewCanvas(w.Width, w.Height, 4)
+	if err := a.Render(request(w), w, img); err != nil {
+		t.Fatalf("portrait without a render: %v", err)
+	}
+	if ink(img) < 100 {
+		t.Fatalf("the notice did not draw (%d pixels)", ink(img))
+	}
+}
+
+func TestStatsWidget(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	w := widget("stats", 480, 280, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	img := render.NewCanvas(w.Width, w.Height, 4)
+	if err := a.Render(request(w), w, img); err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	if ink(img) < 200 {
+		t.Fatalf("stats drew almost nothing (%d pixels)", ink(img))
+	}
+	// The name sits at the top, the item level hero below it.
+	if inkIn(img, image.Rect(0, 0, w.Width, w.Height/2)) == 0 {
+		t.Fatal("the name did not draw")
+	}
+	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
+		t.Fatal("the item level did not draw")
+	}
+}
+
+func TestStatsDeclaredMinimum(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	var stats plugin.WidgetInfo
+	for _, info := range a.Describe().Widgets {
+		if info.Widget == "stats" {
+			stats = info
+		}
+	}
+	if stats.MinWidth == 0 || stats.MinHeight == 0 {
+		t.Fatal("stats has no declared minimum")
+	}
+	w := widget("stats", stats.MinWidth, stats.MinHeight, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	img := render.NewCanvas(w.Width, w.Height, 4)
+	if err := a.Render(request(w), w, img); err != nil {
+		t.Fatalf("stats at its declared minimum %dx%d: %v", w.Width, w.Height, err)
+	}
+	if ink(img) < 200 {
+		t.Fatalf("stats at its declared minimum drew almost nothing (%d pixels)", ink(img))
+	}
+	// The item level hero sits in the lower half of the canvas.
+	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
+		t.Fatal("the item level hero did not draw at the declared minimum")
 	}
 }
 
