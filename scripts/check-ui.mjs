@@ -527,6 +527,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     hash: "h",
     plan: {
       pages: ["a", "b", "c"],
+      refresh: { default: "30m", windows: [{ window: "day", interval: "10m", on_refresh: "cycle" }] },
       triggers: [{ when: { value: "weekday", is: ["mon"] }, page: "a", alert: "" }],
     },
   };
@@ -594,6 +595,11 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 
   check(order().join(",") === "a,b,c", "the editor did not list the plan pages: " + order().join(","));
   check(!!rows()[0].querySelector(".drag-handle"), "a page row has no drag handle");
+
+  // A refresh row carries its own mode with a default choice (ADR 0193).
+  const refreshMode = Array.from(window.document.querySelectorAll("#refresh-windows-list select")).pop();
+  check(!!refreshMode && refreshMode.value === "cycle", "the refresh row lost its mode");
+  check(!!refreshMode && refreshMode.options.length === 4, "the refresh row has no default choice");
 
   // Drag the first row into the gap between the second and the third. A second
   // pointer must not move the active drag.
@@ -671,6 +677,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(!!lastPut, "Save sent no PUT request");
   if (lastPut) {
     check(lastPut.plan.pages.join(",") === "c,b,a", "Save sent the pages as " + lastPut.plan.pages.join(","));
+    check(!!lastPut.plan.refresh && lastPut.plan.refresh.windows[0].on_refresh === "cycle", "Save lost the refresh mode: " + JSON.stringify(lastPut.plan.refresh));
   }
   check(window.document.getElementById("status").textContent.startsWith("saved "), "Save did not report success: " + window.document.getElementById("status").textContent);
   check(!window.document.getElementById("where").textContent.includes("unsaved changes"), "Save kept the unsaved state");

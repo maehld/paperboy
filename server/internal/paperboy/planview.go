@@ -75,7 +75,8 @@ type planView struct {
 	AtText     string // selected time for reading
 	Now        bool   // the selected time is now
 	Interval   string // refresh interval at the selected time
-	Next       string // next window edge and the interval behind it
+	Mode       string // on_refresh at the selected time
+	Next       string // next window edge and the interval or mode behind it
 	Trigger    string // page the device would show because of a trigger
 	Triggered  bool
 	Error      string   // plan missing, broken or not configured
@@ -152,12 +153,16 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 	view.Trigger, view.Triggered = res.trigger, res.trigger != ""
 	view.Warnings = p.Warnings
 	view.Interval = intervalText(int(atInterval(dev, p, at) / time.Second))
+	view.Mode = string(p.ModeAt(at))
 	if until := p.NextChange(at); until > 0 {
 		next := at.Add(until)
 		view.Next = next.Format("Mon 15:04")
 		var parts []string
 		if d := p.Interval(next); d > 0 && d != p.Interval(at) {
 			parts = append(parts, intervalText(int(d/time.Second)))
+		}
+		if m := p.ModeAt(next); m != p.ModeAt(at) {
+			parts = append(parts, "on_refresh "+string(m))
 		}
 		for _, tr := range p.Matching(next, values) {
 			if tr.Page != res.trigger {

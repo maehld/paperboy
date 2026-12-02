@@ -177,6 +177,45 @@ func TestEditorOverviewPlans(t *testing.T) {
 	}
 }
 
+// TestPlanEditorKeepsRefreshWindowMode carries the mode of a refresh row
+// through the API and writes it on save (ADR 0193).
+func TestPlanEditorKeepsRefreshWindowMode(t *testing.T) {
+	s := planEditorServer(t)
+	writePlanFile(t, s, "tour", `
+windows:
+  day: { from: "07:00", to: "22:00" }
+pages: [solar, lcd]
+on_refresh: current
+refresh:
+  windows:
+    - { window: day, interval: 10m, on_refresh: cycle }
+`)
+	var read struct {
+		Hash string     `json:"hash"`
+		Plan *plan.Plan `json:"plan"`
+	}
+	rec := request(t, s, http.MethodGet, "/api/plans/tour", nil, &read)
+	if rec.Code != http.StatusOK || read.Plan == nil {
+		t.Fatalf("read: %d %s", rec.Code, rec.Body)
+	}
+	if len(read.Plan.Refresh.Windows) != 1 || read.Plan.Refresh.Windows[0].OnRefresh != plan.RefreshCycle {
+		t.Fatalf("refresh mode: %+v", read.Plan.Refresh.Windows)
+	}
+	if !strings.Contains(rec.Body.String(), `"on_refresh":"cycle"`) {
+		t.Fatalf("the API lost the refresh mode: %s", rec.Body)
+	}
+	if rec := request(t, s, http.MethodPut, "/api/plans/tour", planSave{Hash: read.Hash, Plan: read.Plan}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(filepath.Join(s.config().Plans, "tour.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "- {window: day, interval: 10m, on_refresh: cycle}") {
+		t.Fatalf("saved plan misses the refresh mode:\n%s", data)
+	}
+}
+
 // TestPlanEditorWarnsAboutOldKeys reads the keys that visible replaces, warns
 // about them and writes the new form on the next save (ADR 0192).
 func TestPlanEditorWarnsAboutOldKeys(t *testing.T) {

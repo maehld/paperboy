@@ -567,7 +567,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		return planChoice{title: title, text: shorten(text + " " + joinReasons(res.skipped)),
 			err: fmt.Errorf("plan %s has no page for display type %s: %s", d.Plan, d.Profile, joinReasons(res.skipped))}
 	}
-	mode := p.Mode()
+	mode := p.ModeAt(now)
 	prev := st.Trigger
 	// A trigger decides on every sync without button input. A button sync
 	// keeps the last decision; next and previous page the extended list

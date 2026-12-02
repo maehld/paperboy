@@ -575,6 +575,62 @@ on_refresh: first
 	}
 }
 
+// TestPlanRefreshWindowMode checks that a refresh window names its own mode
+// inside its edges, while the plan value applies outside (ADR 0193).
+func TestPlanRefreshWindowMode(t *testing.T) {
+	s, now := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, zwei, drei]
+refresh:
+  default: 30m
+  windows:
+    - { window: day, interval: 10m, on_refresh: cycle }
+`)
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("first page: %q", got)
+	}
+	// Inside the window the mode is cycle, so the timer advances.
+	*now = now.Add(10 * time.Minute)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/zwei/") {
+		t.Fatalf("cycle inside the window: %q", got)
+	}
+	// Outside it the plan value is current, so the timer keeps the page.
+	*now = time.Date(2026, time.October, 21, 19, 0, 0, 0, time.UTC)
+	out := displayPage(t, s, dev)
+	if got := pagePath(out); !strings.Contains(got, "/zwei/") {
+		t.Fatalf("current outside the window: %q", got)
+	}
+	if got := out["refresh_s"].(float64); got != 1800 {
+		t.Fatalf("default interval outside the window: %v", got)
+	}
+}
+
+// TestPlanRefreshWindowModeWakes checks that a refresh edge caps the sleep when
+// only the mode changes (ADR 0193).
+func TestPlanRefreshWindowModeWakes(t *testing.T) {
+	s, now := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, zwei]
+on_refresh: current
+refresh:
+  default: 1h
+  windows:
+    - { window: day, interval: 1h, on_refresh: cycle }
+`)
+	dev := planDevice(t, s)
+	*now = time.Date(2026, time.October, 21, 6, 59, 0, 0, time.UTC)
+	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 60 {
+		t.Fatalf("the mode changes at 07:00, so the sleep must cap at 60 s: %v s", got)
+	}
+	*now = time.Date(2026, time.October, 21, 18, 59, 0, 0, time.UTC)
+	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 60 {
+		t.Fatalf("the mode changes at 19:00, so the sleep must cap at 60 s: %v s", got)
+	}
+}
+
 func TestPlanRefreshCappedAtBoundary(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	dev := planDevice(t, s)

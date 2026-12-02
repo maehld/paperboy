@@ -41,7 +41,7 @@ figure .error { margin: 0; }
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if .Warnings}}<p class="notice">{{range .Warnings}}{{.}}<br>{{end}}The next save writes the new key.</p>{{end}}
 {{if .Pages}}
-<p class="summary">{{if .Now}}Now{{else}}At{{end}} ({{.AtText}}): refresh <strong>{{.Interval}}</strong>{{if .Next}} · next change {{.Next}}{{end}}{{if .Triggered}} · trigger <strong>{{.Trigger}}</strong>{{end}}</p>
+<p class="summary">{{if .Now}}Now{{else}}At{{end}} ({{.AtText}}): refresh <strong>{{.Interval}}</strong> · on_refresh <strong>{{.Mode}}</strong>{{if .Next}} · next change {{.Next}}{{end}}{{if .Triggered}} · trigger <strong>{{.Trigger}}</strong>{{end}}</p>
 <p class="hint">Trigger values are evaluated now; the time only selects the refresh window and the rotation. A page outside its windows is not in the rotation, and only a trigger shows it.</p>
 <h2>Pages</h2>
 <div class="pages">
