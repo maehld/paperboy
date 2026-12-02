@@ -74,6 +74,9 @@ func Encode(p *Plan) ([]byte, error) {
 				add(wn, "to", quoted(clockString(*w.To)))
 			}
 			add(wn, "interval", str(duration.Text(time.Duration(w.Interval))))
+			if w.OnRefresh != "" {
+				add(wn, "on_refresh", str(string(w.OnRefresh)))
+			}
 			windows.Content = append(windows.Content, wn)
 		}
 		add(n, "windows", windows)

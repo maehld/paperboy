@@ -57,6 +57,41 @@ func TestPlanViewShowsPagesAndInterval(t *testing.T) {
 	}
 }
 
+// TestPlanViewShowsRefreshMode names the mode at the selected time and a mode
+// change at the next refresh edge (ADR 0193).
+func TestPlanViewShowsRefreshMode(t *testing.T) {
+	s, _ := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, zwei]
+on_refresh: current
+refresh:
+  default: 30m
+  windows:
+    - { window: day, interval: 30m, on_refresh: cycle }
+`)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
+	for _, want := range []string{
+		"on_refresh <strong>cycle</strong>",
+		"next change Wed 19:00 → on_refresh current",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("plan view misses %q: %s", want, body)
+		}
+	}
+	body = htmlRequest(t, s, "/ui/devices/test/plan?at=2026-10-21T20%3A30").Body.String()
+	for _, want := range []string{
+		"on_refresh <strong>current</strong>",
+		"next change Thu 07:00 → on_refresh cycle",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("plan view at 20:30 misses %q: %s", want, body)
+		}
+	}
+}
+
 // TestPlanViewShowsTrigger marks the page a trigger shows and its condition.
 func TestPlanViewShowsTrigger(t *testing.T) {
 	s, _ := planServer(t, testPlan)

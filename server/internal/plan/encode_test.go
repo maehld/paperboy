@@ -62,6 +62,7 @@ func TestEncodeKeepsPlanLayout(t *testing.T) {
 		"on_refresh: cycle\n",
 		"refresh:\n  default: 1h\n",
 		"    - {window: day, interval: 10m}\n",
+		"    - {window: night, interval: 30m, on_refresh: first}\n",
 		"triggers:\n  - when: [{value: dexcom/state, is: [low, urgent]}]\n    page: zucker\n    alert: refresh\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -179,6 +180,7 @@ func TestPlanJSONRoundTrip(t *testing.T) {
 		`"pages":["energie","prusa","wetter",{"page":"zucker","visible":"never"}]`,
 		`"windows":{"day":{"from":"08:00","to":"16:00"}`,
 		`"window":"day","interval":"10m"`,
+		`"window":"night","interval":"30m","on_refresh":"first"`,
 		`"from":"08:00"`,
 		`"default":"1h"`,
 		`"on_refresh":"cycle"`,

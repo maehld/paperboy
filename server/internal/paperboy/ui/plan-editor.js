@@ -125,7 +125,11 @@
     else if (typeof refresh === 'string') p.refresh = { default: refresh, windows: [] };
     else p.refresh = {
       default: refresh.default || '',
-      windows: (refresh.windows || []).map((w) => ({ window: w.window || '', interval: w.interval || '' })),
+      windows: (refresh.windows || []).map((w) => ({
+        window: w.window || '',
+        interval: w.interval || '',
+        on_refresh: w.on_refresh || '',
+      })),
     };
     p.triggers = (p.triggers || []).map((t) => {
       const when = Array.isArray(t.when) ? t.when : t.when ? [t.when] : [];
@@ -172,7 +176,11 @@
     if (p.on_refresh && p.on_refresh !== 'current') out.on_refresh = p.on_refresh;
     const windows = p.refresh.windows
       .filter((w) => w.window && w.interval)
-      .map((w) => ({ window: w.window, interval: w.interval }));
+      .map((w) => {
+        const entry = { window: w.window, interval: w.interval };
+        if (w.on_refresh) entry.on_refresh = w.on_refresh;
+        return entry;
+      });
     if (windows.length) {
       const refresh = { windows };
       if (p.refresh.default) refresh.default = p.refresh.default;
@@ -705,6 +713,19 @@
       changed();
     });
     grid.appendChild(field('Interval', interval));
+    const mode = document.createElement('select');
+    for (const [value, label] of [['', 'default'], ['cycle', 'cycle'], ['first', 'first'], ['current', 'current']]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      mode.appendChild(option);
+    }
+    mode.value = w.on_refresh || '';
+    mode.addEventListener('change', () => {
+      w.on_refresh = mode.value;
+      changed();
+    });
+    grid.appendChild(field('On refresh', mode));
     row.appendChild(grid);
     return row;
   }
@@ -722,7 +743,7 @@
     el('add-window').addEventListener('click', () => {
       if (!state.plan) return;
       const first = state.plan.windows[0];
-      state.plan.refresh.windows.push({ window: first ? first.name : '', interval: '10m' });
+      state.plan.refresh.windows.push({ window: first ? first.name : '', interval: '10m', on_refresh: '' });
       changed();
       renderRefresh();
     });

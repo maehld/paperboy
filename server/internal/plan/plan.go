@@ -469,13 +469,16 @@ func (s Span) containsMinute(minute int, weekday string) bool {
 }
 
 // RefreshWindow is one entry of the refresh schedule: a named span and its
-// interval. The inline form {from, to, interval} stays readable for one
-// release; Encode writes the named form (ADR 0192).
+// interval. Its OnRefresh overrides the plan's mode inside the span; the empty
+// mode inherits the plan value (ADR 0193). The inline form {from, to,
+// interval} stays readable for one release; Encode writes the named form
+// (ADR 0192).
 type RefreshWindow struct {
-	Window   string
-	From     *Clock
-	To       *Clock
-	Interval Duration
+	Window    string
+	From      *Clock
+	To        *Clock
+	Interval  Duration
+	OnRefresh RefreshMode
 }
 
 // span resolves the entry to a span of the plan.
@@ -493,7 +496,7 @@ func (w *RefreshWindow) UnmarshalYAML(v *yaml.Node) error {
 	if v.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: expected {window: <name>, interval: …}", v.Line)
 	}
-	if err := checkKeys(v, "window", "from", "to", "interval"); err != nil {
+	if err := checkKeys(v, "window", "from", "to", "interval", "on_refresh"); err != nil {
 		return err
 	}
 	var from, to string
@@ -511,6 +514,10 @@ func (w *RefreshWindow) UnmarshalYAML(v *yaml.Node) error {
 		case "interval":
 			if err := val.Decode(&w.Interval); err != nil {
 				return fmt.Errorf("line %d: interval: expected a duration such as 10m", val.Line)
+			}
+		case "on_refresh":
+			if err := val.Decode(&w.OnRefresh); err != nil {
+				return fmt.Errorf("line %d: on_refresh: expected cycle, first or current", val.Line)
 			}
 		}
 	}
@@ -552,6 +559,9 @@ func (w RefreshWindow) MarshalYAML() (any, error) {
 		add(n, "to", quoted(clockString(*w.To)))
 	}
 	add(n, "interval", str(duration.Text(time.Duration(w.Interval))))
+	if w.OnRefresh != "" {
+		add(n, "on_refresh", str(string(w.OnRefresh)))
+	}
 	return n, nil
 }
 
@@ -581,6 +591,10 @@ func (w *RefreshWindow) UnmarshalJSON(b []byte) error {
 			if err := json.Unmarshal(val, &w.Interval); err != nil {
 				return fmt.Errorf("interval: expected a duration such as 10m")
 			}
+		case "on_refresh":
+			if err := json.Unmarshal(val, &w.OnRefresh); err != nil {
+				return fmt.Errorf("on_refresh: expected cycle, first or current")
+			}
 		default:
 			return fmt.Errorf("field %s not found in type plan.RefreshWindow", key)
 		}
@@ -603,15 +617,17 @@ func (w *RefreshWindow) UnmarshalJSON(b []byte) error {
 func (w RefreshWindow) MarshalJSON() ([]byte, error) {
 	if w.Window != "" || w.From == nil || w.To == nil {
 		return json.Marshal(struct {
-			Window   string   `json:"window,omitempty"`
-			Interval Duration `json:"interval"`
-		}{w.Window, w.Interval})
+			Window    string      `json:"window,omitempty"`
+			Interval  Duration    `json:"interval"`
+			OnRefresh RefreshMode `json:"on_refresh,omitempty"`
+		}{w.Window, w.Interval, w.OnRefresh})
 	}
 	return json.Marshal(struct {
-		From     string   `json:"from"`
-		To       string   `json:"to"`
-		Interval Duration `json:"interval"`
-	}{clockString(*w.From), clockString(*w.To), w.Interval})
+		From      string      `json:"from"`
+		To        string      `json:"to"`
+		Interval  Duration    `json:"interval"`
+		OnRefresh RefreshMode `json:"on_refresh,omitempty"`
+	}{clockString(*w.From), clockString(*w.To), w.Interval, w.OnRefresh})
 }
 
 // UnmarshalYAML reads `refresh: 10m` or `refresh: {default: …, windows: […]}`.
@@ -1228,6 +1244,21 @@ func (p *Plan) Mode() RefreshMode {
 	return p.OnRefresh
 }
 
+// ModeAt returns the refresh mode at a moment: the mode of the refresh window
+// that contains the moment, else the plan's on_refresh (ADR 0193).
+func (p *Plan) ModeAt(now time.Time) RefreshMode {
+	at := now.In(p.zone())
+	for _, w := range p.Refresh.Windows {
+		if w.OnRefresh == "" {
+			continue
+		}
+		if span, ok := p.span(w); ok && span.contains(at) {
+			return w.OnRefresh
+		}
+	}
+	return p.Mode()
+}
+
 // Effective returns the page order a device sees at the moment while
 // triggerPage is active: the pages in the rotation, plus the trigger page at
 // its declared place. An empty triggerPage gives the plain rotation.
@@ -1283,11 +1314,11 @@ func (p *Plan) Interval(now time.Time) time.Duration {
 }
 
 // UntilNextChange returns the time until the next change that the device must
-// see: an interval change at a refresh window edge, a trigger edge, or an edge
-// that removes the shown page from the rotation. An edge that only adds a page
-// does not wake the device. first names the page the device would show under
-// on_refresh: first at a moment, because that page depends on the display
-// type; nil leaves it out. 0 means no edge exists within eight days.
+// see: an interval or mode change at a refresh window edge, a trigger edge, or
+// an edge that removes the shown page from the rotation. An edge that only
+// adds a page does not wake the device. first names the page the device would
+// show under on_refresh: first at a moment, because that page depends on the
+// display type; nil leaves it out. 0 means no edge exists within eight days.
 func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.Time) string) time.Duration {
 	baseFirst := ""
 	if first != nil {
@@ -1302,9 +1333,9 @@ func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.T
 }
 
 // NextChange returns the time until the next edge that changes the plan: the
-// interval, the trigger or the rotation. The plan preview follows no page
-// cursor, so it names every such change. 0 means no edge exists within eight
-// days.
+// interval, the mode, the trigger or the rotation. The plan preview follows no
+// page cursor, so it names every such change. 0 means no edge exists within
+// eight days.
 func (p *Plan) NextChange(now time.Time) time.Duration {
 	before := p.Effective("", now)
 	return p.nextEdge(now, func(at time.Time) bool {
@@ -1313,8 +1344,9 @@ func (p *Plan) NextChange(now time.Time) time.Duration {
 }
 
 // nextEdge finds the next moment that changes the plan's behaviour at the
-// earliest. A refresh edge counts when the interval changes and a trigger edge
-// always counts. watch decides whether the edge of a visibility window counts.
+// earliest. A refresh edge counts when the interval or the mode changes and a
+// trigger edge always counts. watch decides whether the edge of a visibility
+// window counts.
 func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Duration {
 	loc := p.zone()
 	local := now.In(loc)
@@ -1332,9 +1364,10 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 	if p.weekly() {
 		days = 8
 	}
-	// A refresh edge wakes only when the interval changes: a window that ends
-	// on a day without the window keeps the interval.
+	// A refresh edge wakes when the interval or the mode changes: a window
+	// that ends on a day without the window keeps both.
 	interval := p.Interval(now)
+	mode := p.ModeAt(now)
 	for _, w := range p.Refresh.Windows {
 		span, ok := p.span(w)
 		if !ok {
@@ -1343,7 +1376,7 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 		for day := 0; day < days; day++ {
 			d := local.AddDate(0, 0, day)
 			for _, edge := range []Clock{*span.From, *span.To} {
-				if at := atClock(d, edge); p.Interval(at) != interval {
+				if at := atClock(d, edge); p.Interval(at) != interval || p.ModeAt(at) != mode {
 					consider(at)
 				}
 			}
@@ -1396,7 +1429,7 @@ func (p *Plan) nextEdge(now time.Time, watch func(at time.Time) bool) time.Durat
 	// weekday of the moment changes there.
 	if p.weeklyRefresh() {
 		for day := 1; day <= 8; day++ {
-			if at := atClock(local.AddDate(0, 0, day), 0); p.Interval(at) != interval {
+			if at := atClock(local.AddDate(0, 0, day), 0); p.Interval(at) != interval || p.ModeAt(at) != mode {
 				consider(at)
 			}
 		}
@@ -1509,6 +1542,11 @@ func (p *Plan) validate() error {
 	for i, w := range p.Refresh.Windows {
 		if d := time.Duration(w.Interval); d < time.Second {
 			return fmt.Errorf("refresh.windows[%d]: interval must be at least 1s", i+1)
+		}
+		switch w.OnRefresh {
+		case "", RefreshCurrent, RefreshFirst, RefreshCycle:
+		default:
+			return fmt.Errorf("refresh.windows[%d]: on_refresh %q: expected cycle, first or current", i+1, w.OnRefresh)
 		}
 		switch {
 		case w.Window != "":

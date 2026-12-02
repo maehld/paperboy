@@ -23,7 +23,7 @@ refresh:
   default: 1h
   windows:
     - { window: day, interval: 10m }
-    - { window: night, interval: 30m }
+    - { window: night, interval: 30m, on_refresh: first }
 
 triggers:
   - when: { value: dexcom/state, is: [low, urgent] }
@@ -92,7 +92,7 @@ func TestParse(t *testing.T) {
 	if len(p.Triggers[1].When) != 2 || len(p.Triggers[1].When[1].Is) != 1 {
 		t.Fatalf("trigger 2: %+v", p.Triggers[1])
 	}
-	if len(p.Refresh.Windows) != 2 || p.Refresh.Windows[1].Window != "night" {
+	if len(p.Refresh.Windows) != 2 || p.Refresh.Windows[1].Window != "night" || p.Refresh.Windows[1].OnRefresh != RefreshFirst {
 		t.Fatalf("windows: %+v", p.Refresh.Windows)
 	}
 	if len(p.Windows) != 2 || p.Windows["night"].From == nil || *p.Windows["night"].From != Clock(22*60) {
@@ -121,6 +121,94 @@ func TestRefreshModes(t *testing.T) {
 		src := "pages: [a]\n" + tc.key
 		if got := parse(t, src).Mode(); got != tc.want {
 			t.Fatalf("%q: got %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}
+
+// TestModeAt reads the mode of the refresh window that contains the moment
+// and falls back to the plan value (ADR 0193).
+func TestModeAt(t *testing.T) {
+	p := parse(t, samplePlan)
+	for _, tc := range []struct {
+		when time.Time
+		want RefreshMode
+	}{
+		{at(t, 2026, time.October, 21, 12, 0), RefreshCycle}, // day inherits cycle
+		{at(t, 2026, time.October, 21, 23, 0), RefreshFirst}, // night names first
+		{at(t, 2026, time.October, 21, 6, 30), RefreshCycle}, // outside every window
+	} {
+		if got := p.ModeAt(tc.when); got != tc.want {
+			t.Fatalf("%s: got %q, want %q", tc.when.Format("Mon 15:04"), got, tc.want)
+		}
+	}
+	// A window without a mode inherits the plan value, also when the plan
+	// names another mode than current.
+	p = parse(t, `
+pages: [a]
+on_refresh: first
+windows:
+  day: { from: "08:00", to: "16:00" }
+refresh:
+  default: 1h
+  windows:
+    - { window: day, interval: 10m }
+`)
+	if got := p.ModeAt(at(t, 2026, time.October, 21, 12, 0)); got != RefreshFirst {
+		t.Fatalf("inherited mode: %q", got)
+	}
+	// A window with weekdays contains only the named weekday of the moment,
+	// also when it crosses midnight.
+	p = parse(t, `
+pages: [a]
+on_refresh: current
+windows:
+  night: { from: "22:00", to: "06:00", weekdays: [fri] }
+refresh:
+  default: 1h
+  windows:
+    - { window: night, interval: 30m, on_refresh: cycle }
+`)
+	if got := p.ModeAt(at(t, 2026, time.October, 23, 23, 0)); got != RefreshCycle {
+		t.Fatalf("Friday night: %q", got)
+	}
+	if got := p.ModeAt(at(t, 2026, time.October, 24, 1, 0)); got != RefreshCurrent {
+		t.Fatalf("Saturday is not the named weekday: %q", got)
+	}
+	// A bad mode in a window is rejected.
+	if err := parseErr(t, `
+pages: [a]
+windows:
+  day: { from: "08:00", to: "16:00" }
+refresh:
+  windows:
+    - { window: day, interval: 10m, on_refresh: rotate }
+`); !strings.Contains(err, "on_refresh") {
+		t.Fatalf("bad window mode: %v", err)
+	}
+}
+
+// TestUntilNextChangeWakesOnModeOnly checks that a refresh edge caps the sleep
+// when only the mode changes (ADR 0193).
+func TestUntilNextChangeWakesOnModeOnly(t *testing.T) {
+	p := parse(t, `
+pages: [a]
+on_refresh: current
+windows:
+  day: { from: "08:00", to: "16:00" }
+refresh:
+  default: 1h
+  windows:
+    - { window: day, interval: 1h, on_refresh: cycle }
+`)
+	for _, tc := range []struct {
+		when time.Time
+		want time.Duration
+	}{
+		{at(t, 2026, time.October, 21, 7, 50), 10 * time.Minute}, // mode to cycle
+		{at(t, 2026, time.October, 21, 12, 0), 4 * time.Hour},    // mode to current
+	} {
+		if got := p.UntilNextChange(tc.when, "", nil); got != tc.want {
+			t.Fatalf("%s: got %s, want %s", tc.when.Format("Mon 15:04"), got, tc.want)
 		}
 	}
 }

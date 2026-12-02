@@ -213,7 +213,7 @@ The page editor places the same boxes on the board. Drag moves a box and its edg
 
 ## Which page a device gets
 
-A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)). It has named windows, an ordered page list, a refresh schedule and ordered triggers.
+A plan is `config/plans/<name>.yaml` ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md)). It has named windows, an ordered page list, a refresh schedule and ordered triggers.
 
 ```yaml
 windows:
@@ -228,11 +228,11 @@ pages:
   - energie
   - { page: zucker, visible: never }
 
-on_refresh: cycle
+on_refresh: current
 refresh:
   default: 1h
   windows:
-    - { window: day, interval: 10m }
+    - { window: day, interval: 10m, on_refresh: cycle }
 
 triggers:
   - when: [{ value: github/state, is: [failing] }]
@@ -248,9 +248,11 @@ triggers:
 
 `pages` is the rotation, in order. An entry is a page name or `{page: <name>, visible: …}`. `visible` is `always` (the default), `never`, one window or a list of windows. A page outside its windows is not in the rotation; a `never` page never is. A trigger still shows both. The parser requires a visible page at every moment of the week, so a plan with a gap is rejected.
 
-`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. A page the plan no longer names falls back to the first page. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
+`on_refresh` decides what a timed refresh shows: `cycle` (the next page), `first` (the first page) or `current` (the same page), default `current`. A button press and a sync without a timer do not page on their own. A page that leaves the list is resolved by the mode at that moment. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. A page the plan no longer names falls back to the first page. An edit keeps the device on its page by name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)).
 
-`refresh` is the interval outside its windows. `default` falls back to the interval of the device. An entry names a window and its `interval`. Two refresh entries must not overlap; two visibility windows may. The next edge that changes the interval caps the sleep, so the device changes its cadence on time. A trigger also caps the sleep: a time window at its `from` and `to`, and a date at its start and end midnight. `weekday` caps it at the next local midnight.
+A refresh entry may carry its own `on_refresh`. Inside its window that mode replaces the plan value; outside every window the plan value applies. An entry without the key inherits the plan value. The mode and the interval follow the same window edges ([ADR 0193](../adr/0193-a-refresh-window-names-its-own-mode.md)).
+
+`refresh` is the interval outside its windows. `default` falls back to the interval of the device. An entry names a window, its `interval` and optionally its `on_refresh`. Two refresh entries must not overlap; two visibility windows may. The next edge that changes the interval or the mode caps the sleep, so the device changes its cadence and its paging on time. A trigger also caps the sleep: a time window at its `from` and `to`, and a date at its start and end midnight. `weekday` caps it at the next local midnight.
 
 A visibility edge wakes the device only when it removes the page the device shows. A page that joins the rotation waits for the next sync. Under `first` the edge also wakes when it changes the first page.
 
@@ -292,4 +294,4 @@ On a text page the built-in plugin provides six values. `title` is the page titl
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the header band), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the header band), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)

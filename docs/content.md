@@ -98,11 +98,11 @@ pages:
   - energie
   - { page: zucker, visible: never }
 
-on_refresh: cycle
+on_refresh: current
 refresh:
   default: 1h
   windows:
-    - { window: day, interval: 10m }
+    - { window: day, interval: 10m, on_refresh: cycle }
 
 triggers:
   - when: [{ value: github/state, is: [failing] }]
@@ -117,9 +117,9 @@ triggers:
 
 - `windows` is the list of named parts of the day that pages and the refresh schedule use. A window has `from` and `to`; `from` counts and `to` does not. A later `to` than `from` crosses midnight. `weekdays` limits the window to those days; the day of the moment counts, so `[fri, sat]` covers a Friday night. Without `weekdays` it applies every day. `always` and `never` are reserved names.
 - `pages` is the rotation, in order. An entry is a page name or `{page: <name>, visible: …}`. `visible` is `always` (the default), `never`, one window or a list of windows. A page outside its windows is not in the rotation; a `never` page never is. A trigger still shows both. At least one page is visible at every moment; a plan with a gap is rejected.
-- `on_refresh` decides what a timed refresh shows: `cycle` moves to the next page, `first` shows the first page, `current` keeps the page (the default). Buttons page the visible pages plus the page of the active trigger; a long `previous` goes to the first page and a long `next` to the last ([ADR 0170](adr/0170-a-long-page-key-jumps-to-the-end-of-the-list.md)). A page that leaves the list is resolved by this mode ([ADR 0130](adr/0130-what-a-plan-refresh-does.md), [ADR 0133](adr/0133-the-page-cursor-holds-the-page.md)).
-- `refresh` is the interval outside its windows; `default` falls back to the device interval. An entry names a window and its `interval`. Two refresh entries must not overlap; two visibility windows may. Paperboy caps the interval at the next edge, so the device changes its cadence on time.
-- A window edge wakes the device only when the shown page leaves the rotation. A page that joins waits for the next sync. With `on_refresh: first` the edge also wakes when the first page changes.
+- `on_refresh` decides what a timed refresh shows: `cycle` moves to the next page, `first` shows the first page, `current` keeps the page (the default). A refresh entry may name its own `on_refresh`; that mode applies inside its window and the plan value applies outside every window ([ADR 0193](adr/0193-a-refresh-window-names-its-own-mode.md)). Buttons page the visible pages plus the page of the active trigger; a long `previous` goes to the first page and a long `next` to the last ([ADR 0170](adr/0170-a-long-page-key-jumps-to-the-end-of-the-list.md)). A page that leaves the list is resolved by this mode ([ADR 0130](adr/0130-what-a-plan-refresh-does.md), [ADR 0133](adr/0133-the-page-cursor-holds-the-page.md)).
+- `refresh` is the interval outside its windows; `default` falls back to the device interval. An entry names a window, its `interval` and optionally its `on_refresh`. Two refresh entries must not overlap; two visibility windows may. Paperboy caps the interval at the next edge, so the device changes its cadence and its paging on time.
+- A visibility window edge wakes the device only when the shown page leaves the rotation. A page that joins waits for the next sync. With `on_refresh: first` the edge also wakes when the first page changes.
 - Times and days use the global `timezone` of the configuration ([ADR 0033](adr/0033-global-language-and-timezone.md)). A plan has no timezone of its own.
 - A plan needs at least one page, and each page name appears once. A page outside its windows is still a page of the plan, so its plugins keep their data ready.
 - Older plans may still write `hidden: true` and an inline refresh window. The editor and the log warn, and the next save writes `visible: never` and named windows.
