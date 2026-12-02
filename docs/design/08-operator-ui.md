@@ -86,6 +86,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`.
 - A rename asks for the name with its pattern.
 - A delete names the references and marks its button as danger.
+- Enter confirms a non-destructive dialog and cancels a danger one.
 - The dialog carries the only backdrop and the only shadow of the interface.
 
 ### Device card

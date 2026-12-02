@@ -39,8 +39,14 @@
     field.hidden = !ask;
     const input = dialog.querySelector("input");
     const ok = dialog.querySelector(".ask-ok");
+    const cancel = dialog.querySelector(".ask-cancel");
     ok.textContent = opts.ok || (ask ? "OK" : "Continue");
     ok.className = "ask-ok " + (opts.danger ? "danger" : "primary");
+    // The first submit button of a form is its default button, so Enter picks
+    // it. A non-destructive dialog confirms; a danger dialog cancels.
+    const actions = dialog.querySelector(".ask-actions");
+    if (opts.danger) actions.append(cancel, ok);
+    else actions.append(ok, cancel);
 
     if (ask) {
       field.querySelector(".ask-label").textContent = opts.label || "";
@@ -77,7 +83,7 @@
         input.focus();
         input.select();
       } else {
-        ok.focus();
+        (opts.danger ? cancel : ok).focus();
       }
     });
   }

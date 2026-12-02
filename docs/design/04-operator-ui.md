@@ -14,7 +14,7 @@ One layout renders the head, the top bar, the rail, the title line and the theme
 - The shell owns the only `main` element. A page lays out its columns in a `div`, so a page rule never restyles the shell.
 - The theme follows `prefers-color-scheme`. The link at the foot of the rail stores `light` or `dark` in the browser, and the page applies it before the first paint.
 - The first entry is the overview. It names itself as `Overview` in the title line, and the lists reach it through the rail instead of a sub-navigation.
-- Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`. A rename asks for the name with its pattern, and a delete names the references and marks its button as danger.
+- Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`. A rename asks for the name with its pattern, and a delete names the references and marks its button as danger. Enter confirms a non-destructive dialog and cancels a danger dialog; the default button sits first in the form.
 - `⌘K` or `Ctrl+K` opens the command palette. It searches the sections, the pages, the plans, the devices, the display types and the widgets. It reads the list APIs in the browser, so the server has no search route. The Search link at the foot of the rail opens the same palette; it names the shortcut of the platform.
 
 The routes name their object. `/ui/pages/{name}`, `/ui/plans/{name}`, `/ui/devices/{id}`, `/ui/devices/{id}/plan` and `/ui/display-types/{name}` open one object. The lists sit at `/ui/pages`, `/ui/plans`, `/ui/devices` and `/ui/display-types`. Downloads and Stats answer at `/ui/system/downloads` and `/ui/system/stats`. The routes of ADR 0068 and ADR 0076 are gone.

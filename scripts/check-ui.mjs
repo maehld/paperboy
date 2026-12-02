@@ -104,6 +104,7 @@ try {
   const input = dialog.querySelector("input");
   const ok = dialog.querySelector(".ask-ok");
   check(dialog.querySelector(".ask-title").textContent === "Rename page", "the dialog lost its title");
+  check(dialog.querySelector(".ask-actions button") === ok, "a prompt makes Cancel its default button");
   check(input.value === "alt" && !ok.disabled, "the dialog did not start with its value");
   input.value = "";
   input.dispatchEvent(new window.Event("input"));
@@ -116,6 +117,13 @@ try {
   const cancelled = window.pbAsk.confirm({ title: "Delete?" });
   dialog.close("");
   check((await cancelled) === false, "a cancelled confirmation answered true");
+  check(dialog.querySelector(".ask-actions button") === ok, "a confirmation makes Cancel its default button");
+
+  const destructive = window.pbAsk.confirm({ title: "Delete?", danger: true });
+  check(dialog.querySelector(".ask-actions button") === dialog.querySelector(".ask-cancel"), "a danger dialog makes OK its default button");
+  check(window.document.activeElement === dialog.querySelector(".ask-cancel"), "a danger dialog focuses OK");
+  dialog.close("");
+  check((await destructive) === false, "a cancelled danger confirmation answered true");
 
   if (problems.length) {
     for (const problem of problems) console.error(problem);
