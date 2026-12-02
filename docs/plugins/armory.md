@@ -79,9 +79,11 @@ The card shows the render on the left and the profile beside it: name, level,
 class, specialization, guild, and the item level as the large value. The
 achievement points and the last login follow when the column has room.
 
-The render keeps its proportions and is reduced to the gray levels of the
-display with error diffusion. Without Blizzard credentials the card shows the
-text without a picture.
+The plugin takes the full-body render and cuts its transparent border. The
+picture takes up to 55 % of the card width and the text starts after it. The
+render keeps its proportions and is reduced to the gray levels of the display
+with error diffusion. Without Blizzard credentials the card shows the text
+without a picture.
 
 A cell that is too small for the card answers `ErrTooSmall`.
 
