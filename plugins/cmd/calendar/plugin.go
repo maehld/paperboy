@@ -134,7 +134,7 @@ func (p *calendarPlugin) Describe() plugin.Description {
 					"empty":      {Type: "bool", Description: "show days without events with \"No events\"; default true when days is set"},
 					"past_today": {Type: "bool", Default: false, Description: "show the events of today that have ended in gray, struck through on one-bit panels"},
 					"age":        {Type: "bool", Default: false, Description: "append the age of birthdays from the configured birthday calendars"},
-					"more":       {Type: "bool", Default: true, Description: "show \"+N more\" for events that did not fit"},
+					"more":       {Type: "bool", Default: true, Description: "show \"+N more\" for upcoming events that did not fit"},
 					"calendars":  calendars,
 				},
 			},
@@ -414,6 +414,7 @@ type agendaLine struct {
 	running  bool // a timed event that has started and not ended yet
 	when     string
 	text     string // title, or the heading or the "no events" text
+	note     string // heading only: the past events the cell hides
 	location string // appended to the title when the cell asks for it
 	age      int    // birthday age in years, 0 when unknown
 }
@@ -539,7 +540,24 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 			if i > 0 && rule > 0 {
 				render.HLine(img, area.Min.X, area.Min.Y+i*lineH, area.Max.X, rule)
 			}
-			render.TextAt(img, render.Ellipsize(l.text, size, true, area.Dx()), area.Min.X, y, size, true, color.Black, render.Left)
+			note := ""
+			if l.note != "" {
+				note = "· " + l.note
+				if render.Measure(note, size, false)+gap >= area.Dx() {
+					note = ""
+				}
+			}
+			width := area.Dx()
+			if note != "" {
+				width -= render.Measure(note, size, false) + gap
+			}
+			head := render.Ellipsize(l.text, size, true, width)
+			render.TextAt(img, head, area.Min.X, y, size, true, color.Black, render.Left)
+			if note != "" {
+				x := area.Min.X + render.Measure(head, size, true) + gap
+				note = render.Ellipsize(note, size, false, area.Max.X-x)
+				render.TextAt(img, note, x, y, size, false, design.Muted(img), render.Left)
+			}
 			continue
 		}
 		// A past event fades to the secondary ink. A one-bit panel has no
@@ -634,6 +652,17 @@ func (p *calendarPlugin) agendaLayout(lines int, o agendaOpts, area image.Rectan
 // moreText counts the events that did not fit.
 func (p *calendarPlugin) moreText(n int) string {
 	return fmt.Sprintf(p.text("+%d weitere", "+%d more"), n)
+}
+
+// pastText counts the ended events of today that did not fit.
+func (p *calendarPlugin) pastText(n int) string {
+	if p.lang == "de" {
+		if n == 1 {
+			return "+1 vergangener"
+		}
+		return fmt.Sprintf("+%d vergangene", n)
+	}
+	return fmt.Sprintf("+%d past", n)
 }
 
 // agendaMoreFits reports whether the summary fits behind the line without
@@ -745,28 +774,37 @@ func (p *calendarPlugin) emptyText(o agendaOpts) string {
 	return p.text("Keine Termine", "No events")
 }
 
-// agendaLines returns at most maxLines lines and the number of events that did
-// not fit. Neither a day heading nor a day without events may use the last line
-// of a small cell while events are left, otherwise the cell would report that
-// there are none.
+// agendaFit is one agendaList result: the lines the cell shows and the events
+// it hides.
+type agendaFit struct {
+	lines          []agendaLine
+	hiddenPast     int // ended events of today that did not fit
+	hiddenUpcoming int // events that have not ended and did not fit
+	shown          int // event lines in lines, past and upcoming
+}
+
+// agendaLines returns at most maxLines lines and the number of upcoming events
+// that did not fit. Neither a day heading nor a day without events may use the
+// last line of a small cell while events are left, otherwise the cell would
+// report that there are none.
 func (p *calendarPlugin) agendaLines(maxLines int, o agendaOpts) ([]agendaLine, int) {
-	lines, hidden, events := p.agendaList(maxLines, o)
-	if events == 0 && hidden > 0 {
+	fit := p.agendaList(maxLines, o)
+	if fit.shown == 0 && fit.hiddenPast+fit.hiddenUpcoming > 0 {
 		if o.headings {
 			o.headings = false
-			lines, hidden, events = p.agendaList(maxLines, o)
+			fit = p.agendaList(maxLines, o)
 		}
-		if events == 0 && o.empty {
+		if fit.shown == 0 && o.empty {
 			o.empty = false
-			lines, hidden, events = p.agendaList(maxLines, o)
+			fit = p.agendaList(maxLines, o)
 		}
 	}
-	return lines, hidden
+	return fit.lines, fit.hiddenUpcoming
 }
 
 // agendaList builds the agenda lines, cuts them to maxLines and counts the
 // events that did not fit and those that did.
-func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) ([]agendaLine, int, int) {
+func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) agendaFit {
 	headings, location := o.headings, o.location
 	now := p.now.In(p.loc)
 	today := midnight(now)
@@ -856,16 +894,12 @@ func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) ([]agendaLine, i
 		}
 		all = append(all, line)
 	}
-	eventCount := 0
-	for _, l := range all {
-		if l.event {
-			eventCount++
-		}
-	}
-	// The oldest past lines give way first when they would push an event that
-	// has not ended out of the cell; they count in "+N more" like the others.
-	// A cell that holds only past events keeps them.
-	for len(all) > maxLines && pastPushesOut(all, maxLines) {
+	// A past line gives way only while the visible lines show no upcoming
+	// event. A cell with room for both keeps today's past events and cuts the
+	// list at the end instead, so the checkbox does not cost the context it
+	// explains. A cell that holds only past events keeps them.
+	hiddenPast := 0
+	for len(all) > maxLines && !hasUpcoming(all[:maxLines]) && hasUpcoming(all[maxLines:]) {
 		drop := -1
 		for i := range all {
 			if all[i].past {
@@ -877,6 +911,7 @@ func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) ([]agendaLine, i
 			break
 		}
 		all = append(all[:drop], all[drop+1:]...)
+		hiddenPast++
 	}
 	keep := len(all)
 	if keep > maxLines {
@@ -885,19 +920,40 @@ func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) ([]agendaLine, i
 			keep--
 		}
 	}
+	hiddenUpcoming := 0
+	for _, l := range all[keep:] {
+		if !l.event {
+			continue
+		}
+		if l.past {
+			hiddenPast++
+		} else {
+			hiddenUpcoming++
+		}
+	}
 	shown := 0
 	for _, l := range all[:keep] {
 		if l.event {
 			shown++
 		}
 	}
-	return all[:keep], eventCount - shown, shown
+	// The hidden past events belong above the list, so today's heading names
+	// them instead of the bottom summary, which counts upcoming events only.
+	if hiddenPast > 0 {
+		label := p.dayLabel(today, today)
+		for i := range all[:keep] {
+			if all[i].heading && all[i].text == label {
+				all[i].note = p.pastText(hiddenPast)
+				break
+			}
+		}
+	}
+	return agendaFit{lines: all[:keep], hiddenPast: hiddenPast, hiddenUpcoming: hiddenUpcoming, shown: shown}
 }
 
-// pastPushesOut reports whether the lines beyond maxLines hold an event that
-// has not ended, so an earlier past line still takes its room.
-func pastPushesOut(all []agendaLine, maxLines int) bool {
-	for _, l := range all[maxLines:] {
+// hasUpcoming reports whether the lines hold an event that has not ended.
+func hasUpcoming(lines []agendaLine) bool {
+	for _, l := range lines {
 		if l.event && !l.past {
 			return true
 		}
