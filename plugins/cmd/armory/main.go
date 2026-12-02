@@ -1,7 +1,7 @@
 // Command armory is a Paperboy plugin (ADR 0049) that shows a World of
 // Warcraft character. It reads Blizzard's profile API with an application
 // token and Raider.IO without a key, and offers the widgets "character",
-// "mythic", "raid" and "gear" plus values for text pages.
+// "portrait", "stats", "mythic", "raid" and "gear" plus values for text pages.
 //
 //	plugins:
 //	  armory:
@@ -67,6 +67,12 @@ func (a *armory) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "character", Title: "Character", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 160,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 8}, {Columns: 4, Rows: 8}, {Columns: 6, Rows: 8}, {Columns: 2, Rows: 4}},
+				Args:  args},
+			{Widget: "portrait", Title: "Character render", Kinds: []string{plugin.KindImage}, MinWidth: 120, MinHeight: 160,
+				Sizes: []plugin.Span{{Columns: 3, Rows: 8}, {Columns: 2, Rows: 8}, {Columns: 2, Rows: 6}, {Columns: 3, Rows: 4}},
+				Args:  args},
+			{Widget: "stats", Title: "Character stats", Kinds: []string{plugin.KindImage}, MinWidth: 160, MinHeight: 120,
+				Sizes: []plugin.Span{{Columns: 6, Rows: 4}, {Columns: 4, Rows: 4}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},
 				Args:  args},
 			{Widget: "mythic", Title: "Mythic+", Kinds: []string{plugin.KindImage}, MinWidth: 140, MinHeight: 110,
 				Sizes: []plugin.Span{{Columns: 2, Rows: 4}, {Columns: 3, Rows: 4}, {Columns: 2, Rows: 8}, {Columns: 4, Rows: 4}},
@@ -203,6 +209,14 @@ func (a *armory) Render(req *plugin.Request, w plugin.WidgetRequest, canvas *ima
 	switch w.Widget {
 	case "character":
 		if !drawCharacter(canvas, area, req, w, c) {
+			return plugin.TooSmall(w)
+		}
+	case "portrait":
+		if !drawPortrait(canvas, area, req, w, c) {
+			return plugin.TooSmall(w)
+		}
+	case "stats":
+		if !drawStats(canvas, area, req, w, c) {
 			return plugin.TooSmall(w)
 		}
 	case "mythic":

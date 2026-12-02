@@ -16,33 +16,56 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// drawCharacter draws the character card: the render on the left, name, level,
-// class and spec beside it, and the item level as the hero value.
+// drawCharacter draws the character card: the render above or beside the
+// profile, with the name, level, class and spec and the item level as the hero
+// value. A tall cell stacks the render above the text; a landscape cell puts it
+// on the left.
 func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
 	if r.Dx() < 160 || r.Dy() < 120 {
 		return false
 	}
-	s := design.NewScale(req.TextPx(w), r.Dy())
-	muted := design.Muted(img)
-
-	col := r
-	side := 0
-	if c.portrait != nil {
-		side = min(int(float64(r.Dy())*portraitShare), r.Dx()*55/100)
-	}
-	if side >= 24 {
-		art := image.Rect(r.Min.X, r.Min.Y, r.Min.X+side, r.Max.Y)
-		if drawn := drawArt(img, art, c.portrait); !drawn.Empty() {
-			col = image.Rect(drawn.Max.X+w.Style.Padding, r.Min.Y, r.Max.X, r.Max.Y)
-		}
-	}
+	drawn, col := characterColumns(img, r, w.Style.Padding, c.portrait)
 	if col.Dx() < 60 {
 		// Only the render fits; the card stays a picture.
-		return side > 0
+		return !drawn.Empty()
 	}
+	s := design.NewScale(req.TextPx(w), col.Dy())
+	return drawCharacterText(img, col, req, w, c, s) || !drawn.Empty()
+}
 
-	baseline := col.Min.Y + int(math.Round(s.Title*0.9))
-	drawLine(img, c.display(), col, baseline, s.Title, true, render.Black)
+// characterColumns draws the render into r and returns its rectangle and the
+// rectangle left for the text. A tall cell stacks the render above the text, so
+// the text keeps the full width. A landscape cell puts the render on the left
+// and the text starts after the drawn picture.
+func characterColumns(img *image.Paletted, r image.Rectangle, padding int, art image.Image) (drawn, col image.Rectangle) {
+	if art == nil {
+		return image.Rectangle{}, r
+	}
+	if r.Dy() > r.Dx() {
+		area := image.Rect(r.Min.X, r.Min.Y, r.Max.X,
+			r.Min.Y+max(int(float64(r.Dy())*portraitStack), 1))
+		if drawn = drawArt(img, area, art); drawn.Empty() {
+			return image.Rectangle{}, r
+		}
+		return drawn, image.Rect(r.Min.X, drawn.Max.Y+padding, r.Max.X, r.Max.Y)
+	}
+	side := min(int(float64(r.Dy())*portraitShare), r.Dx()*55/100)
+	if side < 24 {
+		return image.Rectangle{}, r
+	}
+	area := image.Rect(r.Min.X, r.Min.Y, r.Min.X+side, r.Max.Y)
+	if drawn = drawArt(img, area, art); drawn.Empty() {
+		return image.Rectangle{}, r
+	}
+	return drawn, image.Rect(drawn.Max.X+padding, r.Min.Y, r.Max.X, r.Max.Y)
+}
+
+// drawCharacterText draws the name, level, class, spec, guild, the rule and the
+// item level hero into r with the given design scale.
+func drawCharacterText(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character, s design.Scale) bool {
+	muted := design.Muted(img)
+	baseline := r.Min.Y + int(math.Round(s.Title*0.9))
+	drawLine(img, c.display(), r, baseline, s.Title, true, render.Black)
 	y := baseline + int(math.Round(s.Tiny*0.55))
 
 	var meta []string
@@ -61,20 +84,20 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 			continue
 		}
 		y += int(math.Round(s.Tiny * 1.15))
-		drawLine(img, strings.Join(line, " · "), col, y, s.Tiny, false, muted)
+		drawLine(img, strings.Join(line, " · "), r, y, s.Tiny, false, muted)
 	}
 	y += int(math.Round(s.Tiny * 0.4))
 
 	// The hero value takes what the header left.
-	if y+int(s.Hero*0.6) > col.Max.Y {
+	if y+int(s.Hero*0.6) > r.Max.Y {
 		return true
 	}
 	var details []string
-	if c.achievements > 0 && col.Dx() >= 200 {
+	if c.achievements > 0 && r.Dx() >= 200 {
 		details = append(details, fmt.Sprintf("%s %s", req.T("Erfolge", "Achievements"),
 			format.Number(float64(c.achievements), 0, req.Lang())))
 	}
-	if d := dateText(c.lastLogin, req); d != "" && col.Dx() >= 240 {
+	if d := dateText(c.lastLogin, req); d != "" && r.Dx() >= 240 {
 		details = append(details, req.T("Zuletzt ", "Last seen ")+d)
 	}
 
@@ -88,14 +111,40 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 	if rule < 1 {
 		rule = 1
 	}
-	render.HLine(img, col.Min.X, y, col.Max.X, rule)
-	hero := image.Rect(col.Min.X, y+rule+w.Style.Padding/2, col.Max.X, col.Max.Y)
+	render.HLine(img, r.Min.X, y, r.Max.X, rule)
+	hero := image.Rect(r.Min.X, y+rule+w.Style.Padding/2, r.Max.X, r.Max.Y)
 	design.DrawHero(img, hero, design.Hero{Label: label, Value: value, Details: details, Rule: rule}, s)
 	return true
 }
 
 // portraitShare is the share of the cell height the render may take.
 const portraitShare = 0.8
+
+// portraitStack is the share of a tall cell the render may take; the text
+// follows below it.
+const portraitStack = 0.55
+
+// drawPortrait draws only the character render, scaled into the cell. Without a
+// render it draws a notice instead of an empty cell.
+func drawPortrait(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
+	if r.Dx() < 80 || r.Dy() < 80 {
+		return false
+	}
+	if c.portrait == nil {
+		s := design.NewScale(req.TextPx(w), r.Dy())
+		return design.Notice(img, r, req.T("Kein Bild", "No render"), s)
+	}
+	return !drawArt(img, r, c.portrait).Empty()
+}
+
+// drawStats draws only the text block of the character card.
+func drawStats(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
+	if r.Dx() < 160 || r.Dy() < 80 {
+		return false
+	}
+	s := design.NewScale(req.TextPx(w), r.Dy())
+	return drawCharacterText(img, r, req, w, c, s)
+}
 
 // drawMythic draws the Mythic+ score as the hero value with the best run.
 func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {

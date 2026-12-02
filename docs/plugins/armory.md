@@ -11,7 +11,13 @@ The example page `wow` with the character, the score and the raid progress:
 
 ![The character page](../images/plugins/armory/page-wow.png)
 
-![The character card](../images/plugins/armory/character.png)
+![The character card in a landscape cell](../images/plugins/armory/character.png)
+
+![The character card stacked in a tall cell](../images/plugins/armory/character-3x8.png)
+
+![The character render](../images/plugins/armory/portrait.png)
+
+![The character stats](../images/plugins/armory/stats.png)
 
 ![The Mythic+ widget](../images/plugins/armory/mythic.png)
 
@@ -75,17 +81,39 @@ page cost two requests.
 
 ## Widget `character`
 
-The card shows the render on the left and the profile beside it: name, level,
-class, specialization, guild, and the item level as the large value. The
-achievement points and the last login follow when the column has room.
+The card shows the render and the profile: name, level, class,
+specialization, guild, and the item level as the large value. The achievement
+points and the last login follow when the cell has room.
 
-The plugin takes the full-body render and cuts its transparent border. The
-picture takes up to 55 % of the card width and the text starts after it. The
-render keeps its proportions and is reduced to the gray levels of the display
-with error diffusion. Without Blizzard credentials the card shows the text
-without a picture.
+In a landscape cell the render sits on the left and the text beside it. In a
+tall cell the render sits above the text, and the text uses the full width
+below it. The render takes up to 55 % of a tall cell's height. In a landscape
+cell it takes up to 55 % of the width and 80 % of the height.
+
+The plugin takes the full-body render and cuts its transparent border. The text
+starts after the drawn picture. The render keeps its proportions and is reduced
+to the gray levels of the display with error diffusion. Without Blizzard
+credentials the card shows the text without a picture.
 
 A cell that is too small for the card answers `ErrTooSmall`.
+
+## Widget `portrait`
+
+The character render alone, scaled into the cell and keeping its proportions.
+The plugin uses the same trimmed full-body picture as the `character` card.
+Without a render the widget shows "Kein Bild" or "No render" instead of an
+empty cell.
+
+A cell that is too small for the picture answers `ErrTooSmall`.
+
+## Widget `stats`
+
+The text block of the `character` card in its own cell. It shows the name,
+level, class, specialization, guild, the item level as the large value, the
+achievement points and the last login. Use it below a `portrait` widget to give
+the picture and the text a cell each.
+
+A cell that is too small for the text answers `ErrTooSmall`.
 
 ## Widget `mythic`
 

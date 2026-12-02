@@ -69,7 +69,8 @@ var pageShots = map[string][]string{
 // widgetAltShots renders a widget in a second span, named
 // <widget>-<span>.png, where the other shape changes the layout.
 var widgetAltShots = map[string]string{
-	"dexcom/ranges": "2x5",
+	"armory/character": "3x8",
+	"dexcom/ranges":    "2x5",
 }
 
 var widgetArgs = map[string]map[string]string{
