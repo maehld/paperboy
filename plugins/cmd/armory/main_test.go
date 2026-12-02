@@ -509,6 +509,10 @@ func TestStatsDeclaredMinimum(t *testing.T) {
 	if ink(img) < 200 {
 		t.Fatalf("stats at its declared minimum drew almost nothing (%d pixels)", ink(img))
 	}
+	// The item level hero sits in the lower half of the canvas.
+	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
+		t.Fatal("the item level hero did not draw at the declared minimum")
+	}
 }
 
 func TestTrimTransparent(t *testing.T) {

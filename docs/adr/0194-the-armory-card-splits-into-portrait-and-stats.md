@@ -28,8 +28,8 @@ The combined card and the `stats` widget share that function.
 `portrait` scales the same trimmed `main-raw` render into its cell and keeps
 the aspect ratio. Without a render it shows a notice ("Kein Bild" or "No
 render") instead of an empty cell. `stats` shows the name, level, class,
-specialization, guild, the item level hero, the achievement points and the last
-login.
+specialization, guild and the item level hero. The achievement points and the
+last login follow when the cell has room.
 
 ## Consequences
 
@@ -41,7 +41,8 @@ fetch.
 
 The plugin has two more widgets and two more size declarations. The `stats`
 widget declares 200 × 160 as its smallest cell, so the item level hero fits
-below the header. It has no very short size. The card's text function now
-receives a scale from its caller. The stacked card and the `stats` widget can
-therefore size the hero for the space the text gets. The documentation and the
-screenshots show the split. The plugin version rises to 1.1.0.
+below the name and meta lines. It has no very short size. The card's text
+function now receives a scale from its caller. The stacked card and the `stats`
+widget can therefore size the hero for the space the text gets. The
+documentation and the screenshots show the split. The plugin version rises to
+1.1.0.

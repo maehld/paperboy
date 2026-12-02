@@ -109,10 +109,10 @@ A cell that is too small for the picture answers `ErrTooSmall`.
 ## Widget `stats`
 
 The text block of the `character` card in its own cell. It shows the name,
-level, class, specialization, guild, the item level as the large value, the
-achievement points and the last login. The cell needs room below the header for
-the item level. Use it below a `portrait` widget to give the picture and the
-text a cell each.
+level, class, specialization, guild, and the item level as the large value. The
+achievement points and the last login follow when the cell has room. The cell
+needs room below the name and meta lines for the item level. Use it below a
+`portrait` widget to give the picture and the text a cell each.
 
 A cell that is too small for the text answers `ErrTooSmall`.
 
