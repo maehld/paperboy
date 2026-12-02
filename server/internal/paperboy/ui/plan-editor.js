@@ -296,12 +296,8 @@
     name.className = 'name';
     name.textContent = entry.page || '(no page)';
     labels.appendChild(name);
-    if (entry.never || entry.windows.length) {
-      const flag = document.createElement('span');
-      flag.className = 'flag';
-      flag.textContent = visibilityLabel(entry);
-      labels.appendChild(flag);
-    }
+    // The visibility chips of the row carry the state; a second label would
+    // only repeat them.
     const meta = document.createElement('span');
     meta.className = 'muted';
     meta.textContent = info
@@ -324,11 +320,6 @@
       }, 'Remove the page from the plan'),
     );
     return row;
-  }
-
-  // visibilityLabel names the visibility of a page entry.
-  function visibilityLabel(entry) {
-    return entry.never ? 'never' : entry.windows.join(', ');
   }
 
   // visibilityControl switches a page between always, never and the windows of
