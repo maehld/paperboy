@@ -327,9 +327,10 @@ func TestDescribe(t *testing.T) {
 
 // ink counts the pixels that are not white.
 func ink(img *image.Paletted) int {
+	white := uint8(len(img.Palette) - 1)
 	n := 0
 	for _, px := range img.Pix {
-		if px != 0 {
+		if px != white {
 			n++
 		}
 	}
@@ -338,11 +339,12 @@ func ink(img *image.Paletted) int {
 
 // inkIn counts the pixels that are not white inside r.
 func inkIn(img *image.Paletted, r image.Rectangle) int {
+	white := uint8(len(img.Palette) - 1)
 	r = r.Intersect(img.Rect)
 	n := 0
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
-			if img.ColorIndexAt(x, y) != 0 {
+			if img.ColorIndexAt(x, y) != white {
 				n++
 			}
 		}
@@ -482,6 +484,30 @@ func TestStatsWidget(t *testing.T) {
 	}
 	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
 		t.Fatal("the item level did not draw")
+	}
+}
+
+func TestStatsDeclaredMinimum(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	var stats plugin.WidgetInfo
+	for _, info := range a.Describe().Widgets {
+		if info.Widget == "stats" {
+			stats = info
+		}
+	}
+	if stats.MinWidth == 0 || stats.MinHeight == 0 {
+		t.Fatal("stats has no declared minimum")
+	}
+	w := widget("stats", stats.MinWidth, stats.MinHeight, nil)
+	if err := a.Prepare(request(w)); err != nil {
+		t.Fatal(err)
+	}
+	img := render.NewCanvas(w.Width, w.Height, 4)
+	if err := a.Render(request(w), w, img); err != nil {
+		t.Fatalf("stats at its declared minimum %dx%d: %v", w.Width, w.Height, err)
+	}
+	if ink(img) < 200 {
+		t.Fatalf("stats at its declared minimum drew almost nothing (%d pixels)", ink(img))
 	}
 }
 

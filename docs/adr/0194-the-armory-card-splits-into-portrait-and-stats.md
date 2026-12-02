@@ -39,8 +39,9 @@ its layout in a landscape cell does not change. The picture and the text come
 from the same character data, so a page with both widgets still costs one
 fetch.
 
-The plugin has two more widgets and two more size declarations. The card's
-text function now receives a scale from its caller. The stacked card and the
-`stats` widget can therefore size the hero for the space the text gets. The
-documentation and the screenshots show the split. The plugin version rises to
-1.1.0.
+The plugin has two more widgets and two more size declarations. The `stats`
+widget declares 200 × 160 as its smallest cell, so the item level hero fits
+below the header. It has no very short size. The card's text function now
+receives a scale from its caller. The stacked card and the `stats` widget can
+therefore size the hero for the space the text gets. The documentation and the
+screenshots show the split. The plugin version rises to 1.1.0.
