@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"image"
+	"image/color"
 	"math"
 	"reflect"
 	"strings"
@@ -476,9 +477,21 @@ func TestAgendaPastGivesWay(t *testing.T) {
 	}
 }
 
-// A past line is struck through in the gap between the time column and the
-// title, while an upcoming line stays plain.
-func TestAgendaPastStrike(t *testing.T) {
+// hasInk reports whether r holds a pixel of the given tone.
+func hasInk(img *image.Paletted, r image.Rectangle, tone color.Color) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.At(x, y) == tone {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A past line fades to the secondary ink on a panel with gray levels. A
+// one-bit panel has no gray, so it strikes the line through instead.
+func TestAgendaPastLine(t *testing.T) {
 	p := agendaPluginAt(t, time.Date(2026, 11, 3, 13, 0, 0, 0, berlin), ics(
 		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T090000", "DTEND;TZID=Europe/Berlin:20261103T100000", "SUMMARY:Zahnarzt"),
 		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Abholen"),
@@ -486,23 +499,99 @@ func TestAgendaPastStrike(t *testing.T) {
 	w := plugin.WidgetRequest{Widget: "agenda", Width: 400, Height: 150,
 		Args:  map[string]any{"days": 1, "lines": 3, "past_today": true},
 		Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16}}
-	img := render.NewCanvas(400, 150, 4)
-	if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
-		t.Fatal(err)
+	renderAgenda := func(levels int) *image.Paletted {
+		img := render.NewCanvas(400, 150, levels)
+		if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
 	}
-	area := img.Rect.Inset(w.Style.Padding)
+	area := renderAgenda(4).Rect.Inset(w.Style.Padding)
 	lineH := area.Dy() / 3
 	size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
 	baseline := func(i int) int { return area.Min.Y + i*lineH + lineH/2 + int(size*0.36) }
 	whenW := min(render.Measure("09:00", size, false), area.Dx()/2)
 	x := area.Min.X + whenW + int(size*0.6)/2
 	y := baseline(1) - int(math.Round(size*0.28))
-	if c := img.At(x, y); c != render.Black {
+	title := func(i int) image.Rectangle {
+		return image.Rect(area.Min.X+whenW+int(size*0.6), area.Min.Y+i*lineH+lineH/4, area.Max.X, area.Min.Y+(i+1)*lineH)
+	}
+	all, _, _ := p.agendaLayout(3, p.agendaArgs(w.Arg(), true), area, size)
+	if len(all) != 3 || !all[1].past || all[1].running || all[2].past {
+		t.Fatalf("past lines = %+v", all)
+	}
+
+	// Four levels: gray ink and no strike. The upcoming line stays black.
+	gray := renderAgenda(4)
+	if c := gray.At(x, y); c != render.White {
+		t.Errorf("gray past line at (%d,%d) = %v, want no strike", x, y, c)
+	}
+	if !hasInk(gray, title(1), render.DarkGray) || hasInk(gray, title(1), render.Black) {
+		t.Error("past line is not gray")
+	}
+	if !hasInk(gray, title(2), render.Black) {
+		t.Error("upcoming line is not black")
+	}
+
+	// One bit: no gray, so the strike marks the past line.
+	mono := renderAgenda(2)
+	if c := mono.At(x, y); c != render.Black {
 		t.Errorf("strike at (%d,%d) = %v, want black", x, y, c)
 	}
-	y = baseline(2) - int(math.Round(size*0.28))
-	if c := img.At(x, y); c != render.White {
-		t.Errorf("upcoming line at (%d,%d) = %v, want white", x, y, c)
+	if c := mono.At(x, baseline(2)-int(math.Round(size*0.28))); c != render.White {
+		t.Errorf("upcoming line at (%d,%d) = %v, want white", x, baseline(2)-int(math.Round(size*0.28)), c)
+	}
+}
+
+// A timed event that runs now draws its time and title in bold. An upcoming
+// event and an all-day event stay regular.
+func TestAgendaRunningBold(t *testing.T) {
+	now := time.Date(2026, 11, 3, 13, 0, 0, 0, berlin)
+	p := agendaPluginAt(t, now, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T120000", "DTEND;TZID=Europe/Berlin:20261103T140000", "SUMMARY:Zahnarztkontrolle"),
+		vevent("UID:b", "DTSTART;TZID=Europe/Berlin:20261103T140000", "DTEND;TZID=Europe/Berlin:20261103T150000", "SUMMARY:Zahnarztkontrolle"),
+	))
+	w := plugin.WidgetRequest{Widget: "agenda", Width: 500, Height: 200,
+		Args:  map[string]any{"days": 1, "lines": 2, "headings": false},
+		Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 24}}
+	img := render.NewCanvas(500, 200, 4)
+	if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
+		t.Fatal(err)
+	}
+	area := img.Rect.Inset(w.Style.Padding)
+	lineH := area.Dy() / 2
+	size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
+	all, whenW, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
+	if len(all) != 2 || !all[0].running || all[1].running {
+		t.Fatalf("running flags = %+v", all)
+	}
+	// The time column is measured with the bold face of the running line.
+	if !all[0].event || whenW != render.Measure(all[0].when, size, true) || whenW <= render.Measure(all[0].when, size, false) {
+		t.Errorf("time column = %d, running %q bold %d regular %d", whenW, all[0].when,
+			render.Measure(all[0].when, size, true), render.Measure(all[0].when, size, false))
+	}
+	textX := area.Min.X + whenW + int(size*0.6)
+	inkRight := func(i int) int {
+		for x := area.Max.X - 1; x >= textX; x-- {
+			for y := area.Min.Y + i*lineH; y < area.Min.Y+(i+1)*lineH; y++ {
+				if img.At(x, y) != render.White {
+					return x
+				}
+			}
+		}
+		return -1
+	}
+	if running, upcoming := inkRight(0), inkRight(1); running <= upcoming {
+		t.Errorf("running title is not bold: %d <= %d", running, upcoming)
+	}
+
+	// An all-day event is not a running timed event.
+	allDay := agendaPluginAt(t, now, ics(
+		vevent("UID:c", "DTSTART;VALUE=DATE:20261103", "DTEND;VALUE=DATE:20261104", "SUMMARY:Urlaub"),
+	))
+	lines, _ := allDay.agendaLines(2, allDay.agendaArgs(map[string]any{"days": 1}, true))
+	if len(lines) != 2 || !lines[1].event || lines[1].running {
+		t.Errorf("all-day line = %+v", lines)
 	}
 }
 

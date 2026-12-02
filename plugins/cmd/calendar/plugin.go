@@ -132,7 +132,7 @@ func (p *calendarPlugin) Describe() plugin.Description {
 					"headings":   {Type: "bool", Default: true, Description: "day headings"},
 					"days":       {Type: "int", Description: "days to show starting today, 1 to the configured days (clamped); default: the configured days"},
 					"empty":      {Type: "bool", Description: "show days without events with \"No events\"; default true when days is set"},
-					"past_today": {Type: "bool", Default: false, Description: "show the events of today that have ended, struck through"},
+					"past_today": {Type: "bool", Default: false, Description: "show the events of today that have ended in gray, struck through on one-bit panels"},
 					"age":        {Type: "bool", Default: false, Description: "append the age of birthdays from the configured birthday calendars"},
 					"more":       {Type: "bool", Default: true, Description: "show \"+N more\" for events that did not fit"},
 					"calendars":  calendars,
@@ -411,6 +411,7 @@ type agendaLine struct {
 	heading  bool
 	event    bool
 	past     bool // an event of today that already ended
+	running  bool // a timed event that has started and not ended yet
 	when     string
 	text     string // title, or the heading or the "no events" text
 	location string // appended to the title when the cell asks for it
@@ -541,21 +542,30 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 			render.TextAt(img, render.Ellipsize(l.text, size, true, area.Dx()), area.Min.X, y, size, true, color.Black, render.Left)
 			continue
 		}
+		// A past event fades to the secondary ink. A one-bit panel has no
+		// gray, so it keeps the strike-through that marks the line there.
+		var ink color.Color = color.Black
+		strike := false
+		if l.past {
+			ink = design.Muted(img)
+			strike = render.Levels(img.Palette) < 4
+		}
 		if l.when != "" {
-			render.Text(img, l.when, area.Min.X, y, render.Style{Size: size, Shrink: true}, whenW, color.Black, render.Left)
+			render.Text(img, l.when, area.Min.X, y, render.Style{Size: size, Bold: l.running, Shrink: true}, whenW, ink, render.Left)
 		}
 		width := area.Max.X - textX
 		last := i == len(all)-1
 		if last && inline != "" {
 			width -= render.Measure(inline, size, false) + gap
 		}
-		text := render.Ellipsize(p.lineText(l, true), size, false, width)
-		render.TextAt(img, text, textX, y, size, false, color.Black, render.Left)
+		text := render.Ellipsize(p.lineText(l, true), size, l.running, width)
+		render.TextAt(img, text, textX, y, size, l.running, ink, render.Left)
 		if last && inline != "" {
-			render.TextAt(img, inline, textX+render.Measure(text, size, false)+gap, y, size, false, color.Black, render.Left)
+			// The summary stays black: it counts events, it is not one.
+			render.TextAt(img, inline, textX+render.Measure(text, size, l.running)+gap, y, size, false, color.Black, render.Left)
 		}
-		if l.past {
-			strikeLine(img, area.Min.X, textX+render.Measure(text, size, false)+2, y, size)
+		if strike {
+			strikeLine(img, area.Min.X, textX+render.Measure(text, size, l.running)+2, y, size)
 		}
 	}
 	return nil
@@ -580,7 +590,7 @@ func (p *calendarPlugin) agendaLayout(lines int, o agendaOpts, area image.Rectan
 	columns := func(all []agendaLine) (whenW, textX int) {
 		for _, l := range all {
 			if !l.heading && l.when != "" {
-				whenW = max(whenW, render.Measure(l.when, size, false))
+				whenW = max(whenW, render.Measure(l.when, size, l.running))
 			}
 		}
 		whenW = min(whenW, area.Dx()/2)
@@ -629,7 +639,7 @@ func (p *calendarPlugin) moreText(n int) string {
 // agendaMoreFits reports whether the summary fits behind the line without
 // cutting its title; day headings and free days do not take one.
 func (p *calendarPlugin) agendaMoreFits(l agendaLine, more string, size float64, gap, width int) bool {
-	return l.event && render.Measure(p.lineText(l, true), size, false)+gap+render.Measure(more, size, false) <= width
+	return l.event && render.Measure(p.lineText(l, true), size, l.running)+gap+render.Measure(more, size, false) <= width
 }
 
 // agendaOpts are the arguments of one agenda widget.
@@ -830,7 +840,8 @@ func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) ([]agendaLine, i
 			all = append(all, line)
 			continue
 		}
-		line := agendaLine{event: true, past: d.past, when: p.when(d.parsedEvent, d.day, today, headings), text: strings.TrimSpace(d.title)}
+		running := !d.allDay && !d.past && !d.start.After(now)
+		line := agendaLine{event: true, past: d.past, running: running, when: p.when(d.parsedEvent, d.day, today, headings), text: strings.TrimSpace(d.title)}
 		if o.birthdays && headings {
 			// The day heading already names the date; a birthday is all-day.
 			line.when = ""
