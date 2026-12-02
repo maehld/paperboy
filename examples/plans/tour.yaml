@@ -3,9 +3,12 @@
 # The triggers bring a page to the front while a condition holds. A missing
 # value never matches, so the tour continues. `glukose-kinder` is the page with
 # the smiley in the rotation. `glukose`, `glukose-profil` and `netzwerk` are
-# hidden: they are not in the rotation, and a trigger or the operator shows
-# them. All count as demand, so the plugins keep polling for the profile and
-# the network state.
+# never visible: only a trigger or the operator shows them. `wetter` is in the
+# rotation only during the `day` window. All count as demand, so the plugins
+# keep polling for the profile and the network state.
+windows:
+  day: { from: "07:00", to: "22:00" }
+
 pages:
   - uebersicht
   - status
@@ -17,7 +20,7 @@ pages:
   - unterwegs
   - woche
   - kalender
-  - wetter
+  - { page: wetter, visible: day }
   - himmel
   - laden
   - auto
@@ -32,15 +35,15 @@ pages:
   - countdown
   - geburtstage
   - drucker
-  - { page: glukose, hidden: true }
-  - { page: glukose-profil, hidden: true }
-  - { page: netzwerk, hidden: true }
+  - { page: glukose, visible: never }
+  - { page: glukose-profil, visible: never }
+  - { page: netzwerk, visible: never }
 
 on_refresh: cycle
 refresh:
   default: 30m
   windows:
-    - { from: "07:00", to: "22:00", interval: 10m }
+    - { window: day, interval: 10m }
 
 triggers:
   - when: { value: prusalink/state, is: [printing, paused] }

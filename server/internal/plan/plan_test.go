@@ -8,18 +8,22 @@ import (
 )
 
 const samplePlan = `
+windows:
+  day:   { from: "08:00", to: "16:00" }
+  night: { from: "22:00", to: "06:00" }
+
 pages:
   - energie
   - prusa
   - wetter
-  - { page: zucker, hidden: true }
+  - { page: zucker, visible: never }
 
 on_refresh: cycle
 refresh:
   default: 1h
   windows:
-    - { from: "08:00", to: "16:00", interval: 10m }
-    - { from: "22:00", to: "06:00", interval: 30m }
+    - { window: day, interval: 10m }
+    - { window: night, interval: 30m }
 
 triggers:
   - when: { value: dexcom/state, is: [low, urgent] }
@@ -35,6 +39,12 @@ triggers:
   - when: [{ value: date, from: "2026-12-24" }]
     page: wetter
 `
+
+// clk helps a test build a span by hand.
+func clk(minutes int) *Clock {
+	c := Clock(minutes)
+	return &c
+}
 
 // berlin is the timezone used by the tests; plans get it from the
 // configuration (ADR 0033).
@@ -69,11 +79,11 @@ func TestParse(t *testing.T) {
 	if p.Mode() != RefreshCycle {
 		t.Fatalf("mode: %q", p.Mode())
 	}
-	if p.Pages[0].Hidden || p.Pages[1].Hidden || p.Pages[2].Hidden || !p.Pages[3].Hidden {
-		t.Fatalf("hidden: %+v", p.Pages)
+	if p.Pages[0].Visible.Never || p.Pages[1].Visible.Never || p.Pages[2].Visible.Never || !p.Pages[3].Visible.Never {
+		t.Fatalf("visibility: %+v", p.Pages)
 	}
 	if p.Pages[3].Name != "zucker" {
-		t.Fatalf("hidden page: %+v", p.Pages[3])
+		t.Fatalf("never page: %+v", p.Pages[3])
 	}
 	// One condition may be written as a mapping, several as a list.
 	if len(p.Triggers[0].When) != 1 || p.Triggers[0].When[0].Value != "dexcom/state" {
@@ -82,8 +92,11 @@ func TestParse(t *testing.T) {
 	if len(p.Triggers[1].When) != 2 || len(p.Triggers[1].When[1].Is) != 1 {
 		t.Fatalf("trigger 2: %+v", p.Triggers[1])
 	}
-	if len(p.Refresh.Windows) != 2 || p.Refresh.Windows[1].From != Clock(22*60) {
+	if len(p.Refresh.Windows) != 2 || p.Refresh.Windows[1].Window != "night" {
 		t.Fatalf("windows: %+v", p.Refresh.Windows)
+	}
+	if len(p.Windows) != 2 || p.Windows["night"].From == nil || *p.Windows["night"].From != Clock(22*60) {
+		t.Fatalf("named windows: %+v", p.Windows)
 	}
 	if len(p.Triggers[2].When) != 1 || p.Triggers[2].When[0].Kind() != ConditionTime {
 		t.Fatalf("time condition: %+v", p.Triggers[2])
@@ -172,11 +185,11 @@ func TestUntilNextChange(t *testing.T) {
 		{at(t, 2026, time.October, 21, 12, 0), 4 * time.Hour},    // to 16:00
 		{at(t, 2026, time.October, 21, 21, 59), 1 * time.Minute}, // to 22:00
 	} {
-		if got := p.UntilNextChange(tc.when); got != tc.want {
+		if got := p.UntilNextChange(tc.when, "", nil); got != tc.want {
 			t.Fatalf("%s: got %s, want %s", tc.when.Format("Mon 15:04"), got, tc.want)
 		}
 	}
-	if got := parse(t, "pages: [a]").UntilNextChange(at(t, 2026, time.October, 21, 12, 0)); got != 0 {
+	if got := parse(t, "pages: [a]").UntilNextChange(at(t, 2026, time.October, 21, 12, 0), "", nil); got != 0 {
 		t.Fatalf("no schedule: %s", got)
 	}
 	// A trigger window and a date also wake the device.
@@ -188,13 +201,13 @@ triggers:
   - when: [{ value: date, from: "2026-10-22" }]
     page: a
 `)
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 5, 50)); got != 10*time.Minute {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 5, 50), "", nil); got != 10*time.Minute {
 		t.Fatalf("trigger start: %s", got)
 	}
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 8, 50)); got != 10*time.Minute {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 8, 50), "", nil); got != 10*time.Minute {
 		t.Fatalf("trigger end: %s", got)
 	}
-	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 20, 0)); got != 4*time.Hour {
+	if got := triggers.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", nil); got != 4*time.Hour {
 		t.Fatalf("date start: %s", got)
 	}
 	// A weekday changes at local midnight, so a plan with that condition wakes
@@ -205,10 +218,10 @@ triggers:
   - when: [{ value: weekday, is: [mon, tue] }]
     page: a
 `)
-	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 20, 0)); got != 4*time.Hour {
+	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 20, 0), "", nil); got != 4*time.Hour {
 		t.Fatalf("weekday midnight: %s", got)
 	}
-	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 0, 0)); got != 24*time.Hour {
+	if got := weekdays.UntilNextChange(at(t, 2026, time.October, 21, 0, 0), "", nil); got != 24*time.Hour {
 		t.Fatalf("weekday at midnight: %s", got)
 	}
 }
@@ -216,17 +229,17 @@ triggers:
 func TestEffective(t *testing.T) {
 	p := parse(t, samplePlan)
 	want := []string{"energie", "prusa", "wetter"}
-	if got := p.Effective(""); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := p.Effective("", at(t, 2026, time.October, 21, 12, 0)); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("without trigger: %v", got)
 	}
 	// The trigger page keeps its declared place.
 	want = []string{"energie", "prusa", "wetter", "zucker"}
-	if got := p.Effective("zucker"); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := p.Effective("zucker", at(t, 2026, time.October, 21, 12, 0)); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("with trigger: %v", got)
 	}
 	// A visible trigger page does not appear twice.
 	want = []string{"energie", "prusa", "wetter"}
-	if got := p.Effective("prusa"); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := p.Effective("prusa", at(t, 2026, time.October, 21, 12, 0)); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible trigger: %v", got)
 	}
 }
@@ -354,7 +367,7 @@ func TestParseErrors(t *testing.T) {
 		want string
 	}{
 		{"no pages", "on_refresh: cycle\n", "pages missing"},
-		{"all hidden", "pages: [{page: a, hidden: true}]\n", "every page is hidden"},
+		{"all never", "pages: [{page: a, hidden: true}]\n", "no page is ever visible"},
 		{"duplicate page", "pages: [a, a]\n", "duplicate page"},
 		{"bad page name", "pages: [A]\n", "only a-z, 0-9 and -"},
 		{"bad mode", "pages: [a]\non_refresh: rotate\n", "expected cycle, first or current"},
@@ -406,7 +419,7 @@ func TestJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &back); err != nil {
 		t.Fatal(err)
 	}
-	if got := back.Effective("zucker"); strings.Join(got, ",") != "energie,prusa,wetter,zucker" {
+	if got := back.Effective("zucker", at(t, 2026, time.October, 21, 12, 0)); strings.Join(got, ",") != "energie,prusa,wetter,zucker" {
 		t.Fatalf("pages: %v", got)
 	}
 	if back.Refresh.Windows[1].Interval != Duration(30*time.Minute) {

@@ -33,10 +33,11 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi or charset, power, rotation | display, panel, profile, device type |
 | **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
 | **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
-| **plan** | The pages, the refresh schedule and the triggers of one device | playlist, schedule |
-| **hidden page** | A page of a plan that is not in the rotation; only a trigger shows it | disabled page, parked page |
+| **plan** | The windows, the pages, the refresh schedule and the triggers of one device | playlist, schedule |
+| **window** | A named part of the day in a plan: `from`, `to` and optional `weekdays`; pages and the refresh schedule name it | period, span, slot |
+| **visible page** | A page of a plan that the rotation contains at the moment: `visible` gives it `always`, `never` or windows; a trigger shows a page that is not visible | shown page, hidden page |
 | **on_refresh** | What a timed refresh shows: `cycle`, `first` or `current`; it also resolves a page that left the list | rotate, paging mode |
-| **refresh window** | A part of the day with its own interval: `from`, `to` and `interval`; the next edge caps the sleep | slot, period |
+| **refresh window** | A refresh entry: a window and its `interval`; the next edge caps the sleep | slot, period |
 | **trigger** | One entry of a plan: conditions in `when`, a target page and an optional `alert`, in order | rule, alert rule |
 | **alert** | A signal through the device: a trigger's `once` when it starts and `refresh` on every sync without input while it holds, or a manual request that waits for the next sync; the device decides between beep, LED and backlight | alarm, tone, beep |
 | **alert_methods** | The methods a device may use for an alert: a list of `beep` and `blink`; omitted or empty = silent | outputs, signals |

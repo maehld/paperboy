@@ -61,7 +61,7 @@ func TestPlanEditor(t *testing.T) {
 		`"devices":[{"id":"test","display":"small"}]`,
 		`"displays":["small"]`,
 		`<script src="/ui/plan-editor.js"></script>`,
-		`id="pages"`, `id="triggers"`, `id="devices"`,
+		`id="pages"`, `id="triggers"`, `id="devices"`, `id="window-list"`,
 		`href="/ui/pages"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -174,5 +174,52 @@ func TestEditorOverviewPlans(t *testing.T) {
 	}
 	if strings.Contains(body, "/ui/plans/broken") {
 		t.Fatalf("a broken plan is offered:\n%s", body)
+	}
+}
+
+// TestPlanEditorWarnsAboutOldKeys reads the keys that visible replaces, warns
+// about them and writes the new form on the next save (ADR 0192).
+func TestPlanEditorWarnsAboutOldKeys(t *testing.T) {
+	s := planEditorServer(t)
+	var read struct {
+		Hash     string     `json:"hash"`
+		Plan     *plan.Plan `json:"plan"`
+		Warnings []string   `json:"warnings"`
+	}
+	if rec := request(t, s, http.MethodGet, "/api/plans/tour", nil, &read); rec.Code != http.StatusOK || read.Plan == nil {
+		t.Fatalf("read: %d %s", rec.Code, rec.Body)
+	}
+	if len(read.Warnings) != 2 {
+		t.Fatalf("warnings: %v", read.Warnings)
+	}
+	for _, warning := range read.Warnings {
+		if !strings.Contains(warning, "hidden") && !strings.Contains(warning, "0700-2200") {
+			t.Fatalf("warning: %q", warning)
+		}
+	}
+	// The script shows the note; the page data carries the new key already.
+	view := request(t, s, http.MethodGet, "/ui/plans/tour", nil, nil).Body.String()
+	if !strings.Contains(view, `id="plan-note"`) {
+		t.Fatalf("plan editor lacks the note: %s", view)
+	}
+	if rec := request(t, s, http.MethodPut, "/api/plans/tour", planSave{Hash: read.Hash, Plan: read.Plan}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(filepath.Join(s.config().Plans, "tour.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, want := range []string{
+		"windows:\n  0700-2200: {from: \"07:00\", to: \"22:00\"}\n",
+		"- {window: 0700-2200, interval: 10m}",
+		"{page: lcd, visible: never}",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("saved plan misses %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "hidden") {
+		t.Fatalf("saved plan still writes hidden:\n%s", out)
 	}
 }

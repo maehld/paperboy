@@ -68,7 +68,7 @@ func writePageFile(t *testing.T, path, content string) {
 
 // testPlan exercises the rotation, the hidden trigger page and the day window.
 const testPlan = `
-pages: [eins, zwei, drei, vier, {page: alarm, hidden: true}]
+pages: [eins, zwei, drei, vier, {page: alarm, visible: never}]
 on_refresh: cycle
 refresh:
   default: 30m
@@ -313,7 +313,7 @@ func TestPlanTriggerPins(t *testing.T) {
 // leaves the rotation and on_refresh is cycle.
 func TestPlanTriggerEndCycle(t *testing.T) {
 	s, now := planServer(t, `
-pages: [eins, zwei, {page: alarm, hidden: true}, drei]
+pages: [eins, zwei, {page: alarm, visible: never}, drei]
 on_refresh: cycle
 triggers:
   - when: { value: fake/state, is: low }
@@ -329,6 +329,53 @@ triggers:
 	// alarm sat between zwei and drei: cycle continues with drei.
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/drei/") {
 		t.Fatalf("cycle after the trigger: %q", got)
+	}
+}
+
+// TestPlanVisibilityRotation follows a page through its window: the cursor
+// hands over when the window ends and a shown page that leaves the rotation
+// caps the sleep (ADR 0192).
+func TestPlanVisibilityRotation(t *testing.T) {
+	s, now := planServer(t, `
+windows:
+  day: { from: "07:03", to: "19:03" }
+pages: [eins, {page: zwei, visible: day}, drei]
+`)
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("first page: %q", got)
+	}
+	if got := pagePath(press(t, s, dev, buttonNext)); !strings.Contains(got, "/zwei/") {
+		t.Fatalf("next page: %q", got)
+	}
+	// Two pages that an always page shows at the same moment: the alignment
+	// gives 19:00, the window edge at 19:03 is behind it.
+	*now = time.Date(2026, time.October, 21, 18, 55, 0, 0, time.UTC)
+	out := displayPage(t, s, dev)
+	if refresh := out["refresh_s"].(float64); refresh != 480 {
+		t.Fatalf("a leaving page must cap the sleep at the edge: %v s", refresh)
+	}
+	s.mu.Lock()
+	s.state["AABBCCDDEE01"].PageName = "eins"
+	s.mu.Unlock()
+	out = displayPage(t, s, dev)
+	if got := pagePath(out); !strings.Contains(got, "/eins/") {
+		t.Fatalf("current keeps the page: %q", got)
+	}
+	if refresh := out["refresh_s"].(float64); refresh != 300 {
+		t.Fatalf("a page that stays must not cap the sleep: %v s", refresh)
+	}
+	// 19:03 ends the window; zwei leaves the rotation and current hands over to
+	// its next declared page instead of jumping to page one.
+	s.mu.Lock()
+	s.state["AABBCCDDEE01"].PageName = "zwei"
+	s.mu.Unlock()
+	*now = time.Date(2026, time.October, 21, 19, 3, 0, 0, time.UTC)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/drei/") {
+		t.Fatalf("after the window: %q", got)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.PageName != "drei" {
+		t.Fatalf("state: %+v", st)
 	}
 }
 
@@ -641,7 +688,7 @@ func TestResolvePlanDoesNotNeedTheStateLock(t *testing.T) {
 	go func() { done <- s.resolvePlan(cfg, d, *now, nil) }()
 	select {
 	case res := <-done:
-		if res.plan == nil || len(res.effective("")) != 4 {
+		if res.plan == nil || len(res.effective("", *now)) != 4 {
 			t.Fatalf("resolution under a held lock: %+v", res)
 		}
 	case <-time.After(2 * time.Second):
@@ -658,7 +705,7 @@ func TestResolvePlanSkipsMissingPages(t *testing.T) {
 	cfg := s.config()
 	d := &cfg.Devices[0]
 	res := s.resolvePlan(cfg, d, *now, nil)
-	pages := res.effective("")
+	pages := res.effective("", *now)
 	if len(pages) != 2 || pages[0] != "eins" || pages[1] != "zwei" {
 		t.Fatalf("fitting pages: %+v", pages)
 	}
@@ -873,6 +920,55 @@ func TestPageRoles(t *testing.T) {
 	for _, c := range cases {
 		if got := pageRoles(c.buttons, c.holds); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestPlanFirstWatchesTheDevicePage checks that on_refresh: first wakes at a
+// visibility edge that changes the first page the device shows. A page its
+// display type does not serve must not hide that change (ADR 0192).
+func TestPlanFirstWatchesTheDevicePage(t *testing.T) {
+	s, now := planServer(t, `
+windows:
+  day: { from: "06:03", to: "22:03" }
+pages: [textseite, {page: zwei, visible: day}, drei]
+on_refresh: first
+`)
+	dev := planDevice(t, s)
+	// textseite is a text page and does not fit the image display, so the first
+	// page of the device is drei until zwei joins the rotation at 06:03.
+	*now = time.Date(2026, time.October, 21, 6, 1, 0, 0, time.UTC)
+	out := displayPage(t, s, dev)
+	if got := pagePath(out); !strings.Contains(got, "/drei/") {
+		t.Fatalf("first page of the device: %q", got)
+	}
+	if refresh := out["refresh_s"].(float64); refresh != 120 {
+		t.Fatalf("the first page changes at 06:03, so the sleep must cap at 120 s: %v s", refresh)
+	}
+}
+
+// TestPlanWindowEndHandsOver checks the cursor resolution of the other modes
+// when a window ends (ADR 0192).
+func TestPlanWindowEndHandsOver(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{
+		{"cycle", "/drei/"},
+		{"first", "/eins/"},
+	} {
+		s, now := planServer(t, `
+windows:
+  day: { from: "07:00", to: "19:00" }
+pages: [eins, {page: zwei, visible: day}, drei]
+on_refresh: `+tc.mode+`
+`)
+		dev := planDevice(t, s)
+		displayPage(t, s, dev)
+		press(t, s, dev, buttonNext)
+		*now = time.Date(2026, time.October, 21, 19, 0, 0, 0, time.UTC)
+		if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, tc.want) {
+			t.Fatalf("%s after the window: %q, want %q", tc.mode, got, tc.want)
 		}
 	}
 }

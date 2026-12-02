@@ -79,6 +79,7 @@ The content model: what a page is, what draws in it and when it is shown. See [`
 | [0130](0130-what-a-plan-refresh-does.md) | What a plan refresh does | Accepted, implemented; replaces `rotate` of [ADR-0025](0025-plaene-je-display.md) with `on_refresh`, removes `defaults.page_timeout` and its extra wake; a rule change always starts at the first page |
 | [0131](0131-a-plan-rule-alerts-the-device.md) | A plan rule alerts the device | Accepted, implemented; adds `alert: once` and `alert: refresh` to a rule and `beep`/`blink` to the sync answer, with one script per method in each hardware type |
 | [0138](0138-resolve-plans-outside-the-state-lock.md) | Resolve plans and pages outside the state lock | Accepted, implemented; moves plan loading, rule selection and page reads before the state lock |
+| [0192](0192-visible-windows-give-a-plan-its-rotation.md) | Visible windows give a plan its rotation | Accepted, implemented; supersedes points 1 and 7 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the hidden page), amends its lost cursor, its refresh and sleep boundaries and the cursor of [ADR-0133](0133-the-page-cursor-holds-the-page.md), names windows once and keeps `hidden` readable for one release |
 
 ## Devices and the device protocol
 

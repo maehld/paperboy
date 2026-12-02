@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,15 +26,16 @@ var planViewTmpl = pageTemplate("plan", planViewTemplate, nil)
 const atLayout = "2006-01-02T15:04"
 
 type planViewPage struct {
-	Name      string
-	Hidden    bool
-	ImageURL  string   // image displays: the page preview
-	Width     int      // preview size in pixels
-	Height    int      //
-	Text      []string // text displays: the rendered lines
-	Skipped   string   // reason the device skips the page for its display type
-	Error     string   // page file or render error; the device shows a notice
-	Triggered bool     // a trigger shows this page now
+	Name       string
+	Visible    string   // always, never or the window names
+	InRotation bool     // the page belongs to the rotation at the selected time
+	ImageURL   string   // image displays: the page preview
+	Width      int      // preview size in pixels
+	Height     int      //
+	Text       []string // text displays: the rendered lines
+	Skipped    string   // reason the device skips the page for its display type
+	Error      string   // page file or render error; the device shows a notice
+	Triggered  bool     // a trigger shows this page now
 }
 
 // planViewTrigger is one trigger of the plan and whether it matches the values
@@ -76,7 +78,8 @@ type planView struct {
 	Next       string // next window edge and the interval behind it
 	Trigger    string // page the device would show because of a trigger
 	Triggered  bool
-	Error      string // plan missing, broken or not configured
+	Error      string   // plan missing, broken or not configured
+	Warnings   []string // keys of an older plan file that still work (ADR 0192)
 	Pages      []planViewPage
 	Triggers   []planViewTrigger
 }
@@ -147,8 +150,9 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 	values := s.evaluatePlanValues(r.Context(), cfg, p, dev.Profile, dev)
 	res := s.resolvePlan(cfg, dev, at, values)
 	view.Trigger, view.Triggered = res.trigger, res.trigger != ""
+	view.Warnings = p.Warnings
 	view.Interval = intervalText(int(atInterval(dev, p, at) / time.Second))
-	if until := p.UntilNextChange(at); until > 0 {
+	if until := p.NextChange(at); until > 0 {
 		next := at.Add(until)
 		view.Next = next.Format("Mon 15:04")
 		var parts []string
@@ -160,6 +164,9 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 				parts = append(parts, tr.Page)
 				break
 			}
+		}
+		if change := rotationChange(p, at, next); change != "" {
+			parts = append(parts, change)
 		}
 		if len(parts) > 0 {
 			view.Next += " → " + strings.Join(parts, " · ")
@@ -193,7 +200,8 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, pg := range p.Pages {
 		vp := s.planViewPage(cfg, dev.ID, dev.Profile, pg.Name, text, at)
-		vp.Hidden = pg.Hidden
+		vp.Visible = pg.Visible.Label()
+		vp.InRotation = p.InRotation(pg.Name, at)
 		vp.Triggered = pg.Name == res.trigger
 		view.Pages = append(view.Pages, vp)
 	}
@@ -244,6 +252,34 @@ func (s *Server) writePlanView(w http.ResponseWriter, view planView) {
 	if err := planViewTmpl.Execute(w, view); err != nil {
 		slog.Error("plan view rendering failed", "error", err)
 	}
+}
+
+// rotationChange names the pages that enter and leave the rotation between two
+// moments, so the preview explains a window edge (ADR 0192).
+func rotationChange(p *plan.Plan, from, to time.Time) string {
+	before, after := p.Effective("", from), p.Effective("", to)
+	var in, out []string
+	for _, name := range after {
+		if !slices.Contains(before, name) {
+			in = append(in, name)
+		}
+	}
+	for _, name := range before {
+		if !slices.Contains(after, name) {
+			out = append(out, name)
+		}
+	}
+	if len(in) == 0 && len(out) == 0 {
+		return ""
+	}
+	var parts []string
+	if len(in) > 0 {
+		parts = append(parts, "in "+strings.Join(in, ", "))
+	}
+	if len(out) > 0 {
+		parts = append(parts, "out "+strings.Join(out, ", "))
+	}
+	return "rotation " + strings.Join(parts, ", ")
 }
 
 // windowText writes a window of the day for reading: "07:00–09:00".

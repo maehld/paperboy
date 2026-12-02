@@ -99,15 +99,17 @@ The plugin names in the pages are the file names under `config/plugins/`;
 
 `plans/standard.yaml` pages through its pages and keeps the day fast and the
 night quiet: the refresh is 30 minutes, with a 10-minute window from 07:00 to
-22:00. Copy it into the `config/plans/` directory of your instance and point a device
+22:00. Its `day` window also keeps `wetter` in the rotation only during that
+time. Copy it into the `config/plans/` directory of your instance and point a device
 at it with `plan: standard`. Its commented trigger shows a glucose page while
 `dexcom/state` is low or urgent.
 
 `plans/tour.yaml` rotates through every example page and so through all
 shipped plugins: it shows the glucose page while `dexcom/state` is out of its
 band, the network page while `unifi/state` is degraded, brings `unterwegs` to
-the front on weekday mornings, and refreshes every 10 minutes during the day
-and every 30 minutes at night.
+the front on weekday mornings, refreshes every 10 minutes during the day and
+every 30 minutes at night, and keeps three pages out of the rotation for a
+trigger.
 
 `displays/e1001.yaml`, `displays/sticky.yaml`, `displays/e1003.yaml` and
 `displays/lcd2004.yaml` are four display types ([ADR 0071](../docs/adr/0071-display-types-in-files-of-their-own.md)): an 800 x 480 ePaper

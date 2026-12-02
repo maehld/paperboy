@@ -503,7 +503,9 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <button id="reload" type="button"></button><button id="save" type="button"></button>
 <div id="pages"></div><select id="add-page-select"></select><button id="add-page" type="button"></button><div id="page-warnings"></div>
 <button id="add-window" type="button"></button><input id="refresh-default"><select id="on-refresh"><option value="current">current</option></select>
-<div id="windows"></div><div id="refresh-warnings"></div>
+<div id="refresh-windows-list"></div><div id="refresh-warnings"></div>
+<button id="add-window-def" type="button"></button><div id="window-list"></div><div id="window-warnings"></div>
+<div id="plan-note"></div>
 <button id="add-trigger" type="button"></button><div id="triggers"></div><div id="trigger-warnings"></div>
 <div id="devices"></div>
 <script id="plan-data" type="application/json">${JSON.stringify(data)}</script>
@@ -681,12 +683,52 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   drop();
   check(order().join(",") === "b,c,a", "a drag after a lost pointerup over a gap gave " + order().join(","));
 
+  // A window definition, a rename and a page visibility reach the file
+  // (ADR 0192). The rename must move the page chips with it.
+  window.document.getElementById("add-window-def").click();
+  await sleep(10);
+  const windowName = window.document.querySelector("#window-list input[type=text]");
+  check(!!windowName && windowName.value === "window-1", "the window panel did not add a window");
+  if (windowName) {
+    windowName.value = "hell";
+    windowName.dispatchEvent(new window.Event("change"));
+    await sleep(10);
+  }
+  const chips = Array.from(rows()[2].querySelectorAll(".vis label")).map((label) => label.textContent);
+  check(chips.includes("hell"), "the page row lost the renamed window: " + chips.join(","));
+  const never = Array.from(rows()[2].querySelectorAll(".vis label")).find((label) => label.textContent === "never");
+  check(!!never, "the page row has no never choice");
+  if (never) never.querySelector("input").click();
+  await sleep(10);
+  window.document.getElementById("save").click();
+  await sleep(30);
+  const saved = lastPut ? JSON.stringify(lastPut.plan) : "";
+  check(saved.includes('"visible":"never"'), "the save lost the page visibility: " + saved);
+  check(!!lastPut && lastPut.plan.windows && lastPut.plan.windows.hell !== undefined, "the save lost the window: " + saved);
+
+  // Removing the window drops it from the page chips and the saved plan.
+  const chip = Array.from(rows()[2].querySelectorAll(".vis label")).find((label) => label.textContent === "hell");
+  check(!!chip, "the page row lost the renamed window");
+  if (chip) chip.querySelector("input").click();
+  await sleep(10);
+  const remove = window.document.querySelector("#window-list .entry-head button");
+  check(!!remove, "the window row has no remove button");
+  if (remove) remove.click();
+  await sleep(10);
+  const after = Array.from(rows()[2].querySelectorAll(".vis label")).map((label) => label.textContent);
+  check(!after.includes("hell"), "a removed window stayed on the page: " + after.join(","));
+  check(!!window.document.querySelector("#window-list .hint"), "the window panel kept a row after the removal");
+  window.document.getElementById("save").click();
+  await sleep(30);
+  const savedDeleted = lastPut ? JSON.stringify(lastPut.plan) : "";
+  check(!savedDeleted.includes("hell"), "the save kept the removed window: " + savedDeleted);
+
   for (const failure of failures) problems.push(failure);
   if (problems.length) {
     for (const problem of problems) console.error(problem);
     process.exitCode = 1;
   } else {
-    console.log("plan-editor.js reordered pages by drag and kept ↑/↓");
+    console.log("plan-editor.js reordered pages by drag, renamed a window and saved the visibility");
   }
   dom.window.close();
 }
