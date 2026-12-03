@@ -444,7 +444,7 @@ type deviceAPIInfo struct {
 func (d deviceInfo) api() deviceAPIInfo {
 	st := d.deviceState
 	// The state keeps a month for the editor, but the list keeps the last week
-	// that it carried before the history grew (ADR 0197).
+	// that it carried before the history grew (ADR 0198).
 	return deviceAPIInfo{
 		ID: d.ID, Type: d.Type, MAC: d.MAC, Profile: d.Profile, Plan: d.Plan,
 		Registered: d.Registered, Status: d.Status, LastPageURL: d.LastPageURL,

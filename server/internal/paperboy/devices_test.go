@@ -66,7 +66,7 @@ func TestDevicesAPINamesOnlyKnownFields(t *testing.T) {
 }
 
 // TestDevicesAPIBatteryHistoryKeepsAWeek keeps the list payload at its old
-// size while the state holds a month for the editor (ADR 0197).
+// size while the state holds a month for the editor (ADR 0198).
 func TestDevicesAPIBatteryHistoryKeepsAWeek(t *testing.T) {
 	s, now := planServer(t, fastPlan)
 	key, err := deviceStateKey(planDeviceMAC)
