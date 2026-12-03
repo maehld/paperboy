@@ -342,6 +342,7 @@ type dashboardDevice struct {
 	Refused       string   // why that request was refused, empty when it was not
 	Problem       string   // why the device cannot sync, empty when it can (ADR 0079)
 	Error         string   // last render or plan error
+	Stale         string   // stale widgets of the last page (ADR 0196)
 	VirtualURL    string   // the plan as a virtual display, empty without a plan (ADR 0091)
 }
 
@@ -491,6 +492,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		Signal:        alertQueuedText(d.PendingAlert, now, loc),
 		Problem:       d.Problem,
 		Error:         d.LastError,
+		Stale:         d.LastStale,
 		VirtualURL:    virtualURL(d.Plan, d.Profile, statusBar),
 	}
 }

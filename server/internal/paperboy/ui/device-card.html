@@ -53,6 +53,7 @@
   {{end}}
   {{if .Problem}}<p class="error">{{.Problem}} · <a href="/ui/devices/{{.ID}}">edit the device file</a></p>{{end}}
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Stale}}<p class="hint">Stale widgets: {{.Stale}}</p>{{end}}
 </section>
 {{end}}
 

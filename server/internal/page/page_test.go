@@ -199,10 +199,6 @@ func TestRenderImageComposesCells(t *testing.T) {
 	if gray(img, 99, 130) != 0 {
 		t.Error("divider between cells missing")
 	}
-	// A stale widget adds the notice bar at the bottom.
-	if gray(img, 2, 198) != 0 {
-		t.Error("stale bar missing")
-	}
 }
 
 const statusBarPage = `
@@ -350,6 +346,150 @@ func TestRenderImageStatusBar(t *testing.T) {
 	d.StatusBar = &StatusBar{Height: 400}
 	if err := tmpl.Fits(d); err == nil {
 		t.Error("a status bar higher than the display fits")
+	}
+}
+
+// TestRenderImageStaleTurnsStatusBarIntoMessage marks the status bar request
+// with the stale message and drops the separate banner (ADR 0196).
+func TestRenderImageStaleTurnsStatusBarIntoMessage(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batches []Batch
+	src := func(b Batch) []Result {
+		batches = append(batches, b)
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: w.Widget != "status-bar"}
+		}
+		return out
+	}
+	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	rendered, err := tmpl.RenderImageLayout(d, Context{Widgets: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rendered.Stale) == 0 || !rendered.StatusBarShown {
+		t.Fatalf("render facts: %+v", rendered)
+	}
+	if len(batches) != 2 || len(batches[1].Widgets) == 0 {
+		t.Fatalf("expected a second pass for the message: %d", len(batches))
+	}
+	bar := batches[1].Widgets[0]
+	message, _ := bar.Args["message"].(string)
+	if bar.Plugin != "paperboy" || bar.Widget != "status-bar" ||
+		bar.Args["message_kind"] != "stale" || !strings.Contains(message, "Veraltet") {
+		t.Fatalf("stale status bar request: %+v", bar)
+	}
+}
+
+// TestRenderImageMessageForcesHiddenStatusBar activates the bar for a message
+// and gives the grid the smaller area on the second pass (ADR 0196).
+func TestRenderImageMessageForcesHiddenStatusBar(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage + "status_bar: false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batches []Batch
+	src := func(b Batch) []Result {
+		batches = append(batches, b)
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)),
+				Stale: w.Widget != "status-bar"}
+		}
+		return out
+	}
+	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	if _, err := tmpl.RenderImage(d, Context{Widgets: src}); err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) != 2 || len(batches[0].Widgets) != 2 || len(batches[1].Widgets) != 3 {
+		t.Fatalf("batches: %d, %d", len(batches), len(batches[1].Widgets))
+	}
+	if batches[1].Widgets[0].Widget != "status-bar" || batches[1].Widgets[0].Args["message_kind"] != "stale" {
+		t.Fatalf("forced status bar: %+v", batches[1].Widgets[0])
+	}
+	if batches[1].Widgets[1].Height >= batches[0].Widgets[0].Height {
+		t.Fatalf("the grid did not shrink: %d >= %d", batches[1].Widgets[1].Height, batches[0].Widgets[0].Height)
+	}
+}
+
+// TestRenderImageBatteryMessageShowsBarWhenHidden covers a message that is
+// known before the render, such as the low battery warning.
+func TestRenderImageBatteryMessageShowsBarWhenHidden(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage + "status_bar: false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Batch
+	src := func(b Batch) []Result {
+		got = b
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: w.Widget != "status-bar"}
+		}
+		return out
+	}
+	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	rendered, err := tmpl.RenderImageLayout(d, Context{Message: "Akku schwach", MessageKind: "battery", Widgets: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Widgets) != 3 || got.Widgets[0].Widget != "status-bar" ||
+		got.Widgets[0].Args["message_kind"] != "battery" || got.Widgets[0].Args["battery_warn"] != true {
+		t.Fatalf("battery message: %+v", got.Widgets)
+	}
+	if len(rendered.Stale) == 0 {
+		t.Fatal("the battery message must not hide the stale facts")
+	}
+}
+
+// TestRenderImageStaleFallsBackWhenForcedBarDoesNotFit keeps the valid first
+// pass when a hidden bar cannot be activated (ADR 0196).
+func TestRenderImageStaleFallsBackWhenForcedBarDoesNotFit(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage + "status_bar: false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := func(b Batch) []Result {
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: true}
+		}
+		return out
+	}
+	d := Display{Width: 400, Height: 20, Levels: 4, PPI: 72, StatusBar: &StatusBar{Height: 24}}
+	rendered, err := tmpl.RenderImageLayout(d, Context{Widgets: src})
+	if err != nil || rendered.Image == nil || rendered.StatusBarShown {
+		t.Fatalf("fallback render: %+v %v", rendered, err)
+	}
+	if len(rendered.Stale) == 0 {
+		t.Fatal("the first pass lost its stale facts")
+	}
+}
+
+// TestRenderImageStaleWithoutBarLeavesTheMessageOut covers a programmatic
+// profile that has no status bar. Real image types always have one.
+func TestRenderImageStaleWithoutBarLeavesTheMessageOut(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := func(b Batch) []Result {
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: true}
+		}
+		return out
+	}
+	rendered, err := tmpl.RenderImageLayout(Display{Width: 400, Height: 200, Levels: 4, PPI: 72}, Context{Widgets: src})
+	if err != nil || rendered.Image == nil || rendered.StatusBarShown {
+		t.Fatalf("barless render: %+v %v", rendered, err)
+	}
+	if len(rendered.Stale) == 0 {
+		t.Fatal("the render lost its stale facts")
 	}
 }
 

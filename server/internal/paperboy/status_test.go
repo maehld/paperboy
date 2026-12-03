@@ -202,6 +202,16 @@ func TestSelectedDeviceIDsAndScope(t *testing.T) {
 	if got := statusKey("small", "status", selected, nil, true, status); got != "small/status/footer" {
 		t.Errorf("footer cache key: %q", got)
 	}
+	if got := statusMessageKey("", "", nil); got != "" {
+		t.Errorf("fresh page message key: %q", got)
+	}
+	if got := statusMessageKey("", "", []string{"calendar/agenda"}); got == "" ||
+		got == statusMessageKey("", "", []string{"weather/current"}) {
+		t.Errorf("stale message key: %q", got)
+	}
+	if got := statusMessageKey("Akku schwach", "battery", nil); got == "" {
+		t.Error("battery message key is empty")
+	}
 }
 
 func TestRenderedPagesByHash(t *testing.T) {

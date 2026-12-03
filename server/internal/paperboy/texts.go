@@ -36,8 +36,8 @@ func (t texts) pageError(name string) string {
 	return t.variant("Seite ", "Page ") + name
 }
 
-// lowBattery is the bar on a plan page. The remaining runtime is the estimate
-// of the battery history (ADR 0184); the bar leaves it out while there is none.
+// lowBattery is the message in the status bar. The remaining runtime is the estimate
+// of the battery history (ADR 0184); the message leaves it out while there is none.
 func (t texts) lowBattery(rest string) string {
 	text := t.variant("Akku schwach – bitte laden", "Battery low – please charge")
 	if rest == "" {
@@ -49,7 +49,7 @@ func (t texts) lowBattery(rest string) string {
 // actionTooSmall is the tile of a cell that cannot hold its options (ADR 0162).
 func (t texts) actionTooSmall() string { return t.variant("Feld zu klein", "Cell too small") }
 
-// actionFailed is the banner of a failed widget action (ADR 0162).
+// actionFailed is the status bar message of a failed widget action (ADR 0162).
 func (t texts) actionFailed(reason string) string {
 	text := t.variant("Aktion fehlgeschlagen", "Action failed")
 	if reason != "" {

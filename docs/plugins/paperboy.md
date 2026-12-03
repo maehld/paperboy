@@ -80,7 +80,20 @@ starts at `cells` row 0 outside the bar. A device puts the bar above or below
 the grid with `status_bar: header` or `status_bar: footer`. A page hides the
 bar with `status_bar: false`; a text display type has no status bar. The old
 `header` and `status_line` keys stay readable. The bar is one internal widget;
-a page does not place it.
+a page does not place it. Paperboy injects `message` and `battery_warn`
+(`message_kind` names its source) to replace the chrome: inline after the title
+when it fits, else the whole bar
+([ADR 0196](../adr/0196-the-status-bar-carries-the-messages.md)).
+
+| Stale widget | Low battery | Failed action |
+|---|---|---|
+| ![Stale message in the status bar](../images/status-bar/stale.png) | ![Low battery message in the status bar](../images/status-bar/battery.png) | ![Failed action in the status bar](../images/status-bar/action.png) |
+
+A narrow bar turns the whole bar into the message:
+
+![Failed action in a narrow status bar](../images/status-bar/action-narrow.png)
+
+Regenerate the images with `./scripts/status-bar-shots.sh`.
 
 ## Widgets
 

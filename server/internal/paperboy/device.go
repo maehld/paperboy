@@ -612,6 +612,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 			} else if served.err != nil {
 				st.LastError = shortError(served.err)
 			}
+			st.LastStale = strings.Join(served.stale, ", ")
 		}
 	}
 	s.mu.Unlock()

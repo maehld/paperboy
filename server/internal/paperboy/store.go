@@ -42,6 +42,9 @@ type deviceState struct {
 	Hardware     string                   `json:"hardware,omitempty"` // firmware image type, e.g. "sticky"
 	WakeReason   string                   `json:"wake_reason,omitempty"`
 	BatteryLevel string                   `json:"battery_level,omitempty"` // "", "warn" or "critical"
+	// LastStale lists the widgets of the last page that answered from an
+	// older result (ADR 0196). Empty when the page was fresh.
+	LastStale string `json:"last_stale,omitempty"`
 
 	// Charging episodes from the fuel gauge current (issue #205): the one that
 	// runs right now and the last one that finished.

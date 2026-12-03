@@ -235,9 +235,11 @@ func legacyActionOptions(spec plugin.ActionSpec, given map[string]any) (args []m
 // reason, so a broken plugin never costs the device its page (ADR 0162). A
 // plugin from protocol 10 answers its complete option list (ADR 0165); an
 // older plugin keeps the one-call-per-enum fallback.
-func (s *Server) resolveWidgetActions(ctx context.Context, cfg *Config, d *Device, tmpl *page.Template, now time.Time) []actionOption {
+func (s *Server) resolveWidgetActions(ctx context.Context, cfg *Config, d *Device, tmpl *page.Template, now time.Time, statusBar bool) []actionOption {
 	prof := cfg.Profiles[d.Profile]
-	rects := tmpl.Rects(s.displayFor(cfg, prof, d))
+	display := s.displayFor(cfg, prof, d)
+	display.StatusBarForced = statusBar
+	rects := tmpl.Rects(display)
 	desc := map[string]*plugin.Description{}
 	descErr := map[string]string{}
 	var jobs []actionJob

@@ -158,7 +158,8 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 // statusBar draws the fixed status bar of a display type: the page title
 // and its page indicator on the left, then temperature, humidity, clock and
 // battery right-aligned (ADR 0168). All text uses one size; the title is bold
-// and the battery gauge is a little smaller.
+// and the battery gauge is a little smaller. A message replaces the chrome:
+// inline after the title, else the whole bar (ADR 0196).
 func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
 	b := img.Rect
@@ -166,6 +167,34 @@ func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	if b.Dy()-2*pad < 4 || b.Dx()-2*pad < 4 {
 		return plugin.TooSmall(w)
 	}
+	title, items, battery := statusBarContent(req, a)
+	if message := a.String("message", ""); message != "" {
+		return drawStatusBarMessage(w, img, title, items, battery, message)
+	}
+	left := b.Min.X + pad
+	right := b.Max.X - pad
+	available := right - left
+	size := float64(b.Dy()) * 0.5
+	// All text shares one size. A crowded status bar steps the size down, so the
+	// title and the right group stay equal and readable.
+	for {
+		gap := max(2, int(size*0.5))
+		total := render.Measure(title, size, true) + statusBarRightWidth(items, battery, size, gap, b.Dy()-2*pad)
+		if len(items) == 0 && battery == nil || total <= available || size <= render.MinSize {
+			break
+		}
+		size--
+	}
+	gap := max(2, int(size*0.5))
+	baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
+	drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad)
+	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
+		max(right-left, 1), color.Black, render.Left)
+	return nil
+}
+
+// statusBarContent builds the title, the right group and the battery reading.
+func statusBarContent(req *plugin.Request, a plugin.Values) (string, []string, *plugin.BatteryStatus) {
 	title := req.Page.Title
 	if a.Bool("page_indicator", true) && req.Page.Count > 1 {
 		title += fmt.Sprintf(" %d/%d", req.Page.Number, req.Page.Count)
@@ -200,47 +229,106 @@ func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.
 			battery = dev.Battery
 		}
 	}
+	return title, items, battery
+}
+
+// statusBarRightWidth is the width of the right group at one text size.
+func statusBarRightWidth(items []string, battery *plugin.BatteryStatus, size float64, gap, innerHeight int) int {
+	width := 0
+	if battery != nil {
+		iconH := min(capHeight(size), float64(innerHeight))
+		width += int(iconH*2) + gap
+	}
+	for _, s := range items {
+		width += render.Measure(s, size, false) + gap
+	}
+	return width
+}
+
+// drawStatusBarRight draws the battery gauge and the right group.
+func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, baseline int, size float64, gap int, items []string, battery *plugin.BatteryStatus, warn bool, minX, innerHeight int) {
+	if battery != nil {
+		iconH := min(capHeight(size), float64(innerHeight))
+		iconW := int(iconH * 2)
+		if iconW >= 4 && int(iconH) >= 3 && *right-iconW-gap > minX {
+			r := image.Rect(*right-iconW, baseline-int(iconH), *right, baseline)
+			gauge := batteryGauge(battery)
+			if warn {
+				gauge.Level = "warn"
+			}
+			design.DrawBattery(img, r, gauge, 0)
+			*right -= iconW + gap
+		}
+	}
+	for _, s := range items {
+		statusBarText(img, s, size, baseline, right, gap, minX)
+	}
+}
+
+// drawStatusBarMessage lays the message inline after the title when it fits.
+// Otherwise the whole bar turns into the message (ADR 0196).
+func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title string, items []string, battery *plugin.BatteryStatus, message string) error {
+	a := w.Arg()
+	b := img.Rect
+	pad := w.Style.Padding
 	left := b.Min.X + pad
 	right := b.Max.X - pad
 	available := right - left
 	size := float64(b.Dy()) * 0.5
-	// All text shares one size. A crowded status bar steps the size down, so the
-	// title and the right group stay equal and readable.
-	for {
-		gap := max(2, int(size*0.5))
-		parts := len(items)
-		if battery != nil {
-			parts++
-		}
-		total := render.Measure(title, size, true) + parts*gap
-		for _, s := range items {
-			total += render.Measure(s, size, false)
-		}
-		if battery != nil {
-			total += int(capHeight(size)) * 2
-		}
-		if parts == 0 || total <= available || size <= render.MinSize {
-			break
-		}
-		size--
-	}
 	gap := max(2, int(size*0.5))
+	chipPad := max(3, int(size*0.3))
+	messageWidth := render.Measure(message, size, false) + 2*chipPad
+	rightWidth := statusBarRightWidth(items, battery, size, gap, b.Dy()-2*pad)
+	titleWidth := render.Measure(title, size, true)
+	minTitle := min(titleWidth, max(24, render.Measure("…", size, true)))
+	// The message keeps its full text. It never shrinks or truncates to keep
+	// the title or the right group. When the full message does not fit, the
+	// whole bar becomes the message.
+	if messageWidth+rightWidth+2*gap+minTitle <= available {
+		baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
+		titleMax := available - messageWidth - rightWidth - 2*gap
+		chipX := left + min(titleWidth, titleMax) + gap
+		drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad)
+		render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true}, titleMax, color.Black, render.Left)
+		inset := max(2, b.Dy()/10)
+		chip := image.Rect(chipX, b.Min.Y+inset, chipX+messageWidth, b.Max.Y-inset)
+		if chip.Empty() {
+			chip = b
+		}
+		fillRoundedChip(img, chip, max(2, min(chip.Dy()/3, int(size*0.4))))
+		render.Text(img, message, chip.Min.X+chipPad, baseline, render.Style{Size: size, Bold: false}, chip.Dx()-2*chipPad, color.White, render.Left)
+		return nil
+	}
+	render.FillColor(img, b, color.Black)
 	baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
-	if battery != nil {
-		iconH := min(capHeight(size), float64(b.Dy()-2*pad))
-		iconW := int(iconH * 2)
-		if iconW >= 4 && int(iconH) >= 3 && right-iconW-gap > left {
-			r := image.Rect(right-iconW, baseline-int(iconH), right, baseline)
-			design.DrawBattery(img, r, batteryGauge(battery), 0)
-			right -= iconW + gap
+	render.Text(img, message, b.Min.X+b.Dx()/2, baseline, render.Style{Size: size, Bold: true, Shrink: true}, b.Dx()-2*pad, color.White, render.Center)
+	return nil
+}
+
+// fillRoundedChip fills r black and clears the four rounded corners. The full
+// bar keeps square corners; only an inline message is a chip.
+func fillRoundedChip(img *image.Paletted, r image.Rectangle, radius int) {
+	render.FillColor(img, r, color.Black)
+	if radius < 1 {
+		return
+	}
+	rr := radius * radius
+	for dy := 0; dy < radius; dy++ {
+		for dx := 0; dx < radius; dx++ {
+			// The corner circle has its center at (radius, radius).
+			if (dx-radius)*(dx-radius)+(dy-radius)*(dy-radius) < rr {
+				continue
+			}
+			for _, p := range []image.Point{
+				{X: r.Min.X + dx, Y: r.Min.Y + dy},
+				{X: r.Max.X - 1 - dx, Y: r.Min.Y + dy},
+				{X: r.Min.X + dx, Y: r.Max.Y - 1 - dy},
+				{X: r.Max.X - 1 - dx, Y: r.Max.Y - 1 - dy},
+			} {
+				render.FillColor(img, image.Rect(p.X, p.Y, p.X+1, p.Y+1), color.White)
+			}
 		}
 	}
-	for _, s := range items {
-		statusBarText(img, s, size, baseline, &right, gap, left)
-	}
-	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
-		max(right-left, 1), color.Black, render.Left)
-	return nil
 }
 
 // statusBarText draws one right-aligned item of the status bar and moves the right edge

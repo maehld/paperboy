@@ -37,7 +37,7 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 	}
 	if !a.Resolved || a.Page != served.name {
 		ctx, cancel := context.WithTimeout(context.Background(), actionBudget)
-		opts := s.resolveWidgetActions(ctx, cfg, d, tmpl, now)
+		opts := s.resolveWidgetActions(ctx, cfg, d, tmpl, now, served.statusBar)
 		cancel()
 		if len(opts) == 0 {
 			a.close()
@@ -63,9 +63,10 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 		a.close()
 		return served
 	}
-	drawActionView(pal, tmpl, s.displayFor(cfg, cfg.Profiles[d.Profile], d), cfg.texts(), a, selection)
+	drawActionView(pal, tmpl, s.displayFor(cfg, cfg.Profiles[d.Profile], d), cfg.texts(), a, selection, served.statusBar)
 	out = s.notice(d.Profile, pal)
 	out.name, out.page, out.pages = served.name, served.page, served.pages
+	out.statusBar = served.statusBar
 	out.refresh, out.interval = served.refresh, served.interval
 	a.Screen = out.hash
 	return out
@@ -75,7 +76,7 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 // records the tile of each option, so the next tap hits it. selection draws
 // the selected option as an inverted tile on a device without a digitiser
 // (ADR 0163).
-func drawActionView(img *image.Paletted, tmpl *page.Template, d page.Display, t texts, a *actionState, selection bool) {
+func drawActionView(img *image.Paletted, tmpl *page.Template, d page.Display, t texts, a *actionState, selection, statusBar bool) {
 	type tile struct {
 		rect     image.Rectangle
 		label    string
@@ -83,6 +84,7 @@ func drawActionView(img *image.Paletted, tmpl *page.Template, d page.Display, t 
 		active   bool
 		option   int // index into a.Options; -1 for the small-cell notice
 	}
+	d.StatusBarForced = statusBar
 	rects := tmpl.Rects(d)
 	byCell := map[int][]int{}
 	for i := range a.Options {
@@ -273,51 +275,32 @@ func fitWakeToListen(listen time.Duration, wake *syncWake) (time.Duration, *sync
 	return time.Duration(room) * time.Second, wake
 }
 
-// actionFailure draws the failure banner over the served page and registers it
-// as a notice page, so the page cache stays untouched (ADR 0162). The next
-// sync serves the plain page again.
-func (s *Server) actionFailure(cfg *Config, d *Device, served servedPage, message string) (out servedPage) {
+// actionFailure renders the page with the failure in its status bar and
+// registers it as a notice page, so the page cache stays untouched (ADR 0162,
+// 0196). The next sync serves the plain page again.
+func (s *Server) actionFailure(cfg *Config, d *Device, served servedPage, message string, now time.Time) (out servedPage) {
 	out = served
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("action banner panicked", "device", d.ID, "panic", r, "stack", string(debug.Stack()))
-			out = served
-		}
-	}()
 	if served.name == "" {
 		return served
 	}
-	s.mu.Lock()
-	rp := s.renderedPageLocked(d.Profile, served.name, served.hash)
-	s.mu.Unlock()
-	if rp == nil || len(rp.data) == 0 {
-		return served
-	}
-	img, err := png.Decode(bytes.NewReader(rp.data))
+	slog.Warn("action failed", "device", d.ID, "page", served.name, "reason", shorten(message))
+	renderDone := s.stats.Start("render.page")
+	rendered, _, _, err := s.composePage(cfg, d.Profile, served.name, now,
+		pagePosition{index: served.page, count: served.pages}, d,
+		cfg.texts().actionFailed(shorten(message)), "action")
+	renderDone()
 	if err != nil {
+		slog.Error("action failure page failed", "device", d.ID, "error", err)
 		return served
 	}
-	pal, ok := img.(*image.Paletted)
-	p := cfg.Profiles[d.Profile]
-	if !ok || pal.Rect.Dx() != p.Width || pal.Rect.Dy() != p.Height {
-		return served
+	if len(rendered.Stale) > 0 {
+		slog.Warn("page has stale widgets", "device", d.ID, "page", served.name,
+			"widgets", strings.Join(rendered.Stale, ", "))
 	}
-	drawFailureBanner(pal, p, cfg.texts().actionFailed(shorten(message)))
-	out = s.notice(d.Profile, pal)
+	out = s.notice(d.Profile, rendered.Image)
 	out.name, out.page, out.pages = served.name, served.page, served.pages
+	out.statusBar = rendered.StatusBarShown
+	out.stale = rendered.Stale
 	out.refresh, out.interval = served.refresh, served.interval
 	return out
-}
-
-// drawFailureBanner paints a black strip at the top with the failure reason,
-// in the same style as the old action result banner.
-func drawFailureBanner(img *image.Paletted, p Profile, text string) {
-	r := image.Rect(0, 0, p.Width, max(28, p.Height/8)).Intersect(img.Rect)
-	if r.Empty() {
-		return
-	}
-	render.FillColor(img, r, render.Black)
-	size := max(render.MinSize, float64(r.Dy())*0.52)
-	render.Text(img, text, r.Min.X+12, r.Min.Y+r.Dy()/2+int(size*0.36),
-		render.Style{Size: size, Bold: true, Shrink: true}, r.Dx()-24, render.White, render.Left)
 }
