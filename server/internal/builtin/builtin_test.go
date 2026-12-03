@@ -113,6 +113,67 @@ func TestStatusBarDrawsPageTitle(t *testing.T) {
 	}
 }
 
+// TestStatusBarMessageInline keeps the chrome and adds the message when it
+// fits (variant A of issue #556).
+func TestStatusBarMessageInline(t *testing.T) {
+	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
+	w := plugin.WidgetRequest{Widget: "status-bar", Width: 800, Height: 42,
+		Style: plugin.Style{Padding: 8, TextPx: 16},
+		Args: map[string]any{"page_indicator": true, "clock": "time", "temperature": true,
+			"message": "Veraltet: calendar/agenda", "message_kind": "stale"}}
+	img := render.NewCanvas(800, 42, 2)
+	if err := (Plugin{}).Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if img.Pix[0] != 1 {
+		t.Fatal("the inline message must keep the light bar")
+	}
+	dark := false
+	for _, p := range img.Pix {
+		if p == 0 {
+			dark = true
+			break
+		}
+	}
+	if !dark {
+		t.Fatal("the inline message drew no ink")
+	}
+}
+
+// TestStatusBarMessageKeepsItsText does not shrink the message to keep the
+// chrome; it takes the whole bar instead (issue #556).
+func TestStatusBarMessageKeepsItsText(t *testing.T) {
+	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
+	w := plugin.WidgetRequest{Widget: "status-bar", Width: 500, Height: 42,
+		Style: plugin.Style{Padding: 8, TextPx: 16},
+		Args: map[string]any{"page_indicator": true, "clock": "time", "temperature": true,
+			"message": "Veraltet: calendar/agenda", "message_kind": "stale"}}
+	img := render.NewCanvas(500, 42, 2)
+	if err := (Plugin{}).Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if img.Pix[0] != 0 {
+		t.Fatal("the message shrank for the chrome; it must take the whole bar")
+	}
+}
+
+// TestStatusBarMessageGrowsToFullBar turns the whole bar into the message when
+// the line has no room for the chrome (variant C of issue #556).
+func TestStatusBarMessageGrowsToFullBar(t *testing.T) {
+	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
+	w := plugin.WidgetRequest{Widget: "status-bar", Width: 240, Height: 42,
+		Style: plugin.Style{Padding: 8, TextPx: 16},
+		Args: map[string]any{"page_indicator": true, "clock": "none",
+			"message": "Aktion fehlgeschlagen: calendar", "message_kind": "action"}}
+	img := render.NewCanvas(240, 42, 2)
+	if err := (Plugin{}).Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if img.Pix[0] != 0 {
+		t.Fatal("the crowded message must fill the bar")
+	}
+}
+
 // A cell the padding eats up is reported for every widget, so Paperboy draws
 // its notice instead of an empty cell.
 func TestTooSmallCell(t *testing.T) {

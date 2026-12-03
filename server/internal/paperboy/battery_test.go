@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/server/internal/page"
 	"github.com/maehld/paperboy/server/internal/plan"
 )
 
@@ -77,8 +78,8 @@ func TestBatteryProfiles(t *testing.T) {
 	}
 }
 
-// TestBatteryWarningNamesTheRuntime checks that the bar on a plan page appends
-// the estimate of the battery history (ADR 0184).
+// TestBatteryWarningNamesTheRuntime checks that the status bar message appends
+// the estimate of the battery history (ADR 0184, 0196).
 func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	s, now := planServer(t, "pages: [eins, zwei]\n")
 	planDevice(t, s)
@@ -91,9 +92,9 @@ func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	s.mu.Lock()
 	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, false)
 	s.mu.Unlock()
-	if len(choice.banners) != 1 ||
-		!(strings.Contains(choice.banners[0], "~4 d") || strings.Contains(choice.banners[0], "~4 Tage")) {
-		t.Fatalf("battery bar: %q", choice.banners)
+	if choice.messageKind != "battery" ||
+		!(strings.Contains(choice.message, "~4 d") || strings.Contains(choice.message, "~4 Tage")) {
+		t.Fatalf("battery message: %q (%s)", choice.message, choice.messageKind)
 	}
 }
 
@@ -120,13 +121,19 @@ func TestBatteryWarningFlow(t *testing.T) {
 		t.Fatalf("full battery must show the plain page: %s", first)
 	}
 
+	// The plan server's display type has no bar. Add one before the warning, so
+	// the message has the place it uses on a real image display.
+	prof := s.config().Profiles["small"]
+	prof.StatusBar = &page.StatusBar{Height: 6}
+	s.config().Profiles["small"] = prof
+
 	setVolts(3.40)
 	warn := pagePath(displayPage(t, s, dev))
 	if warn == first || !strings.Contains(warn, "/eins/") {
-		t.Fatalf("warn level must add the bar to the page: %s (%s)", warn, first)
+		t.Fatalf("warn level must add the message to the page: %s (%s)", warn, first)
 	}
-	if blackRow(t, s, warn) < 10 {
-		t.Fatal("battery bar missing")
+	if blackPixelsTop(t, s, warn, 6) < 10 {
+		t.Fatal("battery message missing")
 	}
 	if next := pagePath(press(t, s, dev, buttonNext)); !strings.Contains(next, "/zwei/") {
 		t.Fatalf("warn level must keep paging: %s", next)
@@ -153,7 +160,7 @@ func TestBatteryWarningFlow(t *testing.T) {
 	}
 }
 
-// blackRow counts black pixels in the bottom row of a served image (banner).
+// blackRow counts black pixels in the bottom row of a served image (no message).
 func blackRow(t *testing.T, s *Server, imageURL string) int {
 	t.Helper()
 	img := decodeImage(t, s, imageURL)
@@ -162,6 +169,23 @@ func blackRow(t *testing.T, s *Server, imageURL string) int {
 	for x := b.Min.X; x < b.Max.X; x++ {
 		if r, _, _, _ := img.At(x, b.Max.Y-1).RGBA(); r == 0 {
 			black++
+		}
+	}
+	return black
+}
+
+// blackPixelsTop counts dark pixels in the top rows, where a header status bar
+// draws its message.
+func blackPixelsTop(t *testing.T, s *Server, imageURL string, rows int) int {
+	t.Helper()
+	img := decodeImage(t, s, imageURL)
+	b := img.Bounds()
+	black := 0
+	for y := b.Min.Y; y < min(b.Max.Y, b.Min.Y+rows); y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if r, _, _, _ := img.At(x, y).RGBA(); r == 0 {
+				black++
+			}
 		}
 	}
 	return black

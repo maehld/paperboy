@@ -11,6 +11,7 @@ import (
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/server/internal/page"
 )
 
 // actionPage has one cell that offers the test plugin's mode action and one
@@ -546,9 +547,9 @@ func TestActionLongPageKeysMoveTheSelection(t *testing.T) {
 	}
 }
 
-// TestActionKeysFailureShowsABanner checks that a failed key selection shows
-// the banner of ADR 0162 and closes the mode.
-func TestActionKeysFailureShowsABanner(t *testing.T) {
+// TestActionKeysFailureShowsMessage checks that a failed key selection shows
+// the message of ADR 0162 and closes the mode.
+func TestActionKeysFailureShowsMessage(t *testing.T) {
 	s, dev, p := actionServer(t, actionPage, false)
 	p.fail = true
 	base := displayPage(t, s, dev)
@@ -558,14 +559,14 @@ func TestActionKeysFailureShowsABanner(t *testing.T) {
 		t.Fatalf("the selected option must run once: %v", p.runs)
 	}
 	if got := pagePath(out); !strings.HasPrefix(got, "/hints/") || got == pagePath(base) || got == pagePath(mode) {
-		t.Fatalf("the failure banner must be a hint image of its own: %q", got)
+		t.Fatalf("the failure message must be a hint image of its own: %q", got)
 	}
 	if st, _ := actionStateOf(t, s); st.Open {
 		t.Fatalf("the failed action must close the mode: %+v", st)
 	}
 	dev.req.Reason = "timer"
 	if got := pagePath(displayPage(t, s, dev)); got != pagePath(base) {
-		t.Fatalf("the next sync must clear the banner: %q vs %q", got, pagePath(base))
+		t.Fatalf("the next sync must clear the message: %q vs %q", got, pagePath(base))
 	}
 }
 
@@ -809,9 +810,9 @@ func TestVirtualDisplayKeysRunTheSelection(t *testing.T) {
 	}
 }
 
-// TestActionFailureShowsABanner checks that a failed call is visible on the
+// TestActionFailureShowsMessage checks that a failed call is visible on the
 // device and that the next sync serves the plain page again (ADR 0162).
-func TestActionFailureShowsABanner(t *testing.T) {
+func TestActionFailureShowsMessage(t *testing.T) {
 	s, dev, p := actionServer(t, actionPage, true)
 	p.fail = true
 	base := displayPage(t, s, dev)
@@ -832,13 +833,82 @@ func TestActionFailureShowsABanner(t *testing.T) {
 		t.Fatalf("the failing tap must run once: %v", p.runs)
 	}
 	if got := pagePath(out); !strings.HasPrefix(got, "/hints/") || got == pagePath(base) || got == pagePath(mode) {
-		t.Fatalf("the failure banner must be a hint image of its own: %q", got)
+		t.Fatalf("the failure message must be a hint image of its own: %q", got)
 	}
 	if st, _ := actionStateOf(t, s); st.Open {
 		t.Fatalf("the failed action must close the mode: %+v", st)
 	}
 	dev.req.Reason = "timer"
 	if got := pagePath(displayPage(t, s, dev)); got != pagePath(base) {
-		t.Fatalf("the next sync must clear the banner: %q vs %q", got, pagePath(base))
+		t.Fatalf("the next sync must clear the message: %q vs %q", got, pagePath(base))
+	}
+}
+
+// TestActionFailureUsesStatusBarMessage renders the failed action into the
+// status bar instead of a separate banner (ADR 0196).
+func TestActionFailureUsesStatusBarMessage(t *testing.T) {
+	s, now := planServer(t, "pages: [eins]\n")
+	planDevice(t, s)
+	cfg := s.config()
+	prof := cfg.Profiles["small"]
+	prof.StatusBar = &page.StatusBar{Height: 6}
+	cfg.Profiles["small"] = prof
+	served := servedPage{name: "eins", page: 0, pages: 1, refresh: time.Minute, interval: time.Minute}
+	out := s.actionFailure(cfg, &cfg.Devices[0], served, "boom", *now)
+	if !strings.HasPrefix(out.path, "/hints/") || out.name != "eins" {
+		t.Fatalf("action failure page: %+v", out)
+	}
+	if blackPixelsTop(t, s, out.path, 6) < 10 {
+		t.Fatal("the action failure message is missing from the bar")
+	}
+}
+
+// TestActionViewFollowsForcedStatusBar checks the action rectangles when a
+// message forces a hidden status bar. The tiles must stay below the bar
+// (ADR 0196).
+func TestActionViewFollowsForcedStatusBar(t *testing.T) {
+	pageYAML := strings.Replace(actionPage, "kind: image\n", "kind: image\nstatus_bar: false\n", 1)
+	s, dev, _ := actionServer(t, pageYAML, true)
+	cfg := s.config()
+	prof := cfg.Profiles["small"]
+	prof.StatusBar = &page.StatusBar{Height: 24}
+	cfg.Profiles["small"] = prof
+	dev.req.Battery = &syncBattery{Volts: 3.40}
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	_, opts := actionStateOf(t, s)
+	if len(opts) == 0 {
+		t.Fatal("no action options")
+	}
+	bar := 42 // 24 pt at 125 ppi
+	for _, o := range opts {
+		if o.Rect[1] < bar {
+			t.Fatalf("an action tile sits in the status bar: %+v", o.Rect)
+		}
+	}
+}
+
+// TestActionViewFollowsForcedFooterBar checks the action rectangles when a
+// message forces a hidden bar at the bottom (ADR 0196).
+func TestActionViewFollowsForcedFooterBar(t *testing.T) {
+	pageYAML := strings.Replace(actionPage, "kind: image\n", "kind: image\nstatus_bar: false\n", 1)
+	s, dev, _ := actionServer(t, pageYAML, true)
+	cfg := s.config()
+	prof := cfg.Profiles["small"]
+	prof.StatusBar = &page.StatusBar{Height: 24}
+	cfg.Profiles["small"] = prof
+	cfg.Devices[0].StatusBar = statusBarFooter
+	dev.req.Battery = &syncBattery{Volts: 3.40}
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	_, opts := actionStateOf(t, s)
+	if len(opts) == 0 {
+		t.Fatal("no action options")
+	}
+	bottom := 300 - 42 // 24 pt at 125 ppi
+	for _, o := range opts {
+		if o.Rect[3] > bottom {
+			t.Fatalf("an action tile sits in the footer bar: %+v", o.Rect)
+		}
 	}
 }

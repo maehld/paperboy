@@ -55,7 +55,8 @@ The page's own grid divides the pixels outside the status bar. It is independent
 Every image display type carries a status bar
 ([ADR 0167](../adr/0167-a-header-band-outside-the-page-grid.md),
 [0168](../adr/0168-a-header-band-per-display-type.md),
-[0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The line lives
+[0195](../adr/0195-a-status-bar-above-or-below-the-grid.md),
+[0196](../adr/0196-the-status-bar-carries-the-messages.md)). The bar lives
 in `config/displays/<name>.yaml` and is fixed chrome, not a widget row.
 `status_bar.height` is in points, 24 by default. `ppi` converts it to pixels.
 The device places the bar above the grid by default. A device file writes
@@ -73,7 +74,7 @@ appears when the device measures it. The title, the readings and the clock use
 one text size; only the title is bold. The battery gauge is a little smaller
 and shows no percentage.
 
-The line is one internal widget of the built-in plugin. It draws the text at
+The bar is one internal widget of the built-in plugin. It draws the text at
 one size, the title bold, and the battery gauge a little smaller. The old
 `parts`, `left`, `center`, `right` and `weight` keys answer a hint for the
 switches. The old `paperboy/header` and `paperboy/title` widgets are gone.
@@ -83,10 +84,28 @@ the bar of its display type. A page carries no position and no bar settings.
 The page title stays page-specific because the bar reads it. A text display
 type has no status bar.
 
+### Messages
+
+The status bar is the only place for messages on an image page. A stale
+widget, a low battery and a failed action replace its content. No separate
+banner exists. A stale page shows the short mark *Outdated*; the full widget
+list stays in the log and on the device card. A message shows the bar even when
+the page hides it. The bar keeps its device position.
+
+With room, the message is a rounded inverted chip after the title; the right
+group stays visible. The message keeps its full text and never shrinks or truncates
+to make room for the title, the clock or the battery. When the full message and
+the chrome do not fit, the whole bar turns into the message. A low battery
+warning also highlights the battery gauge in the inline variant.
+
+Action failure wins over a low battery message, and both win over a stale
+widget. The action reason stays in the log. A text display keeps its `!` marker
+and notice lines.
+
 ## Image pages
 
 A page has a pixel size from its display type. `RenderImage` reserves the status
-line, divides the remaining pixel area by the grid, and calls the widget host
+bar, divides the remaining pixel area by the grid, and calls the widget host
 once for the whole page.
 
 For each cell, in this order:
@@ -94,9 +113,9 @@ For each cell, in this order:
 1. The widget's PNG arrives at exactly the cell size, or the cell carries a notice.
 2. Paperboy quantizes the PNG to the gray levels of the display type (2, 4 or 16) with the nearest level, without dithering. A plugin that needs dithering does it itself.
 3. The image is pasted one to one. There is no scaling at this point: a widget that returns the wrong size gets a hatched notice with the reason.
-4. A result that is older than its `max_age` adds the banner `Veraltet: …` at the bottom of the page. A footer status bar may be covered by the banner.
+4. A result that is older than its `max_age` turns the status bar into `Veraltet` (*Outdated*). A text display keeps its `!`.
 
-The status bar is one widget result and follows the same steps in its rectangle. A stale status bar adds its name to the page banner.
+The status bar is one widget result and follows the same steps in its rectangle. The internal bar itself never goes stale.
 
 The built-in plugin draws text, lines and fills, so a page that is only text needs no image file. A page that shows its own device is cached per device; a page that only names other devices stays shared (ADR 0115).
 
@@ -145,9 +164,9 @@ its cell with the reason.
 A tap on a runnable tile runs that call in the sync. The device gets the normal
 page with the new state and the mode closes. A tap on the active tile closes
 the mode and runs nothing. A tap on a disabled tile runs nothing and keeps the
-mode open. A failed call shows a black banner
-`Action failed: <reason>` (`Aktion fehlgeschlagen: …`); the next sync serves
-the plain page again. A tap outside, a stale `shown` hash or
+mode open. A failed call shows
+`Action failed: <reason>` (`Aktion fehlgeschlagen: …`) in the status bar; the
+next sync serves the plain page again. A tap outside, a stale `shown` hash or
 20 seconds without input close the mode and serve the plain page. The server
 asks for a one-shot wake of reason `action` at the deadline.
 
@@ -295,4 +314,4 @@ On a text page the built-in plugin provides six values. `title` is the page titl
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)

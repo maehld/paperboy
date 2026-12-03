@@ -268,7 +268,7 @@ func (x *syncSession) render() {
 		x.served = s.overlayActions(cfg, d, x.served, &x.action, now, !x.touch)
 	}
 	if x.actionFailed && !x.critical && !x.textDisplay {
-		x.served = s.actionFailure(cfg, d, x.served, x.actionMessage)
+		x.served = s.actionFailure(cfg, d, x.served, x.actionMessage, now)
 	}
 	if x.served.interval == 0 {
 		x.served.interval = x.served.refresh
@@ -313,6 +313,7 @@ func (x *syncSession) finish() syncResponse {
 		st.LastPageTime, st.LastRefresh, st.LastInterval = now, int(x.refresh.Seconds()), int(x.served.interval.Seconds())
 		st.LastText = x.served.lines
 		st.LastError = x.errText
+		st.LastStale = strings.Join(x.served.stale, ", ")
 		st.Action = x.action
 		if x.textDisplay {
 			x.textPart, st.ScrollHash = textResponse(x.served, cfg.Profiles[d.Profile], st.ScrollHash)

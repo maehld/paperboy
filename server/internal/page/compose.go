@@ -7,8 +7,6 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +32,9 @@ type Display struct {
 	// StatusBarFooter puts the status bar below the page grid; false keeps
 	// it above (ADR 0195).
 	StatusBarFooter bool
+	// StatusBarForced shows the bar even when the page hides it, because a
+	// message needs a place (ADR 0196).
+	StatusBarForced bool
 }
 
 // Default page style in points (ADR 0050).
@@ -71,14 +72,17 @@ func (d Display) levels() int {
 	return 2
 }
 
-// Context carries the position in the plan, extra banners such as the
-// battery warning and the sources of the widgets and values.
+// Context carries the position in the plan, a message for the status bar and
+// the sources of the widgets and values.
 type Context struct {
-	Now     time.Time
-	Page    int // 1-based page index
-	Pages   int // number of pages in the plan rule
-	Banners []string
-	Widgets WidgetSource
+	Now   time.Time
+	Page  int // 1-based page index
+	Pages int // number of pages in the plan rule
+	// Message replaces the status bar content for this render. Kind selects
+	// its drawing: battery, stale or action (ADR 0196).
+	Message     string
+	MessageKind string
+	Widgets     WidgetSource
 	// Values is the source of the values of a text page (ADR 0111).
 	Values ValueSource
 	// Device is the display a page is composed for; nil for previews.
@@ -174,7 +178,7 @@ func (t *Template) Actionable() int {
 // statusBarHeight returns the height of the status bar in pixels. A display
 // without ppi, as in a test, uses 72.
 func (t *Template) statusBarHeight(d Display) int {
-	if !t.ShowStatusBar() || d.StatusBar == nil {
+	if (!t.ShowStatusBar() && !d.StatusBarForced) || d.StatusBar == nil {
 		return 0
 	}
 	ppi := d.PPI
@@ -187,7 +191,7 @@ func (t *Template) statusBarHeight(d Display) int {
 // statusBarParts returns the status bar parts the page draws, or nil when
 // the page hides the bar.
 func (t *Template) statusBarParts(d Display) []StatusBarPart {
-	if !t.ShowStatusBar() || d.StatusBar == nil {
+	if (!t.ShowStatusBar() && !d.StatusBarForced) || d.StatusBar == nil {
 		return nil
 	}
 	return d.StatusBar.Widgets()
@@ -319,20 +323,63 @@ func (t *Template) pluginStyle(c Cell, d Display) plugin.Style {
 	}
 }
 
+// Rendered is one composed image and what the render learned about it.
+type Rendered struct {
+	Image          *image.Paletted
+	Stale          []string // widgets that answered from an older result
+	StatusBarShown bool     // the bar is part of the image
+}
+
 // RenderImage composes the page for an image display. A widget that fails
-// becomes a notice inside its cell; stale widgets add a notice bar.
+// becomes a notice inside its cell. A stale widget or a message turns the
+// status bar into the message; the bar exists even when the page hides it
+// (ADR 0196).
 func (t *Template) RenderImage(d Display, c Context) (*image.Paletted, error) {
+	r, err := t.RenderImageLayout(d, c)
+	return r.Image, err
+}
+
+// RenderImageLayout is RenderImage with the render facts the caller needs for
+// the action view and the page cache.
+func (t *Template) RenderImageLayout(d Display, c Context) (Rendered, error) {
+	if c.Message != "" {
+		d.StatusBarForced = true
+	}
+	img, stale, err := t.renderImage(d, c, c.Message, c.MessageKind)
+	if err != nil {
+		return Rendered{}, err
+	}
+	if c.Message != "" || len(stale) == 0 || d.StatusBar == nil {
+		return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+	}
+	message := text(d.language(), "Veraltet", "Outdated")
+	first := img
+	d.StatusBarForced = true
+	img, _, err = t.renderImage(d, c, message, "stale")
+	if err != nil {
+		// The first pass was valid. Keep it rather than turning the page into a
+		// notice because the forced bar does not fit.
+		d.StatusBarForced = false
+		return Rendered{Image: first, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+	}
+	return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+}
+
+// renderImage draws one pass. It returns the stale widgets, so the caller can
+// turn the status bar into the message on a second pass.
+func (t *Template) renderImage(d Display, c Context, message, kind string) (*image.Paletted, []string, error) {
 	if err := t.Fits(d); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rects := t.cellRects(d)
 	lineParts := t.statusBarParts(d)
 	lineRects := t.statusBarRects(d)
 	batch := Batch{Levels: d.levels(), Page: t.pageInfo(d, c), ServerStatus: c.ServerStatus}
 	for i, part := range lineParts {
-		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: part.Args,
+		args := statusBarArgs(part.Args, message, kind)
+		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: args,
 			Width: lineRects[i].Dx(), Height: lineRects[i].Dy(),
-			Style: t.pluginStyle(Cell{Widget: part.Widget, Args: part.Args}, d)})
+			Style: t.pluginStyle(Cell{Widget: part.Widget, Args: args}, d)})
 	}
 	for i, cell := range t.Cells {
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: cell.Plugin(), Widget: cell.Name(), Args: cell.Args,
@@ -380,15 +427,25 @@ func (t *Template) RenderImage(d Display, c Context) (*image.Paletted, error) {
 		drawResult(results[offset+i], rects[i], cell.Widget)
 	}
 	t.dividers(img, rects, d)
-	var banners []string
-	if len(stale) > 0 {
-		banners = append(banners, text(language, "Veraltet: ", "Outdated: ")+strings.Join(unique(stale), ", "))
+	return img, stale, nil
+}
+
+// statusBarArgs adds the message to one status bar request without changing
+// the display type's args.
+func statusBarArgs(args map[string]any, message, kind string) map[string]any {
+	if message == "" {
+		return args
 	}
-	banners = append(banners, c.Banners...)
-	if len(banners) > 0 {
-		img = WithBanner(img, banners...)
+	out := make(map[string]any, len(args)+3)
+	for key, value := range args {
+		out[key] = value
 	}
-	return img, nil
+	out["message"] = message
+	out["message_kind"] = kind
+	if kind == "battery" {
+		out["battery_warn"] = true
+	}
+	return out
 }
 
 func fetch(src WidgetSource, b Batch) []Result {
@@ -447,19 +504,6 @@ func (t *Template) dividers(img *image.Paletted, rects []image.Rectangle, d Disp
 	}
 }
 
-func unique(list []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, s := range list {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // cellNotice marks a cell whose widget is missing: a hatched frame with the
 // widget name and the reason.
 func cellNotice(img *image.Paletted, area image.Rectangle, label, msg string) {
@@ -475,32 +519,6 @@ func cellNotice(img *image.Paletted, area image.Rectangle, label, msg string) {
 	render.Text(img, label, cx, cy-int(size*0.2), render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx()-8, color.Black, render.Center)
 	small := size * 0.75
 	render.TextAt(img, render.Ellipsize(format.FirstLine(msg), small, false, inner.Dx()-8), cx, cy+int(size*0.95), small, false, color.Black, render.Center)
-}
-
-// WithBanner returns a copy of img with inverted notice bars stacked at the
-// bottom. A bar too low for legible text stays a plain black bar: white text
-// at the minimum font size would cover it and turn it gray.
-func WithBanner(img *image.Paletted, texts ...string) *image.Paletted {
-	out := image.NewPaletted(img.Rect, img.Palette)
-	copy(out.Pix, img.Pix)
-	w, h := img.Rect.Dx(), img.Rect.Dy()
-	bar := max(h/8, 1)
-	for i, s := range texts {
-		bottom := h - i*bar
-		if bottom-bar < 0 {
-			break
-		}
-		render.FillSolid(out, image.Rect(0, bottom-bar, w, bottom))
-		if i > 0 {
-			render.FillColor(out, image.Rect(0, bottom-max(1, bar/30), w, bottom), color.White)
-		}
-		if float64(bar)*0.55 < render.MinSize {
-			continue
-		}
-		render.Text(out, s, w/2, bottom-bar*3/10, render.Style{Size: float64(bar) * 0.55, Bold: true, Shrink: true},
-			w-w/25, color.White, render.Center)
-	}
-	return out
 }
 
 // Text is a composed text page. Scrolls carry the full content and the first

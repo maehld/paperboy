@@ -429,6 +429,7 @@ type deviceAPIInfo struct {
 	LastRefresh       int             `json:"last_refresh,omitempty"`
 	LastInterval      int             `json:"last_interval,omitempty"`
 	LastError         string          `json:"last_error,omitempty"`
+	LastStale         string          `json:"last_stale,omitempty"`
 	LastText          []string        `json:"last_text,omitempty"`
 	LastEventID       int64           `json:"last_event_id,omitempty"`
 	FirmwarePending   bool            `json:"firmware_pending,omitempty"`
@@ -452,7 +453,7 @@ func (d deviceInfo) api() deviceAPIInfo {
 		PairedAt: st.PairedAt, LastPage: st.LastPage, LastPageKind: st.LastPageKind,
 		LastPageHash: st.LastPageHash, LastPages: st.LastPages, ScrollHash: st.ScrollHash,
 		LastPageTime: st.LastPageTime, LastRefresh: st.LastRefresh, LastInterval: st.LastInterval,
-		LastError: st.LastError, LastText: st.LastText, LastEventID: st.LastEventID,
+		LastError: st.LastError, LastStale: st.LastStale, LastText: st.LastText, LastEventID: st.LastEventID,
 		FirmwarePending: st.FirmwarePending, FirmwareFailures: st.FirmwareFailures,
 	}
 }
@@ -711,7 +712,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		// empty instead of showing the sample device.
 		dev = &Device{ID: self}
 	}
-	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, dev)
+	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, dev, "", "")
 	if errors.Is(err, page.ErrNotFound) {
 		http.NotFound(w, r)
 		return

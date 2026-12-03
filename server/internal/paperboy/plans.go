@@ -27,26 +27,30 @@ const hintRefresh = 15 * time.Minute
 
 // servedPage is the page an answer points the device to.
 type servedPage struct {
-	path     string           // image path below the server root
-	refresh  time.Duration    // sleep time to report, after the plan boundary and timeout caps
-	interval time.Duration    // the regular interval before those caps, for the alignment (ADR 0129)
-	name     string           // page or template name for logging; empty for a notice
-	page     int              // page index within the plan pages, for logging
-	pages    int              // pages in the rule, for logging
-	hash     string           // content hash of the PNG or the lines; the device repaints when it changes
-	lines    []string         // text displays: the lines to show (ADR 0044)
-	scrolls  []page.ScrollBox // text displays: boxes that scroll (ADR 0118)
-	err      error            // render error that turned the page into a notice
+	path      string           // image path below the server root
+	refresh   time.Duration    // sleep time to report, after the plan boundary and timeout caps
+	interval  time.Duration    // the regular interval before those caps, for the alignment (ADR 0129)
+	name      string           // page or template name for logging; empty for a notice
+	page      int              // page index within the plan pages, for logging
+	pages     int              // pages in the rule, for logging
+	hash      string           // content hash of the PNG or the lines; the device repaints when it changes
+	lines     []string         // text displays: the lines to show (ADR 0044)
+	scrolls   []page.ScrollBox // text displays: boxes that scroll (ADR 0118)
+	statusBar bool             // the image contains the status bar, also when the page hides it
+	stale     []string         // widgets that answered from an older result
+	err       error            // render error that turned the page into a notice
 }
 
 // renderedPage is a page template rendered for one profile and page.
 type renderedPage struct {
-	data []byte
-	hash string
-	key  string          // render cache key, per device on device-scoped pages (ADR 0115)
-	pix  []byte          // composed palette indexes; an identical composition reuses data and hash
-	rect image.Rectangle // bounds of pix
-	at   time.Time       // when the image was encoded; the runtime page ages the cache by it (ADR 0104)
+	data      []byte
+	hash      string
+	key       string          // render cache key, per device on device-scoped pages (ADR 0115)
+	pix       []byte          // composed palette indexes; an identical composition reuses data and hash
+	rect      image.Rectangle // bounds of pix
+	at        time.Time       // when the image was encoded; the runtime page ages the cache by it (ADR 0104)
+	statusBar bool            // the image contains the status bar, also when the page hides it
+	stale     []string        // widgets that answered from an older result
 }
 
 func hashBytes(data []byte) string {
@@ -68,7 +72,7 @@ type pagePosition struct {
 // the configuration snapshot of the request; the render path never reloads the
 // configuration itself, so a device sees one configuration from start to end.
 // dev names the device the page is drawn for; nil for a preview without one.
-func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, banners ...string) (rp *renderedPage, err error) {
+func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rp *renderedPage, err error) {
 	defer s.stats.Start("render.page")()
 	defer func() {
 		if r := recover(); r != nil {
@@ -77,42 +81,62 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 		}
 	}()
 	start := time.Now()
-	p, ok := cfg.Profiles[profile]
-	if !ok {
-		return nil, fmt.Errorf("unknown display type %q", profile)
-	}
-	tmpl, err := s.pages.get(cfg.Pages, name, profile)
-	if err != nil {
-		return nil, err
-	}
-	self := ""
-	if dev != nil {
-		self = dev.ID
-	}
-	status := s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.StatusBar), now)
-	img, err := tmpl.RenderImage(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Banners: banners, Widgets: s.widgetSource(), ServerStatus: status})
+	rendered, tmpl, status, err := s.composePage(cfg, profile, name, now, pos, dev, message, messageKind)
 	if err != nil {
 		return nil, err
 	}
 	if took := time.Since(start); took > 2*time.Second {
 		slog.Warn("page rendering is slow", "profile", profile, "page", name, "took", took)
 	}
+	if len(rendered.Stale) > 0 && dev != nil {
+		slog.Warn("page has stale widgets", "profile", profile, "page", name,
+			"widgets", strings.Join(rendered.Stale, ", "))
+	}
 	// Short intervals compose the same page again and again (ADR 0051): when
 	// the pixels match the last render, its PNG and hash are reused instead of
 	// encoding again, so the device sees an unchanged hash and does not redraw.
-	footer := dev != nil && dev.StatusBar == statusBarFooter && tmpl.ShowStatusBar()
+	p := cfg.Profiles[profile]
+	footer := dev != nil && dev.StatusBar == statusBarFooter && rendered.StatusBarShown
 	key := statusKey(profile, name, tmpl, p.StatusBar, footer, status)
+	key += statusMessageKey(message, messageKind, rendered.Stale)
 	s.mu.Lock()
 	prev := s.rendered[key]
 	s.mu.Unlock()
-	if prev != nil && prev.rect == img.Rect && bytes.Equal(prev.pix, img.Pix) {
+	if prev != nil && prev.rect == rendered.Image.Rect && bytes.Equal(prev.pix, rendered.Image.Pix) {
 		return prev, nil
 	}
 	encodeDone := s.stats.Start("render.encode")
-	data := encodePNG(img)
+	data := encodePNG(rendered.Image)
 	encodeDone()
-	return &renderedPage{data: data, hash: hashBytes(data), key: key, pix: img.Pix, rect: img.Rect, at: time.Now()}, nil
+	return &renderedPage{data: data, hash: hashBytes(data), key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
+		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale}, nil
+}
+
+// composePage renders one page outside the state lock. It is the shared path of
+// a device page and an action-failure page that is only a notice.
+func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("page rendering panicked", "profile", profile, "page", name, "panic", r, "stack", string(debug.Stack()))
+			rendered, tmpl, status, err = page.Rendered{}, nil, nil, fmt.Errorf("page rendering panicked: %v", r)
+		}
+	}()
+	p, ok := cfg.Profiles[profile]
+	if !ok {
+		return page.Rendered{}, nil, nil, fmt.Errorf("unknown display type %q", profile)
+	}
+	tmpl, err = s.pages.get(cfg.Pages, name, profile)
+	if err != nil {
+		return page.Rendered{}, nil, nil, err
+	}
+	self := ""
+	if dev != nil {
+		self = dev.ID
+	}
+	status = s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.StatusBar), now)
+	rendered, err = tmpl.RenderImageLayout(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
+		Message: message, MessageKind: messageKind, Widgets: s.widgetSource(), ServerStatus: status})
+	return rendered, tmpl, status, err
 }
 
 // deviceInfo names a device for a plugin request (ADR 0111).
@@ -275,7 +299,8 @@ func (s *Server) storePage(profile, name string, rp *renderedPage) servedPage {
 	s.renderedHash[rp.hash] = rp
 	s.pruneRenderedLocked(time.Now())
 	s.mu.Unlock()
-	return servedPage{path: fmt.Sprintf("/pages/%s/%s/%s.png", profile, name, rp.hash), hash: rp.hash}
+	return servedPage{path: fmt.Sprintf("/pages/%s/%s/%s.png", profile, name, rp.hash), hash: rp.hash,
+		statusBar: rp.statusBar, stale: rp.stale}
 }
 
 // maxRendered and renderedTTL bound the rendered page cache (ADR 0139). The
@@ -412,16 +437,17 @@ func (l *planLoader) stats() (files int, bytes int64) {
 // planChoice is the page a plan picked for one device request, resolved without
 // rendering: either a page template or a notice to show.
 type planChoice struct {
-	page     int
-	pages    int
-	name     string        // page template; empty when only a notice is shown
-	title    string        // notice title
-	text     string        // notice text
-	err      error         // reason for the notice, shown as the device's last error
-	refresh  time.Duration // sleep time to report, after the plan boundary and timeout caps
-	interval time.Duration // the regular interval before those caps, for the alignment (ADR 0129)
-	banners  []string
-	alert    bool // let the device alert with this answer (ADR 0131)
+	page        int
+	pages       int
+	name        string        // page template; empty when only a notice is shown
+	title       string        // notice title
+	text        string        // notice text
+	err         error         // reason for the notice, shown as the device's last error
+	refresh     time.Duration // sleep time to report, after the plan boundary and timeout caps
+	interval    time.Duration // the regular interval before those caps, for the alignment (ADR 0129)
+	message     string        // status bar message, e.g. the low battery warning
+	messageKind string
+	alert       bool // let the device alert with this answer (ADR 0131)
 }
 
 // planResolution is a device plan evaluated before the state lock: the plan,
@@ -696,7 +722,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		if e := estimateBattery(*st); e.Runtime > 0 {
 			rest = runtimeText(e.Runtime, cfg.Language)
 		}
-		c.banners = append(c.banners, cfg.texts().lowBattery(rest))
+		c.message, c.messageKind = cfg.texts().lowBattery(rest), "battery"
 	}
 	return c
 }
@@ -742,7 +768,7 @@ func (s *Server) renderPlan(cfg *Config, d *Device, c planChoice, now time.Time,
 		return servedPage{lines: text.Lines, scrolls: text.Scrolls, hash: hashText(text.Lines, text.Scrolls),
 			name: c.name, page: c.page, pages: c.pages, refresh: c.refresh, interval: c.interval}
 	}
-	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d, c.banners...)
+	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d, c.message, c.messageKind)
 	if err != nil {
 		return s.pageFailed(cfg, d, c, err, quiet)
 	}

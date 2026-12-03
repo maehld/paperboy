@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"strings"
 	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
@@ -212,6 +213,20 @@ func deviceScoped(t *page.Template, line *page.StatusBar) bool {
 		}
 	}
 	return false
+}
+
+// statusMessageKey names the status bar state in the render cache key. A stale
+// list is part of it because the message appears only after the render
+// (ADR 0196).
+func statusMessageKey(message, kind string, stale []string) string {
+	key := message
+	if key == "" && len(stale) > 0 {
+		key = "stale\x00" + strings.Join(stale, "\x00")
+	}
+	if key == "" {
+		return ""
+	}
+	return "/message/" + hashBytes([]byte(key+"\x00"+kind))
 }
 
 // statusKey is the render cache key of a page: the page alone, the page with
