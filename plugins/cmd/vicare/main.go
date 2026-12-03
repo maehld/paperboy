@@ -4,10 +4,10 @@
 // draws:
 //
 //   - "heating": flow target, outside and room temperature, program, burner,
-//   - "temperatures": outside, flow, return, boiler, DHW and room,
+//   - "values": the selected values, such as temperatures, the room setpoint,
+//     the program, the model and the first error,
 //   - "dhw": domestic hot water with its target and charging state,
 //   - "burner": burner or compressor with hours, starts and modulation,
-//   - "status": model, data age, programs and the first error,
 //   - "overview": a compact overview for small cells,
 //   - "curve": the heating curve from slope and shift with the current target.
 //
@@ -174,13 +174,17 @@ func (v *vicare) Describe() plugin.Description {
 		Values: []plugin.ValueSpec{
 			{Name: "outside", Title: "Outside temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "room", Title: "Room temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
+			{Name: "room_target", Title: "Room setpoint", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "flow", Title: "Flow temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "flow_target", Title: "Flow target", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "dhw", Title: "DHW temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "dhw_target", Title: "DHW target", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
+			{Name: "return", Title: "Return temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
+			{Name: "boiler", Title: "Boiler temperature", Type: plugin.ValueNumber, Unit: temperature, Precision: 1},
 			{Name: "burner", Title: "Burner", Type: plugin.ValueText},
 			{Name: "program", Title: "Heating program", Type: plugin.ValueText},
 			{Name: "state", Title: "State", Type: plugin.ValueEnum, Enum: []string{"ok", "error"}},
+			{Name: "error", Title: "First error", Type: plugin.ValueText},
 			{Name: "curve_slope", Title: "Heating curve slope", Type: plugin.ValueNumber, Precision: 1},
 			{Name: "curve_shift", Title: "Heating curve shift", Type: plugin.ValueNumber, Precision: 0},
 			{Name: "model", Title: "Device model", Type: plugin.ValueText},
@@ -193,11 +197,12 @@ func (v *vicare) Describe() plugin.Description {
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 					"room":    {Type: "bool", Default: true, Description: "show the room temperature"},
 				}},
-			{Widget: "temperatures", Title: "Temperatures", Kinds: image, MinWidth: 160, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 2, Rows: 3}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
+			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+				Sizes: []plugin.Span{{Columns: 2, Rows: 3}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3},
+					{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
+					"values":  {Type: "list", Default: defaultValueKeys, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(v.lang)},
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
-					"max":     {Type: "int", Default: 6, Description: "rows to show, 2 to 8"},
 				}},
 			{Widget: "dhw", Title: "Domestic hot water", Kinds: image, MinWidth: 160, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}},
@@ -208,11 +213,6 @@ func (v *vicare) Describe() plugin.Description {
 				Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}},
 				Args: map[string]plugin.Arg{
 					"stats": {Type: "bool", Default: true, Description: "show hours and starts"},
-				}},
-			{Widget: "status", Title: "Status", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
-				Args: map[string]plugin.Arg{
-					"errors": {Type: "bool", Default: true, Description: "show the first error or notice"},
 				}},
 			{Widget: "overview", Title: "Overview", Kinds: image, MinWidth: 160, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}},
@@ -243,6 +243,9 @@ func (v *vicare) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if v.clientID == "" {
 		return errors.New("client_id is empty")
 	}
+	// Describe has no language of its own; the configure request is where the
+	// plugin learns it, so the value labels match the widgets.
+	v.lang = req.Lang()
 	v.seedRefresh = strings.TrimSpace(cfg.String("refresh_token", ""))
 	v.email = strings.TrimSpace(cfg.String("email", ""))
 	v.password = cfg.String("password", "")
@@ -532,11 +535,11 @@ func (v *vicare) circuit(index int) *circuit {
 // programName names the active heating program.
 func (v *vicare) programName(program string) string {
 	switch program {
-	case "normal":
+	case "normal", "normalHeating":
 		return v.t("Normal", "Normal")
-	case "reduced":
+	case "reduced", "reducedHeating":
 		return v.t("Absenken", "Reduced")
-	case "comfort":
+	case "comfort", "comfortHeating":
 		return v.t("Komfort", "Comfort")
 	case "eco":
 		return v.t("Eco", "Eco")

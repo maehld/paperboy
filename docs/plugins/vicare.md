@@ -8,8 +8,9 @@ interface for the current device generation.
 
 The plugin reads every device of one gateway with one call per refresh. The
 widgets show the heating circuits, the domestic hot water, the burner or the
-compressor, the heating curve and the state of the device. Values give a text
-page the same data.
+compressor and the heating curve. The `values` widget lists the values that the
+device reports, such as the room setpoint. Values give a text page the same
+data.
 
 ## Screenshots
 
@@ -22,9 +23,9 @@ compressor and the heating curve:
 |---|---|---|
 | ![heating](../images/plugins/vicare/heating.png) | ![dhw](../images/plugins/vicare/dhw.png) | ![burner](../images/plugins/vicare/burner.png) |
 
-| `curve` | `temperatures` | `status` | `overview` |
-|---|---|---|---|
-| ![curve](../images/plugins/vicare/curve.png) | ![temperatures](../images/plugins/vicare/temperatures.png) | ![status](../images/plugins/vicare/status.png) | ![overview](../images/plugins/vicare/overview.png) |
+| `curve` | `values` | `overview` |
+|---|---|---|
+| ![curve](../images/plugins/vicare/curve.png) | ![values](../images/plugins/vicare/values.png) | ![overview](../images/plugins/vicare/overview.png) |
 
 The `heizung` text page on a 20 × 4 display:
 
@@ -134,19 +135,18 @@ reports °F is converted.
 All widgets are for image displays; the values below give a text page the same
 data. `circuit` names the heating circuit and falls back to the first one.
 
-- `heating`: the flow target as the large value, outside and room temperature,
-  the active program and the state of the burner or the compressor. Args:
-  `circuit` (default 0), `room` (default `true`).
-- `temperatures`: outside, flow, room, DHW, return and boiler temperature as
-  rows; missing ones are left out. Args: `circuit` (default 0), `max` (default
-  6, 2 to 8).
+- `heating`: the flow target as the large value; without flow values the room
+  setpoint. Outside and room temperature, the active program and the state of
+  the burner or the compressor follow. Args: `circuit` (default 0), `room`
+  (default `true`).
+- `values`: the selected values as rows; a value the device does not report is
+  left out. Args: `values` (all values below; the default is outside, flow,
+  room, room_target, dhw, return and boiler), `circuit` (default 0).
 - `dhw`: the storage temperature with a bar to the target, the charging state
   and the operating mode. Args: `meter` (default `true`).
 - `burner`: the burner of a boiler or the compressor of a heat pump with its
   state, modulation, hours and starts; a hybrid device names the other heat
   generator. Args: `stats` (default `true`).
-- `status`: the device model, the age of the data, the program of every
-  circuit and the first error. Args: `errors` (default `true`).
 - `overview`: outside temperature as the large value with room, hot water and
   the heat generator, for small cells. Args: `circuit` (default 0).
 - `curve`: the heating curve with the target at the current outside
@@ -163,13 +163,17 @@ a value the device did not report becomes `–`:
 |---|---|---|---|---|
 | `outside` | number | °C | 1 | outside temperature |
 | `room` | number | °C | 1 | room temperature of the first circuit |
+| `room_target` | number | °C | 1 | room setpoint of the active program |
 | `flow` | number | °C | 1 | flow temperature of the first circuit |
 | `flow_target` | number | °C | 1 | flow target of the first circuit |
 | `dhw` | number | °C | 1 | hot water storage temperature |
 | `dhw_target` | number | °C | 1 | target of the hot water storage |
+| `return` | number | °C | 1 | return temperature |
+| `boiler` | number | °C | 1 | boiler temperature |
 | `burner` | text | | | `Brenner an`, `Brenner aus`, `Kompressor an` or `Kompressor aus` |
 | `program` | text | | | active program of the first circuit |
 | `state` | enum | | | `ok` or `error`; `error` means at least one active device error |
+| `error` | text | | | code and description of the first error |
 | `curve_slope` | number | | 1 | slope of the heating curve |
 | `curve_shift` | number | | 0 | shift of the heating curve, in K |
 | `model` | text | | | device model from the account |
@@ -178,11 +182,13 @@ a value the device did not report becomes `–`:
 ## The heating curve
 
 The API reports the heating curve of a circuit as `slope` and `shift` only. The
-flow target is computed with the outside temperature and the room setpoint of
-20 °C. PyViCare found two shapes in the firmware: one for a boiler or a heat
-pump with several circuits, and one for a heat pump with a single circuit, which
-is 5 K higher. `formula: auto` takes the second shape for a heat pump with one
-circuit; `formula: boiler` and `formula: heatpump` name it directly.
+flow target is computed from the outside temperature and the room setpoint of
+the active program. A device without a room setpoint uses 20 °C. The result
+stays inside the temperature levels that the circuit reports. PyViCare found
+two shapes in the firmware: one for a boiler or a heat pump with several
+circuits, and one for a heat pump with a single circuit, which is 5 K higher.
+`formula: auto` takes the second shape for a heat pump with one circuit;
+`formula: boiler` and `formula: heatpump` name it directly.
 
 The computed curve is an approximation. The widget therefore marks the flow
 target that the device reports for the current moment when it has one, and a
@@ -201,9 +207,11 @@ The plugin reads:
 The features it uses are `heating.sensors.temperature.outside`,
 `heating.boiler.sensors.temperature.main`, `heating.sensors.temperature.return`,
 `heating.dhw.*`, `heating.burners.0.*`, `heating.compressors.0.*`,
-`heating.circuits.<n>.*`, `heating.circuits.<n>.heating.curve` and
-`device.messages.errors.raw`. The DHW sensor is named `hotWaterStorage` by older
-and `dhwCylinder` by newer devices; the plugin reads both.
+`heating.circuits.<n>.*`, `heating.circuits.<n>.heating.curve`,
+`heating.circuits.<n>.operating.programs.*` and `device.messages.errors.raw`.
+The DHW sensor is named `hotWaterStorage` by older and `dhwCylinder` by newer
+devices; the plugin reads both. The room setpoint comes from the active
+program; newer devices name the programs `normalHeating` and so on.
 
 The API belongs to the operator's ViCare account and is meant for that
 installation. Follow Viessmann's terms for the developer portal.

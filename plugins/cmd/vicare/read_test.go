@@ -35,6 +35,8 @@ const featuresJSON = `{"data":[
   "properties":{"value":{"type":"number","unit":"celsius","value":45.2}}},
  {"feature":"heating.circuits.0.operating.programs.active","deviceId":"0",
   "properties":{"value":{"type":"string","value":"normal"}}},
+ {"feature":"heating.circuits.0.operating.programs.normal","deviceId":"0",
+  "properties":{"temperature":{"type":"number","unit":"celsius","value":22.0}}},
  {"feature":"heating.circuits.0.operating.modes.active","deviceId":"0",
   "properties":{"value":{"type":"string","value":"dhwAndHeating"}}},
  {"feature":"heating.circuits.0.heating.curve","deviceId":"0",
@@ -43,6 +45,8 @@ const featuresJSON = `{"data":[
   "properties":{"min":{"type":"number","value":20},"max":{"type":"number","value":55}}},
  {"feature":"heating.circuits.1.operating.programs.active","deviceId":"0",
   "properties":{"value":{"type":"string","value":"reduced"}}},
+ {"feature":"heating.circuits.1.operating.programs.reducedHeating","deviceId":"0",
+  "properties":{"temperature":{"type":"number","unit":"celsius","value":18.0}}},
  {"feature":"heating.compressors.0","deviceId":"0",
   "properties":{"active":{"type":"boolean","value":false},"phase":{"type":"string","value":"off"}}},
  {"feature":"heating.compressors.0.statistics","deviceId":"0",
@@ -93,17 +97,43 @@ func TestSnapshotFrom(t *testing.T) {
 	}
 	c := s.Circuits[0]
 	if c.Name != "Wohnzimmer" || c.Program != "normal" || c.Mode != "dhwAndHeating" ||
-		c.Room == nil || *c.Room != 21.5 || c.Target == nil || *c.Target != 45.2 ||
+		c.Room == nil || *c.Room != 21.5 || c.RoomTarget == nil || *c.RoomTarget != 22 ||
+		c.Target == nil || *c.Target != 45.2 ||
 		c.Curve == nil || c.Curve.Slope != 0.6 || c.Curve.Shift != 4 ||
 		c.TempMin == nil || *c.TempMin != 20 || c.TempMax == nil || *c.TempMax != 55 {
 		t.Fatalf("circuit 0 = %+v", c)
 	}
-	if s.Circuits[1].Program != "reduced" || s.Circuits[1].Room != nil {
+	if s.Circuits[1].Program != "reduced" || s.Circuits[1].Room != nil ||
+		s.Circuits[1].RoomTarget == nil || *s.Circuits[1].RoomTarget != 18 {
 		t.Fatalf("circuit 1 = %+v", s.Circuits[1])
 	}
 	if len(s.Errors) != 1 || s.Errors[0].Code != "F.518" || s.Errors[0].Description != "Vorlauffühler" ||
 		s.Errors[0].Priority != "error" {
 		t.Fatalf("errors = %+v", s.Errors)
+	}
+}
+
+func TestProgramRoomTargetFollowsTheProgram(t *testing.T) {
+	byName := map[string]feature{}
+	add := func(name, value string) {
+		byName["circuits.0.operating.programs."+name] = feature{Properties: map[string]property{
+			"temperature": {Value: json.RawMessage(value)},
+		}}
+	}
+	add("normalHeating", "22")
+	add("reduced", "18")
+
+	if got := programRoomTarget(byName, "circuits.0.", "normal"); got == nil || *got != 22 {
+		t.Fatalf("normal = %v", got)
+	}
+	if got := programRoomTarget(byName, "circuits.0.", "holiday"); got == nil || *got != 18 {
+		t.Fatalf("holiday = %v", got)
+	}
+	if got := programRoomTarget(byName, "circuits.0.", "standby"); got != nil {
+		t.Fatalf("standby = %v", got)
+	}
+	if got := programRoomTarget(byName, "circuits.0.", "eco"); got != nil {
+		t.Fatalf("unknown program = %v", got)
 	}
 }
 

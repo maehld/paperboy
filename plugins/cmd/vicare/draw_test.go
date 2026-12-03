@@ -86,6 +86,59 @@ func TestRenderUnknownWidget(t *testing.T) {
 	}
 }
 
+func TestValuesWidgetRejectsAnUnknownKey(t *testing.T) {
+	v := testPlugin(t, "de")
+	if _, err := drawWidget(t, v, "values", 400, 160, map[string]any{"values": []any{"nope"}}); err == nil {
+		t.Fatal("an unknown value must fail")
+	}
+}
+
+func TestValuesWidgetLeavesMissingValuesOut(t *testing.T) {
+	v := testPlugin(t, "de")
+	v.cur.Circuits[0].RoomTarget = nil
+	if _, err := drawWidget(t, v, "values", 400, 160, map[string]any{"values": []any{"room_target"}}); err != nil {
+		t.Fatalf("a missing value must show a notice: %v", err)
+	}
+}
+
+func TestHeatingFallsBackToTheRoomSetpoint(t *testing.T) {
+	v := testPlugin(t, "de")
+	v.cur.Circuits[0].Target = nil
+	v.cur.Circuits[0].Supply = nil
+	img, err := drawWidget(t, v, "heating", 400, 240, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ink(img) < 30 {
+		t.Fatalf("only %d ink pixels", ink(img))
+	}
+}
+
+func TestCurveInsideUsesTheRoomSetpoint(t *testing.T) {
+	if got := curveInside(&circuit{RoomTarget: f(22)}); got != 22 {
+		t.Fatalf("inside = %v", got)
+	}
+	if got := curveInside(&circuit{}); got != 20 {
+		t.Fatalf("fallback = %v", got)
+	}
+}
+
+func TestClampSupplyStaysInTheTemperatureLevels(t *testing.T) {
+	c := &circuit{TempMin: f(20), TempMax: f(55)}
+	if got := clampSupply(10, c); got != 20 {
+		t.Fatalf("low = %v", got)
+	}
+	if got := clampSupply(60, c); got != 55 {
+		t.Fatalf("high = %v", got)
+	}
+	if got := clampSupply(40, c); got != 40 {
+		t.Fatalf("inside = %v", got)
+	}
+	if got := clampSupply(80, &circuit{}); got != 80 {
+		t.Fatalf("without levels = %v", got)
+	}
+}
+
 func TestRenderWithoutAHeatingCurve(t *testing.T) {
 	v := testPlugin(t, "de")
 	v.cur.Circuits[0].Curve = nil

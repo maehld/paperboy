@@ -1112,6 +1112,7 @@ func (m *mock) vicareFeatures(w http.ResponseWriter) {
 		feature("heating.circuits.0.sensors.temperature.supply", map[string]any{"value": num(41.8)}),
 		feature("heating.circuits.0.temperature", map[string]any{"value": num(45.2)}),
 		feature("heating.circuits.0.operating.programs.active", map[string]any{"value": text("normal")}),
+		feature("heating.circuits.0.operating.programs.normal", map[string]any{"temperature": num(22)}),
 		feature("heating.circuits.0.operating.modes.active", map[string]any{"value": text("dhwAndHeating")}),
 		feature("heating.circuits.0.heating.curve", map[string]any{"slope": plain(0.6), "shift": plain(4)}),
 		feature("heating.circuits.0.temperature.levels", map[string]any{"min": plain(20), "max": plain(60)}),
