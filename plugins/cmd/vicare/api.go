@@ -416,9 +416,30 @@ func rateWait(status int, h http.Header) time.Duration {
 
 // ---- installations ----
 
+// identifier is an ID the API sends as a string or as a number. It sends the
+// installation id as a number and the device id as a string.
+type identifier string
+
+func (s *identifier) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		*s = identifier(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return err
+	}
+	*s = identifier(number.String())
+	return nil
+}
+
 type installation struct {
-	ID       string    `json:"id"`
-	Gateways []gateway `json:"gateways"`
+	ID       identifier `json:"id"`
+	Gateways []gateway  `json:"gateways"`
 }
 
 type gateway struct {
@@ -427,11 +448,11 @@ type gateway struct {
 }
 
 type device struct {
-	ID         string   `json:"id"`
-	ModelID    string   `json:"modelId"`
-	DeviceType string   `json:"deviceType"`
-	Status     string   `json:"status"`
-	Roles      []string `json:"roles"`
+	ID         identifier `json:"id"`
+	ModelID    string     `json:"modelId"`
+	DeviceType string     `json:"deviceType"`
+	Status     string     `json:"status"`
+	Roles      []string   `json:"roles"`
 }
 
 // installations reads the installations of the account.
@@ -468,7 +489,7 @@ func (v *vicare) resolve(ctx context.Context) (installation, gateway, device, er
 	if v.installation != "" {
 		insts = nil
 		for _, i := range list {
-			if i.ID == v.installation {
+			if string(i.ID) == v.installation {
 				insts = append(insts, i)
 			}
 		}
@@ -503,7 +524,7 @@ func (v *vicare) resolve(ctx context.Context) (installation, gateway, device, er
 
 	if v.device != "" {
 		for _, d := range gw.Devices {
-			if d.ID == v.device {
+			if string(d.ID) == v.device {
 				return inst, gw, d, nil
 			}
 		}

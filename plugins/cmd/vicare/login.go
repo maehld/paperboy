@@ -83,7 +83,7 @@ func (v *vicare) login(client string) error {
 	devices := 0
 	for _, i := range list {
 		if firstInstallation == "" {
-			firstInstallation = i.ID
+			firstInstallation = string(i.ID)
 		}
 		fmt.Printf("installation %s\n", i.ID)
 		for _, g := range i.Gateways {
@@ -95,7 +95,7 @@ func (v *vicare) login(client string) error {
 				devices++
 				fmt.Printf("    device %s  %s  %s  %s\n", d.ID, d.ModelID, d.DeviceType, d.Status)
 				if heatingDevice == "" && d.DeviceType == "heating" {
-					heatingDevice = d.ID
+					heatingDevice = string(d.ID)
 				}
 			}
 		}

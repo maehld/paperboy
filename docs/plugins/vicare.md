@@ -50,7 +50,7 @@ needed, and the login happens once by hand:
    asks for it when both are empty.
 
    ```bash
-   ./plugins/vicare-v0.1.0 -login
+   ./plugins/vicare-v<version> -login
    ```
 
 4. Put the values into `paperboy.yaml`.
