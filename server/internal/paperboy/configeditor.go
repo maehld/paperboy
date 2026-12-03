@@ -266,8 +266,8 @@ type pluginState struct {
 	Missing bool             `json:"missing,omitempty"`
 	// ReadOnly says that config/ takes no write; a save answers 403.
 	ReadOnly bool `json:"read_only"`
-	// Program is the program the resolver would start. A new file is only
-	// created when it resolves (ADR 0184).
+	// Program is the program the resolver would start. A new file may exist
+	// without one; the next plugin check installs it (ADR 0197).
 	Program        string `json:"program,omitempty"`
 	ProgramVersion string `json:"program_version,omitempty"`
 	ProgramMissing bool   `json:"program_missing,omitempty"`
@@ -913,8 +913,9 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 }
 
 // savePluginState writes one plugin file through the shared write rules. A new
-// file needs a name that resolves to a program, because a file without a
-// program only draws a notice (ADR 0184).
+// file may name a plugin whose program is not there yet: the next plugin check
+// installs a program the release ships, and a custom plugin arrives by hand
+// (ADR 0197).
 func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (pluginState, int, error) {
 	state, err := s.readPluginState(cfg, name)
 	if err != nil {
@@ -952,19 +953,8 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 		// The draft is the file itself; validate it before saying "saved".
 		data = current.data
 	}
-	f, err := parsePluginDocument(name, data)
-	if err != nil {
-		return state, http.StatusBadRequest, err
-	}
 	if err := checkPluginDocument(name, data); err != nil {
 		return state, http.StatusBadRequest, err
-	}
-	if !current.exists {
-		if program, _ := pluginProgram(cfg.PluginsDir, name, f.Version); program == "" {
-			return state, http.StatusBadRequest, fmt.Errorf(
-				"plugin %q is not resolvable: put %s or %s-v<version> into bin/plugins or onto PATH before creating its file",
-				name, name, name)
-		}
 	}
 	if current.exists && bytes.Equal(current.data, data) {
 		return state, 0, nil

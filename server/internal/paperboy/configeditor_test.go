@@ -482,8 +482,8 @@ func formRequest(t *testing.T, s *Server, method, path string, values url.Values
 	return rec
 }
 
-// TestPluginConfigEditor writes one plugin file, keeps its comment, and only
-// creates a file whose program resolves (ADR 0184).
+// TestPluginConfigEditor writes one plugin file, keeps its comment, and creates
+// a file also when its program is not there yet (ADR 0184, 0197).
 func TestPluginConfigEditor(t *testing.T) {
 	t.Setenv("PAPERBOY_WEATHER", "s3cret")
 	s := configEditorServer(t, baseManifest, map[string]string{
@@ -557,11 +557,18 @@ func TestPluginConfigEditor(t *testing.T) {
 		t.Fatalf("the page hides the broken file: %d", page.Code)
 	}
 
-	// A new name only resolves when a program exists.
+	// A new name needs no program: the next plugin check installs a plugin of
+	// the release, and a custom plugin arrives later (ADR 0197).
 	empty := &pluginForm{}
-	rec = request(t, s, http.MethodPut, "/api/config/plugins/unknown", pluginSave{Create: true, Form: empty}, nil)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "not resolvable") {
-		t.Fatalf("unresolvable create: %d %s", rec.Code, rec.Body)
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/unknown", pluginSave{Create: true, Form: empty}, &state)
+	if rec.Code != http.StatusOK || state.Name != "unknown" || state.Missing || !state.ProgramMissing {
+		t.Fatalf("create without a program: %d %+v %s", rec.Code, state, rec.Body)
+	}
+	// Without a download section the page names the hand-placed program.
+	page = htmlRequest(t, s, "/ui/config/plugins/unknown?new=1")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "No program yet") ||
+		!strings.Contains(page.Body.String(), "Put its program in") {
+		t.Fatalf("the page hides the missing program: %d %s", page.Code, page.Body)
 	}
 	writePluginProgram(t, filepath.Join(l.PluginsDir, "plain"))
 	rec = request(t, s, http.MethodPut, "/api/config/plugins/plain", pluginSave{Create: true, Form: empty}, &state)

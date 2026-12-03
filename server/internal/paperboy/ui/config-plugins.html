@@ -22,12 +22,12 @@ td.name a:hover { text-decoration: underline; }
 .missing { color: var(--pb-error); }
 button.new { border-color: var(--pb-accent); background: var(--pb-accent); color: var(--pb-surface); }
 button.new:hover { background: var(--pb-accent-hover); }
-dialog { border: 1px solid var(--pb-hairline); border-radius: 8px; padding: 1rem 1.1rem; width: min(26rem, 92vw); box-shadow: var(--pb-shadow-dialog); }
+dialog { border: 1px solid var(--pb-hairline); border-radius: 8px; padding: 1rem 1.1rem; width: min(30rem, 92vw); box-shadow: var(--pb-shadow-dialog); }
 dialog::backdrop { background: var(--pb-backdrop); }
 dialog h3 { margin: 0 0 .7rem; font-size: 1rem; }
 dialog label { display: block; margin-bottom: .6rem; font-size: .9rem; }
-dialog label select { display: block; width: 100%; margin-top: .2rem; }
-dialog p { margin: .2rem 0 0; font-size: .9rem; color: var(--pb-ink-muted); }
+dialog label select, dialog label input { display: block; width: 100%; margin-top: .2rem; box-sizing: border-box; }
+dialog p { margin: .2rem 0 0; font-size: .85rem; color: var(--pb-ink-muted); }
 dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
 </style>
 </head>
@@ -58,25 +58,26 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 <dialog id="new-plugin">
   <form method="get" action="/ui/config/plugins">
     <h3>New plugin</h3>
-    {{if .Available}}
-    <label>Plugin <select name="name">{{range .Available}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+    <label>Plugin
+      <select name="pick"><option value="">— choose —</option>{{range .Available}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+    </label>
+    <label>or a name
+      <input name="name" value="{{.NewName}}" placeholder="my-plugin" autocomplete="off" spellcheck="false">
+    </label>
+    <p>A typed name wins over the selection. Paperboy creates the file without a program: the next plugin check installs a plugin of the release, and a custom plugin needs its program in <code>bin/plugins</code> or on PATH.</p>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
-    {{else}}
-    <p>No plugin program is available without a config file.</p>
-    <div class="dialog-actions"><button type="button" data-close>Close</button><button class="primary" type="submit" disabled>Create</button></div>
-    {{end}}
   </form>
 </dialog>
 <script>
 // The New plugin button opens the dialog; the form still submits as a plain
-// GET into the editor of the new file (ADR 0084, 0184).
+// GET into the editor of the new file (ADR 0084, 0184, 0197).
 for (const b of document.querySelectorAll('button[data-dialog]')) {
   b.addEventListener('click', () => {
     const d = document.getElementById(b.dataset.dialog);
     if (!d) return;
     d.showModal();
-    const select = d.querySelector('select[name]');
-    if (select) select.focus();
+    const field = d.querySelector('select[name], input[name]');
+    if (field) field.focus();
   });
 }
 for (const d of document.querySelectorAll('dialog')) {

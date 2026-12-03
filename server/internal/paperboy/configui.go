@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/maehld/paperboy/server/internal/builtin"
@@ -51,7 +52,8 @@ type configPluginsView struct {
 	Breadcrumb []crumb
 	FileHint   string
 	Rows       []pluginFileRow
-	Available  []uiOption // programs that have no config file yet
+	Available  []uiOption // plugins that have no config file yet
+	NewName    string     // the name typed into the New plugin dialog
 	Notice     string
 	Error      string
 }
@@ -65,9 +67,11 @@ type pluginEditorView struct {
 	FileHint       string
 	State          pluginState
 	VersionOptions []uiOption
-	Notice         string
-	Error          string
-	Unparsed       bool // the file did not parse; the form is blank
+	// Download says that a plugin train can install a missing program (ADR 0197).
+	Download bool
+	Notice   string
+	Error    string
+	Unparsed bool // the file did not parse; the form is blank
 }
 
 func (s *Server) manifestView() configEditorView {
@@ -242,13 +246,19 @@ func (s *Server) handleManifestForm(w http.ResponseWriter, r *http.Request) {
 
 // handleConfigPlugins lists config/plugins/ and offers a new file. The create
 // form sends the name as a query, so no literal route shadows a plugin file
-// called "new" (ADR 0184).
+// called "new" (ADR 0184). The name comes from the selection or from the free
+// text field, and a name without a program may become a file too (ADR 0197).
 func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
-	if name := r.URL.Query().Get("name"); name != "" {
+	cfg := s.config()
+	query := r.URL.Query()
+	name := strings.TrimSpace(query.Get("name"))
+	if name == "" {
+		name = strings.TrimSpace(query.Get("pick"))
+	}
+	if name != "" && validName(name) && name != builtin.Name {
 		http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"?new=1", http.StatusFound)
 		return
 	}
-	cfg := s.config()
 	states, err := s.readAllPluginStates(cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -260,7 +270,16 @@ func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
 		Breadcrumb: crumbPath(crumb{Label: "Plugins"}),
 		FileHint:   fmt.Sprintf("%d plugins", len(states)),
 		Rows:       pluginRows(states),
-		Available:  availablePluginNames(cfg, states)}
+		Available:  s.availablePluginNames(cfg, states),
+		NewName:    name}
+	switch {
+	case name != "" && name == builtin.Name:
+		v.Error = fmt.Sprintf("plugin %q: the name is reserved for the built-in plugin", name)
+	case name != "":
+		v.Error = fmt.Sprintf("plugin name %q: only a-z, 0-9 and -", name)
+	case query.Has("pick") || query.Has("name"):
+		v.Error = "choose a plugin from the list or type a name"
+	}
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
 	}
@@ -271,15 +290,17 @@ func (s *Server) handleConfigPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// availablePluginNames lists the programs that have no config file yet: one
-// entry per plugin name, excluding the built-in plugin and names that already
-// have a file (ADR 0184).
-func availablePluginNames(cfg *Config, states []pluginState) []uiOption {
+// availablePluginNames lists the plugins that have no config file yet: the
+// programs in bin/plugins and the plugins of the release zip that the last
+// plugin check read. A name from the release zip has no program yet; the next
+// check installs it after the file exists (ADR 0197).
+func (s *Server) availablePluginNames(cfg *Config, states []pluginState) []uiOption {
 	configured := make(map[string]bool, len(states))
 	for _, st := range states {
 		configured[st.Name] = true
 	}
 	options := []uiOption{}
+	seen := map[string]bool{}
 	for _, name := range pluginProgramNames(cfg.PluginsDir) {
 		if name == builtin.Name || configured[name] {
 			continue
@@ -287,9 +308,35 @@ func availablePluginNames(cfg *Config, states []pluginState) []uiOption {
 		if program, _ := pluginProgram(cfg.PluginsDir, name, ""); program == "" {
 			continue
 		}
+		seen[name] = true
 		options = append(options, uiOption{Value: name, Label: name})
 	}
+	for name, version := range s.trainPluginVersions(cfg) {
+		if !validName(name) || name == builtin.Name || configured[name] || seen[name] {
+			continue
+		}
+		options = append(options, uiOption{Value: name, Label: name + " · release v" + version})
+	}
+	sort.Slice(options, func(i, j int) bool { return options[i].Value < options[j].Value })
 	return options
+}
+
+// trainPluginVersions answers the plugin versions of the release zip that the
+// plugin train read last. The cache holds the entries, so this needs no request
+// and no download (ADR 0075, 0090, 0197).
+func (s *Server) trainPluginVersions(cfg *Config) map[string]string {
+	if cfg.Download == nil {
+		return nil
+	}
+	tag := s.download.view(trainPlugins).Bundle
+	if tag == "" {
+		return nil
+	}
+	versions, ok := s.downloadClient(cfg, trainPlugins).CachedVersions(tag)
+	if !ok {
+		return nil
+	}
+	return versions
 }
 
 // pluginVersionOptions builds the version select: the highest available, every
@@ -327,6 +374,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
 			Nav:        navFor("Plugin config"),
 			Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+			Download:   cfg.Download != nil,
 			Error:      err.Error()}
 		renderPluginEditor(w, v, http.StatusBadRequest)
 		return
@@ -338,6 +386,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 			Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
 			FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 			State:      state,
+			Download:   cfg.Download != nil,
 			Error:      fmt.Sprintf("there is no plugin file config/plugins/%s.yaml; create it from the list", name)}
 		v.Unparsed = state.Form == nil
 		blankPluginForm(&v.State)
@@ -350,7 +399,8 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 		Breadcrumb:     crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
 		FileHint:       state.Path,
 		State:          state,
-		VersionOptions: pluginVersionOptions(state)}
+		VersionOptions: pluginVersionOptions(state),
+		Download:       cfg.Download != nil}
 	v.Unparsed = state.Form == nil
 	blankPluginForm(&v.State)
 	if r.URL.Query().Get("saved") != "" {
@@ -395,6 +445,7 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 			FileHint:       state.Path,
 			State:          state,
 			VersionOptions: pluginVersionOptions(state),
+			Download:       cfg.Download != nil,
 			Error:          err.Error(),
 			Unparsed:       unparsed}
 		blankPluginForm(&v.State)
