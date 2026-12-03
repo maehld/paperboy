@@ -254,10 +254,9 @@ func TestBatteryHistorySamplesOncePerHour(t *testing.T) {
 	}
 }
 
-// TestBatteryHistoryClearedByCharge checks that a charge starts a new series,
-// so it does not look like a slow discharge, and that one sample is not enough
-// for an estimate.
-func TestBatteryHistoryClearedByCharge(t *testing.T) {
+// TestBatteryEstimateAfterCharge checks that a charge stays in the history for
+// the curve, while the estimate follows only the samples after it.
+func TestBatteryEstimateAfterCharge(t *testing.T) {
 	now := runtimeStart
 	st := &deviceState{}
 	ma, percent := 0.0, 60.0
@@ -270,16 +269,53 @@ func TestBatteryHistoryClearedByCharge(t *testing.T) {
 		t.Fatal("four hours of discharge must give an estimate")
 	}
 
+	before := len(st.BatteryHistory)
 	ma = 568
 	trackBattery(st, &syncBattery{Volts: 3.7, Percent: &percent, MA: &ma}, now, time.UTC)
-	if len(st.BatteryHistory) != 0 || estimateBattery(*st).Runtime != 0 {
-		t.Fatalf("a charge must clear the history: %+v", st.BatteryHistory)
+	if len(st.BatteryHistory) != before+1 {
+		t.Fatalf("a charge must stay in the history: %+v", st.BatteryHistory)
+	}
+	if got := estimateBattery(*st); !got.Charging || got.Runtime != 0 {
+		t.Fatalf("a charging cell has no runtime: %+v", got)
 	}
 
 	ma = 0
-	trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now.Add(2*time.Hour), time.UTC)
-	if got := estimateBattery(*st); got.Runtime != 0 || got.Samples != 1 {
+	percent = 70
+	now = now.Add(2 * time.Hour)
+	trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
+	if st.LastCharge == nil {
+		t.Fatal("the charge did not close")
+	}
+	if got := estimateBattery(*st); got.Charging || got.Runtime != 0 || got.Samples != 1 {
 		t.Fatalf("one sample after a charge is no estimate: %+v", got)
+	}
+
+	for i := 0; i < 4; i++ {
+		now = now.Add(time.Hour)
+		percent -= 0.5
+		trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
+	}
+	got := estimateBattery(*st)
+	if got.Charging || got.Runtime == 0 || got.Samples != 5 {
+		t.Fatalf("the estimate must follow the post-charge series: %+v", got)
+	}
+}
+
+// TestBatteryDayIncludesBothSidesOfCharge keeps the daily average whole when a
+// charge splits the day.
+func TestBatteryDayIncludesBothSidesOfCharge(t *testing.T) {
+	now := runtimeStart
+	st := &deviceState{}
+	ma, percent := 0.0, 60.0
+	trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, now, time.UTC)
+	now = now.Add(2 * time.Hour)
+	ma, percent = 568, 50
+	trackBattery(st, &syncBattery{Volts: 3.8, Percent: &percent, MA: &ma}, now, time.UTC)
+	now = now.Add(2 * time.Hour)
+	ma, percent = 0, 70
+	trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
+	if len(st.BatteryDays) != 1 || st.BatteryDays[0].Percent == nil || *st.BatteryDays[0].Percent != 60 {
+		t.Fatalf("daily average: %+v", st.BatteryDays)
 	}
 }
 
@@ -292,6 +328,9 @@ func TestRuntimeCard(t *testing.T) {
 
 	if value, note, hint := with(deviceState{BatteryVoltage: "3.90"}); value != "still collecting" || note != "" || hint != "waiting for the second sample" {
 		t.Fatalf("no samples: %q %q %q", value, note, hint)
+	}
+	if value, note, hint := with(deviceState{BatteryVoltage: "3.90", Charge: &chargeEpisode{Start: runtimeStart}}); value != "charging" || note != "" || hint != "the runtime waits until the charge ends" {
+		t.Fatalf("charging: %q %q %q", value, note, hint)
 	}
 
 	// Five hours with two points: that is not a day of data.

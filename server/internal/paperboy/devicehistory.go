@@ -34,15 +34,17 @@ type deviceHistory struct {
 
 // batteryChart is one curve with its axes and its summary values.
 type batteryChart struct {
-	Points  []chartPoint
-	Ticks   []chartTick
-	Scale   string // "Charge" or "Cell voltage"
-	Current string
-	Range   string
-	Start   string
-	End     string
-	AxisX1  float64 // left edge of the grid lines
-	AxisX2  float64 // right edge of the grid lines
+	Points     []chartPoint
+	Ticks      []chartTick
+	Scale      string // "Charge" or "Cell voltage"
+	Current    string
+	Range      string
+	Start      string
+	End        string
+	AxisX1     float64 // left edge of the grid lines
+	AxisX2     float64 // right edge of the grid lines
+	ViewWidth  float64
+	ViewHeight float64
 }
 
 type chartPoint struct {
@@ -141,33 +143,27 @@ func buildDeviceHistory(battery []batterySample, days []batteryDay, wakes []wake
 // hourlyBatteryChart draws the last month of hourly samples. It prefers the
 // fuel gauge's percentage and falls back to the cell voltage.
 func hourlyBatteryChart(samples []batterySample, loc *time.Location) (*batteryChart, string) {
-	var values []chartValue
-	scale := ""
+	if len(samples) == 0 {
+		return nil, "No battery samples yet. Paperboy stores one per hour."
+	}
+	var charges, volts []chartValue
 	for _, sample := range samples {
 		if sample.Percent != nil {
-			values = append(values, chartValue{at: sample.Time, value: *sample.Percent})
+			charges = append(charges, chartValue{at: sample.Time, value: *sample.Percent})
 		}
-	}
-	if len(values) >= 2 {
-		scale = "Charge"
-	} else {
-		values = values[:0]
-		for _, sample := range samples {
-			if volts, ok := parseVoltage(sample.Volts); ok {
-				values = append(values, chartValue{at: sample.Time, value: volts})
-			}
-		}
-		if len(values) >= 2 {
-			scale = "Cell voltage"
+		if value, ok := parseVoltage(sample.Volts); ok {
+			volts = append(volts, chartValue{at: sample.Time, value: value})
 		}
 	}
 	switch {
-	case len(values) == 0:
-		return nil, "No battery samples yet. Paperboy stores one per hour."
-	case len(values) == 1:
-		return nil, "Waiting for the second hourly sample."
+	case len(charges) >= 2:
+		return newBatteryChart(charges, "Charge", loc), ""
+	case len(volts) >= 2:
+		return newBatteryChart(volts, "Cell voltage", loc), ""
+	case len(charges)+len(volts) == 0:
+		return nil, "No readable battery value in the samples yet."
 	}
-	return newBatteryChart(values, scale, loc), ""
+	return nil, "Waiting for the second hourly sample."
 }
 
 // dailyBatteryChart draws the daily averages once they reach back further than
@@ -187,41 +183,26 @@ func dailyBatteryChart(days []batteryDay, loc *time.Location, now time.Time) *ba
 	if err != nil || !oldest.Before(now.In(loc).AddDate(0, 0, -30)) {
 		return nil
 	}
-	var values []chartValue
-	scale := ""
+	var charges, volts []chartValue
 	for _, day := range days {
-		if day.Percent == nil {
-			continue
-		}
 		at, err := time.ParseInLocation("2006-01-02", day.Day, loc)
 		if err != nil {
 			continue
 		}
-		values = append(values, chartValue{at: at, value: *day.Percent})
-	}
-	if len(values) >= 2 {
-		scale = "Charge"
-	} else {
-		values = values[:0]
-		for _, day := range days {
-			volts, ok := parseVoltage(day.Volts)
-			if !ok {
-				continue
-			}
-			at, err := time.ParseInLocation("2006-01-02", day.Day, loc)
-			if err != nil {
-				continue
-			}
-			values = append(values, chartValue{at: at, value: volts})
+		if day.Percent != nil {
+			charges = append(charges, chartValue{at: at, value: *day.Percent})
 		}
-		if len(values) >= 2 {
-			scale = "Cell voltage"
+		if value, ok := parseVoltage(day.Volts); ok {
+			volts = append(volts, chartValue{at: at, value: value})
 		}
 	}
-	if len(values) < 2 {
-		return nil
+	switch {
+	case len(charges) >= 2:
+		return newBatteryChart(charges, "Charge", loc)
+	case len(volts) >= 2:
+		return newBatteryChart(volts, "Cell voltage", loc)
 	}
-	return newBatteryChart(values, scale, loc)
+	return nil
 }
 
 // newBatteryChart maps a series into the chart rectangle and builds its axes.
@@ -264,7 +245,8 @@ func newBatteryChart(values []chartValue, scale string, loc *time.Location) *bat
 	chart := &batteryChart{Scale: scale, Current: valueText(values[len(values)-1].value),
 		Range: chartRangeText(low, high, scale, decimals),
 		Start: first.In(loc).Format(format), End: last.In(loc).Format(format),
-		AxisX1: chartLeft, AxisX2: chartWidth - chartRight}
+		AxisX1: chartLeft, AxisX2: chartWidth - chartRight,
+		ViewWidth: chartWidth, ViewHeight: chartHeight}
 	for _, v := range values {
 		chart.Points = append(chart.Points, chartPoint{X: xAt(v.at), Y: yAt(v.value)})
 	}

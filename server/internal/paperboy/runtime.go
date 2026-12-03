@@ -101,6 +101,7 @@ type batteryEstimate struct {
 	Span     time.Duration // the time the samples cover
 	Wait     time.Duration // until the drop is measurable; 0 when unknown
 	OverYear bool          // a measurable discharge, but a projection beyond maxRuntime
+	Charging bool          // the cell takes charge; the runtime waits
 }
 
 // sampleSeries is one scale the samples can be followed on and its trend.
@@ -129,7 +130,18 @@ func (s sampleSeries) measurable() bool {
 // It answers no estimate while every series is flat or rising, and it marks a
 // projection beyond maxRuntime as over a year.
 func estimateBattery(st deviceState) batteryEstimate {
-	samples := recentHistory(st.BatteryHistory, estimateWindow)
+	if st.Charge != nil {
+		return batteryEstimate{Samples: len(st.BatteryHistory), Charging: true}
+	}
+	samples := st.BatteryHistory
+	if st.LastCharge != nil && !st.LastCharge.End.IsZero() {
+		first := 0
+		for first < len(samples) && samples[first].Time.Before(st.LastCharge.End) {
+			first++
+		}
+		samples = samples[first:]
+	}
+	samples = recentHistory(samples, estimateWindow)
 	series := runtimeSeries(samples)
 	if len(series) == 0 {
 		e := batteryEstimate{Samples: len(samples)}

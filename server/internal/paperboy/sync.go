@@ -320,8 +320,10 @@ func (x *syncSession) finish() syncResponse {
 		}
 		if !opt.virtual {
 			// The activity panel counts this wake and whether the device has to
-			// paint, so the operator sees what the battery costs (issue #558).
-			recordWake(st, x.req.Reason, x.req.Shown != x.served.hash, now, cfg.Timezone)
+			// paint, so the operator sees what the battery costs (issue #558). A
+			// text display updates its lines; only an image page has a redraw.
+			redraw := !x.textDisplay && x.req.Shown != x.served.hash
+			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
 			x.pageData = s.stateSnapshotLocked(st)
 		}
 	}

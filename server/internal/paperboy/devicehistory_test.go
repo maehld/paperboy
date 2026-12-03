@@ -94,6 +94,25 @@ func TestActivityViewNamesReasons(t *testing.T) {
 	}
 }
 
+func TestTextDisplayCountsNoRedraw(t *testing.T) {
+	s, _ := planServer(t, "pages: [textseite]\nrefresh: 10m\n")
+	s.config().Profiles["lcd"] = Profile{Kind: kindText, Width: 20, Height: 4, Charset: "ascii"}
+	s.config().Devices[0].Profile = "lcd"
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+
+	key, err := deviceStateKey(planDeviceMAC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	days := append([]wakeDay(nil), s.state[key].WakeDays...)
+	s.mu.Unlock()
+	if len(days) != 1 || days[0].Wakes != 1 || days[0].Redraws != 0 {
+		t.Fatalf("text display: %+v", days)
+	}
+}
+
 func TestSyncRecordsWakeActivity(t *testing.T) {
 	s, now := planServer(t, fastPlan)
 	dev := planDevice(t, s)

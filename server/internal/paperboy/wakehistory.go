@@ -25,7 +25,7 @@ type wakeMonth struct {
 
 // wakeReasons lists the reasons the firmware sends, in the order the device
 // editor names them (ADR 0064).
-var wakeReasons = []string{"timer", "button", "touch", "powercycle", "action", "menu", "result"}
+var wakeReasons = []string{"timer", "button", "touch", "powercycle", "action", "menu", "result", "other"}
 
 const (
 	// wakeDayRetention is how many days stay at daily resolution.
@@ -40,6 +40,9 @@ const (
 func recordWake(st *deviceState, reason string, redraw bool, now time.Time, loc *time.Location) {
 	if loc == nil {
 		loc = time.UTC
+	}
+	if !knownWakeReason(reason) || reason == "" {
+		reason = "other"
 	}
 	day := now.In(loc).Format("2006-01-02")
 	index := -1

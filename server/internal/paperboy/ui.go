@@ -852,6 +852,8 @@ func runtimeCard(power string, st deviceState) (value, note, hint string) {
 	}
 	e := estimateBattery(st)
 	switch {
+	case e.Charging:
+		return "charging", "", "the runtime waits until the charge ends"
 	case e.Samples < 2:
 		return "still collecting", "", "waiting for the second sample"
 	case e.Runtime > 0:

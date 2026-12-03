@@ -5,12 +5,12 @@
   <h3>Battery history</h3>
   {{if .Battery}}
   <p class="history-head"><strong>{{.Battery.Current}}</strong> <span class="muted">{{.Battery.Scale}} · {{.Battery.Range}}</span></p>
-  <svg class="chart" viewBox="0 0 320 140" role="img" aria-label="Battery {{.Battery.Scale}} from {{.Battery.Start}} to {{.Battery.End}}">
+  <svg class="chart" viewBox="0 0 {{.Battery.ViewWidth}} {{.Battery.ViewHeight}}" role="img" aria-label="Battery {{.Battery.Scale}} from {{.Battery.Start}} to {{.Battery.End}}">
     <g class="grid">{{range .Battery.Ticks}}<line x1="{{$.Battery.AxisX1}}" x2="{{$.Battery.AxisX2}}" y1="{{.Y}}" y2="{{.Y}}"></line><text x="{{$.Battery.AxisX1}}" y="{{.Y}}" dx="-4" text-anchor="end" dominant-baseline="middle">{{.Label}}</text>{{end}}</g>
     <polyline class="line" points="{{range .Battery.Points}}{{.X}},{{.Y}} {{end}}"></polyline>
   </svg>
   <div class="axis"><span>{{.Battery.Start}}</span><span>{{.Battery.End}}</span></div>
-  <p class="hint">One sample per hour. A charge starts a new series.</p>
+  <p class="hint">One sample per hour. A charge appears as a jump.</p>
   {{else}}
   <p class="hint">{{.BatteryNote}}</p>
   {{end}}
@@ -18,7 +18,7 @@
   <details class="year">
     <summary>One year</summary>
     <p class="history-head"><strong>{{.Year.Current}}</strong> <span class="muted">{{.Year.Scale}} · {{.Year.Range}}</span></p>
-    <svg class="chart" viewBox="0 0 320 140" role="img" aria-label="Battery {{.Year.Scale}} over one year, from {{.Year.Start}} to {{.Year.End}}">
+    <svg class="chart" viewBox="0 0 {{.Year.ViewWidth}} {{.Year.ViewHeight}}" role="img" aria-label="Battery {{.Year.Scale}} over one year, from {{.Year.Start}} to {{.Year.End}}">
       <g class="grid">{{range .Year.Ticks}}<line x1="{{$.Year.AxisX1}}" x2="{{$.Year.AxisX2}}" y1="{{.Y}}" y2="{{.Y}}"></line><text x="{{$.Year.AxisX1}}" y="{{.Y}}" dx="-4" text-anchor="end" dominant-baseline="middle">{{.Label}}</text>{{end}}</g>
       <polyline class="line" points="{{range .Year.Points}}{{.X}},{{.Y}} {{end}}"></polyline>
     </svg>

@@ -35,6 +35,26 @@ func TestWakeDaysCountAndCondense(t *testing.T) {
 	}
 }
 
+func TestWakeReasonFallsBackToOther(t *testing.T) {
+	st := &deviceState{}
+	start := time.Date(2026, time.October, 1, 10, 0, 0, 0, time.UTC)
+	recordWake(st, "", true, start, time.UTC)
+	recordWake(st, "surprise", false, start, time.UTC)
+	if len(st.WakeDays) != 1 || st.WakeDays[0].Reasons["other"] != 2 {
+		t.Fatalf("reasons: %+v", st.WakeDays)
+	}
+}
+
+func TestWakeDayUsesTheLocalDate(t *testing.T) {
+	st := &deviceState{}
+	loc := time.FixedZone("CET", 3600)
+	at := time.Date(2026, time.December, 3, 23, 30, 0, 0, time.UTC)
+	recordWake(st, "timer", true, at, loc)
+	if len(st.WakeDays) != 1 || st.WakeDays[0].Day != "2026-12-04" {
+		t.Fatalf("days: %+v", st.WakeDays)
+	}
+}
+
 func TestWakeMonthsMergeAndTrim(t *testing.T) {
 	st := &deviceState{}
 	start := time.Date(2025, time.January, 1, 12, 0, 0, 0, time.UTC)
