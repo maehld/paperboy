@@ -154,6 +154,16 @@ func (f feature) celsius(name string) *float64 {
 	return &v
 }
 
+// temperature returns a temperature that can be a real reading. Water and room
+// sensors report 0 when they are off or broken, so 0 becomes missing.
+func (f feature) temperature(name string) *float64 {
+	v := f.celsius(name)
+	if v == nil || *v <= 0 {
+		return nil
+	}
+	return v
+}
+
 // text returns a text property of the feature.
 func (f feature) text(name string) string {
 	if p, ok := f.Properties[name]; ok {
@@ -214,18 +224,24 @@ func snapshotFrom(features []feature, deviceID string) *snapshot {
 		}
 		return nil
 	}
+	waterTemp := func(name string) *float64 {
+		if f := get(name); f != nil {
+			return f.temperature("value")
+		}
+		return nil
+	}
 
 	s.Outside = temp("sensors.temperature.outside")
-	s.Boiler = temp("boiler.sensors.temperature.main")
-	s.Return = temp("sensors.temperature.return")
+	s.Boiler = waterTemp("boiler.sensors.temperature.main")
+	s.Return = waterTemp("sensors.temperature.return")
 
 	// The DHW sensor is named hotWaterStorage by older and dhwCylinder by
 	// newer devices; the widgets show whichever exists.
-	dhwTemp := temp("dhw.sensors.temperature.hotWaterStorage")
+	dhwTemp := waterTemp("dhw.sensors.temperature.hotWaterStorage")
 	if dhwTemp == nil {
-		dhwTemp = temp("dhw.sensors.temperature.dhwCylinder")
+		dhwTemp = waterTemp("dhw.sensors.temperature.dhwCylinder")
 	}
-	dhwTarget := temp("dhw.temperature.main")
+	dhwTarget := waterTemp("dhw.temperature.main")
 	if s.DHW = readDHW(get); s.DHW == nil && (dhwTemp != nil || dhwTarget != nil) {
 		s.DHW = &dhw{}
 	}
@@ -311,13 +327,13 @@ func readCircuits(byName map[string]feature) []circuit {
 			c.Name = f.text("name")
 		}
 		if f, ok := byName[prefix+"sensors.temperature.room"]; ok {
-			c.Room = f.celsius("value")
+			c.Room = f.temperature("value")
 		}
 		if f, ok := byName[prefix+"sensors.temperature.supply"]; ok {
-			c.Supply = f.celsius("value")
+			c.Supply = f.temperature("value")
 		}
 		if f, ok := byName[prefix+"temperature"]; ok {
-			c.Target = f.celsius("value")
+			c.Target = f.temperature("value")
 		}
 		if f, ok := byName[prefix+"operating.programs.active"]; ok {
 			c.Program = f.text("value")
@@ -358,7 +374,7 @@ func programRoomTarget(byName map[string]feature, prefix, program string) *float
 	}
 	for _, name := range names {
 		if f, ok := byName[prefix+"operating.programs."+name]; ok {
-			if t := f.celsius("temperature"); t != nil {
+			if t := f.temperature("temperature"); t != nil {
 				return t
 			}
 		}

@@ -137,6 +137,33 @@ func TestProgramRoomTargetFollowsTheProgram(t *testing.T) {
 	}
 }
 
+func TestSnapshotDropsZeroTemperatures(t *testing.T) {
+	// The API sends 0 for flow values when the sensor is off or broken. The
+	// room setpoint stays, and 0 °C outside is a real reading.
+	data := `{"data":[
+	 {"feature":"heating.circuits.0.sensors.temperature.room","properties":{"value":{"type":"number","unit":"celsius","value":0}}},
+	 {"feature":"heating.circuits.0.sensors.temperature.supply","properties":{"value":{"type":"number","unit":"celsius","value":0}}},
+	 {"feature":"heating.circuits.0.temperature","properties":{"value":{"type":"number","unit":"celsius","value":0}}},
+	 {"feature":"heating.circuits.0.operating.programs.active","properties":{"value":{"type":"string","value":"normal"}}},
+	 {"feature":"heating.circuits.0.operating.programs.normal","properties":{"temperature":{"type":"number","unit":"celsius","value":22}}},
+	 {"feature":"heating.sensors.temperature.outside","properties":{"value":{"type":"number","unit":"celsius","value":0}}}
+	]}`
+	s := snapshotFrom(featuresFrom(t, data), "0")
+	if len(s.Circuits) != 1 {
+		t.Fatalf("circuits = %+v", s.Circuits)
+	}
+	c := s.Circuits[0]
+	if c.Room != nil || c.Supply != nil || c.Target != nil {
+		t.Fatalf("zero temperatures must be missing: %+v", c)
+	}
+	if c.RoomTarget == nil || *c.RoomTarget != 22 {
+		t.Fatalf("room target = %v", c.RoomTarget)
+	}
+	if s.Outside == nil || *s.Outside != 0 {
+		t.Fatalf("outside = %v", s.Outside)
+	}
+}
+
 func TestSnapshotFromFiltersAnotherDevice(t *testing.T) {
 	// Device 9 has one outside sensor and nothing else.
 	s := snapshotFrom(featuresFrom(t, featuresJSON), "9")
