@@ -23,6 +23,23 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
 .log .level { text-transform: uppercase; font-size: .7rem; letter-spacing: .04em; }
 .log .warn .level { color: var(--pb-warn); }
 .log .error .level { color: var(--pb-error); }
+.history .chart { display: block; width: 100%; height: auto; margin: 0; }
+.history .chart .grid line { stroke: var(--pb-hairline); stroke-width: 1; }
+.history .chart .grid text { fill: var(--pb-ink-muted); font-size: 9px; }
+.history .chart .line { fill: none; stroke: var(--pb-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.history .history-head { margin: .1rem 0 .2rem; }
+.history .axis { display: flex; justify-content: space-between; font-size: .7rem; color: var(--pb-ink-muted); }
+.history .facts { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .15rem .5rem; margin: .2rem 0 .4rem; font-size: .82rem; }
+.history .facts dt { color: var(--pb-ink-muted); }
+.history .facts dd { margin: 0; }
+.history .muted { font-size: inherit; }
+.history table.days { width: 100%; border-collapse: collapse; font-size: .74rem; }
+.history table.days th, .history table.days td { text-align: left; padding: .15rem; border-top: 1px solid var(--pb-hairline); vertical-align: top; }
+.history table.days th { color: var(--pb-ink-muted); font-weight: normal; }
+.history table.days .num { text-align: right; font-variant-numeric: tabular-nums; }
+.history table.days .reasons { color: var(--pb-ink-muted); }
+.history .year { margin-top: .5rem; }
+.history .year summary { cursor: pointer; font-size: .82rem; color: var(--pb-ink-muted); }
 </style>
 </head>
 <body>
@@ -57,9 +74,10 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
     </section>
   </div>
   <div class="col">
-    {{/* The card polls itself every 30 seconds, like the overview did: the
-         request is the editor again, but htmx swaps only the card, so an
-         opened Details block and the form keep their state (ADR 0106, 0189). */}}
+    {{/* The card and its history poll themselves every 30 seconds, like the
+         overview did: the request is the editor again, but htmx swaps only
+         this region, so an opened Details block, the year chart and the form
+         keep their state (ADR 0106, 0189, 0198). */}}
     {{if .Device}}
     <div id="live"
          hx-get="/ui/devices/{{.ID}}"
@@ -67,6 +85,7 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
          hx-swap="innerMorph"
          hx-trigger="every 30s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
       {{template "device-card" .Device}}
+      {{if .History}}{{template "device-history" .History}}{{end}}
     </div>
     {{else}}
     <p class="empty">The card shows after the first save.</p>

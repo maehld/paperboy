@@ -63,17 +63,19 @@ func trackCharge(st *deviceState, b *syncBattery, now time.Time) {
 }
 
 // trackBattery folds one sync's battery reading into the state: the charging
-// episode (issue #205) and the hourly samples of the runtime estimate (issue
-// #207, #236). A charge is no discharge, so it clears the samples and the
-// series starts again with the first reading after it.
-func trackBattery(st *deviceState, b *syncBattery, now time.Time) {
+// episode (issue #205), the hourly samples and the daily archive (issue #207,
+// #236, #558). A charge is no discharge, so it clears the hourly samples and
+// the series starts again with the first reading after it. The daily averages
+// stay, because the long-term curve covers charges as well.
+func trackBattery(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) {
 	if b == nil {
 		return
 	}
 	trackCharge(st, b, now)
 	if charging(b) {
+		condenseBatteryDays(st, now, loc)
 		st.BatteryHistory = nil
 		return
 	}
-	st.BatteryHistory = addSample(st.BatteryHistory, b, now)
+	addSample(st, b, now, loc)
 }

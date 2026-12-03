@@ -143,7 +143,9 @@ A device's `refresh` may go down to one second and is clamped at runtime. `sleep
 `state/devices/<MAC>.json` holds everything the service knows about a device ([ADR 0080](../adr/0080-device-state-per-mac.md)):
 
 - the page cursor: the index, the page name it holds ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)) and the active trigger
-- the last battery reading, the last charging episode and the hourly battery samples of the last week
+- the last battery reading, the last charging episode and the hourly battery samples of the last 30 days
+- the daily battery averages of the last year
+- the daily wake counters of the last 30 days and the monthly counters of the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md))
 - the last value of every reading, with the time it was taken
 - the action mode: open, page, deadline, the selected option, the served action view and its options ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md))
 - a manual alert that waits for the next sync, with its expiry ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md))
@@ -160,7 +162,8 @@ The charger and the power source drive three things: the refresh floor, the char
 - A change of the report or of the charger state gets one `power changed` journal line instead of one per sync.
 - The battery warning uses the code profile of the hardware type ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). On an image plan page below 20 % it puts a message in the status bar. The message names the estimated runtime when the history has one ([ADR 0184](../adr/0184-the-battery-warning-names-the-remaining-runtime.md), [0196](../adr/0196-the-status-bar-carries-the-messages.md)). Below 10 % it replaces the page with a full-screen warning that draws the shared battery gauge ([ADR 0166](../adr/0166-a-shared-battery-gauge.md)). `lcd2004` runs on mains and has no warning. Unknown hardware uses 3.45 V and 3.3 V. A percentage wins over voltage; old firmware without one falls back to the profile's voltage values. The hysteresis is 2 percentage points or 0.1 V, so a reading around a threshold does not make the warning flicker.
 - The firmware update gate is part of the same profile: no offer below 30 % or 3.6 V. A wrong device file cannot lower it.
-- The device card reads the last charge from the gauge current (`charge.go`). It estimates the runtime from the hourly samples (`runtime.go`): the gauge's capacity first, then its percentage, then the voltage, with a least-squares slope.
+- The device card reads the last charge from the gauge current (`charge.go`). It estimates the runtime from the last seven days of hourly samples (`runtime.go`). The estimate follows the gauge's capacity first, then its percentage, then the voltage with a least-squares slope.
+- The device editor draws the last 30 days of hourly samples as a curve. A collapsed chart shows the daily averages of the older year. The same panel counts wakes and redraws per day, then per month for the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md)). A charge clears the hourly series but keeps the daily averages.
 
 ## Readings
 

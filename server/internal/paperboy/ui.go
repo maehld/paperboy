@@ -29,10 +29,16 @@ var dashboardTmpl = pageTemplateCards("dashboard", dashboardTemplate)
 //go:embed ui/device-card.html
 var deviceCardTemplate string
 
+// deviceHistoryTemplate is the battery curve and the wake activity of the
+// device editor (issue #558).
+//
+//go:embed ui/device-history.html
+var deviceHistoryTemplate string
+
 // pageTemplateCards parses a page that renders the device card, together with
 // the shared shell and the card templates.
 func pageTemplateCards(name, page string) *template.Template {
-	return template.Must(template.New(name).Parse(uiLayout + deviceCardTemplate + page))
+	return template.Must(template.New(name).Parse(uiLayout + deviceCardTemplate + deviceHistoryTemplate + page))
 }
 
 // uiCSS is the stylesheet every operator page links, so the header, the action

@@ -59,6 +59,8 @@ Above the cards sits a line for a newer Paperboy release. The version is its lin
 
 The details and the actions live in the device editor ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)). Its card has the *Details* block with the display type, the raw battery reading, the last charge and the runtime estimate. A *Readings* row shows the room's measured values ([ADR 0134](../adr/0134-readings-from-the-device.md)). The block names the refresh interval and the next sync, the address and the firmware. It carries the *Plan preview*, *Virtual display* and *Signal* actions. *Signal* queues a beep or blink for the next sync ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md)). A queued request shows in *Details* with its expiry until the next sync. The button is disabled when the request cannot work, and its tooltip names why: no `alert_methods`, a problem device or no registration. The form comes back to the editor.
 
+The side column also carries a *Battery history* panel ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md)). It draws the hourly samples of the last 30 days and, when older data exists, a collapsed year chart of daily averages. It counts wakes and redraws and lists the reasons per day and per older month.
+
 A device without a file appears as unclaimed hardware on the devices list with *Claim* and *Forget* ([ADR 0080](../adr/0080-device-state-per-mac.md)). A denied device shows as denied.
 
 Rendered pages live in memory only. After a restart the card falls back to the page preview, with its own device, or a placeholder ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).
@@ -69,8 +71,8 @@ A click on the preview opens it in a modal at the largest size the viewport hold
 
 The overview, the device editor, the stats page and the two release trains poll themselves ([ADR 0106](../adr/0106-self-updating-pages-with-htmx.md)). Each page wraps its changing part in a region `id="live"` and asks for itself again. htmx morphs the answer into the existing DOM, so a node with the same id keeps its focus, its selection and its place.
 
-- The overview and the device card in the editor poll every 30 seconds. The stats page polls every 10 seconds, the release trains every 5 seconds. A hidden tab does not poll, and it refreshes once when it becomes visible again.
-- The device card, its *Details* block and its preview carry stable ids, so an opened *Details* block survives a tick. In the editor only the card region morphs, so the form keeps its values.
+- The overview, the device card and the history panel in the editor poll every 30 seconds. The stats page polls every 10 seconds, the release trains every 5 seconds. A hidden tab does not poll, and it refreshes once when it becomes visible again.
+- The device card, its *Details* block, its preview and the history panel carry stable ids. An opened *Details* block or year chart therefore survives a tick. In the editor only the card and the history panel morph, so the form keeps its values.
 - A served picture names its pixel hash: `GET /api/devices/{id}/image?h=<hash>` answers `Cache-Control: private, max-age=31536000, immutable` for the current hash and `no-store` otherwise. A tick therefore downloads no image.
 - The downloads poll keeps the query string of the page. The cleanup preview does not poll at all, so its list cannot change under the button next to it.
 - Without JavaScript the pages stop updating. They stay readable, and every link works.

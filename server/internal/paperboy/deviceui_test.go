@@ -112,6 +112,52 @@ func TestDeviceEditorRecentLog(t *testing.T) {
 	}
 }
 
+// TestDeviceEditorHistory draws the battery curve and the wake activity next to
+// the card (issue #558).
+func TestDeviceEditorHistory(t *testing.T) {
+	s := editorServer(t)
+	writeDeviceFile(t, s.config().Dir, "test", "display_type: small\nmac: \"aa:bb:cc:dd:ee:01\"\n")
+	s.config().Timezone = time.UTC
+	key := s.config().Devices[0].stateKey()
+	first, second, third := 61.0, 60.0, 58.0
+	start := time.Date(2026, time.October, 15, 8, 0, 0, 0, time.UTC)
+	s.state[key] = &deviceState{
+		BatteryHistory: []batterySample{
+			{Time: start, Percent: &first, Volts: "3.90"},
+			{Time: start.Add(time.Hour), Percent: &second, Volts: "3.89"},
+			{Time: start.Add(2 * time.Hour), Percent: &third, Volts: "3.88"},
+		},
+		WakeDays: []wakeDay{
+			{Day: "2026-10-15", Wakes: 2, Redraws: 1, Reasons: map[string]int{"timer": 2}},
+			{Day: "2026-10-16", Wakes: 1, Reasons: map[string]int{"button": 1}},
+		},
+	}
+	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
+	for _, want := range []string{
+		`<h3>Battery history</h3>`, `<polyline class="line"`, "58 %", "58–61 %",
+		"<h4>Activity</h4>", "<dt>Wakes</dt><dd>3</dd>", "<dt>Redraws</dt>",
+		"timer 2", "button 1", "Thu 15 Oct", "Fri 16 Oct",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the history panel lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "<summary>One year</summary>") {
+		t.Fatalf("one month of data must not claim a year:\n%s", body)
+	}
+
+	// Daily averages older than the hourly month open the year chart.
+	percent := 55.0
+	s.state[key].BatteryDays = []batteryDay{
+		{Day: "2026-08-01", Percent: &percent},
+		{Day: "2026-10-16", Percent: &percent},
+	}
+	body = request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
+	if !strings.Contains(body, "<summary>One year</summary>") || !strings.Contains(body, "Daily averages.") {
+		t.Fatalf("the year chart is missing:\n%s", body)
+	}
+}
+
 // TestDeviceEditorScript is served from the binary and talks to the device API.
 func TestDeviceEditorScript(t *testing.T) {
 	s, _ := testServer(t)

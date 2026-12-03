@@ -185,6 +185,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0191](0191-the-device-card-lives-in-the-device-editor.md) | The device card lives in the device editor | Accepted, implemented; supersedes the device-card part of [ADR-0040](0040-operator-dashboard.md) and [ADR-0153](0153-an-overview-page-and-a-grouped-rail.md), moves the alert redirect of [ADR-0142](0142-a-manual-alert-waits-for-the-next-sync.md) to the editor, and drops the battery and file panels of the device editor |
 | [0193](0193-plugin-binaries-names-the-plugin-train-page.md) | *Plugin binaries* names the plugin train page | Accepted, implemented; supersedes the rail entry *Plugins* under *System* in [ADR-0154](0154-split-the-release-trains-and-add-maintenance.md) |
 | [0197](0197-a-new-plugin-file-needs-no-program.md) | A new plugin file needs no program | Accepted, implemented; the dialog offers the release zip and a free name, amends the create rule of [ADR-0184](0184-a-config-editor.md) §1 |
+| [0198](0198-the-device-editor-shows-a-month-of-battery-history.md) | The device editor shows a month of battery history | Accepted, implemented; extends the battery samples of [ADR-0170](0170-a-battery-runtime-follows-the-measurable-series.md) to 30 days, adds daily averages and the wake and redraw counters to the device state of [ADR-0080](0080-device-state-per-mac.md), and fills the side column of [ADR-0191](0191-the-device-card-lives-in-the-device-editor.md) |
 
 ## Plugins
 
