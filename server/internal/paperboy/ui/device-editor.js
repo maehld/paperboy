@@ -11,6 +11,7 @@
     id: start.id,
     isNew: !!start.new,
     displays: start.displays || [],
+    displayKinds: start.display_kinds || {},
     plans: start.plans || [],
     defaults: { refresh: start.refresh || '' },
     device: empty(),
@@ -26,6 +27,7 @@
     return {
       display_type: '',
       protocol: '',
+      status_bar: '',
       mac: '',
       plan: '',
       refresh: '',
@@ -105,6 +107,10 @@
     option(rotation, '180', '180°');
     option(rotation, '270', '270° clockwise');
 
+    const statusBar = el('status_bar');
+    option(statusBar, '', 'above the grid (default)');
+    option(statusBar, 'footer', 'below the grid');
+
     el('refresh').placeholder = 'default ' + (state.defaults.refresh || '5m');
     el('refresh-note').textContent =
       'Default: ' + (state.defaults.refresh || '5m') + '; a plan refresh window may override it.';
@@ -140,10 +146,23 @@
   function durations() {
     return [state.device.refresh];
   }
+  // updateStatusBar disables the position for a text display, which has no
+  // status bar (ADR 0195), and drops a stored footer that cannot apply.
+  function updateStatusBar() {
+    const text = state.displayKinds[state.device.display_type] === 'text';
+    const select = el('status_bar');
+    select.disabled = state.readOnly || text;
+    if (text) {
+      select.value = '';
+      state.device.status_bar = '';
+    }
+  }
+
   // show fills the form from the model; it is called once per load or save.
   function show() {
     const d = state.device;
     fillDisplays(d.display_type);
+    el('status_bar').value = d.status_bar || '';
     el('mac').value = d.mac || '';
     fillPlans(d.plan);
     el('refresh').value = d.refresh || '';
@@ -154,6 +173,7 @@
     el('rotation').value = d.rotation === null || d.rotation === undefined ? '' : String(d.rotation);
     fillFirmware();
     el('firmware').value = firmwareValue(d.firmware);
+    updateStatusBar();
     updateWhere();
     updateSave();
   }
@@ -186,7 +206,7 @@
   function serialize() {
     const d = state.device;
     const out = { display_type: d.display_type, mac: d.mac };
-    for (const key of ['protocol', 'plan', 'actions', 'power', 'firmware']) {
+    for (const key of ['protocol', 'plan', 'actions', 'power', 'firmware', 'status_bar']) {
       if (d[key]) out[key] = d[key];
     }
     if (d.refresh) out.refresh = d.refresh;
@@ -422,6 +442,7 @@
     if (!d.display_type) return 'choose a display type';
     if (!/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(d.mac || '')) return 'the MAC address must look like AA:BB:CC:DD:EE:01';
     if (!state.displays.includes(d.display_type)) return 'display type ' + d.display_type + ' is not configured';
+    if (d.status_bar && state.displayKinds[d.display_type] === 'text') return 'a text display has no status bar';
     for (const s of durations()) {
       if (s && !/^\d+(\.\d+)?(ns|us|µs|ms|s|m|h)(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))*$/.test(s)) {
         return 'durations are written like 5m, 30s or 1h' + (s ? ' (got ' + s + ')' : '');
@@ -456,6 +477,8 @@
   el('pair').addEventListener('click', pair);
   el('reload').addEventListener('click', () => location.reload());
   onField('display', 'display_type');
+  el('display').addEventListener('change', updateStatusBar);
+  onField('status_bar', 'status_bar');
   onField('mac', 'mac');
   onField('plan', 'plan');
   onField('refresh', 'refresh');

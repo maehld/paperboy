@@ -178,26 +178,29 @@ func TestSelectedDeviceIDsAndScope(t *testing.T) {
 	if !deviceScoped(ownReading, nil) {
 		t.Error("a reading of the page's own device is device-scoped")
 	}
-	// The fixed header parts read the same status as cells (ADR 0168).
-	header := &page.Header{Temperature: true, Battery: true}
-	headerOnly := &page.Template{}
-	if !deviceScoped(headerOnly, header) {
-		t.Error("a reading in the header is device-scoped")
+	// The fixed status bar parts read the same status as cells (ADR 0168).
+	line := &page.StatusBar{Temperature: true, Battery: true}
+	lineOnly := &page.Template{}
+	if !deviceScoped(lineOnly, line) {
+		t.Error("a reading in the status bar is device-scoped")
 	}
-	if got := selectedDeviceIDs(headerOnly, header); len(got) != 0 {
-		t.Errorf("header selected ids: %v", got)
+	if got := selectedDeviceIDs(lineOnly, line); len(got) != 0 {
+		t.Errorf("status bar selected ids: %v", got)
 	}
-	hide := page.ShowHeader(false)
-	hidden := &page.Template{Header: &hide}
-	if got := selectedDeviceIDs(hidden, header); len(got) != 0 {
-		t.Errorf("a hidden header still asks for devices: %v", got)
+	hide := page.ShowStatusBar(false)
+	hidden := &page.Template{StatusBar: &hide}
+	if got := selectedDeviceIDs(hidden, line); len(got) != 0 {
+		t.Errorf("a hidden status bar still asks for devices: %v", got)
 	}
 	status := &plugin.ServerStatus{CurrentDeviceStatus: &plugin.DeviceStatus{ID: "kueche"}}
-	if got := statusKey("small", "status", tmpl, nil, status); got != "small/status/kueche" {
+	if got := statusKey("small", "status", tmpl, nil, false, status); got != "small/status/kueche" {
 		t.Errorf("device-scoped cache key: %q", got)
 	}
-	if got := statusKey("small", "status", selected, nil, status); got != "small/status" {
+	if got := statusKey("small", "status", selected, nil, false, status); got != "small/status" {
 		t.Errorf("shared cache key: %q", got)
+	}
+	if got := statusKey("small", "status", selected, nil, true, status); got != "small/status/footer" {
+		t.Errorf("footer cache key: %q", got)
 	}
 }
 

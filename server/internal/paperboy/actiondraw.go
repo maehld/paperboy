@@ -63,7 +63,7 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 		a.close()
 		return served
 	}
-	drawActionView(pal, tmpl, cfg.Profiles[d.Profile], cfg.texts(), a, selection)
+	drawActionView(pal, tmpl, s.displayFor(cfg, cfg.Profiles[d.Profile], d), cfg.texts(), a, selection)
 	out = s.notice(d.Profile, pal)
 	out.name, out.page, out.pages = served.name, served.page, served.pages
 	out.refresh, out.interval = served.refresh, served.interval
@@ -75,7 +75,7 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 // records the tile of each option, so the next tap hits it. selection draws
 // the selected option as an inverted tile on a device without a digitiser
 // (ADR 0163).
-func drawActionView(img *image.Paletted, tmpl *page.Template, p Profile, t texts, a *actionState, selection bool) {
+func drawActionView(img *image.Paletted, tmpl *page.Template, d page.Display, t texts, a *actionState, selection bool) {
 	type tile struct {
 		rect     image.Rectangle
 		label    string
@@ -83,7 +83,7 @@ func drawActionView(img *image.Paletted, tmpl *page.Template, p Profile, t texts
 		active   bool
 		option   int // index into a.Options; -1 for the small-cell notice
 	}
-	rects := tmpl.Rects(page.Display{Width: p.Width, Height: p.Height, PPI: p.PPI, Header: p.Header})
+	rects := tmpl.Rects(d)
 	byCell := map[int][]int{}
 	for i := range a.Options {
 		byCell[a.Options[i].Cell] = append(byCell[a.Options[i].Cell], i)

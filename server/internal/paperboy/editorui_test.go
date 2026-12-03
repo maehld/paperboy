@@ -686,7 +686,7 @@ func TestEditorPage(t *testing.T) {
 		`"rename":{"url":"/api/pages/solar/rename"}`,
 		`<script src="/ui/editor.js"></script>`, `<script src="/ui/args.js"></script>`, `id="board"`, `id="palette"`, `id="palette-filter"`, `id="inspector"`,
 		`id="show-cells" checked`, `id="render-hint"`, `id="preview-error"`, `id="grid-lock"`,
-		`id="show-header"`, `id="header-note"`,
+		`id="show-status-bar"`, `id="status-bar-note"`,
 		// The panels list the files of the page and the file of every display
 		// type; one dialog creates a layout (ADR 0110).
 		`<h3>Variants</h3>`, `pages/solar.hochkant.yaml is missing`,
@@ -698,9 +698,9 @@ func TestEditorPage(t *testing.T) {
 	}
 	// The page editor has no display type switch and no coverage table with an
 	// action per row (ADR 0110).
-	// The header band belongs to the display type; the page editor only shows
+	// The status bar belongs to the display type; the page editor only shows
 	// whether the page shows it (ADR 0168).
-	for _, unwanted := range []string{"id=\"display-switch\"", "Display type:", `id="file-toggle"`, `id="specialize"`, "Save as ", "data-variant=", `id="header-height"`, `id="header-add"`, `id="header-remove"`, `id="header-save"`, `id="header-add-part"`} {
+	for _, unwanted := range []string{"id=\"display-switch\"", "Display type:", `id="file-toggle"`, `id="specialize"`, "Save as ", "data-variant=", `id="status-bar-height"`, `id="header-add"`, `id="header-remove"`, `id="header-save"`, `id="header-add-part"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("the page editor still carries %q:\n%s", unwanted, body)
 		}
@@ -827,14 +827,14 @@ func TestEditorGridFromDisplayType(t *testing.T) {
 	}
 }
 
-// TestDisplayHeaderPreview renders the band of a display type as a draft, so
+// TestDisplayStatusBarPreview renders the status bar of a display type as a draft, so
 // the display type editor shows the parts before a save (ADR 0168).
-func TestDisplayHeaderPreview(t *testing.T) {
+func TestDisplayStatusBarPreview(t *testing.T) {
 	s := editorServer(t)
-	body := `{"header":{"height":2,"temperature":true,"clock":"time","battery":true}}`
-	rec := request(t, s, http.MethodPost, "/api/displays/small/header-preview", body, nil)
+	body := `{"status_bar":{"height":2,"temperature":true,"clock":"time","battery":true}}`
+	rec := request(t, s, http.MethodPost, "/api/displays/small/status-bar-preview", body, nil)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("band preview: %d %s", rec.Code, rec.Body)
+		t.Fatalf("status bar preview: %d %s", rec.Code, rec.Body)
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
 		t.Fatalf("content type: %q", ct)
@@ -845,20 +845,20 @@ func TestDisplayHeaderPreview(t *testing.T) {
 	}
 	// 2 pt at 125 ppi are 3 px; the strip is the panel width.
 	if img.Bounds().Dx() != 40 || img.Bounds().Dy() != 3 {
-		t.Fatalf("band is %v, want 40x3", img.Bounds())
+		t.Fatalf("status bar is %v, want 40x3", img.Bounds())
 	}
-	// A band that leaves no room, a type without a band, a missing header and
+	// A status bar that leaves no room, a type without one, a missing status_bar and
 	// the old free part list are refused with the answer the editor shows.
 	for _, tc := range []struct {
 		name, path, body string
 		code             int
 	}{
-		{"too tall", "/api/displays/small/header-preview", `{"header":{"height":24}}`, http.StatusUnprocessableEntity},
-		{"text type", "/api/displays/lcd/header-preview", body, http.StatusBadRequest},
-		{"unknown type", "/api/displays/nope/header-preview", body, http.StatusNotFound},
-		{"no header", "/api/displays/small/header-preview", `{}`, http.StatusBadRequest},
-		{"old parts", "/api/displays/small/header-preview", `{"header":{"height":2,"parts":[{"widget":"paperboy/title","fill":true}]}}`, http.StatusBadRequest},
-		{"bad clock", "/api/displays/small/header-preview", `{"header":{"height":2,"clock":"hourly"}}`, http.StatusBadRequest},
+		{"too tall", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":24}}`, http.StatusUnprocessableEntity},
+		{"text type", "/api/displays/lcd/status-bar-preview", body, http.StatusBadRequest},
+		{"unknown type", "/api/displays/nope/status-bar-preview", body, http.StatusNotFound},
+		{"no status_bar", "/api/displays/small/status-bar-preview", `{}`, http.StatusBadRequest},
+		{"old parts", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":2,"parts":[{"widget":"paperboy/title","fill":true}]}}`, http.StatusBadRequest},
+		{"bad clock", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":2,"clock":"hourly"}}`, http.StatusBadRequest},
 	} {
 		if rec := request(t, s, http.MethodPost, tc.path, tc.body, nil); rec.Code != tc.code {
 			t.Fatalf("%s: %d, want %d (%s)", tc.name, rec.Code, tc.code, rec.Body)

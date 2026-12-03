@@ -2,7 +2,7 @@
 
 # Content
 
-A page is a grid of cells on an image display and a character grid of boxes on a text display. An image page carries the header band of its display type above its grid (ADR 0168). Every cell shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when.
+A page is a grid of cells on an image display and a character grid of boxes on a text display. An image page carries the status bar of its display type above or below its grid (ADR 0168, 0195). Every cell shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when.
 
 ## Pages
 
@@ -19,7 +19,6 @@ style:
   padding: 4.5
   text_size: 16
   divider: true
-notices: show
 cells:
   - at: [0, 0]
     span: [6, 4]
@@ -28,20 +27,19 @@ cells:
 
 `sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky. Several types may name one label, and a type appears once.
 
-A variant file carries `kind`, `grid`, `style`, `notices` and `cells`. It inherits the title and its display types from the page file. It carries neither `title` nor `variants`, and the parser rejects both with a hint (ADR 0110).
+A variant file carries `kind`, `grid`, `status_bar`, `style` and `cells`. It inherits the title and its display types from the page file. It carries neither `title` nor `variants`, and the parser rejects both with a hint (ADR 0110).
 
 | Key | Meaning |
 |---|---|
 | `title` | Name on the dashboard, in the plan preview and for `paperboy/title`. The page file only. |
 | `kind` | `image` or `text`: required, the kind of the display types the file serves |
 | `grid` | Columns and rows of an image page, 1 to 80 each. The display type suggests one, 6 × 8 by default ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). |
-| `header` | `false` hides the display type's header band; an absent key shows it ([ADR 0168](../adr/0168-a-header-band-per-display-type.md)) |
+| `status_bar` | `false` hides the display type's status bar; an absent key shows it. The old `header` and `status_line` keys read as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
 | `variants` | Display type to file label. The page file only. |
 | `style.padding` | Space around the grid in points, default 4.5 |
 | `style.rule` | Gap between cells in points, default 0.6 and at least one pixel |
 | `style.text_size` | Base text size in points, 4–144, default 16, capped at 0.12 of the display height |
 | `style.divider` | Lines that Paperboy draws between the cells |
-| `notices` | `show` or `none`: whether a notice page may replace this page |
 | `cells` | Image pages: `at` (column, row), `span` (columns, rows), `widget`, `args`, `action`, `style` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
 | `cells` | Text pages: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
@@ -50,16 +48,19 @@ Parsing is strict: an unknown key or a second YAML document is an error. Cells m
 
 A widget declares its sizes as spans of the 6 × 8 reference grid, so an author places cells without knowing the panel. That reference grid is a fraction vocabulary, not a density. A span of 3 × 4 means half the width and half the height, and the shipped plugins use halves and quarters.
 
-The page's own grid divides the pixels below the header band. It is independent of the reference grid. The editor maps a declared span onto it. Half the width then stays half the width on a page with 8 × 6 or 10 × 6 cells. A display type names the grid a new page starts with ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). The page file keeps its own grid afterwards.
+The page's own grid divides the pixels outside the status bar. It is independent of the reference grid. The editor maps a declared span onto it. Half the width then stays half the width on a page with 8 × 6 or 10 × 6 cells. A display type names the grid a new page starts with ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). The page file keeps its own grid afterwards.
 
-## Header band
+## Status bar
 
-Every image display type carries a header band above every page
+Every image display type carries a status bar
 ([ADR 0167](../adr/0167-a-header-band-outside-the-page-grid.md),
-[0168](../adr/0168-a-header-band-per-display-type.md)). The band lives in
-`config/displays/<name>.yaml` and is fixed chrome, not a widget row. `header.height`
-is in points, 24 by default. `ppi` converts it to pixels. The grid divides
-only the area below the band.
+[0168](../adr/0168-a-header-band-per-display-type.md),
+[0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The line lives
+in `config/displays/<name>.yaml` and is fixed chrome, not a widget row.
+`status_bar.height` is in points, 24 by default. `ppi` converts it to pixels.
+The device places the bar above the grid by default. A device file writes
+`status_bar: footer` to put it below the grid. The grid divides only the
+remaining area.
 
 The title and its `page_indicator` sit on the left. The right group is
 right-aligned and holds the room `temperature`, the `humidity`, the `clock`
@@ -72,20 +73,20 @@ appears when the device measures it. The title, the readings and the clock use
 one text size; only the title is bold. The battery gauge is a little smaller
 and shows no percentage.
 
-The band is one internal widget of the built-in plugin. It draws the text at
+The line is one internal widget of the built-in plugin. It draws the text at
 one size, the title bold, and the battery gauge a little smaller. The old
 `parts`, `left`, `center`, `right` and `weight` keys answer a hint for the
 switches. The old `paperboy/header` and `paperboy/title` widgets are gone.
 
-A page writes `header: false` to hide the band; without the key it shows the
-band of its display type. A page carries no header settings. The page title
-stays page-specific because the band reads it. A text display type has no
-header band.
+A page writes `status_bar: false` to hide the bar; without the key it shows
+the bar of its display type. A page carries no position and no bar settings.
+The page title stays page-specific because the bar reads it. A text display
+type has no status bar.
 
 ## Image pages
 
-A page has a pixel size from its display type. `RenderImage` reserves the header
-band, divides the remaining pixel area by the grid, and calls the widget host
+A page has a pixel size from its display type. `RenderImage` reserves the status
+line, divides the remaining pixel area by the grid, and calls the widget host
 once for the whole page.
 
 For each cell, in this order:
@@ -93,9 +94,9 @@ For each cell, in this order:
 1. The widget's PNG arrives at exactly the cell size, or the cell carries a notice.
 2. Paperboy quantizes the PNG to the gray levels of the display type (2, 4 or 16) with the nearest level, without dithering. A plugin that needs dithering does it itself.
 3. The image is pasted one to one. There is no scaling at this point: a widget that returns the wrong size gets a hatched notice with the reason.
-4. A result that is older than its `max_age` adds the bar `Veraltet: …` at the bottom of the cell.
+4. A result that is older than its `max_age` adds the banner `Veraltet: …` at the bottom of the page. A footer status bar may be covered by the banner.
 
-The band is one widget result and follows the same steps in the band rectangle. A stale band adds its name to the page bar.
+The status bar is one widget result and follows the same steps in its rectangle. A stale status bar adds its name to the page banner.
 
 The built-in plugin draws text, lines and fills, so a page that is only text needs no image file. A page that shows its own device is cached per device; a page that only names other devices stays shared (ADR 0115).
 
@@ -279,7 +280,7 @@ The pages of a plan are static, so every page and the values of every trigger ar
 
 ## Built-in widgets
 
-The built-in plugin `paperboy` needs no data and is never cached ([ADR 0049](../adr/0049-plugin-widgets.md), [0095](../adr/0095-the-logo-on-pages-and-devices.md)). The header band is internal chrome, not a widget a page places (ADR 0168):
+The built-in plugin `paperboy` needs no data and is never cached ([ADR 0049](../adr/0049-plugin-widgets.md), [0095](../adr/0095-the-logo-on-pages-and-devices.md)). The status bar is internal chrome, not a widget a page places (ADR 0168, 0195):
 
 | Widget | Draws |
 |---|---|
@@ -294,4 +295,4 @@ On a text page the built-in plugin provides six values. `title` is the page titl
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the header band), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)

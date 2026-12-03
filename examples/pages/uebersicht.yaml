@@ -1,6 +1,6 @@
 # Overview for image displays of any size: the page file serves every display
 # type of its kind, and variants names the exceptions (ADR 0110). The display
-# type's header band sits above the grid, so the grid keeps a coarse unit
+# type's status bar sits above the grid, so the grid keeps a coarse unit
 # (ADR 0168).
 title: Übersicht
 kind: image

@@ -73,14 +73,14 @@ func TestEncodeKeepsCellLayout(t *testing.T) {
 	}
 }
 
-// TestEncodeHeaderKeepsTheBand checks the readable order and the defaults of
-// a display type's header band (ADR 0168).
-func TestEncodeHeaderKeepsTheBand(t *testing.T) {
-	h := testHeader()
+// TestEncodeStatusBarKeepsTheLine checks the readable order and the defaults of
+// a display type's status bar (ADR 0168).
+func TestEncodeStatusBarKeepsTheLine(t *testing.T) {
+	h := testStatusBar()
 	if err := h.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	data, err := yaml.Marshal(HeaderNode(*h))
+	data, err := yaml.Marshal(StatusBarNode(*h))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,30 +97,30 @@ func TestEncodeHeaderKeepsTheBand(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "parts:") || strings.Contains(out, "page_indicator:") {
-		t.Fatalf("the encoded header carries an old or default key:\n%s", out)
+		t.Fatalf("the encoded status bar carries an old or default key:\n%s", out)
 	}
 }
 
-// TestEncodePageHeaderSwitch writes header: false only when the page hides
-// the display type's band.
-func TestEncodePageHeaderSwitch(t *testing.T) {
-	show := ShowHeader(false)
-	tmpl := &Template{Kind: KindImage, Grid: [2]int{1, 1}, Header: &show,
+// TestEncodePageStatusBarSwitch writes status_bar: false only when the page hides
+// the display type's line.
+func TestEncodePageStatusBarSwitch(t *testing.T) {
+	show := ShowStatusBar(false)
+	tmpl := &Template{Kind: KindImage, Grid: [2]int{1, 1}, StatusBar: &show,
 		Cells: []Cell{{At: [2]int{0, 0}, Span: [2]int{1, 1}, Widget: "a/b"}}}
 	data, err := Encode(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "header: false\n") {
-		t.Fatalf("hidden header missing:\n%s", data)
+	if !strings.Contains(string(data), "status_bar: false\n") {
+		t.Fatalf("hidden status bar missing:\n%s", data)
 	}
-	tmpl.Header = nil
+	tmpl.StatusBar = nil
 	data, err = Encode(tmpl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "header:") {
-		t.Fatalf("shown header written:\n%s", data)
+	if strings.Contains(string(data), "status_bar:") {
+		t.Fatalf("shown status bar written:\n%s", data)
 	}
 }
 

@@ -1117,9 +1117,13 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 	out := editorDisplayType{Name: name, Path: relativePath(cfg, path), Hash: fileHash(data), YAML: string(data)}
 	if f, err := parseDisplayFile(data); err != nil {
 		out.Error = shortError(err)
+	} else if err := f.normalize(name); err != nil {
+		out.Error = shortError(err)
 	} else {
-		if f.Kind != kindText && f.Header == nil {
-			f.Header = &page.Header{}
+		// A file that does not validate stays editable, so its form can repair
+		// it. check runs on save.
+		if f.Kind != kindText && f.StatusBar == nil {
+			f.StatusBar = &page.StatusBar{}
 		}
 		out.Display = &f
 	}
@@ -1267,11 +1271,11 @@ func (s *Server) deleteFile(w http.ResponseWriter, cfg *Config, kind, label, pat
 	writeJSON(w, http.StatusOK, deletedAnswer{Deleted: relativePath(cfg, path)})
 }
 
-// handleDisplayHeaderPreview renders the header band of a display type as a
-// draft, so the display type editor shows what its parts draw before a save
-// (ADR 0168). The band is the top strip of the panel; the page title stands in
+// handleDisplayStatusBarPreview renders the status bar of a display type as
+// a draft, so the display type editor shows what its parts draw before a save
+// (ADR 0168). The line is the top strip of the panel; the page title stands in
 // for the type's pages.
-func (s *Server) handleDisplayHeaderPreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleDisplayStatusBarPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	cfg := s.config()
 	name := r.PathValue("name")
@@ -1281,25 +1285,25 @@ func (s *Server) handleDisplayHeaderPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body struct {
-		Header *page.Header `json:"header"`
+		StatusBar *page.StatusBar `json:"status_bar"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	if body.Header == nil {
-		writeAPIError(w, http.StatusBadRequest, "header missing")
+	if body.StatusBar == nil {
+		writeAPIError(w, http.StatusBadRequest, "status_bar missing")
 		return
 	}
-	if err := body.Header.Validate(); err != nil {
-		writeAPIError(w, http.StatusBadRequest, "header: %v", err)
+	if err := body.StatusBar.Validate(); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "status_bar: %v", err)
 		return
 	}
 	if profile.text() {
-		writeAPIError(w, http.StatusBadRequest, "a text display type has no header band")
+		writeAPIError(w, http.StatusBadRequest, "a text display type has no status bar")
 		return
 	}
-	img, err := s.renderBand(cfg, name, body.Header, s.now())
+	img, err := s.renderStatusBar(cfg, name, body.StatusBar, s.now())
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "%v", err)
 		return
@@ -1307,21 +1311,21 @@ func (s *Server) handleDisplayHeaderPreview(w http.ResponseWriter, r *http.Reque
 	writePNG(w, encodePNG(img))
 }
 
-// renderBand composes the band strip of a display type with a draft header. It
-// renders the whole page first, because a widget sizes its text on the panel
-// height, and keeps the top strip. A panicking widget becomes an error like on
-// the device path.
-func (s *Server) renderBand(cfg *Config, display string, header *page.Header, now time.Time) (img *image.Paletted, err error) {
+// renderStatusBar composes the bar strip of a display type with a draft
+// status bar. It renders the whole page first, because a widget sizes its text
+// on the panel height, and keeps the top strip. A panicking widget becomes an
+// error like on the device path.
+func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusBar, now time.Time) (img *image.Paletted, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			slog.Error("header preview panicked", "display", display, "panic", v, "stack", string(debug.Stack()))
-			img, err = nil, fmt.Errorf("header preview panicked: %v", v)
+			slog.Error("status bar preview panicked", "display", display, "panic", v, "stack", string(debug.Stack()))
+			img, err = nil, fmt.Errorf("status bar preview panicked: %v", v)
 		}
 	}()
 	d := s.display(cfg, cfg.Profiles[display])
-	d.Header = header
+	d.StatusBar = line
 	tmpl := &page.Template{Title: display}
-	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.Header), now)
+	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	// A plan with two pages makes the page indicator visible, so the editor can
 	// test its switch (ADR 0168).
 	ctx := page.Context{Now: now, Page: 1, Pages: 2, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
@@ -1329,9 +1333,9 @@ func (s *Server) renderBand(cfg *Config, display string, header *page.Header, no
 	if err != nil {
 		return nil, err
 	}
-	band := image.NewPaletted(image.Rect(0, 0, d.Width, tmpl.BandHeight(d)), full.Palette)
-	draw.Draw(band, band.Bounds(), full, image.Point{}, draw.Src)
-	return band, nil
+	strip := image.NewPaletted(image.Rect(0, 0, d.Width, tmpl.StatusBarHeight(d)), full.Palette)
+	draw.Draw(strip, strip.Bounds(), full, image.Point{}, draw.Src)
+	return strip, nil
 }
 
 // handleDraftPreview renders a page that is not saved yet, so an editor can
@@ -1404,7 +1408,7 @@ func (s *Server) renderDraft(cfg *Config, display string, tmpl *page.Template, n
 		}
 	}()
 	d := s.display(cfg, cfg.Profiles[display])
-	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.Header), now)
+	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	ctx := page.Context{Now: now, Page: 1, Pages: 1, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
 	if d.Text {
 		text, err := tmpl.RenderText(d, ctx)

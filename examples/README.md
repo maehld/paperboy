@@ -9,11 +9,11 @@ grid, the spans and the arguments. A text page's value cells read the same
 date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
 - `uebersicht.yaml` - weather, energy flow from evcc, agenda and a three-day
-  forecast. The display type adds the header band with the page title and the
+  forecast. The display type adds the status bar with the page title and the
   date (ADR 0168).
 - `status.yaml` - the status of this device and of two devices from the device
   files, and two batteries as large gauges with the clock beside them. The
-  display type adds the header band with the page title, the room temperature,
+  display type adds the status bar with the page title, the room temperature,
   the battery of this device and the clock. Image displays only: a text page
   shows plugin values (ADR 0111).
 - `kalender.yaml` - agenda next to a month grid.
@@ -34,7 +34,7 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   flow, the burner and the program on 20×4.
 - `energie.yaml` - evcc energy flow with site values and the charging point.
 - `energie-woche.yaml` - evcc: the energy flow and the balance of this week in
-  kWh, with the page header naming the period.
+  kWh, with the page status bar naming the period.
 - `ertrag.yaml` - evcc energy history: PV yield, battery discharge and the
   first loadpoint for today, yesterday, the week, the month and the year.
 - `werte.yaml` - evcc values: today's energy, meter readings and charging
@@ -63,12 +63,12 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `unterwegs.yaml` - current weather and the next departures, for leaving the
   house.
 - `pokemon.yaml` - a full-screen Pokédex card; it hides the display type's
-  header.
+  status bar.
 - `comic.yaml` - a full-screen xkcd comic with title and alt text; it hides the
-  display type's header.
+  display type's status bar.
 - `wow.yaml` - a World of Warcraft character from Blizzard's profile API and
   Raider.IO: the render with level, class and item level, beside the Mythic+
-  score and the raid progress; it hides the display type's header.
+  score and the raid progress; it hides the display type's status bar.
 - `wow-ausruestung.yaml` - the same character's equipped items with slot,
   rarity, origin and item level, in two columns.
 - `countdown.yaml` - countdowns to Christmas and New Year (yearly, one with a
@@ -90,9 +90,9 @@ every widget in the size of its cell. Its `variants` map names the exceptions
 the text display. A text page carries boxes of values or literal text, and every
 box must fit the character grid of the display.
 
-The image display types under `displays/` carry a header band with the page
+The image display types under `displays/` carry a status bar with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page
-without it writes `header: false`. The text display type has no header band.
+without it writes `status_bar: false`. The text display type has no status bar.
 
 The plugin names in the pages are the file names under `config/plugins/`;
 `server/cmd/paperboy/paperboy.example.yaml` declares all of them.

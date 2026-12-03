@@ -290,15 +290,15 @@ func TestBatteryLevelMark(t *testing.T) {
 	}
 }
 
-func TestBandBatteryIconOnly(t *testing.T) {
+func TestStatusBarBatteryIconOnly(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: testStatusTime, Page: plugin.PageInfo{Title: ""}, ServerStatus: testStatus()}
-	w := plugin.WidgetRequest{Widget: "band", Width: 400, Height: 60, Style: plugin.Style{Rule: 1, TextPx: 16},
+	w := plugin.WidgetRequest{Widget: "status-bar", Width: 400, Height: 60, Style: plugin.Style{Rule: 1, TextPx: 16},
 		Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
 	img := render.NewCanvas(w.Width, w.Height, 2)
 	if err := (Plugin{}).Render(req, w, img); err != nil {
 		t.Fatal(err)
 	}
-	// The band draws only the gauge; the rule comes from the page.
+	// The status bar draws only the gauge; the rule comes from the page.
 	box, ok := inkBox(img, image.Rect(0, 0, w.Width, w.Height))
 	if !ok {
 		t.Fatal("nothing drawn")
@@ -310,19 +310,19 @@ func TestBandBatteryIconOnly(t *testing.T) {
 		t.Errorf("the gauge does not sit on the text baseline: %v, want bottom %d", box, want)
 	}
 	if box.Dx() > 2*box.Dy()+2 {
-		t.Errorf("the header draws a value beside the gauge: ink %v", box)
+		t.Errorf("the status bar draws a value beside the gauge: ink %v", box)
 	}
 }
 
-// TestBandBatteryMatchesTheText keeps the gauge at the height of a capital
-// letter when the band is tall, as on the E1003.
-func TestBandBatteryMatchesTheText(t *testing.T) {
-	// The E1003's header: one row of 1404 / 8 px at 227 ppi.
+// TestStatusBarBatteryMatchesTheText keeps the gauge at the height of a capital
+// letter when the status bar is tall, as on the E1003.
+func TestStatusBarBatteryMatchesTheText(t *testing.T) {
+	// The E1003's status bar: one row of 1404 / 8 px at 227 ppi.
 	style := plugin.Style{Padding: 14, Rule: 2, TextPx: 16 * 227.0 / 72}
 	req := &plugin.Request{Language: "de", Now: testStatusTime,
 		Page:         plugin.PageInfo{Title: "", Width: 1872, Height: 1404, PPI: 227},
 		ServerStatus: testStatus()}
-	w := plugin.WidgetRequest{Widget: "band", Width: 1872, Height: 1404 / 8, Style: style,
+	w := plugin.WidgetRequest{Widget: "status-bar", Width: 1872, Height: 1404 / 8, Style: style,
 		Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
 	img := render.NewCanvas(w.Width, w.Height, 4)
 	if err := (Plugin{}).Render(req, w, img); err != nil {

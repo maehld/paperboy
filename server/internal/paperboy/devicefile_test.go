@@ -35,6 +35,7 @@ refresh: 10m
 power: mains
 actions: deny
 rotation: 180
+status_bar: footer
 alert_methods: [beep, blink]
 firmware: hold
 `
@@ -47,7 +48,8 @@ firmware: hold
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "refresh: 10m\n") ||
-		!strings.Contains(string(data), "rotation: 180\n") || !strings.Contains(string(data), "alert_methods: [beep, blink]\n") {
+		!strings.Contains(string(data), "rotation: 180\n") || !strings.Contains(string(data), "status_bar: footer\n") ||
+		!strings.Contains(string(data), "alert_methods: [beep, blink]\n") {
 		t.Fatalf("durations, rotation and alert methods:\n%s", data)
 	}
 	again, err := parseDeviceFile(data)
@@ -186,6 +188,37 @@ func TestDeviceFileValidation(t *testing.T) {
 	if err := cfg.validateDevice(&dev); err == nil || !strings.Contains(err.Error(), "does not apply to text displays") {
 		t.Fatalf("rotation on text: %v", err)
 	}
+	textLine, _ := parseDeviceFile([]byte("display_type: lcd\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_bar: footer\n"))
+	dev = textLine.device("kueche")
+	if err := cfg.validateDevice(&dev); err == nil || !strings.Contains(err.Error(), "status_bar does not apply to text displays") {
+		t.Fatalf("status bar on text: %v", err)
+	}
+
+	// The status bar sits above the grid unless the device says footer
+	// (ADR 0195); any other value is rejected.
+	for _, value := range []string{"header", "footer"} {
+		line, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_bar: " + value + "\n"))
+		if err := line.validate("kueche"); err != nil {
+			t.Fatalf("status_bar %s: %v", value, err)
+		}
+	}
+	badLine, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_bar: side\n"))
+	if err := badLine.validate("kueche"); err == nil || !strings.Contains(err.Error(), "expected header or footer") {
+		t.Fatalf("status_bar side: %v", err)
+	}
+	legacyLine, err := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_line: footer\n"))
+	if err != nil || legacyLine.StatusBar != statusBarFooter {
+		t.Fatalf("legacy status_line: %+v %v", legacyLine, err)
+	}
+	if _, err := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_bar: header\nstatus_line: footer\n")); err == nil {
+		t.Fatal("both status_bar and status_line accepted")
+	}
+	if !(&Server{}).displayFor(cfg, cfg.Profiles["e1001"], &Device{StatusBar: statusBarFooter}).StatusBarFooter {
+		t.Error("a footer device keeps the status bar at the top")
+	}
+	if (&Server{}).displayFor(cfg, cfg.Profiles["e1001"], nil).StatusBarFooter {
+		t.Error("a preview without a device moves the status bar")
+	}
 }
 
 // TestDeviceWithMissingDisplayTypeAnswers503: a device whose display type is
@@ -241,7 +274,7 @@ func TestDeviceAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/devices/kueche", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing device: %d", rec.Code)
 	}
-	model := &deviceFile{DisplayType: "small", MAC: "aa:bb:cc:dd:ee:02", Plan: "tour", Refresh: Duration(10 * time.Minute)}
+	model := &deviceFile{DisplayType: "small", MAC: "aa:bb:cc:dd:ee:02", Plan: "tour", Refresh: Duration(10 * time.Minute), StatusBar: statusBarFooter}
 	var created editorDevice
 	rec := request(t, s, http.MethodPut, "/api/devices/kueche", deviceSave{Device: model}, &created)
 	if rec.Code != http.StatusOK {
@@ -254,13 +287,15 @@ func TestDeviceAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "refresh: 10m") || !strings.Contains(string(data), "display_type: small") {
+	if !strings.Contains(string(data), "refresh: 10m") || !strings.Contains(string(data), "display_type: small") ||
+		!strings.Contains(string(data), "status_bar: footer") {
 		t.Fatalf("file:\n%s", data)
 	}
 
 	var read editorDevice
 	if rec := request(t, s, http.MethodGet, "/api/devices/kueche", nil, &read); rec.Code != http.StatusOK ||
-		read.Hash != created.Hash || read.Device == nil || read.Device.MAC != "aa:bb:cc:dd:ee:02" {
+		read.Hash != created.Hash || read.Device == nil || read.Device.MAC != "aa:bb:cc:dd:ee:02" ||
+		read.Device.StatusBar != statusBarFooter {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
 

@@ -1,5 +1,5 @@
 # evcc: the energy flow of this week as energy, not power, and the same split
-# as a balance. The page header names the period; neither widget carries a
+# as a balance. The page status bar names the period; neither widget carries a
 # label.
 title: Energie · Woche
 kind: image

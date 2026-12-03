@@ -37,7 +37,7 @@ min_refresh: 1m
 power: mains
 rotation: 90
 grid: [10, 6]
-header:
+status_bar:
   height: 24
   temperature: true
   clock: date
@@ -83,27 +83,42 @@ header:
 }
 
 // TestDisplayFileValidation covers the checks the loader and the API share.
-// TestDisplayHeaderAlways checks that every image display type carries a
-// header band, even without the key in its file (ADR 0168).
-func TestDisplayHeaderAlways(t *testing.T) {
+// TestDisplayStatusBarAlways checks that every image display type carries a
+// status bar, even without the key in its file (ADR 0168).
+func TestDisplayStatusBarAlways(t *testing.T) {
 	f := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125}
 	if err := f.check("e1001"); err != nil {
 		t.Fatal(err)
 	}
-	if f.Header == nil || f.Header.Height != page.DefaultHeaderPt || f.Header.Clock != "time" {
-		t.Fatalf("image without a header: %+v", f.Header)
+	if f.StatusBar == nil || f.StatusBar.Height != page.DefaultStatusBarPt || f.StatusBar.Clock != "time" {
+		t.Fatalf("image without a status bar: %+v", f.StatusBar)
 	}
 	data, err := encodeDisplayFile(&f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "header:\n") || !strings.Contains(string(data), "clock: time\n") {
-		t.Fatalf("written display type lacks its band:\n%s", data)
+	if !strings.Contains(string(data), "status_bar:\n") || !strings.Contains(string(data), "clock: time\n") {
+		t.Fatalf("written display type lacks its status bar:\n%s", data)
 	}
-	// A text display type has no band, and an absent key stays absent.
+	// A text display type has no status bar, and an absent key stays absent.
 	text := displayFile{Kind: kindText, Size: [2]int{20, 4}}
-	if err := text.check("lcd"); err != nil || text.Header != nil {
-		t.Fatalf("text display: %+v %v", text.Header, err)
+	if err := text.check("lcd"); err != nil || text.StatusBar != nil {
+		t.Fatalf("text display: %+v %v", text.StatusBar, err)
+	}
+	// The old header key stays readable and becomes the status bar (ADR 0195).
+	legacy := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125,
+		LegacyHeader: &page.StatusBar{Temperature: true}}
+	if err := legacy.check("e1001"); err != nil || legacy.StatusBar == nil || !legacy.StatusBar.Temperature || legacy.LegacyHeader != nil {
+		t.Fatalf("legacy header: %+v %v", legacy, err)
+	}
+	for _, key := range []string{"header", "status_line"} {
+		parsed, err := parseDisplayFile([]byte("kind: image\nsize: [800, 480]\nppi: 125\n" + key + ":\n  temperature: true\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := parsed.check("e1001"); err != nil || parsed.StatusBar == nil || !parsed.StatusBar.Temperature {
+			t.Fatalf("parsed legacy %s: %+v %v", key, parsed, err)
+		}
 	}
 }
 
@@ -145,14 +160,14 @@ func TestDisplayFileValidation(t *testing.T) {
 	if sp.Levels != 16 {
 		t.Fatalf("16-level display type: %+v", sp)
 	}
-	withHeader := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125,
-		Header: &page.Header{Temperature: true, Battery: true}}
-	if err := withHeader.check("e1001"); err != nil {
-		t.Fatalf("header: %v", err)
+	withLine := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125,
+		StatusBar: &page.StatusBar{Temperature: true, Battery: true}}
+	if err := withLine.check("e1001"); err != nil {
+		t.Fatalf("status bar: %v", err)
 	}
-	hp := withHeader.profile()
-	if err := validateProfile("e1001", &hp); err != nil || hp.Header == nil || hp.Header.Height != page.DefaultHeaderPt {
-		t.Fatalf("header profile: %+v %v", hp.Header, err)
+	hp := withLine.profile()
+	if err := validateProfile("e1001", &hp); err != nil || hp.StatusBar == nil || hp.StatusBar.Height != page.DefaultStatusBarPt {
+		t.Fatalf("status bar profile: %+v %v", hp.StatusBar, err)
 	}
 
 	for _, tc := range []struct {
@@ -177,8 +192,8 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"power", displayFile{Size: [2]int{800, 480}, PPI: 125, Power: "solar"}, "expected auto, battery or mains"},
 		{"rotation", displayFile{Size: [2]int{480, 800}, PPI: 125, Rotation: 45}, "rotation must be 0, 90, 180 or 270"},
 		{"rotation on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, Rotation: 90}, "rotation does not apply to text displays"},
-		{"header on text", displayFile{Kind: kindText, Size: [2]int{20, 4},
-			Header: &page.Header{Temperature: true}}, "header only applies"},
+		{"status bar on text", displayFile{Kind: kindText, Size: [2]int{20, 4},
+			StatusBar: &page.StatusBar{Temperature: true}}, "status_bar only applies"},
 	} {
 		name := "e1001"
 		if tc.name == "name" {
@@ -238,6 +253,18 @@ func TestDisplayAPI(t *testing.T) {
 		read.Hash != created.Hash || read.Display == nil || read.Display.GrayLevels != 4 ||
 		read.Display.Grid == nil || *read.Display.Grid != [2]int{10, 6} {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
+	}
+
+	// A file that fails validation stays editable, so its form can repair it;
+	// check runs on save.
+	writeDisplayFile(t, s.config().Dir, "old", "kind: image\nsize: [800, 480]\nppi: 125\nwidth_mm: 163\n")
+	var invalid editorDisplayType
+	if rec := request(t, s, http.MethodGet, "/api/displays/old", nil, &invalid); rec.Code != http.StatusOK ||
+		invalid.Error != "" || invalid.Display == nil || invalid.Display.WidthMM == nil {
+		t.Fatalf("invalid but editable: %d %+v %s", rec.Code, invalid, rec.Body)
+	}
+	if err := os.Remove(filepath.Join(dir, "old.yaml")); err != nil {
+		t.Fatal(err)
 	}
 
 	// A second save keeps a backup under state/history; a stale hash is a

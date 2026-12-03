@@ -1,7 +1,7 @@
 // Package builtin is Paperboy's own plugin "paperboy" (ADR 0049). It runs in
 // the Paperboy process and offers the widgets that need no data source: free
 // text, a clock, the Paperboy logo, readings, the device status of ADR 0115
-// and the fixed header band of ADR 0168.
+// and the fixed status bar of ADR 0168 and ADR 0195.
 package builtin
 
 import (
@@ -137,8 +137,8 @@ func align(s string, def render.Align) render.Align {
 
 func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	switch w.Widget {
-	case "band":
-		return p.band(req, w, img)
+	case "status-bar":
+		return p.statusBar(req, w, img)
 	case "text":
 		return p.text(w, img)
 	case "clock":
@@ -155,11 +155,11 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
 }
 
-// band draws the fixed header band of a display type: the page title and its
-// page indicator on the left, then temperature, humidity, clock and battery
-// right-aligned (ADR 0168). All text uses one size; the title is bold and the
-// battery gauge is a little smaller.
-func (Plugin) band(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
+// statusBar draws the fixed status bar of a display type: the page title
+// and its page indicator on the left, then temperature, humidity, clock and
+// battery right-aligned (ADR 0168). All text uses one size; the title is bold
+// and the battery gauge is a little smaller.
+func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
 	b := img.Rect
 	pad := w.Style.Padding
@@ -174,10 +174,10 @@ func (Plugin) band(req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	// the clock; it belongs between two shown values, not after the last one.
 	var leftToRight []string
 	if a.Bool("temperature", false) {
-		leftToRight = append(leftToRight, bandReading(req, reading.Temperature))
+		leftToRight = append(leftToRight, statusBarReading(req, reading.Temperature))
 	}
 	if a.Bool("humidity", false) {
-		leftToRight = append(leftToRight, bandReading(req, reading.Humidity))
+		leftToRight = append(leftToRight, statusBarReading(req, reading.Humidity))
 	}
 	if clock := a.String("clock", "time"); clock != "none" {
 		if s := clockText(req, clock); s != "" {
@@ -204,7 +204,7 @@ func (Plugin) band(req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	right := b.Max.X - pad
 	available := right - left
 	size := float64(b.Dy()) * 0.5
-	// All text shares one size. A crowded band steps the size down, so the
+	// All text shares one size. A crowded status bar steps the size down, so the
 	// title and the right group stay equal and readable.
 	for {
 		gap := max(2, int(size*0.5))
@@ -236,16 +236,16 @@ func (Plugin) band(req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		}
 	}
 	for _, s := range items {
-		bandText(img, s, size, baseline, &right, gap, left)
+		statusBarText(img, s, size, baseline, &right, gap, left)
 	}
 	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
 		max(right-left, 1), color.Black, render.Left)
 	return nil
 }
 
-// bandText draws one right-aligned item of the band and moves the right edge
+// statusBarText draws one right-aligned item of the status bar and moves the right edge
 // left for the next item.
-func bandText(img *image.Paletted, s string, size float64, baseline int, right *int, gap, minX int) {
+func statusBarText(img *image.Paletted, s string, size float64, baseline int, right *int, gap, minX int) {
 	if s == "" {
 		return
 	}
@@ -257,9 +257,9 @@ func bandText(img *image.Paletted, s string, size float64, baseline int, right *
 	*right -= w + gap
 }
 
-// bandReading is one reading of the device as a single band text, e.g.
+// statusBarReading is one reading of the device as a single status bar text, e.g.
 // "21,5 °C". A missing reading says so in the page language.
-func bandReading(req *plugin.Request, name string) string {
+func statusBarReading(req *plugin.Request, name string) string {
 	spec, ok := reading.Lookup(name)
 	if !ok {
 		return ""
@@ -333,10 +333,10 @@ func dateForms(req *plugin.Request) []string {
 	}
 }
 
-// headerStatus builds the right side of the header: the date (arg date, in
+// dateClockText builds the right side of the status bar: the date (arg date, in
 // the longest form that fits) and the time (arg clock). When even the shortest
 // date does not fit, the date is left out.
-func headerStatus(req *plugin.Request, a plugin.Values, fits func(string) bool) string {
+func dateClockText(req *plugin.Request, a plugin.Values, fits func(string) bool) string {
 	clock := ""
 	if a.Bool("clock", true) {
 		clock = req.Now.In(req.Location()).Format("15:04")
@@ -382,9 +382,9 @@ func (Plugin) clock(req *plugin.Request, w plugin.WidgetRequest, img *image.Pale
 	size := float64(b.Dy()) * 0.7
 	s := clockText(req, a.String("format", "time"))
 	if a.String("format", "time") == "auto" {
-		// The header uses the longest date form that fits and keeps the time
+		// The status bar uses the longest date form that fits and keeps the time
 		// when even the shortest date does not fit.
-		s = headerStatus(req, plugin.Values{"date": true, "clock": true}, func(candidate string) bool {
+		s = dateClockText(req, plugin.Values{"date": true, "clock": true}, func(candidate string) bool {
 			return render.Measure(candidate, size, false) <= b.Dx()
 		})
 	}

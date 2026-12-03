@@ -39,12 +39,20 @@ type Template struct {
 	// "sticky: hochkant" means pages/<name>.hochkant.yaml (ADR 0110). Only a
 	// page file carries variants; a variant carries the layout.
 	Variants map[string]string `yaml:"variants" json:"variants,omitempty"`
-	Grid     [2]int            `yaml:"grid" json:"grid"`                 // columns, rows; image pages only
-	Style    Style             `yaml:"style" json:"style"`               // look passed to every widget
-	Notices  string            `yaml:"notices" json:"notices,omitempty"` // show (default) or none: stale widgets
-	// Header is the page's switch for the display type's header band: false
-	// hides it. The content belongs to the display type (ADR 0168).
-	Header *ShowHeader `yaml:"header" json:"header,omitempty"`
+	Grid     [2]int            `yaml:"grid" json:"grid"`   // columns, rows; image pages only
+	Style    Style             `yaml:"style" json:"style"` // look passed to every widget
+	// StatusBar is the page's switch for the display type's status bar:
+	// false hides it. The content belongs to the display type, the device
+	// chooses whether the bar sits above or below the grid (ADR 0195).
+	StatusBar *ShowStatusBar `yaml:"status_bar" json:"status_bar,omitempty"`
+	// LegacyHeader and LegacyStatusLine keep the old keys readable
+	// (ADR 0195). They are normalized into StatusBar and never written.
+	LegacyHeader     *ShowStatusBar `yaml:"header,omitempty" json:"-"`
+	LegacyStatusLine *ShowStatusBar `yaml:"status_line,omitempty" json:"-"`
+	// Notices exists only to reject the removed key with a hint. noticesSet
+	// also catches a key without a value, which decodes as nil.
+	Notices    any `yaml:"notices,omitempty" json:"-"`
+	noticesSet bool
 	// Overflow is the default of a text page: strip, wrap or scroll. A cell
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
@@ -104,11 +112,12 @@ type Cell struct {
 	Scroll bool `yaml:"scroll,omitempty" json:"-"`
 }
 
-// Header is the band above the page grid. It belongs to the display type, so
-// every page of that type shares it (ADR 0168). Its height is in points like
-// the page style; the grid divides only the area below the band. The band is
-// fixed chrome: title, readings, clock and battery, each a switch.
-type Header struct {
+// StatusBar is the strip above or below the page grid. It belongs to the
+// display type, so every page of that type shares it (ADR 0168); the device
+// chooses whether it sits above or below the grid (ADR 0195). Its height is in
+// points like the page style; the grid divides only the remaining area. The
+// line is fixed chrome: title, readings, clock and battery, each a switch.
+type StatusBar struct {
 	Height        float64 `yaml:"height,omitempty" json:"height,omitempty"`
 	PageIndicator *bool   `yaml:"page_indicator,omitempty" json:"page_indicator,omitempty"`
 	Temperature   bool    `yaml:"temperature,omitempty" json:"temperature,omitempty"`
@@ -116,52 +125,52 @@ type Header struct {
 	Clock         string  `yaml:"clock,omitempty" json:"clock,omitempty"` // time, date, datetime or none
 	Battery       bool    `yaml:"battery,omitempty" json:"battery,omitempty"`
 	// The old free part list and zones. They are rejected with a hint.
-	Parts  []HeaderPart `yaml:"parts,omitempty" json:"parts,omitempty"`
-	Left   []HeaderPart `yaml:"left,omitempty" json:"left,omitempty"`
-	Center []HeaderPart `yaml:"center,omitempty" json:"center,omitempty"`
-	Right  []HeaderPart `yaml:"right,omitempty" json:"right,omitempty"`
+	Parts  []StatusBarPart `yaml:"parts,omitempty" json:"parts,omitempty"`
+	Left   []StatusBarPart `yaml:"left,omitempty" json:"left,omitempty"`
+	Center []StatusBarPart `yaml:"center,omitempty" json:"center,omitempty"`
+	Right  []StatusBarPart `yaml:"right,omitempty" json:"right,omitempty"`
 }
 
 // ShowsPageIndicator reports whether the title carries the page indicator. An
 // absent key shows it.
-func (h *Header) ShowsPageIndicator() bool {
+func (h *StatusBar) ShowsPageIndicator() bool {
 	return h != nil && (h.PageIndicator == nil || *h.PageIndicator)
 }
 
-// ShowHeader is a page's switch for the display type's header band. A page
-// writes header: false to hide it; an absent key shows it.
-type ShowHeader bool
+// ShowStatusBar is a page's switch for the display type's status bar. A page
+// writes status_bar: false to hide it; an absent key shows it.
+type ShowStatusBar bool
 
-// UnmarshalYAML reads false or true and hints at the old page header object.
-func (s *ShowHeader) UnmarshalYAML(n *yaml.Node) error {
+// UnmarshalYAML reads false or true and hints at the old page object.
+func (s *ShowStatusBar) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.MappingNode {
-		return fmt.Errorf("header content belongs to the display type; use header: false to hide it (ADR 0168)")
+		return fmt.Errorf("status bar content belongs to the display type; use status_bar: false to hide it (ADR 0195)")
 	}
 	var v bool
 	if err := n.Decode(&v); err != nil {
-		return fmt.Errorf("header: %w", err)
+		return fmt.Errorf("status_bar: %w", err)
 	}
-	*s = ShowHeader(v)
+	*s = ShowStatusBar(v)
 	return nil
 }
 
 // UnmarshalJSON reads the boolean from the editor API.
-func (s *ShowHeader) UnmarshalJSON(data []byte) error {
+func (s *ShowStatusBar) UnmarshalJSON(data []byte) error {
 	if len(data) > 0 && data[0] == '{' {
-		return fmt.Errorf("header content belongs to the display type; use header: false to hide it (ADR 0168)")
+		return fmt.Errorf("status bar content belongs to the display type; use status_bar: false to hide it (ADR 0195)")
 	}
 	var v bool
 	if err := json.Unmarshal(data, &v); err != nil {
-		return fmt.Errorf("header: %w", err)
+		return fmt.Errorf("status_bar: %w", err)
 	}
-	*s = ShowHeader(v)
+	*s = ShowStatusBar(v)
 	return nil
 }
 
-// HeaderPart is one widget of the rendered band. Header.Widgets builds the
-// fixed row; the order is the visual order and a part either has a fixed
+// StatusBarPart is one widget of the rendered bar. StatusBar.Widgets builds
+// the fixed row; the order is the visual order and a part either has a fixed
 // Width in points or fills the space that the fixed parts leave (ADR 0168).
-type HeaderPart struct {
+type StatusBarPart struct {
 	Widget string         `yaml:"widget" json:"widget"`
 	Args   map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
 	Width  float64        `yaml:"width,omitempty" json:"width,omitempty"`
@@ -170,23 +179,25 @@ type HeaderPart struct {
 	Weight int `yaml:"weight" json:"-"`
 }
 
-// DefaultHeaderPt is the height of a header band without a height key.
-const DefaultHeaderPt = 24.0
+// DefaultStatusBarPt is the height of a status bar without a height key.
+const DefaultStatusBarPt = 24.0
 
-// maxHeaderPt keeps a header from taking a whole display before Fits sees the
-// real panel.
-const maxHeaderPt = 144.0
+// maxStatusBarPt keeps the bar from taking a whole display before Fits sees
+// the real panel.
+const maxStatusBarPt = 144.0
 
-// ShowHeader reports whether the page shows its display type's header.
-func (t *Template) ShowHeader() bool { return t.Header == nil || bool(*t.Header) }
+// ShowStatusBar reports whether the page shows its display type's status bar.
+func (t *Template) ShowStatusBar() bool {
+	return t.StatusBar == nil || bool(*t.StatusBar)
+}
 
-// Validate checks the header of a display type and fills its defaults.
-func (h *Header) Validate() error {
+// Validate checks the status bar of a display type and fills its defaults.
+func (h *StatusBar) Validate() error {
 	if h == nil {
 		return nil
 	}
 	if len(h.Parts) > 0 || h.Left != nil || h.Center != nil || h.Right != nil {
-		return fmt.Errorf("the header band is fixed: set height, temperature, humidity, clock and battery (ADR 0168)")
+		return fmt.Errorf("the status bar is fixed: set height, temperature, humidity, clock and battery (ADR 0195)")
 	}
 	if h.Clock == "" {
 		h.Clock = "time"
@@ -198,20 +209,20 @@ func (h *Header) Validate() error {
 	switch h.Clock {
 	case "time", "date", "datetime", "none":
 	default:
-		return fmt.Errorf(`header clock: expected "time", "date", "datetime" or "none", got %q`, h.Clock)
+		return fmt.Errorf(`status_bar clock: expected "time", "date", "datetime" or "none", got %q`, h.Clock)
 	}
 	if h.Height == 0 {
-		h.Height = DefaultHeaderPt
+		h.Height = DefaultStatusBarPt
 	}
-	if h.Height < 1 || h.Height > maxHeaderPt {
-		return fmt.Errorf("header height %g: expected points between 1 and %g", h.Height, maxHeaderPt)
+	if h.Height < 1 || h.Height > maxStatusBarPt {
+		return fmt.Errorf("status_bar height %g: expected points between 1 and %g", h.Height, maxStatusBarPt)
 	}
 	return nil
 }
 
-// Widgets is the fixed row of the band. One internal widget draws the whole
+// Widgets is the fixed row of the bar. One internal widget draws the whole
 // chrome: title, readings, clock and battery (ADR 0168).
-func (h *Header) Widgets() []HeaderPart {
+func (h *StatusBar) Widgets() []StatusBarPart {
 	if h == nil {
 		return nil
 	}
@@ -219,8 +230,8 @@ func (h *Header) Widgets() []HeaderPart {
 	if clock == "" {
 		clock = "time"
 	}
-	return []HeaderPart{{
-		Widget: "paperboy/band",
+	return []StatusBarPart{{
+		Widget: "paperboy/status-bar",
 		Fill:   true,
 		Args: map[string]any{
 			"page_indicator": h.ShowsPageIndicator(),
@@ -232,11 +243,11 @@ func (h *Header) Widgets() []HeaderPart {
 	}}
 }
 
-// Plugin and widget name of the header part.
-func (p HeaderPart) Plugin() string { pn, _, _ := strings.Cut(p.Widget, "/"); return pn }
+// Plugin and widget name of the status bar part.
+func (p StatusBarPart) Plugin() string { pn, _, _ := strings.Cut(p.Widget, "/"); return pn }
 
 // Name is the widget name without the plugin.
-func (p HeaderPart) Name() string { _, w, _ := strings.Cut(p.Widget, "/"); return w }
+func (p StatusBarPart) Name() string { _, w, _ := strings.Cut(p.Widget, "/"); return w }
 
 // Plugin and widget name of the cell.
 func (c Cell) Plugin() string { p, _, _ := strings.Cut(c.Widget, "/"); return p }
@@ -449,6 +460,7 @@ func parse(r io.Reader, variant bool) (*Template, error) {
 		}
 		return nil, err
 	}
+	t.noticesSet = yamlHasKey(raw, "notices")
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
@@ -461,6 +473,22 @@ func parse(r io.Reader, variant bool) (*Template, error) {
 		}
 	}
 	return &t, nil
+}
+
+// yamlHasKey reports whether the top-level mapping carries key, also when its
+// value is empty. A removed key must fail with a hint in that case too.
+func yamlHasKey(data []byte, key string) bool {
+	var root yaml.Node
+	if err := yaml.Unmarshal(data, &root); err != nil || len(root.Content) == 0 {
+		return false
+	}
+	top := root.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
 }
 
 // Kinds of pages and displays.
@@ -562,19 +590,28 @@ func (t *Template) validate() error {
 			return fmt.Errorf("variants: %s: label %q: only a-z, 0-9 and -", display, label)
 		}
 	}
-	switch t.Notices {
-	case "":
-		t.Notices = "show"
-	case "show", "none":
-	default:
-		return fmt.Errorf("notices %q: expected show or none", t.Notices)
+	if t.Notices != nil || t.noticesSet {
+		return fmt.Errorf("notices was removed: stale widgets always show their mark (ADR 0195); remove it")
 	}
+	for _, old := range []struct {
+		key   string
+		value *ShowStatusBar
+	}{{"header", t.LegacyHeader}, {"status_line", t.LegacyStatusLine}} {
+		if old.value == nil {
+			continue
+		}
+		if t.StatusBar != nil {
+			return fmt.Errorf("use status_bar, not %s (ADR 0195)", old.key)
+		}
+		t.StatusBar = old.value
+	}
+	t.LegacyHeader, t.LegacyStatusLine = nil, nil
 	if err := t.Style.validate(); err != nil {
 		return fmt.Errorf("style: %w", err)
 	}
 	if t.Kind == KindText {
-		if t.Header != nil {
-			return fmt.Errorf("header is for image pages (kind: image)")
+		if t.StatusBar != nil {
+			return fmt.Errorf("status_bar is for image pages (kind: image)")
 		}
 		return t.validateText()
 	}
@@ -728,10 +765,10 @@ func (t *Template) Fits(d Display) error {
 	case !d.Text && t.Kind == KindText:
 		return fmt.Errorf("page is for text displays (kind: text)")
 	case !d.Text:
-		if h := t.headerHeight(d); h >= d.Height {
-			return fmt.Errorf("header of %d px leaves no room on a %d px display", h, d.Height)
+		if h := t.statusBarHeight(d); h >= d.Height {
+			return fmt.Errorf("status bar of %d px leaves no room on a %d px display", h, d.Height)
 		}
-		if parts := t.headerParts(d); len(parts) > 0 {
+		if parts := t.statusBarParts(d); len(parts) > 0 {
 			ppi := d.PPI
 			if ppi <= 0 {
 				ppi = 72
@@ -745,7 +782,7 @@ func (t *Template) Fits(d Display) error {
 				fixed += max(int(math.Round(p.Width*ppi/72)), 1)
 			}
 			if fixed > d.Width || (fills > 0 && fixed >= d.Width) {
-				return fmt.Errorf("header parts need %d px, display is %d px wide; turn a part off", fixed, d.Width)
+				return fmt.Errorf("status bar parts need %d px, display is %d px wide; turn a part off", fixed, d.Width)
 			}
 		}
 	case d.Text:

@@ -46,9 +46,10 @@ type Profile struct {
 	// six by eight unless the display type names another one. A page owns its
 	// own grid, so this only decides where the editor starts. Nil for text.
 	Grid *[2]int `json:"grid,omitempty"`
-	// Header is the band every page of this type shows (ADR 0168); a page may
-	// hide it with header: false. Nil means no band.
-	Header *page.Header `json:"header,omitempty"`
+	// StatusBar is the bar every page of this type shows (ADR 0168); a page
+	// may hide it with status_bar: false. The device chooses whether it sits
+	// above or below the grid (ADR 0195). Nil means no line.
+	StatusBar *page.StatusBar `json:"status_bar,omitempty"`
 }
 
 // validRotation reports whether n is one of the quarter turns a device and a
@@ -115,6 +116,10 @@ type Device struct {
 	// Rotation overrides the display type's rotation for this mounting
 	// (ADR 0102). nil = the display type's.
 	Rotation *int
+	// StatusBar places the display type's status bar above the grid
+	// (header, the default) or below it (footer, ADR 0195). Empty means
+	// header.
+	StatusBar string
 	// Problem names why the device cannot sync; the loader keeps such a device
 	// so that renaming a display type leaves its file visible and repairable
 	// (ADR 0079). Empty = usable.
@@ -187,6 +192,12 @@ const (
 
 	actionsAllow = "allow"
 	actionsDeny  = "deny"
+)
+
+// Position of a device's status bar (ADR 0195). Empty means the header.
+const (
+	statusBarHeader = "header"
+	statusBarFooter = "footer"
 )
 
 // devicesStateDirName holds one state file per MAC (ADR 0080); the legacy

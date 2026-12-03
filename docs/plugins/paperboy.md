@@ -5,7 +5,7 @@ The built-in plugin `paperboy` runs inside Paperboy and needs no configuration. 
 ## Screenshots
 
 The example page `status` with the title and the room temperature in the
-header band, the battery and clock at its right, two device-status rows, two
+status bar, the battery and clock at its right, two device-status rows, two
 gauges and the room as large values:
 
 ![The status page](../images/plugins/paperboy/page-status.png)
@@ -52,15 +52,16 @@ cells:
 
 The readings come from the device that renders the page, so two displays of the same text page show their own rooms. A device without a sensor has no value, and the cell shows its notice ([ADR 0134](../adr/0134-readings-from-the-device.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
 
-## Header band
+## Status bar
 
-Every image display type has a header band outside the grid
+Every image display type has a status bar outside the grid
 ([ADR 0167](../adr/0167-a-header-band-outside-the-page-grid.md),
-[0168](../adr/0168-a-header-band-per-display-type.md)). The band is fixed
-chrome, not a list of widgets:
+[0168](../adr/0168-a-header-band-per-display-type.md),
+[0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The line is
+fixed chrome, not a list of widgets:
 
 ```yaml
-header:
+status_bar:
   height: 24
   page_indicator: true   # default true
   temperature: true
@@ -74,10 +75,12 @@ right-aligned and holds the room temperature, the humidity, the clock and the
 battery, in that order from left to right. A pipe separates the temperature,
 the humidity and the clock. The page indicator follows the title after one
 space. All text uses one size; only the
-title is bold. The battery shows its gauge without a percentage. The grid below the
-band starts at `cells` row 0. A page hides the band with `header: false`; a
-text display type has no header band. The band is one internal widget; a page
-does not place it.
+title is bold. The battery shows its gauge without a percentage. The grid
+starts at `cells` row 0 outside the bar. A device puts the bar above or below
+the grid with `status_bar: header` or `status_bar: footer`. A page hides the
+bar with `status_bar: false`; a text display type has no status bar. The old
+`header` and `status_line` keys stay readable. The bar is one internal widget;
+a page does not place it.
 
 ## Widgets
 
@@ -85,7 +88,7 @@ does not place it.
 - `device-status`: one row per device with battery, estimated runtime and the time since the last contact. Args: `devices` (ids; default the device that shows the page), `battery`, `runtime` and `seen` (each `bool`, default `true`). A device that is overdue carries `!`; a device that never contacted Paperboy or has no device file carries `?`. The stalest device comes first.
 - `reading`: one measured value of a device, for example the room temperature. Args: `name` (`temperature` or `humidity`, default `temperature`; the keys of the reading catalog), `device` (id; default the device that shows the page), `label` (default `false`: the catalog title above the value, e.g. „Temperatur“), `unit` (default `true`), `age` (default `true`: the time since the measurement in the caption once it is older than an hour) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1`, `3x1` and `3x2`; a short cell drops the label before the value. The number and the label follow the page language, so a German page writes „21,5 °C“. A device without the reading shows „keine Messung“ in its cell ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
 - `text`: fixed text. Args: `text` (with `\n` for line breaks; a real line break works too, and one trailing line break adds no empty line), `align` (`left`, `center` or `right`, default `center`), `size`, `bold`.
-- `clock`: the current time. Args: `format` (`time`, `date`, `datetime` or `auto`, default `time`) and `align` (`left`, `center` or `right`, default `center`). `auto` takes the longest date form that fits and adds the time; it fits the header band.
+- `clock`: the current time. Args: `format` (`time`, `date`, `datetime` or `auto`, default `time`) and `align` (`left`, `center` or `right`, default `center`). `auto` takes the longest date form that fits and adds the time; it fits the status bar.
 - `logo`: the Paperboy mark — the page of four by three cells with one cell drawn and the top-right corner turned down ([docs/logo](../logo/README.md)) — centered in the cell and as large as the cell allows. Arg `wordmark` (default `false`) adds the wordmark in Go Mono Bold, so the cell shows the lockup. Image displays only.
 
 ```yaml
@@ -99,6 +102,6 @@ does not place it.
 
 Arguments with a fixed set of values reject anything else ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); the Playground offers them as choices. The page editor offers the configured device ids for `battery.device`, `device-status.devices` and `reading.device`, and names the empty choice *current* ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).
 
-The battery, `device-status`, `reading` and the header band read `server_status` from the request (ADR 0115, 0167). Only the built-in plugin gets this object; Paperboy keeps no key, MAC or address in it. The page that shows its own device is rendered once per device, so two displays of the same type keep their own status. A preview without a device shows the sample device `preview` with fixed values, 78 %, 4.05 V, not charging, a runtime of about 12 days, 21.5 °C and 45 % ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).
+The battery, `device-status`, `reading` and the status bar read `server_status` from the request (ADR 0115, 0167). Only the built-in plugin gets this object; Paperboy keeps no key, MAC or address in it. The page that shows its own device is rendered once per device, so two displays of the same type keep their own status. A preview without a device shows the sample device `preview` with fixed values, 78 %, 4.05 V, not charging, a runtime of about 12 days, 21.5 °C and 45 % ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).
 
 A text page shows these values, not widgets ([ADR 0118](../adr/0118-text-boxes-and-overflow.md)). A box that scrolls takes its content from a value and moves it with the display type's `scroll.step`; a box that wraps or strips cuts it instead.
