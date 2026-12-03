@@ -78,13 +78,13 @@ func addSample(st *deviceState, b *syncBattery, now time.Time, loc *time.Locatio
 	}
 }
 
-// recentHistory is the part of the series the runtime estimate follows: the
-// last estimateWindow up to the newest sample.
-func recentHistory(samples []batterySample) []batterySample {
+// recentHistory is the part of the series within window up to the newest
+// sample. The runtime estimate and the devices API use different windows.
+func recentHistory(samples []batterySample, window time.Duration) []batterySample {
 	if len(samples) == 0 {
 		return nil
 	}
-	cutoff := samples[len(samples)-1].Time.Add(-estimateWindow)
+	cutoff := samples[len(samples)-1].Time.Add(-window)
 	first := 0
 	for first < len(samples) && samples[first].Time.Before(cutoff) {
 		first++
@@ -129,7 +129,7 @@ func (s sampleSeries) measurable() bool {
 // It answers no estimate while every series is flat or rising, and it marks a
 // projection beyond maxRuntime as over a year.
 func estimateBattery(st deviceState) batteryEstimate {
-	samples := recentHistory(st.BatteryHistory)
+	samples := recentHistory(st.BatteryHistory, estimateWindow)
 	series := runtimeSeries(samples)
 	if len(series) == 0 {
 		e := batteryEstimate{Samples: len(samples)}

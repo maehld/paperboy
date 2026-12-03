@@ -65,6 +65,34 @@ func TestDevicesAPINamesOnlyKnownFields(t *testing.T) {
 	}
 }
 
+// TestDevicesAPIBatteryHistoryKeepsAWeek keeps the list payload at its old
+// size while the state holds a month for the editor (ADR 0197).
+func TestDevicesAPIBatteryHistoryKeepsAWeek(t *testing.T) {
+	s, now := planServer(t, fastPlan)
+	key, err := deviceStateKey(planDeviceMAC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	percent := 50.0
+	var samples []batterySample
+	for i := 720; i >= 0; i-- {
+		samples = append(samples, batterySample{Time: now.Add(-time.Duration(i) * time.Hour), Percent: &percent})
+	}
+	s.mu.Lock()
+	s.state[key] = &deviceState{BatteryHistory: samples}
+	s.mu.Unlock()
+	history, _ := deviceInfoOf(t, s)["battery_history"].([]any)
+	if len(history) > 169 {
+		t.Fatalf("the list carries %d samples, want a week", len(history))
+	}
+	s.mu.Lock()
+	month := len(s.state[key].BatteryHistory)
+	s.mu.Unlock()
+	if month != 721 {
+		t.Fatalf("the state lost its month: %d samples", month)
+	}
+}
+
 // device was last pointed at, including its URL and refresh.
 func TestDevicesAPIShowsServedPage(t *testing.T) {
 	s, now := planServer(t, testPlan)

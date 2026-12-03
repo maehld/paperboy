@@ -21,7 +21,7 @@ A month shows the daily rhythm and a discharge. A year at hourly resolution woul
 5. The runtime estimate follows the last seven days of hourly samples.
 6. The device editor draws the 30-day curve. A collapsed chart shows the daily averages of the older year.
 7. The activity shows the totals, one row per day and one row per older month with the wake reasons.
-8. The state file holds the daily averages and the wake counters. The devices API keeps `battery_history` and leaves them out, so the device list stays small.
+8. The devices API keeps `battery_history` at the last week. The state holds the month, the daily averages and the wake counters, so the list stays small.
 9. A charge clears the hourly series and keeps the daily averages.
 
 ## Consequences

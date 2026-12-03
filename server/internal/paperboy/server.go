@@ -382,6 +382,10 @@ type deviceInfo struct {
 	Problem           string `json:"problem,omitempty"`            // why the device cannot sync, e.g. a missing display type (ADR 0079)
 }
 
+// apiHistoryWindow is the part of the battery history that GET /api/devices
+// lists. The state keeps a month for the device editor.
+const apiHistoryWindow = 7 * 24 * time.Hour
+
 // deviceAPIInfo is what GET /api/devices answers. The explicit field list keeps
 // the pairing secrets and the API key out, whatever the state gains later
 // (ADR 0140).
@@ -439,6 +443,8 @@ type deviceAPIInfo struct {
 // api returns the fields that the devices API exposes.
 func (d deviceInfo) api() deviceAPIInfo {
 	st := d.deviceState
+	// The state keeps a month for the editor, but the list keeps the last week
+	// that it carried before the history grew (ADR 0197).
 	return deviceAPIInfo{
 		ID: d.ID, Type: d.Type, MAC: d.MAC, Profile: d.Profile, Plan: d.Plan,
 		Registered: d.Registered, Status: d.Status, LastPageURL: d.LastPageURL,
@@ -449,7 +455,7 @@ func (d deviceInfo) api() deviceAPIInfo {
 		BatteryMAH: st.BatteryMAH, BatteryMA: st.BatteryMA, BatteryCharging: st.BatteryCharging,
 		RSSI: st.RSSI, Firmware: st.Firmware, Hardware: st.Hardware, WakeReason: st.WakeReason,
 		BatteryLevel: st.BatteryLevel, Trigger: st.Trigger, Charge: st.Charge, LastCharge: st.LastCharge,
-		BatteryHistory: st.BatteryHistory, ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
+		BatteryHistory: recentHistory(st.BatteryHistory, apiHistoryWindow), ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
 		PairedAt: st.PairedAt, LastPage: st.LastPage, LastPageKind: st.LastPageKind,
 		LastPageHash: st.LastPageHash, LastPages: st.LastPages, ScrollHash: st.ScrollHash,
 		LastPageTime: st.LastPageTime, LastRefresh: st.LastRefresh, LastInterval: st.LastInterval,
