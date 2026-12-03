@@ -38,7 +38,7 @@ Where the instance lives, how it is configured and how its files relate. See [`0
 | [0079](0079-rename-config-items.md) | Renaming pages, plans, devices and display types | Accepted, implemented; supersedes the manual rename of [ADR-0071](0071-display-types-in-files-of-their-own.md) and the load failure of [ADR-0070](0070-devices-in-their-own-files.md); a device rename no longer moves state ([ADR-0080](0080-device-state-per-mac.md)) |
 | [0139](0139-bound-the-page-caches.md) | Bound the in-memory page caches | Accepted, implemented; caps the rendered and notice pages and the refusal notes |
 | [0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) | A role-based instance layout and the v3 migration | Accepted, implemented; replaces the flat root of [ADR-0037](0037-instance-directory-layout.md), moves the editor backups of [ADR-0073](0073-edit-creates-and-deletes.md) to `state/history/` and the battery thresholds of [ADR-0020](0020-akkuwarnung-trmnl.md) to code profiles; its read-only decision is amended by [ADR-0184](0184-a-config-editor.md) |
-| [0184](0184-a-config-editor.md) | A config editor | Accepted, implemented; edits `config/paperboy.yaml` and one `config/plugins/<name>.yaml` with the write rules of [ADR-0066](0066-page-and-plan-api.md) |
+| [0184](0184-a-config-editor.md) | A config editor | Accepted, implemented; edits `config/paperboy.yaml` and one `config/plugins/<name>.yaml` with the write rules of [ADR-0066](0066-page-and-plan-api.md); the *New plugin* dialog and the create rule amended by [ADR-0197](0197-a-new-plugin-file-needs-no-program.md) |
 
 ## Pages, widgets and plans
 
@@ -184,6 +184,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0189](0189-the-ui-style-lives-in-the-design-documents.md) | The UI style lives in the design documents | Accepted, implemented; supersedes the styleguide page of [ADR-0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md) with [`08-operator-ui.md`](../design/08-operator-ui.md) |
 | [0191](0191-the-device-card-lives-in-the-device-editor.md) | The device card lives in the device editor | Accepted, implemented; supersedes the device-card part of [ADR-0040](0040-operator-dashboard.md) and [ADR-0153](0153-an-overview-page-and-a-grouped-rail.md), moves the alert redirect of [ADR-0142](0142-a-manual-alert-waits-for-the-next-sync.md) to the editor, and drops the battery and file panels of the device editor |
 | [0193](0193-plugin-binaries-names-the-plugin-train-page.md) | *Plugin binaries* names the plugin train page | Accepted, implemented; supersedes the rail entry *Plugins* under *System* in [ADR-0154](0154-split-the-release-trains-and-add-maintenance.md) |
+| [0197](0197-a-new-plugin-file-needs-no-program.md) | A new plugin file needs no program | Accepted, implemented; the dialog offers the release zip and a free name, amends the create rule of [ADR-0184](0184-a-config-editor.md) §1 |
 
 ## Plugins
 

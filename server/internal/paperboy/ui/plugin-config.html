@@ -25,6 +25,7 @@ dt { color: var(--pb-ink-muted); }
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if .State.ReadOnly}}<p class="notice"><strong>Read-only:</strong> <code>config/</code> takes no write on this instance. The form is shown, and a save answers an error.</p>{{end}}
+{{if .State.ProgramMissing}}<p class="notice"><strong>No program yet:</strong> the next plugin check installs <code>{{.State.Name}}</code> when the release ships it. A custom plugin needs its program in <code>bin/plugins</code> or on PATH.</p>{{end}}
 {{if .State.Error}}<p class="notice">{{if .Unparsed}}The form is unavailable: {{.State.Error}}. Repair the file by hand.{{else}}This file does not load: {{.State.Error}}. An unchanged save is refused; correct the field here.{{end}}</p>{{end}}
 <form id="plugin-form" method="post" action="/ui/config/plugins/{{.State.Name}}">
   <input type="hidden" name="hash" value="{{.State.Hash}}">
