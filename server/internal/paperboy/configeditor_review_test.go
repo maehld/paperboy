@@ -450,20 +450,29 @@ func TestNewPluginOffersTheReleasePlugins(t *testing.T) {
 	cfg := s.config()
 	tag := "plugins-2026.12.01"
 	s.download.usedBundle(trainPlugins, tag)
+	// weather is also on disk, so the local entry wins and carries no release
+	// label; "My Plugin" is not a valid name and stays out.
+	writePluginProgram(t, filepath.Join(cfg.PluginsDir, "weather-v9.9.9"))
 	writePageFile(t, filepath.Join(cfg.ReleasesDir, string(trainPlugins), "cache.json"),
-		`{"plugin_zips": {"`+tag+`": ["plugins/vicare-v1.2.3", "plugins/weather-v2.0.0", "plugins/configured-v1.0.0"]}}`)
+		`{"plugin_zips": {"`+tag+`": ["plugins/vicare-v1.2.3", "plugins/weather-v2.0.0", "plugins/My Plugin-v1.0.0", "plugins/configured-v1.0.0"]}}`)
 
 	body := htmlRequest(t, s, "/ui/config/plugins").Body.String()
 	for _, want := range []string{
 		`<option value="vicare">vicare · release v1.2.3</option>`,
-		`<option value="weather">weather · release v2.0.0</option>`,
+		`<option value="weather">weather</option>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the dialog lacks %q:\n%s", want, body)
 		}
 	}
+	if strings.Contains(body, "weather · release") {
+		t.Fatalf("the dialog repeats a local program from the release:\n%s", body)
+	}
 	if strings.Contains(body, `<option value="configured"`) {
 		t.Fatalf("the dialog offers a configured plugin:\n%s", body)
+	}
+	if strings.Contains(body, `value="My Plugin"`) {
+		t.Fatalf("the dialog offers an invalid zip entry:\n%s", body)
 	}
 
 	// Without a download section or a known bundle the list stays local.
@@ -471,20 +480,29 @@ func TestNewPluginOffersTheReleasePlugins(t *testing.T) {
 	if names := local.availablePluginNames(local.config(), nil); len(names) != 0 {
 		t.Fatalf("the names of another instance: %+v", names)
 	}
+	// A manifest that lost its download section keeps no train names, even
+	// when the train status still names a bundle.
+	without := *cfg
+	without.Download = nil
+	names := s.availablePluginNames(&without, nil)
+	if len(names) != 1 || names[0].Value != "weather" {
+		t.Fatalf("the names without a download section: %+v", names)
+	}
 }
 
 // TestNewPluginDialogRoutesTheName sends the selection and the free text to the
 // editor of the new file (ADR 0197).
 func TestNewPluginDialogRoutesTheName(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
-	for _, query := range []string{"pick=demo", "name=my-plugin", "pick=demo&name=my-plugin"} {
-		want := "my-plugin"
-		if query == "pick=demo" {
-			want = "demo"
-		}
-		rec := htmlRequest(t, s, "/ui/config/plugins?"+query)
-		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/ui/config/plugins/"+want+"?new=1" {
-			t.Fatalf("%s: %d %q", query, rec.Code, rec.Header().Get("Location"))
+	for _, test := range []struct{ query, want string }{
+		{"pick=demo", "demo"},
+		{"name=my-plugin", "my-plugin"},
+		{"pick=demo&name=my-plugin", "my-plugin"},
+		{"name=%20demo%20", "demo"},
+	} {
+		rec := htmlRequest(t, s, "/ui/config/plugins?"+test.query)
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/ui/config/plugins/"+test.want+"?new=1" {
+			t.Fatalf("%s: %d %q", test.query, rec.Code, rec.Header().Get("Location"))
 		}
 	}
 
@@ -493,6 +511,11 @@ func TestNewPluginDialogRoutesTheName(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `only a-z, 0-9 and -`) ||
 		!strings.Contains(rec.Body.String(), `value="My Plugin"`) {
 		t.Fatalf("rejected name: %d %s", rec.Code, rec.Body)
+	}
+	// The selection is validated the same way.
+	rec = htmlRequest(t, s, "/ui/config/plugins?pick=Bad_Name")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `only a-z, 0-9 and -`) {
+		t.Fatalf("rejected selection: %d %s", rec.Code, rec.Body)
 	}
 	// The built-in name is reserved.
 	rec = htmlRequest(t, s, "/ui/config/plugins?name=paperboy")

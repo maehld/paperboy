@@ -564,6 +564,12 @@ func TestPluginConfigEditor(t *testing.T) {
 	if rec.Code != http.StatusOK || state.Name != "unknown" || state.Missing || !state.ProgramMissing {
 		t.Fatalf("create without a program: %d %+v %s", rec.Code, state, rec.Body)
 	}
+	// Without a download section the page names the hand-placed program.
+	page = htmlRequest(t, s, "/ui/config/plugins/unknown?new=1")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "No program yet") ||
+		!strings.Contains(page.Body.String(), "Put its program in") {
+		t.Fatalf("the page hides the missing program: %d %s", page.Code, page.Body)
+	}
 	writePluginProgram(t, filepath.Join(l.PluginsDir, "plain"))
 	rec = request(t, s, http.MethodPut, "/api/config/plugins/plain", pluginSave{Create: true, Form: empty}, &state)
 	if rec.Code != http.StatusOK {

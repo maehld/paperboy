@@ -3,7 +3,7 @@
 - Status: Accepted, implemented
 - Date: 2026-12-03
 - Amends: [ADR-0184](0184-a-config-editor.md) §1 (the *New plugin* dialog and the create rule)
-- Builds on: [ADR-0060](0060-download-from-releases.md), [ADR-0062](0062-plugin-updates-and-download-control.md), [ADR-0089](0089-release-channels.md), [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md)
+- Builds on: [ADR-0060](0060-download-from-releases.md), [ADR-0062](0062-plugin-updates-and-download-control.md), [ADR-0075](0075-plugin-versions.md), [ADR-0090](0090-download-cache-and-inventory.md), [ADR-0183](0183-a-role-based-instance-layout-and-the-v3-migration.md)
 - Answers: issue #560
 
 ## Context
@@ -28,7 +28,8 @@ The *New plugin* dialog has two fields:
 - a select with the plugins that have no file yet: the programs in
   `bin/plugins/` and the names of the release zip that the plugin train read
   last. The cache holds the zip entries, so the list needs no request and no
-  download ([ADR-0089](0089-release-channels.md)). An entry from the release
+  download ([ADR-0075](0075-plugin-versions.md),
+  [ADR-0090](0090-download-cache-and-inventory.md)). An entry from the release
   names its version, for example `vicare · release v1.2.3`.
 - a text field for any name. A typed name wins over the selection.
 
@@ -57,9 +58,12 @@ deletes.
 
 ## Consequences
 
-- An operator adds `vicare` on an instance with the automatic download: the
-  dialog offers the name, the file is created, and the next check installs the
-  program.
+- An operator adds `vicare` on an instance with the automatic download. The
+  name field creates the file at once, and the next check installs the
+  program. From then on the selection also offers the other plugins of that
+  zip. A check reads the zip only when it installs or updates a plugin, so a
+  fresh instance without a plugin file sees an empty selection and uses the
+  name field first.
 - A typo becomes a file that draws a notice. The list shows it in red, and the
   editor names the missing program. Deleting the file removes it.
 - The release names appear only after a plugin check has read the zip and while
