@@ -121,10 +121,10 @@ func (v *vicare) valueFact(key string, circuit int) (fact, bool) {
 		}
 		return fact{label, v.tempText(c.Supply)}, true
 	case "flow_target":
-		if c == nil || c.Target == nil {
-			return fact{}, false
+		if t := v.autoFlowTarget(c); t != nil {
+			return fact{label, v.tempText(t)}, true
 		}
-		return fact{label, v.tempText(c.Target)}, true
+		return fact{}, false
 	case "dhw":
 		if v.cur.DHW == nil || v.cur.DHW.Temp == nil {
 			return fact{}, false
@@ -242,7 +242,11 @@ func (v *vicare) Values(req *plugin.Request) (map[string]plugin.Value, error) {
 				out[name] = dash
 				continue
 			}
-			out[name] = number(c.Target)
+			if t := v.autoFlowTarget(c); t != nil {
+				out[name] = plugin.NumberValue(*t)
+				continue
+			}
+			out[name] = dash
 		case "dhw":
 			if v.cur.DHW == nil {
 				out[name] = dash

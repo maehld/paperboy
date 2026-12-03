@@ -49,9 +49,10 @@ func (v *vicare) drawHeating(w plugin.WidgetRequest, img *image.Paletted, b imag
 		return v.notice(img, b, s, v.t("Keine Heizkreise", "No heating circuits"), w)
 	}
 	label, value := v.t("Vorlauf-Soll", "Flow target"), "–"
+	target := v.autoFlowTarget(c)
 	switch {
-	case c.Target != nil:
-		value = v.num(*c.Target, 1)
+	case target != nil:
+		value = v.num(*target, 1)
 	case c.Supply != nil:
 		label, value = v.t("Vorlauf", "Flow"), v.num(*c.Supply, 1)
 	case c.RoomTarget != nil:
@@ -62,6 +63,10 @@ func (v *vicare) drawHeating(w plugin.WidgetRequest, img *image.Paletted, b imag
 	facts := []fact{{v.t("Außen", "Outside"), v.tempText(v.cur.Outside)}}
 	if w.Arg().Bool("room", true) {
 		facts = append(facts, fact{v.t("Raum", "room"), v.tempText(c.Room)})
+		// The hero already shows the setpoint when no flow value exists.
+		if c.RoomTarget != nil && (target != nil || c.Supply != nil) {
+			facts = append(facts, fact{v.t("Raumsoll", "room setpoint"), v.tempText(c.RoomTarget)})
+		}
 	}
 	if c.Program != "" {
 		facts = append(facts, fact{v.t("Programm", "program"), v.programName(c.Program)})
@@ -391,6 +396,27 @@ func clampSupply(target float64, c *circuit) float64 {
 	return max(*c.TempMin, min(target, *c.TempMax))
 }
 
+// flowTarget is the flow target of a circuit: the reported value, or the one
+// the heating curve computes. nil when the device reports neither.
+func (v *vicare) flowTarget(c *circuit, variant int) *float64 {
+	if c == nil {
+		return nil
+	}
+	if c.Target != nil {
+		return c.Target
+	}
+	if c.Curve == nil || v.cur.Outside == nil {
+		return nil
+	}
+	target := clampSupply(curveTarget(c.Curve.Slope, c.Curve.Shift, curveInside(c), *v.cur.Outside, variant), c)
+	return &target
+}
+
+// autoFlowTarget uses the curve shape that follows the device roles.
+func (v *vicare) autoFlowTarget(c *circuit) *float64 {
+	return v.flowTarget(c, curveVariant("auto", v.curRoles, len(v.cur.Circuits)))
+}
+
 // drawCurve draws the heating curve from slope and shift and marks the target
 // at the current outside temperature.
 func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.Rectangle, s design.Scale) error {
@@ -416,11 +442,7 @@ func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.
 		ymin, ymax = *c.TempMin, *c.TempMax
 	}
 	inside := curveInside(c)
-	nowFlow := c.Target
-	if nowFlow == nil && v.cur.Outside != nil {
-		target := clampSupply(curveTarget(c.Curve.Slope, c.Curve.Shift, inside, *v.cur.Outside, variant), c)
-		nowFlow = &target
-	}
+	nowFlow := v.flowTarget(c, variant)
 
 	label := v.t("Heizkurve", "Heating curve")
 	slope := c.Curve.Slope

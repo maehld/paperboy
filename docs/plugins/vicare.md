@@ -135,10 +135,11 @@ reports °F is converted.
 All widgets are for image displays; the values below give a text page the same
 data. `circuit` names the heating circuit and falls back to the first one.
 
-- `heating`: the flow target as the large value; without flow values the room
-  setpoint. Outside and room temperature, the active program and the state of
-  the burner or the compressor follow. Args: `circuit` (default 0), `room`
-  (default `true`).
+- `heating`: the flow target as the large value, reported by the device or
+  computed from the heating curve. Without flow values the room setpoint.
+  Outside and room temperature, the active program and the state of the burner
+  or the compressor follow. Args: `circuit` (default 0), `room` (default
+  `true`; shows the room temperature and the room setpoint).
 - `values`: the selected values as rows; a value the device does not report is
   left out. Args: `values` (all values below; the default is outside, flow,
   room, room_target, dhw, return and boiler), `circuit` (default 0).
@@ -165,7 +166,7 @@ a value the device did not report becomes `–`:
 | `room` | number | °C | 1 | room temperature of the first circuit |
 | `room_target` | number | °C | 1 | room setpoint of the active program |
 | `flow` | number | °C | 1 | flow temperature of the first circuit |
-| `flow_target` | number | °C | 1 | flow target of the first circuit |
+| `flow_target` | number | °C | 1 | flow target of the first circuit; computed from the heating curve when the device reports none |
 | `dhw` | number | °C | 1 | hot water storage temperature |
 | `dhw_target` | number | °C | 1 | target of the hot water storage |
 | `return` | number | °C | 1 | return temperature |

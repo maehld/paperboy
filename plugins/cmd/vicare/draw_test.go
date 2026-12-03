@@ -139,6 +139,20 @@ func TestClampSupplyStaysInTheTemperatureLevels(t *testing.T) {
 	}
 }
 
+func TestFlowTargetFallsBackToTheCurve(t *testing.T) {
+	v := testPlugin(t, "de")
+	c := &v.cur.Circuits[0]
+	c.Target = nil
+	got := v.autoFlowTarget(c)
+	if got == nil {
+		t.Fatal("no computed flow target")
+	}
+	want := clampSupply(curveTarget(c.Curve.Slope, c.Curve.Shift, curveInside(c), *v.cur.Outside, 1), c)
+	if *got != want {
+		t.Fatalf("flow target = %v, want %v", *got, want)
+	}
+}
+
 func TestRenderWithoutAHeatingCurve(t *testing.T) {
 	v := testPlugin(t, "de")
 	v.cur.Circuits[0].Curve = nil
