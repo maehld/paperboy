@@ -249,6 +249,18 @@ func TestValues(t *testing.T) {
 	}
 }
 
+func TestValuesFlowTargetFallsBackToTheCurve(t *testing.T) {
+	v := testPlugin(t, "de")
+	v.cur.Circuits[0].Target = nil
+	got, err := v.Values(&plugin.Request{Language: "de", Values: []string{"flow_target"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := got["flow_target"].Number; n == nil {
+		t.Fatalf("flow_target = %+v", got["flow_target"])
+	}
+}
+
 func TestValuesReportErrors(t *testing.T) {
 	v := testPlugin(t, "en")
 	v.cur.Errors = []message{{Code: "F.518", Description: "sensor"}}
