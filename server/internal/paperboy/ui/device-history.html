@@ -33,21 +33,24 @@
     <dt>Redraws</dt><dd>{{.Summary.Redraws}} <span class="muted">({{.Summary.Share}})</span></dd>
     <dt>Wake reasons</dt><dd>{{range $i, $r := .Summary.Reasons}}{{if $i}} · {{end}}{{$r.Label}} {{$r.Count}}{{end}}</dd>
   </dl>
-  {{if .Days}}
-  <table class="days">
-    <thead><tr><th>Day</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
-    <tbody>{{range .Days}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
-  </table>
-  <p class="hint">A redraw counts when the served page differs from the one the device shows.</p>
-  {{end}}
-  {{if .Months}}
-  <h4>Condensed months</h4>
-  <table class="days">
-    <thead><tr><th>Month</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
-    <tbody>{{range .Months}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
-  </table>
-  <p class="hint">Days older than 30 days, summed per month.</p>
-  {{end}}
+  <details class="activity-details">
+    <summary>{{if .Months}}Daily and monthly details{{else}}Daily details{{end}}</summary>
+    {{if .Days}}
+    <table class="days">
+      <thead><tr><th>Day</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
+      <tbody>{{range .Days}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
+    </table>
+    <p class="hint">A redraw counts when the served page differs from the one the device shows.</p>
+    {{end}}
+    {{if .Months}}
+    <h4>Condensed months</h4>
+    <table class="days">
+      <thead><tr><th>Month</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
+      <tbody>{{range .Months}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
+    </table>
+    <p class="hint">Days older than 30 days, summed per month.</p>
+    {{end}}
+  </details>
   {{else}}
   <p class="hint">{{.ActivityNote}}</p>
   {{end}}

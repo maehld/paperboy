@@ -136,6 +136,7 @@ func TestDeviceEditorHistory(t *testing.T) {
 	for _, want := range []string{
 		`<h3>Battery history</h3>`, `<polyline class="line"`, "58 %", "58–61 %",
 		"<h4>Activity, last 30 days</h4>", "<dt>Wakes</dt><dd>3</dd>", "<dt>Redraws</dt>",
+		`<details class="activity-details">`, "<summary>Daily details</summary>",
 		"timer 2", "button 1", "Thu 15 Oct", "Fri 16 Oct",
 	} {
 		if !strings.Contains(body, want) {
