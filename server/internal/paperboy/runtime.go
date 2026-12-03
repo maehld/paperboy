@@ -10,18 +10,21 @@ import (
 )
 
 // The runtime estimate (issue #207, issue #236) learns the discharge rate from
-// the device itself: one battery sample per hour, a week of them, and the slope
-// of the series while the device is discharging. A model of the cell would be
-// guessing: sleep current, the panel's refresh energy and the gauge itself
-// differ per hardware.
+// the device itself: one battery sample per hour and the slope of the series
+// while the device is discharging. A model of the cell would be guessing: sleep
+// current, the panel's refresh energy and the gauge itself differ per hardware.
 const (
 	// sampleInterval is the spacing of the samples: the sync's reading, at most
 	// once an hour. Hourly samples show a discharge within hours instead of
 	// days, and they still average the daily rhythm of the display.
 	sampleInterval = time.Hour
-	// retention is how much history stays in the state file: a week, which is
-	// at most 168 hourly samples.
-	retention = 7 * 24 * time.Hour
+	// retention is how long the hourly samples stay in the state file: a month,
+	// which is at most 720 samples. The device editor draws them.
+	retention = 30 * 24 * time.Hour
+	// estimateWindow is the part of the history the runtime estimate follows.
+	// Older samples stay for the curve, but a month-old discharge must not
+	// decide today's estimate.
+	estimateWindow = 7 * 24 * time.Hour
 	// emptyVolts is the cell voltage the estimate counts down to. A Li-ion cell
 	// is empty around 3.0 V; hardware without a fuel gauge has no better anchor.
 	emptyVolts = 3.0
@@ -56,23 +59,37 @@ type batterySample struct {
 	Volts   string    `json:"volts,omitempty"`   // cell voltage, for hardware without a gauge
 }
 
-// addSample keeps one reading per sampleInterval and drops what is older than
-// the retained week: a sync within the interval replaces nothing, because the
-// spacing is what the slope measures.
-func addSample(samples []batterySample, b *syncBattery, now time.Time) []batterySample {
-	if n := len(samples); n > 0 && now.Sub(samples[n-1].Time) < sampleInterval {
-		return samples
+// addSample keeps one reading per sampleInterval, folds the day into the daily
+// archive and drops what is older than the retained month. A sync within the
+// interval replaces nothing, because the spacing is what the slope measures.
+func addSample(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) {
+	if n := len(st.BatteryHistory); n > 0 && now.Sub(st.BatteryHistory[n-1].Time) < sampleInterval {
+		return
 	}
-	samples = append(samples, batterySample{
+	st.BatteryHistory = append(st.BatteryHistory, batterySample{
 		Time:    now,
 		MAH:     copyFloat(b.MAH),
 		Percent: copyFloat(b.Percent),
 		Volts:   strconv.FormatFloat(b.Volts, 'f', 2, 64),
 	})
-	for len(samples) > 1 && now.Sub(samples[0].Time) > retention {
-		samples = samples[1:]
+	condenseBatteryDays(st, now, loc)
+	for len(st.BatteryHistory) > 1 && now.Sub(st.BatteryHistory[0].Time) > retention {
+		st.BatteryHistory = st.BatteryHistory[1:]
 	}
-	return samples
+}
+
+// recentHistory is the part of the series within window up to the newest
+// sample. The runtime estimate and the devices API use different windows.
+func recentHistory(samples []batterySample, window time.Duration) []batterySample {
+	if len(samples) == 0 {
+		return nil
+	}
+	cutoff := samples[len(samples)-1].Time.Add(-window)
+	first := 0
+	for first < len(samples) && samples[first].Time.Before(cutoff) {
+		first++
+	}
+	return samples[first:]
 }
 
 // batteryEstimate is the state of the runtime estimate for one device: the
@@ -84,6 +101,7 @@ type batteryEstimate struct {
 	Span     time.Duration // the time the samples cover
 	Wait     time.Duration // until the drop is measurable; 0 when unknown
 	OverYear bool          // a measurable discharge, but a projection beyond maxRuntime
+	Charging bool          // the cell takes charge; the runtime waits
 }
 
 // sampleSeries is one scale the samples can be followed on and its trend.
@@ -112,11 +130,23 @@ func (s sampleSeries) measurable() bool {
 // It answers no estimate while every series is flat or rising, and it marks a
 // projection beyond maxRuntime as over a year.
 func estimateBattery(st deviceState) batteryEstimate {
-	series := runtimeSeries(st.BatteryHistory)
+	if st.Charge != nil {
+		return batteryEstimate{Samples: len(st.BatteryHistory), Charging: true}
+	}
+	samples := st.BatteryHistory
+	if st.LastCharge != nil && !st.LastCharge.End.IsZero() {
+		first := 0
+		for first < len(samples) && samples[first].Time.Before(st.LastCharge.End) {
+			first++
+		}
+		samples = samples[first:]
+	}
+	samples = recentHistory(samples, estimateWindow)
+	series := runtimeSeries(samples)
 	if len(series) == 0 {
-		e := batteryEstimate{Samples: len(st.BatteryHistory)}
-		if n := len(st.BatteryHistory); n > 1 {
-			e.Span = st.BatteryHistory[n-1].Time.Sub(st.BatteryHistory[0].Time)
+		e := batteryEstimate{Samples: len(samples)}
+		if n := len(samples); n > 1 {
+			e.Span = samples[n-1].Time.Sub(samples[0].Time)
 		}
 		return e
 	}

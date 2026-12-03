@@ -105,7 +105,7 @@ func (x *syncSession) apply() {
 		st.BatteryVoltage = strconv.FormatFloat(b.Volts, 'f', 2, 64)
 		st.BatteryPercent, st.BatteryMAH, st.BatteryMA = b.Percent, b.MAH, b.MA
 		st.BatteryCharging = b.Charging
-		trackBattery(st, b, now)
+		trackBattery(st, b, now, cfg.Timezone)
 	}
 	// Readings are the measured values of this wake, e.g. the room's
 	// temperature and humidity. A name the catalog does not know, a missing
@@ -319,6 +319,11 @@ func (x *syncSession) finish() syncResponse {
 			x.textPart, st.ScrollHash = textResponse(x.served, cfg.Profiles[d.Profile], st.ScrollHash)
 		}
 		if !opt.virtual {
+			// The activity panel counts this wake and whether the device has to
+			// paint, so the operator sees what the battery costs (issue #558). A
+			// text display updates its lines; only an image page has a redraw.
+			redraw := !x.textDisplay && x.req.Shown != x.served.hash
+			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
 			x.pageData = s.stateSnapshotLocked(st)
 		}
 	}

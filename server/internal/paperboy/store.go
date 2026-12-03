@@ -51,9 +51,17 @@ type deviceState struct {
 	Charge     *chargeEpisode `json:"charge,omitempty"`
 	LastCharge *chargeEpisode `json:"last_charge,omitempty"`
 
-	// Hourly battery samples of the last week for the runtime estimate (issue
-	// #207, #236); a charge starts a new series.
+	// Battery history (issue #207, #236, #558): one sample per hour for 30 days,
+	// then one daily average for a year. A charge starts a new hourly series but
+	// keeps the daily averages.
 	BatteryHistory []batterySample `json:"battery_history,omitempty"`
+	BatteryDays    []batteryDay    `json:"battery_days,omitempty"`
+
+	// Wake activity (issue #558): one bucket per local day for 30 days, then one
+	// bucket per month for the older year. A redraw is a sync whose served page
+	// hash differs from the hash the device reports.
+	WakeDays   []wakeDay   `json:"wake_days,omitempty"`
+	WakeMonths []wakeMonth `json:"wake_months,omitempty"`
 
 	ReportedPower string `json:"reported_power,omitempty"` // power source the hardware last reported (ADR 0051)
 	TouchReported bool   `json:"reported_touch,omitempty"` // the firmware reports a digitiser (ADR 0080)

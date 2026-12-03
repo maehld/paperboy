@@ -40,6 +40,7 @@ type deviceEditorView struct {
 	New        bool
 	Error      string
 	Device     *dashboardDevice // the device card with its details and actions (ADR 0189)
+	History    *deviceHistory   // the battery curve and the wake activity (issue #558)
 	Data       template.JS
 	Log        []deviceLogRow // the device's recent log, newest first (ADR 0171)
 }
@@ -117,6 +118,7 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 		st.Rename = &renameAction{URL: "/api/devices/" + url.PathEscape(id) + "/rename"}
 		v.Log = s.deviceLogRows(cfg, id)
 		v.Device = s.deviceCardOf(cfg, id, q)
+		v.History = s.deviceHistoryOf(cfg, id, s.now())
 	}
 	plans, err := planFiles(cfg.Plans, cfg.Timezone)
 	if err != nil {
