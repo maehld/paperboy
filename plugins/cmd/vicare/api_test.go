@@ -219,6 +219,26 @@ func TestResolvePicksTheHeatingDevice(t *testing.T) {
 	}
 }
 
+func TestResolveAcceptsNumericIDs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":[{"id":111,"gateways":[{"serial":"GW1","devices":[
+			{"id":0,"modelId":"Vitocal 250-A","deviceType":"heating","status":"Online"}
+		]}]}]}`))
+	}))
+	defer srv.Close()
+
+	v := &vicare{client: srv.Client(), base: srv.URL, iam: srv.URL, clientID: "client", seedRefresh: "seed",
+		installation: "111", device: "0"}
+	v.tokens = &tokens{Access: "a", Refresh: "seed", Expiry: time.Now().Add(time.Hour)}
+	inst, _, dev, err := v.resolve(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.ID != "111" || dev.ID != "0" {
+		t.Fatalf("resolved %s %+v", inst.ID, dev)
+	}
+}
+
 func TestResolveHonoursTheConfiguredIDs(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(installationsAnswer()))

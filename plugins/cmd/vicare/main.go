@@ -447,7 +447,7 @@ func (v *vicare) fetch(ctx context.Context) (*snapshot, time.Duration, error) {
 			// account list; the model and the roles stay unknown.
 			fmt.Fprintln(os.Stderr, "vicare: cannot read the installations, using the configured IDs:", err)
 		default:
-			inst, gw, dev = i.ID, g.Serial, d.ID
+			inst, gw, dev = string(i.ID), g.Serial, string(d.ID)
 			v.mu.Lock()
 			v.installation, v.gateway, v.device = inst, gw, dev
 			v.model, v.roles, v.identified = d.ModelID, d.Roles, true
