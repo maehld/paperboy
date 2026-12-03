@@ -43,7 +43,7 @@ func TestWakeMonthsMergeAndTrim(t *testing.T) {
 	for i := 0; i < 420; i++ {
 		recordWake(st, "timer", i%10 == 0, start.AddDate(0, 0, i), time.UTC)
 	}
-	if len(st.WakeDays) > wakeDayRetention+1 {
+	if len(st.WakeDays) > wakeDayRetention {
 		t.Fatalf("%d days, want at most %d", len(st.WakeDays), wakeDayRetention)
 	}
 	if len(st.WakeMonths) > wakeMonthRetention {

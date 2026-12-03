@@ -135,7 +135,7 @@ func TestDeviceEditorHistory(t *testing.T) {
 	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
 	for _, want := range []string{
 		`<h3>Battery history</h3>`, `<polyline class="line"`, "58 %", "58–61 %",
-		"<h4>Activity</h4>", "<dt>Wakes</dt><dd>3</dd>", "<dt>Redraws</dt>",
+		"<h4>Activity, last 30 days</h4>", "<dt>Wakes</dt><dd>3</dd>", "<dt>Redraws</dt>",
 		"timer 2", "button 1", "Thu 15 Oct", "Fri 16 Oct",
 	} {
 		if !strings.Contains(body, want) {

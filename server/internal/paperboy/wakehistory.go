@@ -70,7 +70,7 @@ func recordWake(st *deviceState, reason string, redraw bool, now time.Time, loc 
 	}
 	entry.Reasons[reason]++
 
-	cutoff := now.In(loc).AddDate(0, 0, -wakeDayRetention).Format("2006-01-02")
+	cutoff := now.In(loc).AddDate(0, 0, -(wakeDayRetention - 1)).Format("2006-01-02")
 	for len(st.WakeDays) > 0 && st.WakeDays[0].Day < cutoff {
 		foldWakeDay(st, st.WakeDays[0])
 		st.WakeDays = st.WakeDays[1:]

@@ -236,7 +236,7 @@ func newBatteryChart(values []chartValue, scale string, loc *time.Location) *bat
 	decimals := 2
 	if scale == "Charge" {
 		decimals = 0
-		if hi-lo < 3 {
+		if high-low < 3 {
 			decimals = 1
 		}
 	}

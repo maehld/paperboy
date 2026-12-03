@@ -17,7 +17,7 @@ func TestHourlyBatteryChartUsesPercent(t *testing.T) {
 	if chart == nil || note != "" {
 		t.Fatalf("chart: %+v note %q", chart, note)
 	}
-	if chart.Scale != "Charge" || chart.Current != "58 %" || chart.Range != "58–60 %" {
+	if chart.Scale != "Charge" || chart.Current != "58.0 %" || chart.Range != "58.0–60.0 %" {
 		t.Fatalf("chart: %+v", chart)
 	}
 	if len(chart.Points) != 2 || len(chart.Ticks) != 3 {
@@ -118,9 +118,5 @@ func TestSyncRecordsWakeActivity(t *testing.T) {
 	}
 	if days[1].Wakes != 1 || days[1].Redraws != 0 || days[1].Reasons["button"] != 1 {
 		t.Fatalf("second day: %+v", days[1])
-	}
-	info := call(t, s, "/api/devices", nil)["devices"].([]any)[0].(map[string]any)
-	if _, ok := info["wake_days"]; !ok {
-		t.Fatalf("the devices API lacks wake_days: %v", info)
 	}
 }

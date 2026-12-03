@@ -21,14 +21,15 @@ A month shows the daily rhythm and a discharge. A year at hourly resolution woul
 5. The runtime estimate follows the last seven days of hourly samples.
 6. The device editor draws the 30-day curve. A collapsed chart shows the daily averages of the older year.
 7. The activity shows the totals, one row per day and one row per older month with the wake reasons.
-8. The devices API exposes `battery_history`, `battery_days`, `wake_days` and `wake_months`.
+8. The state file holds the daily averages and the wake counters. The devices API keeps `battery_history` and leaves them out, so the device list stays small.
 9. A charge clears the hourly series and keeps the daily averages.
 
 ## Consequences
 
-- The state file grows by roughly 80 to 100 KB per device. Paperboy writes it twice per sync.
+- The state file grows by roughly 120 KB per device at full history. Paperboy writes it twice per sync.
+- A mains device that syncs often rewrites the full state each time. That costs more than the history itself.
 - A retried sync counts as another wake. The redraw count is only as precise as the `shown` hash.
-- Daily averages lose the detail inside a day. A charge inside a day becomes part of that day's average.
+- Daily averages lose the detail inside a day. A charge inside a day makes that day's average approximate.
 - A monthly bucket can cover part of a month while its recent days remain daily.
 - A timezone change regroups days and months.
 - The protocol does not change. Old firmware works without an update.

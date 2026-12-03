@@ -417,9 +417,6 @@ type deviceAPIInfo struct {
 	Charge            *chargeEpisode  `json:"charge,omitempty"`
 	LastCharge        *chargeEpisode  `json:"last_charge,omitempty"`
 	BatteryHistory    []batterySample `json:"battery_history,omitempty"`
-	BatteryDays       []batteryDay    `json:"battery_days,omitempty"`
-	WakeDays          []wakeDay       `json:"wake_days,omitempty"`
-	WakeMonths        []wakeMonth     `json:"wake_months,omitempty"`
 	ReportedPower     string          `json:"reported_power,omitempty"`
 	TouchReported     bool            `json:"reported_touch,omitempty"`
 	PairedAt          time.Time       `json:"paired_at,omitzero"`
@@ -452,9 +449,7 @@ func (d deviceInfo) api() deviceAPIInfo {
 		BatteryMAH: st.BatteryMAH, BatteryMA: st.BatteryMA, BatteryCharging: st.BatteryCharging,
 		RSSI: st.RSSI, Firmware: st.Firmware, Hardware: st.Hardware, WakeReason: st.WakeReason,
 		BatteryLevel: st.BatteryLevel, Trigger: st.Trigger, Charge: st.Charge, LastCharge: st.LastCharge,
-		BatteryHistory: st.BatteryHistory, BatteryDays: st.BatteryDays,
-		WakeDays: st.WakeDays, WakeMonths: st.WakeMonths,
-		ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
+		BatteryHistory: st.BatteryHistory, ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
 		PairedAt: st.PairedAt, LastPage: st.LastPage, LastPageKind: st.LastPageKind,
 		LastPageHash: st.LastPageHash, LastPages: st.LastPages, ScrollHash: st.ScrollHash,
 		LastPageTime: st.LastPageTime, LastRefresh: st.LastRefresh, LastInterval: st.LastInterval,
