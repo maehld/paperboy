@@ -1,4 +1,4 @@
-# The state of one repository: counts and the newest commit in the header,
+# The state of one repository: counts and the newest commit in its header,
 # then issues, pull requests, workflow runs and commits. Requires the github
 # plugin and a repository named paperboy (docs/plugins/github.md).
 title: GitHub

@@ -27,18 +27,20 @@ import (
 // empty field keeps the default, so the editor writes back only what is set.
 // The model is also the JSON model of the display type API.
 type displayFile struct {
-	Kind       string         `yaml:"kind" json:"kind"`
-	Size       [2]int         `yaml:"size" json:"size"`
-	GrayLevels int            `yaml:"gray_levels" json:"gray_levels,omitempty"`
-	PPI        float64        `yaml:"ppi" json:"ppi,omitempty"`
-	Charset    string         `yaml:"charset" json:"charset,omitempty"`
-	MinRefresh Duration       `yaml:"min_refresh" json:"min_refresh,omitempty"`
-	Power      string         `yaml:"power" json:"power,omitempty"`
-	Rotation   int            `yaml:"rotation" json:"rotation,omitempty"`           // page → panel, ADR 0102
-	Scroll     *displayScroll `yaml:"scroll,omitempty" json:"scroll,omitempty"`     // text displays, ADR 0118
-	Grid       *[2]int        `yaml:"grid,omitempty" json:"grid,omitempty"`         // default grid of a new page, ADR 0128
-	Header     *page.Header   `yaml:"header,omitempty" json:"header,omitempty"`     // band of every page, ADR 0168
-	WidthMM    *int           `yaml:"width_mm,omitempty" json:"width_mm,omitempty"` // removed by ADR 0050, rejected with a hint
+	Kind             string          `yaml:"kind" json:"kind"`
+	Size             [2]int          `yaml:"size" json:"size"`
+	GrayLevels       int             `yaml:"gray_levels" json:"gray_levels,omitempty"`
+	PPI              float64         `yaml:"ppi" json:"ppi,omitempty"`
+	Charset          string          `yaml:"charset" json:"charset,omitempty"`
+	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
+	Power            string          `yaml:"power" json:"power,omitempty"`
+	Rotation         int             `yaml:"rotation" json:"rotation,omitempty"`               // page → panel, ADR 0102
+	Scroll           *displayScroll  `yaml:"scroll,omitempty" json:"scroll,omitempty"`         // text displays, ADR 0118
+	Grid             *[2]int         `yaml:"grid,omitempty" json:"grid,omitempty"`             // default grid of a new page, ADR 0128
+	StatusBar        *page.StatusBar `yaml:"status_bar,omitempty" json:"status_bar,omitempty"` // bar of every page, ADR 0195
+	LegacyHeader     *page.StatusBar `yaml:"header,omitempty" json:"-"`                        // old key, ADR 0195
+	LegacyStatusLine *page.StatusBar `yaml:"status_line,omitempty" json:"-"`                   // old key, ADR 0195
+	WidthMM          *int            `yaml:"width_mm,omitempty" json:"width_mm,omitempty"`     // removed by ADR 0050, rejected with a hint
 }
 
 // displayScroll is the marquee timing of a text display (ADR 0118).
@@ -59,8 +61,30 @@ func parseDisplayFile(data []byte) (displayFile, error) {
 	return f, nil
 }
 
+// normalize turns the old header key into the status bar (ADR 0195), so the
+// loader, the editor and the writer see one model.
+func (f *displayFile) normalize(name string) error {
+	for _, old := range []struct {
+		key   string
+		value *page.StatusBar
+	}{{"header", f.LegacyHeader}, {"status_line", f.LegacyStatusLine}} {
+		if old.value == nil {
+			continue
+		}
+		if f.StatusBar != nil {
+			return fmt.Errorf("display type %s: use status_bar, not %s (ADR 0195)", name, old.key)
+		}
+		f.StatusBar = old.value
+	}
+	f.LegacyHeader, f.LegacyStatusLine = nil, nil
+	return nil
+}
+
 // check rejects what only the file can carry, before it becomes a Profile.
 func (f *displayFile) check(name string) error {
+	if err := f.normalize(name); err != nil {
+		return err
+	}
 	if f.WidthMM != nil {
 		return fmt.Errorf("display type %s: width_mm was replaced by ppi (ADR 0050): replace it with ppi = pixels × 25.4 / mm of the same side", name)
 	}
@@ -88,16 +112,16 @@ func (f *displayFile) check(name string) error {
 		}
 	}
 	if f.Kind == kindText {
-		if f.Header != nil {
-			return fmt.Errorf("display type %s: header only applies to kind image", name)
+		if f.StatusBar != nil {
+			return fmt.Errorf("display type %s: status_bar only applies to kind image", name)
 		}
 		return nil
 	}
-	// Every image display type has a band; an absent key gets the default.
-	if f.Header == nil {
-		f.Header = &page.Header{}
+	// Every image display type has a status bar; an absent key gets the default.
+	if f.StatusBar == nil {
+		f.StatusBar = &page.StatusBar{}
 	}
-	if err := f.Header.Validate(); err != nil {
+	if err := f.StatusBar.Validate(); err != nil {
 		return fmt.Errorf("display type %s: %w", name, err)
 	}
 	return nil
@@ -130,10 +154,10 @@ func (f displayFile) profile() Profile {
 	}
 	p.Grid = f.Grid
 	if f.Kind != kindText {
-		if f.Header == nil {
-			f.Header = &page.Header{}
+		if f.StatusBar == nil {
+			f.StatusBar = &page.StatusBar{}
 		}
-		p.Header = f.Header
+		p.StatusBar = f.StatusBar
 	}
 	return p
 }
@@ -236,11 +260,11 @@ func encodeDisplayFile(f *displayFile) ([]byte, error) {
 		set("grid", grid)
 	}
 	if kind != kindText {
-		header := f.Header
-		if header == nil {
-			header = &page.Header{}
+		line := f.StatusBar
+		if line == nil {
+			line = &page.StatusBar{}
 		}
-		set("header", page.HeaderNode(*header))
+		set("status_bar", page.StatusBarNode(*line))
 	}
 	return marshalFile(root)
 }

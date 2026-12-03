@@ -156,7 +156,7 @@ func batteryAllowsUpdate(hardware string, volts float64, haveVolts bool, percent
 
 // criticalBatteryImage is a full-screen notice shown instead of the pages. The
 // gauge is the shared battery component of the design language (ADR 0166), so
-// the warning reads like the battery widgets and the header. A device without
+// the warning reads like the battery widgets and the status bar. A device without
 // a percentage keeps the gauge's slash; the warning still says why.
 func criticalBatteryImage(p Profile, t texts, percent *float64) *image.Paletted {
 	img := image.NewPaletted(image.Rect(0, 0, p.Width, p.Height), monoPalette)

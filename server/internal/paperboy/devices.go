@@ -50,6 +50,11 @@ type deviceFile struct {
 	MenuShow any   `yaml:"menu_show_duration" json:"-"`
 	Touch    *bool `yaml:"touch,omitempty" json:"touch,omitempty"`
 	Rotation *int  `yaml:"rotation,omitempty" json:"rotation,omitempty"` // overrides the display type, ADR 0102
+	// StatusBar places the display type's bar above (header, default) or
+	// below the grid (footer, ADR 0195). LegacyStatusLine keeps the old key
+	// readable and is never written.
+	StatusBar        string `yaml:"status_bar,omitempty" json:"status_bar,omitempty"`
+	LegacyStatusLine string `yaml:"status_line,omitempty" json:"-"`
 	// Battery and MenuShow exist only to reject the removed keys with a hint,
 	// also when they are written without a value (ADR 0161, 0183).
 	Battery     any `yaml:"battery" json:"-"`
@@ -70,7 +75,23 @@ func parseDeviceFile(data []byte) (deviceFile, error) {
 	}
 	f.batterySet = hasKey(data, "battery")
 	f.menuShowSet = hasKey(data, "menu_show_duration")
+	if err := f.normalizeStatusBar(); err != nil {
+		return f, err
+	}
 	return f, nil
+}
+
+// normalizeStatusBar keeps the old status_line key readable and rejects a file
+// that names both keys (ADR 0195).
+func (f *deviceFile) normalizeStatusBar() error {
+	if f.LegacyStatusLine == "" {
+		return nil
+	}
+	if f.StatusBar != "" {
+		return fmt.Errorf("use status_bar, not status_line (ADR 0195)")
+	}
+	f.StatusBar, f.LegacyStatusLine = f.LegacyStatusLine, ""
+	return nil
 }
 
 // validate checks what the file itself decides, before it becomes a Device.
@@ -87,6 +108,11 @@ func (f deviceFile) validate(id string) error {
 		if _, ok := pinVersion(f.Firmware); !ok {
 			return fmt.Errorf("device %s: firmware %q: expected hold or a version like v1.2.3", id, f.Firmware)
 		}
+	}
+	switch f.StatusBar {
+	case "", statusBarHeader, statusBarFooter:
+	default:
+		return fmt.Errorf("device %s: status_bar %q: expected header or footer", id, f.StatusBar)
 	}
 	if f.AlertMethods != nil {
 		seen := map[string]bool{}
@@ -121,6 +147,7 @@ func (f deviceFile) device(id string) Device {
 		AlertMethods: f.AlertMethods,
 		Touch:        f.Touch,
 		Rotation:     f.Rotation,
+		StatusBar:    f.StatusBar,
 	}
 }
 
@@ -236,6 +263,9 @@ func encodeDeviceFile(f *deviceFile) ([]byte, error) {
 	if f.Rotation != nil {
 		set("rotation", intScalar(*f.Rotation))
 	}
+	if f.StatusBar != "" {
+		set("status_bar", plainScalar(f.StatusBar))
+	}
 	if f.Firmware != "" {
 		set("firmware", plainScalar(f.Firmware))
 	}
@@ -274,12 +304,13 @@ func marshalFile(node *yaml.Node) ([]byte, error) {
 
 // editorDeviceFile is one device file in the overview of the editor.
 type editorDeviceFile struct {
-	ID      string `json:"id"`
-	Display string `json:"display_type,omitempty"`
-	MAC     string `json:"mac,omitempty"`
-	Plan    string `json:"plan,omitempty"`
-	Hash    string `json:"hash"`
-	Error   string `json:"error,omitempty"`
+	ID        string `json:"id"`
+	Display   string `json:"display_type,omitempty"`
+	StatusBar string `json:"status_bar,omitempty"`
+	MAC       string `json:"mac,omitempty"`
+	Plan      string `json:"plan,omitempty"`
+	Hash      string `json:"hash"`
+	Error     string `json:"error,omitempty"`
 }
 
 // deviceFileList reads the device files of an instance directory for the
@@ -299,7 +330,7 @@ func deviceFileList(dir string) ([]editorDeviceFile, error) {
 		if dev, err := parseDeviceFile(data); err != nil {
 			f.Error = shortError(err)
 		} else {
-			f.Display, f.MAC, f.Plan = dev.DisplayType, dev.MAC, dev.Plan
+			f.Display, f.StatusBar, f.MAC, f.Plan = dev.DisplayType, dev.StatusBar, dev.MAC, dev.Plan
 		}
 		list = append(list, f)
 	}

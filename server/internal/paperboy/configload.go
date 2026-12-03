@@ -359,11 +359,11 @@ func validateProfile(name string, p *Profile) error {
 	if p.Rotation != 0 && p.text() {
 		return fmt.Errorf("display type %s: rotation does not apply to text displays", name)
 	}
-	if p.Header != nil {
+	if p.StatusBar != nil {
 		if p.text() {
-			return fmt.Errorf("display type %s: header only applies to image displays", name)
+			return fmt.Errorf("display type %s: status_bar only applies to image displays", name)
 		}
-		if err := p.Header.Validate(); err != nil {
+		if err := p.StatusBar.Validate(); err != nil {
 			return fmt.Errorf("display type %s: %w", name, err)
 		}
 	}
@@ -394,6 +394,9 @@ func (c *Config) validateDevice(d *Device) error {
 	p, ok := c.Profiles[d.Profile]
 	if !ok {
 		return fmt.Errorf("device %s: unknown display_type %q", d.ID, d.Profile)
+	}
+	if d.StatusBar != "" && p.text() {
+		return fmt.Errorf("device %s: status_bar does not apply to text displays", d.ID)
 	}
 	return checkDeviceRotation(d, p)
 }

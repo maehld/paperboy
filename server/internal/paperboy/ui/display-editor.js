@@ -21,13 +21,13 @@
     rename: start.rename || null,
     previewTimer: 0,
     previewSeq: 0,
-    previewURL: '', // object URL of the band preview
+    previewURL: '', // object URL of the status bar preview
   };
 
   function empty(kind) {
     return kind === 'text'
-      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], header: null }
-      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], header: null };
+      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
+      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
   }
 
   // ---- status ----
@@ -117,7 +117,7 @@
     el('rotation').value = String(d.rotation || 0);
     el('grid-cols').value = d.grid && d.grid[0] ? d.grid[0] : '';
     el('grid-rows').value = d.grid && d.grid[1] ? d.grid[1] : '';
-    renderHeader();
+    renderStatusBar();
     el('yaml').textContent = state.yaml || '(no file yet)';
     el('delete').hidden = state.isNew;
     el('rename').hidden = state.isNew || !state.rename;
@@ -139,7 +139,7 @@
       : 'The page in pixels, as Paperboy composes it; rotation maps it onto the panel.';
     updatePPI();
     updateGrid();
-    renderHeader();
+    renderStatusBar();
   }
 
   // updatePPI names the physical size behind the pixel density, because ppi
@@ -294,7 +294,7 @@
       if (d.ppi) out.ppi = Number(d.ppi);
       if (d.rotation) out.rotation = Number(d.rotation);
       if (d.grid && d.grid[0] > 0 && d.grid[1] > 0) out.grid = [Number(d.grid[0]), Number(d.grid[1])];
-      out.header = headerOut(d.header || { height: 24, clock: 'time' });
+      out.status_bar = statusBarOut(d.status_bar || { height: 24, clock: 'time' });
     }
     if (d.min_refresh) out.min_refresh = d.min_refresh;
     if (d.power) out.power = d.power;
@@ -314,8 +314,8 @@
     d.rotation = Number(d.rotation) || 0;
     d.grid = Array.isArray(d.grid) && d.grid.length === 2 && d.grid[0] > 0 && d.grid[1] > 0
       ? [Number(d.grid[0]) || 0, Number(d.grid[1]) || 0] : [0, 0];
-    const h = d.header && typeof d.header === 'object' ? d.header : {};
-    d.header = d.kind === 'text' ? null : {
+    const h = d.status_bar && typeof d.status_bar === 'object' ? d.status_bar : {};
+    d.status_bar = d.kind === 'text' ? null : {
       height: Math.max(1, Math.min(144, Math.round(Number(h.height)) || 24)),
       page_indicator: h.page_indicator !== false,
       temperature: !!h.temperature,
@@ -326,13 +326,13 @@
     return d;
   }
 
-  // ---- header band ----
+  // ---- status bar ----
   //
-  // Every image display type has a band (ADR 0168). The title and its page
+  // Every image display type has a status bar (ADR 0168). The title and its page
   // indicator sit on the left; temperature, humidity, clock and battery follow
-  // right-aligned. The editor only switches the parts on and off.
+  // right-aligned. The editor only switches the parts on and off. The device picks above or below.
 
-  function headerOut(h) {
+  function statusBarOut(h) {
     return {
       height: h.height,
       page_indicator: h.page_indicator !== false,
@@ -343,47 +343,47 @@
     };
   }
 
-  function renderHeader() {
-    const h = state.display.header;
+  function renderStatusBar() {
+    const h = state.display.status_bar;
     const text = state.display.kind === 'text';
     const off = state.readOnly || text || !h;
-    el('header-height').value = h ? h.height : '';
-    for (const id of ['header-height', 'header-page-indicator', 'header-temperature', 'header-humidity', 'header-clock', 'header-battery']) {
+    el('status-bar-height').value = h ? h.height : '';
+    for (const id of ['status-bar-height', 'status-bar-page-indicator', 'status-bar-temperature', 'status-bar-humidity', 'status-bar-clock', 'status-bar-battery']) {
       el(id).disabled = off;
     }
-    el('header-page-indicator').checked = !!h && h.page_indicator !== false;
-    el('header-temperature').checked = !!(h && h.temperature);
-    el('header-humidity').checked = !!(h && h.humidity);
-    el('header-battery').checked = !!(h && h.battery);
-    el('header-clock').value = h ? (h.clock || 'time') : 'time';
-    el('header-hint').textContent = text
+    el('status-bar-page-indicator').checked = !!h && h.page_indicator !== false;
+    el('status-bar-temperature').checked = !!(h && h.temperature);
+    el('status-bar-humidity').checked = !!(h && h.humidity);
+    el('status-bar-battery').checked = !!(h && h.battery);
+    el('status-bar-clock').value = h ? (h.clock || 'time') : 'time';
+    el('status-bar-hint').textContent = text
       ? ''
-      : 'A page hides the band with header: false. The preview uses the saved size, ppi and gray levels.';
+      : 'A page hides the bar with status_bar: false. The preview uses the saved size, ppi and gray levels.';
     schedulePreview();
   }
 
-  function onHeader() {
-    el('header-height').addEventListener('change', () => {
-      if (state.readOnly || !state.display.header) return;
-      state.display.header.height = Math.max(1, Math.min(144, Math.round(Number(el('header-height').value) || 24)));
-      el('header-height').value = state.display.header.height;
+  function onStatusBar() {
+    el('status-bar-height').addEventListener('change', () => {
+      if (state.readOnly || !state.display.status_bar) return;
+      state.display.status_bar.height = Math.max(1, Math.min(144, Math.round(Number(el('status-bar-height').value) || 24)));
+      el('status-bar-height').value = state.display.status_bar.height;
       changed();
     });
     for (const [id, key] of [
-      ['header-page-indicator', 'page_indicator'],
-      ['header-temperature', 'temperature'],
-      ['header-humidity', 'humidity'],
-      ['header-battery', 'battery'],
+      ['status-bar-page-indicator', 'page_indicator'],
+      ['status-bar-temperature', 'temperature'],
+      ['status-bar-humidity', 'humidity'],
+      ['status-bar-battery', 'battery'],
     ]) {
       el(id).addEventListener('change', () => {
-        if (state.readOnly || !state.display.header) return;
-        state.display.header[key] = el(id).checked;
+        if (state.readOnly || !state.display.status_bar) return;
+        state.display.status_bar[key] = el(id).checked;
         changed();
       });
     }
-    el('header-clock').addEventListener('change', () => {
-      if (state.readOnly || !state.display.header) return;
-      state.display.header.clock = el('header-clock').value || 'time';
+    el('status-bar-clock').addEventListener('change', () => {
+      if (state.readOnly || !state.display.status_bar) return;
+      state.display.status_bar.clock = el('status-bar-clock').value || 'time';
       changed();
     });
   }
@@ -396,30 +396,30 @@
   }
 
   async function renderPreview() {
-    const img = el('header-preview-img');
-    const note = el('header-preview-note');
+    const img = el('status-bar-preview-img');
+    const note = el('status-bar-preview-note');
     if (!img || !note) return;
-    const h = state.display.header;
+    const h = state.display.status_bar;
     const show = (text) => {
       img.hidden = true;
       note.hidden = false;
       note.textContent = text;
     };
     if (state.display.kind === 'text' || !h) {
-      show('No header band.');
+      show('No status bar.');
       return;
     }
     if (state.isNew) {
-      show('Save the display type once to see its band.');
+      show('Save the display type once to see its status bar.');
       return;
     }
     const seq = ++state.previewSeq;
     let res;
     try {
-      res = await fetch('/api/displays/' + encodeURIComponent(state.name) + '/header-preview', {
+      res = await fetch('/api/displays/' + encodeURIComponent(state.name) + '/status-bar-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ header: headerOut(h) }),
+        body: JSON.stringify({ status_bar: statusBarOut(h) }),
       });
     } catch (e) {
       if (seq === state.previewSeq) show('preview failed: ' + e);
@@ -744,7 +744,7 @@
   onPPI();
   onPanel();
   onGrid();
-  onHeader();
+  onStatusBar();
   window.addEventListener('beforeunload', (e) => {
     if (!state.dirty) return;
     e.preventDefault();

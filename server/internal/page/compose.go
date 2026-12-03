@@ -28,9 +28,12 @@ type Display struct {
 	PPI      float64 // pixels per inch of an image display (ADR 0050)
 	Language string  // "de" or "en"; empty means "de"
 	Timezone *time.Location
-	// Header is the display type's header band; nil means no band. The page
-	// may hide it with header: false (ADR 0168).
-	Header *Header
+	// StatusBar is the display type's status bar; nil means none. The page
+	// may hide it with status_bar: false (ADR 0195).
+	StatusBar *StatusBar
+	// StatusBarFooter puts the status bar below the page grid; false keeps
+	// it above (ADR 0195).
+	StatusBarFooter bool
 }
 
 // Default page style in points (ADR 0050).
@@ -150,8 +153,8 @@ func text(language, de, en string) string {
 }
 
 // Rects returns the pixel rectangle of every cell on a display, in cell order.
-// It is the geometry the action mode taps against (ADR 0162); the header band
-// moves every cell down (ADR 0166).
+// It is the geometry the action mode taps against (ADR 0162); the status bar
+// moves every cell (ADR 0166, 0195).
 func (t *Template) Rects(d Display) []image.Rectangle { return t.cellRects(d) }
 
 // Actionable reports how many cells name an action. A text page has none.
@@ -168,34 +171,34 @@ func (t *Template) Actionable() int {
 	return n
 }
 
-// headerHeight returns the height of the header band in pixels. A display
+// statusBarHeight returns the height of the status bar in pixels. A display
 // without ppi, as in a test, uses 72.
-func (t *Template) headerHeight(d Display) int {
-	if !t.ShowHeader() || d.Header == nil {
+func (t *Template) statusBarHeight(d Display) int {
+	if !t.ShowStatusBar() || d.StatusBar == nil {
 		return 0
 	}
 	ppi := d.PPI
 	if ppi <= 0 {
 		ppi = 72
 	}
-	return max(int(math.Round(d.Header.Height*ppi/72)), 1)
+	return max(int(math.Round(d.StatusBar.Height*ppi/72)), 1)
 }
 
-// headerParts returns the header parts the page draws, or nil when the page
-// hides the band.
-func (t *Template) headerParts(d Display) []HeaderPart {
-	if !t.ShowHeader() || d.Header == nil {
+// statusBarParts returns the status bar parts the page draws, or nil when
+// the page hides the bar.
+func (t *Template) statusBarParts(d Display) []StatusBarPart {
+	if !t.ShowStatusBar() || d.StatusBar == nil {
 		return nil
 	}
-	return d.Header.Widgets()
+	return d.StatusBar.Widgets()
 }
 
-// BandHeight is the header band's height in pixels. The display type editor
-// previews exactly this strip (ADR 0168).
-func (t *Template) BandHeight(d Display) int { return t.headerHeight(d) }
+// StatusBarHeight is the status bar's height in pixels. The display type
+// editor previews exactly this strip (ADR 0168).
+func (t *Template) StatusBarHeight(d Display) int { return t.statusBarHeight(d) }
 
-// rulePx is the page's rule in pixels. The header band uses it for the line
-// under its parts.
+// rulePx is the page's rule in pixels. The status bar uses it for the line between its parts and the grid
+// between its parts and the grid.
 func (t *Template) rulePx(d Display) int {
 	rule := t.Style.Rule
 	if rule == 0 {
@@ -204,11 +207,12 @@ func (t *Template) rulePx(d Display) int {
 	return d.pxAtLeast1(rule)
 }
 
-// headerRects gives every fixed part its width and shares the remaining width
-// among the fill parts, in drawing order. The title fills, so the fixed parts
-// sit at the right edge (ADR 0168).
-func (t *Template) headerRects(d Display) []image.Rectangle {
-	parts := t.headerParts(d)
+// statusBarRects gives every fixed part its width and shares the remaining
+// width among the fill parts, in drawing order. The title fills, so the fixed
+// parts sit at the right edge (ADR 0168). A footer line starts at the bottom
+// edge of the display (ADR 0195).
+func (t *Template) statusBarRects(d Display) []image.Rectangle {
+	parts := t.statusBarParts(d)
 	if len(parts) == 0 {
 		return nil
 	}
@@ -230,9 +234,18 @@ func (t *Template) headerRects(d Display) []image.Rectangle {
 	if fills > 0 {
 		fillWidth, extra = remaining/fills, remaining%fills
 	}
-	h := t.headerHeight(d) - t.rulePx(d)
+	height := t.statusBarHeight(d)
+	h := height - t.rulePx(d)
 	if h < 1 {
-		h = t.headerHeight(d)
+		h = height
+	}
+	top := 0
+	if d.StatusBarFooter {
+		// The rule marks the top edge, so the parts start below it.
+		top = d.Height - height
+		if rule := t.rulePx(d); rule < height {
+			top += rule
+		}
 	}
 	out := make([]image.Rectangle, len(parts))
 	x, fillIndex := 0, 0
@@ -247,17 +260,22 @@ func (t *Template) headerRects(d Display) []image.Rectangle {
 		} else {
 			w = max(int(math.Round(p.Width*ppi/72)), 1)
 		}
-		out[i] = image.Rect(x, 0, x+w, h)
+		out[i] = image.Rect(x, top, x+w, top+h)
 		x += w
 	}
 	return out
 }
 
-// cellRects divides the area below the header band into the pixel rectangles
+// cellRects divides the area outside the status bar into the pixel rectangles
 // of the cells.
 func (t *Template) cellRects(d Display) []image.Rectangle {
-	top := t.headerHeight(d)
-	h := d.Height - top
+	top, h := 0, d.Height
+	if !d.StatusBarFooter {
+		top = t.statusBarHeight(d)
+		h -= top
+	} else {
+		h -= t.statusBarHeight(d)
+	}
 	if h < 1 {
 		top, h = 0, d.Height
 	}
@@ -308,12 +326,12 @@ func (t *Template) RenderImage(d Display, c Context) (*image.Paletted, error) {
 		return nil, err
 	}
 	rects := t.cellRects(d)
-	headerParts := t.headerParts(d)
-	headerRects := t.headerRects(d)
+	lineParts := t.statusBarParts(d)
+	lineRects := t.statusBarRects(d)
 	batch := Batch{Levels: d.levels(), Page: t.pageInfo(d, c), ServerStatus: c.ServerStatus}
-	for i, part := range headerParts {
+	for i, part := range lineParts {
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: part.Args,
-			Width: headerRects[i].Dx(), Height: headerRects[i].Dy(),
+			Width: lineRects[i].Dx(), Height: lineRects[i].Dy(),
 			Style: t.pluginStyle(Cell{Widget: part.Widget, Args: part.Args}, d)})
 	}
 	for i, cell := range t.Cells {
@@ -347,19 +365,23 @@ func (t *Template) RenderImage(d Display, c Context) (*image.Paletted, error) {
 			stale = append(stale, label)
 		}
 	}
-	for i, part := range headerParts {
-		drawResult(results[i], headerRects[i], part.Widget)
+	for i, part := range lineParts {
+		drawResult(results[i], lineRects[i], part.Widget)
 	}
-	if h, rule := t.headerHeight(d), t.rulePx(d); rule > 0 && h > rule {
-		render.HLine(img, 0, h-rule, d.Width, rule)
+	if h, rule := t.statusBarHeight(d), t.rulePx(d); rule > 0 && h > rule {
+		y := h - rule
+		if d.StatusBarFooter {
+			y = d.Height - h
+		}
+		render.HLine(img, 0, y, d.Width, rule)
 	}
-	offset := len(headerParts)
+	offset := len(lineParts)
 	for i, cell := range t.Cells {
 		drawResult(results[offset+i], rects[i], cell.Widget)
 	}
 	t.dividers(img, rects, d)
 	var banners []string
-	if len(stale) > 0 && t.Notices == "show" {
+	if len(stale) > 0 {
 		banners = append(banners, text(language, "Veraltet: ", "Outdated: ")+strings.Join(unique(stale), ", "))
 	}
 	banners = append(banners, c.Banners...)
@@ -409,11 +431,17 @@ func (t *Template) dividers(img *image.Paletted, rects []image.Rectangle, d Disp
 	if w <= 0 {
 		return
 	}
+	// A footer status bar already draws the edge between the grid and the
+	// line. The last cell row must not add a second divider there (ADR 0195).
+	bottom := img.Rect.Max.Y
+	if d.StatusBarFooter {
+		bottom -= t.statusBarHeight(d)
+	}
 	for _, r := range rects {
 		if r.Max.X < img.Rect.Max.X {
 			render.VLine(img, r.Max.X-w/2-w%2, r.Min.Y, r.Max.Y, w)
 		}
-		if r.Max.Y < img.Rect.Max.Y {
+		if r.Max.Y < bottom {
 			render.HLine(img, r.Min.X, r.Max.Y-w/2-w%2, r.Max.X, w)
 		}
 	}
@@ -563,7 +591,7 @@ func (t *Template) RenderText(d Display, c Context) (Text, error) {
 	for y := 0; y < d.Height; y++ {
 		out[y] = string(lines[y*d.Width : (y+1)*d.Width])
 	}
-	if stale && t.Notices == "show" && d.Width > 0 {
+	if stale && d.Width > 0 {
 		line := []rune(out[0])
 		line[len(line)-1] = '!'
 		out[0] = string(line)

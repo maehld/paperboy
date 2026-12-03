@@ -68,13 +68,6 @@ func (s *Server) pluginDemand() map[string]time.Time {
 		// rotation or not, and a trigger page never arrives cold (ADR 0158,
 		// 0192).
 		needed := map[string]bool{}
-		if header := cfg.Profiles[d.Profile].Header; header != nil {
-			for _, part := range header.Parts {
-				if plugin := part.Plugin(); plugin != "" && plugin != builtin.Name {
-					needed[plugin] = true
-				}
-			}
-		}
 		for _, pg := range p.Pages {
 			if s.fits(cfg, d.Profile, pg.Name) != nil {
 				continue

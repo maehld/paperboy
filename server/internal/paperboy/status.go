@@ -133,15 +133,13 @@ func statusOfDevice(cfg *Config, d *Device, st deviceState, now time.Time) plugi
 	return sd
 }
 
-// pageWidgets returns the widgets of a page in cell order, then its display
-// type's header parts. A header part reads the same device arguments as a cell
-// (ADR 0168).
 // pageWidgets lists the widgets a page reads status for: its cells and the
-// fixed parts of the display type's header band.
-func pageWidgets(t *page.Template, header *page.Header) []page.Cell {
-	var parts []page.HeaderPart
-	if t.ShowHeader() {
-		parts = header.Widgets()
+// fixed parts of the display type's status bar. A status bar part reads the
+// same device arguments as a cell (ADR 0168).
+func pageWidgets(t *page.Template, line *page.StatusBar) []page.Cell {
+	var parts []page.StatusBarPart
+	if t.ShowStatusBar() && line != nil {
+		parts = line.Widgets()
 	}
 	out := make([]page.Cell, 0, len(t.Cells)+len(parts))
 	out = append(out, t.Cells...)
@@ -153,10 +151,10 @@ func pageWidgets(t *page.Template, header *page.Header) []page.Cell {
 
 // selectedDeviceIDs collects the ids a page asks for: the devices argument of
 // device-status widgets and the device argument of battery and reading widgets.
-func selectedDeviceIDs(t *page.Template, header *page.Header) []string {
+func selectedDeviceIDs(t *page.Template, line *page.StatusBar) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, c := range pageWidgets(t, header) {
+	for _, c := range pageWidgets(t, line) {
 		var ids []string
 		switch c.Widget {
 		case builtin.Name + "/device-status":
@@ -185,8 +183,8 @@ func selectedDeviceIDsFor(pluginName, widget string, args map[string]any) []stri
 // deviceScoped reports whether a page draws the device it is rendered for.
 // Such a page is cached per device, not per display type, so two devices that
 // share it cannot overwrite each other's status (ADR 0115).
-func deviceScoped(t *page.Template, header *page.Header) bool {
-	for _, c := range pageWidgets(t, header) {
+func deviceScoped(t *page.Template, line *page.StatusBar) bool {
+	for _, c := range pageWidgets(t, line) {
 		switch c.Widget {
 		case builtin.Name + "/device-status":
 			named := false
@@ -206,7 +204,7 @@ func deviceScoped(t *page.Template, header *page.Header) bool {
 			if id, ok := c.Args["device"].(string); !ok || id == "" {
 				return true
 			}
-		case builtin.Name + "/band":
+		case builtin.Name + "/status-bar":
 			vals := plugin.Values(c.Args)
 			if vals.Bool("temperature", false) || vals.Bool("humidity", false) || vals.Bool("battery", false) {
 				return true
@@ -216,11 +214,15 @@ func deviceScoped(t *page.Template, header *page.Header) bool {
 	return false
 }
 
-// statusKey is the render cache key of a page: the page alone, or the page
-// with the device when the page shows that device (ADR 0115).
-func statusKey(profile, name string, t *page.Template, header *page.Header, status *plugin.ServerStatus) string {
+// statusKey is the render cache key of a page: the page alone, the page with
+// the position of its status bar (ADR 0195), or the page with the device when
+// the page shows that device (ADR 0115).
+func statusKey(profile, name string, t *page.Template, line *page.StatusBar, footer bool, status *plugin.ServerStatus) string {
 	key := profile + "/" + name
-	if status != nil && status.CurrentDeviceStatus != nil && t != nil && deviceScoped(t, header) {
+	if footer {
+		key += "/footer"
+	}
+	if status != nil && status.CurrentDeviceStatus != nil && t != nil && deviceScoped(t, line) {
 		key += "/" + status.CurrentDeviceStatus.ID
 	}
 	return key

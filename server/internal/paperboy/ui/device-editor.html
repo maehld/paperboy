@@ -35,6 +35,8 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
     <section class="panel">
       <h3>Device</h3>
       <label class="field"><span>Display type</span><select id="display"></select></label>
+      <label class="field"><span>Status bar</span><select id="status_bar"></select></label>
+      <p class="hint">The display type owns the content of the line. The device places it above or below the grid; a page can hide it.</p>
       <label class="field"><span>MAC</span><input id="mac" autocomplete="off" spellcheck="false" placeholder="AA:BB:CC:DD:EE:01"></label>
       <label class="field"><span>Plan</span><select id="plan"></select></label>
       <p class="hint">The plan assigns the pages; without one the device shows a notice page. Plans are the files under <code>plans/</code> and are edited on their own page.</p>

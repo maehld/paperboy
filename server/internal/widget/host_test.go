@@ -620,7 +620,7 @@ func TestHostBuiltinAfterPlugin(t *testing.T) {
 	h.Builtin = map[string]plugin.Handler{"paperboy": builtinStub{}}
 	out := h.Fetch(context.Background(), page.Batch{Levels: 2, Widgets: []page.WidgetRequest{
 		{Plugin: "fake", Widget: "a", Width: 10, Height: 1},
-		{Plugin: "paperboy", Widget: "header", Width: 10, Height: 1},
+		{Plugin: "paperboy", Widget: "status-bar", Width: 10, Height: 1},
 	}})
 	if len(out) != 2 || out[0].Err != nil || out[0].Image == nil {
 		t.Fatalf("fake widget: %+v", out[0])

@@ -1,5 +1,5 @@
 # The sun and the moon above today's temperature curve. The display type's
-# header band is the 6x1 header row (ADR 0168).
+# status bar sits above the grid (ADR 0168).
 title: Himmel
 kind: image
 grid: [6, 7]

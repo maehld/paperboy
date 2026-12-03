@@ -133,9 +133,9 @@ func TestPluginsListsBuiltin(t *testing.T) {
 		len(out.Plugins[0].Description.Widgets) != 6 {
 		t.Fatalf("plugins: %s", rec.Body)
 	}
-	// The band is internal chrome; the old header and title widgets are gone.
+	// The status bar is internal chrome; the old header and title widgets are gone.
 	for _, w := range out.Plugins[0].Description.Widgets {
-		if w.Widget == "header" || w.Widget == "title" || w.Widget == "band" {
+		if w.Widget == "header" || w.Widget == "title" || w.Widget == "status-bar" {
 			t.Errorf("the built-in plugin lists %q", w.Widget)
 		}
 	}

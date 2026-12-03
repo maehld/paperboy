@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,42 @@ func virtualServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	now := time.Date(2026, time.November, 7, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	return s, &now
+}
+
+// TestVirtualStatusBarOption carries the device's status bar position into
+// the virtual display and its link (ADR 0195).
+func TestVirtualStatusBarOption(t *testing.T) {
+	s, _ := virtualServer(t, "pages: [eins]\n")
+	cfg := s.config()
+	o, code, err := parseVirtualOptions(cfg, url.Values{
+		"plan": {"zimmer"}, "display": {"small"}, "status_bar": {"footer"},
+	})
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("footer option: %d %v", code, err)
+	}
+	if o.device().StatusBar != statusBarFooter {
+		t.Fatalf("virtual device keeps %q", o.device().StatusBar)
+	}
+	if got := virtualURL("zimmer", "small", statusBarFooter); !strings.Contains(got, "status_bar=footer") {
+		t.Fatalf("footer link: %s", got)
+	}
+	if got := virtualURL("zimmer", "small", ""); strings.Contains(got, "status_bar") {
+		t.Fatalf("default link names a position: %s", got)
+	}
+	rec := htmlRequest(t, s, "/ui/virtual?plan=zimmer&display=small&status_bar=footer")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "status_bar=footer") {
+		t.Fatalf("virtual page loses the position: %d %s", rec.Code, rec.Body)
+	}
+	if _, code, err := parseVirtualOptions(cfg, url.Values{
+		"plan": {"zimmer"}, "display": {"small"}, "status_bar": {"side"},
+	}); err == nil || code != http.StatusBadRequest {
+		t.Fatalf("bad position: %d %v", code, err)
+	}
+	if o, _, err := parseVirtualOptions(cfg, url.Values{
+		"plan": {"zimmer"}, "display": {"small"}, "status_line": {"footer"},
+	}); err != nil || o.statusBar != statusBarFooter {
+		t.Fatalf("legacy status_line: %+v %v", o, err)
+	}
 }
 
 // virtualSync posts one wake and returns the decoded answer.

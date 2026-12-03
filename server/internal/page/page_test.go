@@ -80,6 +80,10 @@ func TestParseVariantRejectsTitleAndVariants(t *testing.T) {
 	if _, err := ParseVariant(strings.NewReader(variant)); err != nil {
 		t.Errorf("a variant without a title: %v", err)
 	}
+	hidden := variant + "status_bar: false\n"
+	if _, err := ParseVariant(strings.NewReader(hidden)); err != nil {
+		t.Errorf("a variant that hides the status bar: %v", err)
+	}
 	if _, err := Parse(strings.NewReader(variant)); err != nil {
 		t.Errorf("a page may omit its title: %v", err)
 	}
@@ -176,7 +180,7 @@ func TestRenderImageComposesCells(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Levels != 4 || got.Page.Number != 2 || got.Page.Count != 3 || got.Page.Title != "Test" || got.Page.PPI != 72 {
-		t.Fatalf("batch header: %+v", got)
+		t.Fatalf("batch status bar: %+v", got)
 	}
 	w := got.Widgets
 	if len(w) != 3 || w[0].Width != 400 || w[0].Height != 100 || w[1].Width != 100 || w[2].Width != 300 ||
@@ -201,8 +205,8 @@ func TestRenderImageComposesCells(t *testing.T) {
 	}
 }
 
-const headerPage = `
-title: Header
+const statusBarPage = `
+title: StatusBar
 kind: image
 grid: [2, 2]
 cells:
@@ -210,28 +214,42 @@ cells:
   - { at: [1, 1], span: [1, 1], widget: paperboy/text, args: {text: b} }
 `
 
-func testHeader() *Header {
-	return &Header{Height: 24, Temperature: true, Clock: "time", Battery: true}
+func testStatusBar() *StatusBar {
+	return &StatusBar{Height: 24, Temperature: true, Clock: "time", Battery: true}
 }
 
-func TestPageHeaderSwitch(t *testing.T) {
-	tmpl, err := Parse(strings.NewReader(headerPage))
+func TestPageStatusBarSwitch(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tmpl.ShowHeader() {
-		t.Error("a page without the key must show the display type's header")
+	if !tmpl.ShowStatusBar() {
+		t.Error("a page without the key must show the display type's status bar")
 	}
-	hidden, err := Parse(strings.NewReader(headerPage + "header: false\n"))
+	hidden, err := Parse(strings.NewReader(statusBarPage + "status_bar: false\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hidden.ShowHeader() {
-		t.Error("header: false must hide the band")
+	if hidden.ShowStatusBar() {
+		t.Error("status_bar: false must hide the bar")
+	}
+	for _, key := range []string{"header", "status_line"} {
+		legacy, err := Parse(strings.NewReader(statusBarPage + key + ": false\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if legacy.ShowStatusBar() {
+			t.Errorf("the old %s: false must still hide the bar", key)
+		}
 	}
 	for name, bad := range map[string]string{
-		"object":    headerPage + "header: {parts: [{widget: a/b}]}\n",
-		"text page": "kind: text\nheader: false\ncells: [{text: x}]\n",
+		"object":        statusBarPage + "status_bar: {parts: [{widget: a/b}]}\n",
+		"text page":     "kind: text\nstatus_bar: false\ncells: [{text: x}]\n",
+		"notices":       statusBarPage + "notices: show\n",
+		"empty notices": statusBarPage + "notices:\n",
+		"null notices":  statusBarPage + "notices: null\n",
+		"both keys":     statusBarPage + "status_bar: false\nheader: false\n",
+		"old keys":      statusBarPage + "header: false\nstatus_line: false\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -239,19 +257,19 @@ func TestPageHeaderSwitch(t *testing.T) {
 	}
 }
 
-func TestHeaderValidate(t *testing.T) {
-	h := testHeader()
+func TestStatusBarValidate(t *testing.T) {
+	h := testStatusBar()
 	if err := h.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if h.Height != DefaultHeaderPt || h.Clock != "time" || !h.Temperature || !h.Battery {
-		t.Fatalf("header: %+v", h)
+	if h.Height != DefaultStatusBarPt || h.Clock != "time" || !h.Temperature || !h.Battery {
+		t.Fatalf("status bar: %+v", h)
 	}
-	if parts := h.Widgets(); len(parts) != 1 || parts[0].Widget != "paperboy/band" || !parts[0].Fill {
+	if parts := h.Widgets(); len(parts) != 1 || parts[0].Widget != "paperboy/status-bar" || !parts[0].Fill {
 		t.Fatalf("widgets: %+v", parts)
 	}
 	if args := h.Widgets()[0].Args; args["page_indicator"] != true || args["battery"] != true || args["clock"] != "time" {
-		t.Fatalf("header widget args: %+v", args)
+		t.Fatalf("status bar widget args: %+v", args)
 	}
 	off := false
 	h.PageIndicator = &off
@@ -262,11 +280,11 @@ func TestHeaderValidate(t *testing.T) {
 	if err := h.Validate(); err != nil || h.PageIndicator != nil {
 		t.Fatalf("an explicit true is not the default: %+v %v", h.PageIndicator, err)
 	}
-	for name, bad := range map[string]*Header{
+	for name, bad := range map[string]*StatusBar{
 		"height":       {Height: 0.5},
 		"clock":        {Clock: "hourly"},
-		"old parts":    {Parts: []HeaderPart{{Widget: "a/b", Fill: true}}},
-		"old zone key": {Left: []HeaderPart{{Widget: "a/b", Fill: true}}},
+		"old parts":    {Parts: []StatusBarPart{{Widget: "a/b", Fill: true}}},
+		"old zone key": {Left: []StatusBarPart{{Widget: "a/b", Fill: true}}},
 	} {
 		if err := bad.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -274,8 +292,8 @@ func TestHeaderValidate(t *testing.T) {
 	}
 }
 
-func TestRenderImageHeaderBand(t *testing.T) {
-	tmpl, err := Parse(strings.NewReader(headerPage))
+func TestRenderImageStatusBar(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +306,7 @@ func TestRenderImageHeaderBand(t *testing.T) {
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, Header: testHeader()}
+	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
 	img, err := tmpl.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -297,14 +315,14 @@ func TestRenderImageHeaderBand(t *testing.T) {
 	if len(w) != 3 {
 		t.Fatalf("widgets: %+v", w)
 	}
-	// One internal widget draws the whole band; the rule leaves 23 px for it.
-	if w[0].Widget != "band" || w[0].Width != 600 || w[0].Height != 23 {
-		t.Fatalf("header request: %+v", w[0])
+	// One internal widget draws the whole line; the rule leaves 23 px for it.
+	if w[0].Widget != "status-bar" || w[0].Width != 600 || w[0].Height != 23 {
+		t.Fatalf("status bar request: %+v", w[0])
 	}
 	if w[0].Args["temperature"] != true || w[0].Args["battery"] != true || w[0].Args["clock"] != "time" {
-		t.Fatalf("header args: %+v", w[0].Args)
+		t.Fatalf("status bar args: %+v", w[0].Args)
 	}
-	// The grid divides the 276 px below the band.
+	// The grid divides the 276 px below the line.
 	if w[1].Width != 300 || w[1].Height != 138 || w[2].Width != 300 || w[2].Height != 138 {
 		t.Fatalf("cell requests: %+v", w[1:])
 	}
@@ -312,12 +330,12 @@ func TestRenderImageHeaderBand(t *testing.T) {
 	if rects[0] != image.Rect(0, 24, 300, 162) || rects[1] != image.Rect(300, 162, 600, 300) {
 		t.Fatalf("rects: %v", rects)
 	}
-	// The line under the band is black; the first cell starts below it.
+	// The line under the status bar is black; the first cell starts below it.
 	if gray(img, 10, 23) != 0 || gray(img, 10, 24) != 0 {
-		t.Errorf("header rule or first cell wrong: %d %d", gray(img, 10, 23), gray(img, 10, 24))
+		t.Errorf("status bar rule or first cell wrong: %d %d", gray(img, 10, 23), gray(img, 10, 24))
 	}
-	// The page can hide the band of its display type.
-	hidden, err := Parse(strings.NewReader(headerPage + "header: false\n"))
+	// The page can hide the line of its display type.
+	hidden, err := Parse(strings.NewReader(statusBarPage + "status_bar: false\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,12 +344,58 @@ func TestRenderImageHeaderBand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got.Widgets) != 2 || got.Widgets[0].Width != 300 || got.Widgets[0].Height != 150 {
-		t.Fatalf("hidden header requests: %+v", got.Widgets)
+		t.Fatalf("hidden status bar requests: %+v", got.Widgets)
 	}
-	// A band higher than the display does not fit.
-	d.Header = &Header{Height: 400}
+	// A status bar higher than the display does not fit.
+	d.StatusBar = &StatusBar{Height: 400}
 	if err := tmpl.Fits(d); err == nil {
-		t.Error("a band higher than the display fits")
+		t.Error("a status bar higher than the display fits")
+	}
+}
+
+// TestRenderImageStatusBarFooter puts the line below the grid: the cells keep
+// the top area, the line sits at the bottom and the rule marks the edge
+// between them (ADR 0195).
+func TestRenderImageStatusBarFooter(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(statusBarPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Batch
+	src := func(b Batch) []Result {
+		got = b
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			level := uint8(255)
+			if w.Widget == "status-bar" {
+				level = 0
+			}
+			g := image.NewGray(image.Rect(0, 0, w.Width, w.Height))
+			for j := range g.Pix {
+				g.Pix[j] = level
+			}
+			out[i] = Result{Image: g}
+		}
+		return out
+	}
+	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar(), StatusBarFooter: true}
+	tmpl.Style.Divider = 1 // the grid edge must not double the status bar rule
+	img, err := tmpl.RenderImage(d, Context{Widgets: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Widgets) != 3 || got.Widgets[0].Widget != "status-bar" {
+		t.Fatalf("widgets: %+v", got.Widgets)
+	}
+	rects := tmpl.Rects(d)
+	if rects[0] != image.Rect(0, 0, 300, 138) || rects[1] != image.Rect(300, 138, 600, 276) {
+		t.Fatalf("rects: %v", rects)
+	}
+	if gray(img, 10, 10) != 255 || gray(img, 10, 290) != 0 {
+		t.Errorf("footer line is not at the bottom: cell %d line %d", gray(img, 10, 10), gray(img, 10, 290))
+	}
+	if gray(img, 10, 276) != 0 || gray(img, 10, 275) != 255 || gray(img, 350, 275) != 255 {
+		t.Errorf("footer rule or last cell wrong: %d %d %d", gray(img, 10, 276), gray(img, 10, 275), gray(img, 350, 275))
 	}
 }
 

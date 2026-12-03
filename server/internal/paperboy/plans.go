@@ -67,7 +67,8 @@ type pagePosition struct {
 // tearing down the request, so the device can be served a notice page. cfg is
 // the configuration snapshot of the request; the render path never reloads the
 // configuration itself, so a device sees one configuration from start to end.
-func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, self string, banners ...string) (rp *renderedPage, err error) {
+// dev names the device the page is drawn for; nil for a preview without one.
+func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, banners ...string) (rp *renderedPage, err error) {
 	defer s.stats.Start("render.page")()
 	defer func() {
 		if r := recover(); r != nil {
@@ -84,8 +85,12 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	if err != nil {
 		return nil, err
 	}
-	status := s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.Header), now)
-	img, err := tmpl.RenderImage(s.display(cfg, p), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
+	self := ""
+	if dev != nil {
+		self = dev.ID
+	}
+	status := s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.StatusBar), now)
+	img, err := tmpl.RenderImage(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
 		Banners: banners, Widgets: s.widgetSource(), ServerStatus: status})
 	if err != nil {
 		return nil, err
@@ -96,7 +101,8 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	// Short intervals compose the same page again and again (ADR 0051): when
 	// the pixels match the last render, its PNG and hash are reused instead of
 	// encoding again, so the device sees an unchanged hash and does not redraw.
-	key := statusKey(profile, name, tmpl, p.Header, status)
+	footer := dev != nil && dev.StatusBar == statusBarFooter && tmpl.ShowStatusBar()
+	key := statusKey(profile, name, tmpl, p.StatusBar, footer, status)
 	s.mu.Lock()
 	prev := s.rendered[key]
 	s.mu.Unlock()
@@ -117,7 +123,17 @@ func pluginDevice(d *Device) *plugin.DeviceInfo {
 // display describes a display type for the page package.
 func (s *Server) display(cfg *Config, p Profile) page.Display {
 	return page.Display{Width: p.Width, Height: p.Height, Levels: p.Levels, Text: p.text(), Charset: p.Charset, PPI: p.PPI,
-		Language: cfg.Language, Timezone: cfg.Timezone, Header: p.Header}
+		Language: cfg.Language, Timezone: cfg.Timezone, StatusBar: p.StatusBar}
+}
+
+// displayFor describes a display type for one device, so a footer status bar
+// sits below the grid (ADR 0195). A nil device keeps the header.
+func (s *Server) displayFor(cfg *Config, p Profile, dev *Device) page.Display {
+	d := s.display(cfg, p)
+	if dev != nil && dev.StatusBar == statusBarFooter {
+		d.StatusBarFooter = true
+	}
+	return d
 }
 
 // hashText is the content hash of a text page. The full text of scrolling
@@ -726,7 +742,7 @@ func (s *Server) renderPlan(cfg *Config, d *Device, c planChoice, now time.Time,
 		return servedPage{lines: text.Lines, scrolls: text.Scrolls, hash: hashText(text.Lines, text.Scrolls),
 			name: c.name, page: c.page, pages: c.pages, refresh: c.refresh, interval: c.interval}
 	}
-	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d.ID, c.banners...)
+	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d, c.banners...)
 	if err != nil {
 		return s.pageFailed(cfg, d, c, err, quiet)
 	}

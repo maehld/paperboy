@@ -3,7 +3,7 @@
 # the cell shows a notice (docs/plugins/armory.md).
 title: Ausrüstung
 kind: image
-header: false
+status_bar: false
 grid: [6, 8]
 style: { padding: 4.5 }
 cells:

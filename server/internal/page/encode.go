@@ -10,10 +10,10 @@ import (
 )
 
 // Encode writes a page file the way Parse reads it (ADR 0066). It fills the
-// defaults Parse fills (notices, spans), so what it writes reads back
-// unchanged, and it rejects an invalid page before anything is written. The
-// layout is stable and hand-readable: fixed key order, flow style for
-// coordinates and one cell per line.
+// defaults Parse fills (spans), so what it writes reads back unchanged, and it
+// rejects an invalid page before anything is written. The layout is stable and
+// hand-readable: fixed key order, flow style for coordinates and one cell per
+// line.
 func Encode(t *Template) ([]byte, error) { return encode(t, false) }
 
 // EncodeVariant writes a variant file: the layout without the title and the
@@ -49,9 +49,6 @@ func encode(t *Template, variant bool) ([]byte, error) {
 	if s := styleNode(c.Style, false); len(s.Content) > 0 {
 		add(root, "style", s)
 	}
-	if c.Notices == "none" {
-		add(root, "notices", str(c.Notices))
-	}
 	if c.Kind == KindText {
 		if c.Overflow != "" && c.Overflow != OverflowStrip {
 			add(root, "overflow", str(c.Overflow))
@@ -64,8 +61,8 @@ func encode(t *Template, variant bool) ([]byte, error) {
 		return marshalNode(root)
 	}
 	add(root, "grid", intSeq(c.Grid[0], c.Grid[1]))
-	if c.Header != nil && !bool(*c.Header) {
-		add(root, "header", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	if c.StatusBar != nil && !bool(*c.StatusBar) {
+		add(root, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	}
 	cells := newSeq(false)
 	for _, cell := range c.Cells {
@@ -122,13 +119,13 @@ func textCellNode(c Cell) *yaml.Node {
 	return n
 }
 
-// HeaderNode writes the fixed band of a display type: its height and every
-// switch, so the file shows the whole band (ADR 0168).
-func HeaderNode(h Header) *yaml.Node {
+// StatusBarNode writes the fixed line of a display type: its height and every
+// switch, so the file shows the whole line (ADR 0168).
+func StatusBarNode(h StatusBar) *yaml.Node {
 	n := newMap()
 	height := h.Height
 	if height == 0 {
-		height = DefaultHeaderPt
+		height = DefaultStatusBarPt
 	}
 	clock := h.Clock
 	if clock == "" {

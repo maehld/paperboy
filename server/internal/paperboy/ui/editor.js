@@ -21,7 +21,7 @@
     kind: start.kind, // image or text: the kind of the open file
     width: start.width, // characters of a text display, pixels of an image display
     height: start.height,
-    ppi: start.ppi || 0, // points of the header band to pixels
+    ppi: start.ppi || 0, // points of the status bar to pixels
     reference: start.reference, // grid plugins declare their sizes on
     grid: start.grid, // grid a new page starts with
     file: start.file || '', // label of the open file; empty: the page file
@@ -37,7 +37,7 @@
     orphan: start.orphan || '', // the variant has no page file (ADR 0110)
     hash: '',
     template: null,
-    header: null, // the preview display type's band; the preview draws it (ADR 0168)
+    statusBar: null, // the preview display type's bar; the preview draws it (ADR 0168)
     readOnly: false,
     selected: -1,
     drag: null, // {kind, i, axis, grab, at, span, start, moved} while a box moves or resizes
@@ -58,7 +58,7 @@
     gridRatio: null, // [columns, rows] the lock derives from, captured when it is switched on
   };
 
-  state.header = start.header || null;
+  state.statusBar = start.status_bar || null;
 
   let suppressPaletteClick = false; // a finished palette drag must not toggle placing
 
@@ -124,11 +124,8 @@
     const content = rowsPage() ? textCellsValid()
       : !!state.template && (!state.widgetsPage || state.template.cells.length > 0);
     const hasCell = !!state.template && !state.readOnly && content;
-    // The page editor saves, the widgets page copies the cell: one button each.
     const save = el('save');
     if (save) save.disabled = !hasCell;
-    const copy = el('copy-cell');
-    if (copy) copy.disabled = !hasCell;
     const del = el('delete');
     if (del) del.hidden = state.widgetsPage || !state.hash;
     const rename = el('rename');
@@ -153,10 +150,8 @@
     }
     updateSave();
     renderBoard();
-    if (origin === 'inspector') updateSnippet();
-    else {
-      renderInspector();
-    }
+    // An edit in the inspector keeps its elements, and so its focus.
+    if (origin !== 'inspector') renderInspector();
     schedulePreview();
   }
 
@@ -209,7 +204,7 @@
     t.grid = Array.isArray(t.grid) && t.grid.length === 2 ? [t.grid[0], t.grid[1]] : state.grid.slice();
     t.style = t.style || {};
     t.variants = t.variants || {};
-    if (t.header !== false) delete t.header;
+    if (t.status_bar !== false) delete t.status_bar;
     t.cells = (t.cells || []).map((c) => ({
       at: [c.at[0], c.at[1]],
       span: Array.isArray(c.span) && c.span.length === 2 ? [c.span[0], c.span[1]] : [1, 1],
@@ -221,11 +216,11 @@
     return t;
   }
 
-  // headerPixels is the band height on the preview: points converted with the
+  // statusBarPixels is the status bar height on the preview: points converted with the
   // display's ppi, never taller than the page itself (ADR 0168).
-  function headerPixels() {
-    const h = state.header;
-    if (!h || (state.template && state.template.header === false)) return 0;
+  function statusBarPixels() {
+    const h = state.statusBar;
+    if (!h || (state.template && state.template.status_bar === false)) return 0;
     const ppi = state.ppi > 0 ? state.ppi : 72;
     return Math.max(1, Math.min(state.height - 1, Math.round(h.height * ppi / 72)));
   }
@@ -300,9 +295,8 @@
       out.title = t.title || '';
       if (t.variants && Object.keys(t.variants).length) out.variants = t.variants;
     }
-    if (t.notices === 'none') out.notices = 'none';
     if (rowsPage()) return out;
-    if (t.header === false) out.header = false;
+    if (t.status_bar === false) out.status_bar = false;
     out.cells = t.cells.map((c) => {
       const cell = { at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]], widget: c.widget, args: c.args || {} };
       const style = styleOut(c.style || {});
@@ -322,7 +316,7 @@
   }
 
   // previewBody builds the body of POST /api/preview. Unlike serialize it also
-  // carries the inherited title of a variant (ADR 0110). The header comes from
+  // carries the inherited title of a variant (ADR 0110). The status bar comes from
   // the display type; the page editor only shows it.
   function previewBody() {
     const template = serialize();
@@ -550,7 +544,7 @@
     if (state.widgetsPage) return;
     const t = state.template;
     const off = !t || state.readOnly;
-    for (const id of ['title', 'padding', 'rule', 'text-size', 'divider', 'notices']) el(id).disabled = off;
+    for (const id of ['title', 'padding', 'rule', 'text-size', 'divider']) el(id).disabled = off;
     if (el('overflow')) el('overflow').disabled = off;
     el('title').disabled = off;
     // A variant inherits the title and cannot change it (ADR 0110).
@@ -561,8 +555,8 @@
     renderGridLock(off);
     if (!t) {
       for (const id of ['title', 'cols', 'rows', 'padding', 'rule', 'text-size', 'divider']) el(id).value = '';
-      if (el('header-note')) el('header-note').textContent = '';
-      if (el('show-header')) el('show-header').disabled = true;
+      if (el('status-bar-note')) el('status-bar-note').textContent = '';
+      if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
     }
     if (state.gridLock && !state.gridRatio) state.gridRatio = t.grid.slice();
@@ -574,20 +568,19 @@
     el('rule').value = s.rule || '';
     el('text-size').value = s.text_size || '';
     el('divider').value = s.divider || '';
-    el('notices').value = t.notices === 'none' ? 'none' : 'show';
     if (el('overflow')) el('overflow').value = t.overflow || 'strip';
-    const hasHeader = !text() && !!state.header;
-    if (el('show-header')) {
-      el('show-header').checked = t.header !== false;
-      el('show-header').disabled = off || text() || !hasHeader;
+    const hasBar = !text() && !!state.statusBar;
+    if (el('show-status-bar')) {
+      el('show-status-bar').checked = t.status_bar !== false;
+      el('show-status-bar').disabled = off || text() || !hasBar;
     }
-    if (el('header-note')) {
+    if (el('status-bar-note')) {
       const link = '<a href="/ui/display-types/' + encodeURIComponent(state.display) + '">' + state.display + '</a>';
-      el('header-note').innerHTML = text()
+      el('status-bar-note').innerHTML = text()
         ? ''
-        : state.header
-          ? 'Header of display type ' + link + '. Edit it there.'
-          : 'Display type ' + link + ' has no header.';
+        : state.statusBar
+          ? 'Status bar of display type ' + link + '. The device may place it below the grid. Edit it there.'
+          : 'Display type ' + link + ' has no status bar.';
     }
   }
 
@@ -618,7 +611,7 @@
     const rows = Number(el('rows').value) || t.grid[1];
     if (!(cols > 0 && rows > 0)) return '';
     const w = state.width / cols;
-    const h = Math.max(1, state.height - headerPixels()) / rows;
+    const h = Math.max(1, state.height - statusBarPixels()) / rows;
     const dev = Math.round(Math.abs(w / h - 1) * 100);
     const shape = dev <= 1 ? ', square' : ', ' + dev + ' % ' + (w > h ? 'wider than tall' : 'taller than wide');
     return cols + ' × ' + rows + ' cells, ' + Math.round(w) + ' × ' + Math.round(h) + ' px on ' + state.display + shape;
@@ -1132,7 +1125,7 @@
   }
 
   // firstWidget names the first widget the palette offers for a display kind,
-  // in the order the palette lists the plugins (the built-in header), so the
+  // in the order the palette lists the plugins (the built-in status bar), so the
   // widgets page and a new variant open with a preview instead of an error
   // (ADR 0084, 0110).
   function firstWidget(kind) {
@@ -1210,8 +1203,8 @@
     changed();
   }
 
-  // boardGrid is the element the page grid lives in: the grid below the header
-  // band on an image page, the board itself on a text page (ADR 0166).
+  // boardGrid is the element the page grid lives in: the grid below the status bar
+  // on an image page, the board itself on a text page (ADR 0166).
   function boardGrid() {
     return document.getElementById('board-grid') || el('board');
   }
@@ -1447,12 +1440,12 @@
       return;
     }
 
-    // An image page has its grid below the display type's header band. The
-    // band is part of the preview image, not a cell of this editor (ADR 0168).
-    const headerHeight = headerPixels();
+    // An image page has its grid below the display type's status bar. The
+    // line is part of the preview image, not a cell of this editor (ADR 0168).
+    const statusBarHeight = statusBarPixels();
     const grid = document.createElement('div');
     grid.id = 'board-grid';
-    grid.style.top = (headerHeight / state.height * 100) + '%';
+    grid.style.top = (statusBarHeight / state.height * 100) + '%';
     grid.style.gridTemplateColumns = 'repeat(' + t.grid[0] + ', 1fr)';
     grid.style.gridTemplateRows = 'repeat(' + t.grid[1] + ', 1fr)';
     board.appendChild(grid);
@@ -1496,11 +1489,11 @@
     });
     let note = '';
     if (state.placing) {
-      note = 'Click a free cell to place ' + state.placing.plugin + '/' + state.placing.widget + (headerPixels() > 0 ? ', or drop it on the header' : '') + '.';
+      note = 'Click a free cell to place ' + state.placing.plugin + '/' + state.placing.widget + (statusBarPixels() > 0 ? ', or drop it on the status bar' : '') + '.';
     } else {
       const size = cellSizeText(t);
       if (size) note = size + '.';
-      if (headerPixels() > 0) note = 'header ' + state.header.height + ' pt · ' + note;
+      if (statusBarPixels() > 0) note = 'status bar ' + state.statusBar.height + ' pt · ' + note;
 
     }
     el('board-note').textContent = note;
@@ -1586,7 +1579,6 @@
   // editors offer the same controls for a plugin's arguments (ADR 0168).
   const args = window.pbArgs;
   const argValue = args.argValue;
-  const jsonOrString = args.jsonOrString;
 
   function renderArgFields(box, c, specs, opts) {
     args.render(box, c, specs, Object.assign({
@@ -1615,7 +1607,6 @@
         ? 'Pick a widget from the palette to change its size and its arguments.'
         : 'Select a cell to change its size, its arguments and its style.';
       box.appendChild(p);
-      updateSnippet();
       updateSave();
       return;
     }
@@ -1788,7 +1779,6 @@
     remove.textContent = state.widgetsPage ? 'Clear' : 'Delete cell';
     remove.addEventListener('click', removeCell);
     box.appendChild(remove);
-    updateSnippet();
     updateSave();
   }
 
@@ -2138,60 +2128,6 @@
 
   // ---- widgets page ----
 
-  // cellSnippet writes the widgets page's cell the way a page file has it: YAML
-  // flow style with the args that differ from their defaults, like the gallery
-  // snippet the server builds (ADR 0055).
-  function cellSnippet(c) {
-    if (!c) return '';
-    const [plugin, widget] = c.widget.split('/');
-    const info = widgetInfo(plugin, widget);
-    const known = (info && info.args) || {};
-    const args = [];
-    for (const [name, value] of Object.entries(c.args || {})) {
-      if (isDefaultArg(value, known[name])) continue;
-      args.push(name + ': ' + yamlValue(value));
-    }
-    args.sort();
-    let s = '{ at: [0, 0], span: [' + c.span[0] + ', ' + c.span[1] + '], widget: ' + plugin + '/' + widget;
-    if (args.length) s += ', args: { ' + args.join(', ') + ' }';
-    if (c.action && c.action.name) {
-      const actionArgs = Object.entries(c.action.args || {})
-        .map(([name, value]) => name + ': ' + yamlValue(value)).sort();
-      s += actionArgs.length
-        ? ', action: { name: ' + c.action.name + ', args: { ' + actionArgs.join(', ') + ' } }'
-        : ', action: ' + c.action.name;
-    }
-    return s + ' }';
-  }
-
-  // isDefaultArg keeps an arg out of the snippet when it already has the
-  // value the plugin declares.
-  function isDefaultArg(value, arg) {
-    if (!arg || arg.default === undefined || arg.default === null) return false;
-    return String(value) === String(arg.default);
-  }
-
-  function yamlValue(value) {
-    if (typeof value === 'string') return plainYAML(value) ? value : JSON.stringify(value);
-    if (Array.isArray(value)) return '[' + value.map(yamlValue).join(', ') + ']';
-    return JSON.stringify(value);
-  }
-
-  // plainYAML reports whether a string can stand unquoted and still read back
-  // as the same string.
-  function plainYAML(s) {
-    if (s === '' || jsonOrString(s) !== s) return false;
-    if (['yes', 'no', 'on', 'off', 'null', '~', 'true', 'false', 'y', 'n'].includes(s.toLowerCase())) return false;
-    return /^[A-Za-z0-9_\-\/.]+$/.test(s);
-  }
-
-  function updateSnippet() {
-    const pre = el('snippet');
-    if (!pre) return;
-    const c = state.template && state.template.cells[0];
-    pre.textContent = c ? cellSnippet(c) : '';
-  }
-
   // updateURL keeps the widgets page's link in step with the widget, so the view
   // can be shared and a reload comes back to it, and so does the display type
   // switch, which opens the same cell on another display type. Args travel as
@@ -2225,18 +2161,6 @@
       params.set('arg.' + name, Array.isArray(value) ? value.join(', ') : String(value));
     }
     return params;
-  }
-
-  async function copyCell() {
-    const c = state.template && state.template.cells[0];
-    if (!c) return;
-    const text = cellSnippet(c);
-    try {
-      await navigator.clipboard.writeText(text);
-      setStatus('cell copied', 'ok');
-    } catch (e) {
-      setStatus('copy failed — the cell text on the right is selected for copying', 'error');
-    }
   }
 
   // ---- preview ----
@@ -2550,7 +2474,7 @@
 
   async function save() {
     if (!state.template) return;
-    if (state.widgetsPage) return copyCell();
+    if (state.widgetsPage) return;
     setStatus('saving…', '');
     let res;
     try {
@@ -2714,7 +2638,7 @@
       ? [grid[0], 1]
       : (info && info.sizes && info.sizes.length ? [info.sizes[0].columns, info.sizes[0].rows] : [2, 1]);
     span = [Math.max(1, Math.min(span[0], grid[0])), Math.max(1, Math.min(span[1], grid[1]))];
-    return { at: [0, 0], span: span, widget: first ? first.plugin + '/' + first.widget : 'paperboy/header', args: {}, style: {} };
+    return { at: [0, 0], span: span, widget: first ? first.plugin + '/' + first.widget : 'paperboy/clock', args: {}, style: {} };
   }
 
   // variantURL is one action on the open variant file: a new label or another
@@ -2946,7 +2870,6 @@
   };
 
   on('save', 'click', save);
-  on('copy-cell', 'click', copyCell);
   on('reload', 'click', () => location.reload());
   on('delete', 'click', remove);
   on('rename', 'click', rename);
@@ -3089,16 +3012,10 @@
       changed();
     });
   }
-  on('notices', 'change', () => {
+  on('show-status-bar', 'change', () => {
     if (!state.template) return;
-    if (el('notices').value === 'none') state.template.notices = 'none';
-    else delete state.template.notices;
-    changed();
-  });
-  on('show-header', 'change', () => {
-    if (!state.template) return;
-    if (el('show-header').checked) delete state.template.header;
-    else state.template.header = false;
+    if (el('show-status-bar').checked) delete state.template.status_bar;
+    else state.template.status_bar = false;
     changed();
   });
   on('overflow', 'change', () => {

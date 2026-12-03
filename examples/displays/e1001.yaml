@@ -5,7 +5,7 @@ kind: image
 size: [800, 480]
 gray_levels: 4
 ppi: 125          # pixels per inch: 800 px / 163 mm active width
-header:
+status_bar:
   height: 24
   temperature: true
   clock: time

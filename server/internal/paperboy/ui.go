@@ -453,6 +453,10 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 	image, waiting := imageText(d, profile.text())
 	runtimeValue, runtimeNote, runtimeHint := runtimeCard(d.Power, d.deviceState)
 	readingsValue, readingsKeys, readingsSince := readingsText(d.deviceState, now)
+	statusBar := ""
+	if dev := devices[d.ID]; dev != nil {
+		statusBar = dev.StatusBar
+	}
 	return dashboardDevice{
 		ID:            d.ID,
 		Status:        d.Status,
@@ -487,7 +491,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		Signal:        alertQueuedText(d.PendingAlert, now, loc),
 		Problem:       d.Problem,
 		Error:         d.LastError,
-		VirtualURL:    virtualURL(d.Plan, d.Profile),
+		VirtualURL:    virtualURL(d.Plan, d.Profile, statusBar),
 	}
 }
 

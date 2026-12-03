@@ -44,7 +44,7 @@ type Server struct {
 	virtual map[string]*deviceState
 	plans   *planLoader // device plans (ADR 0025)
 
-	rendered     map[string]*renderedPage // "<profile>/<page>[/<device>]" → last render
+	rendered     map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
 	renderedHash map[string]*renderedPage // content hash → render, for the page download
 	hints        map[string]hintPage      // content hash → notice page (ADR 0097 keeps its display type)
 	logs         *logSeen                 // delivered device log entries (own lock)
@@ -274,7 +274,7 @@ func (s *Server) uiRoutes() []route {
 		{"DELETE /api/displays/{name}", s.handleDeleteDisplay},
 		{"POST /api/displays/{name}/rename", s.handleRenameDisplay},
 		{"POST /api/preview/{display}", s.handleDraftPreview},
-		{"POST /api/displays/{name}/header-preview", s.handleDisplayHeaderPreview},
+		{"POST /api/displays/{name}/status-bar-preview", s.handleDisplayStatusBarPreview},
 	}
 }
 
@@ -705,7 +705,13 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(strings.Join(text.Lines, "\n") + "\n"))
 		return
 	}
-	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, self)
+	dev := devicesByID(cfg)[self]
+	if dev == nil && self != "" {
+		// Keep an unknown ?device= as a device without a file: the status stays
+		// empty instead of showing the sample device.
+		dev = &Device{ID: self}
+	}
+	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, dev)
 	if errors.Is(err, page.ErrNotFound) {
 		http.NotFound(w, r)
 		return

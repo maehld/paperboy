@@ -1,5 +1,5 @@
 # The battery, the room and the status of this device and of others (ADR 0109).
-# The display type's header band shows the title, the room, its battery and the
+# The display type's status bar shows the title, the room, its battery and the
 # clock (ADR 0168). The two status cells show this device and a fixed
 # list from the device files. The two gauges show the square form of the
 # battery widget (ADR 0121). The last row shows the room as large values.

@@ -82,8 +82,8 @@ func staleness(d plugin.DeviceStatus) int64 {
 	return d.SeenS
 }
 
-// statusLineImage is one row of the image form.
-func statusLineImage(req *plugin.Request, d plugin.DeviceStatus, a plugin.Values) (string, string) {
+// statusBarImage is one row of the image form.
+func statusBarImage(req *plugin.Request, d plugin.DeviceStatus, a plugin.Values) (string, string) {
 	return statusName(d), statusRight(req, d, a, " · ")
 }
 
@@ -158,7 +158,7 @@ func batteryValue(req *plugin.Request, b *plugin.BatteryStatus) string {
 	return ""
 }
 
-// batteryText is batteryValue for the battery and header widgets, including
+// batteryText is batteryValue for the battery and status bar widgets, including
 // the label choice and a dash for a device without a reading.
 func batteryText(req *plugin.Request, dev *plugin.DeviceStatus, label string) string {
 	if label == "none" {
@@ -375,7 +375,7 @@ func anchorX(b image.Rectangle, al render.Align) int {
 	return b.Min.X
 }
 
-// capHeight is the height of a capital letter at size. The header sizes its
+// capHeight is the height of a capital letter at size. The status bar sizes its
 // battery gauge by it, so the gauge matches the date on every display.
 func capHeight(size float64) float64 {
 	m := render.Face(size, false).Metrics()
@@ -419,7 +419,7 @@ func (Plugin) deviceStatus(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		size = render.MinSize
 	}
 	for i, d := range devices {
-		left, right := statusLineImage(req, d, a)
+		left, right := statusBarImage(req, d, a)
 		baseline := b.Min.Y + i*rowH + rowH/2 + int(size*0.36)
 		leftW := b.Dx() * 45 / 100
 		render.Text(img, left, b.Min.X, baseline, render.Style{Size: size, Bold: true, Shrink: true},

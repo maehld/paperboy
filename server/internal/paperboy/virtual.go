@@ -46,25 +46,27 @@ type virtualPage struct {
 // and the display type are required; the rest falls back to the instance
 // defaults, so a URL carries only what differs (ADR 0091).
 type virtualOptions struct {
-	plan    string
-	profile string
-	refresh time.Duration
-	power   string
-	touch   bool // the browser plays a digitiser unless touch=0 (ADR 0163)
+	plan      string
+	profile   string
+	statusBar string // header (default) or footer (ADR 0195)
+	refresh   time.Duration
+	power     string
+	touch     bool // the browser plays a digitiser unless touch=0 (ADR 0163)
 }
 
 // device builds the in-memory device a virtual display acts as. It has no MAC
 // and no state file: its cursor lives in the server's memory.
 func (o virtualOptions) device() *Device {
 	return &Device{
-		ID:      "virtual",
-		Type:    TypePaperboy,
-		Profile: o.profile,
-		Plan:    o.plan,
-		Power:   o.power,
-		Refresh: Duration(o.refresh),
-		Actions: actionsAllow,
-		Touch:   &o.touch,
+		ID:        "virtual",
+		Type:      TypePaperboy,
+		Profile:   o.profile,
+		Plan:      o.plan,
+		StatusBar: o.statusBar,
+		Power:     o.power,
+		Refresh:   Duration(o.refresh),
+		Actions:   actionsAllow,
+		Touch:     &o.touch,
 	}
 }
 
@@ -116,6 +118,17 @@ func parseVirtualOptions(cfg *Config, q url.Values) (virtualOptions, int, error)
 		return virtualOptions{}, http.StatusBadRequest,
 			fmt.Errorf("touch %q: expected 1 or 0", q.Get("touch"))
 	}
+	position := q.Get("status_bar")
+	if position == "" {
+		position = q.Get("status_line") // the old query key stays readable
+	}
+	switch position {
+	case "", statusBarHeader, statusBarFooter:
+		o.statusBar = position
+	default:
+		return virtualOptions{}, http.StatusBadRequest,
+			fmt.Errorf("status_bar %q: expected header or footer", position)
+	}
 	return o, http.StatusOK, nil
 }
 
@@ -154,6 +167,9 @@ func (s *Server) handleVirtual(w http.ResponseWriter, r *http.Request) {
 	q := url.Values{}
 	q.Set("plan", opt.plan)
 	q.Set("display", opt.profile)
+	if opt.statusBar == statusBarFooter {
+		q.Set("status_bar", statusBarFooter)
+	}
 	if !opt.touch {
 		q.Set("touch", "0")
 	}
@@ -275,13 +291,18 @@ func virtualImagePath(path string) string {
 
 // virtualURL links a plan and a display type to the virtual display, so the
 // plan view and the dashboard need no query building of their own (ADR 0091).
-func virtualURL(plan, profile string) string {
+// statusBar carries the device's choice, so a footer device also previews
+// below the grid (ADR 0195).
+func virtualURL(plan, profile, statusBar string) string {
 	if plan == "" || profile == "" {
 		return ""
 	}
 	q := url.Values{}
 	q.Set("plan", plan)
 	q.Set("display", profile)
+	if statusBar == statusBarFooter {
+		q.Set("status_bar", statusBarFooter)
+	}
 	return "/ui/virtual?" + q.Encode()
 }
 

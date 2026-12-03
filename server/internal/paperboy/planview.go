@@ -125,7 +125,7 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 		crumb{Label: dev.ID, URL: objectURL("/ui/devices", dev.ID, nil)},
 		crumb{Label: "Plan"},
 	)
-	view.VirtualURL = virtualURL(dev.Plan, dev.Profile)
+	view.VirtualURL = virtualURL(dev.Plan, dev.Profile, dev.StatusBar)
 	view.Version, view.GoVersion = editorVersion(cfg)
 	if dev.Problem != "" {
 		view.Error = "The device cannot sync: " + dev.Problem + "."

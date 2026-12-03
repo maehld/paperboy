@@ -55,13 +55,14 @@ type deviceLogRow struct {
 // types, the plans to choose from and the defaults of paperboy.yaml, so an empty
 // field can show what it inherits.
 type deviceEditorState struct {
-	ID       string        `json:"id"`
-	New      bool          `json:"new"`
-	MAC      string        `json:"mac,omitempty"` // prefill of a claimed state file (ADR 0080)
-	Displays []string      `json:"displays"`
-	Plans    []string      `json:"plans"`
-	Refresh  string        `json:"refresh"` // default interval
-	Rename   *renameAction `json:"rename,omitempty"`
+	ID           string            `json:"id"`
+	New          bool              `json:"new"`
+	MAC          string            `json:"mac,omitempty"` // prefill of a claimed state file (ADR 0080)
+	Displays     []string          `json:"displays"`
+	DisplayKinds map[string]string `json:"display_kinds,omitempty"` // name -> image or text
+	Plans        []string          `json:"plans"`
+	Refresh      string            `json:"refresh"` // default interval
+	Rename       *renameAction     `json:"rename,omitempty"`
 }
 
 // handleDeviceEditor opens one device file. A new device starts from an empty
@@ -99,7 +100,14 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 		renderDeviceEditor(w, v, http.StatusNotFound)
 		return
 	}
-	st := deviceEditorState{ID: id, New: missing, Displays: displayNames(cfg),
+	kinds := map[string]string{}
+	for name, profile := range cfg.Profiles {
+		kinds[name] = page.KindImage
+		if profile.text() {
+			kinds[name] = page.KindText
+		}
+	}
+	st := deviceEditorState{ID: id, New: missing, Displays: displayNames(cfg), DisplayKinds: kinds,
 		Plans: []string{}, Refresh: time.Duration(cfg.Refresh).String()}
 	if missing {
 		// Claiming hardware from the devices tab prefills its MAC (ADR 0080).
@@ -156,7 +164,7 @@ func (s *Server) deviceCardOf(cfg *Config, id string, q url.Values) *dashboardDe
 			if f.ID != id || f.Error != "" {
 				continue
 			}
-			dev := Device{ID: f.ID, Profile: f.Display, MAC: f.MAC, Plan: f.Plan}
+			dev := Device{ID: f.ID, Profile: f.Display, StatusBar: f.StatusBar, MAC: f.MAC, Plan: f.Plan}
 			d := deviceInfo{ID: f.ID, Profile: f.Display, MAC: f.MAC, Plan: f.Plan, Status: deviceStatus(dev, deviceState{}, now)}
 			card := s.dashboardCard(cfg, d, now, map[string]*Device{f.ID: &dev}, loc)
 			card.Full = true

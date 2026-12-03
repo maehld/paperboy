@@ -52,9 +52,9 @@ func TestWidgetEndpoint(t *testing.T) {
 }
 
 // TestWidgetsPage is the widgets page: the palette and the inspector of the page
-// editor around one widget, with the cell to copy (ADR 0055). It is the whole
-// page — the gallery it once shared the page with is gone (ADR 0077). The page
-// offers image display types only (ADR 0124).
+// editor around one widget (ADR 0055). It is the whole page — the gallery it
+// once shared the page with is gone (ADR 0077). The page offers image display
+// types only (ADR 0124).
 func TestWidgetsPage(t *testing.T) {
 	s, _ := testServer(t)
 	s.config().Profiles["lcd"] = Profile{Kind: kindText, Charset: "ascii", Width: 20, Height: 4}
@@ -62,8 +62,8 @@ func TestWidgetsPage(t *testing.T) {
 
 	body := preview(t, s, "/ui/playground").Body.String()
 	for _, want := range []string{
-		`"widgets_page":true`, `"display":"small"`, `"kind":"image"`, `id="palette"`, `id="inspector"`, `id="snippet"`,
-		`id="preview-img"`, "Copy cell",
+		`"widgets_page":true`, `"display":"small"`, `"kind":"image"`, `id="palette"`, `id="inspector"`,
+		`id="preview-img"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("widgets page misses %q: %s", want, body)

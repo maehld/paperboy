@@ -176,14 +176,13 @@ try {
   const palette = `<input id="palette-filter" type="search"><div id="palette"></div>`;
   const playground = `<div id="display-switch"><a data-display="e1001">e1001</a><span id="status"></span></div>
 ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre><p id="preview-error" hidden></p>
-<section id="inspector"></section><button id="copy-cell" type="button"></button><pre id="snippet"></pre>`;
+<section id="inspector"></section>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
 <button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
 <input id="title"><input id="cols" type="number"><input id="rows" type="number">
 <button id="grid-lock" type="button"></button>
-<label class="field"><span>Header</span><span><input id="show-header" type="checkbox"> show</span></label><p id="header-note"></p>
+<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
 <input id="padding"><input id="rule"><input id="text-size"><input id="divider">
-<select id="notices"><option value="">default</option><option value="none">none</option></select>
 ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" checked>
 <div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="inspector"></section>`;
 
@@ -240,7 +239,6 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     entry(window, "chart").click();
     await sleep(10);
     check(new URLSearchParams(window.location.search).get("widget") === "demo/chart", "a click in the Playground names " + new URLSearchParams(window.location.search).get("widget"));
-    check(window.document.getElementById("snippet").textContent.includes("widget: demo/chart"), "the snippet does not name the picked widget");
     entry(window, "clock").querySelector(".pin").click();
     check(window.localStorage.getItem("pb-pinned-widgets") === '["demo/clock"]', "the pinned list holds " + window.localStorage.getItem("pb-pinned-widgets"));
     check(Array.from(window.document.querySelectorAll("#palette .plugin-head")).some((head) => head.textContent.includes("Pinned")), "a pinned widget gets no group");
@@ -267,8 +265,8 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 
   // The page editor marks the picked entry and places it on the clicked cell.
   {
-    const withHeader = { height: 24, parts: [{ widget: "paperboy/title", fill: true }] };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, new: true, header: withHeader });
+    const withLine = { height: 24, temperature: true };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, new: true, status_bar: withLine });
     check(window.document.getElementById("board-note").textContent.includes("px on e1001"), "the board note does not name the cell size");
     entry(window, "clock").click();
     check(entry(window, "clock").classList.contains("active"), "a click in the page editor does not mark the entry");
@@ -276,10 +274,9 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     check(!!slot, "the board offers no free cell while a widget waits");
     if (slot) slot.click();
     check(Array.from(window.document.querySelectorAll("#board .cell")).some((cell) => cell.textContent.includes("demo/clock")), "the board does not show the placed widget");
-    check(!window.document.getElementById("board-header"), "the page editor draws the header as a cell overlay");
-    check(window.document.getElementById("header-note").textContent.includes("display type e1001"), "the header note does not name the display type");
-    check(window.document.getElementById("show-header").checked, "the show-header switch ignores the page");
-    check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the header height");
+    check(window.document.getElementById("status-bar-note").textContent.includes("display type e1001"), "the status bar note does not name the display type");
+    check(window.document.getElementById("show-status-bar").checked, "the show-status-bar switch ignores the page");
+    check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the status bar height");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -373,14 +370,14 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     editorDom.window.close();
   }
 
-// display-editor.js edits the fixed header band of a display type: title on
+// display-editor.js edits the fixed status bar of a display type: title on
 // the left, readings in the middle, clock and battery on the right, with a
 // server-rendered preview (ADR 0168).
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/display-editor.js"), "utf8");
   const display = {
     kind: "image", size: [800, 480], ppi: 125, gray_levels: 4,
-    header: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
+    status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
@@ -390,12 +387,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <label id="width-label">width <input readonly></label><label id="height-label">height <input readonly></label>
 <input id="panel-diagonal"><input id="panel-width"><input id="panel-height">
 <button id="use-diagonal" type="button"></button><button id="use-width" type="button"></button><button id="use-height" type="button"></button>
-<input id="header-height">
-<div id="header-preview"><img id="header-preview-img" hidden><p id="header-preview-note"></p></div>
-<input id="header-page-indicator" type="checkbox"><input id="header-temperature" type="checkbox"><input id="header-humidity" type="checkbox">
-<select id="header-clock"><option value="none"></option><option value="time"></option><option value="date"></option><option value="datetime"></option></select>
-<input id="header-battery" type="checkbox">
-<p id="header-hint"></p><pre id="yaml"></pre>
+<input id="status-bar-height">
+<div id="status-bar-preview"><img id="status-bar-preview-img" hidden><p id="status-bar-preview-note"></p></div>
+<input id="status-bar-page-indicator" type="checkbox"><input id="status-bar-temperature" type="checkbox"><input id="status-bar-humidity" type="checkbox">
+<select id="status-bar-clock"><option value="none"></option><option value="time"></option><option value="date"></option><option value="datetime"></option></select>
+<input id="status-bar-battery" type="checkbox">
+<p id="status-bar-hint"></p><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button><button id="rename" type="button"></button><button id="reload" type="button"></button>
 <script id="display-data" type="application/json">${JSON.stringify({ name: "e1001", new: false })}</script>`;
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`,
@@ -404,13 +401,13 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const failures = [];
   window.addEventListener("error", (event) => failures.push(event.error || event.message));
   window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
-  window.URL.createObjectURL = () => "blob:band";
+  window.URL.createObjectURL = () => "blob:status-bar";
   window.URL.revokeObjectURL = () => {};
   let previews = 0;
   window.fetch = async (target) => {
     const path = String(target);
     const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "", blob: async () => ({}) };
-    if (path.includes("/header-preview")) {
+    if (path.includes("/status-bar-preview")) {
       previews++;
       return answer;
     }
@@ -420,17 +417,17 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.eval(script);
   await sleep(400);
 
-  check(window.document.getElementById("header-page-indicator").checked, "the editor does not show the page indicator switch");
-  check(window.document.getElementById("header-temperature").checked, "the editor does not show the temperature switch");
-  check(!window.document.getElementById("header-humidity").checked, "the editor invents a humidity switch value");
-  check(window.document.getElementById("header-clock").value === "time", "the editor does not show the clock choice");
-  check(!window.document.getElementById("header-battery").checked, "the editor invents a battery switch value");
-  check(window.document.getElementById("header-hint").textContent.includes("saved size"), "the header hint does not name the preview basis");
-  const img = window.document.getElementById("header-preview-img");
-  check(!img.hidden && img.src === "blob:band", "the header band has no preview image");
-  check(previews > 0, "the display editor never asks for a band preview");
+  check(window.document.getElementById("status-bar-page-indicator").checked, "the editor does not show the page indicator switch");
+  check(window.document.getElementById("status-bar-temperature").checked, "the editor does not show the temperature switch");
+  check(!window.document.getElementById("status-bar-humidity").checked, "the editor invents a humidity switch value");
+  check(window.document.getElementById("status-bar-clock").value === "time", "the editor does not show the clock choice");
+  check(!window.document.getElementById("status-bar-battery").checked, "the editor invents a battery switch value");
+  check(window.document.getElementById("status-bar-hint").textContent.includes("saved size"), "the status bar hint does not name the preview basis");
+  const img = window.document.getElementById("status-bar-preview-img");
+  check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
+  check(previews > 0, "the display editor never asks for a status bar preview");
   for (const failure of failures) problems.push(failure);
-  if (problems.length === 0) console.log("display-editor.js switched the header parts and drew the band preview");
+  if (problems.length === 0) console.log("display-editor.js switched the status bar parts and drew the preview");
   dom.window.close();
 }
 
@@ -448,14 +445,14 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/device-editor.js"), "utf8");
   const body = `<span id="status"></span><span id="where"></span>
-<select id="display"></select><input id="mac"><select id="plan"></select><input id="refresh">
+<select id="display"></select><select id="status_bar"></select><input id="mac"><select id="plan"></select><input id="refresh">
 <select id="actions"></select><select id="alert_methods"></select><input id="touch" type="checkbox">
 <select id="power"></select><select id="rotation"></select><select id="firmware"></select>
 <input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
 <div id="links"></div><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button>
 <button id="rename" type="button"></button><button id="reload" type="button"></button><button id="pair" type="button"></button>
-<script id="device-data" type="application/json">${JSON.stringify({ id: "a", new: false, displays: ["small"], plans: ["zimmer"], refresh: "5m" })}</script>`;
+<script id="device-data" type="application/json">${JSON.stringify({ id: "a", new: false, displays: ["small", "lcd"], display_kinds: { small: "image", lcd: "text" }, plans: ["zimmer"], refresh: "5m" })}</script>`;
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`,
     { url: "http://localhost/ui/devices/a", runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
@@ -479,6 +476,15 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.eval(script);
   await sleep(400);
 
+  const statusBar = window.document.getElementById("status_bar");
+  check(Array.from(statusBar.options).some((o) => o.value === "footer"), "the device editor offers no footer status bar");
+  check(statusBar.value === "", "the device editor does not start with the header position");
+  const displaySelect = window.document.getElementById("display");
+  displaySelect.value = "lcd";
+  displaySelect.dispatchEvent(new window.Event("change"));
+  check(statusBar.disabled && statusBar.value === "", "a text display does not disable the status bar position");
+  displaySelect.value = "small";
+  displaySelect.dispatchEvent(new window.Event("change"));
   const select = window.document.getElementById("firmware");
   const values = Array.from(select.options).map((o) => o.value);
   check(values.includes("v1.2.0"), "the firmware select misses an image on disk");

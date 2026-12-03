@@ -19,9 +19,9 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 | `power` | `auto`, `battery` or `mains` ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
 | `rotation` | 0, 90, 180 or 270 for image types: the quarter turn from the page to the panel ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)) |
 | `grid` | Columns and rows a new image page of this type starts with, 1 to 80 each, default 6 × 8 ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)) |
-| `header` | The band above every page, present on every image type: `height` in points, default 24, `page_indicator` (default true), `temperature`, `humidity`, `clock` (`time`, `date`, `datetime` or `none`) and `battery` ([ADR 0168](../adr/0168-a-header-band-per-display-type.md)) |
+| `status_bar` | The status bar of every page, present on every image type: `height` in points, default 24, `page_indicator` (default true), `temperature`, `humidity`, `clock` (`time`, `date`, `datetime` or `none`) and `battery` ([ADR 0168](../adr/0168-a-header-band-per-display-type.md), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The old `header` and `status_line` keys read as `status_bar`. |
 
-The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `gray_levels`, `grid` and `header`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
+The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
 
 ## Device files
 
@@ -39,6 +39,7 @@ A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devi
 | `alert_methods` | The methods an alert may use: a list of `beep` and `blink`; omitted or empty = silent ([ADR 0132](../adr/0132-alert-methods-per-device.md)) |
 | `touch` | Lets a tap run an action; without it the keys operate the action mode ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md)) |
 | `rotation` | Overrides the display type's rotation ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)) |
+| `status_bar` | `header` (default) puts the display type's status bar above the grid; `footer` puts it below. The old `status_line` key reads as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
 | `firmware` | `hold` keeps the device on its firmware; `v1.2.3` pins an image; empty offers the newest ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
 
 A device pins one image of its own hardware with `firmware: v1.2.3`. The sync offers that image, also when a newer image lies in `bin/firmware/`. An empty field offers the newest image, and `hold` keeps the device on its version. A pin whose image is missing logs a line and offers nothing. The instance-wide `firmware.version` of [ADR 0060](../adr/0060-download-from-releases.md) has no effect any more ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
@@ -173,7 +174,7 @@ The sensor sits next to the panel and the battery, so it reads slightly warm. Th
 
 ## Device status in widgets
 
-`paperboy/battery`, `paperboy/device-status`, `paperboy/reading` and the header band read `server_status` from the plugin request ([ADR 0115](../adr/0115-device-status-in-a-widget.md), [0168](../adr/0168-a-header-band-per-display-type.md)). Paperboy fills it from the device the page is rendered for.
+`paperboy/battery`, `paperboy/device-status`, `paperboy/reading` and the status bar read `server_status` from the plugin request ([ADR 0115](../adr/0115-device-status-in-a-widget.md), [0168](../adr/0168-a-header-band-per-display-type.md), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). Paperboy fills it from the device the page is rendered for.
 
 A preview without a device gets a sample device ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)). Its id is `preview`; its status is `ok` and its display type the previewed one. It shows 78 %, 4.05 V, not charging, a runtime of about 12 days, 21.5 °C and 45 %. It reads no state file and writes no render cache, so every preview shows the same row.
 
