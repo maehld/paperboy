@@ -68,6 +68,7 @@ var pluginSources = map[string]aboutPlugin{
 	"prusalink":  {Source: "the operator's Prusa printer"},
 	"rss":        {Source: "the feeds the operator names"},
 	"unifi":      {Source: "the operator's UniFi controller"},
+	"vicare":     {Source: "the Viessmann ViCare cloud API", URL: "https://developer.viessmann-climatesolutions.com"},
 	"weather":    {Source: "Open-Meteo", URL: "https://open-meteo.com"},
 	"xkcd":       {Source: "xkcd", URL: "https://xkcd.com"},
 }
