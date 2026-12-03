@@ -10,4 +10,4 @@ cells:
   - { at: [2, 0], span: [2, 3], widget: vicare/dhw }
   - { at: [4, 0], span: [2, 3], widget: vicare/burner }
   - { at: [0, 3], span: [4, 5], widget: vicare/curve }
-  - { at: [4, 3], span: [2, 5], widget: vicare/temperatures }
+  - { at: [4, 3], span: [2, 5], widget: vicare/values }

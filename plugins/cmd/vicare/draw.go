@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"strconv"
 	"time"
 
 	"github.com/maehld/paperboy/sdk/design"
@@ -23,14 +22,12 @@ func (v *vicare) Render(_ *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 	switch w.Widget {
 	case "heating":
 		return v.drawHeating(w, img, b, s)
-	case "temperatures":
-		return v.drawTemperatures(w, img, b, s)
+	case "values":
+		return v.drawValues(w, img, b, s)
 	case "dhw":
 		return v.drawDHW(w, img, b, s, rule)
 	case "burner":
 		return v.drawBurner(w, img, b, s)
-	case "status":
-		return v.drawStatus(w, img, b, s)
 	case "overview":
 		return v.drawOverview(w, img, b, s)
 	case "curve":
@@ -52,10 +49,13 @@ func (v *vicare) drawHeating(w plugin.WidgetRequest, img *image.Paletted, b imag
 		return v.notice(img, b, s, v.t("Keine Heizkreise", "No heating circuits"), w)
 	}
 	label, value := v.t("Vorlauf-Soll", "Flow target"), "–"
-	if c.Target != nil {
+	switch {
+	case c.Target != nil:
 		value = v.num(*c.Target, 1)
-	} else if c.Supply != nil {
+	case c.Supply != nil:
 		label, value = v.t("Vorlauf", "Flow"), v.num(*c.Supply, 1)
+	case c.RoomTarget != nil:
+		label, value = v.t("Raumsoll", "Room setpoint"), v.num(*c.RoomTarget, 1)
 	}
 	hero := design.Hero{Label: label, Value: value, Unit: "°C"}
 
@@ -84,27 +84,20 @@ func (v *vicare) drawHeating(w plugin.WidgetRequest, img *image.Paletted, b imag
 	return nil
 }
 
-// drawTemperatures lists the temperatures that the device reports.
-func (v *vicare) drawTemperatures(w plugin.WidgetRequest, img *image.Paletted, b image.Rectangle, s design.Scale) error {
-	c := v.circuit(w.Arg().Int("circuit", 0))
-	facts := []fact{{v.t("Außen", "Outside"), v.tempText(v.cur.Outside)}}
-	if c != nil {
-		facts = append(facts,
-			fact{v.t("Vorlauf", "Flow"), v.tempText(c.Supply)},
-			fact{v.t("Raum", "Room"), v.tempText(c.Room)})
+// drawValues lists the selected values in the requested rows.
+func (v *vicare) drawValues(w plugin.WidgetRequest, img *image.Paletted, b image.Rectangle, s design.Scale) error {
+	keys := v.valueKeys(w)
+	facts := make([]fact, 0, len(keys))
+	for _, key := range keys {
+		if _, ok := valueByKey[key]; !ok {
+			return fmt.Errorf("unknown value %q", key)
+		}
+		if f, ok := v.valueFact(key, w.Arg().Int("circuit", 0)); ok {
+			facts = append(facts, f)
+		}
 	}
-	if v.cur.DHW != nil {
-		facts = append(facts, fact{v.t("Warmwasser", "DHW"), v.tempText(v.cur.DHW.Temp)})
-	}
-	facts = append(facts,
-		fact{v.t("Rücklauf", "Return"), v.tempText(v.cur.Return)},
-		fact{v.t("Kessel", "Boiler"), v.tempText(v.cur.Boiler)})
-	facts = keepKnown(facts)
 	if len(facts) == 0 {
-		return v.notice(img, b, s, v.t("Keine Temperaturen", "No temperatures"), w)
-	}
-	if limit := w.Arg().Int("max", 6); limit >= 2 && len(facts) > limit {
-		facts = facts[:limit]
+		return v.notice(img, b, s, v.t("Keine Werte", "No values"), w)
 	}
 	v.factsIn(img, b, facts, s)
 	return nil
@@ -196,44 +189,6 @@ func (v *vicare) drawBurner(w plugin.WidgetRequest, img *image.Paletted, b image
 				s.Detail, false, design.Muted(img), render.Left)
 		}
 	}
-	return nil
-}
-
-// drawStatus shows the model, the age of the data, the programs and the first
-// error.
-func (v *vicare) drawStatus(w plugin.WidgetRequest, img *image.Paletted, b image.Rectangle, s design.Scale) error {
-	var facts []fact
-	if v.curModel != "" {
-		facts = append(facts, fact{v.t("Anlage", "Device"), v.curModel})
-	}
-	if age := v.dataAge(); age != "" {
-		facts = append(facts, fact{v.t("Stand", "Data"), age})
-	}
-	for i := range v.cur.Circuits {
-		c := &v.cur.Circuits[i]
-		name := c.Name
-		if name == "" {
-			name = v.t("Heizkreis ", "Circuit ") + strconv.Itoa(c.Index)
-		}
-		if program := v.programName(c.Program); program != "" {
-			facts = append(facts, fact{name, program})
-		}
-	}
-	if w.Arg().Bool("errors", true) {
-		label, value := v.t("Störung", "Error"), v.t("keine", "none")
-		if len(v.cur.Errors) > 0 {
-			e := v.cur.Errors[0]
-			value = e.Code
-			if e.Description != "" {
-				value = v.join(value, e.Description)
-			}
-		}
-		facts = append(facts, fact{label, value})
-	}
-	if len(facts) == 0 {
-		return v.notice(img, b, s, v.t("Keine Daten", "No data"), w)
-	}
-	v.factsIn(img, b, facts, s)
 	return nil
 }
 
@@ -418,6 +373,24 @@ func curveTarget(slope, shift, inside, outside float64, variant int) float64 {
 	return target
 }
 
+// curveInside is the room setpoint the heating curve starts from. The formula
+// needs it; a device without a setpoint keeps 20 °C.
+func curveInside(c *circuit) float64 {
+	if c != nil && c.RoomTarget != nil {
+		return *c.RoomTarget
+	}
+	return 20
+}
+
+// clampSupply keeps a computed flow target inside the temperature levels the
+// circuit reports.
+func clampSupply(target float64, c *circuit) float64 {
+	if c == nil || c.TempMin == nil || c.TempMax == nil {
+		return target
+	}
+	return max(*c.TempMin, min(target, *c.TempMax))
+}
+
 // drawCurve draws the heating curve from slope and shift and marks the target
 // at the current outside temperature.
 func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.Rectangle, s design.Scale) error {
@@ -442,9 +415,10 @@ func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.
 	if c.TempMin != nil && c.TempMax != nil && *c.TempMax-*c.TempMin >= 10 {
 		ymin, ymax = *c.TempMin, *c.TempMax
 	}
+	inside := curveInside(c)
 	nowFlow := c.Target
 	if nowFlow == nil && v.cur.Outside != nil {
-		target := curveTarget(c.Curve.Slope, c.Curve.Shift, 20, *v.cur.Outside, variant)
+		target := clampSupply(curveTarget(c.Curve.Slope, c.Curve.Shift, inside, *v.cur.Outside, variant), c)
 		nowFlow = &target
 	}
 
@@ -503,7 +477,7 @@ func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.
 	}
 	var points []design.Point
 	for o := low; o <= high; o += 0.5 {
-		points = append(points, design.Point{At: at(o), Value: curveTarget(slope, shift, 20, o, variant)})
+		points = append(points, design.Point{At: at(o), Value: clampSupply(curveTarget(slope, shift, inside, o, variant), c)})
 	}
 	var ticks []time.Time
 	const ticksCount = 4

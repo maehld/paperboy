@@ -22,16 +22,17 @@ type curve struct {
 
 // circuit is the state of one heating circuit.
 type circuit struct {
-	Index   int      `json:"index"`
-	Name    string   `json:"name,omitempty"`
-	Room    *float64 `json:"room,omitempty"`
-	Supply  *float64 `json:"supply,omitempty"`
-	Target  *float64 `json:"target,omitempty"`
-	Program string   `json:"program,omitempty"`
-	Mode    string   `json:"mode,omitempty"`
-	Curve   *curve   `json:"curve,omitempty"`
-	TempMin *float64 `json:"temp_min,omitempty"`
-	TempMax *float64 `json:"temp_max,omitempty"`
+	Index      int      `json:"index"`
+	Name       string   `json:"name,omitempty"`
+	Room       *float64 `json:"room,omitempty"`
+	RoomTarget *float64 `json:"room_target,omitempty"`
+	Supply     *float64 `json:"supply,omitempty"`
+	Target     *float64 `json:"target,omitempty"`
+	Program    string   `json:"program,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	Curve      *curve   `json:"curve,omitempty"`
+	TempMin    *float64 `json:"temp_min,omitempty"`
+	TempMax    *float64 `json:"temp_max,omitempty"`
 }
 
 // dhw is the domestic hot water.
@@ -321,6 +322,9 @@ func readCircuits(byName map[string]feature) []circuit {
 		if f, ok := byName[prefix+"operating.programs.active"]; ok {
 			c.Program = f.text("value")
 		}
+		if c.Program != "" {
+			c.RoomTarget = programRoomTarget(byName, prefix, c.Program)
+		}
 		if f, ok := byName[prefix+"operating.modes.active"]; ok {
 			c.Mode = f.text("value")
 		}
@@ -337,6 +341,29 @@ func readCircuits(byName map[string]feature) []circuit {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
 	return out
+}
+
+// programRoomTarget returns the room setpoint of the active program. Newer
+// devices name the programs normalHeating and so on; a holiday uses the
+// reduced setpoint, and standby has none.
+func programRoomTarget(byName map[string]feature, prefix, program string) *float64 {
+	names := []string{program}
+	switch program {
+	case "normal", "reduced", "comfort":
+		names = append(names, program+"Heating")
+	case "holiday":
+		names = append(names, "reduced", "reducedHeating")
+	case "standby":
+		return nil
+	}
+	for _, name := range names {
+		if f, ok := byName[prefix+"operating.programs."+name]; ok {
+			if t := f.celsius("temperature"); t != nil {
+				return t
+			}
+		}
+	}
+	return nil
 }
 
 // readMessages reads the entries of the device messages.

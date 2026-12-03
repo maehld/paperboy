@@ -21,9 +21,9 @@ func testSnapshot() *snapshot {
 		Boiler:  f(52.0),
 		Return:  f(38.0),
 		Circuits: []circuit{
-			{Index: 0, Room: f(21.5), Supply: f(41.8), Target: f(45.2),
+			{Index: 0, Room: f(21.5), RoomTarget: f(22.0), Supply: f(41.8), Target: f(45.2),
 				Program: "normal", Mode: "dhwAndHeating", Curve: &curve{Slope: 0.6, Shift: 4}},
-			{Index: 1, Room: f(19.0), Supply: f(31.0), Target: f(33.4), Program: "reduced"},
+			{Index: 1, Room: f(19.0), RoomTarget: f(18.0), Supply: f(31.0), Target: f(33.4), Program: "reduced"},
 		},
 		DHW:        &dhw{Temp: f(48.0), Target: f(50.0), Charging: true, Mode: "balanced"},
 		Compressor: &compressor{Active: true, Hours: f(13651.9), Starts: f(4012)},
@@ -181,17 +181,20 @@ func TestDescribeDeclaresWidgetsAndValues(t *testing.T) {
 			t.Errorf("%s: incomplete declaration %+v", w.Widget, w)
 		}
 	}
-	for _, want := range []string{"heating", "temperatures", "dhw", "burner", "status", "overview", "curve"} {
+	for _, want := range []string{"heating", "values", "dhw", "burner", "overview", "curve"} {
 		if !names[want] {
 			t.Errorf("widget %q is not declared", want)
 		}
+	}
+	if names["temperatures"] || names["status"] {
+		t.Errorf("temperatures and status are replaced by values: %v", names)
 	}
 	values := map[string]bool{}
 	for _, val := range d.Values {
 		values[val.Name] = true
 	}
-	for _, want := range []string{"outside", "room", "flow", "flow_target", "dhw", "dhw_target",
-		"burner", "program", "state", "curve_slope", "curve_shift"} {
+	for _, want := range []string{"outside", "room", "room_target", "flow", "flow_target", "dhw", "dhw_target",
+		"return", "boiler", "burner", "program", "state", "error", "curve_slope", "curve_shift"} {
 		if !values[want] {
 			t.Errorf("value %q is not declared", want)
 		}
@@ -201,8 +204,8 @@ func TestDescribeDeclaresWidgetsAndValues(t *testing.T) {
 func TestValues(t *testing.T) {
 	v := testPlugin(t, "de")
 	req := &plugin.Request{Language: "de", Values: []string{
-		"outside", "room", "flow", "flow_target", "dhw", "dhw_target",
-		"burner", "program", "state", "curve_slope", "curve_shift", "model", "updated",
+		"outside", "room", "room_target", "flow", "flow_target", "dhw", "dhw_target",
+		"return", "boiler", "burner", "program", "state", "error", "curve_slope", "curve_shift", "model", "updated",
 	}}
 	got, err := v.Values(req)
 	if err != nil {
@@ -210,6 +213,15 @@ func TestValues(t *testing.T) {
 	}
 	if n := got["outside"].Number; n == nil || *n != 4.2 {
 		t.Errorf("outside = %+v", got["outside"])
+	}
+	if n := got["room_target"].Number; n == nil || *n != 22 {
+		t.Errorf("room_target = %+v", got["room_target"])
+	}
+	if n := got["return"].Number; n == nil || *n != 38 {
+		t.Errorf("return = %+v", got["return"])
+	}
+	if n := got["boiler"].Number; n == nil || *n != 52 {
+		t.Errorf("boiler = %+v", got["boiler"])
 	}
 	if n := got["flow"].Number; n == nil || *n != 41.8 {
 		t.Errorf("flow = %+v", got["flow"])
@@ -225,6 +237,9 @@ func TestValues(t *testing.T) {
 	}
 	if e := got["state"].Enum; e == nil || *e != "ok" {
 		t.Errorf("state = %+v", got["state"])
+	}
+	if s := got["error"].Text; s == nil || *s != "–" {
+		t.Errorf("error = %+v", got["error"])
 	}
 	if s := got["model"].Text; s == nil || *s != "Vitocal 250-A" {
 		t.Errorf("model = %+v", got["model"])

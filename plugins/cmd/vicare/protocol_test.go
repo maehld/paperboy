@@ -80,7 +80,7 @@ func TestProtocol(t *testing.T) {
 
 	send(plugin.Request{ID: "1", Action: plugin.ActionDescribe, Language: "de", Now: now})
 	m := next()
-	if m.Description == nil || len(m.Description.Widgets) != 7 || m.Description.Version == "" {
+	if m.Description == nil || len(m.Description.Widgets) != 6 || m.Description.Version == "" {
 		t.Fatalf("description = %+v", m.Description)
 	}
 
@@ -118,10 +118,13 @@ func TestProtocol(t *testing.T) {
 	}
 
 	send(plugin.Request{ID: "5", Action: plugin.ActionValues, Language: "en", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{Width: 20, Height: 4}, Values: []string{"outside", "state", "program"}})
+		Page: plugin.PageInfo{Width: 20, Height: 4}, Values: []string{"outside", "room_target", "state", "program"}})
 	m = next()
 	if m.Values["outside"].Number == nil || *m.Values["outside"].Number != 4.2 {
 		t.Fatalf("values = %+v", m.Values)
+	}
+	if n := m.Values["room_target"].Number; n == nil || *n != 22 {
+		t.Fatalf("room_target = %+v", m.Values["room_target"])
 	}
 	if e := m.Values["state"].Enum; e == nil || *e != "error" {
 		t.Fatalf("state value = %+v", m.Values["state"])
