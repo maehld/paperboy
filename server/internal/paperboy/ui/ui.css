@@ -43,6 +43,9 @@ body { margin: 0; font: var(--pb-text-md)/1.4 var(--pb-font-body); background: v
 .titleline .file { padding-left: .6rem; border-left: 1px solid var(--pb-hairline); font: .7rem var(--pb-font-mono); color: var(--pb-ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-end { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; margin-left: auto; min-width: 0; }
 .title-actions { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; min-width: 0; }
+/* The title bar keeps one action size: a page-local form rule must not shrink
+   the buttons it shows (ADR 0156). */
+.topbar .title-actions button, .topbar .title-actions a.button { padding: .2rem .65rem; font-size: var(--pb-text-sm); }
 .action-overflow { position: relative; }
 .action-overflow .more { min-width: 2.1rem; font-family: var(--pb-font-mono); }
 .action-menu { position: absolute; right: 0; top: calc(100% + .35rem); z-index: 20; display: flex; flex-direction: column; gap: .1rem; min-width: 10rem; padding: .3rem; border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-md); background: var(--pb-surface); box-shadow: var(--pb-shadow-dialog); }
@@ -97,10 +100,11 @@ main { padding: 1rem 1.5rem 3rem; min-width: 0; }
 .status.error { color: var(--pb-error); background: none; border: 0; padding: 0; }
 .muted { color: var(--pb-ink-muted); font-size: var(--pb-text-sm); }
 
-button { font: inherit; font-size: var(--pb-text-sm); padding: .2rem .65rem; border-radius: var(--pb-radius-md); border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface); color: var(--pb-ink); cursor: pointer; }
-button:hover { background: var(--pb-surface-hover); }
-button.primary { border-color: var(--pb-accent); background: var(--pb-accent); color: var(--pb-surface); }
-button.primary:hover { background: var(--pb-accent-hover); }
+button, a.button { font: inherit; font-size: var(--pb-text-sm); padding: .2rem .65rem; border-radius: var(--pb-radius-md); border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface); color: var(--pb-ink); cursor: pointer; }
+a.button { display: inline-block; text-decoration: none; }
+button:hover, a.button:hover { background: var(--pb-surface-hover); }
+button.primary, button.new { border-color: var(--pb-accent); background: var(--pb-accent); color: var(--pb-surface); }
+button.primary:hover, button.new:hover { background: var(--pb-accent-hover); }
 button.danger { border-color: var(--pb-error-border); color: var(--pb-error); }
 button.danger:hover { background: var(--pb-error-bg); }
 button:disabled { color: var(--pb-ink-faint); cursor: default; background: var(--pb-surface-sunken); border-color: var(--pb-hairline); }
