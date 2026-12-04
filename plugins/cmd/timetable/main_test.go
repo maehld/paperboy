@@ -177,11 +177,28 @@ func TestBreaks(t *testing.T) {
 			t.Errorf("hasBreak(%d) = %v, want %v", i, got, w)
 		}
 	}
-	if !c.gap(run{0, 1, "Mathe"}, run{2, 3, "Mathe"}) {
-		t.Error("the break after period 2 was not found")
+	if got := c.breakMinutes(1); got != 15 {
+		t.Errorf("breakMinutes(1) = %d, want 15", got)
 	}
-	if c.gap(run{0, 0, "Mathe"}, run{1, 1, "Mathe"}) {
-		t.Error("contiguous periods have a break")
+	if got := c.breakMinutes(0); got != 0 {
+		t.Errorf("breakMinutes(0) = %d, want 0", got)
+	}
+	if got := c.gapMinutes(run{0, 1, "Mathe"}, run{2, 3, "Mathe"}); got != 15 {
+		t.Errorf("gapMinutes = %d, want 15", got)
+	}
+	if got := c.gapMinutes(run{0, 0, "Mathe"}, run{1, 1, "Mathe"}); got != 0 {
+		t.Errorf("contiguous gap = %d, want 0", got)
+	}
+	for _, tc := range []struct{ gap, row, want int }{
+		{0, 60, 0},
+		{5, 60, 7},
+		{15, 60, 20},
+		{45, 60, 60},
+		{60, 60, 80},
+	} {
+		if got := breakHeight(tc.gap, 45, tc.row); got != tc.want {
+			t.Errorf("breakHeight(%d, 45, %d) = %d, want %d", tc.gap, tc.row, got, tc.want)
+		}
 	}
 }
 

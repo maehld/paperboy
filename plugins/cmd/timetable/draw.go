@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -45,12 +46,28 @@ func (c *child) runs(day int) []run {
 
 // hasBreak reports whether a break separates period i from period i+1.
 func (c *child) hasBreak(i int) bool {
-	return i >= 0 && i+1 < len(c.minutes) && c.minutes[i+1] > c.minutes[i]+c.duration
+	return c.breakMinutes(i) > 0
 }
 
-// gap reports whether a break separates two runs.
-func (c *child) gap(prev, next run) bool {
-	return c.minutes[next.first] > c.minutes[prev.last]+c.duration
+// breakMinutes is the length of the break between period i and period i+1.
+func (c *child) breakMinutes(i int) int {
+	if i < 0 || i+1 >= len(c.minutes) {
+		return 0
+	}
+	return max(c.minutes[i+1]-(c.minutes[i]+c.duration), 0)
+}
+
+// gapMinutes is the length of the break between two runs.
+func (c *child) gapMinutes(prev, next run) int {
+	return max(c.minutes[next.first]-(c.minutes[prev.last]+c.duration), 0)
+}
+
+// breakHeight maps a break to pixels on the time axis, at least two pixels.
+func breakHeight(gap, duration, row int) int {
+	if gap <= 0 || duration <= 0 || row <= 0 {
+		return 0
+	}
+	return max(2, int(math.Round(float64(gap)/float64(duration)*float64(row))))
 }
 
 // free reports whether a slot means no lesson.
@@ -124,7 +141,7 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	type plan struct {
 		day     time.Time
 		runs    []run
-		gaps    []bool // gaps[i] is a break before runs[i]
+		gaps    []int // gaps[i] is the length of the break before runs[i], in minutes
 		current int
 	}
 	plans := make([]plan, days)
@@ -132,9 +149,9 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	for i := range plans {
 		day := today.AddDate(0, 0, i)
 		runs := c.runs(weekdayIndex(day))
-		gaps := make([]bool, len(runs))
+		gaps := make([]int, len(runs))
 		for j := 1; j < len(runs); j++ {
-			gaps[j] = c.gap(runs[j-1], runs[j])
+			gaps[j] = c.gapMinutes(runs[j-1], runs[j])
 		}
 		plans[i] = plan{day: day, runs: runs, gaps: gaps, current: -1}
 		if i == 0 {
@@ -146,7 +163,7 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 			continue
 		}
 		for j := range runs {
-			if gaps[j] {
+			if gaps[j] > 0 {
 				lines++
 			}
 			lines++
@@ -187,8 +204,8 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 			continue
 		}
 		for j, r := range plan.runs {
-			if j > 0 && plan.gaps[j] {
-				h := max(2, int(size*0.35))
+			if j > 0 && plan.gaps[j] > 0 {
+				h := min(breakHeight(plan.gaps[j], c.duration, lineH), lineH)
 				top := y + (lineH-h)/2
 				render.Fill(img, image.Rect(area.Min.X, top, area.Max.X, top+h), "shade")
 				y += lineH
@@ -235,26 +252,24 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		return p.emptyWeek(req, w, img, area)
 	}
 
-	// Count the breaks between the shown rows, so the bands fit.
-	breaks := 0
+	// The breaks are part of the time axis: a lesson is one unit and a break is
+	// its length in lesson units.
+	gapUnits := 0.0
 	for r := 0; r < rows-1; r++ {
-		if c.hasBreak(r) {
-			breaks++
-		}
+		gapUnits += float64(c.breakMinutes(r)) / float64(c.duration)
 	}
 
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
 	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
-	var lineH, breakH, headH, gutter, colW, rowH int
+	var lineH, headH, gutter, colW, rowH int
 	for {
 		lineH = int(size*1.15 + 0.5)
-		breakH = max(2, int(size*0.28+0.5))
 		headH = 2*lineH + pad
 		gutter = render.Measure("00:00", size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
-		rowH = (area.Dy() - headH - breaks*breakH) / rows
+		rowH = int(float64(area.Dy()-headH) / (float64(rows) + gapUnits))
 		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 {
 			break
 		}
@@ -262,6 +277,10 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			return plugin.TooSmall(w)
 		}
 		size = max(size*0.9, floor)
+	}
+	breakPx := make([]int, rows)
+	for r := 0; r < rows-1; r++ {
+		breakPx[r] = breakHeight(c.breakMinutes(r), c.duration, rowH)
 	}
 
 	x0 := area.Min.X + gutter
@@ -272,8 +291,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	ys[0] = gridTop
 	for r := 0; r < rows; r++ {
 		ys[r+1] = ys[r] + rowH
-		if r < rows-1 && c.hasBreak(r) {
-			ys[r+1] += breakH
+		if r < rows-1 {
+			ys[r+1] += breakPx[r]
 		}
 	}
 	current := c.currentPeriod(now)
@@ -307,8 +326,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	for r := 0; r < rows-1; r++ {
-		if c.hasBreak(r) {
-			render.Fill(img, image.Rect(area.Min.X, ys[r]+rowH, x0+gridW, ys[r]+rowH+breakH), "shade")
+		if breakPx[r] > 0 {
+			render.Fill(img, image.Rect(area.Min.X, ys[r]+rowH, x0+gridW, ys[r]+rowH+breakPx[r]), "shade")
 		}
 	}
 	for r := range rows {
@@ -333,7 +352,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 				continue
 			}
 			base := cell.Min.Y + cell.Dy()/2 + int(size*0.36)
-			text := render.Ellipsize(c.subjectText(r), size, bold, width)
+			text := render.Ellipsize(r.subject, size, bold, width)
 			render.TextAt(img, text, x+width/2, base, size, bold, color.Black, render.Center)
 		}
 	}

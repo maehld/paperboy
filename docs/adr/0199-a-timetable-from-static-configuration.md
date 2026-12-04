@@ -34,13 +34,16 @@ timetable has no rooms, teachers or exceptions in this first version.
    time and the subject. `week` draws Monday to the selected day as a grid with
    the period times in the left gutter. The heading of today is inverted.
 4. **Adjacent periods with the same subject merge when no break separates
-   them.** The week grid spans one cell over the rows. The day list and the
-   values show the start time and the number of periods; a double period reads
-   `2× Mathe`. A break between two periods is a gray bar in both widgets. A free
-   period ends a run.
+   them.** The week grid spans one cell over the rows and shows only the
+   subject. The day list and the values show the start time and the number of
+   periods; a double period reads `2× Mathe`. A break is a gray bar in both
+   widgets, and its height follows the length of the break. A free period ends
+   a run.
 5. **The current lesson is bold.** In the week grid it also carries a bar on
    its left. A period lasts `duration` (default 45 minutes). The last period
-   uses the same length. A free period has no current lesson.6. **Values for text pages.** `today` and `tomorrow` answer one line per run
+   uses the same length. A free period has no current lesson.
+
+6. **Values for text pages.** `today` and `tomorrow` answer one line per run
    with the child as the value argument.
 7. **The cache ends at a period boundary or at local midnight.** The current
    lesson and the day headings then change without a fixed refresh interval.
