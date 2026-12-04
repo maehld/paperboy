@@ -172,6 +172,45 @@ func TestOperatorPagesLinkTheSharedStylesheet(t *testing.T) {
 	}
 }
 
+// TestTitleActionsUseTheSharedStylesheet keeps the size of the title bar
+// actions in ui.css: the list pages and the config pages carried their own
+// `.new` and `a.button` rules, and the field rule of editor.html shrank only
+// its own New button (ADR 0156).
+func TestTitleActionsUseTheSharedStylesheet(t *testing.T) {
+	css, err := os.ReadFile("ui/ui.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"button, a.button {",
+		"button.primary, button.new {",
+		".topbar .title-actions button, .topbar .title-actions a.button {",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Fatalf("ui.css misses %q", want)
+		}
+	}
+
+	entries, err := os.ReadDir("ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".html") {
+			continue
+		}
+		body, err := os.ReadFile("ui/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, unwanted := range []string{"\na.button {", "\nbutton.new {"} {
+			if strings.Contains(string(body), unwanted) {
+				t.Fatalf("ui/%s carries its own title action style (%q)", entry.Name(), unwanted)
+			}
+		}
+	}
+}
+
 // TestOperatorPagesCarryTheLogo keeps the brand from drifting apart: every page
 // shows the lockup in the header and links the small cut as its icon, and both
 // are served from copies of the design files in docs/logo (issue 149).
