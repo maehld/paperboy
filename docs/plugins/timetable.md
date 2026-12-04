@@ -20,10 +20,10 @@ The example pages `stundenplan` and `stundenplan-tag`:
 The `stundenplan` text page on a 20 × 4 display:
 
 ```text
-Stundenplan         
-08:00 Englisch      
-08:45 Biologie      
-09:45 Chemie        
+Stundenplan
+08:00 Englisch
+08:45 Biologie
+09:45 Chemie
 ```
 
 ## Configuration
@@ -31,9 +31,9 @@ Stundenplan
 | Key | Description |
 |---|---|
 | `children` | Required: one entry per child, keyed by the name the widgets use |
-| `children.<name>.periods` | Required: start times of the periods as `HH:MM`, ascending |
-| `children.<name>.duration` | Length of one period, default `45m`, 20m to 3h; it decides which periods count as one block and the scale of the break bars |
-| `children.<name>.week` | Required: `mon` to `sun`, each a list of subjects |
+| `children.<name>.periods` | Required: start times of the lessons as `HH:MM`, ascending and without overlap |
+| `children.<name>.duration` | Length of one lesson, default `45m`, 20m to 3h; it decides which lessons merge and the scale of the break bars |
+| `children.<name>.week` | Required: at least one day from `mon` to `sun`, each a list of subjects |
 
 ```yaml
 plugins:
@@ -59,21 +59,27 @@ plugins:
             fri: [Mathe, Englisch, Kunst, Musik, "-"]
 ```
 
-A slot is a subject name. An empty slot, `-`, `–` or `—` is a free period. A
+A list entry is a subject. An empty entry, `-`, `–` or `—` is a free lesson. A
 list may be shorter than `periods`; the missing entries are free. A list that is
 longer than `periods` is an error. The parser rejects an unknown key, an unknown
-day and an unsorted time with a hint.
+day, an unsorted time and overlapping lessons with a hint.
 
-`duration` decides which period is current, whether two periods form one
-block and the height of a break bar. The periods do not need to be contiguous.
-The last period also lasts `duration`.
+`duration` decides which lesson is current, whether two lessons merge and the
+height of a break bar. Lessons do not need to be contiguous. The last lesson
+also lasts `duration`.
+
+## Refresh
+
+Paperboy caches the widgets until the next lesson boundary or local midnight.
+The current lesson and the day headings then change. The plugin is static: it
+needs no schedule event and keeps no state.
 
 ## Widget `day`
 
-One heading per day, then one line per period with the start time and the
+One heading per day, then one line per lesson with the start time and the
 subject. A day without a subject shows „Kein Unterricht“/"No school"; Saturday
-and Sunday show „Wochenende“/"Weekend". Adjacent periods with the same subject
-share one line with the period count (`2× Mathe`). A break between two lessons
+and Sunday show „Wochenende“/"Weekend". Adjacent lessons with the same subject
+share one line with the lesson count (`2× Mathe`). A break between two lessons
 is a gray bar; a longer break draws a taller bar. The line of the current
 lesson is bold.
 
@@ -90,22 +96,22 @@ cells:
 ## Widget `week`
 
 The grid starts on Monday. The heading shows the weekday and the date; the
-heading of today is inverted. Adjacent periods with the same subject and no
+heading of today is inverted. Adjacent lessons with the same subject and no
 break share one cell that spans the rows. The cell of the current lesson is
-bold and carries a bar on its left. A day without a lesson shows `–`.
+bold and carries a bar on its left.
 
 The gutter shows the start time by default. `times: range` adds the end time of
 each lesson. With ranges the gaps are readable, so `breaks: false` removes the
 gray break bars and `end: false` removes the footer. The example page uses this
 form. Without the range the gutter stays narrow; the bars show the breaks and
-the footer the end of school.
+the footer the end of school. The footer shows `–` for a day without a lesson.
 
 | Arg | Description |
 |---|---|
 | `child` | Required: the configured child |
 | `days` | Day columns from Monday, 1 to 7, default 5 |
 | `times` | `start` (default) or `range`: the gutter shows the start time, or start and end |
-| `breaks` | Gray bars between periods, default true; `false` removes them |
+| `breaks` | Gray bars between lessons, default true; `false` removes them |
 | `end` | Footer with the end of the last lesson per day, default true |
 
 ```yaml
@@ -124,7 +130,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 
 | Value | Type | Meaning |
 |---|---|---|
-| `today` | text | one line per run with the start time and the subject; a double period shows `2× Mathe` |
+| `today` | text | one line per lesson with the start time and the subject; a double lesson shows `2× Mathe` |
 | `tomorrow` | text | the same for the next day |
 
 Both take `child` as the value argument:

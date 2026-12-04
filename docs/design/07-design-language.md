@@ -124,7 +124,8 @@ header gauges on one side, the battery of the flow diagram on the other.
 lists. [`myskoda`](../plugins/myskoda.md) and [`prusalink`](../plugins/prusalink.md)
 use the scale, the meter and the secondary ink.
 [`calendar`](../plugins/calendar.md) uses the scale in the agenda and the week
-view; the month grid stays custom. [`dexcom`](../plugins/dexcom.md) uses the
+view; the month grid stays custom. [`timetable`](../plugins/timetable.md) uses
+the scale for its day list and week grid. [`dexcom`](../plugins/dexcom.md) uses the
 scale for its reading, graph and value rows. Its trend arrows, target band and
 child-friendly smileys stay custom
 ([ADR 0176](../adr/0176-child-friendly-signs.md)).

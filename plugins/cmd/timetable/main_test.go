@@ -104,6 +104,24 @@ func TestConfigureErrors(t *testing.T) {
 		"subject is a number": {"children": map[string]any{
 			"anna": map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{3}}},
 		}},
+		"top-level key": {"periods": []any{"08:00"}},
+		"empty child name": {"children": map[string]any{
+			" ": map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{"Mathe"}}},
+		}},
+		"child is not a map": {"children": map[string]any{"anna": "Mathe"}},
+		"day is not a list": {"children": map[string]any{
+			"anna": map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": "Mathe"}},
+		}},
+		"duration is a number": {"children": map[string]any{
+			"anna": map[string]any{"periods": []any{"08:00"}, "duration": 45, "week": map[string]any{"mon": []any{"Mathe"}}},
+		}},
+		"overlapping lessons": {"children": map[string]any{
+			"anna": map[string]any{"periods": []any{"08:00", "08:30"}, "duration": "45m", "week": map[string]any{"mon": []any{"Mathe", "Deutsch"}}},
+		}},
+		"duplicate child name": {"children": map[string]any{
+			"anna":  map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{"Mathe"}}},
+			" anna": map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{"Deutsch"}}},
+		}},
 	}
 	for name, cfg := range cases {
 		if err := (&timetable{}).Configure(cfg, &plugin.Request{}); err == nil {
@@ -360,6 +378,8 @@ func TestRenderTooSmall(t *testing.T) {
 		Widgets: []plugin.WidgetRequest{
 			{Widget: "day", Width: 20, Height: 10, Args: map[string]any{"child": "anna"}},
 			{Widget: "week", Width: 80, Height: 40, Args: map[string]any{"child": "anna"}},
+			{Widget: "day", Width: 60, Height: 438, Args: map[string]any{"child": "anna"}},
+			{Widget: "week", Width: 120, Height: 100, Args: map[string]any{"child": "anna"}},
 		},
 	}
 	m := plugin.Handle(p, req)
@@ -417,19 +437,153 @@ func TestEndTime(t *testing.T) {
 func TestRenderRange(t *testing.T) {
 	p := configured(t)
 	now := at(t, 2026, 12, 7, 9, 0)
-	for _, size := range [][2]int{{800, 240}, {400, 240}} {
+	render := func(args map[string]any) []byte {
 		m := plugin.Handle(p, &plugin.Request{
 			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
 			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 			Widgets: []plugin.WidgetRequest{{
-				Widget: "week", Width: size[0], Height: size[1],
-				Args:  map[string]any{"child": "anna", "times": "range", "breaks": false, "end": false},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+				Widget: "week", Width: 800, Height: 240,
+				Args: args, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
 			}},
 		})
 		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
-			t.Fatalf("%v: %+v", size, m)
+			t.Fatalf("%v: %+v", args, m)
 		}
+		return m.Widgets[0].PNG
+	}
+	start := render(map[string]any{"child": "anna"})
+	ranges := render(map[string]any{"child": "anna", "times": "range"})
+	if bytes.Equal(start, ranges) {
+		t.Error("times: range did not change the image")
+	}
+	noBreaks := render(map[string]any{"child": "anna", "breaks": false})
+	if bytes.Equal(start, noBreaks) {
+		t.Error("breaks: false did not change the image")
+	}
+	noEnd := render(map[string]any{"child": "anna", "end": false})
+	if bytes.Equal(start, noEnd) {
+		t.Error("end: false did not change the image")
+	}
+	lean := render(map[string]any{"child": "anna", "times": "range", "breaks": false, "end": false})
+	if bytes.Equal(ranges, lean) {
+		t.Error("breaks: false and end: false did not change the range image")
+	}
+}
+
+func TestRenderShortBreaks(t *testing.T) {
+	p := &timetable{}
+	cfg := plugin.Values{"children": map[string]any{
+		"short": map[string]any{
+			"periods": []any{"08:00", "08:50", "09:40", "10:30", "11:20", "12:10"},
+			"week":    map[string]any{"mon": []any{"Mathe", "Deutsch", "Englisch", "Sport", "Kunst", "Musik"}},
+		},
+	}}
+	if err := p.Configure(cfg, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	now := at(t, 2026, 12, 7, 9, 0)
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{
+			Widget: "week", Width: 800, Height: 219, Args: map[string]any{"child": "short"},
+			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+		}},
+	})
+	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestEnglish(t *testing.T) {
+	p := configured(t)
+	sunday := at(t, 2026, 12, 6, 9, 0)
+	if err := p.Prepare(&plugin.Request{Language: "en", Timezone: "Europe/Berlin", Now: sunday}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.dayLabel(sunday, sunday); got != "Today" {
+		t.Errorf("today label = %q", got)
+	}
+	if got := p.dayLabel(sunday.AddDate(0, 0, 1), sunday); got != "Tomorrow" {
+		t.Errorf("tomorrow label = %q", got)
+	}
+	if got := strings.Join(p.dayLines(p.children["anna"], 0, sunday), "\n"); got != "Weekend" {
+		t.Errorf("sunday lines = %q", got)
+	}
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "en", Timezone: "Europe/Berlin", Now: sunday,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{
+			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "anna"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+		},
+	})
+	if m.Error != "" || len(m.Widgets) != 2 {
+		t.Fatalf("%+v", m)
+	}
+	for i, res := range m.Widgets {
+		if res.Error != "" || len(res.PNG) == 0 {
+			t.Errorf("widget %d: %+v", i, res)
+		}
+	}
+}
+
+func TestFreeDay(t *testing.T) {
+	p := &timetable{}
+	cfg := plugin.Values{"children": map[string]any{
+		"free": map[string]any{
+			"periods": []any{"08:00", "08:45"},
+			"week":    map[string]any{"mon": []any{"", "-"}},
+		},
+	}}
+	if err := p.Configure(cfg, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	now := at(t, 2026, 12, 7, 9, 0)
+	if err := p.Prepare(&plugin.Request{Language: "de", Timezone: "Europe/Berlin", Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.dayLines(p.children["free"], 0, now), "\n"); got != "Kein Unterricht" {
+		t.Errorf("free day = %q", got)
+	}
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{
+			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "free"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "free", "days": 1},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+		},
+	})
+	if m.Error != "" || len(m.Widgets) != 2 {
+		t.Fatalf("%+v", m)
+	}
+	for i, res := range m.Widgets {
+		if res.Error != "" || len(res.PNG) == 0 {
+			t.Errorf("widget %d: %+v", i, res)
+		}
+	}
+}
+
+func TestValuesUnknown(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionValues, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Values: []string{"nope"}, ValueArgs: plugin.Values{"child": "anna"},
+	})
+	if m.Error == "" || !strings.Contains(m.Error, "unknown value") {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestMaxAgeWithoutNow(t *testing.T) {
+	p := configured(t)
+	if got := p.MaxAge(&plugin.Request{Timezone: "Europe/Berlin"}); got <= 0 {
+		t.Errorf("max_age without now = %s", got)
 	}
 }
 

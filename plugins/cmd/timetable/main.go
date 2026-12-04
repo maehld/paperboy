@@ -82,11 +82,11 @@ func (p *timetable) Describe() plugin.Description {
 	child := p.childArg()
 	days := map[string]plugin.Arg{
 		"child": child,
-		"days":  {Type: "int", Default: 1, Description: "days from today, 1 to 3"},
+		"days":  {Type: "int", Default: 1, Description: "days from today, 1 to 3 (clamped)"},
 	}
 	week := map[string]plugin.Arg{
 		"child": child,
-		"days":  {Type: "int", Default: 5, Description: "day columns from Monday, 1 to 7"},
+		"days":  {Type: "int", Default: 5, Description: "day columns from Monday, 1 to 7 (clamped)"},
 		"end":   {Type: "bool", Default: true, Description: "show the end of the last lesson below the grid"},
 		"times": {Type: "string", Default: "start", Description: "gutter: start time only, or start and end", Enum: []any{"start", "range"}},
 		"breaks": {Type: "bool", Default: true,
@@ -200,6 +200,11 @@ func parseChild(m map[string]any) (*child, error) {
 			return nil, errors.New("duration: expected 20m to 3h")
 		}
 		c.duration = int(d / time.Minute)
+	}
+	for i := 1; i < len(minutes); i++ {
+		if minutes[i] < minutes[i-1]+c.duration {
+			return nil, fmt.Errorf("periods: %s starts before %s ends", periods[i], periods[i-1])
+		}
 	}
 	raw, ok := m["week"].(map[string]any)
 	if !ok || len(raw) == 0 {

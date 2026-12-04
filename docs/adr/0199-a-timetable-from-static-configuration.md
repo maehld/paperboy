@@ -24,31 +24,32 @@ timetable has no rooms, teachers or exceptions in this first version.
 ## Decision
 
 1. **A separate plugin `timetable` with static configuration.** One config file
-   holds every child. A child has the start times of its periods, an optional
-   period length and a week from Monday to Sunday. The subjects are strings.
+   holds every child. A child has the start times of its lessons, an optional
+   lesson length and a week from Monday to Sunday. The subjects are strings.
 2. **The config is strict.** An unknown key, an unknown day, a time that is not
-   `HH:MM`, an unsorted time and a day with more subjects than periods are
-   errors with a hint. An empty subject, `-`, `–` or `—` is a free period. A
-   list may be shorter than the periods.
+   `HH:MM`, an unsorted time and a day with more subjects than lessons are
+   errors with a hint. An empty subject, `-`, `–` or `—` is a free lesson. A
+   list may be shorter than `periods`.
 3. **Two widgets.** `day` lists today and up to two following days with the
    time and the subject. `week` draws Monday to the selected day as a grid with
-   the period times in the left gutter. The heading of today is inverted. The
+   the lesson times in the left gutter. The heading of today is inverted. The
    gutter shows the start time by default; `times: range` adds the end time, and
    `breaks: false` and `end: false` drop the break bars and the footer. The
    example page uses this form.
-4. **Adjacent periods with the same subject merge when no break separates
+4. **Adjacent lessons with the same subject merge when no break separates
    them.** The week grid spans one cell over the rows and shows only the
    subject. The day list and the values show the start time and the number of
-   periods; a double period reads `2× Mathe`. A break is a gray bar in both
+   lessons; a double lesson reads `2× Mathe`. A break is a gray bar in both
    widgets by default, and its height follows the length of the break. A free
-   period ends a run.
+   lesson ends a run.
 5. **The current lesson is bold.** In the week grid it also carries a bar on
-   its left. A period lasts `duration` (default 45 minutes). The last period
-   uses the same length. A free period has no current lesson.
+   its left. A lesson lasts `duration` (default 45 minutes). The last lesson
+   uses the same length. A free lesson has no current lesson.
 
-6. **Values for text pages.** `today` and `tomorrow` answer one line per run
-   with the child as the value argument.
-7. **The cache ends at a period boundary or at local midnight.** The current
+6. **Values for text pages.** `today` and `tomorrow` answer one line per lesson;
+   adjacent equal lessons share a line with the count. The child is the value
+   argument.
+7. **The cache ends at a lesson boundary or at local midnight.** The current
    lesson and the day headings then change without a fixed refresh interval.
 
 The first version has no A/B weeks, no substitutions, no holidays and no
@@ -62,5 +63,5 @@ rooms or teachers. A later version can add them to the same config.
 - A holiday still shows the normal week. The operator removes the page from the
   plan, or deletes the subjects for that range when the plugin learns ranges.
 - The plugin is static, so it has no schedule event and no state. Paperboy
-  caches the widgets until the next period boundary.
+  caches the widgets until the next lesson boundary.
 - The example pages show one child as a week and two children as day lists.

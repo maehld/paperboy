@@ -119,8 +119,8 @@ func (c *child) subjectText(r run) string {
 	return r.subject
 }
 
-// dayLines is the text variant of the day widget: one line per period, with
-// the time range and the subject.
+// dayLines is the text variant of the day widget: one line per lesson, with
+// the start time and the subject.
 func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 	day := midnight(now).AddDate(0, 0, offset)
 	runs := c.runs(weekdayIndex(day))
@@ -286,6 +286,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		gutterSample = "00:00–00:00"
 	}
 	var lineH, headH, footH, gutter, colW, rowH int
+	breakPx := make([]int, rows)
 	for {
 		lineH = int(size*1.15 + 0.5)
 		headH = 2*lineH + pad
@@ -296,19 +297,21 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		gutter = render.Measure(gutterSample, size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
 		rowH = int(float64(area.Dy()-headH-footH) / (float64(rows) + gapUnits))
-		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 {
+		total := rows * rowH
+		for r := 0; r < rows-1; r++ {
+			breakPx[r] = 0
+			if showBreaks {
+				breakPx[r] = breakHeight(c.breakMinutes(r), c.duration, rowH)
+			}
+			total += breakPx[r]
+		}
+		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 && total <= area.Dy()-headH-footH {
 			break
 		}
 		if size <= floor {
 			return plugin.TooSmall(w)
 		}
 		size = max(size*0.9, floor)
-	}
-	breakPx := make([]int, rows)
-	if showBreaks {
-		for r := 0; r < rows-1; r++ {
-			breakPx[r] = breakHeight(c.breakMinutes(r), c.duration, rowH)
-		}
 	}
 
 	x0 := area.Min.X + gutter
