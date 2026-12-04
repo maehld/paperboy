@@ -14,7 +14,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .notice { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: var(--pb-text-sm); }
 textarea.block { width: 100%; min-height: 8rem; font: .8rem/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
 textarea.block.tall { min-height: 16rem; }
-.save { margin-top: .8rem; }
 dd { margin: 0; min-width: 0; word-break: break-word; }
 dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .2rem .6rem; margin: 0; font-size: var(--pb-text-sm); }
 dt { color: var(--pb-ink-muted); }
@@ -50,7 +49,6 @@ dt { color: var(--pb-ink-muted); }
       <h3>Config</h3>
       <textarea class="block tall" name="config" spellcheck="false" placeholder="caldav: https://caldav.icloud.com">{{.State.Form.Config}}</textarea>
     </section>
-    <button class="primary save" type="submit"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>
   </fieldset>
 </form>
 {{template "chrome-end"}}</body>
