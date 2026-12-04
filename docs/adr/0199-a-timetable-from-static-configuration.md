@@ -1,6 +1,6 @@
 # 0199: A timetable from static configuration
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; the `day` widget is superseded by [ADR 0200](0200-the-timetable-has-only-a-week-grid.md)
 - Date: 2026-12-04
 - Builds on: [ADR 0049](0049-plugin-widgets.md), [ADR 0111](0111-text-pages-from-plugin-values.md), [ADR 0120](0120-arguments-for-values.md), [ADR 0151](0151-a-shared-design-language-for-plugin-widgets.md)
 - Answers: issue #569

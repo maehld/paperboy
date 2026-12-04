@@ -27,7 +27,7 @@ Paperboy ships the plugins below. One zip per platform (`paperboy-plugins-linux-
 - [`pokedex`](pokedex.md) – a Pokémon card from [PokéAPI](https://pokeapi.co).
 - [`xkcd`](xkcd.md) – [xkcd](https://xkcd.com) comics.
 - [`countdown`](countdown.md) – days to a date, optionally with a progress bar.
-- [`timetable`](timetable.md) – a school timetable from static configuration: a day list and a week grid, with values for text pages.
+- [`timetable`](timetable.md) – a school timetable from static configuration: a week grid, with values for text pages.
 - [`rss`](rss.md) – RSS and Atom feeds as a list or as a single headline.
 - [`github`](github.md) – open issues, open pull requests, failed workflow runs and the commit history of GitHub repositories.
 - [`prusalink`](prusalink.md) – the state, progress and temperatures of a Prusa 3D printer from its local PrusaLink API.

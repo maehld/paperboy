@@ -230,12 +230,6 @@ func TestBreaks(t *testing.T) {
 	if got := c.breakMinutes(0); got != 0 {
 		t.Errorf("breakMinutes(0) = %d, want 0", got)
 	}
-	if got := c.gapMinutes(run{0, 1, "Mathe"}, run{2, 3, "Mathe"}); got != 15 {
-		t.Errorf("gapMinutes = %d, want 15", got)
-	}
-	if got := c.gapMinutes(run{0, 0, "Mathe"}, run{1, 1, "Mathe"}); got != 0 {
-		t.Errorf("contiguous gap = %d, want 0", got)
-	}
 	for _, tc := range []struct{ gap, row, want int }{
 		{0, 60, 0},
 		{5, 60, 7},
@@ -296,17 +290,9 @@ func TestDayLines(t *testing.T) {
 	}
 }
 
-func TestDayLabel(t *testing.T) {
+func TestDateLabels(t *testing.T) {
 	day := at(t, 2026, 12, 9, 0, 0)
-	today := at(t, 2026, 12, 7, 0, 0)
-	de := &timetable{lang: "de"}
-	if got := de.dayLabel(day, today); got != "Mi, 9.12." {
-		t.Errorf("German label = %q", got)
-	}
 	en := &timetable{lang: "en"}
-	if got := en.dayLabel(day, today); got != "Wed, Dec 9" {
-		t.Errorf("English label = %q", got)
-	}
 	if got := en.shortDate(day); got != "Dec 9" {
 		t.Errorf("English date = %q", got)
 	}
@@ -403,16 +389,14 @@ func TestRenderViaProtocol(t *testing.T) {
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
 		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "anna", "days": 2},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
-			{Widget: "day", Width: 800, Height: 60, Args: map[string]any{"child": "ben", "days": 1},
+			{Widget: "week", Width: 400, Height: 440, Args: map[string]any{"child": "ben", "days": 1, "start": "today"},
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 		},
 	}
 	m := plugin.Handle(p, req)
-	if m.Error != "" || len(m.Widgets) != 3 {
+	if m.Error != "" || len(m.Widgets) != 2 {
 		t.Fatalf("%+v", m)
 	}
 	for i, res := range m.Widgets {
@@ -450,9 +434,7 @@ func TestRenderTooSmall(t *testing.T) {
 		Action: plugin.ActionRender, Levels: 2, Language: "de", Timezone: "Europe/Berlin", Now: now,
 		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "day", Width: 20, Height: 10, Args: map[string]any{"child": "anna"}},
 			{Widget: "week", Width: 80, Height: 40, Args: map[string]any{"child": "anna"}},
-			{Widget: "day", Width: 60, Height: 438, Args: map[string]any{"child": "anna"}},
 			{Widget: "week", Width: 120, Height: 100, Args: map[string]any{"child": "anna"}},
 		},
 	}
@@ -471,7 +453,7 @@ func TestRenderArgs(t *testing.T) {
 		Action: plugin.ActionRender, Levels: 2, Language: "de", Timezone: "Europe/Berlin", Now: now,
 		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "carla"}},
+			{Widget: "week", Width: 400, Height: 240, Args: map[string]any{"child": "carla"}},
 			{Widget: "nope", Width: 400, Height: 240},
 			{Widget: "week", Width: 400, Height: 240, Args: map[string]any{"child": "anna", "days": 99}},
 		},
@@ -575,12 +557,6 @@ func TestEnglish(t *testing.T) {
 	if err := p.Prepare(&plugin.Request{Language: "en", Timezone: "Europe/Berlin", Now: sunday}); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.dayLabel(sunday, sunday); got != "Today" {
-		t.Errorf("today label = %q", got)
-	}
-	if got := p.dayLabel(sunday.AddDate(0, 0, 1), sunday); got != "Tomorrow" {
-		t.Errorf("tomorrow label = %q", got)
-	}
 	if got := strings.Join(p.dayLines(p.children["anna"], 0, sunday), "\n"); got != "Weekend" {
 		t.Errorf("sunday lines = %q", got)
 	}
@@ -588,13 +564,11 @@ func TestEnglish(t *testing.T) {
 		Action: plugin.ActionRender, Levels: 4, Language: "en", Timezone: "Europe/Berlin", Now: sunday,
 		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 		},
 	})
-	if m.Error != "" || len(m.Widgets) != 2 {
+	if m.Error != "" || len(m.Widgets) != 1 {
 		t.Fatalf("%+v", m)
 	}
 	for i, res := range m.Widgets {
@@ -626,13 +600,11 @@ func TestFreeDay(t *testing.T) {
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
 		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "free"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "free", "days": 1},
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 		},
 	})
-	if m.Error != "" || len(m.Widgets) != 2 {
+	if m.Error != "" || len(m.Widgets) != 1 {
 		t.Fatalf("%+v", m)
 	}
 	for i, res := range m.Widgets {
@@ -682,6 +654,52 @@ func TestWeekStart(t *testing.T) {
 	}
 	if _, err := weekStart(friday, "nope"); err == nil {
 		t.Error("unknown start accepted")
+	}
+}
+
+// TestRenderFreeColumn guards the "Frei" word: a day without a lesson keeps
+// its column, and the body of that column carries ink away from the lines.
+func TestRenderFreeColumn(t *testing.T) {
+	p := &timetable{}
+	cfg := plugin.Values{"children": map[string]any{
+		"frei": map[string]any{
+			"periods": []any{"08:00"},
+			"week":    map[string]any{"fri": []any{"Mathe"}},
+		},
+	}}
+	if err := p.Configure(cfg, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	friday := at(t, 2026, 12, 4, 9, 0)
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: friday,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{
+			Widget: "week", Width: 800, Height: 438,
+			Args:  map[string]any{"child": "frei", "start": "fri", "days": 2},
+			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+		}},
+	})
+	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" {
+		t.Fatalf("%+v", m)
+	}
+	img, err := png.Decode(bytes.NewReader(m.Widgets[0].PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second column is Saturday. Scan its body between the heading and the
+	// footer, away from the grid lines.
+	b := img.Bounds()
+	ink := 0
+	for y := b.Dy() * 45 / 100; y < b.Dy()*75/100; y++ {
+		for x := b.Dx() * 60 / 100; x < b.Dx()-10; x++ {
+			if r, g, bl, _ := img.At(x, y).RGBA(); r+g+bl < 3*0x8000 {
+				ink++
+			}
+		}
+	}
+	if ink == 0 {
+		t.Error("the free day column is blank")
 	}
 }
 
@@ -762,11 +780,9 @@ func TestRenderMultiline(t *testing.T) {
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna", "start": "today"},
 				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
-			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
 		},
 	})
-	if m.Error != "" || len(m.Widgets) != 3 {
+	if m.Error != "" || len(m.Widgets) != 2 {
 		t.Fatalf("%+v", m)
 	}
 	for i, res := range m.Widgets {
@@ -782,7 +798,7 @@ func TestDescribe(t *testing.T) {
 	if d.Title != "Timetable" || d.Version == "" {
 		t.Fatalf("%+v", d)
 	}
-	if len(d.Widgets) != 2 || len(d.Values) != 2 {
+	if len(d.Widgets) != 1 || len(d.Values) != 2 {
 		t.Fatalf("widgets %d values %d", len(d.Widgets), len(d.Values))
 	}
 	child := d.Widgets[0].Args["child"]
@@ -811,9 +827,7 @@ func TestCurrentLessonChangesImage(t *testing.T) {
 	}
 	lesson := at(t, 2026, 12, 7, 8, 10)
 	noLesson := at(t, 2026, 12, 7, 9, 40)
-	for _, widget := range []string{"day", "week"} {
-		if bytes.Equal(render(lesson, widget), render(noLesson, widget)) {
-			t.Errorf("%s: the current lesson did not change the image", widget)
-		}
+	if bytes.Equal(render(lesson, "week"), render(noLesson, "week")) {
+		t.Error("the current lesson did not change the image")
 	}
 }

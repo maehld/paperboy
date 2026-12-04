@@ -15,7 +15,7 @@ import (
 
 // run is a subject over one or more consecutive periods. Two periods with the
 // same subject and no break become one run, so the week grid draws one cell and
-// the day list one line.
+// a value one line.
 type run struct {
 	first, last int
 	subject     string
@@ -55,11 +55,6 @@ func (c *child) breakMinutes(i int) int {
 		return 0
 	}
 	return max(c.minutes[i+1]-(c.minutes[i]+c.duration), 0)
-}
-
-// gapMinutes is the length of the break between two runs.
-func (c *child) gapMinutes(prev, next run) int {
-	return max(c.minutes[next.first]-(c.minutes[prev.last]+c.duration), 0)
 }
 
 // endTime is the end of the last lesson of a day, or "–" for a free day.
@@ -104,15 +99,15 @@ func (c *child) currentPeriod(t time.Time) int {
 	return -1
 }
 
-// startTime is the start of the run. The day list shows it with the number of
+// startTime is the start of the run. The values show it with the number of
 // periods, because a merged run ends at the last period.
 func (c *child) startTime(r run) string {
 	return c.periods[r.first]
 }
 
 // subjectText is the subject with its period count when a run covers more than
-// one period: "2× Mathe". A line break becomes a space, because the day list
-// and the values carry one line per lesson.
+// one period: "2× Mathe". A line break becomes a space, because the values
+// carry one line per lesson.
 func (c *child) subjectText(r run) string {
 	subject := strings.ReplaceAll(r.subject, "\n", " ")
 	if n := r.last - r.first + 1; n > 1 {
@@ -121,8 +116,8 @@ func (c *child) subjectText(r run) string {
 	return subject
 }
 
-// dayLines is the text variant of the day widget: one line per lesson, with
-// the start time and the subject.
+// dayLines is the text variant of a day: one line per lesson, with the start
+// time and the subject.
 func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 	day := midnight(now).AddDate(0, 0, offset)
 	runs := c.runs(weekdayIndex(day))
@@ -136,110 +131,11 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 	return out
 }
 
-// day draws the timetable of today and the following days as a list: a day
-// heading, then one line per period with the time and the subject. Consecutive
-// periods with the same subject share one line when no break separates them; a
-// break is a gray bar. The current lesson is bold.
-func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	area := img.Rect.Inset(w.Style.Padding)
-	if area.Dx() < 60 || area.Dy() < 24 {
-		return plugin.TooSmall(w)
-	}
-	c, err := p.childFor(w.Arg())
-	if err != nil {
-		return err
-	}
-	days := min(max(w.Arg().Int("days", 1), 1), 3)
-	now := p.now.In(p.loc)
-	today := midnight(now)
-
-	type plan struct {
-		day     time.Time
-		runs    []run
-		gaps    []int // gaps[i] is the length of the break before runs[i], in minutes
-		current int
-	}
-	plans := make([]plan, days)
-	lines := 0
-	for i := range plans {
-		day := today.AddDate(0, 0, i)
-		runs := c.runs(weekdayIndex(day))
-		gaps := make([]int, len(runs))
-		for j := 1; j < len(runs); j++ {
-			gaps[j] = c.gapMinutes(runs[j-1], runs[j])
-		}
-		plans[i] = plan{day: day, runs: runs, gaps: gaps, current: -1}
-		if i == 0 {
-			plans[i].current = c.currentPeriod(now)
-		}
-		lines++
-		if len(runs) == 0 {
-			lines++
-			continue
-		}
-		for j := range runs {
-			if gaps[j] > 0 {
-				lines++
-			}
-			lines++
-		}
-	}
-
-	scale := design.NewScale(req.TextPx(w), area.Dy())
-	lineH := area.Dy() / lines
-	size := max(min(scale.Body, float64(lineH)*0.62), req.PtPx(6.3), float64(render.MinSize))
-	if float64(lineH) < size*1.1 {
-		return plugin.TooSmall(w)
-	}
-	whenW := 0
-	for _, plan := range plans {
-		for _, r := range plan.runs {
-			whenW = max(whenW, render.Measure(c.startTime(r), size, true))
-		}
-	}
-	gap := 0
-	if whenW > 0 {
-		gap = int(size * 0.6)
-		whenW += gap
-		if area.Dx()-whenW < 20 {
-			return plugin.TooSmall(w)
-		}
-	}
-
-	y := area.Min.Y
-	for i, plan := range plans {
-		if i > 0 && w.Style.Rule > 0 {
-			render.HLine(img, area.Min.X, y, area.Max.X, w.Style.Rule)
-		}
-		render.TextAt(img, p.dayLabel(plan.day, today), area.Min.X, centered(y, lineH, size), size, true, color.Black, render.Left)
-		y += lineH
-		if len(plan.runs) == 0 {
-			render.TextAt(img, p.noSchool(plan.day), area.Min.X, centered(y, lineH, size), size, false, color.Black, render.Left)
-			y += lineH
-			continue
-		}
-		for j, r := range plan.runs {
-			if j > 0 && plan.gaps[j] > 0 {
-				h := min(breakHeight(plan.gaps[j], c.duration, lineH), lineH)
-				top := y + (lineH-h)/2
-				render.Fill(img, image.Rect(area.Min.X, top, area.Max.X, top+h), "shade")
-				y += lineH
-			}
-			bold := plan.current >= r.first && plan.current <= r.last
-			base := centered(y, lineH, size)
-			render.TextAt(img, c.startTime(r), area.Min.X+whenW-gap, base, size, true, color.Black, render.Right)
-			textW := max(area.Dx()-whenW, 1)
-			render.TextAt(img, render.Ellipsize(c.subjectText(r), size, bold, textW), area.Min.X+whenW, base, size, bold, color.Black, render.Left)
-			y += lineH
-		}
-	}
-	return nil
-}
-
 // week draws the selected days as a grid: the weekday and date as the heading,
 // the period times in the left gutter and the subjects in the cells. The first
-// column is the start day or today. Today's heading is inverted, and the cell of
-// the current lesson is bold with a bar on its left. Adjacent equal subjects
+// column is the start day or today. A day without a lesson keeps its column and
+// shows "Frei" across the whole body. Today's heading is inverted, and the cell
+// of the current lesson is bold with a bar on its left. Adjacent equal subjects
 // span one cell when no break separates them; a break is a gray bar across the
 // grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
@@ -259,14 +155,15 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		return err
 	}
 
+	columns := make([]time.Time, n)
 	runs := make([][]run, n)
 	rows := 0
 	todayCol := -1
 	lineRatio := 1.0
-	for i := range runs {
-		day := first.AddDate(0, 0, i)
-		runs[i] = c.runs(weekdayIndex(day))
-		if day.Equal(today) {
+	for i := range columns {
+		columns[i] = first.AddDate(0, 0, i)
+		runs[i] = c.runs(weekdayIndex(columns[i]))
+		if columns[i].Equal(today) {
 			todayCol = i
 		}
 		for _, r := range runs[i] {
@@ -294,7 +191,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	showEnd := w.Arg().Bool("end", true)
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
-	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
+	scale := design.NewScale(req.TextPx(w), area.Dy())
+	size := max(scale.Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
 	gutterSample := "00:00"
 	if ranges {
@@ -354,7 +252,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 	// Headings: weekday and date, today inverted.
 	for i := range n {
-		day := first.AddDate(0, 0, i)
+		day := columns[i]
 		cell := image.Rect(x0+i*colW, area.Min.Y, x0+(i+1)*colW, gridTop)
 		ink := color.Color(color.Black)
 		if day.Equal(today) {
@@ -390,6 +288,22 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			label += "–" + clock(c.minutes[r]+c.duration)
 		}
 		render.TextAt(img, label, x0-pad, ys[r]+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
+	}
+
+	// A day without a lesson keeps its column. White out the lines and break
+	// bars inside it, then write "Frei" across the whole body.
+	for i := range n {
+		if len(runs[i]) > 0 {
+			continue
+		}
+		body := image.Rect(x0+i*colW+1, gridTop, x0+(i+1)*colW-1, ys[rows])
+		render.FillColor(img, body, color.White)
+		render.VLine(img, x0+i*colW, gridTop, ys[rows], 1)
+		render.VLine(img, x0+(i+1)*colW, gridTop, ys[rows], 1)
+		emptySize := max(min(scale.Hero, float64(body.Dy())*0.6), floor)
+		base := body.Min.Y + body.Dy()/2 + int(emptySize*0.36)
+		render.Text(img, p.text("Frei", "Free"), body.Min.X+body.Dx()/2, base,
+			render.Style{Size: emptySize, Bold: true, Shrink: true}, body.Dx()-2*pad, color.Black, render.Center)
 	}
 
 	bar := max(2, int(size/5))
@@ -455,11 +369,6 @@ func weekStart(today time.Time, start string) (time.Time, error) {
 	return today.AddDate(0, 0, day-weekdayIndex(today)), nil
 }
 
-// centered is the text baseline of one line that starts at top.
-func centered(top, lineH int, size float64) int {
-	return top + lineH/2 + int(size*0.36)
-}
-
 func midnight(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
@@ -484,20 +393,6 @@ func (p *timetable) shortDate(day time.Time) string {
 		return fmt.Sprintf("%d.%d.", day.Day(), int(day.Month()))
 	}
 	return fmt.Sprintf("%s %d", day.Month().String()[:3], day.Day())
-}
-
-// dayLabel names a day of the day widget.
-func (p *timetable) dayLabel(day, today time.Time) string {
-	switch {
-	case day.Equal(today):
-		return p.text("Heute", "Today")
-	case day.Equal(today.AddDate(0, 0, 1)):
-		return p.text("Morgen", "Tomorrow")
-	}
-	if p.lang == "de" {
-		return fmt.Sprintf("%s, %d.%d.", p.weekday(day), day.Day(), int(day.Month()))
-	}
-	return fmt.Sprintf("%s, %s %d", p.weekday(day), day.Month().String()[:3], day.Day())
 }
 
 // noSchool is the message of a day without a subject.

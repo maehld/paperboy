@@ -145,7 +145,7 @@ Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in 
 | [`unifi`](../plugins/unifi.md) | UniFi controller integration API and the private `stat/health` | `status`, values `state`, `clients`, `devices`, `offline`, `worst`, `latency` |
 | [`xkcd`](../plugins/xkcd.md) | xkcd | `comic` |
 | [`countdown`](../plugins/countdown.md) | none, every date is an argument | `countdown` |
-| [`timetable`](../plugins/timetable.md) | none, the subjects are in the plugin config | `day`, `week`, values `today`, `tomorrow` |
+| [`timetable`](../plugins/timetable.md) | none, the subjects are in the plugin config | `week`, values `today`, `tomorrow` |
 | [`pokedex`](../plugins/pokedex.md) | PokéAPI | `card` |
 | [`armory`](../plugins/armory.md) | Blizzard profile API and Raider.IO | `character`, `portrait`, `stats`, `mythic`, `raid`, `gear`, values `name`, `level`, `class`, `spec`, `guild`, `item-level`, `achievements`, `mythic-score`, `raid-progress`, `last-login` |
 

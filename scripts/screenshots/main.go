@@ -81,7 +81,6 @@ var widgetArgs = map[string]map[string]string{
 	"fuel/history":        {"span": "24h", "mark": "both"},
 	"paperboy/header":     {"title": "Übersicht"},
 	"paperboy/title":      {"title": "Übersicht"},
-	"timetable/day":       {"child": "anna", "days": "2"},
 	"timetable/week":      {"child": "anna"},
 	"weather/hours":       {"mark": "both"},
 }
