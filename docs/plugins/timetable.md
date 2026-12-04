@@ -94,12 +94,14 @@ heading of today is inverted. The left gutter shows the start time of each
 period. Adjacent periods with the same subject and no break share one cell that
 spans the rows. A break between two periods is a gray bar across the grid; its
 height follows the length of the break. The cell of the current lesson is bold
-and carries a bar on its left.
+and carries a bar on its left. A footer shows the end of the last lesson for
+each day; `end: false` hides it. A day without a lesson shows `–`.
 
 | Arg | Description |
 |---|---|
 | `child` | Required: the configured child |
 | `days` | Day columns from Monday, 1 to 7, default 5 |
+| `end` | Show the end of the last lesson below the grid, default true |
 
 ```yaml
 cells:

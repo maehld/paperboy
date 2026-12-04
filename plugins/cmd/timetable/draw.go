@@ -62,6 +62,15 @@ func (c *child) gapMinutes(prev, next run) int {
 	return max(c.minutes[next.first]-(c.minutes[prev.last]+c.duration), 0)
 }
 
+// endTime is the end of the last lesson of a day, or "–" for a free day.
+func (c *child) endTime(runs []run) string {
+	if len(runs) == 0 {
+		return "–"
+	}
+	end := c.minutes[runs[len(runs)-1].last] + c.duration
+	return fmt.Sprintf("%02d:%02d", end/60%24, end%60)
+}
+
 // breakHeight maps a break to pixels on the time axis, at least two pixels.
 func breakHeight(gap, duration, row int) int {
 	if gap <= 0 || duration <= 0 || row <= 0 {
@@ -260,16 +269,21 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	}
 
 	// Shrink the type until the grid fits, but never below the page's minimum.
+	showEnd := w.Arg().Bool("end", true)
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
 	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
-	var lineH, headH, gutter, colW, rowH int
+	var lineH, headH, footH, gutter, colW, rowH int
 	for {
 		lineH = int(size*1.15 + 0.5)
 		headH = 2*lineH + pad
+		footH = 0
+		if showEnd {
+			footH = lineH
+		}
 		gutter = render.Measure("00:00", size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
-		rowH = int(float64(area.Dy()-headH) / (float64(rows) + gapUnits))
+		rowH = int(float64(area.Dy()-headH-footH) / (float64(rows) + gapUnits))
 		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 {
 			break
 		}
@@ -354,6 +368,20 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			base := cell.Min.Y + cell.Dy()/2 + int(size*0.36)
 			text := render.Ellipsize(r.subject, size, bold, width)
 			render.TextAt(img, text, x+width/2, base, size, bold, color.Black, render.Center)
+		}
+	}
+	if showEnd {
+		footTop := ys[rows]
+		render.HLine(img, area.Min.X, footTop, x0+gridW, 1)
+		for i := 0; i <= n; i++ {
+			render.VLine(img, x0+i*colW, footTop, footTop+footH, 1)
+		}
+		render.HLine(img, area.Min.X, footTop+footH, x0+gridW, 1)
+		base := footTop + footH/2 + int(size*0.36)
+		render.TextAt(img, p.text("Ende", "End"), x0-pad, base, size, true, color.Black, render.Right)
+		for i := 0; i < n; i++ {
+			cx := x0 + i*colW + colW/2
+			render.Text(img, c.endTime(runs[i]), cx, base, render.Style{Size: size, Bold: true, Shrink: true}, colW-2, color.Black, render.Center)
 		}
 	}
 	return nil

@@ -395,6 +395,25 @@ func TestRenderArgs(t *testing.T) {
 	}
 }
 
+func TestEndTime(t *testing.T) {
+	p := configured(t)
+	anna := p.children["anna"]
+	cases := []struct {
+		day  int
+		want string
+	}{
+		{0, "11:15"}, // Monday ends with the fourth period
+		{1, "11:15"},
+		{5, "08:45"}, // Saturday has one period
+		{6, "–"},     // Sunday has no lesson
+	}
+	for _, tc := range cases {
+		if got := anna.endTime(anna.runs(tc.day)); got != tc.want {
+			t.Errorf("endTime(day %d) = %q, want %q", tc.day, got, tc.want)
+		}
+	}
+}
+
 func TestDescribe(t *testing.T) {
 	p := configured(t)
 	d := p.Describe()

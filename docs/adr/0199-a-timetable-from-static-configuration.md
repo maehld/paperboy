@@ -32,7 +32,9 @@ timetable has no rooms, teachers or exceptions in this first version.
    list may be shorter than the periods.
 3. **Two widgets.** `day` lists today and up to two following days with the
    time and the subject. `week` draws Monday to the selected day as a grid with
-   the period times in the left gutter. The heading of today is inverted.
+   the period times in the left gutter. The heading of today is inverted. A
+   footer shows the end of the last lesson per day; the `end` argument hides
+   it.
 4. **Adjacent periods with the same subject merge when no break separates
    them.** The week grid spans one cell over the rows and shows only the
    subject. The day list and the values show the start time and the number of
