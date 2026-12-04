@@ -200,7 +200,7 @@ func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
 		p := tallyPlan{height: height}
 		p.stroke = max(rule, int(math.Round(float64(height)*0.10)))
 		p.step = max(int(math.Round(float64(height)*0.26)), p.stroke+2)
-		p.groupGap = max(int(math.Round(float64(height)*0.45)), p.stroke*2)
+		p.groupGap = max(int(math.Round(float64(height)*0.60)), p.stroke*2)
 		p.rowGap = max(int(math.Round(float64(height)*0.40)), p.stroke*2)
 		groupW := 3*p.step + p.stroke
 		over := markOverhang(p)
@@ -252,9 +252,9 @@ func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int) bool {
 }
 
 // markOverhang is how far the across stroke runs past the uprights at each
-// side.
+// side, so the stroke does not merge with the uprights in the corners.
 func markOverhang(p tallyPlan) int {
-	return max(p.stroke, p.step/3)
+	return max(p.stroke*2, p.step)
 }
 
 // drawMarkGroup paints one group: count upright strokes and, for five marks,
