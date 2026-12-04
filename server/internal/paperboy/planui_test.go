@@ -216,6 +216,43 @@ refresh:
 	}
 }
 
+// TestPlanEditorKeepsShow carries show: once through the API and writes it on
+// save (ADR 0200).
+func TestPlanEditorKeepsShow(t *testing.T) {
+	s := planEditorServer(t)
+	writePlanFile(t, s, "tour", `
+pages: [solar, lcd]
+triggers:
+  - when: { value: dexcom/state, is: low }
+    page: solar
+    show: once
+`)
+	var read struct {
+		Hash string     `json:"hash"`
+		Plan *plan.Plan `json:"plan"`
+	}
+	rec := request(t, s, http.MethodGet, "/api/plans/tour", nil, &read)
+	if rec.Code != http.StatusOK || read.Plan == nil {
+		t.Fatalf("read: %d %s", rec.Code, rec.Body)
+	}
+	if read.Plan.Triggers[0].Show != plan.ShowOnce {
+		t.Fatalf("show: %+v", read.Plan.Triggers)
+	}
+	if !strings.Contains(rec.Body.String(), `"show":"once"`) {
+		t.Fatalf("the API lost the show mode: %s", rec.Body)
+	}
+	if rec := request(t, s, http.MethodPut, "/api/plans/tour", planSave{Hash: read.Hash, Plan: read.Plan}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	data, err := os.ReadFile(filepath.Join(s.config().Plans, "tour.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "show: once") {
+		t.Fatalf("saved plan misses the show mode:\n%s", data)
+	}
+}
+
 // TestPlanEditorWarnsAboutOldKeys reads the keys that visible replaces, warns
 // about them and writes the new form on the next save (ADR 0192).
 func TestPlanEditorWarnsAboutOldKeys(t *testing.T) {

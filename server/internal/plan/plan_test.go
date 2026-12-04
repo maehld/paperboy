@@ -235,6 +235,38 @@ func TestAlertModes(t *testing.T) {
 	}
 }
 
+// TestShowModes reads once and always and treats the missing key as always
+// (ADR 0200).
+func TestShowModes(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		want ShowMode
+	}{
+		{"", ShowAlways},
+		{"show: always", ShowAlways},
+		{"show: once", ShowOnce},
+	} {
+		p := parse(t, "pages: [a]\ntriggers:\n  - when: {value: x/y, is: ok}\n    page: a\n    "+tc.key+"\n")
+		if got := p.Triggers[0].Show; got != tc.want {
+			t.Fatalf("%q: got %q, want %q", tc.key, got, tc.want)
+		}
+	}
+	if err := parseErr(t, "pages: [a]\ntriggers:\n  - when: {value: x/y, is: ok}\n    page: a\n    show: repeat\n"); !strings.Contains(err, "always or once") {
+		t.Fatalf("show: %v", err)
+	}
+	// The editor API accepts the explicit always and maps it to the default.
+	var mode ShowMode
+	if err := json.Unmarshal([]byte(`"always"`), &mode); err != nil || mode != ShowAlways {
+		t.Fatalf("json always: %q %v", mode, err)
+	}
+	if err := json.Unmarshal([]byte(`"once"`), &mode); err != nil || mode != ShowOnce {
+		t.Fatalf("json once: %q %v", mode, err)
+	}
+	if err := json.Unmarshal([]byte(`"repeat"`), &mode); err == nil {
+		t.Fatal("json repeat: expected an error")
+	}
+}
+
 func TestInterval(t *testing.T) {
 	p := parse(t, samplePlan)
 	for _, tc := range []struct {

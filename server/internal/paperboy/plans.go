@@ -457,6 +457,7 @@ type planResolution struct {
 	plan    *plan.Plan
 	err     error
 	trigger string // page of the first matching trigger that fits; "" = none
+	show    plan.ShowMode
 	alert   plan.AlertMode
 	fit     map[string]string // declared page → reason it does not fit ("" = fits)
 	noted   map[string]string // pages worth a skip line: visible pages and trigger targets
@@ -493,7 +494,7 @@ func (s *Server) resolvePlan(cfg *Config, d *Device, now time.Time, values plan.
 		if r.fit[tr.Page] != "" {
 			continue // the page does not fit; the next matching trigger may
 		}
-		r.trigger, r.alert = tr.Page, tr.Alert
+		r.trigger, r.show, r.alert = tr.Page, tr.Show, tr.Alert
 		break
 	}
 	return r
@@ -538,6 +539,23 @@ func (r planResolution) resolve(name string, pages []string, mode plan.RefreshMo
 		}
 	}
 	return pages[0]
+}
+
+// leaveTrigger picks the page a show: once trigger leaves after its first sync
+// (ADR 0200). It resolves against the rotation without the trigger page, so a
+// visible trigger page also gives way. The trigger page stays when it is the
+// only page of the rotation.
+func (r planResolution) leaveTrigger(trigger string, pages []string, mode plan.RefreshMode, before string) string {
+	candidates := make([]string, 0, len(pages))
+	for _, name := range pages {
+		if name != trigger {
+			candidates = append(candidates, name)
+		}
+	}
+	if len(candidates) == 0 {
+		return trigger
+	}
+	return r.resolve(trigger, candidates, mode, before)
 }
 
 // nextAfter finds the next page of the list after name in the plan's declared
@@ -633,11 +651,30 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	// (ADR 0133), and a page that left the list is resolved by the mode.
 	st.PageName = res.resolve(st.PageName, pages, mode, st.PageBeforeTrigger)
 	alert := false
+	if buttonInput {
+		// A button ends a one-shot; the page stays where the user leaves it.
+		st.TriggerShown = false
+	}
 	if !paused {
-		if trigger != "" && trigger != prev && slices.Contains(base, st.PageName) {
+		started := trigger != "" && trigger != prev
+		if started && slices.Contains(base, st.PageName) && st.PageName != trigger {
 			// The page this trigger displaces, for on_refresh: current.
 			st.PageBeforeTrigger = st.PageName
 		}
+		// A show: once trigger remembers that its page still waits for the
+		// restore. A button ends the one-shot; another trigger clears the
+		// flag (ADR 0200).
+		switch {
+		case trigger == "":
+			st.TriggerShown = false
+		case started:
+			st.TriggerShown = res.show == plan.ShowOnce
+		case res.show != plan.ShowOnce:
+			st.TriggerShown = false
+		}
+		// A spent show: once trigger no longer forces the page, so the refresh
+		// mode pages the rotation again.
+		force := trigger != "" && (res.show != plan.ShowOnce || started || st.TriggerShown)
 		switch {
 		case len(buttons) > 0:
 			// Button roles apply in order (ADR 0042): presses made while the
@@ -658,8 +695,15 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		case buttonInput:
 			// A home press keeps the served page, also while a trigger is
 			// active (ADR 0161).
-		case trigger != "":
-			st.PageName = trigger
+		case force:
+			if res.show == plan.ShowOnce && !started {
+				if st.PageName == trigger {
+					st.PageName = res.leaveTrigger(trigger, base, mode, st.PageBeforeTrigger)
+				}
+				st.TriggerShown = false
+			} else {
+				st.PageName = trigger
+			}
 		case timed && !firstContact && !missing:
 			// Only a timed refresh pages on its own (ADR 0130); a touch or a
 			// retried event never does. A page that just left the list was

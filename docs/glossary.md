@@ -41,8 +41,9 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **visible page** | A page of a plan that the rotation contains at the moment: `visible` gives it `always`, `never` or windows; a trigger shows a page that is not visible | shown page, hidden page |
 | **on_refresh** | What a timed refresh shows: `cycle`, `first` or `current`; a refresh window may override the plan value inside its window, and the mode resolves a page that left the list | rotate, paging mode |
 | **refresh window** | A refresh entry: a window, its `interval` and optionally its `on_refresh`; the next edge that changes either caps the sleep | slot, period |
-| **trigger** | One entry of a plan: conditions in `when`, a target page and an optional `alert`, in order | rule, alert rule |
-| **alert** | A signal through the device: a trigger's `once` when it starts and `refresh` on every sync without input while it holds, or a manual request that waits for the next sync; the device decides between beep, LED and backlight | alarm, tone, beep |
+| **trigger** | One entry of a plan: conditions in `when`, a target page, a `show` mode and an optional `alert`, in order | rule, alert rule |
+| **show** | When a trigger brings its page to the front: `always` on every sync without a button role, `once` only on the sync that starts it; a once page stays in the extended list while the trigger holds | trigger mode, page mode |
+| **alert** | A signal through the device: a trigger's `once` when it starts and `refresh` on every timed sync while it holds, or a manual request that waits for the next sync; the device decides between beep, LED and backlight | alarm, tone, beep |
 | **alert_methods** | The methods a device may use for an alert: a list of `beep` and `blink`; omitted or empty = silent | outputs, signals |
 | **condition** | One test of a trigger: an enum value with `is`, or the plan value `weekday`, `time` or `date` with its window or range | predicate, expression, data blocker |
 | **plan value** | `weekday`, `time` or `date`: a value the plan reads from the local moment, so a condition needs no plugin | built-in value |

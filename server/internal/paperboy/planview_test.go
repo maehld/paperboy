@@ -113,6 +113,24 @@ func TestPlanViewShowsTrigger(t *testing.T) {
 	}
 }
 
+// TestPlanViewShowsShowOnce names a one-shot trigger (ADR 0200).
+func TestPlanViewShowsShowOnce(t *testing.T) {
+	s, _ := planServer(t, `
+pages: [eins, {page: alarm, visible: never}]
+triggers:
+  - when: { value: fake/state, is: low }
+    page: alarm
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
+	if !strings.Contains(body, "show once") {
+		t.Fatalf("plan view misses the show mode: %s", body)
+	}
+}
+
 // TestPlanViewSkippedAndBrokenPages shows why a page is not drawn.
 func TestPlanViewSkippedAndBrokenPages(t *testing.T) {
 	s, _ := planServer(t, "pages: [eins, fehlt, kaputt]\n")

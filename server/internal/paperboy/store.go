@@ -24,15 +24,18 @@ type deviceState struct {
 	Trigger  string `json:"trigger,omitempty"`   // page a trigger shows right now (ADR 0158)
 	// PageBeforeTrigger is the page the trigger displaced, for on_refresh:
 	// current when the trigger page leaves the list again (ADR 0158).
-	PageBeforeTrigger string    `json:"page_before_trigger,omitempty"`
-	FirstSeen         time.Time `json:"first_seen,omitzero"`
-	LastSeen          time.Time `json:"last_seen,omitzero"`
-	ClientIP          string    `json:"client_ip,omitempty"` // source address of the last register, sync or text poll
-	BatteryVoltage    string    `json:"battery_voltage,omitempty"`
-	BatteryPercent    *float64  `json:"battery_percent,omitempty"`  // fuel gauge, if the hardware has one
-	BatteryMAH        *float64  `json:"battery_mah,omitempty"`      // remaining capacity from the fuel gauge
-	BatteryMA         *float64  `json:"battery_ma,omitempty"`       // current from the fuel gauge, positive while charging
-	BatteryCharging   *bool     `json:"battery_charging,omitempty"` // charger's own state (e.g. the Sticky's STAT pin)
+	PageBeforeTrigger string `json:"page_before_trigger,omitempty"`
+	// TriggerShown marks a show: once trigger whose page waits for its restore
+	// on the next sync without a button role (ADR 0200).
+	TriggerShown    bool      `json:"trigger_shown,omitempty"`
+	FirstSeen       time.Time `json:"first_seen,omitzero"`
+	LastSeen        time.Time `json:"last_seen,omitzero"`
+	ClientIP        string    `json:"client_ip,omitempty"` // source address of the last register, sync or text poll
+	BatteryVoltage  string    `json:"battery_voltage,omitempty"`
+	BatteryPercent  *float64  `json:"battery_percent,omitempty"`  // fuel gauge, if the hardware has one
+	BatteryMAH      *float64  `json:"battery_mah,omitempty"`      // remaining capacity from the fuel gauge
+	BatteryMA       *float64  `json:"battery_ma,omitempty"`       // current from the fuel gauge, positive while charging
+	BatteryCharging *bool     `json:"battery_charging,omitempty"` // charger's own state (e.g. the Sticky's STAT pin)
 	// Readings are the last measured values of the room, keyed by the name of
 	// the reading catalog (ADR 0134). At names the moment of the measurement, so
 	// a value a later sync did not bring does not look fresh.

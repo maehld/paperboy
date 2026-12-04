@@ -136,13 +136,14 @@ A device's `refresh` may go down to one second and is clamped at runtime. `sleep
 
 `wake` is a one-shot next wake. The action mode asks for one at its 20-second deadline with reason `action` (ADR 0162). The firmware uses it once and goes back to its normal cycle.
 
-`on_refresh` decides what a timed refresh shows: the mode of the containing refresh window, else the plan value ([ADR 0130](../adr/0130-what-a-plan-refresh-does.md), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md)). While the action mode is closed, a `next` or `previous` press pages the extended list: the visible pages plus the page of the active trigger. A short `home` keeps it. An edit keeps the device on its page: the cursor holds the page name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)). A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. A page the plan no longer names falls back to the first page ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)).
+`on_refresh` decides what a timed refresh shows: the mode of the containing refresh window, else the plan value ([ADR 0130](../adr/0130-what-a-plan-refresh-does.md), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md)). While the action mode is closed, a `next` or `previous` press pages the extended list: the visible pages plus the page of the active trigger. A short `home` keeps it. An edit keeps the device on its page: the cursor holds the page name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)). A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. The cursor resolves the same way when a `show: once` trigger stops forcing its page on the next sync without a button role ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md)). A page the plan no longer names falls back to the first page ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)).
 
 ## State
 
 `state/devices/<MAC>.json` holds everything the service knows about a device ([ADR 0080](../adr/0080-device-state-per-mac.md)):
 
 - the page cursor: the index, the page name it holds ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)) and the active trigger
+- the flag of a `show: once` page that waits for its restore ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md))
 - the last battery reading, the last charging episode and the hourly battery samples of the last 30 days
 - the daily battery averages of the last year
 - the daily wake counters of the last 30 days and the monthly counters of the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md))

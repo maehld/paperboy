@@ -362,6 +362,49 @@ const (
 	RefreshCycle RefreshMode = "cycle"
 )
 
+// ShowMode says when a trigger brings its page to the front (ADR 0200). The
+// empty mode means always: the page pins on every sync without a button role.
+// A once trigger pins only on the sync that starts it.
+type ShowMode string
+
+const (
+	// ShowAlways pins the page on every sync without a button role.
+	ShowAlways ShowMode = ""
+	// ShowOnce pins the page on the sync that starts the trigger and leaves it
+	// again on the next sync without a button role.
+	ShowOnce ShowMode = "once"
+)
+
+// UnmarshalYAML accepts always and once, and the missing key as always.
+func (m *ShowMode) UnmarshalYAML(v *yaml.Node) error {
+	var s string
+	if err := v.Decode(&s); err != nil {
+		return fmt.Errorf("expected always or once")
+	}
+	return m.set(s)
+}
+
+// UnmarshalJSON accepts the same values as the YAML parser.
+func (m *ShowMode) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("expected always or once")
+	}
+	return m.set(s)
+}
+
+func (m *ShowMode) set(s string) error {
+	switch mode := ShowMode(s); mode {
+	case "always", ShowAlways:
+		*m = ShowAlways
+		return nil
+	case ShowOnce:
+		*m = mode
+		return nil
+	}
+	return fmt.Errorf("expected always or once, got %q", s)
+}
+
 // AlertMode says when a trigger asks the device to alert (ADR 0131). The device
 // decides what an alert is: a beep, a blink or both. The empty mode means
 // never; a trigger without the key stays quiet.
@@ -372,8 +415,8 @@ const (
 	AlertNever AlertMode = ""
 	// AlertOnce alerts when the trigger starts.
 	AlertOnce AlertMode = "once"
-	// AlertRefresh alerts when the trigger starts and on every sync without
-	// button input while it holds, so a low glucose value reminds each time.
+	// AlertRefresh alerts when the trigger starts and on every timed sync while
+	// it holds, so a low glucose value reminds each time.
 	AlertRefresh AlertMode = "refresh"
 )
 
@@ -718,6 +761,7 @@ func (r Refresh) MarshalYAML() (any, error) {
 type Trigger struct {
 	When  Conditions `yaml:"when" json:"when"`
 	Page  string     `yaml:"page" json:"page"`
+	Show  ShowMode   `yaml:"show" json:"show,omitempty"`
 	Alert AlertMode  `yaml:"alert" json:"alert,omitempty"`
 }
 
@@ -1693,6 +1737,11 @@ func (t *Trigger) validate(pages map[string]bool) error {
 	}
 	if len(t.When) == 0 {
 		return fmt.Errorf("when missing: a trigger needs at least one condition")
+	}
+	switch t.Show {
+	case ShowAlways, ShowOnce:
+	default:
+		return fmt.Errorf("show %q: expected always or once", t.Show)
 	}
 	switch t.Alert {
 	case AlertNever, AlertOnce, AlertRefresh:

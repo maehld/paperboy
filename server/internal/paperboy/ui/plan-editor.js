@@ -136,6 +136,7 @@
       return {
         when: when.map(normalizeCondition),
         page: t.page || '',
+        show: t.show === 'once' ? 'once' : 'always',
         alert: t.alert || '',
       };
     });
@@ -191,6 +192,7 @@
     if (p.triggers.length) {
       out.triggers = p.triggers.map((t) => {
         const trigger = { when: t.when.map(serializeCondition), page: t.page };
+        if (t.show === 'once') trigger.show = 'once';
         if (t.alert) trigger.alert = t.alert;
         return trigger;
       });
@@ -839,6 +841,20 @@
     });
     grid.appendChild(field('Page', page));
 
+    const showSelect = document.createElement('select');
+    for (const value of ['always', 'once']) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      showSelect.appendChild(option);
+    }
+    showSelect.value = trigger.show;
+    showSelect.addEventListener('change', () => {
+      trigger.show = showSelect.value;
+      changed();
+    });
+    grid.appendChild(field('Show', showSelect));
+
     const alertSelect = document.createElement('select');
     for (const [value, label] of [['', 'never'], ['once', 'once'], ['refresh', 'on refresh']]) {
       const option = document.createElement('option');
@@ -904,6 +920,7 @@
     state.plan.triggers.push({
       when: first ? [{ value: first.value, is: [], from: '', to: '' }] : [],
       page: page ? page.page : '',
+      show: 'always',
       alert: '',
     });
     changed();

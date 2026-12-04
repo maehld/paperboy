@@ -81,6 +81,7 @@ The content model: what a page is, what draws in it and when it is shown. See [`
 | [0138](0138-resolve-plans-outside-the-state-lock.md) | Resolve plans and pages outside the state lock | Accepted, implemented; moves plan loading, rule selection and page reads before the state lock |
 | [0192](0192-visible-windows-give-a-plan-its-rotation.md) | Visible windows give a plan its rotation | Accepted, implemented; supersedes points 1 and 7 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the hidden page), amends its lost cursor, its refresh and sleep boundaries and the cursor of [ADR-0133](0133-the-page-cursor-holds-the-page.md), names windows once and keeps `hidden` readable for one release |
 | [0193](0193-a-refresh-window-names-its-own-mode.md) | A refresh window names its own on_refresh | Accepted, implemented; amends point 2 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) and point 9 of [ADR-0192](0192-visible-windows-give-a-plan-its-rotation.md), lets a refresh entry override the plan mode and wakes the device when only the mode changes |
+| [0200](0200-a-trigger-shows-its-page-once-or-always.md) | A trigger shows its page once or always | Accepted, implemented; adds `show` to a trigger and `trigger_shown` to the device state, keeps `alert` independent and leaves the target page as the trigger identity |
 
 ## Devices and the device protocol
 
