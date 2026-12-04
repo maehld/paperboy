@@ -86,7 +86,8 @@ No arguments.
 
 ## Widget `progress`
 
-The progress as a ring with the percentage inside. The state, the remaining
+The progress as a ring with the percentage inside, e.g. `42%`. The ring comes
+from the design language (`design.DrawProgressRing`). The state, the remaining
 time and the file name stand beside the ring. Without a running job the widget
 shows the state and the last file name, or *no job*.
 

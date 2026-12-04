@@ -69,6 +69,7 @@ at least two pixels. The page's `padding` and `rule` still come from
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero |
 | `DrawMeter` | An outlined fraction bar; a missing reading gets a slash |
+| `DrawProgressRing` | A circular fraction gauge with the value and its unit inside; a light track behind the progress, a thin outline on one bit |
 | `DrawBattery` | A battery gauge with a cap, a segmented charge, a bolt over an empty body while charging, a slash for a missing reading and a thicker outline for `warn` and `critical` |
 | `Arrow` | A trend arrow for up, flat or down; strength 2 draws a pair |
 | `Muted` | Secondary ink: dark gray on four or more levels, black on one bit |
@@ -92,6 +93,13 @@ it. A 1 px white gap follows the bolt. The top and bottom wall stay open a few
 pixels around the intersections, so the bolt passes through them. At 100 % the
 segments return, also while the charger still reports charging
 ([ADR 0173](../adr/0173-a-charging-mark-over-an-empty-battery.md)).
+
+`DrawProgressRing` takes a fraction from 0 to 1, a value and a unit. The ring
+starts at the top and fills clockwise. The value and the unit share one
+baseline, and the unit stays smaller, so `42%` and `100%` read as one value. A
+four-level panel shows a light track behind the progress; a one-bit panel draws
+a thin outline instead. The component uses the largest circle in its rectangle
+and returns false when the value no longer fits.
 
 `DrawTrend` supports series with their own `Range`. One chart can therefore
 show temperature on the value axis and precipitation probability as bars from
@@ -121,8 +129,9 @@ The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
 header gauges on one side, the battery of the flow diagram on the other.
 [`github`](../plugins/github.md), [`rss`](../plugins/rss.md) and
 [`departures`](../plugins/departures.md) use the type scale for their dense
-lists. [`myskoda`](../plugins/myskoda.md) and [`prusalink`](../plugins/prusalink.md)
-use the scale, the meter and the secondary ink.
+lists. [`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
+secondary ink. [`prusalink`](../plugins/prusalink.md) uses the scale, the
+progress ring, the meter and the secondary ink.
 [`calendar`](../plugins/calendar.md) uses the scale in the agenda and the week
 view; the month grid stays custom. [`timetable`](../plugins/timetable.md) uses
 the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the

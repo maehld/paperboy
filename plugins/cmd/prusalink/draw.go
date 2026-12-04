@@ -212,26 +212,19 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 	if !ok {
 		pct = 0
 	}
+	pct = min(max(pct, 0), 100)
 	size := min(inner.Dy(), inner.Dx()*3/5)
-	diameter := float64(size)
-	cx := float64(inner.Min.X) + diameter/2
-	cy := float64(inner.Min.Y) + float64(inner.Dy())/2
-	outer := diameter/2 - 2
-	thickness := max(diameter*0.14, 4)
-	if outer-thickness < 4 {
+	top := inner.Min.Y + (inner.Dy()-size)/2
+	ring := image.Rect(inner.Min.X, top, inner.Min.X+size, top+size)
+	if !design.DrawProgressRing(img, ring, design.ProgressRing{
+		Fraction: pct / 100,
+		Value:    strconv.Itoa(int(math.Round(pct))),
+		Unit:     "%",
+	}, scale) {
 		return plugin.TooSmall(w)
 	}
-	if render.Levels(img.Palette) >= 4 {
-		fillRing(img, cx, cy, outer-thickness, outer, -math.Pi/2, -math.Pi/2+2*math.Pi, render.LightGray)
-	} else {
-		fillRing(img, cx, cy, outer-2, outer, -math.Pi/2, -math.Pi/2+2*math.Pi, render.Black)
-	}
-	fillRing(img, cx, cy, outer-thickness, outer, -math.Pi/2, -math.Pi/2+2*math.Pi*float64(min(max(pct, 0), 100))/100, render.Black)
-	if diameter >= 56 {
-		drawRingValue(img, cx, cy, diameter, pct, scale)
-	}
 
-	x := inner.Min.X + int(diameter) + int(diameter*0.12)
+	x := inner.Min.X + size + int(float64(size)*0.12)
 	width := inner.Max.X - x
 	if width < 50 {
 		return nil
@@ -260,30 +253,6 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 		y += int(l.size * 0.3)
 	}
 	return nil
-}
-
-// drawRingValue writes the percentage inside the ring as one line. The unit
-// follows the value and stays smaller; the group shrinks until it fits the
-// opening, so 100% still reads on a small ring.
-func drawRingValue(img *image.Paletted, cx, cy, diameter, pct float64, scale design.Scale) {
-	value := strconv.Itoa(int(math.Round(pct)))
-	valueSize := max(min(scale.Hero, diameter*0.28), render.MinSize)
-	unitSize := max(min(scale.Detail, valueSize*0.5), render.MinSize)
-	space := max(int(math.Round(valueSize*0.04)), 1)
-	width := func() int {
-		return render.Measure(value, valueSize, true) + space + render.Measure("%", unitSize, true)
-	}
-	available := int(diameter * 0.7)
-	for width() > available && valueSize > render.MinSize {
-		valueSize *= 0.94
-		unitSize = max(min(scale.Detail, valueSize*0.5), render.MinSize)
-		space = max(int(math.Round(valueSize*0.04)), 1)
-	}
-	baseline := int(cy) + int(valueSize*0.28)
-	x := int(cx) - width()/2
-	render.TextAt(img, value, x, baseline, valueSize, true, render.Black, render.Left)
-	x += render.Measure(value, valueSize, true) + space
-	render.TextAt(img, "%", x, baseline, unitSize, true, render.Black, render.Left)
 }
 
 func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
@@ -380,37 +349,4 @@ func fillPart(img *image.Paletted, r image.Rectangle) {
 		return
 	}
 	render.Fill(img, r, "shade")
-}
-
-// fillRing fills the ring between two radii from one angle to another, in
-// radians, clockwise on the screen. It draws no anti-aliasing: the palette of
-// a display has no more than 16 tones.
-func fillRing(img *image.Paletted, cx, cy, inner, outer, from, to float64, c color.Color) {
-	if outer <= inner || to <= from {
-		return
-	}
-	index := uint8(img.Palette.Index(c))
-	x0 := max(int(math.Floor(cx-outer)), img.Rect.Min.X)
-	x1 := min(int(math.Ceil(cx+outer)), img.Rect.Max.X-1)
-	y0 := max(int(math.Floor(cy-outer)), img.Rect.Min.Y)
-	y1 := min(int(math.Ceil(cy+outer)), img.Rect.Max.Y-1)
-	for y := y0; y <= y1; y++ {
-		for x := x0; x <= x1; x++ {
-			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
-			d := math.Hypot(dx, dy)
-			if d < inner || d > outer {
-				continue
-			}
-			a := math.Atan2(dy, dx)
-			for a < from {
-				a += 2 * math.Pi
-			}
-			for a >= from+2*math.Pi {
-				a -= 2 * math.Pi
-			}
-			if a <= to {
-				img.SetColorIndex(x, y, index)
-			}
-		}
-	}
 }
