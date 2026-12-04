@@ -40,6 +40,27 @@ func TestRenderWidgets(t *testing.T) {
 	}
 }
 
+func TestRenderProgressFull(t *testing.T) {
+	p := newPlugin()
+	progress, remaining := 100.0, int64(0)
+	p.snap = snapshot{loaded: true, status: statusResponse{
+		Printer: printerState{State: "PRINTING"},
+		Job:     &jobStatus{Progress: &progress, TimeRemaining: &remaining},
+	}}
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
+	for _, size := range []image.Point{{266, 120}, {400, 180}} {
+		w := plugin.WidgetRequest{Widget: "progress", Width: size.X, Height: size.Y, Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 16}}
+		img := render.NewCanvas(w.Width, w.Height, 4)
+		if err := p.Render(req, w, img); err != nil {
+			t.Errorf("progress %dx%d: %v", w.Width, w.Height, err)
+			continue
+		}
+		if !hasInk(img) {
+			t.Errorf("progress %dx%d: empty image", w.Width, w.Height)
+		}
+	}
+}
+
 func TestRenderIdle(t *testing.T) {
 	srv, f := newPrinterServer(t)
 	f.mu.Lock()
