@@ -33,5 +33,5 @@ refresh:
 #   - when: [{ value: time, from: "06:00", to: "09:00" }]
 #     page: uebersicht
 #   - when: [{ value: date, from: "2026-12-24", to: "2026-12-26" }]
-#     page: weihnachten
+#     page: weihnachten   # needs a page named weihnachten
 #     show: once

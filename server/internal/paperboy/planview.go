@@ -35,7 +35,7 @@ type planViewPage struct {
 	Text       []string // text displays: the rendered lines
 	Skipped    string   // reason the device skips the page for its display type
 	Error      string   // page file or render error; the device shows a notice
-	Triggered  bool     // a trigger shows this page now
+	Triggered  bool     // a trigger matches for this page now
 }
 
 // planViewTrigger is one trigger of the plan and whether it matches the values

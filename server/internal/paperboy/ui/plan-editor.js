@@ -842,10 +842,10 @@
     grid.appendChild(field('Page', page));
 
     const showSelect = document.createElement('select');
-    for (const [value, label] of [['always', 'always'], ['once', 'once']]) {
+    for (const value of ['always', 'once']) {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = label;
+      option.textContent = value;
       showSelect.appendChild(option);
     }
     showSelect.value = trigger.show;

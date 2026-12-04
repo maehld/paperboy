@@ -289,7 +289,7 @@ A condition tests a value:
 
 Every condition of a trigger must match (AND). The keys within `is` are alternatives (OR). `weekday`, `time` and `date` are built into the plan and evaluated from the local moment, so they need no plugin. The plan's names are bare; `paperboy/time` and `paperboy/date` stay values of a text page. A trigger needs at least one condition.
 
-A trigger lifts its page into the extended list while it holds. The page keeps the declared place, also outside its window and with `visible: never`. When the trigger ends, the page leaves the list again and the cursor is resolved by `on_refresh`. A visible trigger page stays where it is. A `show: once` page leaves the list earlier, on the next sync without a button role ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md)).
+A trigger lifts its page into the extended list while it holds. The page keeps the declared place, also outside its window and with `visible: never`. When the trigger ends, the page leaves the list again and the cursor is resolved by `on_refresh`. A visible trigger page stays where it is. A `show: once` trigger stops forcing its page on the next sync without a button role. The page stays in the extended list ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md)).
 
 `alert` asks the device to signal ([ADR 0131](../adr/0131-a-plan-rule-alerts-the-device.md)). `once` alerts in the sync that starts the trigger. `refresh` alerts at the start and on every timed sync while it holds, so a low glucose value reminds each time. A trigger without the key stays quiet. The device decides what an alert is: a beep, a blink or both. `show` and `alert` are independent.
 

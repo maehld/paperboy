@@ -331,6 +331,11 @@ triggers:
 	if st := s.state["AABBCCDDEE01"]; !st.TriggerShown || st.PageBeforeTrigger != "eins" {
 		t.Fatalf("state after the start: %+v", st)
 	}
+	statePath := filepath.Join(s.config().Dir, stateDirName, devicesStateDirName, "AABBCCDDEE01.json")
+	data, err := os.ReadFile(statePath)
+	if err != nil || !strings.Contains(string(data), `"trigger_shown": true`) {
+		t.Fatalf("state file must carry trigger_shown: %v\n%s", err, data)
+	}
 	// The next timer sync leaves the page for the page before the trigger.
 	*now = now.Add(5 * time.Minute)
 	out := displayPage(t, s, dev)
@@ -342,6 +347,10 @@ triggers:
 	}
 	if st := s.state["AABBCCDDEE01"]; st.TriggerShown || st.Trigger != "alarm" {
 		t.Fatalf("state after the restore: %+v", st)
+	}
+	data, err = os.ReadFile(statePath)
+	if err != nil || strings.Contains(string(data), `"trigger_shown"`) {
+		t.Fatalf("state file must clear trigger_shown: %v\n%s", err, data)
 	}
 	// The hidden page stays in the extended list while the trigger holds.
 	if got := pagePath(pressHeld(t, s, dev, 800, buttonNext)); !strings.Contains(got, "/alarm/") {
@@ -421,6 +430,58 @@ triggers:
 	*now = now.Add(5 * time.Minute)
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/drei/") {
 		t.Fatalf("cycle must continue after the trigger page: %q", got)
+	}
+}
+
+// TestPlanTriggerOnceFirst shows the first page of the remaining rotation after
+// a once trigger (ADR 0200).
+func TestPlanTriggerOnceFirst(t *testing.T) {
+	s, now := planServer(t, `
+pages: [{page: alarm, visible: never}, eins, zwei]
+on_refresh: first
+triggers:
+  - when: { value: fake/state, is: low }
+    page: alarm
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	*now = now.Add(5 * time.Minute)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("first must show the first remaining page: %q", got)
+	}
+}
+
+// TestPlanTriggerOnceActionMode ends the one-shot when a button opens the
+// action mode and does not pull the page back after it closes (ADR 0200).
+func TestPlanTriggerOnceActionMode(t *testing.T) {
+	s, dev, _ := actionServer(t, actionPage, false)
+	writePageFile(t, filepath.Join(s.config().Plans, "zimmer.yaml"), `
+pages: [eins, zwei]
+triggers:
+  - when: { value: fake/state, is: low }
+    page: eins
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	if st := s.state["AABBCCDDEE01"]; !st.TriggerShown {
+		t.Fatalf("state after the start: %+v", st)
+	}
+	// A short home opens the action mode and ends the one-shot.
+	press(t, s, dev, buttonHome)
+	if st := s.state["AABBCCDDEE01"]; st.TriggerShown || !st.Action.Open {
+		t.Fatalf("state after home: %+v", st)
+	}
+	// A long home closes the action mode; the next timer keeps the page.
+	pressHeld(t, s, dev, 800, buttonHome)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("a spent page must stay: %q", got)
 	}
 }
 

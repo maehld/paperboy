@@ -415,8 +415,8 @@ const (
 	AlertNever AlertMode = ""
 	// AlertOnce alerts when the trigger starts.
 	AlertOnce AlertMode = "once"
-	// AlertRefresh alerts when the trigger starts and on every sync without
-	// button input while it holds, so a low glucose value reminds each time.
+	// AlertRefresh alerts when the trigger starts and on every timed sync while
+	// it holds, so a low glucose value reminds each time.
 	AlertRefresh AlertMode = "refresh"
 )
 
