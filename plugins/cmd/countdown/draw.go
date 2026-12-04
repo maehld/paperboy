@@ -12,9 +12,9 @@ import (
 )
 
 // draw paints one countdown into the widget's cell: the label and the
-// percentage on top, the value or the passed tick in the middle, the bar and
-// the target date below. Rows are dropped in that order when the cell is too
-// small; the value stays.
+// percentage on top, the value, the tally marks or the passed tick in the
+// middle, the bar and the target date below. Rows are dropped in that order
+// when the cell is too small; the value stays.
 func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	st := a.evaluate()
 	inner := img.Rect.Inset(w.Style.Padding)
@@ -27,6 +27,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	gap := max(int(math.Round(base*0.25)), 2)
 
 	value := a.value(req, st)
+	marks := a.tallyMarks(st)
 	date := a.dateText(req)
 	percent := ""
 	if st.bar {
@@ -117,13 +118,16 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		y = mainBottom
 	}
 	if mainSpace > 0 {
-		size := math.Min(float64(mainBottom-y)*0.95, s.Hero)
-		if st.passed {
-			drawPassed(img, image.Rect(inner.Min.X, y, inner.Max.X, mainBottom), value, size, rule, gap)
-		} else {
-			baseline := (y+mainBottom)/2 + int(math.Round(size*0.36))
-			render.Text(img, value, inner.Min.X+inner.Dx()/2, baseline,
-				render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), color.Black, render.Center)
+		main := image.Rect(inner.Min.X, y, inner.Max.X, mainBottom)
+		if marks == 0 || !drawTally(img, main, marks, rule) {
+			size := math.Min(float64(mainBottom-y)*0.95, s.Hero)
+			if st.passed {
+				drawPassed(img, main, value, size, rule, gap)
+			} else {
+				baseline := (y+mainBottom)/2 + int(math.Round(size*0.36))
+				render.Text(img, value, inner.Min.X+inner.Dx()/2, baseline,
+					render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), color.Black, render.Center)
+			}
 		}
 	}
 	if barOn {
@@ -154,6 +158,115 @@ func drawInline(img *image.Paletted, r image.Rectangle, label, value string, s d
 	render.Text(img, value, r.Max.X, baseline, render.Style{Size: size, Bold: true, Shrink: true}, r.Dx(), color.Black, render.Right)
 	if room := r.Dx() - vw - gap; room > render.MinSize {
 		render.Text(img, label, r.Min.X, baseline, render.Style{Size: s.Detail, Shrink: true}, room, color.Black, render.Left)
+	}
+}
+
+// maxMarkDays is the largest count that the widget draws as strokes. More
+// days would not read as a countable set.
+const maxMarkDays = 30
+
+// minMarkHeight is the smallest stroke height that still reads as a mark.
+const minMarkHeight = 14
+
+// tallyMarks is the number of strokes for the state, or 0 when the widget
+// keeps the number: the argument is off, the day has come, the last day of a
+// target with a time of day, or a count above maxMarkDays.
+func (a *args) tallyMarks(st state) int {
+	if !a.marks || st.passed || st.today || st.timed || st.days < 1 || st.days > maxMarkDays {
+		return 0
+	}
+	return st.days
+}
+
+// tallyPlan is the geometry of a set of groups: the upright stroke height,
+// their distance, the line thickness and the gaps between groups and rows.
+type tallyPlan struct {
+	height   int
+	step     int
+	stroke   int
+	groupGap int
+	rowGap   int
+	rows     int
+	cols     int
+}
+
+// tallyLayout finds the tallest strokes that fit groups into r. A group holds
+// five marks: four uprights and a fifth across them.
+func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
+	if groups < 1 || r.Empty() {
+		return tallyPlan{}, false
+	}
+	for height := r.Dy(); height >= minMarkHeight; height-- {
+		p := tallyPlan{height: height}
+		p.stroke = max(rule, int(math.Round(float64(height)*0.10)))
+		p.step = max(int(math.Round(float64(height)*0.26)), p.stroke+2)
+		p.groupGap = max(int(math.Round(float64(height)*0.60)), p.stroke*2)
+		p.rowGap = max(int(math.Round(float64(height)*0.40)), p.stroke*2)
+		groupW := 3*p.step + p.stroke
+		over := markOverhang(p)
+		for rows := 1; rows <= groups; rows++ {
+			cols := (groups + rows - 1) / rows
+			if (rows-1)*cols >= groups {
+				// The last row would stay empty; a shorter plan fits too.
+				continue
+			}
+			if rows*height+(rows-1)*p.rowGap > r.Dy() {
+				continue
+			}
+			if cols*groupW+(cols-1)*p.groupGap+2*over > r.Dx() {
+				continue
+			}
+			p.rows, p.cols = rows, cols
+			return p, true
+		}
+	}
+	return tallyPlan{}, false
+}
+
+// drawTally paints marks as groups of five in r and reports whether they fit.
+// A cell too small keeps the number, so the count never disappears.
+func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int) bool {
+	if marks < 1 {
+		return false
+	}
+	groups := (marks + 4) / 5
+	p, ok := tallyLayout(groups, r, rule)
+	if !ok {
+		return false
+	}
+	groupW := 3*p.step + p.stroke
+	over := markOverhang(p)
+	totalH := p.rows*p.height + (p.rows-1)*p.rowGap
+	y := r.Min.Y + (r.Dy()-totalH)/2
+	for row := 0; row < p.rows; row++ {
+		n := min(p.cols, groups-row*p.cols)
+		rowW := n*groupW + (n-1)*p.groupGap + 2*over
+		x := r.Min.X + (r.Dx()-rowW)/2 + over
+		for g := 0; g < n; g++ {
+			drawMarkGroup(img, x, y, p, min(5, marks-(row*p.cols+g)*5))
+			x += groupW + p.groupGap
+		}
+		y += p.height + p.rowGap
+	}
+	return true
+}
+
+// markOverhang is how far the across stroke runs past the uprights at each
+// side, so the stroke does not merge with the uprights in the corners.
+func markOverhang(p tallyPlan) int {
+	return max(p.stroke*2, p.step)
+}
+
+// drawMarkGroup paints one group: count upright strokes and, for five marks,
+// the stroke across them. The across stroke runs past the uprights on both
+// sides, so a group reads as one mark and not as five loose lines.
+func drawMarkGroup(img *image.Paletted, x, y int, p tallyPlan, count int) {
+	for i := 0; i < min(count, 4); i++ {
+		render.Segment(img, x+i*p.step, y, x+i*p.step, y+p.height, p.stroke, false)
+	}
+	if count == 5 {
+		over := markOverhang(p)
+		render.Segment(img, x-over, y+p.height, x+3*p.step+over, y, p.stroke, false)
 	}
 }
 
