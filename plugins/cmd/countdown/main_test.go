@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -282,6 +283,18 @@ func TestRenderFails(t *testing.T) {
 	if m := plugin.Handle(countdown{}, req); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "since must be before date") {
 		t.Fatalf("%+v", m)
 	}
+	req.Widgets[0].Args = map[string]any{"date": "2026-12-24", "style": styleRing}
+	if m := plugin.Handle(countdown{}, req); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "style: \"ring\" needs since") {
+		t.Fatalf("%+v", m)
+	}
+	req.Widgets[0].Args = map[string]any{"date": "2026-12-24", "style": "arc"}
+	if m := plugin.Handle(countdown{}, req); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "is not one of") {
+		t.Fatalf("%+v", m)
+	}
+	req.Widgets[0].Args = map[string]any{"date": "2026-12-24", "marks": true}
+	if m := plugin.Handle(countdown{}, req); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "unknown keys: marks") {
+		t.Fatalf("%+v", m)
+	}
 	if m := plugin.Handle(countdown{}, &plugin.Request{Action: plugin.ActionRender, Levels: 2, Widgets: []plugin.WidgetRequest{{Widget: "nope", Width: 20, Height: 2}}}); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "unknown widget") {
 		t.Fatalf("%+v", m)
 	}
@@ -290,12 +303,16 @@ func TestRenderFails(t *testing.T) {
 func TestRenderSizes(t *testing.T) {
 	loc := berlin(t)
 	sizes := [][2]int{{800, 60}, {400, 120}, {400, 240}, {120, 40}, {20, 20}}
-	for _, levels := range []int{2, 4, 16} {
-		for _, size := range sizes {
-			req, w := request(t, at(2026, 11, 20, 12, 0, loc), map[string]any{"label": "Weihnachten", "date": "12-24", "since": "01-01"})
-			req.Levels, w.Width, w.Height = levels, size[0], size[1]
-			if err := (countdown{}).Render(req, w, render.NewCanvas(size[0], size[1], levels)); err != nil {
-				t.Fatalf("%v levels %d: %v", size, levels, err)
+	for _, style := range []string{styleText, styleMarks, styleRing} {
+		for _, levels := range []int{2, 4, 16} {
+			for _, size := range sizes {
+				req, w := request(t, at(2026, 11, 20, 12, 0, loc), map[string]any{
+					"label": "Weihnachten", "date": "12-24", "since": "01-01", "style": style,
+				})
+				req.Levels, w.Width, w.Height = levels, size[0], size[1]
+				if err := (countdown{}).Render(req, w, render.NewCanvas(size[0], size[1], levels)); err != nil {
+					t.Fatalf("%v levels %d style %s: %v", size, levels, style, err)
+				}
 			}
 		}
 	}
@@ -303,23 +320,24 @@ func TestRenderSizes(t *testing.T) {
 
 func TestTallyMarks(t *testing.T) {
 	cases := []struct {
-		marks bool
+		style string
 		st    state
 		want  int
 	}{
-		{true, state{days: 12}, 12},
-		{true, state{days: 1}, 1},
-		{true, state{days: 30}, 30},
-		{true, state{days: 31}, 0},
-		{true, state{today: true}, 0},
-		{true, state{passed: true, days: -1}, 0},
-		{true, state{timed: true}, 0},
-		{false, state{days: 12}, 0},
+		{styleMarks, state{days: 12}, 12},
+		{styleMarks, state{days: 1}, 1},
+		{styleMarks, state{days: 30}, 30},
+		{styleMarks, state{days: 31}, 0},
+		{styleMarks, state{today: true}, 0},
+		{styleMarks, state{passed: true, days: -1}, 0},
+		{styleMarks, state{timed: true}, 0},
+		{styleText, state{days: 12}, 0},
+		{styleRing, state{days: 12}, 0},
 	}
 	for _, c := range cases {
-		a := &args{marks: c.marks}
+		a := &args{style: c.style}
 		if got := a.tallyMarks(c.st); got != c.want {
-			t.Errorf("marks=%v %+v = %d, want %d", c.marks, c.st, got, c.want)
+			t.Errorf("style=%s %+v = %d, want %d", c.style, c.st, got, c.want)
 		}
 	}
 }
@@ -369,8 +387,8 @@ func TestMarkGroup(t *testing.T) {
 func TestRenderMarks(t *testing.T) {
 	loc := berlin(t)
 	now := at(2026, 12, 4, 12, 0, loc)
-	paint := func(marks bool, date string) *image.Paletted {
-		req, w := request(t, now, map[string]any{"date": date, "marks": marks})
+	paint := func(style, date string) *image.Paletted {
+		req, w := request(t, now, map[string]any{"date": date, "style": style})
 		req.Levels, w.Width, w.Height = 4, 400, 240
 		img := render.NewCanvas(w.Width, w.Height, req.Levels)
 		if err := (countdown{}).Render(req, w, img); err != nil {
@@ -379,17 +397,100 @@ func TestRenderMarks(t *testing.T) {
 		return img
 	}
 	same := func(a, b *image.Paletted) bool { return bytes.Equal(a.Pix, b.Pix) }
-	if same(paint(true, "2026-12-16"), paint(false, "2026-12-16")) {
+	if same(paint(styleMarks, "2026-12-16"), paint(styleText, "2026-12-16")) {
 		t.Error("twelve days drew the same with and without marks")
 	}
-	if !same(paint(true, "2027-02-01"), paint(false, "2027-02-01")) {
+	if !same(paint(styleMarks, "2027-02-01"), paint(styleText, "2027-02-01")) {
 		t.Error("more than 30 days did not fall back to the number")
 	}
-	if !same(paint(true, "2026-12-04"), paint(false, "2026-12-04")) {
+	if !same(paint(styleMarks, "2026-12-04"), paint(styleText, "2026-12-04")) {
 		t.Error("the target day did not fall back to the number")
 	}
 	if drawTally(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), 12, 1) {
 		t.Error("twelve marks fit a 20x10 cell")
+	}
+}
+
+func TestRingValue(t *testing.T) {
+	a := &args{}
+	req := &plugin.Request{Language: "de"}
+	cases := []struct {
+		st    state
+		value string
+		unit  string
+	}{
+		{state{days: 34}, "34", "Tage"},
+		{state{days: 1}, "1", "Tag"},
+		{state{today: true}, "heute", ""},
+		{state{passed: true, days: -1}, "vorbei", ""},
+		{state{timed: true, remain: 5*time.Hour + 20*time.Minute}, "5 Std 20 Min", ""},
+	}
+	for _, c := range cases {
+		value, unit := a.ringValue(req, c.st)
+		if value != c.value || unit != c.unit {
+			t.Errorf("%+v = %q %q, want %q %q", c.st, value, unit, c.value, c.unit)
+		}
+	}
+}
+
+// TestRenderRing checks that the ring replaces the text and that a cell too
+// small for it keeps the text.
+func TestRenderRing(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 16, 12, 0, loc)
+	paint := func(style string, width, height int) *image.Paletted {
+		req, w := request(t, now, map[string]any{
+			"label": "Weihnachten", "date": "2026-12-31", "since": "2026-12-01", "style": style,
+		})
+		req.Levels, w.Width, w.Height = 4, width, height
+		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		if err := (countdown{}).Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	if bytes.Equal(paint(styleRing, 400, 240).Pix, paint(styleText, 400, 240).Pix) {
+		t.Error("the ring drew the same as the text")
+	}
+	if bytes.Equal(paint(styleRing, 400, 86).Pix, paint(styleText, 400, 86).Pix) {
+		t.Error("the ring did not use the room from the dropped header")
+	}
+	plain := func(style string) *image.Paletted {
+		req, w := request(t, now, map[string]any{
+			"date": "2026-12-31", "since": "2026-12-01", "style": style,
+		})
+		req.Levels, w.Width, w.Height = 4, 100, 50
+		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		if err := (countdown{}).Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	if !bytes.Equal(plain(styleRing).Pix, plain(styleText).Pix) {
+		t.Error("a cell too small for the ring did not fall back to the text")
+	}
+}
+
+// TestDrawMainRing checks the ring itself: the passed half is dark and the
+// future half is not.
+func TestDrawMainRing(t *testing.T) {
+	img := render.NewCanvas(200, 200, 4)
+	a := &args{style: styleRing}
+	req := &plugin.Request{Language: "de"}
+	st := state{days: 34, bar: true, fraction: 0.5}
+	drawMain(img, img.Rect, a, req, st, "34 Tage", design.NewScale(28, 200), 1, 7)
+
+	dark := func(x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r+g+b < 3*0x8000
+	}
+	// The largest circle has its centre at (100, 100) and an outer radius of
+	// 98. The passed half runs from the top clockwise to the bottom.
+	if !dark(184, 100) {
+		t.Error("the passed half of the ring is not drawn")
+	}
+	if dark(16, 100) {
+		t.Error("the future half of the ring is drawn black")
 	}
 }
 

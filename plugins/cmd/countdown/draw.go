@@ -12,8 +12,8 @@ import (
 )
 
 // draw paints one countdown into the widget's cell: the label and the
-// percentage on top, the value, the tally marks or the passed tick in the
-// middle, the bar and the target date below. Rows are dropped in that order
+// percentage on top, the value, the tally marks, the ring or the passed tick in
+// the middle, the bar and the target date below. Rows are dropped in that order
 // when the cell is too small; the value stays.
 func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	st := a.evaluate()
@@ -27,8 +27,8 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	gap := max(int(math.Round(base*0.25)), 2)
 
 	value := a.value(req, st)
-	marks := a.tallyMarks(st)
 	date := a.dateText(req)
+	ring := a.style == styleRing
 	percent := ""
 	if st.bar {
 		percent = fmt.Sprintf("%d", int(math.Round(st.fraction*100)))
@@ -44,7 +44,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		headerH = int(math.Round(s.Detail * 1.15))
 	}
 	barH := 0
-	if st.bar {
+	if st.bar && !ring {
 		barH = max(int(math.Round(base*0.35)), rule*2, 5)
 	}
 	dateH := 0
@@ -52,7 +52,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		dateH = int(math.Round(s.Detail * 0.95))
 	}
 
-	dateOn, headerOn, barOn := date != "", headerH > 0, st.bar
+	dateOn, headerOn, barOn := date != "", headerH > 0, st.bar && !ring
 	mainH := func() int {
 		h := inner.Dy()
 		if headerOn {
@@ -67,6 +67,11 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		return h
 	}
 	minMain := int(math.Round(base * 1.05))
+	if ring {
+		// A ring needs a bigger main area than the number. Drop the target
+		// date and the header before the ring shrinks below its minimum.
+		minMain = max(minMain, minRingDiameter)
+	}
 	droppedHeader := false
 	for mainH() < minMain {
 		switch {
@@ -87,8 +92,9 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	mainSpace := mainH()
 
 	// A one-row cell has no room for a row of its own, but the label and the
-	// value fit side by side.
-	if droppedHeader && !barOn && !dateOn && a.label != "" {
+	// value fit side by side. A ring keeps the main area, because a dropped
+	// header can be the room that the ring needs.
+	if a.style != styleRing && droppedHeader && !barOn && !dateOn && a.label != "" {
 		drawInline(img, inner, a.label, value, s, gap)
 		return nil
 	}
@@ -118,17 +124,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		y = mainBottom
 	}
 	if mainSpace > 0 {
-		main := image.Rect(inner.Min.X, y, inner.Max.X, mainBottom)
-		if marks == 0 || !drawTally(img, main, marks, rule) {
-			size := math.Min(float64(mainBottom-y)*0.95, s.Hero)
-			if st.passed {
-				drawPassed(img, main, value, size, rule, gap)
-			} else {
-				baseline := (y+mainBottom)/2 + int(math.Round(size*0.36))
-				render.Text(img, value, inner.Min.X+inner.Dx()/2, baseline,
-					render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), color.Black, render.Center)
-			}
-		}
+		drawMain(img, image.Rect(inner.Min.X, y, inner.Max.X, mainBottom), a, req, st, value, s, rule, gap)
 	}
 	if barOn {
 		design.DrawMeter(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH),
@@ -161,6 +157,62 @@ func drawInline(img *image.Paletted, r image.Rectangle, label, value string, s d
 	}
 }
 
+// minRingDiameter is the smallest circle that design.DrawProgressRing draws.
+// A main area below it keeps the number.
+const minRingDiameter = 56
+
+// drawMain paints the middle row: the ring, the tally marks or the value. A
+// ring or a tally that does not fit falls back to the value, so the count
+// never disappears.
+func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Request, st state, value string, s design.Scale, rule, gap int) {
+	switch a.style {
+	case styleRing:
+		ringValue, ringUnit := a.ringValue(req, st)
+		if design.DrawProgressRing(img, r, design.ProgressRing{
+			Fraction: st.fraction,
+			Value:    ringValue,
+			Unit:     ringUnit,
+		}, s) {
+			return
+		}
+	case styleMarks:
+		if marks := a.tallyMarks(st); marks > 0 && drawTally(img, r, marks, rule) {
+			return
+		}
+	}
+	drawValue(img, r, value, s, rule, gap, st.passed)
+}
+
+// drawValue centers the main text in r and puts a tick in front of it after the
+// target when there is room.
+func drawValue(img *image.Paletted, r image.Rectangle, text string, s design.Scale, rule, gap int, passed bool) {
+	size := math.Min(float64(r.Dy())*0.95, s.Hero)
+	if passed {
+		drawPassed(img, r, text, size, rule, gap)
+		return
+	}
+	baseline := (r.Min.Y+r.Max.Y)/2 + int(math.Round(size*0.36))
+	render.Text(img, text, r.Min.X+r.Dx()/2, baseline,
+		render.Style{Size: size, Bold: true, Shrink: true}, r.Dx(), color.Black, render.Center)
+}
+
+// ringValue splits the main text into the value and unit inside the ring. A
+// day count separates; today, passed and the last day with a time of day keep
+// the whole text.
+func (a *args) ringValue(req *plugin.Request, st state) (string, string) {
+	switch {
+	case st.passed:
+		return req.T("vorbei", "passed"), ""
+	case st.today:
+		return req.T("heute", "today"), ""
+	case st.timed:
+		return a.value(req, st), ""
+	case st.days == 1:
+		return "1", req.T("Tag", "day")
+	}
+	return fmt.Sprintf("%d", st.days), req.T("Tage", "days")
+}
+
 // maxMarkDays is the largest count that the widget draws as strokes. More
 // days would not read as a countable set.
 const maxMarkDays = 30
@@ -169,10 +221,10 @@ const maxMarkDays = 30
 const minMarkHeight = 14
 
 // tallyMarks is the number of strokes for the state, or 0 when the widget
-// keeps the number: the argument is off, the day has come, the last day of a
-// target with a time of day, or a count above maxMarkDays.
+// keeps the number: the style is not marks, the day has come, the last day of
+// a target with a time of day, or a count above maxMarkDays.
 func (a *args) tallyMarks(st state) int {
-	if !a.marks || st.passed || st.today || st.timed || st.days < 1 || st.days > maxMarkDays {
+	if a.style != styleMarks || st.passed || st.today || st.timed || st.days < 1 || st.days > maxMarkDays {
 		return 0
 	}
 	return st.days

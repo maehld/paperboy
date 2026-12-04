@@ -26,7 +26,7 @@ Paperboy ships the plugins below. One zip per platform (`paperboy-plugins-linux-
 - [`calendar`](calendar.md) – agenda, week, month and birthdays from CalDAV and iCalendar.
 - [`pokedex`](pokedex.md) – a Pokémon card from [PokéAPI](https://pokeapi.co).
 - [`xkcd`](xkcd.md) – [xkcd](https://xkcd.com) comics.
-- [`countdown`](countdown.md) – days to a date, optionally with a progress bar.
+- [`countdown`](countdown.md) – days to a date, as text, tally marks, a progress ring or a bar.
 - [`timetable`](timetable.md) – a school timetable from static configuration: a week grid, with values for text pages.
 - [`rss`](rss.md) – RSS and Atom feeds as a list or as a single headline.
 - [`github`](github.md) – open issues, open pull requests, failed workflow runs and the commit history of GitHub repositories.
