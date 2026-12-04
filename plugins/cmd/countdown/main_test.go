@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -467,6 +468,29 @@ func TestRenderRing(t *testing.T) {
 	}
 	if !bytes.Equal(plain(styleRing).Pix, plain(styleText).Pix) {
 		t.Error("a cell too small for the ring did not fall back to the text")
+	}
+}
+
+// TestDrawMainRing checks the ring itself: the passed half is dark and the
+// future half is not.
+func TestDrawMainRing(t *testing.T) {
+	img := render.NewCanvas(200, 200, 4)
+	a := &args{style: styleRing}
+	req := &plugin.Request{Language: "de"}
+	st := state{days: 34, bar: true, fraction: 0.5}
+	drawMain(img, img.Rect, a, req, st, "34 Tage", design.NewScale(28, 200), 1, 7)
+
+	dark := func(x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r+g+b < 3*0x8000
+	}
+	// The largest circle has its centre at (100, 100) and an outer radius of
+	// 98. The passed half runs from the top clockwise to the bottom.
+	if !dark(184, 100) {
+		t.Error("the passed half of the ring is not drawn")
+	}
+	if dark(16, 100) {
+		t.Error("the future half of the ring is drawn black")
 	}
 }
 

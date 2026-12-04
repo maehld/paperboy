@@ -51,10 +51,11 @@ A `style: ring` without `since` is an error, because a ring has no fraction to
 show.
 
 Days are calendar days in the configured `timezone`, not 24-hour spans, so a
-DST change does not shift a count. On the target day the widget shows
-*heute* / *today*; after a date that does not repeat it shows a tick and
-*vorbei* / *passed*. A target with a time of day counts hours and minutes once
-less than a day is left (`6 Std 30 Min`).
+DST change does not shift a count. On the target day the widget shows *heute* /
+*today*. After a date that does not repeat, the text and marks styles show a
+tick and *vorbei* / *passed*. The ring style shows *vorbei* / *passed* inside a
+full ring. A target with a time of day counts hours and minutes once less than
+a day is left (`6 Std 30 Min`).
 
 `MM-DD` repeats every year: `12-24` is the next 24 December, today included.
 A 29 February falls on 1 March in the other years, because the date is
@@ -67,8 +68,9 @@ The label and the passed percentage share the first line, the main area fills
 the middle, the bar and the target date follow. Sizes come from the page's text
 size (`Request.TextPx`, `MMPx`), so the widget scales with the cell. A cell
 too small for every row drops the target date first, then the label, then the
-bar. A one-row cell puts the label and the value side by side. The target date
-shows no year when `date` repeats every year.
+bar. A one-row cell puts the label and the value side by side. The ring style
+has no inline layout. The target date shows no year when `date` repeats every
+year.
 
 With `style: marks` the middle holds one stroke per remaining day. Five days
 form a group: four upright strokes and the fifth across them. A day removes
@@ -80,7 +82,8 @@ With `style: ring` the middle holds a circle for the passed share and the
 remaining days inside it. The ring starts at the top and fills clockwise. The
 label and percentage stay above, and the target date stays below when there is
 room. The bar is omitted, because the ring shows the same share. A ring needs
-a main area of at least 56 pixels; a smaller cell falls back to the number.
+a main area of at least 56 pixels wide and high. A smaller cell falls back to
+the number.
 
 ## Values
 

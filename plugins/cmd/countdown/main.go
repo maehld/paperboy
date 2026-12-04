@@ -1,6 +1,6 @@
 // Command countdown is a Paperboy plugin (ADR 0049) that shows how many days
-// are left until a date and, when the widget names a reference date, a bar
-// for the part of the span that has passed. A target with a time of day
+// are left until a date and, when the widget names a reference date, a bar or
+// a ring for the part of the span that has passed. A target with a time of day
 // counts hours and minutes once less than a day is left.
 //
 // Date, label and reference live in the widget's args, so one page may show
