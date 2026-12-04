@@ -81,10 +81,11 @@ needs no schedule event and keeps no state.
 ## Widget `week`
 
 The grid starts on Monday by default. `start` selects another weekday of the
-current week or `today`. `days` continues past Sunday into the next week, so
-`start: today` with `days: 2` shows today and tomorrow. Two children side by
-side are two `week` widgets in two cells. The heading shows the weekday and the
-date; the heading of today is inverted.
+current week or `today`, and `days` sets the number of calendar days. A day
+without a lesson keeps its column and shows „Frei“/"Free" across the whole body.
+For example, `days: 2` with `start: today` on a Friday shows Friday and
+Saturday. Two children side by side are two `week` widgets in two cells. The
+heading shows the weekday and the date; the heading of today is inverted.
 Adjacent lessons with the same subject and no break share one cell that spans
 the rows. The cell of the current lesson is bold and carries a bar on its left.
 

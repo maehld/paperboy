@@ -657,6 +657,52 @@ func TestWeekStart(t *testing.T) {
 	}
 }
 
+// TestRenderFreeColumn guards the "Frei" word: a day without a lesson keeps
+// its column, and the body of that column carries ink away from the lines.
+func TestRenderFreeColumn(t *testing.T) {
+	p := &timetable{}
+	cfg := plugin.Values{"children": map[string]any{
+		"frei": map[string]any{
+			"periods": []any{"08:00"},
+			"week":    map[string]any{"fri": []any{"Mathe"}},
+		},
+	}}
+	if err := p.Configure(cfg, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	friday := at(t, 2026, 12, 4, 9, 0)
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: friday,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{
+			Widget: "week", Width: 800, Height: 438,
+			Args:  map[string]any{"child": "frei", "start": "fri", "days": 2},
+			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+		}},
+	})
+	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" {
+		t.Fatalf("%+v", m)
+	}
+	img, err := png.Decode(bytes.NewReader(m.Widgets[0].PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second column is Saturday. Scan its body between the heading and the
+	// footer, away from the grid lines.
+	b := img.Bounds()
+	ink := 0
+	for y := b.Dy() * 45 / 100; y < b.Dy()*75/100; y++ {
+		for x := b.Dx() * 60 / 100; x < b.Dx()-10; x++ {
+			if r, g, bl, _ := img.At(x, y).RGBA(); r+g+bl < 3*0x8000 {
+				ink++
+			}
+		}
+	}
+	if ink == 0 {
+		t.Error("the free day column is blank")
+	}
+}
+
 func TestRenderDefaultChild(t *testing.T) {
 	p := configured(t)
 	now := at(t, 2026, 12, 7, 9, 0)

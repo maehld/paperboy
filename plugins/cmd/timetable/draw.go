@@ -133,8 +133,9 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 
 // week draws the selected days as a grid: the weekday and date as the heading,
 // the period times in the left gutter and the subjects in the cells. The first
-// column is the start day or today. Today's heading is inverted, and the cell of
-// the current lesson is bold with a bar on its left. Adjacent equal subjects
+// column is the start day or today. A day without a lesson keeps its column and
+// shows "Frei" across the whole body. Today's heading is inverted, and the cell
+// of the current lesson is bold with a bar on its left. Adjacent equal subjects
 // span one cell when no break separates them; a break is a gray bar across the
 // grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
@@ -154,14 +155,15 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		return err
 	}
 
+	columns := make([]time.Time, n)
 	runs := make([][]run, n)
 	rows := 0
 	todayCol := -1
 	lineRatio := 1.0
-	for i := range runs {
-		day := first.AddDate(0, 0, i)
-		runs[i] = c.runs(weekdayIndex(day))
-		if day.Equal(today) {
+	for i := range columns {
+		columns[i] = first.AddDate(0, 0, i)
+		runs[i] = c.runs(weekdayIndex(columns[i]))
+		if columns[i].Equal(today) {
 			todayCol = i
 		}
 		for _, r := range runs[i] {
@@ -189,7 +191,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	showEnd := w.Arg().Bool("end", true)
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
-	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
+	scale := design.NewScale(req.TextPx(w), area.Dy())
+	size := max(scale.Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
 	gutterSample := "00:00"
 	if ranges {
@@ -249,7 +252,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 	// Headings: weekday and date, today inverted.
 	for i := range n {
-		day := first.AddDate(0, 0, i)
+		day := columns[i]
 		cell := image.Rect(x0+i*colW, area.Min.Y, x0+(i+1)*colW, gridTop)
 		ink := color.Color(color.Black)
 		if day.Equal(today) {
@@ -285,6 +288,22 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			label += "–" + clock(c.minutes[r]+c.duration)
 		}
 		render.TextAt(img, label, x0-pad, ys[r]+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
+	}
+
+	// A day without a lesson keeps its column. White out the lines and break
+	// bars inside it, then write "Frei" across the whole body.
+	for i := range n {
+		if len(runs[i]) > 0 {
+			continue
+		}
+		body := image.Rect(x0+i*colW+1, gridTop, x0+(i+1)*colW-1, ys[rows])
+		render.FillColor(img, body, color.White)
+		render.VLine(img, x0+i*colW, gridTop, ys[rows], 1)
+		render.VLine(img, x0+(i+1)*colW, gridTop, ys[rows], 1)
+		emptySize := max(min(scale.Hero, float64(body.Dy())*0.6), floor)
+		base := body.Min.Y + body.Dy()/2 + int(emptySize*0.36)
+		render.Text(img, p.text("Frei", "Free"), body.Min.X+body.Dx()/2, base,
+			render.Style{Size: emptySize, Bold: true, Shrink: true}, body.Dx()-2*pad, color.Black, render.Center)
 	}
 
 	bar := max(2, int(size/5))

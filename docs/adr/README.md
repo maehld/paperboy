@@ -234,6 +234,7 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0194](0194-the-armory-card-splits-into-portrait-and-stats.md) | The armory card splits into portrait and stats | Accepted, implemented; adds the `portrait` and `stats` widgets and stacks the combined card in a tall cell, amends the layout of [ADR-0193](0193-the-armory-card-shows-the-full-body-render.md) |
 | [0199](0199-a-timetable-from-static-configuration.md) | A timetable from static configuration | Accepted, implemented; adds the `timetable` plugin with static children, periods and weeks, the `day` and `week` widgets and the `today` and `tomorrow` values; the `day` widget superseded by [ADR-0200](0200-the-timetable-has-only-a-week-grid.md) |
 | [0200](0200-the-timetable-has-only-a-week-grid.md) | The timetable has only a week grid | Accepted, implemented; removes the `day` widget and supersedes decision 3 and the day-list parts of decision 4 of [ADR-0199](0199-a-timetable-from-static-configuration.md) |
+| [0201](0201-the-week-grid-shows-free-days.md) | The week grid shows free days | Accepted, implemented; a day without a lesson keeps its column and shows „Frei“ across the body |
 
 ## Delivery and releases
 
