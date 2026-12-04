@@ -37,4 +37,4 @@ The page is pulled. The device asks for a page and sleeps for `refresh_s`. "Once
 - `trigger_shown` is additive. An old state file reads false. A trigger that is already active at the update does not restore its page; the refresh mode governs the cursor.
 - A state loss or a plan edit that changes the trigger page starts the trigger again. Flapping values re-fire. The documentation names both limits.
 - A `show: once` trigger with a visible page leaves the page in the rotation. The buttons still reach it after the one-shot.
-- The docs: `docs/design/02-content.md`, `docs/content.md`, `docs/design/03-devices.md`, `docs/design/04-operator-ui.md`, the glossary and the example plan.
+- The docs: `docs/design/02-content.md`, `docs/content.md`, `docs/design/03-devices.md`, `docs/design/04-operator-ui.md`, `docs/runtime.md`, the glossary and the example plan.
