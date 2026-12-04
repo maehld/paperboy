@@ -203,6 +203,7 @@ func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
 		p.groupGap = max(int(math.Round(float64(height)*0.45)), p.stroke*2)
 		p.rowGap = max(int(math.Round(float64(height)*0.40)), p.stroke*2)
 		groupW := 3*p.step + p.stroke
+		over := markOverhang(p)
 		for rows := 1; rows <= groups; rows++ {
 			cols := (groups + rows - 1) / rows
 			if (rows-1)*cols >= groups {
@@ -212,7 +213,7 @@ func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
 			if rows*height+(rows-1)*p.rowGap > r.Dy() {
 				continue
 			}
-			if cols*groupW+(cols-1)*p.groupGap > r.Dx() {
+			if cols*groupW+(cols-1)*p.groupGap+2*over > r.Dx() {
 				continue
 			}
 			p.rows, p.cols = rows, cols
@@ -234,12 +235,13 @@ func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int) bool {
 		return false
 	}
 	groupW := 3*p.step + p.stroke
+	over := markOverhang(p)
 	totalH := p.rows*p.height + (p.rows-1)*p.rowGap
 	y := r.Min.Y + (r.Dy()-totalH)/2
 	for row := 0; row < p.rows; row++ {
 		n := min(p.cols, groups-row*p.cols)
-		rowW := n*groupW + (n-1)*p.groupGap
-		x := r.Min.X + (r.Dx()-rowW)/2
+		rowW := n*groupW + (n-1)*p.groupGap + 2*over
+		x := r.Min.X + (r.Dx()-rowW)/2 + over
 		for g := 0; g < n; g++ {
 			drawMarkGroup(img, x, y, p, min(5, marks-(row*p.cols+g)*5))
 			x += groupW + p.groupGap
@@ -249,14 +251,22 @@ func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int) bool {
 	return true
 }
 
+// markOverhang is how far the across stroke runs past the uprights at each
+// side.
+func markOverhang(p tallyPlan) int {
+	return max(p.stroke, p.step/3)
+}
+
 // drawMarkGroup paints one group: count upright strokes and, for five marks,
-// the stroke across them.
+// the stroke across them. The across stroke runs past the uprights on both
+// sides, so a group reads as one mark and not as five loose lines.
 func drawMarkGroup(img *image.Paletted, x, y int, p tallyPlan, count int) {
 	for i := 0; i < min(count, 4); i++ {
 		render.Segment(img, x+i*p.step, y, x+i*p.step, y+p.height, p.stroke, false)
 	}
 	if count == 5 {
-		render.Segment(img, x, y+p.height, x+3*p.step, y, p.stroke, false)
+		over := markOverhang(p)
+		render.Segment(img, x-over, y+p.height, x+3*p.step+over, y, p.stroke, false)
 	}
 }
 
