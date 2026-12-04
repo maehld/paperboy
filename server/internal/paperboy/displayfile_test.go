@@ -134,6 +134,21 @@ func TestDisplayFileValidation(t *testing.T) {
 	if p.Power != powerAuto || p.Kind != kindImage || p.Levels != 2 || p.Width != 800 {
 		t.Fatalf("image defaults: %+v", p)
 	}
+	if p.Scale != 1 {
+		t.Fatalf("default scale: %v, want 1", p.Scale)
+	}
+	scaled := displayFile{Kind: kindImage, Size: [2]int{1872, 1404}, GrayLevels: 16, PPI: 227, Scale: 2.5}
+	scp := scaled.profile()
+	if err := validateProfile("e1003", &scp); err != nil || scp.Scale != 2.5 {
+		t.Fatalf("scaled display type: %+v %v", scp, err)
+	}
+	data, err := encodeDisplayFile(&scaled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "scale: 2.5\n") {
+		t.Fatalf("written display type lacks its scale:\n%s", data)
+	}
 	// The grid of a new page: six by eight unless the display type names one
 	// (ADR 0128), and never on a text type.
 	if g := gridOf(p); g != [2]int{6, 8} {
@@ -191,6 +206,9 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"min refresh", displayFile{Size: [2]int{800, 480}, PPI: 125, MinRefresh: Duration(500 * time.Millisecond)}, "at least 1s"},
 		{"power", displayFile{Size: [2]int{800, 480}, PPI: 125, Power: "solar"}, "expected auto, battery or mains"},
 		{"rotation", displayFile{Size: [2]int{480, 800}, PPI: 125, Rotation: 45}, "rotation must be 0, 90, 180 or 270"},
+		{"scale too small", displayFile{Size: [2]int{800, 480}, PPI: 125, Scale: 0.4}, "between 0.5 and 8"},
+		{"scale too large", displayFile{Size: [2]int{800, 480}, PPI: 125, Scale: 9}, "between 0.5 and 8"},
+		{"scale on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, Scale: 2}, "only applies to kind image"},
 		{"rotation on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, Rotation: 90}, "rotation does not apply to text displays"},
 		{"status bar on text", displayFile{Kind: kindText, Size: [2]int{20, 4},
 			StatusBar: &page.StatusBar{Temperature: true}}, "status_bar only applies"},

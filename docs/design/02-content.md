@@ -38,7 +38,7 @@ A variant file carries `kind`, `grid`, `status_bar`, `style` and `cells`. It inh
 | `variants` | Display type to file label. The page file only. |
 | `style.padding` | Space around the grid in points, default 4.5 |
 | `style.rule` | Gap between cells in points, default 0.6 and at least one pixel |
-| `style.text_size` | Base text size in points, 4–144, default 16, capped at 0.12 of the display height |
+| `style.text_size` | Base text size in points, 4–144, default 16, capped at 0.12 of the display height. The display type's `scale` multiplies it with every other point length ([ADR 0202](../adr/0202-a-scale-for-displays-watched-from-far-away.md)) |
 | `style.divider` | Lines that Paperboy draws between the cells |
 | `cells` | Image pages: `at` (column, row), `span` (columns, rows), `widget`, `args`, `action`, `style` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |

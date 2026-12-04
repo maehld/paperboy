@@ -847,7 +847,21 @@ func TestDisplayStatusBarPreview(t *testing.T) {
 	if img.Bounds().Dx() != 40 || img.Bounds().Dy() != 3 {
 		t.Fatalf("status bar is %v, want 40x3", img.Bounds())
 	}
+	// A draft scale grows the status bar like the saved display type would.
+	rec = request(t, s, http.MethodPost, "/api/displays/small/status-bar-preview",
+		`{"status_bar":{"height":2,"temperature":true},"scale":2}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scaled status bar preview: %d %s", rec.Code, rec.Body)
+	}
+	img, err = png.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != 40 || img.Bounds().Dy() != 7 {
+		t.Fatalf("scaled status bar is %v, want 40x7", img.Bounds())
+	}
 	// A status bar that leaves no room, a type without one, a missing status_bar and
+	// the old free part list are refused with the answer the editor shows.
 	// the old free part list are refused with the answer the editor shows.
 	for _, tc := range []struct {
 		name, path, body string
@@ -859,6 +873,7 @@ func TestDisplayStatusBarPreview(t *testing.T) {
 		{"no status_bar", "/api/displays/small/status-bar-preview", `{}`, http.StatusBadRequest},
 		{"old parts", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":2,"parts":[{"widget":"paperboy/title","fill":true}]}}`, http.StatusBadRequest},
 		{"bad clock", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":2,"clock":"hourly"}}`, http.StatusBadRequest},
+		{"bad scale", "/api/displays/small/status-bar-preview", `{"status_bar":{"height":2},"scale":9}`, http.StatusBadRequest},
 	} {
 		if rec := request(t, s, http.MethodPost, tc.path, tc.body, nil); rec.Code != tc.code {
 			t.Fatalf("%s: %d, want %d (%s)", tc.name, rec.Code, tc.code, rec.Body)

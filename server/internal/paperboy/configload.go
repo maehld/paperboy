@@ -328,8 +328,8 @@ func validateProfile(name string, p *Profile) error {
 		if p.ScrollStep < 50*time.Millisecond {
 			return fmt.Errorf("display type %s: scroll.step must be at least 50ms", name)
 		}
-		if p.PPI != 0 || p.Levels > 2 {
-			return fmt.Errorf("display type %s: gray_levels and ppi do not apply to kind text", name)
+		if p.PPI != 0 || p.Levels > 2 || p.Scale != 0 {
+			return fmt.Errorf("display type %s: gray_levels, ppi and scale do not apply to kind text", name)
 		}
 	} else if p.Charset != "" {
 		return fmt.Errorf("display type %s: charset only applies to kind text", name)
@@ -338,6 +338,13 @@ func validateProfile(name string, p *Profile) error {
 	} else if p.PPI < 20 || p.PPI > 1000 {
 		return fmt.Errorf("display type %s: ppi is required for image displays: pixels per inch between 20 and 1000, e.g. 125 (ADR 0050)", name)
 	} else {
+		if p.Scale == 0 {
+			p.Scale = 1
+		}
+		if p.Scale < minDisplayScale || p.Scale > maxDisplayScale {
+			return fmt.Errorf("display type %s: scale %g: expected a factor between %g and %g (ADR 0202)",
+				name, p.Scale, minDisplayScale, maxDisplayScale)
+		}
 		if p.Levels == 0 {
 			p.Levels = 2
 		}

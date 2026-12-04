@@ -153,7 +153,8 @@ func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img
 		return nil
 	}
 	if pct, ok := d.progress(); ok && running {
-		barH := max(int(base*0.22), 5)
+		barH := barHeight(base, inner.Dy())
+		barH = min(barH, max((bottom-y)/2, 5))
 		top := y + (bottom-y-barH)/2
 		if top >= y {
 			drawBar(img, image.Rect(inner.Min.X, top, inner.Max.X, top+barH), pct/100, rule)
@@ -289,24 +290,45 @@ func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest
 	rowH := inner.Dy() / len(rows)
 	labelSize := scale.Detail
 	valueSize := max(min(scale.Title, float64(rowH)*0.35), render.MinSize)
-	barH := max(int(scale.Body*0.22), 5)
+	barH := barHeight(scale.Body, rowH)
 	for i, row := range rows {
 		top := inner.Min.Y + i*rowH
-		group := int(valueSize) + int(base*0.3) + barH
+		value := tempText(row.cur, row.target)
+		labelW := render.Measure(row.label, labelSize, false)
+		valueW := render.Measure(value, valueSize, true)
+		// A large scale can make the value wider than the room beside the
+		// label. Stack the two lines instead of letting them overlap.
+		stacked := valueW+labelW+int(base*0.5) > inner.Dx()
+		gap := int(base * 0.3)
+		group := int(valueSize) + gap + barH
+		if stacked {
+			group += int(labelSize) + int(base*0.25)
+		}
 		start := top + max((rowH-group)/2, 0)
 		render.Text(img, row.label, inner.Min.X, start+int(labelSize), render.Style{Size: labelSize}, inner.Dx(), muted, render.Left)
-		render.Text(img, tempText(row.cur, row.target), inner.Max.X, start+int(valueSize), render.Style{Size: valueSize, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Right)
-		barTop := start + int(valueSize) + int(base*0.3)
-		var value, tick float64
+		valueBase := start + int(valueSize)
+		barTop := valueBase + gap
+		if stacked {
+			valueBase = start + int(labelSize) + int(base*0.25) + int(valueSize)
+			barTop = valueBase + gap
+		}
+		render.Text(img, value, inner.Max.X, valueBase, render.Style{Size: valueSize, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Right)
+		var cur, tick float64
 		if row.cur != nil {
-			value = *row.cur
+			cur = *row.cur
 		}
 		if row.target != nil {
 			tick = *row.target
 		}
-		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), value, tick, row.max, rule)
+		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), cur, tick, row.max, rule)
 	}
 	return nil
+}
+
+// barHeight keeps a bar visible in a tall cell: it follows the text size but
+// never falls below two percent of the height it spans (ADR 0202).
+func barHeight(textSize float64, height int) int {
+	return max(int(textSize*0.22), int(float64(height)*0.02), 5)
 }
 
 // drawBar draws an outlined bar with its filled part. A zero ratio shows the

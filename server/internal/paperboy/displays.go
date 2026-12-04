@@ -31,6 +31,7 @@ type displayFile struct {
 	Size             [2]int          `yaml:"size" json:"size"`
 	GrayLevels       int             `yaml:"gray_levels" json:"gray_levels,omitempty"`
 	PPI              float64         `yaml:"ppi" json:"ppi,omitempty"`
+	Scale            float64         `yaml:"scale,omitempty" json:"scale,omitempty"` // legibility factor, ADR 0202
 	Charset          string          `yaml:"charset" json:"charset,omitempty"`
 	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
 	Power            string          `yaml:"power" json:"power,omitempty"`
@@ -80,6 +81,13 @@ func (f *displayFile) normalize(name string) error {
 	return nil
 }
 
+// scaleBounds limit the legibility factor of an image display type (ADR
+// 0202). One keeps the point physical; a wall display may need two to four.
+const (
+	minDisplayScale = 0.5
+	maxDisplayScale = 8.0
+)
+
 // check rejects what only the file can carry, before it becomes a Profile.
 func (f *displayFile) check(name string) error {
 	if err := f.normalize(name); err != nil {
@@ -87,6 +95,13 @@ func (f *displayFile) check(name string) error {
 	}
 	if f.WidthMM != nil {
 		return fmt.Errorf("display type %s: width_mm was replaced by ppi (ADR 0050): replace it with ppi = pixels × 25.4 / mm of the same side", name)
+	}
+	if f.Scale != 0 && (f.Scale < minDisplayScale || f.Scale > maxDisplayScale) {
+		return fmt.Errorf("display type %s: scale %g: expected a factor between %g and %g (ADR 0202)",
+			name, f.Scale, minDisplayScale, maxDisplayScale)
+	}
+	if f.Kind == kindText && f.Scale != 0 {
+		return fmt.Errorf("display type %s: scale only applies to kind image", name)
 	}
 	if f.GrayLevels != 0 && f.GrayLevels != 1 && f.GrayLevels != 4 && f.GrayLevels != 16 {
 		return fmt.Errorf("display type %s: gray_levels must be 1, 4 or 16", name)
@@ -147,6 +162,7 @@ func (f displayFile) profile() Profile {
 		Height:     f.Size[1],
 		Levels:     levels,
 		PPI:        f.PPI,
+		Scale:      f.Scale,
 		MinRefresh: f.MinRefresh,
 		Power:      f.Power,
 		Rotation:   f.Rotation,
@@ -242,6 +258,9 @@ func encodeDisplayFile(f *displayFile) ([]byte, error) {
 	if f.PPI != 0 {
 		set("ppi", floatScalar(f.PPI))
 	}
+	if f.Scale != 0 && f.Scale != 1 {
+		set("scale", floatScalar(f.Scale))
+	}
 	if f.Charset != "" {
 		set("charset", plainScalar(f.Charset))
 	}
@@ -289,6 +308,7 @@ type editorDisplayFile struct {
 	Size     [2]int  `json:"size"`
 	Gray     int     `json:"gray_levels,omitempty"`
 	PPI      float64 `json:"ppi,omitempty"`
+	Scale    float64 `json:"scale,omitempty"`
 	Charset  string  `json:"charset,omitempty"`
 	Power    string  `json:"power,omitempty"`
 	Rotation int     `json:"rotation,omitempty"`
@@ -318,8 +338,8 @@ func displayFileList(dir string) ([]editorDisplayFile, error) {
 			list = append(list, f)
 			continue
 		}
-		f.Kind, f.Size, f.Gray, f.PPI, f.Charset, f.Power, f.Rotation =
-			display.Kind, display.Size, display.GrayLevels, display.PPI, display.Charset, display.Power, display.Rotation
+		f.Kind, f.Size, f.Gray, f.PPI, f.Scale, f.Charset, f.Power, f.Rotation =
+			display.Kind, display.Size, display.GrayLevels, display.PPI, display.Scale, display.Charset, display.Power, display.Rotation
 		if err := display.check(name); err != nil {
 			f.Error = shortError(err)
 		} else {

@@ -773,13 +773,14 @@ func (t *Template) Fits(d Display) error {
 			if ppi <= 0 {
 				ppi = 72
 			}
+			scale := d.scale()
 			fixed, fills := 0, 0
 			for _, p := range parts {
 				if p.Fill {
 					fills++
 					continue
 				}
-				fixed += max(int(math.Round(p.Width*ppi/72)), 1)
+				fixed += max(int(math.Round(p.Width*scale*ppi/72)), 1)
 			}
 			if fixed > d.Width || (fills > 0 && fixed >= d.Width) {
 				return fmt.Errorf("status bar parts need %d px, display is %d px wide; turn a part off", fixed, d.Width)

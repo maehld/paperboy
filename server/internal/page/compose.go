@@ -18,13 +18,16 @@ import (
 // Display describes the panel a page is composed for. For a text display
 // Width and Height are columns and rows.
 type Display struct {
-	Width    int
-	Height   int
-	Levels   int     // gray tones of an image display: 2, 4 or 16 (0 = 2)
-	Text     bool    // character display
-	Charset  string  // text displays only
-	PPI      float64 // pixels per inch of an image display (ADR 0050)
-	Language string  // "de" or "en"; empty means "de"
+	Width   int
+	Height  int
+	Levels  int     // gray tones of an image display: 2, 4 or 16 (0 = 2)
+	Text    bool    // character display
+	Charset string  // text displays only
+	PPI     float64 // pixels per inch of an image display (ADR 0050)
+	// Scale multiplies every point length for a display watched from farther
+	// away (ADR 0202). Zero and one keep the point physical.
+	Scale    float64
+	Language string // "de" or "en"; empty means "de"
 	Timezone *time.Location
 	// StatusBar is the display type's status bar; nil means none. The page
 	// may hide it with status_bar: false (ADR 0195).
@@ -46,8 +49,17 @@ const (
 	maxTextShare = 0.12
 )
 
-// px converts points to pixels for the display.
-func (d Display) px(pt float64) float64 { return pt * d.PPI / 72 }
+// scale returns the display's legibility factor; an unset scale is 1.
+func (d Display) scale() float64 {
+	if d.Scale <= 0 {
+		return 1
+	}
+	return d.Scale
+}
+
+// px converts points to pixels for the display. A scale for a display watched
+// from farther away multiplies the point before the PPI does.
+func (d Display) px(pt float64) float64 { return pt * d.scale() * d.PPI / 72 }
 
 // pxAtLeast1 converts a positive width in points to whole pixels, at least
 // one; zero stays zero.
@@ -185,7 +197,7 @@ func (t *Template) statusBarHeight(d Display) int {
 	if ppi <= 0 {
 		ppi = 72
 	}
-	return max(int(math.Round(d.StatusBar.Height*ppi/72)), 1)
+	return max(int(math.Round(d.StatusBar.Height*d.scale()*ppi/72)), 1)
 }
 
 // statusBarParts returns the status bar parts the page draws, or nil when
@@ -224,6 +236,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 	if ppi <= 0 {
 		ppi = 72
 	}
+	scale := d.scale()
 	fixed := 0
 	fills := 0
 	for _, p := range parts {
@@ -231,7 +244,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 			fills++
 			continue
 		}
-		fixed += max(int(math.Round(p.Width*ppi/72)), 1)
+		fixed += max(int(math.Round(p.Width*scale*ppi/72)), 1)
 	}
 	remaining := max(d.Width-fixed, 0)
 	fillWidth, extra := 0, 0
@@ -262,7 +275,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 			}
 			fillIndex++
 		} else {
-			w = max(int(math.Round(p.Width*ppi/72)), 1)
+			w = max(int(math.Round(p.Width*scale*ppi/72)), 1)
 		}
 		out[i] = image.Rect(x, top, x+w, top+h)
 		x += w

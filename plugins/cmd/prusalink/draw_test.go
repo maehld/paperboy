@@ -40,6 +40,57 @@ func TestRenderWidgets(t *testing.T) {
 	}
 }
 
+func TestTallPrinterCellKeepsBarVisible(t *testing.T) {
+	srv, _ := newPrinterServer(t)
+	p := reloaded(t, srv.URL)
+	p.snap = p.cur
+	req := &plugin.Request{Version: plugin.Version, Language: "en", Now: time.Now()}
+	w := plugin.WidgetRequest{Widget: "printer", Width: 1872, Height: 1404,
+		Style: plugin.Style{Padding: 14, Rule: 2, TextPx: 50}}
+	img := render.NewCanvas(w.Width, w.Height, 16)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if got := longestDarkColumn(img, img.Rect.Min.X+img.Rect.Dx()/4); got < 26 {
+		t.Fatalf("bar is %d px high, want at least 26 in a %d px cell", got, w.Height)
+	}
+}
+
+// longestDarkColumn measures the tallest run of ink in one column. At a
+// quarter of the width the filled part of the progress bar is solid over its
+// full height.
+func longestDarkColumn(img *image.Paletted, x int) int {
+	white := uint8(len(img.Palette) - 1)
+	best, run := 0, 0
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		if img.Pix[(y-img.Rect.Min.Y)*img.Stride+(x-img.Rect.Min.X)] != white {
+			run++
+			if run > best {
+				best = run
+			}
+			continue
+		}
+		run = 0
+	}
+	return best
+}
+
+func TestRenderTemperaturesAtLargeText(t *testing.T) {
+	srv, _ := newPrinterServer(t)
+	p := reloaded(t, srv.URL)
+	p.snap = p.cur
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
+	w := plugin.WidgetRequest{Widget: "temperatures", Width: 700, Height: 1300,
+		Style: plugin.Style{Padding: 14, Rule: 2, TextPx: 126}}
+	img := render.NewCanvas(w.Width, w.Height, 16)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if !hasInk(img) {
+		t.Fatal("empty image")
+	}
+}
+
 func TestRenderIdle(t *testing.T) {
 	srv, f := newPrinterServer(t)
 	f.mu.Lock()

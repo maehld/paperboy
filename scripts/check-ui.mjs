@@ -380,7 +380,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
-<select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
+<select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi"><input id="scale">
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
 <p id="ppi-note"></p><p id="size-note"></p><p id="grid-note"></p><p id="panel-hint"></p>

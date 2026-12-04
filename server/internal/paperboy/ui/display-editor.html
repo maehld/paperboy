@@ -57,6 +57,8 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
       <label class="field image-only"><span>gray_levels</span><select id="gray"></select></label>
       <label class="field image-only"><span>ppi</span><input id="ppi" type="number" min="20" max="1000" step="0.1"></label>
       <p class="hint image-only" id="ppi-note"></p>
+      <label class="field image-only"><span>scale</span><input id="scale" type="number" min="0.5" max="8" step="0.1"></label>
+      <p class="hint image-only">Multiplies every point length for a display watched from farther away: text, padding, rule and the status bar (ADR 0202). 1 keeps the point physical; 2.5 suits a wall display at about 3 m.</p>
       <div class="from-panel image-only">
         <h4>From the panel's physical size</h4>
         <div class="row">

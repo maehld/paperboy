@@ -1,6 +1,10 @@
 kind: image
 size: [1872, 1404]
 ppi: 227
+# A wall display watched from about 3 m: scale grows every point length, so
+# text, padding and the status bar stay readable (ADR 0202). Use 1 at reading
+# distance.
+scale: 2.5
 gray_levels: 16
 status_bar:
   height: 24

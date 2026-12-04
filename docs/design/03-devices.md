@@ -14,6 +14,7 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 | `size` | Width and height, in pixels for image types and in characters for text types |
 | `gray_levels` | 1, 4 or 16 for image types ([ADR 0105](../adr/0105-sixteen-gray-levels.md)) |
 | `ppi` | Pixels per inch, 20–1000, for image types |
+| `scale` | Factor 0.5–8, default 1, for image types: multiplies every point length for a display watched from farther away ([ADR 0202](../adr/0202-a-scale-for-displays-watched-from-far-away.md)). `2.5` suits a wall display at about 3 m |
 | `charset` | `utf8`, `ascii` or `hd44780` for text types; `hd44780` also carries the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md) |
 | `min_refresh` | Fastest refresh the panel accepts, in seconds |
 | `power` | `auto`, `battery` or `mains` ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
@@ -21,7 +22,9 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 | `grid` | Columns and rows a new image page of this type starts with, 1 to 80 each, default 6 × 8 ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)) |
 | `status_bar` | The status bar of every page, present on every image type: `height` in points, default 24, `page_indicator` (default true), `temperature`, `humidity`, `clock` (`time`, `date`, `datetime` or `none`) and `battery` ([ADR 0168](../adr/0168-a-header-band-per-display-type.md), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The old `header` and `status_line` keys read as `status_bar`. |
 
-The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
+The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `gray_levels`, `grid`, `scale` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
+
+`ppi` makes a point physical on every panel. `scale` answers a different question: how far away the viewer stands. It multiplies every point length, so text, padding, rules and the status bar grow together. A 10.3″ panel on a wall may need `scale: 2.5`; a panel at reading distance keeps the default 1. The PPI stays the true pixel density of the panel ([ADR 0202](../adr/0202-a-scale-for-displays-watched-from-far-away.md)).
 
 ## Device files
 

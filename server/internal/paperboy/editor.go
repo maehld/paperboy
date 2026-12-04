@@ -1286,6 +1286,7 @@ func (s *Server) handleDisplayStatusBarPreview(w http.ResponseWriter, r *http.Re
 	}
 	var body struct {
 		StatusBar *page.StatusBar `json:"status_bar"`
+		Scale     *float64        `json:"scale"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
@@ -1293,6 +1294,11 @@ func (s *Server) handleDisplayStatusBarPreview(w http.ResponseWriter, r *http.Re
 	}
 	if body.StatusBar == nil {
 		writeAPIError(w, http.StatusBadRequest, "status_bar missing")
+		return
+	}
+	if body.Scale != nil && (*body.Scale < minDisplayScale || *body.Scale > maxDisplayScale) {
+		writeAPIError(w, http.StatusBadRequest, "scale %g: expected a factor between %g and %g (ADR 0202)",
+			*body.Scale, minDisplayScale, maxDisplayScale)
 		return
 	}
 	if err := body.StatusBar.Validate(); err != nil {
@@ -1303,7 +1309,7 @@ func (s *Server) handleDisplayStatusBarPreview(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusBadRequest, "a text display type has no status bar")
 		return
 	}
-	img, err := s.renderStatusBar(cfg, name, body.StatusBar, s.now())
+	img, err := s.renderStatusBar(cfg, name, body.StatusBar, body.Scale, s.now())
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "%v", err)
 		return
@@ -1315,7 +1321,7 @@ func (s *Server) handleDisplayStatusBarPreview(w http.ResponseWriter, r *http.Re
 // status bar. It renders the whole page first, because a widget sizes its text
 // on the panel height, and keeps the top strip. A panicking widget becomes an
 // error like on the device path.
-func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusBar, now time.Time) (img *image.Paletted, err error) {
+func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusBar, scale *float64, now time.Time) (img *image.Paletted, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			slog.Error("status bar preview panicked", "display", display, "panic", v, "stack", string(debug.Stack()))
@@ -1324,6 +1330,9 @@ func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusB
 	}()
 	d := s.display(cfg, cfg.Profiles[display])
 	d.StatusBar = line
+	if scale != nil {
+		d.Scale = *scale
+	}
 	tmpl := &page.Template{Title: display}
 	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	// A plan with two pages makes the page indicator visible, so the editor can
