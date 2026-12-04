@@ -685,6 +685,30 @@ func TestWeekStart(t *testing.T) {
 	}
 }
 
+func TestRenderDefaultChild(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	render := func(args map[string]any) []byte {
+		m := plugin.Handle(p, &plugin.Request{
+			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Widgets: []plugin.WidgetRequest{{
+				Widget: "week", Width: 800, Height: 240, Args: args,
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+			}},
+		})
+		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
+			t.Fatalf("%v: %+v", args, m)
+		}
+		return m.Widgets[0].PNG
+	}
+	with := render(map[string]any{"child": "anna"})
+	without := render(map[string]any{})
+	if !bytes.Equal(with, without) {
+		t.Error("an omitted child does not select the first child")
+	}
+}
+
 func TestRenderStart(t *testing.T) {
 	p := configured(t)
 	friday := at(t, 2026, 12, 4, 9, 0)

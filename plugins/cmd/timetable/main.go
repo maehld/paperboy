@@ -328,7 +328,7 @@ func (p *timetable) Render(req *plugin.Request, w plugin.WidgetRequest, img *ima
 }
 
 // childFor reads the widget's or value's child argument. An empty argument
-// selects the first configured child, so the editor's default renders.
+// selects the first child in name order, so the editor's default renders.
 func (p *timetable) childFor(v plugin.Values) (*child, error) {
 	name := strings.TrimSpace(v.String("child", ""))
 	if name == "" {
