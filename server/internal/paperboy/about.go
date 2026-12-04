@@ -67,6 +67,7 @@ var pluginSources = map[string]aboutPlugin{
 	"pokedex":    {Source: "PokéAPI", URL: "https://pokeapi.co"},
 	"prusalink":  {Source: "the operator's Prusa printer"},
 	"rss":        {Source: "the feeds the operator names"},
+	"timetable":  {Source: "none, the subjects are in the plugin config"},
 	"unifi":      {Source: "the operator's UniFi controller"},
 	"vicare":     {Source: "the Viessmann ViCare cloud API", URL: "https://developer.viessmann-climatesolutions.com"},
 	"weather":    {Source: "Open-Meteo", URL: "https://open-meteo.com"},

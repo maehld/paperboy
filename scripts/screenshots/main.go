@@ -62,6 +62,7 @@ var pageShots = map[string][]string{
 	"prusalink":  {"drucker", "drucker.lcd2004"},
 	"unifi":      {"netzwerk", "netzwerk.lcd2004"},
 	"armory":     {"wow", "wow-ausruestung"},
+	"timetable":  {"stundenplan", "stundenplan-tag", "stundenplan.lcd2004"},
 }
 
 // widgetArgs overrides the arguments of a widget preview where the plugin
@@ -80,6 +81,8 @@ var widgetArgs = map[string]map[string]string{
 	"fuel/history":        {"span": "24h", "mark": "both"},
 	"paperboy/header":     {"title": "Übersicht"},
 	"paperboy/title":      {"title": "Übersicht"},
+	"timetable/day":       {"child": "anna", "days": "2"},
+	"timetable/week":      {"child": "anna"},
 	"weather/hours":       {"mark": "both"},
 }
 
@@ -88,7 +91,7 @@ var widgetArgs = map[string]map[string]string{
 var plugins = []string{
 	"calendar", "countdown", "departures", "dexcom", "evcc", "fuel",
 	"myskoda", "pokedex", "prusalink", "rss", "unifi", "vicare", "weather", "xkcd",
-	"armory",
+	"armory", "timetable",
 }
 
 func main() {
@@ -322,6 +325,26 @@ defaults:
   password: demo
   calendars: [Privat, Arbeit]
 `, base+"/cal", base+"/card"),
+		"timetable": `config:
+  children:
+    anna:
+      periods: ["08:00", "08:45", "09:45", "10:30", "11:30", "12:15"]
+      week:
+        mon: [Mathe, Mathe, Deutsch, Englisch, Sport, Kunst]
+        tue: [Bio, Chemie, Mathe, Mathe, Erdkunde, Musik]
+        wed: [Deutsch, Deutsch, Englisch, Geschichte, Physik, ""]
+        thu: [Mathe, Informatik, Informatik, Kunst, Sport, ""]
+        fri: [Englisch, Biologie, Chemie, Religion, "-", ""]
+    ben:
+      periods: ["08:00", "08:50", "09:55", "10:45", "11:45"]
+      duration: 50m
+      week:
+        mon: [Sachunterricht, Sachunterricht, Deutsch, Mathe, Sport]
+        tue: [Mathe, Deutsch, Englisch, Kunst, Musik]
+        wed: [Deutsch, Mathe, Sachunterricht, Sport, ""]
+        thu: [Englisch, Mathe, Deutsch, Sachunterricht, Religion]
+        fri: [Mathe, Englisch, Kunst, Musik, "-"]
+`,
 	}
 	dir := filepath.Join(instance, "config", "plugins")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

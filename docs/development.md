@@ -39,6 +39,7 @@ plugins/cmd/calendar/            Calendar plugin: CalDAV and iCalendar (ADR 0048
 plugins/cmd/evcc/                evcc plugin: energy flow, charging point, forecast, history, chart, values
 plugins/cmd/xkcd/                xkcd plugin: comic with optional title and alt text
 plugins/cmd/countdown/           Countdown plugin: days to a date with a progress bar
+plugins/cmd/timetable/           Timetable plugin: a school week from static configuration
 plugins/cmd/departures/          Departures plugin: EFA real-time departures (ADR 0053)
 plugins/cmd/myskoda/             MyŠkoda plugin: vehicle state and commands
 plugins/cmd/dexcom/              Dexcom plugin: glucose readings from the Share service
