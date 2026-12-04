@@ -7,8 +7,8 @@ own.
 
 ## Screenshots
 
-The example page `countdown` with two yearly dates, two fixed dates and a
-progress bar:
+The example page `countdown` with two yearly dates, two fixed dates, a
+progress bar and tally marks:
 
 ![The countdown page](../images/plugins/countdown/page-countdown.png)
 
@@ -39,6 +39,7 @@ plugins:
 | `date` | Required: the target as `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, or `MM-DD` for a date that repeats every year |
 | `label` | Text above the number, optional |
 | `since` | Reference date for the progress bar: `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM` or `MM-DD` (the occurrence before `date`); without it the widget shows no bar |
+| `marks` | Show the remaining days as tally marks instead of the number; up to 30 days |
 
 ```yaml
 cells:
@@ -65,6 +66,14 @@ size (`Request.TextPx`, `MMPx`), so the widget scales with the cell. A cell
 too small for every row drops the target date first, then the label, then the
 bar; a one-row cell puts the label and the value side by side. The target date
 shows no year when `date` repeats every year.
+
+With `marks: true` the middle holds one stroke per remaining day. Five days
+form a group: four upright strokes and the fifth across them. A day removes
+one stroke, so the mark count empties as the date approaches. The number
+stays above 30 days, on the target day and in a cell too small for the
+strokes. A target with less than a day left also keeps the number. The
+strokes use the room that the number would take; the label, percentage, bar
+and target date stay as they are.
 
 ## Values
 

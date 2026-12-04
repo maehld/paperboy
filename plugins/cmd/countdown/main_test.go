@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"image"
 	"image/png"
 	"math"
 	"strings"
@@ -297,6 +298,98 @@ func TestRenderSizes(t *testing.T) {
 				t.Fatalf("%v levels %d: %v", size, levels, err)
 			}
 		}
+	}
+}
+
+func TestTallyMarks(t *testing.T) {
+	cases := []struct {
+		marks bool
+		st    state
+		want  int
+	}{
+		{true, state{days: 12}, 12},
+		{true, state{days: 1}, 1},
+		{true, state{days: 30}, 30},
+		{true, state{days: 31}, 0},
+		{true, state{today: true}, 0},
+		{true, state{passed: true, days: -1}, 0},
+		{true, state{timed: true}, 0},
+		{false, state{days: 12}, 0},
+	}
+	for _, c := range cases {
+		a := &args{marks: c.marks}
+		if got := a.tallyMarks(c.st); got != c.want {
+			t.Errorf("marks=%v %+v = %d, want %d", c.marks, c.st, got, c.want)
+		}
+	}
+}
+
+func TestTallyLayout(t *testing.T) {
+	if p, ok := tallyLayout(6, image.Rect(0, 0, 400, 200), 1); !ok {
+		t.Fatal("six groups do not fit a 400x200 cell")
+	} else if p.rows*p.cols < 6 || p.height < minMarkHeight {
+		t.Errorf("plan %+v", p)
+	}
+	if _, ok := tallyLayout(6, image.Rect(0, 0, 20, 10), 1); ok {
+		t.Error("six groups fit a 20x10 cell")
+	}
+	if _, ok := tallyLayout(0, image.Rect(0, 0, 100, 100), 1); ok {
+		t.Error("no groups were laid out")
+	}
+}
+
+// The fifth mark is the stroke across; every mark adds ink.
+func TestMarkGroup(t *testing.T) {
+	p := tallyPlan{height: 20, step: 7, stroke: 2}
+	ink := func(count int) int {
+		img := render.NewCanvas(40, 24, 2)
+		drawMarkGroup(img, 2, 2, p, count)
+		n := 0
+		for y := 0; y < img.Rect.Dy(); y++ {
+			for x := 0; x < img.Rect.Dx(); x++ {
+				if r, g, b, _ := img.At(x, y).RGBA(); r+g+b < 3*0x8000 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	last := 0
+	for count := 1; count <= 5; count++ {
+		n := ink(count)
+		if n <= last {
+			t.Errorf("%d marks drew %d ink, not more than %d", count, n, last)
+		}
+		last = n
+	}
+}
+
+// TestRenderMarks checks the fallback: only a count the strokes can carry
+// replaces the number.
+func TestRenderMarks(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 4, 12, 0, loc)
+	paint := func(marks bool, date string) *image.Paletted {
+		req, w := request(t, now, map[string]any{"date": date, "marks": marks})
+		req.Levels, w.Width, w.Height = 4, 400, 240
+		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		if err := (countdown{}).Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	same := func(a, b *image.Paletted) bool { return bytes.Equal(a.Pix, b.Pix) }
+	if same(paint(true, "2026-12-16"), paint(false, "2026-12-16")) {
+		t.Error("twelve days drew the same with and without marks")
+	}
+	if !same(paint(true, "2027-02-01"), paint(false, "2027-02-01")) {
+		t.Error("more than 30 days did not fall back to the number")
+	}
+	if !same(paint(true, "2026-12-04"), paint(false, "2026-12-04")) {
+		t.Error("the target day did not fall back to the number")
+	}
+	if drawTally(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), 12, 1) {
+		t.Error("twelve marks fit a 20x10 cell")
 	}
 }
 

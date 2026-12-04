@@ -45,6 +45,11 @@ var widgetArgs = map[string]plugin.Arg{
 		Type:        "string",
 		Description: "reference date for the progress bar: YYYY-MM-DD, YYYY-MM-DDTHH:MM, or MM-DD for the occurrence before date; without it there is no bar",
 	},
+	"marks": {
+		Type:        "bool",
+		Default:     false,
+		Description: "show the remaining days as tally marks up to 30 days; the number otherwise",
+	},
 }
 
 // valueArgs are the arguments the values read (ADR 0120). The label is not
@@ -93,6 +98,7 @@ type args struct {
 	timed  bool // the target names a time of day
 	since  time.Time
 	bar    bool // a reference date is set, so the widget draws a bar
+	marks  bool // the widget draws the remaining days as tally marks
 	now    time.Time
 	loc    *time.Location
 }
@@ -114,7 +120,12 @@ func parseArgs(req *plugin.Request, w plugin.WidgetRequest) (*args, error) {
 		return nil, err
 	}
 	loc := req.Location()
-	out := &args{label: strings.TrimSpace(a.String("label", "")), now: req.Now.In(loc), loc: loc}
+	out := &args{
+		label: strings.TrimSpace(a.String("label", "")),
+		marks: a.Bool("marks", false),
+		now:   req.Now.In(loc),
+		loc:   loc,
+	}
 	target, yearly, timed, err := parseDate(strings.TrimSpace(a.String("date", "")), out.now, loc)
 	if err != nil {
 		return nil, err
