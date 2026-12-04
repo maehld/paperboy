@@ -122,6 +122,15 @@ func TestConfigureErrors(t *testing.T) {
 			"anna":  map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{"Mathe"}}},
 			" anna": map[string]any{"periods": []any{"08:00"}, "week": map[string]any{"mon": []any{"Deutsch"}}},
 		}},
+		"empty periods": {"children": map[string]any{
+			"anna": map[string]any{"periods": []any{}, "week": map[string]any{"mon": []any{"Mathe"}}},
+		}},
+		"periods not a list": {"children": map[string]any{
+			"anna": map[string]any{"periods": "08:00", "week": map[string]any{"mon": []any{"Mathe"}}},
+		}},
+		"period not a string": {"children": map[string]any{
+			"anna": map[string]any{"periods": []any{8}, "week": map[string]any{"mon": []any{"Mathe"}}},
+		}},
 	}
 	for name, cfg := range cases {
 		if err := (&timetable{}).Configure(cfg, &plugin.Request{}); err == nil {
@@ -264,6 +273,35 @@ func TestDayLines(t *testing.T) {
 	sunday := at(t, 2026, 12, 6, 9, 0)
 	if got := strings.Join(p.dayLines(p.children["anna"], 0, sunday), "\n"); got != "Wochenende" {
 		t.Errorf("sunday:\n%s", got)
+	}
+}
+
+func TestDayLabel(t *testing.T) {
+	day := at(t, 2026, 12, 9, 0, 0)
+	today := at(t, 2026, 12, 7, 0, 0)
+	de := &timetable{lang: "de"}
+	if got := de.dayLabel(day, today); got != "Mi, 9.12." {
+		t.Errorf("German label = %q", got)
+	}
+	en := &timetable{lang: "en"}
+	if got := en.dayLabel(day, today); got != "Wed, Dec 9" {
+		t.Errorf("English label = %q", got)
+	}
+	if got := en.shortDate(day); got != "Dec 9" {
+		t.Errorf("English date = %q", got)
+	}
+	if got := (&timetable{lang: "fr"}).weekday(day); got != "Wed" {
+		t.Errorf("fallback weekday = %q", got)
+	}
+}
+
+func TestChildFor(t *testing.T) {
+	p := configured(t)
+	if _, err := p.childFor(plugin.Values{"child": ""}); err == nil || !strings.Contains(err.Error(), "required") {
+		t.Errorf("empty child: %v", err)
+	}
+	if _, err := p.childFor(plugin.Values{"child": "carla"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("unknown child: %v", err)
 	}
 }
 

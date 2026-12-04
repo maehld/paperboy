@@ -1,4 +1,4 @@
-Stundenplan
-08:00 Englisch
-08:45 Biologie
-09:45 Chemie
+Stundenplan         
+08:00 Englisch      
+08:45 Biologie      
+09:45 Chemie        

@@ -26,10 +26,11 @@ timetable has no rooms, teachers or exceptions in this first version.
 1. **A separate plugin `timetable` with static configuration.** One config file
    holds every child. A child has the start times of its lessons, an optional
    lesson length and a week from Monday to Sunday. The subjects are strings.
-2. **The config is strict.** An unknown key, an unknown day, a time that is not
-   `HH:MM`, an unsorted time and a day with more subjects than lessons are
-   errors with a hint. An empty subject, `-`, `–` or `—` is a free lesson. A
-   list may be shorter than `periods`.
+2. **The config is strict.** An unknown key, an unknown day and a time that is
+   not `HH:MM` are errors with a hint. The parser also rejects an unsorted
+   time, an overlapping lesson and a day with more subjects than lessons. An
+   empty subject, `-`, `–` or `—` is a free lesson. A list may be shorter than
+   `periods`.
 3. **Two widgets.** `day` lists today and up to two following days with the
    time and the subject. `week` draws Monday to the selected day as a grid with
    the lesson times in the left gutter. The heading of today is inverted. The

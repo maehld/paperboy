@@ -20,10 +20,10 @@ The example pages `stundenplan` and `stundenplan-tag`:
 The `stundenplan` text page on a 20 × 4 display:
 
 ```text
-Stundenplan
-08:00 Englisch
-08:45 Biologie
-09:45 Chemie
+Stundenplan         
+08:00 Englisch      
+08:45 Biologie      
+09:45 Chemie        
 ```
 
 ## Configuration
@@ -86,7 +86,7 @@ lesson is bold.
 | Arg | Description |
 |---|---|
 | `child` | Required: the configured child |
-| `days` | Days from today, 1 to 3, default 1 |
+| `days` | Days from today, 1 to 3 (clamped), default 1 |
 
 ```yaml
 cells:
@@ -109,7 +109,7 @@ the footer the end of school. The footer shows `–` for a day without a lesson.
 | Arg | Description |
 |---|---|
 | `child` | Required: the configured child |
-| `days` | Day columns from Monday, 1 to 7, default 5 |
+| `days` | Day columns from Monday, 1 to 7 (clamped), default 5 |
 | `times` | `start` (default) or `range`: the gutter shows the start time, or start and end |
 | `breaks` | Gray bars between lessons, default true; `false` removes them |
 | `end` | Footer with the end of the last lesson per day, default true |
