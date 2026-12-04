@@ -32,7 +32,7 @@ Stundenplan
 |---|---|
 | `children` | Required: one entry per child, keyed by the name the widgets use |
 | `children.<name>.periods` | Required: start times of the periods as `HH:MM`, ascending |
-| `children.<name>.duration` | Length of one period, default `45m`, 20m to 3h |
+| `children.<name>.duration` | Length of one period, default `45m`, 20m to 3h; it decides which periods count as one block |
 | `children.<name>.week` | Required: `mon` to `sun`, each a list of subjects |
 
 ```yaml
@@ -50,6 +50,7 @@ plugins:
             fri: [Englisch, Biologie, Chemie, Religion, "-", ""]
         ben:
           periods: ["08:00", "08:50", "09:55", "10:45", "11:45"]
+          duration: 50m
           week:
             mon: [Sachunterricht, Sachunterricht, Deutsch, Mathe, Sport]
             tue: [Mathe, Deutsch, Englisch, Kunst, Musik]
@@ -63,15 +64,17 @@ list may be shorter than `periods`; the missing entries are free. A list that is
 longer than `periods` is an error. The parser rejects an unknown key, an unknown
 day and an unsorted time with a hint.
 
-`duration` decides which period is current and the end of a merged block. The
-periods do not need to be contiguous. The last period also lasts `duration`.
+`duration` decides which period is current and whether two periods form one
+block. The periods do not need to be contiguous. The last period also lasts
+`duration`.
 
 ## Widget `day`
 
-One heading per day, then one line per period with the time and the subject. A
-day without a subject shows „Kein Unterricht“/"No school"; Saturday and Sunday
-show „Wochenende“/"Weekend". Adjacent periods with the same subject share one
-line with the time range. The line of the current lesson is bold.
+One heading per day, then one line per period with the start time and the
+subject. A day without a subject shows „Kein Unterricht“/"No school"; Saturday
+and Sunday show „Wochenende“/"Weekend". Adjacent periods with the same subject
+share one line with the period count (`2× Mathe`). A break between two lessons
+is a gray bar. The line of the current lesson is bold.
 
 | Arg | Description |
 |---|---|
@@ -87,8 +90,9 @@ cells:
 
 The grid starts on Monday. The heading shows the weekday and the date; the
 heading of today is inverted. The left gutter shows the start time of each
-period. Adjacent periods with the same subject share one cell that spans the
-rows. The cell of the current lesson is bold and carries a bar on its left.
+period. Adjacent periods with the same subject and no break share one cell that
+spans the rows. A break between two periods is a gray bar across the grid. The
+cell of the current lesson is bold and carries a bar on its left.
 
 | Arg | Description |
 |---|---|
@@ -110,7 +114,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 
 | Value | Type | Meaning |
 |---|---|---|
-| `today` | text | one line per run with the time range and the subject |
+| `today` | text | one line per run with the start time and the subject; a double period shows `2× Mathe` |
 | `tomorrow` | text | the same for the next day |
 
 Both take `child` as the value argument:

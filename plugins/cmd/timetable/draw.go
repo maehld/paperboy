@@ -13,15 +13,15 @@ import (
 )
 
 // run is a subject over one or more consecutive periods. Two periods with the
-// same subject become one run, so the week grid draws one cell and the day list
-// one line.
+// same subject and no break become one run, so the week grid draws one cell and
+// the day list one line.
 type run struct {
 	first, last int
 	subject     string
 }
 
 // runs returns the subjects of a day, Monday = 0, with adjacent equal subjects
-// merged.
+// merged when no break separates them.
 func (c *child) runs(day int) []run {
 	if day < 0 || day >= len(c.week) {
 		return nil
@@ -34,13 +34,23 @@ func (c *child) runs(day int) []run {
 			continue
 		}
 		j := i
-		for j+1 < len(subs) && strings.EqualFold(strings.TrimSpace(subs[j+1]), subject) {
+		for j+1 < len(subs) && strings.EqualFold(strings.TrimSpace(subs[j+1]), subject) && !c.hasBreak(j) {
 			j++
 		}
 		out = append(out, run{first: i, last: j, subject: subject})
 		i = j
 	}
 	return out
+}
+
+// hasBreak reports whether a break separates period i from period i+1.
+func (c *child) hasBreak(i int) bool {
+	return i >= 0 && i+1 < len(c.minutes) && c.minutes[i+1] > c.minutes[i]+c.duration
+}
+
+// gap reports whether a break separates two runs.
+func (c *child) gap(prev, next run) bool {
+	return c.minutes[next.first] > c.minutes[prev.last]+c.duration
 }
 
 // free reports whether a slot means no lesson.
@@ -64,14 +74,19 @@ func (c *child) currentPeriod(t time.Time) int {
 	return -1
 }
 
-// timeRange is the start of the run and, for a merged run, its end.
-func (c *child) timeRange(r run) string {
-	start := c.periods[r.first]
-	if r.last == r.first {
-		return start
+// startTime is the start of the run. The day list shows it with the number of
+// periods, because a merged run ends at the last period.
+func (c *child) startTime(r run) string {
+	return c.periods[r.first]
+}
+
+// subjectText is the subject with its period count when a run covers more than
+// one period: "2× Mathe".
+func (c *child) subjectText(r run) string {
+	if n := r.last - r.first + 1; n > 1 {
+		return fmt.Sprintf("%d× %s", n, r.subject)
 	}
-	end := c.minutes[r.last] + c.duration
-	return start + "–" + fmt.Sprintf("%02d:%02d", end/60%24, end%60)
+	return r.subject
 }
 
 // dayLines is the text variant of the day widget: one line per period, with
@@ -84,14 +99,15 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 	}
 	out := make([]string, len(runs))
 	for i, r := range runs {
-		out[i] = c.timeRange(r) + " " + r.subject
+		out[i] = c.startTime(r) + " " + c.subjectText(r)
 	}
 	return out
 }
 
 // day draws the timetable of today and the following days as a list: a day
 // heading, then one line per period with the time and the subject. Consecutive
-// periods with the same subject share one line. The current lesson is bold.
+// periods with the same subject share one line when no break separates them; a
+// break is a gray bar. The current lesson is bold.
 func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Style.Padding)
 	if area.Dx() < 60 || area.Dy() < 24 {
@@ -108,6 +124,7 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	type plan struct {
 		day     time.Time
 		runs    []run
+		gaps    []bool // gaps[i] is a break before runs[i]
 		current int
 	}
 	plans := make([]plan, days)
@@ -115,15 +132,24 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	for i := range plans {
 		day := today.AddDate(0, 0, i)
 		runs := c.runs(weekdayIndex(day))
-		plans[i] = plan{day: day, runs: runs, current: -1}
+		gaps := make([]bool, len(runs))
+		for j := 1; j < len(runs); j++ {
+			gaps[j] = c.gap(runs[j-1], runs[j])
+		}
+		plans[i] = plan{day: day, runs: runs, gaps: gaps, current: -1}
 		if i == 0 {
 			plans[i].current = c.currentPeriod(now)
 		}
 		lines++
 		if len(runs) == 0 {
 			lines++
-		} else {
-			lines += len(runs)
+			continue
+		}
+		for j := range runs {
+			if gaps[j] {
+				lines++
+			}
+			lines++
 		}
 	}
 
@@ -136,7 +162,7 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	whenW := 0
 	for _, plan := range plans {
 		for _, r := range plan.runs {
-			whenW = max(whenW, render.Measure(c.timeRange(r), size, true))
+			whenW = max(whenW, render.Measure(c.startTime(r), size, true))
 		}
 	}
 	gap := 0
@@ -160,12 +186,18 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 			y += lineH
 			continue
 		}
-		for _, r := range plan.runs {
+		for j, r := range plan.runs {
+			if j > 0 && plan.gaps[j] {
+				h := max(2, int(size*0.35))
+				top := y + (lineH-h)/2
+				render.Fill(img, image.Rect(area.Min.X, top, area.Max.X, top+h), "shade")
+				y += lineH
+			}
 			bold := plan.current >= r.first && plan.current <= r.last
 			base := centered(y, lineH, size)
-			render.TextAt(img, c.timeRange(r), area.Min.X+whenW-gap, base, size, true, color.Black, render.Right)
+			render.TextAt(img, c.startTime(r), area.Min.X+whenW-gap, base, size, true, color.Black, render.Right)
 			textW := max(area.Dx()-whenW, 1)
-			render.TextAt(img, render.Ellipsize(r.subject, size, bold, textW), area.Min.X+whenW, base, size, bold, color.Black, render.Left)
+			render.TextAt(img, render.Ellipsize(c.subjectText(r), size, bold, textW), area.Min.X+whenW, base, size, bold, color.Black, render.Left)
 			y += lineH
 		}
 	}
@@ -175,7 +207,8 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 // week draws Monday to the selected day as a grid: the weekday and date as the
 // heading, the period times in the left gutter and the subjects in the cells.
 // Today's heading is inverted, and the cell of the current lesson is bold with
-// a bar on its left. Adjacent equal subjects span one cell.
+// a bar on its left. Adjacent equal subjects span one cell when no break
+// separates them; a break is a gray bar across the grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Style.Padding)
 	if area.Dx() < 80 || area.Dy() < 40 {
@@ -202,17 +235,26 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		return p.emptyWeek(req, w, img, area)
 	}
 
+	// Count the breaks between the shown rows, so the bands fit.
+	breaks := 0
+	for r := 0; r < rows-1; r++ {
+		if c.hasBreak(r) {
+			breaks++
+		}
+	}
+
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
-	size := max(design.NewScale(req.TextPx(w), area.Dy()).Tiny, floor)
+	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
-	var lineH, headH, gutter, colW, rowH int
+	var lineH, breakH, headH, gutter, colW, rowH int
 	for {
 		lineH = int(size*1.15 + 0.5)
+		breakH = max(2, int(size*0.28+0.5))
 		headH = 2*lineH + pad
 		gutter = render.Measure("00:00", size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
-		rowH = (area.Dy() - headH) / rows
+		rowH = (area.Dy() - headH - breaks*breakH) / rows
 		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 {
 			break
 		}
@@ -225,7 +267,15 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	x0 := area.Min.X + gutter
 	gridTop := area.Min.Y + headH
 	gridW := n * colW
-	gridH := rows * rowH
+	// ys[r] is the top of row r; a break adds its band between two rows.
+	ys := make([]int, rows+1)
+	ys[0] = gridTop
+	for r := 0; r < rows; r++ {
+		ys[r+1] = ys[r] + rowH
+		if r < rows-1 && c.hasBreak(r) {
+			ys[r+1] += breakH
+		}
+	}
 	current := c.currentPeriod(now)
 	todayCol := weekdayIndex(today)
 
@@ -246,20 +296,29 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 	// Grid lines, then the cells paint over the lines inside a merged run.
 	render.HLine(img, area.Min.X, gridTop-1, x0+gridW, 1)
-	for i := 0; i <= n; i++ {
-		render.VLine(img, x0+i*colW, gridTop, gridTop+gridH, 1)
+	for r := 0; r < rows; r++ {
+		for i := 0; i <= n; i++ {
+			render.VLine(img, x0+i*colW, ys[r], ys[r]+rowH, 1)
+		}
 	}
 	for r := 1; r < rows; r++ {
-		render.HLine(img, area.Min.X, gridTop+r*rowH, x0+gridW, 1)
+		if !c.hasBreak(r - 1) {
+			render.HLine(img, area.Min.X, ys[r], x0+gridW, 1)
+		}
+	}
+	for r := 0; r < rows-1; r++ {
+		if c.hasBreak(r) {
+			render.Fill(img, image.Rect(area.Min.X, ys[r]+rowH, x0+gridW, ys[r]+rowH+breakH), "shade")
+		}
 	}
 	for r := range rows {
-		render.TextAt(img, c.periods[r], x0-pad, gridTop+r*rowH+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
+		render.TextAt(img, c.periods[r], x0-pad, ys[r]+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
 	}
 
 	bar := max(2, int(size/5))
 	for i := range n {
 		for _, r := range runs[i] {
-			cell := image.Rect(x0+i*colW+1, gridTop+r.first*rowH+1, x0+(i+1)*colW-1, gridTop+(r.last+1)*rowH-1)
+			cell := image.Rect(x0+i*colW+1, ys[r.first]+1, x0+(i+1)*colW-1, ys[r.last]+rowH-1)
 			if r.last > r.first {
 				render.FillColor(img, cell, color.White)
 			}
@@ -274,7 +333,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 				continue
 			}
 			base := cell.Min.Y + cell.Dy()/2 + int(size*0.36)
-			render.TextAt(img, render.Ellipsize(r.subject, size, bold, width), x, base, size, bold, color.Black, render.Left)
+			text := render.Ellipsize(c.subjectText(r), size, bold, width)
+			render.TextAt(img, text, x+width/2, base, size, bold, color.Black, render.Center)
 		}
 	}
 	return nil

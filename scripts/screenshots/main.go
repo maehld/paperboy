@@ -337,6 +337,7 @@ defaults:
         fri: [Englisch, Biologie, Chemie, Religion, "-", ""]
     ben:
       periods: ["08:00", "08:50", "09:55", "10:45", "11:45"]
+      duration: 50m
       week:
         mon: [Sachunterricht, Sachunterricht, Deutsch, Mathe, Sport]
         tue: [Mathe, Deutsch, Englisch, Kunst, Musik]

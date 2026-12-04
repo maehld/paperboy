@@ -114,23 +114,26 @@ func TestConfigureErrors(t *testing.T) {
 
 func TestRuns(t *testing.T) {
 	c := &child{
-		periods: []string{"08:00", "08:45", "09:45", "10:30", "11:30"},
-		minutes: []int{480, 525, 585, 630, 690},
+		periods:  []string{"08:00", "08:45", "09:45", "10:30", "11:30"},
+		minutes:  []int{480, 525, 585, 630, 690},
+		duration: 45,
 		week: [7][]string{
 			{"Mathe", "Mathe", "Mathe", "", ""},
 			{"Mathe", "", "Mathe", "Mathe", "-"},
 			{"Mathe", "mathe", "Deutsch", "Deutsch", "Sport"},
 			{"", "-", "–", "—", ""},
+			{"Mathe", "Mathe", "Mathe", "Mathe", ""},
 		},
 	}
 	cases := []struct {
 		day  int
 		want []run
 	}{
-		{0, []run{{0, 2, "Mathe"}}},
+		{0, []run{{0, 1, "Mathe"}, {2, 2, "Mathe"}}}, // the break between 08:45 and 09:45 ends the run
 		{1, []run{{0, 0, "Mathe"}, {2, 3, "Mathe"}}},
 		{2, []run{{0, 1, "Mathe"}, {2, 3, "Deutsch"}, {4, 4, "Sport"}}},
 		{3, nil},
+		{4, []run{{0, 1, "Mathe"}, {2, 3, "Mathe"}}},
 	}
 	for _, tc := range cases {
 		got := c.runs(tc.day)
@@ -148,16 +151,37 @@ func TestRuns(t *testing.T) {
 	}
 }
 
-func TestTimeRange(t *testing.T) {
-	c := &child{periods: []string{"08:00", "08:45", "09:45"}, minutes: []int{480, 525, 585}, duration: 45}
-	if got := c.timeRange(run{0, 0, "Mathe"}); got != "08:00" {
-		t.Errorf("single = %q", got)
+func TestSubjectText(t *testing.T) {
+	c := &child{}
+	cases := []struct {
+		r    run
+		want string
+	}{
+		{run{0, 0, "Mathe"}, "Mathe"},
+		{run{0, 1, "Mathe"}, "2× Mathe"},
+		{run{0, 2, "Mathe"}, "3× Mathe"},
+		{run{1, 2, "Deutsch"}, "2× Deutsch"},
 	}
-	if got := c.timeRange(run{0, 1, "Mathe"}); got != "08:00–09:30" {
-		t.Errorf("merged = %q", got)
+	for _, tc := range cases {
+		if got := c.subjectText(tc.r); got != tc.want {
+			t.Errorf("%+v = %q, want %q", tc.r, got, tc.want)
+		}
 	}
-	if got := c.timeRange(run{1, 2, "Mathe"}); got != "08:45–10:30" {
-		t.Errorf("merged across a break = %q", got)
+}
+
+func TestBreaks(t *testing.T) {
+	c := &child{minutes: []int{480, 525, 585, 630}, duration: 45}
+	want := []bool{false, true, false, false}
+	for i, w := range want {
+		if got := c.hasBreak(i); got != w {
+			t.Errorf("hasBreak(%d) = %v, want %v", i, got, w)
+		}
+	}
+	if !c.gap(run{0, 1, "Mathe"}, run{2, 3, "Mathe"}) {
+		t.Error("the break after period 2 was not found")
+	}
+	if c.gap(run{0, 0, "Mathe"}, run{1, 1, "Mathe"}) {
+		t.Error("contiguous periods have a break")
 	}
 }
 
@@ -192,10 +216,10 @@ func TestDayLines(t *testing.T) {
 	if err := p.Prepare(&plugin.Request{Language: "de", Timezone: "Europe/Berlin", Now: now}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(p.dayLines(p.children["anna"], 0, now), "\n"); got != "08:00–09:30 Mathe\n09:45 Deutsch\n10:30 Sport" {
+	if got := strings.Join(p.dayLines(p.children["anna"], 0, now), "\n"); got != "08:00 2× Mathe\n09:45 Deutsch\n10:30 Sport" {
 		t.Errorf("today:\n%s", got)
 	}
-	if got := strings.Join(p.dayLines(p.children["anna"], 1, now), "\n"); got != "08:00 Bio\n08:45 Chemie\n09:45–11:15 Mathe" {
+	if got := strings.Join(p.dayLines(p.children["anna"], 1, now), "\n"); got != "08:00 Bio\n08:45 Chemie\n09:45 2× Mathe" {
 		t.Errorf("tomorrow:\n%s", got)
 	}
 	saturday := at(t, 2026, 12, 5, 9, 0)
@@ -218,10 +242,10 @@ func TestValues(t *testing.T) {
 	if m.Error != "" {
 		t.Fatal(m.Error)
 	}
-	if got := *m.Values["today"].Text; got != "08:00–09:30 Mathe\n09:45 Deutsch\n10:30 Sport" {
+	if got := *m.Values["today"].Text; got != "08:00 2× Mathe\n09:45 Deutsch\n10:30 Sport" {
 		t.Errorf("today:\n%s", got)
 	}
-	if got := *m.Values["tomorrow"].Text; got != "08:00 Bio\n08:45 Chemie\n09:45–11:15 Mathe" {
+	if got := *m.Values["tomorrow"].Text; got != "08:00 Bio\n08:45 Chemie\n09:45 2× Mathe" {
 		t.Errorf("tomorrow:\n%s", got)
 	}
 	if m.MaxAge != int((30*time.Minute)/time.Second) {
