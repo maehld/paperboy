@@ -111,12 +111,14 @@ func (c *child) startTime(r run) string {
 }
 
 // subjectText is the subject with its period count when a run covers more than
-// one period: "2× Mathe".
+// one period: "2× Mathe". A line break becomes a space, because the day list
+// and the values carry one line per lesson.
 func (c *child) subjectText(r run) string {
+	subject := strings.ReplaceAll(r.subject, "\n", " ")
 	if n := r.last - r.first + 1; n > 1 {
-		return fmt.Sprintf("%d× %s", n, r.subject)
+		return fmt.Sprintf("%d× %s", n, subject)
 	}
-	return r.subject
+	return subject
 }
 
 // dayLines is the text variant of the day widget: one line per lesson, with
@@ -234,11 +236,12 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	return nil
 }
 
-// week draws Monday to the selected day as a grid: the weekday and date as the
-// heading, the period times in the left gutter and the subjects in the cells.
-// Today's heading is inverted, and the cell of the current lesson is bold with
-// a bar on its left. Adjacent equal subjects span one cell when no break
-// separates them; a break is a gray bar across the grid.
+// week draws the selected days as a grid: the weekday and date as the heading,
+// the period times in the left gutter and the subjects in the cells. The first
+// column is the start day or today. Today's heading is inverted, and the cell of
+// the current lesson is bold with a bar on its left. Adjacent equal subjects
+// span one cell when no break separates them; a break is a gray bar across the
+// grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Style.Padding)
 	if area.Dx() < 80 || area.Dy() < 40 {
@@ -251,14 +254,26 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	n := min(max(w.Arg().Int("days", 5), 1), 7)
 	now := p.now.In(p.loc)
 	today := midnight(now)
-	monday := today.AddDate(0, 0, -weekdayIndex(today))
+	first, err := weekStart(today, strings.ToLower(w.Arg().String("start", "mon")))
+	if err != nil {
+		return err
+	}
 
 	runs := make([][]run, n)
 	rows := 0
+	todayCol := -1
+	lineRatio := 1.0
 	for i := range runs {
-		runs[i] = c.runs(i)
+		day := first.AddDate(0, 0, i)
+		runs[i] = c.runs(weekdayIndex(day))
+		if day.Equal(today) {
+			todayCol = i
+		}
 		for _, r := range runs[i] {
 			rows = max(rows, r.last+1)
+			lines := len(strings.Split(r.subject, "\n"))
+			span := r.last - r.first + 1
+			lineRatio = max(lineRatio, float64(lines)/float64(span))
 		}
 	}
 	if rows == 0 {
@@ -296,6 +311,14 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 		gutter = render.Measure(gutterSample, size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
+		// Keep the subject text readable in the column. The Sticky's small
+		// physical width otherwise ellipsizes even "Deutsch".
+		if maxByCol := float64(colW) * 0.20; size > maxByCol {
+			if next := max(maxByCol, floor); next < size {
+				size = next
+				continue
+			}
+		}
 		rowH = int(float64(area.Dy()-headH-footH) / (float64(rows) + gapUnits))
 		total := rows * rowH
 		for r := 0; r < rows-1; r++ {
@@ -305,7 +328,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			}
 			total += breakPx[r]
 		}
-		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 && total <= area.Dy()-headH-footH {
+		if colW >= 24 && float64(rowH) >= lineRatio*float64(lineH) && rowH >= int(size)+2 && total <= area.Dy()-headH-footH {
 			break
 		}
 		if size <= floor {
@@ -327,11 +350,11 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	current := c.currentPeriod(now)
-	todayCol := weekdayIndex(today)
+	// todayCol was found with the runs above.
 
 	// Headings: weekday and date, today inverted.
 	for i := range n {
-		day := monday.AddDate(0, 0, i)
+		day := first.AddDate(0, 0, i)
 		cell := image.Rect(x0+i*colW, area.Min.Y, x0+(i+1)*colW, gridTop)
 		ink := color.Color(color.Black)
 		if day.Equal(today) {
@@ -386,9 +409,13 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			if width <= 0 {
 				continue
 			}
-			base := cell.Min.Y + cell.Dy()/2 + int(size*0.36)
-			text := render.Ellipsize(r.subject, size, bold, width)
-			render.TextAt(img, text, x+width/2, base, size, bold, color.Black, render.Center)
+			lines := strings.Split(r.subject, "\n")
+			lh := int(size*1.15 + 0.5)
+			top := cell.Min.Y + (cell.Dy()-len(lines)*lh)/2
+			for k, line := range lines {
+				base := top + (k+1)*lh - int(size*0.25)
+				render.TextAt(img, render.Ellipsize(line, size, bold, width), x+width/2, base, size, bold, color.Black, render.Center)
+			}
 		}
 	}
 	if showEnd {
@@ -413,6 +440,19 @@ func (p *timetable) emptyWeek(req *plugin.Request, w plugin.WidgetRequest, img *
 	size := max(design.NewScale(req.TextPx(w), area.Dy()).Body, req.PtPx(6.3), float64(render.MinSize))
 	render.Text(img, p.text("Kein Unterricht", "No school"), area.Min.X+area.Dx()/2, area.Min.Y+area.Dy()/2, render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
 	return nil
+}
+
+// weekStart returns the first column: the named weekday of the current
+// Monday-based week, or today. Monday is the start of the week.
+func weekStart(today time.Time, start string) (time.Time, error) {
+	if start == "today" {
+		return today, nil
+	}
+	day := dayIndex(start)
+	if day < 0 {
+		return time.Time{}, fmt.Errorf("start: expected mon..sun or today, got %q", start)
+	}
+	return today.AddDate(0, 0, day-weekdayIndex(today)), nil
 }
 
 // centered is the text baseline of one line that starts at top.
