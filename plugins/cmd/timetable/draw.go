@@ -236,11 +236,12 @@ func (p *timetable) day(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	return nil
 }
 
-// week draws Monday to the selected day as a grid: the weekday and date as the
-// heading, the period times in the left gutter and the subjects in the cells.
-// Today's heading is inverted, and the cell of the current lesson is bold with
-// a bar on its left. Adjacent equal subjects span one cell when no break
-// separates them; a break is a gray bar across the grid.
+// week draws the selected days as a grid: the weekday and date as the heading,
+// the period times in the left gutter and the subjects in the cells. The first
+// column is the start day or today. Today's heading is inverted, and the cell of
+// the current lesson is bold with a bar on its left. Adjacent equal subjects
+// span one cell when no break separates them; a break is a gray bar across the
+// grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Style.Padding)
 	if area.Dx() < 80 || area.Dy() < 40 {

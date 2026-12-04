@@ -86,7 +86,7 @@ func (p *timetable) Describe() plugin.Description {
 	}
 	week := map[string]plugin.Arg{
 		"child": child,
-		"days":  {Type: "int", Default: 5, Description: "day columns from Monday, 1 to 7 (clamped)"},
+		"days":  {Type: "int", Default: 5, Description: "day columns from the start day, 1 to 7 (clamped)"},
 		"start": {Type: "string", Default: "mon", Description: "first day: mon..sun or today",
 			Enum: []any{"mon", "tue", "wed", "thu", "fri", "sat", "sun", "today"}},
 		"end":   {Type: "bool", Default: true, Description: "show the end of the last lesson below the grid"},
@@ -122,15 +122,16 @@ func (p *timetable) Describe() plugin.Description {
 }
 
 // childArg offers the configured children as a choice. Without a value the
-// plugin uses the first child, so a new cell renders before the operator picks
-// one.
+// plugin uses the first child in name order, so a new cell renders before the
+// operator picks one.
 func (p *timetable) childArg() plugin.Arg {
-	arg := plugin.Arg{Type: "string", Description: "the child, as configured; default the first child"}
+	arg := plugin.Arg{Type: "string", Description: "the child, as configured; default the first child in name order"}
 	if len(p.names) > 0 {
-		arg.Enum = []any{""}
-		for _, name := range p.names {
-			arg.Enum = append(arg.Enum, name)
+		names := make([]any, len(p.names))
+		for i, name := range p.names {
+			names[i] = name
 		}
+		arg.Enum = names
 		arg.EnumLabels = map[string]string{"": "default (" + p.names[0] + ")"}
 		arg.Default = p.names[0]
 	}

@@ -362,8 +362,7 @@ func TestValues(t *testing.T) {
 		Action: plugin.ActionValues, Language: "de", Timezone: "Europe/Berlin", Now: now,
 		Values: []string{"today"}, ValueArgs: plugin.Values{"child": ""},
 	})
-	if empty.Error != "" || empty.Values["today"].Text == nil ||
-		*empty.Values["today"].Text != "08:00 2× Mathe\n09:45 Deutsch\n10:30 Sport" {
+	if empty.Error == "" || !strings.Contains(empty.Error, "is not one of") {
 		t.Errorf("empty child: %+v", empty)
 	}
 	bad = plugin.Handle(p, &plugin.Request{Action: plugin.ActionValues, Values: []string{"today"}, ValueArgs: plugin.Values{"child": "carla"}})
@@ -686,6 +685,39 @@ func TestWeekStart(t *testing.T) {
 	}
 }
 
+func TestRenderStart(t *testing.T) {
+	p := configured(t)
+	friday := at(t, 2026, 12, 4, 9, 0)
+	render := func(args map[string]any) []byte {
+		m := plugin.Handle(p, &plugin.Request{
+			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: friday,
+			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Widgets: []plugin.WidgetRequest{{
+				Widget: "week", Width: 800, Height: 240, Args: args,
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+			}},
+		})
+		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
+			t.Fatalf("%v: %+v", args, m)
+		}
+		return m.Widgets[0].PNG
+	}
+	monday := render(map[string]any{"child": "anna"})
+	fri := render(map[string]any{"child": "anna", "start": "fri"})
+	if bytes.Equal(monday, fri) {
+		t.Error("start: fri did not move the columns")
+	}
+	today := render(map[string]any{"child": "anna", "start": "today"})
+	if !bytes.Equal(fri, today) {
+		t.Error("start: today is not the Friday of the current week")
+	}
+	three := render(map[string]any{"child": "anna", "start": "fri", "days": 3})
+	five := render(map[string]any{"child": "anna", "start": "fri", "days": 5})
+	if bytes.Equal(three, five) {
+		t.Error("days did not continue into the next week")
+	}
+}
+
 func TestRenderMultiline(t *testing.T) {
 	p := &timetable{}
 	cfg := plugin.Values{"children": map[string]any{
@@ -730,7 +762,7 @@ func TestDescribe(t *testing.T) {
 		t.Fatalf("widgets %d values %d", len(d.Widgets), len(d.Values))
 	}
 	child := d.Widgets[0].Args["child"]
-	if len(child.Enum) != 3 || child.Required || child.EnumLabels[""] == "" {
+	if len(child.Enum) != 2 || child.Required || child.EnumLabels[""] == "" {
 		t.Fatalf("child arg %+v", child)
 	}
 }

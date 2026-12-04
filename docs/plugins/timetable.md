@@ -66,7 +66,7 @@ day, an unsorted time and overlapping lessons with a hint.
 
 A subject may contain `\n` where a new line starts in the week grid, for example
 `mon: ["Sach-\nunterricht", Mathe]`. The day list and the values show a space
-instead. The widgets use the first configured child when `child` is omitted.
+instead. The widgets use the first child in name order when `child` is omitted.
 
 `duration` decides which lesson is current, whether two lessons merge and the
 height of a break bar. Lessons do not need to be contiguous. The last lesson
@@ -89,7 +89,7 @@ lesson is bold.
 
 | Arg | Description |
 |---|---|
-| `child` | The configured child; default the first one |
+| `child` | The configured child; default the first child in name order |
 | `days` | Days from today, 1 to 3 (clamped), default 1 |
 
 ```yaml
@@ -100,10 +100,10 @@ cells:
 ## Widget `week`
 
 The grid starts on Monday by default. `start` selects another weekday of the
-current week or `today`. The heading shows the weekday and the date; the
-heading of today is inverted. Adjacent lessons with the same subject and no
-break share one cell that spans the rows. The cell of the current lesson is
-bold and carries a bar on its left.
+current week or `today`. `days` continues past Sunday into the next week. The
+heading shows the weekday and the date; the heading of today is inverted.
+Adjacent lessons with the same subject and no break share one cell that spans
+the rows. The cell of the current lesson is bold and carries a bar on its left.
 
 The gutter shows the start time by default. `times: range` adds the end time of
 each lesson. With ranges the gaps are readable, so `breaks: false` removes the
@@ -113,9 +113,9 @@ the footer the end of school. The footer shows `–` for a day without a lesson.
 
 | Arg | Description |
 |---|---|
-| `child` | The configured child; default the first one |
+| `child` | The configured child; default the first child in name order |
 | `days` | Day columns from 1 to 7 (clamped), default 5 |
-| `start` | First column: `mon`..`sun` or `today`, default `mon` |
+| `start` | First column: `mon`..`sun` or `today`, default `mon`; `days` wraps into the next week |
 | `times` | `start` (default) or `range`: the gutter shows the start time, or start and end |
 | `breaks` | Gray bars between lessons, default true; `false` removes them |
 | `end` | Footer with the end of the last lesson per day, default true |
@@ -139,7 +139,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `today` | text | one line per lesson with the start time and the subject; a double lesson shows `2× Mathe` |
 | `tomorrow` | text | the same for the next day |
 
-Both take `child`; without it they use the first child:
+Both take `child`; without it they use the first child in name order:
 
 ```yaml
 cells:

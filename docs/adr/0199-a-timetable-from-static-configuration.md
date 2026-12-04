@@ -26,19 +26,19 @@ timetable has no rooms, teachers or exceptions in this first version.
 1. **A separate plugin `timetable` with static configuration.** One config file
    holds every child. A child has the start times of its lessons, an optional
    lesson length and a week from Monday to Sunday. The subjects are strings. A
-   missing `child` selects the first configured child.
+   missing `child` selects the first child in name order.
 2. **The config is strict.** An unknown key, an unknown day and a time that is
    not `HH:MM` are errors with a hint. The parser also rejects an unsorted
    time, an overlapping lesson and a day with more subjects than lessons. An
    empty subject, `-`, `–` or `—` is a free lesson. A list may be shorter than
    `periods`.
 3. **Two widgets.** `day` lists today and up to two following days with the
-   time and the subject. `week` draws Monday to the selected day as a grid with
-   the lesson times in the left gutter. `start` selects a weekday or `today` as
-   the first column. The heading of today is inverted. The gutter shows the
-   start time by default; `times: range` adds the end time, and `breaks: false`
-   and `end: false` drop the break bars and the footer. The example page uses
-   this form.
+   time and the subject. `week` draws the selected days as a grid with the
+   lesson times in the left gutter. `start` selects a weekday or `today` as the
+   first column; `days` continues into the next week. The heading of today is
+   inverted. The gutter shows the start time by default; `times: range` adds the
+   end time, and `breaks: false` and `end: false` drop the break bars and the
+   footer. The example page uses this form.
 4. **Adjacent lessons with the same subject merge when no break separates
    them.** The week grid spans one cell over the rows and shows only the
    subject. The day list and the values show the start time and the number of
