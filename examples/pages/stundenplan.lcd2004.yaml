@@ -1,0 +1,4 @@
+kind: text
+cells:
+  - { at: [0, 0], span: [20, 1], value: paperboy/title }
+  - { at: [0, 1], span: [20, 3], value: timetable/today, args: { child: anna }, overflow: scroll }

@@ -1,0 +1,8 @@
+# Timetable: the week of one child as a grid.
+title: Stundenplan
+kind: image
+variants: {lcd2004: lcd2004}
+grid: [6, 8]
+style: { padding: 4.5, divider: 0.6 }
+cells:
+  - { at: [0, 0], span: [6, 8], widget: timetable/week, args: { child: anna, days: 5 } }

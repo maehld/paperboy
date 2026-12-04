@@ -2,7 +2,7 @@
 
 The pages under `pages/` are grids of widgets from the shipped plugins
 ([ADR 0049](../docs/adr/0049-plugin-widgets.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
-`myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `armory` and the built-in `paperboy` plugin. Copy the
+`myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
 files you need into the `config/pages/` directory of your instance and adapt the
 grid, the spans and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
@@ -18,6 +18,9 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   shows plugin values (ADR 0111).
 - `kalender.yaml` - agenda next to a month grid.
 - `woche.yaml` - the next seven days as calendar columns.
+- `stundenplan.yaml` - the week of one child as a timetable grid;
+  `stundenplan-tag.yaml` shows today and tomorrow for two children side by side,
+  and `stundenplan.lcd2004.yaml` shows today's periods on 20×4.
 - `wetter.yaml` - current weather, five days and today's temperature curve.
 - `himmel.yaml` - the sun, the moon and today's temperature curve.
 - `spritpreise.yaml` - the cheapest station, the nearest stations and the price

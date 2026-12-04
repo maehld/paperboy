@@ -20,6 +20,8 @@ pages:
   - unterwegs
   - woche
   - kalender
+  - stundenplan
+  - stundenplan-tag
   - { page: wetter, visible: day }
   - himmel
   - laden

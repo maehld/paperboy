@@ -1,0 +1,59 @@
+# 0199: A timetable from static configuration
+
+- Status: Accepted, implemented
+- Date: 2026-12-04
+- Builds on: [ADR 0049](0049-plugin-widgets.md), [ADR 0111](0111-text-pages-from-plugin-values.md), [ADR 0120](0120-arguments-for-values.md), [ADR 0151](0151-a-shared-design-language-for-plugin-widgets.md)
+- Answers: issue #569
+
+## Context
+
+A family wants the school timetable of each child on a display. The calendar
+plugin already shows a week from CalDAV, so the timetable could be a calendar in
+iCloud. That path needs no code. It also has costs:
+
+- A timetable is a repeating pattern, not a list of appointments. One weekly
+  entry per subject becomes many recurring events.
+- Holidays, cancellations and substitutions become exceptions in the calendar.
+  The exceptions are hard to review and easy to forget.
+- iCloud needs an app-specific password, a network and a running service.
+
+The alternative is a table in the plugin configuration. The operator edits one
+file, the config editor keeps its history, and the display works offline. A
+timetable has no rooms, teachers or exceptions in this first version.
+
+## Decision
+
+1. **A separate plugin `timetable` with static configuration.** One config file
+   holds every child. A child has the start times of its periods, an optional
+   period length and a week from Monday to Sunday. The subjects are strings.
+2. **The config is strict.** An unknown key, an unknown day, a time that is not
+   `HH:MM`, an unsorted time and a day with more subjects than periods are
+   errors with a hint. An empty subject, `-`, `–` or `—` is a free period. A
+   list may be shorter than the periods.
+3. **Two widgets.** `day` lists today and up to two following days with the
+   time and the subject. `week` draws Monday to the selected day as a grid with
+   the period times in the left gutter. The heading of today is inverted.
+4. **Adjacent periods with the same subject merge.** The week grid spans one
+   cell over the rows. The day list and the values show one line with the time
+   range. A free period ends a run.
+5. **The current lesson is bold.** In the week grid it also carries a bar on
+   its left. A period lasts `duration` (default 45 minutes). The last period
+   uses the same length. A free period has no current lesson.
+6. **Values for text pages.** `today` and `tomorrow` answer one line per run
+   with the child as the value argument.
+7. **The cache ends at a period boundary or at local midnight.** The current
+   lesson and the day headings then change without a fixed refresh interval.
+
+The first version has no A/B weeks, no substitutions, no holidays and no
+rooms or teachers. A later version can add them to the same config.
+
+## Consequences
+
+- The timetable needs no credentials and no network. A failing upstream cannot
+  hide it.
+- The operator edits a table, not a series of events. A change costs one line.
+- A holiday still shows the normal week. The operator removes the page from the
+  plan, or deletes the subjects for that range when the plugin learns ranges.
+- The plugin is static, so it has no schedule event and no state. Paperboy
+  caches the widgets until the next period boundary.
+- The example pages show one child as a week and two children as day lists.

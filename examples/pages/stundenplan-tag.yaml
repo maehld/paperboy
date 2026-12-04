@@ -1,0 +1,8 @@
+# Timetable: today and tomorrow for both children, side by side.
+title: Stundenplan
+kind: image
+grid: [6, 8]
+style: { padding: 4.5, divider: 0.6 }
+cells:
+  - { at: [0, 0], span: [3, 8], widget: timetable/day, args: { child: anna, days: 2 } }
+  - { at: [3, 0], span: [3, 8], widget: timetable/day, args: { child: ben, days: 2 } }

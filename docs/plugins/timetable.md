@@ -1,0 +1,125 @@
+# timetable plugin
+
+Shows the school timetable of one or more children from static configuration
+([ADR 0199](../adr/0199-a-timetable-from-static-configuration.md)). A timetable
+is a repeating weekly pattern, so the subjects live in the plugin's config, not
+in a calendar. The plugin needs no network and no credentials.
+
+## Screenshots
+
+The example pages `stundenplan` and `stundenplan-tag`:
+
+![The week grid](../images/plugins/timetable/page-stundenplan.png)
+
+![Two day lists](../images/plugins/timetable/page-stundenplan-tag.png)
+
+| `day` | `week` |
+|---|---|
+| ![day](../images/plugins/timetable/day.png) | ![week](../images/plugins/timetable/week.png) |
+
+The `stundenplan` text page on a 20 × 4 display:
+
+```text
+Stundenplan         
+08:00 Englisch      
+08:45 Biologie      
+09:45 Chemie        
+```
+
+## Configuration
+
+| Key | Description |
+|---|---|
+| `children` | Required: one entry per child, keyed by the name the widgets use |
+| `children.<name>.periods` | Required: start times of the periods as `HH:MM`, ascending |
+| `children.<name>.duration` | Length of one period, default `45m`, 20m to 3h |
+| `children.<name>.week` | Required: `mon` to `sun`, each a list of subjects |
+
+```yaml
+plugins:
+  timetable:
+    config:
+      children:
+        anna:
+          periods: ["08:00", "08:45", "09:45", "10:30", "11:30", "12:15"]
+          week:
+            mon: [Mathe, Mathe, Deutsch, Englisch, Sport, Kunst]
+            tue: [Bio, Chemie, Mathe, Mathe, Erdkunde, Musik]
+            wed: [Deutsch, Deutsch, Englisch, Geschichte, Physik, ""]
+            thu: [Mathe, Informatik, Informatik, Kunst, Sport, ""]
+            fri: [Englisch, Biologie, Chemie, Religion, "-", ""]
+        ben:
+          periods: ["08:00", "08:50", "09:55", "10:45", "11:45"]
+          week:
+            mon: [Sachunterricht, Sachunterricht, Deutsch, Mathe, Sport]
+            tue: [Mathe, Deutsch, Englisch, Kunst, Musik]
+            wed: [Deutsch, Mathe, Sachunterricht, Sport, ""]
+            thu: [Englisch, Mathe, Deutsch, Sachunterricht, Religion]
+            fri: [Mathe, Englisch, Kunst, Musik, "-"]
+```
+
+A slot is a subject name. An empty slot, `-`, `–` or `—` is a free period. A
+list may be shorter than `periods`; the missing entries are free. A list that is
+longer than `periods` is an error. The parser rejects an unknown key, an unknown
+day and an unsorted time with a hint.
+
+`duration` decides which period is current and the end of a merged block. The
+periods do not need to be contiguous. The last period also lasts `duration`.
+
+## Widget `day`
+
+One heading per day, then one line per period with the time and the subject. A
+day without a subject shows „Kein Unterricht“/"No school"; Saturday and Sunday
+show „Wochenende“/"Weekend". Adjacent periods with the same subject share one
+line with the time range. The line of the current lesson is bold.
+
+| Arg | Description |
+|---|---|
+| `child` | Required: the configured child |
+| `days` | Days from today, 1 to 3, default 1 |
+
+```yaml
+cells:
+  - { at: [0, 0], span: [3, 8], widget: timetable/day, args: { child: anna, days: 2 } }
+```
+
+## Widget `week`
+
+The grid starts on Monday. The heading shows the weekday and the date; the
+heading of today is inverted. The left gutter shows the start time of each
+period. Adjacent periods with the same subject share one cell that spans the
+rows. The cell of the current lesson is bold and carries a bar on its left.
+
+| Arg | Description |
+|---|---|
+| `child` | Required: the configured child |
+| `days` | Day columns from Monday, 1 to 7, default 5 |
+
+```yaml
+cells:
+  - { at: [0, 0], span: [6, 8], widget: timetable/week, args: { child: anna, days: 5 } }
+```
+
+Both widgets use physical sizes from the page and the request's language. A
+cell that cannot hold the timetable answers `ErrTooSmall`.
+
+## Values
+
+A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md),
+[0120](../adr/0120-arguments-for-values.md)):
+
+| Value | Type | Meaning |
+|---|---|---|
+| `today` | text | one line per run with the time range and the subject |
+| `tomorrow` | text | the same for the next day |
+
+Both take `child` as the value argument:
+
+```yaml
+cells:
+  - { at: [0, 0], span: [20, 1], value: paperboy/title }
+  - { at: [0, 1], span: [20, 3], value: timetable/today, args: { child: anna }, overflow: scroll }
+```
+
+A day without a subject answers „Kein Unterricht“/"No school" or
+„Wochenende“/"Weekend". The page's box decides how many lines it shows.
