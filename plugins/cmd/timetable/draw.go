@@ -67,8 +67,12 @@ func (c *child) endTime(runs []run) string {
 	if len(runs) == 0 {
 		return "–"
 	}
-	end := c.minutes[runs[len(runs)-1].last] + c.duration
-	return fmt.Sprintf("%02d:%02d", end/60%24, end%60)
+	return clock(c.minutes[runs[len(runs)-1].last] + c.duration)
+}
+
+// clock formats minutes since midnight as HH:MM.
+func clock(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes/60%24, minutes%60)
 }
 
 // breakHeight maps a break to pixels on the time axis, at least two pixels.
@@ -262,10 +266,14 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	}
 
 	// The breaks are part of the time axis: a lesson is one unit and a break is
-	// its length in lesson units.
+	// its length in lesson units. Without the bars, the rows share the height.
+	ranges := w.Arg().String("times", "start") == "range"
+	showBreaks := w.Arg().Bool("breaks", true)
 	gapUnits := 0.0
-	for r := 0; r < rows-1; r++ {
-		gapUnits += float64(c.breakMinutes(r)) / float64(c.duration)
+	if showBreaks {
+		for r := 0; r < rows-1; r++ {
+			gapUnits += float64(c.breakMinutes(r)) / float64(c.duration)
+		}
 	}
 
 	// Shrink the type until the grid fits, but never below the page's minimum.
@@ -273,6 +281,10 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	floor := max(req.PtPx(6.3), float64(render.MinSize))
 	size := max(design.NewScale(req.TextPx(w), area.Dy()).Micro, floor)
 	pad := max(int(req.PtPx(1.5)), 2)
+	gutterSample := "00:00"
+	if ranges {
+		gutterSample = "00:00–00:00"
+	}
 	var lineH, headH, footH, gutter, colW, rowH int
 	for {
 		lineH = int(size*1.15 + 0.5)
@@ -281,7 +293,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		if showEnd {
 			footH = lineH
 		}
-		gutter = render.Measure("00:00", size, false) + 2*pad
+		gutter = render.Measure(gutterSample, size, false) + 2*pad
 		colW = (area.Dx() - gutter) / n
 		rowH = int(float64(area.Dy()-headH-footH) / (float64(rows) + gapUnits))
 		if colW >= 24 && rowH >= lineH && rowH >= int(size)+2 {
@@ -293,8 +305,10 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		size = max(size*0.9, floor)
 	}
 	breakPx := make([]int, rows)
-	for r := 0; r < rows-1; r++ {
-		breakPx[r] = breakHeight(c.breakMinutes(r), c.duration, rowH)
+	if showBreaks {
+		for r := 0; r < rows-1; r++ {
+			breakPx[r] = breakHeight(c.breakMinutes(r), c.duration, rowH)
+		}
 	}
 
 	x0 := area.Min.X + gutter
@@ -335,7 +349,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	for r := 1; r < rows; r++ {
-		if !c.hasBreak(r - 1) {
+		if !showBreaks || !c.hasBreak(r-1) {
 			render.HLine(img, area.Min.X, ys[r], x0+gridW, 1)
 		}
 	}
@@ -345,7 +359,11 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	for r := range rows {
-		render.TextAt(img, c.periods[r], x0-pad, ys[r]+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
+		label := c.periods[r]
+		if ranges {
+			label += "–" + clock(c.minutes[r]+c.duration)
+		}
+		render.TextAt(img, label, x0-pad, ys[r]+rowH/2+int(size*0.36), size, false, color.Black, render.Right)
 	}
 
 	bar := max(2, int(size/5))

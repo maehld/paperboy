@@ -90,22 +90,28 @@ cells:
 ## Widget `week`
 
 The grid starts on Monday. The heading shows the weekday and the date; the
-heading of today is inverted. The left gutter shows the start time of each
-period. Adjacent periods with the same subject and no break share one cell that
-spans the rows. A break between two periods is a gray bar across the grid; its
-height follows the length of the break. The cell of the current lesson is bold
-and carries a bar on its left. A footer shows the end of the last lesson for
-each day; `end: false` hides it. A day without a lesson shows `–`.
+heading of today is inverted. Adjacent periods with the same subject and no
+break share one cell that spans the rows. The cell of the current lesson is
+bold and carries a bar on its left. A day without a lesson shows `–`.
+
+The gutter shows the start time by default. `times: range` adds the end time of
+each lesson. With ranges the gaps are readable, so `breaks: false` removes the
+gray break bars and `end: false` removes the footer. The example page uses this
+form. Without the range the gutter stays narrow; the bars show the breaks and
+the footer the end of school.
 
 | Arg | Description |
 |---|---|
 | `child` | Required: the configured child |
 | `days` | Day columns from Monday, 1 to 7, default 5 |
-| `end` | Show the end of the last lesson below the grid, default true |
+| `times` | `start` (default) or `range`: the gutter shows the start time, or start and end |
+| `breaks` | Gray bars between periods, default true; `false` removes them |
+| `end` | Footer with the end of the last lesson per day, default true |
 
 ```yaml
 cells:
-  - { at: [0, 0], span: [6, 8], widget: timetable/week, args: { child: anna, days: 5 } }
+  - { at: [0, 0], span: [6, 8], widget: timetable/week,
+      args: { child: anna, days: 5, times: range, breaks: false, end: false } }
 ```
 
 Both widgets use physical sizes from the page and the request's language. A

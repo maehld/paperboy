@@ -88,6 +88,9 @@ func (p *timetable) Describe() plugin.Description {
 		"child": child,
 		"days":  {Type: "int", Default: 5, Description: "day columns from Monday, 1 to 7"},
 		"end":   {Type: "bool", Default: true, Description: "show the end of the last lesson below the grid"},
+		"times": {Type: "string", Default: "start", Description: "gutter: start time only, or start and end", Enum: []any{"start", "range"}},
+		"breaks": {Type: "bool", Default: true,
+			Description: "show breaks as gray bars; turn them off when the gutter shows the end times"},
 	}
 	values := map[string]plugin.Arg{"child": child}
 	image := []string{plugin.KindImage}

@@ -414,6 +414,25 @@ func TestEndTime(t *testing.T) {
 	}
 }
 
+func TestRenderRange(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	for _, size := range [][2]int{{800, 240}, {400, 240}} {
+		m := plugin.Handle(p, &plugin.Request{
+			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Widgets: []plugin.WidgetRequest{{
+				Widget: "week", Width: size[0], Height: size[1],
+				Args:  map[string]any{"child": "anna", "times": "range", "breaks": false, "end": false},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+			}},
+		})
+		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
+			t.Fatalf("%v: %+v", size, m)
+		}
+	}
+}
+
 func TestDescribe(t *testing.T) {
 	p := configured(t)
 	d := p.Describe()

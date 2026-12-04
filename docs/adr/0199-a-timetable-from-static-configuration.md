@@ -32,15 +32,16 @@ timetable has no rooms, teachers or exceptions in this first version.
    list may be shorter than the periods.
 3. **Two widgets.** `day` lists today and up to two following days with the
    time and the subject. `week` draws Monday to the selected day as a grid with
-   the period times in the left gutter. The heading of today is inverted. A
-   footer shows the end of the last lesson per day; the `end` argument hides
-   it.
+   the period times in the left gutter. The heading of today is inverted. The
+   gutter shows the start time by default; `times: range` adds the end time, and
+   `breaks: false` and `end: false` drop the break bars and the footer. The
+   example page uses this form.
 4. **Adjacent periods with the same subject merge when no break separates
    them.** The week grid spans one cell over the rows and shows only the
    subject. The day list and the values show the start time and the number of
    periods; a double period reads `2× Mathe`. A break is a gray bar in both
-   widgets, and its height follows the length of the break. A free period ends
-   a run.
+   widgets by default, and its height follows the length of the break. A free
+   period ends a run.
 5. **The current lesson is bold.** In the week grid it also carries a bar on
    its left. A period lasts `duration` (default 45 minutes). The last period
    uses the same length. A free period has no current lesson.
