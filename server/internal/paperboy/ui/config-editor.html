@@ -13,7 +13,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: var(--pb-text-sm); }
 .notice { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: var(--pb-text-sm); }
 textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace, Consolas, monospace; }
-.save { margin-top: .8rem; }
 .wide { grid-template-columns: 7rem minmax(0, 1fr); }
 </style>
 </head>
@@ -128,7 +127,6 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
       <label class="field wide"><span>hosts</span><textarea name="ui_hosts" class="hosts" placeholder="paperboy.local&#10;192.168.1.20">{{range .State.Form.UI.Hosts}}{{.}}
 {{end}}</textarea></label>
     </section>
-    <button class="primary save" type="submit"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>
   </fieldset>
 </form>
 {{template "chrome-end"}}</body>

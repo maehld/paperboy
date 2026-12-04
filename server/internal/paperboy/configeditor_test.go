@@ -381,6 +381,10 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 	if strings.Count(body, "<main") != 1 {
 		t.Fatalf("the page has %d main elements", strings.Count(body, "<main"))
 	}
+	// The actions live in the title bar only (ADR 0156).
+	if n := strings.Count(body, ">Save</button>"); n != 1 {
+		t.Fatalf("the page has %d Save buttons, want 1", n)
+	}
 
 	// The form fills the file without JavaScript.
 	values := url.Values{"hash": {readHash(t, s)}, "language": {"en"}, "timezone": {"Europe/Berlin"},
@@ -543,6 +547,10 @@ func TestPluginConfigEditor(t *testing.T) {
 	}
 	if !strings.Contains(mustReadFile(t, s.config().PluginConfigPath("weather")), "timeout: 45s") {
 		t.Fatal("the form save did not write the plugin file")
+	}
+	page = htmlRequest(t, s, "/ui/config/plugins/weather")
+	if page.Code != http.StatusOK || strings.Count(page.Body.String(), ">Save</button>") != 1 {
+		t.Fatalf("the plugin page has %d Save buttons, want 1", strings.Count(page.Body.String(), ">Save</button>"))
 	}
 
 	// A file that does not parse reads with its error and a blank form.
