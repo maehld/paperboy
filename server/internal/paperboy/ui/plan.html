@@ -64,6 +64,7 @@ figure .error { margin: 0; }
     <h3>#{{.Number}} → {{.Page}}
       {{if .Active}}<span class="badge active">active</span>{{end}}
       {{if .Matches}}<span class="badge match">matches</span>{{end}}
+      {{if .Show}}<span class="muted">show {{.Show}}</span>{{end}}
       {{if .Alert}}<span class="muted">alert {{.Alert}}</span>{{end}}
     </h3>
     {{range .Conditions}}

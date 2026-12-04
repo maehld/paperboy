@@ -309,6 +309,121 @@ func TestPlanTriggerPins(t *testing.T) {
 	}
 }
 
+// TestPlanTriggerOnce leaves the trigger page on the next sync without input
+// and keeps the page in the extended list (ADR 0200). The alert still reminds
+// because the two axes are independent.
+func TestPlanTriggerOnce(t *testing.T) {
+	s, now := planServer(t, `
+pages: [eins, zwei, drei, {page: alarm, visible: never}]
+on_refresh: current
+triggers:
+  - when: { value: fake/state, is: low }
+    page: alarm
+    show: once
+    alert: refresh
+`)
+	s.config().Devices[0].AlertMethods = &[]string{alertBeep}
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	if st := s.state["AABBCCDDEE01"]; !st.TriggerShown || st.PageBeforeTrigger != "eins" {
+		t.Fatalf("state after the start: %+v", st)
+	}
+	// The next timer sync leaves the page for the page before the trigger.
+	*now = now.Add(5 * time.Minute)
+	out := displayPage(t, s, dev)
+	if got := pagePath(out); !strings.Contains(got, "/eins/") {
+		t.Fatalf("a once trigger must leave its page: %q", got)
+	}
+	if out["beep"] != true {
+		t.Fatalf("alert: refresh must still remind: %v", out)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.TriggerShown || st.Trigger != "alarm" {
+		t.Fatalf("state after the restore: %+v", st)
+	}
+	// The hidden page stays in the extended list while the trigger holds.
+	if got := pagePath(pressHeld(t, s, dev, 800, buttonNext)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("the trigger page must stay reachable: %q", got)
+	}
+}
+
+// TestPlanTriggerOnceButtonKeepsPage lets a button end the one-shot. The page
+// then stays where the user leaves it (ADR 0200).
+func TestPlanTriggerOnceButtonKeepsPage(t *testing.T) {
+	s, now := planServer(t, `
+pages: [eins, zwei, drei, {page: alarm, visible: never}]
+on_refresh: current
+triggers:
+  - when: { value: fake/state, is: low }
+    page: alarm
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("home keeps the page: %q", got)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.TriggerShown {
+		t.Fatalf("a button must end the one-shot: %+v", st)
+	}
+	*now = now.Add(5 * time.Minute)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("the page must stay after the button: %q", got)
+	}
+}
+
+// TestPlanTriggerOnceVisiblePage leaves a visible trigger page too, and the
+// page stays in the rotation for the buttons (ADR 0200).
+func TestPlanTriggerOnceVisiblePage(t *testing.T) {
+	s, now := planServer(t, `
+pages: [eins, zwei, drei]
+on_refresh: current
+triggers:
+  - when: { value: fake/state, is: low }
+    page: zwei
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/zwei/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	*now = now.Add(5 * time.Minute)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("a visible once page must leave: %q", got)
+	}
+	if got := pagePath(press(t, s, dev, buttonNext)); !strings.Contains(got, "/zwei/") {
+		t.Fatalf("the page stays in the rotation: %q", got)
+	}
+}
+
+// TestPlanTriggerOnceCycle continues with the next page when a once trigger
+// leaves a hidden page and on_refresh is cycle (ADR 0200).
+func TestPlanTriggerOnceCycle(t *testing.T) {
+	s, now := planServer(t, `
+pages: [eins, zwei, {page: alarm, visible: never}, drei]
+on_refresh: cycle
+triggers:
+  - when: { value: fake/state, is: low }
+    page: alarm
+    show: once
+`)
+	withTriggerValue(t, s, "low")
+	dev := planDevice(t, s)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
+		t.Fatalf("trigger page: %q", got)
+	}
+	*now = now.Add(5 * time.Minute)
+	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/drei/") {
+		t.Fatalf("cycle must continue after the trigger page: %q", got)
+	}
+}
+
 // TestPlanTriggerEndCycle continues with the next page when the trigger page
 // leaves the rotation and on_refresh is cycle.
 func TestPlanTriggerEndCycle(t *testing.T) {

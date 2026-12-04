@@ -106,6 +106,42 @@ triggers:
 	}
 }
 
+// TestEncodeWritesShow verifies that show: once reaches the file, that the
+// default writes no key and that the editor API round-trips it (ADR 0200).
+func TestEncodeWritesShow(t *testing.T) {
+	p := parse(t, `
+pages: [x]
+triggers:
+  - when: {value: a/b, is: ok}
+    page: x
+    show: once
+  - when: {value: a/b, is: no}
+    page: x
+    show: always
+`)
+	data, err := Encode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "show: once\n") || strings.Count(string(data), "show:") != 1 {
+		t.Fatalf("layout:\n%s", data)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"show":"once"`) || strings.Count(string(raw), `"show"`) != 1 {
+		t.Fatalf("json: %s", raw)
+	}
+	var got Plan
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Triggers[0].Show != ShowOnce || got.Triggers[1].Show != ShowAlways {
+		t.Fatalf("round trip: %+v", got.Triggers)
+	}
+}
+
 // TestEncodeRejectsInvalidPlan verifies that invalid plans never reach a file.
 func TestEncodeRejectsInvalidPlan(t *testing.T) {
 	for name, p := range map[string]*Plan{
@@ -114,6 +150,8 @@ func TestEncodeRejectsInvalidPlan(t *testing.T) {
 		"bad name":         {Pages: []Page{{Name: "Bad"}}},
 		"duplicate page":   {Pages: []Page{{Name: "home"}, {Name: "home"}}},
 		"bad refresh mode": {Pages: []Page{{Name: "home"}}, OnRefresh: "rotate"},
+		"bad show mode": {Pages: []Page{{Name: "home"}},
+			Triggers: []Trigger{{When: Conditions{{Value: "a/b", Is: []string{"ok"}}}, Page: "home", Show: "sometimes"}}},
 		"bad alert mode": {Pages: []Page{{Name: "home"}},
 			Triggers: []Trigger{{When: Conditions{{Value: "a/b", Is: []string{"ok"}}}, Page: "home", Alert: "sometimes"}}},
 		"missing trigger page": {Pages: []Page{{Name: "home"}},

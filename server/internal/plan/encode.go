@@ -90,6 +90,9 @@ func Encode(p *Plan) ([]byte, error) {
 			n := newMap()
 			add(n, "when", conditionsNode(t.When))
 			add(n, "page", str(t.Page))
+			if t.Show != ShowAlways {
+				add(n, "show", str(string(t.Show)))
+			}
 			if t.Alert != AlertNever {
 				add(n, "alert", str(string(t.Alert)))
 			}

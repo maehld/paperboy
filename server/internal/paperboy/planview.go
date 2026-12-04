@@ -44,6 +44,7 @@ type planViewPage struct {
 type planViewTrigger struct {
 	Number     int
 	Page       string
+	Show       string // once; empty when the trigger pins on every sync
 	Alert      string // once or refresh; empty when the trigger stays quiet
 	Active     bool   // the trigger the device follows now
 	Matches    bool   // every condition answers one of its keys
@@ -179,7 +180,7 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 	}
 	text := cfg.Profiles[dev.Profile].text()
 	for i, tr := range p.Triggers {
-		vt := planViewTrigger{Number: i + 1, Page: tr.Page, Alert: string(tr.Alert),
+		vt := planViewTrigger{Number: i + 1, Page: tr.Page, Show: string(tr.Show), Alert: string(tr.Alert),
 			Active: tr.Page == res.trigger, PageNote: res.fit[tr.Page]}
 		for _, m := range p.Matching(at, values) {
 			if m.Page == tr.Page {

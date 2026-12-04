@@ -27,8 +27,11 @@ refresh:
 #     page: glukose
 #     alert: refresh
 #
-# A trigger also takes a time window, weekdays or single calendar days:
+# A trigger also takes a time window, weekdays or single calendar days.
+# show: once brings the page only on the sync that starts the trigger, then
+# the rotation continues:
 #   - when: [{ value: time, from: "06:00", to: "09:00" }]
 #     page: uebersicht
 #   - when: [{ value: date, from: "2026-12-24", to: "2026-12-26" }]
 #     page: weihnachten
+#     show: once
