@@ -25,8 +25,10 @@ The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layou
 go.work                          Workspace that binds the three Go modules (ADR 0146)
 server/                          Go module github.com/maehld/paperboy/server
 server/cmd/paperboy/             Startup, options and example configuration
+server/cmd/layout-spike/         Spike: shelves and treemaps a page spec (issue #592)
 server/internal/paperboy/        YAML configuration, device API, plans, battery warning, dashboard
 server/internal/page/            Pages: grid parsing and composition from widgets
+server/internal/layout/          Shelf and treemap packers for the layout spike (issue #592)
 server/internal/widget/          Plugin processes, widget cache and background refresh
 server/internal/builtin/         Built-in plugin "paperboy": status bar, title, text, clock
 server/internal/plan/            Display plans: time rules that select pages per device (ADR 0025)

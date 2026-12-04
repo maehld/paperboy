@@ -1,0 +1,299 @@
+# Page spec for the layout spike (issue #592).
+#
+# The blocks describe the content, not the geometry. The command picks a
+# declared widget size for each block, packs the blocks with shelf and treemap,
+# and writes a temporary page. The fixed section is the hand-tuned page with
+# today's grid language; it is the baseline the engine has to beat.
+#
+# prioritize: content asks for more data (more rows), size asks for a larger
+# value and fewer rows. The spike uses it to pick a declared size; the real
+# engine would pass it to the plugin.
+#
+# min is the text area in characters x lines that a widget needs. The engine
+# drops optional blocks below it and grows required blocks when it can.
+displays: [e1001, e1003, sticky, sticky-portrait]
+
+pages:
+  - name: uebersicht
+    title: Übersicht
+    blocks:
+      - widget: weather/current
+        min: [10, 4]
+        args: {clothing: true}
+        shape: square
+        prioritize: size
+      - widget: calendar/agenda
+        min: [10, 6]
+        args: {lines: 7, more: false}
+        shape: square
+        prioritize: content
+      - widget: evcc/site
+        min: [8, 4]
+        args: {columns: 2}
+        shape: square
+        optional: true
+      - widget: weather/days
+        min: [8, 3]
+        args: {days: 3}
+        shape: wide
+        optional: true
+    fixed:
+      e1001:
+        grid: [6, 7]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [3, 3], widget: weather/current, args: {clothing: true}}
+          - {at: [3, 0], span: [3, 3], widget: evcc/site, args: {columns: 2}}
+          - {at: [0, 3], span: [3, 4], widget: calendar/agenda, args: {lines: 7, more: false}}
+          - {at: [3, 3], span: [3, 4], widget: weather/days, args: {days: 3}}
+      e1003:
+        grid: [6, 7]
+        text_size: 28
+        cells:
+          - {at: [0, 0], span: [3, 3], widget: weather/current, args: {clothing: true}}
+          - {at: [3, 0], span: [3, 3], widget: evcc/site, args: {columns: 2}}
+          - {at: [0, 3], span: [3, 4], widget: calendar/agenda, args: {lines: 7, more: false}}
+          - {at: [3, 3], span: [3, 4], widget: weather/days, args: {days: 3}}
+      sticky:
+        grid: [6, 7]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [3, 3], widget: weather/current, args: {clothing: true}}
+          - {at: [3, 0], span: [3, 3], widget: evcc/site, args: {columns: 2}}
+          - {at: [0, 3], span: [3, 4], widget: calendar/agenda, args: {lines: 7, more: false}}
+          - {at: [3, 3], span: [3, 4], widget: weather/days, args: {days: 3}}
+      sticky-portrait:
+        grid: [6, 10]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [6, 2], widget: weather/current, args: {clothing: true}}
+          - {at: [0, 2], span: [6, 4], widget: calendar/agenda, args: {lines: 7, more: false}}
+          - {at: [0, 6], span: [6, 2], widget: evcc/site, args: {columns: 2}}
+          - {at: [0, 8], span: [6, 2], widget: weather/days, args: {days: 3}}
+
+  - name: familie
+    title: Die Mähls
+    blocks:
+      - widget: calendar/agenda
+        min: [10, 6]
+        args: {age: true, calendars: [Privat, Arbeit], more: false}
+        shape: tall
+        prioritize: content
+      - widget: weather/current
+        min: [10, 4]
+        shape: square
+        prioritize: size
+      - widget: departures/departures
+        min: [8, 4]
+        shape: square
+        optional: true
+      - widget: rss/feed
+        min: [10, 6]
+        shape: tall
+        optional: true
+      - widget: evcc/site
+        min: [8, 4]
+        args: {columns: 2}
+        shape: square
+        optional: true
+      - widget: fuel/cheapest
+        min: [8, 4]
+        args: {fuel: e5}
+        shape: square
+        optional: true
+      - widget: weather/days
+        min: [8, 3]
+        args: {days: 3}
+        shape: wide
+        optional: true
+    fixed:
+      e1001:
+        grid: [6, 7]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [3, 7], widget: calendar/agenda, args: {age: true, calendars: [Privat, Arbeit], empty: true, more: false, past_today: true}, style: {text_size: 20}}
+          - {at: [3, 2], span: [3, 2], widget: departures/departures}
+          - {at: [3, 0], span: [3, 2], widget: weather/current}
+          - {at: [3, 4], span: [3, 3], widget: rss/feed}
+      e1003:
+        grid: [6, 15]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [2, 11], widget: calendar/agenda, args: {age: true, calendars: [Privat, Arbeit], more: false, past_today: true}}
+          - {at: [4, 11], span: [2, 4], widget: evcc/loadpoint}
+          - {at: [2, 11], span: [2, 4], widget: evcc/site, style: {rule: 1}}
+          - {at: [4, 0], span: [2, 4], widget: weather/days, args: {days: 3}}
+          - {at: [2, 4], span: [4, 7], widget: rss/feed}
+          - {at: [2, 0], span: [2, 4], widget: weather/current}
+          - {at: [0, 11], span: [2, 4], widget: fuel/cheapest, args: {fuel: e5}}
+      sticky:
+        grid: [6, 8]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [3, 8], widget: calendar/agenda, args: {age: true, calendars: [Privat, Arbeit], more: false}}
+          - {at: [3, 4], span: [3, 4], widget: departures/departures, style: {text_size: 12}}
+          - {at: [3, 0], span: [3, 4], widget: weather/current}
+      sticky-portrait:
+        grid: [6, 10]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [6, 6], widget: calendar/agenda, args: {age: true, calendars: [Privat, Arbeit], more: false}}
+          - {at: [0, 6], span: [6, 2], widget: weather/current}
+          - {at: [0, 8], span: [6, 2], widget: departures/departures}
+
+  - name: auto
+    title: Auto
+    blocks:
+      - widget: myskoda/battery
+        min: [6, 3]
+        shape: square
+      - widget: myskoda/charging
+        min: [6, 3]
+        shape: square
+      - widget: myskoda/climate
+        min: [6, 3]
+        shape: square
+      - widget: myskoda/card
+        min: [8, 5]
+        shape: square
+      - widget: myskoda/profiles
+        min: [8, 3]
+        shape: wide
+        optional: true
+      - widget: myskoda/location
+        min: [8, 3]
+        shape: wide
+        optional: true
+    fixed:
+      e1001:
+        grid: [6, 7]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [2, 3], widget: myskoda/battery}
+          - {at: [2, 0], span: [2, 3], widget: myskoda/charging}
+          - {at: [4, 0], span: [2, 3], widget: myskoda/climate}
+          - {at: [0, 3], span: [3, 4], widget: myskoda/card}
+          - {at: [3, 3], span: [3, 2], widget: myskoda/profiles}
+          - {at: [3, 5], span: [3, 2], widget: myskoda/location}
+      e1003:
+        grid: [6, 7]
+        text_size: 24
+        cells:
+          - {at: [0, 0], span: [2, 3], widget: myskoda/battery}
+          - {at: [2, 0], span: [2, 3], widget: myskoda/charging}
+          - {at: [4, 0], span: [2, 3], widget: myskoda/climate}
+          - {at: [0, 3], span: [3, 4], widget: myskoda/card}
+          - {at: [3, 3], span: [3, 2], widget: myskoda/profiles}
+          - {at: [3, 5], span: [3, 2], widget: myskoda/location}
+      sticky:
+        grid: [6, 7]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [2, 3], widget: myskoda/battery}
+          - {at: [2, 0], span: [2, 3], widget: myskoda/charging}
+          - {at: [4, 0], span: [2, 3], widget: myskoda/climate}
+          - {at: [0, 3], span: [3, 4], widget: myskoda/card}
+          - {at: [3, 3], span: [3, 2], widget: myskoda/profiles}
+          - {at: [3, 5], span: [3, 2], widget: myskoda/location}
+      sticky-portrait:
+        grid: [6, 10]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [3, 2], widget: myskoda/battery}
+          - {at: [3, 0], span: [3, 2], widget: myskoda/charging}
+          - {at: [0, 2], span: [6, 2], widget: myskoda/climate}
+          - {at: [0, 4], span: [6, 2], widget: myskoda/card}
+          - {at: [0, 6], span: [6, 2], widget: myskoda/profiles}
+          - {at: [0, 8], span: [6, 2], widget: myskoda/location}
+
+  - name: internet
+    title: Internet
+    blocks:
+      - widget: unifi/status
+        min: [8, 4]
+        args: {detail: false}
+        shape: square
+        prioritize: size
+      - widget: unifi/status
+        min: [8, 4]
+        args: {detail: false, focus: devices}
+        shape: square
+        prioritize: size
+      - widget: unifi/wan
+        min: [10, 4]
+        args: {traffic: true}
+        shape: wide
+    fixed:
+      e1001:
+        grid: [6, 8]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [3, 4], widget: unifi/status, args: {detail: false}}
+          - {at: [0, 4], span: [6, 4], widget: unifi/wan, args: {traffic: true}}
+          - {at: [3, 0], span: [3, 4], widget: unifi/status, args: {detail: false, focus: devices}}
+      e1003:
+        grid: [6, 8]
+        text_size: 24
+        cells:
+          - {at: [0, 0], span: [3, 4], widget: unifi/status, args: {detail: false}}
+          - {at: [0, 4], span: [6, 4], widget: unifi/wan, args: {traffic: true}}
+          - {at: [3, 0], span: [3, 4], widget: unifi/status, args: {detail: false, focus: devices}}
+      sticky:
+        grid: [6, 8]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [3, 4], widget: unifi/status, args: {detail: false}}
+          - {at: [0, 4], span: [6, 4], widget: unifi/wan, args: {traffic: true}}
+          - {at: [3, 0], span: [3, 4], widget: unifi/status, args: {detail: false, focus: devices}}
+      sticky-portrait:
+        grid: [6, 10]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [6, 3], widget: unifi/status, args: {detail: false}}
+          - {at: [0, 3], span: [6, 3], widget: unifi/status, args: {detail: false, focus: devices}}
+          - {at: [0, 6], span: [6, 4], widget: unifi/wan, args: {traffic: true}}
+
+  - name: wetter
+    title: Wetter
+    blocks:
+      - widget: weather/current
+        min: [10, 4]
+        shape: wide
+        prioritize: size
+      - widget: weather/days
+        min: [8, 3]
+        args: {days: 3}
+        shape: wide
+      - widget: weather/hours
+        min: [10, 3]
+        args: {mark: both}
+        shape: wide
+        optional: true
+    fixed:
+      e1001:
+        grid: [6, 7]
+        text_size: 16
+        cells:
+          - {at: [0, 0], span: [6, 3], widget: weather/current}
+          - {at: [0, 3], span: [6, 2], widget: weather/days, args: {days: 3}}
+          - {at: [0, 5], span: [6, 2], widget: weather/hours, args: {mark: both}}
+      e1003:
+        grid: [6, 7]
+        text_size: 24
+        cells:
+          - {at: [0, 0], span: [6, 3], widget: weather/current}
+          - {at: [0, 3], span: [6, 2], widget: weather/days, args: {days: 3}}
+          - {at: [0, 5], span: [6, 2], widget: weather/hours, args: {mark: both}}
+      sticky:
+        grid: [6, 7]
+        text_size: 16
+        cells:
+          - {at: [0, 3], span: [6, 4], widget: weather/hours, args: {mark: both}}
+          - {at: [0, 0], span: [6, 3], widget: weather/current}
+      sticky-portrait:
+        grid: [6, 10]
+        text_size: 12
+        cells:
+          - {at: [0, 0], span: [6, 3], widget: weather/current}
+          - {at: [0, 3], span: [6, 3], widget: weather/days, args: {days: 3}}
+          - {at: [0, 6], span: [6, 4], widget: weather/hours, args: {mark: both}}
