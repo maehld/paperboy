@@ -7,8 +7,8 @@ own.
 
 ## Screenshots
 
-The example page `countdown` with two yearly dates, two fixed dates, a
-progress bar and tally marks:
+The example page `countdown` with two yearly dates, two fixed dates, tally
+marks, a progress ring and a progress bar:
 
 ![The countdown page](../images/plugins/countdown/page-countdown.png)
 
@@ -38,14 +38,17 @@ plugins:
 |---|---|
 | `date` | Required: the target as `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, or `MM-DD` for a date that repeats every year |
 | `label` | Text above the number, optional |
-| `since` | Reference date for the progress bar: `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM` or `MM-DD` (the occurrence before `date`); without it the widget shows no bar |
-| `marks` | Show the remaining days as tally marks instead of the number; up to 30 days |
+| `since` | Reference date for the progress bar or ring: `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM` or `MM-DD` (the occurrence before `date`); without it the widget shows no bar and no ring |
+| `style` | `text` (default), `marks` for tally marks or `ring` for the passed share as a circle; `ring` needs `since` |
 
 ```yaml
 cells:
   - { at: [0, 0], span: [3, 2], widget: countdown/countdown,
-      args: { label: Weihnachten, date: "12-24", since: "01-01" } }
+      args: { label: Weihnachten, date: "12-24", since: "01-01", style: ring } }
 ```
+
+A `style: ring` without `since` is an error, because a ring has no fraction to
+show.
 
 Days are calendar days in the configured `timezone`, not 24-hour spans, so a
 DST change does not shift a count. On the target day the widget shows
@@ -60,20 +63,24 @@ normalized. `MM-DD` in `since` is the occurrence before `date`, so
 
 ## Layout
 
-The label and the passed percentage share the first line, the number fills the
-middle, the bar and the target date follow. Sizes come from the page's text
+The label and the passed percentage share the first line, the main area fills
+the middle, the bar and the target date follow. Sizes come from the page's text
 size (`Request.TextPx`, `MMPx`), so the widget scales with the cell. A cell
 too small for every row drops the target date first, then the label, then the
-bar; a one-row cell puts the label and the value side by side. The target date
+bar. A one-row cell puts the label and the value side by side. The target date
 shows no year when `date` repeats every year.
 
-With `marks: true` the middle holds one stroke per remaining day. Five days
+With `style: marks` the middle holds one stroke per remaining day. Five days
 form a group: four upright strokes and the fifth across them. A day removes
 one stroke, so the mark count empties as the date approaches. The number
 stays above 30 days, on the target day and in a cell too small for the
-strokes. A target with less than a day left also keeps the number. The
-strokes use the room that the number would take; the label, percentage, bar
-and target date stay as they are.
+strokes. A target with less than a day left also keeps the number.
+
+With `style: ring` the middle holds a circle for the passed share and the
+remaining days inside it. The ring starts at the top and fills clockwise. The
+label and percentage stay above, and the target date stays below when there is
+room. The bar is omitted, because the ring shows the same share. A ring needs
+a main area of at least 56 pixels; a smaller cell falls back to the number.
 
 ## Values
 
@@ -92,4 +99,4 @@ The `value` text follows the widget's wording, so a page that wants the number a
 
 The plugin asks Paperboy to keep its results until the next local midnight,
 when a day count changes. A target with a time of day that is less than a day
-away requests a new result after 30 seconds, so the minutes stay current.
+away requests a new result after 30 seconds. Then the minutes stay current.

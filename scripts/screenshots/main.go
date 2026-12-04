@@ -75,7 +75,7 @@ var widgetAltShots = map[string]string{
 }
 
 var widgetArgs = map[string]map[string]string{
-	"countdown/countdown": {"label": "Weihnachten", "date": "12-24", "since": "01-01", "marks": "true"},
+	"countdown/countdown": {"label": "Weihnachten", "date": "12-24", "since": "01-01", "style": "marks"},
 	"dexcom/graph":        {"mark": "both"},
 	"dexcom/glucose":      {"sign": "outline"},
 	"fuel/history":        {"span": "24h", "mark": "both"},

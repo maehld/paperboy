@@ -122,7 +122,8 @@ the same dot with `DrawMark`.
 [`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
 [`weather`](../plugins/weather.md) uses `DrawHero` and `DrawTrend`.
-[`countdown`](../plugins/countdown.md) uses `DrawHero` and `DrawMeter`.
+[`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring
+style, `DrawProgressRing`.
 The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
 `reading` widget, so a room value reads like any other large value. It and
 [`evcc`](../plugins/evcc.md) use `DrawBattery`: the built-in `battery` and

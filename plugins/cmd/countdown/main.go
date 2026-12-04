@@ -32,6 +32,12 @@ type countdown struct{}
 
 var _ plugin.Handler = countdown{}
 
+const (
+	styleText  = "text"
+	styleMarks = "marks"
+	styleRing  = "ring"
+)
+
 var widgetArgs = map[string]plugin.Arg{
 	"date": {
 		Type: "string", Required: true,
@@ -43,12 +49,12 @@ var widgetArgs = map[string]plugin.Arg{
 	},
 	"since": {
 		Type:        "string",
-		Description: "reference date for the progress bar: YYYY-MM-DD, YYYY-MM-DDTHH:MM, or MM-DD for the occurrence before date; without it there is no bar",
+		Description: "reference date for the progress bar or ring: YYYY-MM-DD, YYYY-MM-DDTHH:MM, or MM-DD for the occurrence before date; without it there is no bar and no ring",
 	},
-	"marks": {
-		Type:        "bool",
-		Default:     false,
-		Description: "show the remaining days as tally marks up to 30 days; the number otherwise",
+	"style": {
+		Type: "string", Default: styleText,
+		Description: "how the widget shows the countdown: text, marks as groups of five, or ring with the passed share; ring needs since",
+		Enum:        []any{styleText, styleMarks, styleRing},
 	},
 }
 
@@ -93,12 +99,12 @@ func (countdown) Configure(plugin.Values, *plugin.Request) error { return nil }
 // args is one widget's arguments with the dates resolved for the request.
 type args struct {
 	label  string
+	style  string
 	target time.Time
 	yearly bool // the target repeats every year
 	timed  bool // the target names a time of day
 	since  time.Time
-	bar    bool // a reference date is set, so the widget draws a bar
-	marks  bool // the widget draws the remaining days as tally marks
+	bar    bool // a reference date is set, so the widget draws a bar or ring
 	now    time.Time
 	loc    *time.Location
 }
@@ -122,7 +128,7 @@ func parseArgs(req *plugin.Request, w plugin.WidgetRequest) (*args, error) {
 	loc := req.Location()
 	out := &args{
 		label: strings.TrimSpace(a.String("label", "")),
-		marks: a.Bool("marks", false),
+		style: a.String("style", styleText),
 		now:   req.Now.In(loc),
 		loc:   loc,
 	}
@@ -140,6 +146,9 @@ func parseArgs(req *plugin.Request, w plugin.WidgetRequest) (*args, error) {
 			return nil, fmt.Errorf("since must be before date")
 		}
 		out.since, out.bar = since, true
+	}
+	if out.style == styleRing && !out.bar {
+		return nil, fmt.Errorf("style: %q needs since", styleRing)
 	}
 	return out, nil
 }

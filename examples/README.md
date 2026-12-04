@@ -74,8 +74,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   score and the raid progress; it hides the display type's status bar.
 - `wow-ausruestung.yaml` - the same character's equipped items with slot,
   rarity, origin and item level, in two columns.
-- `countdown.yaml` - countdowns to Christmas and New Year (yearly, one with a
-  progress bar) and two fixed dates, the last with a time and a bar;
+- `countdown.yaml` - countdowns to Christmas and New Year as tally marks and a
+  ring, plus two fixed dates, the last with a time and a bar;
   `countdown.lcd2004.yaml` shows the countdown values with their dates on 20×4.
 - `geburtstage.yaml` - the next birthdays with the age next to a short agenda
   limited to the private calendar; `geburtstage.lcd2004.yaml` scrolls through
