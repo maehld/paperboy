@@ -299,6 +299,30 @@ func TestMeter(t *testing.T) {
 	}
 }
 
+func TestProgressRing(t *testing.T) {
+	s := NewScale(16, 160)
+	for _, levels := range []int{4, 2} {
+		img := render.NewCanvas(160, 160, levels)
+		if !DrawProgressRing(img, img.Rect, ProgressRing{Fraction: 0.42, Value: "42", Unit: "%"}, s) {
+			t.Fatalf("%d levels: ring did not draw", levels)
+		}
+		if ink(img) == 0 {
+			t.Fatalf("%d levels: ring left the canvas empty", levels)
+		}
+	}
+	empty := render.NewCanvas(160, 160, 4)
+	full := render.NewCanvas(160, 160, 4)
+	DrawProgressRing(empty, empty.Rect, ProgressRing{Fraction: 0, Value: "0", Unit: "%"}, s)
+	DrawProgressRing(full, full.Rect, ProgressRing{Fraction: 1, Value: "100", Unit: "%"}, s)
+	if ink(full) <= ink(empty) {
+		t.Fatalf("a full ring holds %d pixels, an empty ring %d", ink(full), ink(empty))
+	}
+	if DrawProgressRing(render.NewCanvas(40, 40, 4), image.Rect(0, 0, 40, 40),
+		ProgressRing{Fraction: 0.5, Value: "50", Unit: "%"}, s) {
+		t.Fatal("a ring too small for its value drew")
+	}
+}
+
 func TestMuted(t *testing.T) {
 	if got := Muted(render.NewCanvas(1, 1, 2)); got != render.Black {
 		t.Fatalf("one-bit muted is %v", got)

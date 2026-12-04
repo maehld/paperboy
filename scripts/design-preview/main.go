@@ -1,6 +1,6 @@
 // Command design-preview renders the gallery of the shared widget design
-// language: the type scale, tiles, a hero, meters, arrows and trend charts, in
-// four gray levels and in one bit.
+// language: the type scale, tiles, a hero, a progress ring, meters, arrows and
+// trend charts, in four gray levels and in one bit.
 //
 // Run it from the repository root. The tool belongs to no module, so Go starts
 // it from its files:
@@ -96,6 +96,7 @@ func drawGallery(img *image.Paletted) {
 	}
 
 	drawTiles(img, image.Rect(620, 150, 1168, 390), s)
+	drawRing(img, image.Rect(420, 150, 600, 390), s)
 	drawHero(img, image.Rect(m, 440, 588, 720), s)
 	drawMisc(img, image.Rect(620, 440, 1168, 720), s)
 	drawPriceTrend(img, image.Rect(m, 770, 588, 990), s)
@@ -112,6 +113,14 @@ func drawTiles(img *image.Paletted, r image.Rectangle, s design.Scale) {
 	}
 	design.Tiles(img, image.Rect(r.Min.X, r.Min.Y+40, r.Max.X, r.Max.Y), tiles, s,
 		design.TileOptions{Columns: 2, Divider: true, Gap: 10, Rule: 1})
+}
+
+func drawRing(img *image.Paletted, r image.Rectangle, s design.Scale) {
+	render.TextAt(img, "Progress ring", r.Min.X, r.Min.Y+int(s.Body*0.95), s.Body, true, render.Black, render.Left)
+	side := min(min(r.Dx(), r.Dy()-40), 160)
+	x := r.Min.X + (r.Dx()-side)/2
+	design.DrawProgressRing(img, image.Rect(x, r.Min.Y+50, x+side, r.Min.Y+50+side),
+		design.ProgressRing{Fraction: 0.42, Value: "42", Unit: "%"}, s)
 }
 
 func drawHero(img *image.Paletted, r image.Rectangle, s design.Scale) {
