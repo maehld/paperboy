@@ -214,8 +214,9 @@ look, and it keeps every existing page working.
   engine hides the action with the block.
 - A page with only wide blocks does not need a treemap. A hybrid should keep
   shelf rows for those pages.
-- The mock data limits `internet` and `familie`. The empty WAN panel is a
-  widget result, not a mock gap.
+- The mock answers no departures for the `familie` page stop. The empty
+  departures cell is a data gap, not a layout result.
+- The empty WAN panel on `internet` is a widget result, not a mock gap.
 
 ## Reproduce
 
