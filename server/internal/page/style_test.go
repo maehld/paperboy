@@ -25,6 +25,32 @@ func TestStyleScalesWithPPI(t *testing.T) {
 	}
 }
 
+// TestStyleScalesWithViewingDistance keeps the point physical at scale 1 and
+// multiplies every point length at a display watched from farther away (ADR
+// 0202).
+func TestStyleScalesWithViewingDistance(t *testing.T) {
+	d := Display{Width: 1872, Height: 1404, PPI: 227}
+	s := d
+	s.Scale = 2.5
+	a, b := DefaultStyle(d), DefaultStyle(s)
+	if b.Padding <= a.Padding || b.Rule <= a.Rule || !near(b.TextPx, a.TextPx*2.5) {
+		t.Fatalf("scale did not grow the style: %+v -> %+v", a, b)
+	}
+	// An unset scale stays physical.
+	zero := d
+	zero.Scale = 0
+	if got := DefaultStyle(zero); got != a {
+		t.Fatalf("scale 0 = %+v, want the physical style %+v", got, a)
+	}
+	// The status bar grows with the same factor.
+	d.StatusBar = &StatusBar{Height: 24}
+	s.StatusBar = d.StatusBar
+	tmpl := &Template{}
+	if got, want := tmpl.StatusBarHeight(s), tmpl.StatusBarHeight(d); got <= want || got < 2*want {
+		t.Fatalf("scaled status bar %d px, physical status bar %d px", got, want)
+	}
+}
+
 func TestStyleCapsTextOnTinyDisplays(t *testing.T) {
 	// 16 pt at 300 PPI would be 66.7 px, more than 0.12 of 200 px.
 	s := DefaultStyle(Display{Width: 300, Height: 200, PPI: 300})

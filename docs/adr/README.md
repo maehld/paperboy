@@ -56,7 +56,7 @@ The content model: what a page is, what draws in it and when it is shown. See [`
 | [0038](0038-icons.md) | Icons from the instance directory | Superseded by [ADR-0049](0049-plugin-widgets.md) |
 | [0046](0046-width-aware-value-formatting.md) | Width-aware value formatting for text displays | Superseded by [ADR-0049](0049-plugin-widgets.md) |
 | [0049](0049-plugin-widgets.md) | Paperboy v2 – pages composed from plugin widgets | Accepted, implemented |
-| [0050](0050-physical-scaling-by-display-ppi.md) | Scale widget layout by display PPI | Accepted, implemented |
+| [0050](0050-physical-scaling-by-display-ppi.md) | Scale widget layout by display PPI | Accepted, implemented; amended by [ADR-0202](0202-a-scale-for-displays-watched-from-far-away.md) (a display type's `scale` multiplies every point length) |
 | [0057](0057-plugin-actions-from-the-plan.md) | Plugin actions from the plan and the action menu | Superseded by [ADR-0161](0161-home-syncs-and-the-menu-goes.md) |
 | [0067](0067-buttons-and-the-menu.md) | Buttons – home opens the menu, long presses page | Superseded by [ADR-0161](0161-home-syncs-and-the-menu-goes.md); its hold window is widened by [ADR-0172](0172-the-firmware-measures-a-press-for-five-seconds.md) |
 | [0078](0078-the-menu-stays-open-while-it-is-used.md) | The menu stays open while it is used | Superseded by [ADR-0161](0161-home-syncs-and-the-menu-goes.md) |
@@ -82,6 +82,7 @@ The content model: what a page is, what draws in it and when it is shown. See [`
 | [0192](0192-visible-windows-give-a-plan-its-rotation.md) | Visible windows give a plan its rotation | Accepted, implemented; supersedes points 1 and 7 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) (the hidden page), amends its lost cursor, its refresh and sleep boundaries and the cursor of [ADR-0133](0133-the-page-cursor-holds-the-page.md), names windows once and keeps `hidden` readable for one release |
 | [0193](0193-a-refresh-window-names-its-own-mode.md) | A refresh window names its own on_refresh | Accepted, implemented; amends point 2 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) and point 9 of [ADR-0192](0192-visible-windows-give-a-plan-its-rotation.md), lets a refresh entry override the plan mode and wakes the device when only the mode changes |
 | [0200](0200-a-trigger-shows-its-page-once-or-always.md) | A trigger shows its page once or always | Accepted, implemented; adds `show` to a trigger and `trigger_shown` to the device state, keeps `alert` independent and leaves the target page as the trigger identity |
+| [0202](0202-a-scale-for-displays-watched-from-far-away.md) | A scale for displays watched from far away | Accepted, implemented; amends [ADR-0050](0050-physical-scaling-by-display-ppi.md) with `scale` on an image display type and a cell-relative floor for the `prusalink` bars |
 
 ## Devices and the device protocol
 

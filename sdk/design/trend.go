@@ -220,7 +220,10 @@ func DrawTrend(dst *image.Paletted, r image.Rectangle, t Trend, s Scale) bool {
 		render.HLine(dst, plot.Min.X, plot.Max.Y, plot.Max.X, 1)
 		for _, v := range yValues {
 			y := yAt(v, lo, hi)
-			render.TextAt(dst, format(v), plot.Min.X-4, y+int(math.Round(axisSize*0.35)),
+			// Keep the highest label below the title row; its baseline sits on
+			// the tick, and the glyph above it would reach into the title.
+			labelY := max(y+int(math.Round(axisSize*0.35)), plot.Min.Y+int(math.Round(axisSize*0.8)))
+			render.TextAt(dst, format(v), plot.Min.X-4, labelY,
 				axisSize, false, render.Black, render.Right)
 		}
 	}

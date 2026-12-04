@@ -146,7 +146,7 @@ func pluginDevice(d *Device) *plugin.DeviceInfo {
 
 // display describes a display type for the page package.
 func (s *Server) display(cfg *Config, p Profile) page.Display {
-	return page.Display{Width: p.Width, Height: p.Height, Levels: p.Levels, Text: p.text(), Charset: p.Charset, PPI: p.PPI,
+	return page.Display{Width: p.Width, Height: p.Height, Levels: p.Levels, Text: p.text(), Charset: p.Charset, PPI: p.PPI, Scale: p.Scale,
 		Language: cfg.Language, Timezone: cfg.Timezone, StatusBar: p.StatusBar}
 }
 

@@ -79,8 +79,9 @@ The plugin only reads. It cannot start, pause or stop a print.
 
 The state, the file name, the progress bar, the remaining time and the
 temperatures in one card. The bar takes the middle of the cell, so a tall cell
-keeps its shape. A printer without a job shows the state, *no job* and the
-temperatures.
+keeps its shape, and its thickness follows the cell height, so a full-page
+widget does not get a hairline. A printer without a job shows the state, *no
+job* and the temperatures.
 
 No arguments.
 

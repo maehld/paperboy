@@ -26,8 +26,8 @@
 
   function empty(kind) {
     return kind === 'text'
-      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
-      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
+      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, scale: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
+      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, scale: 1, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
   }
 
   // ---- status ----
@@ -111,6 +111,7 @@
     el('height').value = d.size ? d.size[1] : '';
     el('gray').value = String(d.gray_levels === 4 || d.gray_levels === 16 ? d.gray_levels : 1);
     el('ppi').value = d.ppi || '';
+    el('scale').value = d.scale || 1;
     el('charset').value = d.charset || 'utf8';
     el('min_refresh').value = d.min_refresh || '';
     el('power').value = d.power || '';
@@ -292,6 +293,7 @@
     } else {
       if (d.gray_levels) out.gray_levels = Number(d.gray_levels);
       if (d.ppi) out.ppi = Number(d.ppi);
+      if (d.scale && Number(d.scale) !== 1) out.scale = Number(d.scale);
       if (d.rotation) out.rotation = Number(d.rotation);
       if (d.grid && d.grid[0] > 0 && d.grid[1] > 0) out.grid = [Number(d.grid[0]), Number(d.grid[1])];
       out.status_bar = statusBarOut(d.status_bar || { height: 24, clock: 'time' });
@@ -308,6 +310,7 @@
     d.size = d.size && d.size.length === 2 ? d.size : [0, 0];
     d.gray_levels = d.gray_levels === 4 || d.gray_levels === 16 ? d.gray_levels : 1;
     d.ppi = Number(d.ppi) || 0;
+    d.scale = d.kind === 'text' ? 0 : Math.min(8, Math.max(0.5, Number(d.scale) || 1));
     d.charset = d.charset || '';
     d.min_refresh = d.min_refresh || '';
     d.power = d.power || '';
@@ -419,7 +422,7 @@
       res = await fetch('/api/displays/' + encodeURIComponent(state.name) + '/status-bar-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status_bar: statusBarOut(h) }),
+        body: JSON.stringify({ status_bar: statusBarOut(h), scale: state.display.scale }),
       });
     } catch (e) {
       if (seq === state.previewSeq) show('preview failed: ' + e);
@@ -655,6 +658,14 @@
     });
   }
 
+  function onScale() {
+    el('scale').addEventListener('input', () => {
+      if (state.readOnly) return;
+      state.display.scale = Number(el('scale').value) || 1;
+      changed();
+    });
+  }
+
   // onPanel wires the panel size helper: the fields only preview the value,
   // "use" puts it into the ppi field like a typed number.
   function onPanel() {
@@ -742,6 +753,7 @@
   }
   onSize();
   onPPI();
+  onScale();
   onPanel();
   onGrid();
   onStatusBar();

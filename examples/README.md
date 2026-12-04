@@ -117,7 +117,9 @@ trigger.
 `displays/e1001.yaml`, `displays/sticky.yaml`, `displays/e1003.yaml` and
 `displays/lcd2004.yaml` are four display types ([ADR 0071](../docs/adr/0071-display-types-in-files-of-their-own.md)): an 800 x 480 ePaper
 panel, the Sticky's denser panel, the E1003's 1872 x 1404 16-level panel and a
-20x4 text display. Copy them into the `config/displays/` directory of your instance;
+20x4 text display. The E1003 carries `scale: 2.5` for a wall display watched
+from about 3 m ([ADR 0202](../docs/adr/0202-a-scale-for-displays-watched-from-far-away.md));
+`scale: 1` keeps every point physical. Copy them into the `config/displays/` directory of your instance;
 the file name is what pages and devices use, and the editor at
 `/ui/display-types` creates more.
 

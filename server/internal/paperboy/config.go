@@ -26,12 +26,16 @@ type Duration = duration.Duration
 // panel it draws for. A text display type (ADR 0044) uses Width and Height for
 // columns and rows.
 type Profile struct {
-	Kind       string   `json:"kind"`              // "image" or "text"
-	Charset    string   `json:"charset,omitempty"` // text displays: utf8, ascii or hd44780
-	Width      int      `json:"width"`
-	Height     int      `json:"height"`
-	Levels     int      `json:"levels"`                // gray tones of an image display: 2, 4 or 16
-	PPI        float64  `json:"ppi,omitempty"`         // image displays: pixels per inch (ADR 0050)
+	Kind    string  `json:"kind"`              // "image" or "text"
+	Charset string  `json:"charset,omitempty"` // text displays: utf8, ascii or hd44780
+	Width   int     `json:"width"`
+	Height  int     `json:"height"`
+	Levels  int     `json:"levels"`        // gray tones of an image display: 2, 4 or 16
+	PPI     float64 `json:"ppi,omitempty"` // image displays: pixels per inch (ADR 0050)
+	// Scale multiplies every point length for a display watched from farther
+	// away (ADR 0202): text, padding, rule, divider and the status bar. 1
+	// keeps the point physical.
+	Scale      float64  `json:"scale,omitempty"`
 	MinRefresh Duration `json:"min_refresh,omitempty"` // configured floor; 0 = default of the power source (ADR 0051)
 	Power      string   `json:"power"`                 // auto, battery or mains (ADR 0051)
 	// Rotation turns composed pages clockwise before the firmware paints them
