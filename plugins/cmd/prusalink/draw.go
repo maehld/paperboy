@@ -228,12 +228,7 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 	}
 	fillRing(img, cx, cy, outer-thickness, outer, -math.Pi/2, -math.Pi/2+2*math.Pi*float64(min(max(pct, 0), 100))/100, render.Black)
 	if diameter >= 56 {
-		pctSize := max(min(scale.Hero, diameter*0.28), render.MinSize)
-		render.Text(img, strconv.Itoa(int(math.Round(pct))), int(cx), int(cy)+int(pctSize*0.28),
-			render.Style{Size: pctSize, Bold: true, Shrink: true}, int(diameter*0.7), render.Black, render.Center)
-		unitSize := max(min(scale.Detail, pctSize*0.5), render.MinSize)
-		render.Text(img, "%", int(cx), int(cy)+int(pctSize*0.28)+int(unitSize*1.4),
-			render.Style{Size: unitSize, Bold: true}, int(diameter*0.7), render.Black, render.Center)
+		drawRingValue(img, cx, cy, diameter, pct, scale)
 	}
 
 	x := inner.Min.X + int(diameter) + int(diameter*0.12)
@@ -265,6 +260,30 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 		y += int(l.size * 0.3)
 	}
 	return nil
+}
+
+// drawRingValue writes the percentage inside the ring as one line. The unit
+// follows the value and stays smaller; the group shrinks until it fits the
+// opening, so 100% still reads on a small ring.
+func drawRingValue(img *image.Paletted, cx, cy, diameter, pct float64, scale design.Scale) {
+	value := strconv.Itoa(int(math.Round(pct)))
+	valueSize := max(min(scale.Hero, diameter*0.28), render.MinSize)
+	unitSize := max(min(scale.Detail, valueSize*0.5), render.MinSize)
+	space := max(int(math.Round(valueSize*0.04)), 1)
+	width := func() int {
+		return render.Measure(value, valueSize, true) + space + render.Measure("%", unitSize, true)
+	}
+	available := int(diameter * 0.7)
+	for width() > available && valueSize > render.MinSize {
+		valueSize *= 0.94
+		unitSize = max(min(scale.Detail, valueSize*0.5), render.MinSize)
+		space = max(int(math.Round(valueSize*0.04)), 1)
+	}
+	baseline := int(cy) + int(valueSize*0.28)
+	x := int(cx) - width()/2
+	render.TextAt(img, value, x, baseline, valueSize, true, render.Black, render.Left)
+	x += render.Measure(value, valueSize, true) + space
+	render.TextAt(img, "%", x, baseline, unitSize, true, render.Black, render.Left)
 }
 
 func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
