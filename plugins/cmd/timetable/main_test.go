@@ -188,10 +188,30 @@ func TestSubjectText(t *testing.T) {
 		{run{0, 1, "Mathe"}, "2× Mathe"},
 		{run{0, 2, "Mathe"}, "3× Mathe"},
 		{run{1, 2, "Deutsch"}, "2× Deutsch"},
+		{run{0, 0, "Mathe\nLK"}, "Mathe LK"},
+		{run{0, 1, "Mathe\nLK"}, "2× Mathe LK"},
 	}
 	for _, tc := range cases {
 		if got := c.subjectText(tc.r); got != tc.want {
 			t.Errorf("%+v = %q, want %q", tc.r, got, tc.want)
+		}
+	}
+}
+
+func TestParseSubject(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{`Sach-\nunterricht`, "Sach-\nunterricht"},
+		{"  Mathe \n LK  ", "Mathe\nLK"},
+		{"Mathe\n\nLK", "Mathe\n\nLK"},
+		{"\n ", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := parseSubject(tc.in); got != tc.want {
+			t.Errorf("parseSubject(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
@@ -297,8 +317,9 @@ func TestDayLabel(t *testing.T) {
 
 func TestChildFor(t *testing.T) {
 	p := configured(t)
-	if _, err := p.childFor(plugin.Values{"child": ""}); err == nil || !strings.Contains(err.Error(), "required") {
-		t.Errorf("empty child: %v", err)
+	c, err := p.childFor(plugin.Values{"child": ""})
+	if err != nil || c != p.children["anna"] {
+		t.Errorf("empty child: %v %v", c, err)
 	}
 	if _, err := p.childFor(plugin.Values{"child": "carla"}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("unknown child: %v", err)
@@ -326,8 +347,24 @@ func TestValues(t *testing.T) {
 	}
 
 	bad := plugin.Handle(p, &plugin.Request{Action: plugin.ActionValues, Values: []string{"today"}})
-	if bad.Error == "" || !strings.Contains(bad.Error, "child is required") {
+	if bad.Error != "" {
 		t.Errorf("missing child: %+v", bad)
+	}
+	fallback := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionValues, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Values: []string{"today"},
+	})
+	if fallback.Error != "" || fallback.Values["today"].Text == nil ||
+		*fallback.Values["today"].Text != "08:00 2× Mathe\n09:45 Deutsch\n10:30 Sport" {
+		t.Errorf("fallback child: %+v", fallback)
+	}
+	empty := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionValues, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Values: []string{"today"}, ValueArgs: plugin.Values{"child": ""},
+	})
+	if empty.Error != "" || empty.Values["today"].Text == nil ||
+		*empty.Values["today"].Text != "08:00 2× Mathe\n09:45 Deutsch\n10:30 Sport" {
+		t.Errorf("empty child: %+v", empty)
 	}
 	bad = plugin.Handle(p, &plugin.Request{Action: plugin.ActionValues, Values: []string{"today"}, ValueArgs: plugin.Values{"child": "carla"}})
 	if bad.Error == "" || !strings.Contains(bad.Error, "is not one of") {
@@ -625,6 +662,64 @@ func TestMaxAgeWithoutNow(t *testing.T) {
 	}
 }
 
+func TestWeekStart(t *testing.T) {
+	loc := berlin(t)
+	friday := time.Date(2026, 12, 4, 0, 0, 0, 0, loc)
+	cases := []struct {
+		start string
+		want  string
+	}{
+		{"mon", "2026-11-30"},
+		{"tue", "2026-12-01"},
+		{"fri", "2026-12-04"},
+		{"sun", "2026-12-06"},
+		{"today", "2026-12-04"},
+	}
+	for _, tc := range cases {
+		got, err := weekStart(friday, tc.start)
+		if err != nil || got.Format("2006-01-02") != tc.want {
+			t.Errorf("weekStart(%s) = %v, %v", tc.start, got, err)
+		}
+	}
+	if _, err := weekStart(friday, "nope"); err == nil {
+		t.Error("unknown start accepted")
+	}
+}
+
+func TestRenderMultiline(t *testing.T) {
+	p := &timetable{}
+	cfg := plugin.Values{"children": map[string]any{
+		"anna": map[string]any{
+			"periods": []any{"08:00", "08:45"},
+			"week":    map[string]any{"mon": []any{`Sach-\nunterricht`, "Mathe"}},
+		},
+	}}
+	if err := p.Configure(cfg, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	now := at(t, 2026, 12, 7, 9, 0)
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{
+			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna", "start": "today"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "day", Width: 400, Height: 240, Args: map[string]any{"child": "anna"},
+				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+		},
+	})
+	if m.Error != "" || len(m.Widgets) != 3 {
+		t.Fatalf("%+v", m)
+	}
+	for i, res := range m.Widgets {
+		if res.Error != "" || len(res.PNG) == 0 {
+			t.Errorf("widget %d: %+v", i, res)
+		}
+	}
+}
+
 func TestDescribe(t *testing.T) {
 	p := configured(t)
 	d := p.Describe()
@@ -635,8 +730,8 @@ func TestDescribe(t *testing.T) {
 		t.Fatalf("widgets %d values %d", len(d.Widgets), len(d.Values))
 	}
 	child := d.Widgets[0].Args["child"]
-	if len(child.Enum) != 2 {
-		t.Fatalf("child enum %v", child.Enum)
+	if len(child.Enum) != 3 || child.Required || child.EnumLabels[""] == "" {
+		t.Fatalf("child arg %+v", child)
 	}
 }
 

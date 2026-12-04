@@ -25,7 +25,8 @@ timetable has no rooms, teachers or exceptions in this first version.
 
 1. **A separate plugin `timetable` with static configuration.** One config file
    holds every child. A child has the start times of its lessons, an optional
-   lesson length and a week from Monday to Sunday. The subjects are strings.
+   lesson length and a week from Monday to Sunday. The subjects are strings. A
+   missing `child` selects the first configured child.
 2. **The config is strict.** An unknown key, an unknown day and a time that is
    not `HH:MM` are errors with a hint. The parser also rejects an unsorted
    time, an overlapping lesson and a day with more subjects than lessons. An
@@ -33,16 +34,18 @@ timetable has no rooms, teachers or exceptions in this first version.
    `periods`.
 3. **Two widgets.** `day` lists today and up to two following days with the
    time and the subject. `week` draws Monday to the selected day as a grid with
-   the lesson times in the left gutter. The heading of today is inverted. The
-   gutter shows the start time by default; `times: range` adds the end time, and
-   `breaks: false` and `end: false` drop the break bars and the footer. The
-   example page uses this form.
+   the lesson times in the left gutter. `start` selects a weekday or `today` as
+   the first column. The heading of today is inverted. The gutter shows the
+   start time by default; `times: range` adds the end time, and `breaks: false`
+   and `end: false` drop the break bars and the footer. The example page uses
+   this form.
 4. **Adjacent lessons with the same subject merge when no break separates
    them.** The week grid spans one cell over the rows and shows only the
    subject. The day list and the values show the start time and the number of
    lessons; a double lesson reads `2× Mathe`. A break is a gray bar in both
-   widgets by default, and its height follows the length of the break. A free
-   lesson ends a run.
+   widgets by default, and its height follows the length of the break. A
+   subject may contain `\n` for a new line in the week grid; the day list and
+   the values flatten it. A free lesson ends a run.
 5. **The current lesson is bold.** In the week grid it also carries a bar on
    its left. A lesson lasts `duration` (default 45 minutes). The last lesson
    uses the same length. A free lesson has no current lesson.

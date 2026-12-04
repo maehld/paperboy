@@ -87,6 +87,8 @@ func (p *timetable) Describe() plugin.Description {
 	week := map[string]plugin.Arg{
 		"child": child,
 		"days":  {Type: "int", Default: 5, Description: "day columns from Monday, 1 to 7 (clamped)"},
+		"start": {Type: "string", Default: "mon", Description: "first day: mon..sun or today",
+			Enum: []any{"mon", "tue", "wed", "thu", "fri", "sat", "sun", "today"}},
 		"end":   {Type: "bool", Default: true, Description: "show the end of the last lesson below the grid"},
 		"times": {Type: "string", Default: "start", Description: "gutter: start time only, or start and end", Enum: []any{"start", "range"}},
 		"breaks": {Type: "bool", Default: true,
@@ -119,15 +121,18 @@ func (p *timetable) Describe() plugin.Description {
 	}
 }
 
-// childArg offers the configured children as a choice.
+// childArg offers the configured children as a choice. Without a value the
+// plugin uses the first child, so a new cell renders before the operator picks
+// one.
 func (p *timetable) childArg() plugin.Arg {
-	arg := plugin.Arg{Type: "string", Required: true, Description: "the child, as configured"}
+	arg := plugin.Arg{Type: "string", Description: "the child, as configured; default the first child"}
 	if len(p.names) > 0 {
-		names := make([]any, len(p.names))
-		for i, name := range p.names {
-			names[i] = name
+		arg.Enum = []any{""}
+		for _, name := range p.names {
+			arg.Enum = append(arg.Enum, name)
 		}
-		arg.Enum = names
+		arg.EnumLabels = map[string]string{"": "default (" + p.names[0] + ")"}
+		arg.Default = p.names[0]
 	}
 	return arg
 }
@@ -231,11 +236,28 @@ func parseChild(m map[string]any) (*child, error) {
 			if !ok {
 				return nil, fmt.Errorf("week.%s: subject %d: expected a string", key, i+1)
 			}
-			subs[i] = strings.TrimSpace(s)
+			subs[i] = parseSubject(s)
 		}
 		c.week[day] = subs
 	}
 	return c, nil
+}
+
+// parseSubject reads a subject. A literal \n starts a new line, and leading
+// and trailing empty lines go away.
+func parseSubject(s string) string {
+	s = strings.ReplaceAll(s, `\n`, "\n")
+	parts := strings.Split(s, "\n")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	for len(parts) > 0 && parts[0] == "" {
+		parts = parts[1:]
+	}
+	for len(parts) > 0 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+	}
+	return strings.Join(parts, "\n")
 }
 
 func parsePeriods(v any) ([]string, []int, error) {
@@ -304,11 +326,15 @@ func (p *timetable) Render(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	}
 }
 
-// childFor reads the widget's or value's child argument.
+// childFor reads the widget's or value's child argument. An empty argument
+// selects the first configured child, so the editor's default renders.
 func (p *timetable) childFor(v plugin.Values) (*child, error) {
 	name := strings.TrimSpace(v.String("child", ""))
 	if name == "" {
-		return nil, errors.New("child is required")
+		if len(p.names) == 0 {
+			return nil, errors.New("no children are configured")
+		}
+		name = p.names[0]
 	}
 	c, ok := p.children[name]
 	if !ok {
