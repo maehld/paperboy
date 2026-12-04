@@ -11,8 +11,7 @@
 //	        mon: [Mathe, Deutsch, Englisch]
 //	        tue: [Bio, Chemie, Mathe]
 //
-// The plugin offers the widgets "day" and "week" and the values "today" and
-// "tomorrow".
+// The plugin offers the widget "week" and the values "today" and "tomorrow".
 package main
 
 import (
@@ -80,10 +79,6 @@ var configKeys = map[string]plugin.Arg{
 // Describe reports the widgets, values and config keys.
 func (p *timetable) Describe() plugin.Description {
 	child := p.childArg()
-	days := map[string]plugin.Arg{
-		"child": child,
-		"days":  {Type: "int", Default: 1, Description: "days from today, 1 to 3 (clamped)"},
-	}
 	week := map[string]plugin.Arg{
 		"child": child,
 		"days":  {Type: "int", Default: 5, Description: "day columns from the start day, 1 to 7 (clamped)"},
@@ -105,12 +100,6 @@ func (p *timetable) Describe() plugin.Description {
 			{Name: "tomorrow", Title: "Tomorrow's timetable", Type: plugin.ValueText, Args: values},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{
-				Widget: "day", Title: "Today's timetable", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 8}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}},
-				MinWidth: 160, MinHeight: 80,
-				Args: days,
-			},
 			{
 				Widget: "week", Title: "Week grid", Kinds: image,
 				Sizes:    []plugin.Span{{Columns: 6, Rows: 4}, {Columns: 6, Rows: 7}},
@@ -318,8 +307,6 @@ func (p *timetable) Prepare(req *plugin.Request) error {
 // Render draws one widget.
 func (p *timetable) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	switch w.Widget {
-	case "day":
-		return p.day(req, w, img)
 	case "week":
 		return p.week(req, w, img)
 	default:

@@ -3,7 +3,9 @@
 Shows the school timetable of one or more children from static configuration
 ([ADR 0199](../adr/0199-a-timetable-from-static-configuration.md)). A timetable
 is a repeating weekly pattern, so the subjects live in the plugin's config, not
-in a calendar. The plugin needs no network and no credentials.
+in a calendar. The plugin needs no network and no credentials. The week grid is
+the only widget ([ADR 0200](../adr/0200-the-timetable-has-only-a-week-grid.md));
+a text page reads the values instead.
 
 ## Screenshots
 
@@ -11,11 +13,9 @@ The example pages `stundenplan` and `stundenplan-tag`:
 
 ![The week grid](../images/plugins/timetable/page-stundenplan.png)
 
-![Two day lists](../images/plugins/timetable/page-stundenplan-tag.png)
+![Today and tomorrow for two children](../images/plugins/timetable/page-stundenplan-tag.png)
 
-| `day` | `week` |
-|---|---|
-| ![day](../images/plugins/timetable/day.png) | ![week](../images/plugins/timetable/week.png) |
+![The week widget](../images/plugins/timetable/week.png)
 
 The `stundenplan` text page on a 20 × 4 display:
 
@@ -65,8 +65,8 @@ longer than `periods` is an error. The parser rejects an unknown key, an unknown
 day, an unsorted time and overlapping lessons with a hint.
 
 A subject may contain `\n` where a new line starts in the week grid, for example
-`mon: ["Sach-\nunterricht", Mathe]`. The day list and the values show a space
-instead. The widgets use the first child in name order when `child` is omitted.
+`mon: ["Sach-\nunterricht", Mathe]`. The values show a space instead. The widget
+uses the first child in name order when `child` is omitted.
 
 `duration` decides which lesson is current, whether two lessons merge and the
 height of a break bar. Lessons do not need to be contiguous. The last lesson
@@ -74,34 +74,17 @@ also lasts `duration`.
 
 ## Refresh
 
-Paperboy caches the widgets until the next lesson boundary or local midnight.
-The current lesson and the day headings then change. The plugin is static: it
+Paperboy caches the widget until the next lesson boundary or local midnight.
+The current lesson and the week headings then change. The plugin is static: it
 needs no schedule event and keeps no state.
-
-## Widget `day`
-
-One heading per day, then one line per lesson with the start time and the
-subject. A day without a subject shows „Kein Unterricht“/"No school"; Saturday
-and Sunday show „Wochenende“/"Weekend". Adjacent lessons with the same subject
-share one line with the lesson count (`2× Mathe`). A break between two lessons
-is a gray bar; a longer break draws a taller bar. The line of the current
-lesson is bold.
-
-| Arg | Description |
-|---|---|
-| `child` | The configured child; default the first child in name order |
-| `days` | Days from today, 1 to 3 (clamped), default 1 |
-
-```yaml
-cells:
-  - { at: [0, 0], span: [3, 8], widget: timetable/day, args: { child: anna, days: 2 } }
-```
 
 ## Widget `week`
 
 The grid starts on Monday by default. `start` selects another weekday of the
-current week or `today`. `days` continues past Sunday into the next week. The
-heading shows the weekday and the date; the heading of today is inverted.
+current week or `today`. `days` continues past Sunday into the next week, so
+`start: today` with `days: 2` shows today and tomorrow. Two children side by
+side are two `week` widgets in two cells. The heading shows the weekday and the
+date; the heading of today is inverted.
 Adjacent lessons with the same subject and no break share one cell that spans
 the rows. The cell of the current lesson is bold and carries a bar on its left.
 
@@ -126,7 +109,7 @@ cells:
       args: { child: anna, days: 5, times: range, breaks: false, end: false } }
 ```
 
-Both widgets use physical sizes from the page and the request's language. A
+The widget uses physical sizes from the page and the request's language. A
 cell that cannot hold the timetable answers `ErrTooSmall`.
 
 ## Values
