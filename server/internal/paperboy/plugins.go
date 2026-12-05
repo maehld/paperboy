@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 
@@ -26,6 +27,24 @@ func (s *Server) widgetSource() page.WidgetSource {
 		done := s.stats.Start("render.widgets")
 		defer done()
 		return s.widgets.Fetch(context.Background(), b)
+	}
+}
+
+// widgetDescriber declares the widgets of a layout page, so the page chooses
+// the content level of every slot (ADR 0202). A failing description leaves the
+// level open and never fails the page.
+func (s *Server) widgetDescriber() page.WidgetDescriber {
+	return func(pluginName, widgetName string) (*plugin.WidgetInfo, error) {
+		d, err := s.widgets.Describe(context.Background(), pluginName)
+		if err != nil {
+			return nil, err
+		}
+		for i := range d.Widgets {
+			if d.Widgets[i].Widget == widgetName {
+				return &d.Widgets[i], nil
+			}
+		}
+		return nil, fmt.Errorf("plugin %q does not describe widget %q", pluginName, widgetName)
 	}
 }
 

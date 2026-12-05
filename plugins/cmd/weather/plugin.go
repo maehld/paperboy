@@ -119,6 +119,15 @@ var configKeys = map[string]plugin.Arg{
 	"refresh": {Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
 }
 
+// currentLevels are the content levels of the current weather (ADR 0202):
+// minimal keeps the value, the condition and the rain, compact adds the
+// felt temperature and full adds wind and the day's range.
+var currentLevels = []plugin.ContentLevel{
+	{Name: "full", MinUnits: [2]float64{10, 6}},
+	{Name: "compact", MinUnits: [2]float64{6, 4}},
+	{Name: "minimal", MinUnits: [2]float64{4, 3}},
+}
+
 // weather is the plugin. The forecast is fetched with the configured
 // language, so the condition texts follow the global language.
 type weather struct {
@@ -193,7 +202,11 @@ func (w *weather) Describe() plugin.Description {
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "current", Title: "Current weather", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}}},
+				Sizes:         []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
+				Roles:         []string{"hero", "detail"},
+				DefaultRole:   "hero",
+				DefaultPolicy: "size",
+				Levels:        currentLevels},
 			{Widget: "days", Title: "Daily forecast", Kinds: image, MinWidth: 200, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},
 				Args:  forecastArgs},
@@ -329,6 +342,43 @@ func (w *weather) Render(req *plugin.Request, wr plugin.WidgetRequest, img *imag
 	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, wr.Widget)
 }
 
+// RenderLayout draws the widget and reports the content level of a layout
+// context (ADR 0202). Without a layout context it keeps the old rendering and
+// reports no fit.
+func (w *weather) RenderLayout(req *plugin.Request, wr plugin.WidgetRequest, img *image.Paletted) (*plugin.Fit, error) {
+	if err := w.Render(req, wr, img); err != nil {
+		return nil, err
+	}
+	level := layoutLevel(wr)
+	if level == "" || wr.Widget != "current" {
+		return nil, nil
+	}
+	return &plugin.Fit{Level: level, Needed: nextLevelUnits(level)}, nil
+}
+
+// layoutLevel reads the content level of the request; empty means no layout.
+func layoutLevel(wr plugin.WidgetRequest) string {
+	if wr.Layout == nil {
+		return ""
+	}
+	if wr.Layout.Level == "" || wr.Layout.Level == "auto" {
+		return ""
+	}
+	return wr.Layout.Level
+}
+
+// nextLevelUnits names the units the next higher level needs. It feeds the fit
+// report; the level itself already fits.
+func nextLevelUnits(level string) [2]float64 {
+	switch level {
+	case "minimal":
+		return [2]float64{6, 4}
+	case "compact":
+		return [2]float64{10, 6}
+	}
+	return [2]float64{}
+}
+
 func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
 	c := w.cur.Current
 	b := img.Rect.Inset(wr.Style.Padding)
@@ -336,13 +386,25 @@ func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
 		return plugin.TooSmall(wr)
 	}
 	text := b
-	detail := fmt.Sprintf("%s %s · %s %d · %s/%s", w.t("gefühlt", "feels"), w.temp(c.Apparent),
-		w.t("Wind", "wind"), c.Beaufort, w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min))
+	level := layoutLevel(wr)
+	if level == "" {
+		level = "full"
+	}
+	var details []string
+	switch level {
+	case "minimal":
+		// The value, the condition and the rain note stay.
+	case "compact":
+		details = []string{fmt.Sprintf("%s %s", w.t("gefühlt", "feels"), w.temp(c.Apparent))}
+	default:
+		details = []string{fmt.Sprintf("%s %s · %s %d · %s/%s", w.t("gefühlt", "feels"), w.temp(c.Apparent),
+			w.t("Wind", "wind"), c.Beaufort, w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min))}
+	}
 	hero := design.Hero{
 		Value:   w.num(c.Temp, 1),
 		Unit:    "°C",
 		Caption: c.Text,
-		Details: []string{detail},
+		Details: details,
 		Note:    w.eventText(),
 		Icon:    icon(c.Symbol),
 	}

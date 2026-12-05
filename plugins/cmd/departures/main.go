@@ -139,6 +139,35 @@ type departures struct {
 	location *time.Location
 }
 
+// departureLevels are the content levels of the departures list (ADR 0202).
+// The row count is a cap; a shorter cell may show fewer rows.
+var departureLevels = []plugin.ContentLevel{
+	{Name: "full", MinUnits: [2]float64{10, 5}},
+	{Name: "compact", MinUnits: [2]float64{6, 3}},
+	{Name: "minimal", MinUnits: [2]float64{4, 2}},
+}
+
+// departureLevelRows caps the rows per content level.
+func departureLevelRows(level string) int {
+	switch level {
+	case "minimal":
+		return 2
+	case "compact":
+		return 3
+	case "full":
+		return 5
+	}
+	return 0
+}
+
+// layoutLevel reads the content level of a layout request; empty means none.
+func layoutLevel(w plugin.WidgetRequest) string {
+	if w.Layout == nil || w.Layout.Level == "" || w.Layout.Level == "auto" {
+		return ""
+	}
+	return w.Layout.Level
+}
+
 func (p *departures) Describe() plugin.Description {
 	valueArgs := p.valueArgs()
 	stopArg := valueArgs["stop"]
@@ -158,7 +187,11 @@ func (p *departures) Describe() plugin.Description {
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 60,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}},
+				Sizes:         []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}},
+				Roles:         []string{"list"},
+				DefaultRole:   "list",
+				DefaultPolicy: "content",
+				Levels:        departureLevels,
 				Args: map[string]plugin.Arg{
 					"stop":           stopArg,
 					"header":         {Type: "bool", Default: false, Description: "show the stop name above the departures"},

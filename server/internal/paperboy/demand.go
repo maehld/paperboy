@@ -72,7 +72,7 @@ func (s *Server) pluginDemand() map[string]time.Time {
 			if s.fits(cfg, d.Profile, pg.Name) != nil {
 				continue
 			}
-			t, err := s.pages.get(cfg.Pages, pg.Name, d.Profile)
+			t, err := s.pages.get(cfg.Layouts, cfg.Pages, pg.Name, d.Profile)
 			if err != nil || t == nil {
 				continue
 			}

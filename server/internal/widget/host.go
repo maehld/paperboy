@@ -139,6 +139,7 @@ type entry struct {
 	img      image.Image
 	value    *plugin.Value
 	spec     plugin.ValueSpec
+	fit      *plugin.Fit
 	declGen  int // generation of spec; values only
 	stale    bool
 	created  time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
@@ -161,10 +162,11 @@ type job struct {
 func (j job) key(env Env) string {
 	args, _ := json.Marshal(j.widget.Args) // map keys are sorted
 	style, _ := json.Marshal(j.widget.Style)
+	layout, _ := json.Marshal(j.widget.Layout)
 	page, _ := json.Marshal(j.page)
 	device, _ := json.Marshal(j.device)
-	return fmt.Sprintf("%s|%s|%s|%d|%dx%d|%s|%s|%s|%s|%s|%s", j.plugin, j.widget.Widget, j.action, j.levels,
-		j.widget.Width, j.widget.Height, args, style, page, env.Language, env.Timezone, device)
+	return fmt.Sprintf("%s|%s|%s|%d|%dx%d|%s|%s|%s|%s|%s|%s|%s", j.plugin, j.widget.Widget, j.action, j.levels,
+		j.widget.Width, j.widget.Height, args, style, layout, page, env.Language, env.Timezone, device)
 }
 
 // group is the batching key: the request header without the widgets. A
@@ -303,7 +305,7 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 		for _, i := range idx {
 			w := b.Widgets[i]
 			jobs = append(jobs, job{plugin: w.Plugin, action: action, levels: levels, page: b.Page,
-				widget: plugin.WidgetRequest{Widget: w.Widget, Width: w.Width, Height: w.Height, Args: w.Args, Style: w.Style}})
+				widget: plugin.WidgetRequest{Widget: w.Widget, Width: w.Width, Height: w.Height, Args: w.Args, Style: w.Style, Layout: w.Layout}})
 		}
 		if handler, ok := h.Builtin[name]; ok {
 			// Only the built-in plugin gets Paperboy's device status: its
@@ -483,7 +485,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, 
 }
 
 func (e *entry) result(stale bool) page.Result {
-	return page.Result{Image: e.img, Value: e.value, Spec: e.spec, Stale: stale || e.stale}
+	return page.Result{Image: e.img, Value: e.value, Spec: e.spec, Fit: e.fit, Stale: stale || e.stale}
 }
 
 // run sends the jobs of one plugin and request header group, stores the
@@ -556,7 +558,7 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job) ([]page.
 				continue
 			}
 			out[i] = r
-			h.store(j, env, &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
+			h.store(j, env, &entry{job: j, img: r.Image, value: r.Value, spec: j.spec, fit: r.Fit,
 				created: now, expires: expires, lastUsed: now}, gen)
 		}
 		if failed != nil {
@@ -598,7 +600,7 @@ func decode(j job, r plugin.Result) (page.Result, error) {
 	if b := img.Bounds(); b.Dx() != j.widget.Width || b.Dy() != j.widget.Height {
 		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", b.Dx(), b.Dy(), j.widget.Width, j.widget.Height)
 	}
-	return page.Result{Image: img}, nil
+	return page.Result{Image: img, Fit: r.Fit}, nil
 }
 
 // decodeValue reads one answer of a values request. A missing name is an

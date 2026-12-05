@@ -60,12 +60,20 @@ func encode(t *Template, variant bool) ([]byte, error) {
 		add(root, "cells", cells)
 		return marshalNode(root)
 	}
-	add(root, "grid", intSeq(c.Grid[0], c.Grid[1]))
+	if c.Layout != "" {
+		add(root, "layout", str(c.Layout))
+	} else {
+		add(root, "grid", intSeq(c.Grid[0], c.Grid[1]))
+	}
 	if c.StatusBar != nil && !bool(*c.StatusBar) {
 		add(root, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	}
 	cells := newSeq(false)
 	for _, cell := range c.Cells {
+		if c.Layout != "" {
+			cells.Content = append(cells.Content, layoutCellNode(cell))
+			continue
+		}
 		cells.Content = append(cells.Content, cellNode(cell))
 	}
 	add(root, "cells", cells)
@@ -143,6 +151,47 @@ func StatusBarNode(h StatusBar) *yaml.Node {
 	add(n, "humidity", boolNode(h.Humidity))
 	add(n, "clock", str(clock))
 	add(n, "battery", boolNode(h.Battery))
+	return n
+}
+
+// layoutCellNode is one cell of a layout page: it names a slot instead of
+// coordinates (ADR 0202).
+func layoutCellNode(c Cell) *yaml.Node {
+	n := newMap()
+	n.Style = yaml.FlowStyle
+	add(n, "slot", str(c.Slot))
+	add(n, "widget", str(c.Widget))
+	if c.Role != "" {
+		add(n, "role", str(c.Role))
+	}
+	if c.Policy != "" {
+		add(n, "policy", str(c.Policy))
+	}
+	if c.Level != "" {
+		add(n, "level", str(c.Level))
+	}
+	if c.Optional {
+		add(n, "optional", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	}
+	if len(c.Args) > 0 {
+		add(n, "args", valueNode(c.Args))
+	}
+	if c.Action != nil && c.Action.Name != "" {
+		if len(c.Action.Args) == 0 {
+			add(n, "action", str(c.Action.Name))
+		} else {
+			action := newMap()
+			action.Style = yaml.FlowStyle
+			add(action, "name", str(c.Action.Name))
+			add(action, "args", valueNode(c.Action.Args))
+			add(n, "action", action)
+		}
+	}
+	if c.Style != nil {
+		if s := styleNode(*c.Style, true); len(s.Content) > 0 {
+			add(n, "style", s)
+		}
+	}
 	return n
 }
 

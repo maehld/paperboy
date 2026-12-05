@@ -59,6 +59,13 @@ type Template struct {
 	// Cells are boxes of an image page in grid cells, or boxes of a text page
 	// in character columns and rows (ADR 0111, 0117).
 	Cells []Cell `yaml:"cells" json:"cells,omitempty"`
+	// Layout names a layout template under config/layouts/ (protocol 11, ADR
+	// 0202). A page with a layout names slots instead of at and span. Empty
+	// keeps the grid page of ADR 0049.
+	Layout string `yaml:"layout,omitempty" json:"layout,omitempty"`
+	// resolved marks a template whose layout slots are already placed. The
+	// loader sets it; the parser and the editor never see it.
+	resolved bool
 	// Actions belong to the plan, not to a page. The field only exists to
 	// reject the key with a hint instead of "field not found".
 	Actions []any `yaml:"actions" json:"-"`
@@ -78,6 +85,15 @@ type Cell struct {
 	At     [2]int `yaml:"at" json:"at"`     // column, row of the top-left cell
 	Span   [2]int `yaml:"span" json:"span"` // columns, rows; default 1x1
 	Widget string `yaml:"widget,omitempty" json:"widget,omitempty"`
+	// Slot names a slot of the page's layout template instead of at and span
+	// (protocol 11, ADR 0202). Role and Policy carry the page's intent; the
+	// widget supplies defaults. Optional skips the cell when the display
+	// variant of the layout has no such slot. Level forces a content level.
+	Slot     string `yaml:"slot,omitempty" json:"slot,omitempty"`
+	Role     string `yaml:"role,omitempty" json:"role,omitempty"`
+	Policy   string `yaml:"policy,omitempty" json:"policy,omitempty"`
+	Level    string `yaml:"level,omitempty" json:"level,omitempty"`
+	Optional bool   `yaml:"optional,omitempty" json:"optional,omitempty"`
 	// Args are the arguments of the widget or of the value of a text cell
 	// (ADR 0055, 0120).
 	Args map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
@@ -614,6 +630,12 @@ func (t *Template) validate() error {
 			return fmt.Errorf("status_bar is for image pages (kind: image)")
 		}
 		return t.validateText()
+	}
+	if t.Layout != "" {
+		if !ValidName(t.Layout) {
+			return fmt.Errorf("layout %q: only a-z, 0-9 and -", t.Layout)
+		}
+		return t.validateLayoutPage()
 	}
 	return t.validateGrid()
 }

@@ -54,6 +54,9 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	}
 	count := min(max(w.Arg().Int("count", 0), 0), p.max)
 	rows, rowH, size := rowLayout(avail, scale, rule, count)
+	if cap := departureLevelRows(layoutLevel(w)); cap > 0 {
+		rows = min(rows, cap)
+	}
 	small := max(scale.Tiny, req.PtPx(5.8), render.MinSize)
 	deps := v.list
 	if len(deps) > rows {
@@ -261,4 +264,17 @@ func splitLocality(name string) (city, stop string, ok bool) {
 		return "", name, false
 	}
 	return city, stop, true
+}
+
+// RenderLayout draws the level of a layout context and reports the fit
+// (ADR 0202). A page without a layout context keeps the old rendering.
+func (p *departures) RenderLayout(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) (*plugin.Fit, error) {
+	if err := p.Render(req, w, img); err != nil {
+		return nil, err
+	}
+	level := layoutLevel(w)
+	if level == "" {
+		return nil, nil
+	}
+	return &plugin.Fit{Level: level}, nil
 }

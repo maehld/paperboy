@@ -30,7 +30,7 @@ func (s *Server) overlayActions(cfg *Config, d *Device, served servedPage, a *ac
 		a.close()
 		return served
 	}
-	tmpl, err := s.pages.get(cfg.Pages, served.name, d.Profile)
+	tmpl, err := s.pages.get(cfg.Layouts, cfg.Pages, served.name, d.Profile)
 	if err != nil || tmpl.Actionable() == 0 {
 		a.close()
 		return served

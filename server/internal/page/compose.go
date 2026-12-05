@@ -85,6 +85,9 @@ type Context struct {
 	Widgets     WidgetSource
 	// Values is the source of the values of a text page (ADR 0111).
 	Values ValueSource
+	// Describe declares the widgets, so a layout page chooses their content
+	// levels (ADR 0202). Nil leaves every level open.
+	Describe WidgetDescriber
 	// Device is the display a page is composed for; nil for previews.
 	Device *plugin.DeviceInfo
 	// ServerStatus is Paperboy's own device status for the built-in plugin;
@@ -109,6 +112,8 @@ type WidgetRequest struct {
 	Width  int // pixels
 	Height int // pixels
 	Style  plugin.Style
+	// Layout is the slot context of protocol 11; nil for an old grid page.
+	Layout *plugin.LayoutInfo
 }
 
 // Result is the answer for one WidgetRequest.
@@ -118,6 +123,24 @@ type Result struct {
 	Spec  plugin.ValueSpec // the declaration of a value
 	Err   error
 	Stale bool // an older result, because the plugin failed
+	// Fit is the layout feedback of a layout-aware widget (ADR 0202).
+	Fit *plugin.Fit
+}
+
+// WidgetDescriber returns the declaration of one widget, so the page can
+// choose the content level of a layout slot. A failing description leaves the
+// level open; the widget still draws.
+type WidgetDescriber func(pluginName, widgetName string) (*plugin.WidgetInfo, error)
+
+// Fit is what the page learned about one widget slot after the render. It
+// combines the plugin's answer with the context the server sent.
+type Fit struct {
+	Slot      string
+	Widget    string
+	Level     string
+	Truncated bool
+	Needed    [2]float64
+	Units     plugin.SizeF
 }
 
 // WidgetSource fetches the widgets of a page; the result has one entry per
@@ -328,6 +351,7 @@ type Rendered struct {
 	Image          *image.Paletted
 	Stale          []string // widgets that answered from an older result
 	StatusBarShown bool     // the bar is part of the image
+	Fits           []Fit    // layout feedback of layout pages (ADR 0202)
 }
 
 // RenderImage composes the page for an image display. A widget that fails
@@ -345,31 +369,32 @@ func (t *Template) RenderImageLayout(d Display, c Context) (Rendered, error) {
 	if c.Message != "" {
 		d.StatusBarForced = true
 	}
-	img, stale, err := t.renderImage(d, c, c.Message, c.MessageKind)
+	img, stale, fits, err := t.renderImage(d, c, c.Message, c.MessageKind)
 	if err != nil {
 		return Rendered{}, err
 	}
 	if c.Message != "" || len(stale) == 0 || d.StatusBar == nil {
-		return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+		return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, Fits: fits}, nil
 	}
 	message := text(d.language(), "Veraltet", "Outdated")
 	first := img
 	d.StatusBarForced = true
-	img, _, err = t.renderImage(d, c, message, "stale")
+	img, _, fits2, err := t.renderImage(d, c, message, "stale")
 	if err != nil {
 		// The first pass was valid. Keep it rather than turning the page into a
 		// notice because the forced bar does not fit.
 		d.StatusBarForced = false
-		return Rendered{Image: first, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+		return Rendered{Image: first, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, Fits: fits}, nil
 	}
-	return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+	return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, Fits: fits2}, nil
 }
 
 // renderImage draws one pass. It returns the stale widgets, so the caller can
-// turn the status bar into the message on a second pass.
-func (t *Template) renderImage(d Display, c Context, message, kind string) (*image.Paletted, []string, error) {
+// turn the status bar into the message on a second pass, and the fit feedback
+// of layout slots.
+func (t *Template) renderImage(d Display, c Context, message, kind string) (*image.Paletted, []string, []Fit, error) {
 	if err := t.Fits(d); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rects := t.cellRects(d)
 	lineParts := t.statusBarParts(d)
@@ -381,9 +406,22 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 			Width: lineRects[i].Dx(), Height: lineRects[i].Dy(),
 			Style: t.pluginStyle(Cell{Widget: part.Widget, Args: args}, d)})
 	}
+	// One description per widget for the content levels of the layout slots.
+	descs := map[string]*plugin.WidgetInfo{}
 	for i, cell := range t.Cells {
+		style := t.pluginStyle(cell, d)
+		var layout *plugin.LayoutInfo
+		if t.Layout != "" {
+			key := cell.Plugin() + "/" + cell.Name()
+			info, ok := descs[key]
+			if !ok && c.Describe != nil {
+				info, _ = c.Describe(cell.Plugin(), cell.Name())
+				descs[key] = info
+			}
+			layout = t.CellLayout(cell, rects[i], d, info)
+		}
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: cell.Plugin(), Widget: cell.Name(), Args: cell.Args,
-			Width: rects[i].Dx(), Height: rects[i].Dy(), Style: t.pluginStyle(cell, d)})
+			Width: rects[i].Dx(), Height: rects[i].Dy(), Style: style, Layout: layout})
 	}
 	results := fetch(c.Widgets, batch)
 
@@ -423,11 +461,24 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 		render.HLine(img, 0, y, d.Width, rule)
 	}
 	offset := len(lineParts)
+	var fits []Fit
 	for i, cell := range t.Cells {
+		r := results[offset+i]
+		if r.Fit != nil {
+			fit := Fit{Slot: cell.Slot, Widget: cell.Widget, Level: r.Fit.Level,
+				Truncated: r.Fit.Truncated, Needed: r.Fit.Needed}
+			if req := batch.Widgets[offset+i]; req.Layout != nil {
+				fit.Units = req.Layout.Units
+				if fit.Level == "" {
+					fit.Level = req.Layout.Level
+				}
+			}
+			fits = append(fits, fit)
+		}
 		drawResult(results[offset+i], rects[i], cell.Widget)
 	}
 	t.dividers(img, rects, d)
-	return img, stale, nil
+	return img, stale, fits, nil
 }
 
 // statusBarArgs adds the message to one status bar request without changing

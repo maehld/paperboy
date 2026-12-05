@@ -1328,7 +1328,7 @@ func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusB
 	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	// A plan with two pages makes the page indicator visible, so the editor can
 	// test its switch (ADR 0168).
-	ctx := page.Context{Now: now, Page: 1, Pages: 2, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
+	ctx := page.Context{Now: now, Page: 1, Pages: 2, Widgets: s.widgetSource(), Values: s.valueSource(), Describe: s.widgetDescriber(), ServerStatus: status}
 	full, err := tmpl.RenderImage(d, ctx)
 	if err != nil {
 		return nil, err
@@ -1409,7 +1409,7 @@ func (s *Server) renderDraft(cfg *Config, display string, tmpl *page.Template, n
 	}()
 	d := s.display(cfg, cfg.Profiles[display])
 	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
-	ctx := page.Context{Now: now, Page: 1, Pages: 1, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
+	ctx := page.Context{Now: now, Page: 1, Pages: 1, Widgets: s.widgetSource(), Values: s.valueSource(), Describe: s.widgetDescriber(), ServerStatus: status}
 	if d.Text {
 		text, err := tmpl.RenderText(d, ctx)
 		return nil, text.Lines, err

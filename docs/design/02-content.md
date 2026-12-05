@@ -50,6 +50,36 @@ A widget declares its sizes as spans of the 6 × 8 reference grid, so an author 
 
 The page's own grid divides the pixels outside the status bar. It is independent of the reference grid. The editor maps a declared span onto it. Half the width then stays half the width on a page with 8 × 6 or 10 × 6 cells. A display type names the grid a new page starts with ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). The page file keeps its own grid afterwards.
 
+### Layout pages
+
+A page may name a layout template with `layout: <name>`
+([ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md)). The template
+lives under `config/layouts/<name>.yaml` and owns `grid`, `style` and named
+slots. Its `variants` map names a template per display type, like a page
+variant. The page carries `cells` with `slot`, `widget`, `role`, `policy`,
+`level` and `optional`; it has no `grid`, no `at` and no `span`.
+
+```yaml
+# config/layouts/familie.yaml
+grid: [6, 8]
+slots:
+  calendar: {at: [0, 0], span: [3, 8]}
+  weather: {at: [3, 0], span: [3, 4]}
+  departures: {at: [3, 4], span: [3, 4]}
+variants: {e1001: e1001, e1003: e1003}
+```
+
+A required cell without a slot in the display's variant is an error. An
+`optional: true` cell without a slot is skipped. The server computes the inner
+text area in base-text cells, the slot's anchor and edges, the role and policy
+and the highest fitting content level. It sends them in the request's `layout`
+block. The widget draws that level and may return `fit`. An old plugin ignores
+the fields, and a page without `layout` keeps the grid form.
+
+The parser, the `config/layouts` directory and the context are a prototype in
+the fixed-slot spike ([issue #596](https://github.com/maehld/paperboy/issues/596)).
+The editor and the migration are not part of it.
+
 ## Status bar
 
 Every image display type carries a status bar

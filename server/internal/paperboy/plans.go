@@ -125,7 +125,7 @@ func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, p
 	if !ok {
 		return page.Rendered{}, nil, nil, fmt.Errorf("unknown display type %q", profile)
 	}
-	tmpl, err = s.pages.get(cfg.Pages, name, profile)
+	tmpl, err = s.pages.get(cfg.Layouts, cfg.Pages, name, profile)
 	if err != nil {
 		return page.Rendered{}, nil, nil, err
 	}
@@ -135,7 +135,12 @@ func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, p
 	}
 	status = s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.StatusBar), now)
 	rendered, err = tmpl.RenderImageLayout(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Message: message, MessageKind: messageKind, Widgets: s.widgetSource(), ServerStatus: status})
+		Message: message, MessageKind: messageKind, Widgets: s.widgetSource(), Describe: s.widgetDescriber(), ServerStatus: status})
+	for _, fit := range rendered.Fits {
+		slog.Info("widget fit", "page", name, "profile", profile, "slot", fit.Slot, "widget", fit.Widget,
+			"level", fit.Level, "truncated", fit.Truncated, "needed", fit.Needed,
+			"units", fmt.Sprintf("%.0fx%.0f", fit.Units.Width, fit.Units.Height))
+	}
 	return rendered, tmpl, status, err
 }
 
@@ -212,7 +217,7 @@ func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, po
 	if !ok || !p.text() {
 		return page.Text{}, fmt.Errorf("unknown text display type %q", profile)
 	}
-	tmpl, err := s.pages.get(cfg.Pages, name, profile)
+	tmpl, err := s.pages.get(cfg.Layouts, cfg.Pages, name, profile)
 	if err != nil {
 		return page.Text{}, err
 	}

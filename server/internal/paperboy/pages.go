@@ -25,16 +25,26 @@ type pageEntry struct {
 type pageLoader struct {
 	mu      sync.Mutex
 	entries map[string]*pageEntry
+	layouts map[string]*layoutEntry
+}
+
+// layoutEntry caches one layout file.
+type layoutEntry struct {
+	mod  time.Time
+	size int64
+	l    *page.LayoutTemplate
+	err  error
 }
 
 func newPageLoader() *pageLoader {
-	return &pageLoader{entries: map[string]*pageEntry{}}
+	return &pageLoader{entries: map[string]*pageEntry{}, layouts: map[string]*layoutEntry{}}
 }
 
 // get returns the file that serves a display type: the variant that the page
-// names, else pages/<name>.yaml (ADR 0110). It parses a file only when it
+// names, else pages/<name>.yaml (ADR 0110). A page with a layout resolves its
+// slots against config/layouts/ (ADR 0202). It parses a file only when it
 // changed. A page without a file for the type is page.ErrNotFound.
-func (l *pageLoader) get(dir, name, display string) (*page.Template, error) {
+func (l *pageLoader) get(layoutsDir, dir, name, display string) (*page.Template, error) {
 	path, err := page.PagePath(dir, name)
 	if err != nil {
 		return nil, err
@@ -43,25 +53,70 @@ func (l *pageLoader) get(dir, name, display string) (*page.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	label, ok := t.Variants[display]
-	if !ok {
-		return t, nil
+	serve := t
+	if label, ok := t.Variants[display]; ok {
+		path, err = page.VariantPath(dir, name, label)
+		if err != nil {
+			return nil, err
+		}
+		v, err := l.file(path, true)
+		if errors.Is(err, page.ErrNotFound) {
+			return nil, fmt.Errorf("%w: the page names the variant %q for display type %q, but %s is missing",
+				page.ErrNotFound, label, display, filepath.Base(path))
+		}
+		if err != nil {
+			return nil, err
+		}
+		out := *v // the cached template keeps its own title
+		out.Title = t.Title
+		serve = &out
 	}
-	path, err = page.VariantPath(dir, name, label)
+	if serve.Layout == "" {
+		return serve, nil
+	}
+	layout, err := l.layout(layoutsDir, serve.Layout, display)
 	if err != nil {
 		return nil, err
 	}
-	v, err := l.file(path, true)
-	if errors.Is(err, page.ErrNotFound) {
-		return nil, fmt.Errorf("%w: the page names the variant %q for display type %q, but %s is missing",
-			page.ErrNotFound, label, display, filepath.Base(path))
-	}
-	if err != nil {
+	out := *serve
+	if err := out.ResolveLayout(layout); err != nil {
 		return nil, err
 	}
-	out := *v // the cached template keeps its own title
-	out.Title = t.Title
 	return &out, nil
+}
+
+// layout returns the layout template that serves a display type and keeps it
+// until its file changes.
+func (l *pageLoader) layout(dir, name, display string) (*page.LayoutTemplate, error) {
+	path, err := page.LayoutPath(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	key := path + "|" + display
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", page.ErrNotFound, path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	e := l.layouts[key]
+	l.mu.Unlock()
+	if e != nil && e.mod.Equal(info.ModTime()) && e.size == info.Size() {
+		return e.l, e.err
+	}
+	layout, err := page.LoadLayoutFor(dir, name, display)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
+	}
+	l.mu.Lock()
+	if l.layouts == nil {
+		l.layouts = map[string]*layoutEntry{}
+	}
+	l.layouts[key] = &layoutEntry{mod: info.ModTime(), size: info.Size(), l: layout, err: err}
+	l.mu.Unlock()
+	return layout, err
 }
 
 // file reads one page file and keeps it until it changes. variant selects the
@@ -121,7 +176,7 @@ func (s *Server) fits(cfg *Config, profile, name string) error {
 	if !ok {
 		return fmt.Errorf("unknown display type %q", profile)
 	}
-	t, err := s.pages.get(cfg.Pages, name, profile)
+	t, err := s.pages.get(cfg.Layouts, cfg.Pages, name, profile)
 	if errors.Is(err, page.ErrNotFound) {
 		return fmt.Errorf("no page for this display type: %w", err)
 	}

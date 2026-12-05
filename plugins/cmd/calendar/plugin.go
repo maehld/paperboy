@@ -100,6 +100,35 @@ func (p *calendarPlugin) load(ctx context.Context) (branch, error) {
 	return b, err
 }
 
+// agendaLevels are the content levels of the agenda (ADR 0202). The line
+// counts are caps; the cell's height may still allow fewer lines.
+var agendaLevels = []plugin.ContentLevel{
+	{Name: "full", MinUnits: [2]float64{10, 6}},
+	{Name: "compact", MinUnits: [2]float64{6, 4}},
+	{Name: "minimal", MinUnits: [2]float64{4, 3}},
+}
+
+// agendaLevelLines caps the lines per content level.
+func agendaLevelLines(level string) int {
+	switch level {
+	case "minimal":
+		return 3
+	case "compact":
+		return 6
+	case "full":
+		return 16
+	}
+	return 0
+}
+
+// layoutLevel reads the content level of a layout request; empty means none.
+func layoutLevel(w plugin.WidgetRequest) string {
+	if w.Layout == nil || w.Layout.Level == "" || w.Layout.Level == "auto" {
+		return ""
+	}
+	return w.Layout.Level
+}
+
 func (p *calendarPlugin) Describe() plugin.Description {
 	image := []string{plugin.KindImage}
 	calendars := plugin.Arg{Type: "list", Description: "only these calendars; default all"}
@@ -107,8 +136,7 @@ func (p *calendarPlugin) Describe() plugin.Description {
 		calendars.Enum = choices
 	}
 	valueArgs := p.valueArgs(true)
-	return plugin.Description{
-		Title:   "Calendar",
+	return plugin.Description{Title: "Calendar",
 		Version: version(),
 		Config:  configKeys,
 		// Values give a text page the agenda, the birthdays and the week
@@ -126,6 +154,10 @@ func (p *calendarPlugin) Describe() plugin.Description {
 				Widget: "agenda", Title: "Upcoming events", Kinds: image,
 				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
+				Roles:         []string{"list"},
+				DefaultRole:   "list",
+				DefaultPolicy: "content",
+				Levels:        agendaLevels,
 				Args: map[string]plugin.Arg{
 					"lines":      {Type: "int", Description: "number of text lines on image displays; default: as many as the page's text size allows (text displays use the cell height)"},
 					"location":   {Type: "bool", Default: false, Description: "append the location to the title"},
@@ -285,6 +317,22 @@ func (p *calendarPlugin) Render(req *plugin.Request, w plugin.WidgetRequest, img
 	default:
 		return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
 	}
+}
+
+// RenderLayout draws a level of the layout context and reports the fit
+// (ADR 0202). A page without a layout context keeps the old rendering.
+func (p *calendarPlugin) RenderLayout(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) (*plugin.Fit, error) {
+	if err := p.Render(req, w, img); err != nil {
+		return nil, err
+	}
+	if w.Layout == nil {
+		return nil, nil
+	}
+	level := w.Layout.Level
+	if level == "" || level == "auto" || (w.Widget != "agenda" && w.Widget != "birthdays") {
+		return nil, nil
+	}
+	return &plugin.Fit{Level: level}, nil
 }
 
 // agendaValue answers the agenda or the birthdays as one line per record for
@@ -511,6 +559,9 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	// Without a lines argument as many lines as the page's base text allows
 	// (ADR 0050), so the text has the same physical size on every display.
 	lines := max(a.Int("lines", area.Dy()*10/max(int(req.TextPx(w)*10), 1)), 1)
+	if cap := agendaLevelLines(layoutLevel(w)); cap > 0 {
+		lines = min(lines, cap)
+	}
 	lineH := area.Dy() / lines
 	if area.Empty() || lineH < 1 {
 		return plugin.TooSmall(w)

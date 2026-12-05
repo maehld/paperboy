@@ -15,6 +15,7 @@ const (
 	configDirName   = "config"
 	configFileName  = "paperboy.yaml"
 	pagesDirName    = "pages"
+	layoutsDirName  = "layouts"
 	plansDirName    = "plans"
 	displaysDirName = "displays"
 	devicesDirName  = "devices"
@@ -37,6 +38,7 @@ type Layout struct {
 	Dir         string // instance directory from -instance
 	Config      string // config/: the manifest and the hand-editable content
 	Pages       string
+	Layouts     string // config/layouts: layout templates (ADR 0202)
 	Plans       string
 	DisplaysDir string
 	DevicesDir  string
@@ -62,6 +64,7 @@ func layoutOf(dir string) Layout {
 		Dir:             dir,
 		Config:          config,
 		Pages:           filepath.Join(config, pagesDirName),
+		Layouts:         filepath.Join(config, layoutsDirName),
 		Plans:           filepath.Join(config, plansDirName),
 		DisplaysDir:     filepath.Join(config, displaysDirName),
 		DevicesDir:      filepath.Join(config, devicesDirName),
@@ -89,6 +92,7 @@ func (c *Config) useDefaultLayout() {
 	}
 	fill(&c.Config, l.Config)
 	fill(&c.Pages, l.Pages)
+	fill(&c.Layouts, l.Layouts)
 	fill(&c.Plans, l.Plans)
 	fill(&c.DisplaysDir, l.DisplaysDir)
 	fill(&c.DevicesDir, l.DevicesDir)

@@ -232,7 +232,7 @@ func (s *Server) planViewPage(cfg *Config, id, profile, name string, text bool, 
 		vp.Skipped = err.Error()
 		return vp
 	}
-	if _, err := s.pages.get(cfg.Pages, name, profile); err != nil {
+	if _, err := s.pages.get(cfg.Layouts, cfg.Pages, name, profile); err != nil {
 		vp.Error = shortError(err)
 		return vp
 	}
