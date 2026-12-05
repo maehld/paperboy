@@ -92,9 +92,13 @@ import (
 // for text; Paperboy sends a schedule only to a plugin that reports version 9
 // or newer. The device status inside server_status grows without a version
 // change, because only the built-in plugin receives it (ADR 0115, 0163).
-// Plugins report the version in every answer (Message.Version); Paperboy
-// refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 10
+// Version 11 (ADR 0202) adds the layout context of a widget: the request's
+// layout block, the roles, policies and content levels of a widget and the fit
+// of an answer. A plugin that does not know them ignores the request fields and
+// draws as before. Plugins report the version in every answer
+// (Message.Version); Paperboy refuses a plugin that speaks less than
+// MinVersion (ADR 0081).
+const Version = 11
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 5 is the cut
 // that introduced state and blobs; from here on the protocol grows additively,
@@ -237,6 +241,27 @@ type Style struct {
 	TextPx  float64 `json:"text_px"` // base text height, px
 }
 
+// LayoutInfo is the slot context Paperboy sends with a widget request
+// (protocol 11, ADR 0202). It names the slot, its position, the widget's role
+// and policy in the page and the content level that fits the slot. Units is
+// the inner text area after padding in base-text cells; it is a budget, not a
+// row or column count.
+type LayoutInfo struct {
+	Slot   string   `json:"slot,omitempty"`
+	Anchor string   `json:"anchor,omitempty"` // top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right
+	Edges  []string `json:"edges,omitempty"`  // page edges the slot touches: top, bottom, left, right
+	Role   string   `json:"role,omitempty"`   // hero, list, tiles, chart, detail, art or auto
+	Policy string   `json:"policy,omitempty"` // content, size or balanced
+	Level  string   `json:"level,omitempty"`  // the content level that fits
+	Units  SizeF    `json:"units"`
+}
+
+// SizeF is a size in text units: base-text cells, not pixels.
+type SizeF struct {
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 // PageInfo describes the page a widget is drawn for.
 type PageInfo struct {
 	Title  string  `json:"title,omitempty"`
@@ -254,6 +279,10 @@ type WidgetRequest struct {
 	Height int            `json:"height"`
 	Args   map[string]any `json:"args,omitempty"`
 	Style  Style          `json:"style"`
+	// Layout is the slot context of protocol 11. A page with a layout
+	// template fills it; an old grid page sends none and a plugin draws as it
+	// did before (ADR 0202).
+	Layout *LayoutInfo `json:"layout,omitempty"`
 }
 
 // ActionCall is one concrete action: the plugin's action name without the
@@ -299,6 +328,19 @@ type Message struct {
 type Result struct {
 	PNG   []byte `json:"png,omitempty"` // base64 in JSON
 	Error string `json:"error,omitempty"`
+	// Fit reports the content level a layout-aware widget drew and whether
+	// its content was cut (protocol 11, ADR 0202). It does not change the
+	// image; an old plugin leaves it empty.
+	Fit *Fit `json:"fit,omitempty"`
+}
+
+// Fit is the layout feedback of one widget answer (protocol 11, ADR 0202).
+// Level is the content level the widget drew. Truncated says that it could not
+// show all content in that level; Needed then names the units it would need.
+type Fit struct {
+	Level     string     `json:"level,omitempty"`
+	Truncated bool       `json:"truncated,omitempty"`
+	Needed    [2]float64 `json:"needed,omitempty"`
 }
 
 // Description is the answer to describe.
@@ -338,6 +380,27 @@ type WidgetInfo struct {
 	MinWidth  int            `json:"min_width,omitempty"`  // pixels
 	MinHeight int            `json:"min_height,omitempty"` // pixels
 	Args      map[string]Arg `json:"args,omitempty"`
+	// Roles are the semantic intents the widget understands, and
+	// DefaultRole is the one it assumes without a page role (protocol 11,
+	// ADR 0202). Policy and DefaultPolicy work the same for content, size and
+	// balanced.
+	Roles         []string `json:"roles,omitempty"`
+	DefaultRole   string   `json:"default_role,omitempty"`
+	DefaultPolicy string   `json:"default_policy,omitempty"`
+	// Levels are the content levels of the widget in descending order: full,
+	// compact, minimal. Paperboy picks the highest level whose MinUnits fit
+	// the slot.
+	Levels []ContentLevel `json:"levels,omitempty"`
+}
+
+// ContentLevel is one content level of a widget (protocol 11, ADR 0202).
+// MinUnits is the smallest text area in base-text cells that draws this level.
+type ContentLevel struct {
+	Name     string     `json:"name"`
+	MinUnits [2]float64 `json:"min_units"`
+	// PreferredUnits is the larger area an editor may suggest. Paperboy
+	// chooses by MinUnits and ignores this field.
+	PreferredUnits [2]float64 `json:"preferred_units,omitempty"`
 }
 
 // Span is a size in grid cells.
@@ -603,6 +666,14 @@ type Handler interface {
 	Configure(cfg Values, req *Request) error
 	// Render draws one widget on a canvas of the requested size and palette.
 	Render(req *Request, w WidgetRequest, canvas *image.Paletted) error
+}
+
+// LayoutRenderer is implemented by a plugin that reports the content level it
+// drew and whether the slot cut its content (protocol 11, ADR 0202). The
+// protocol calls it instead of Render when it is present, so a widget with a
+// layout context can answer a Fit. A nil Fit means the widget does not report.
+type LayoutRenderer interface {
+	RenderLayout(req *Request, w WidgetRequest, canvas *image.Paletted) (*Fit, error)
 }
 
 // Valuer is implemented by plugins whose values a text page lays out
@@ -971,14 +1042,21 @@ func renderOne(h Handler, req *Request, w WidgetRequest) (res Result) {
 		return Result{Error: "invalid size"}
 	}
 	canvas := render.NewCanvas(w.Width, w.Height, req.Levels)
-	if err := h.Render(req, w, canvas); err != nil {
+	var fit *Fit
+	var err error
+	if lr, ok := h.(LayoutRenderer); ok {
+		fit, err = lr.RenderLayout(req, w, canvas)
+	} else {
+		err = h.Render(req, w, canvas)
+	}
+	if err != nil {
 		return Result{Error: err.Error()}
 	}
 	var buf bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, canvas); err != nil {
 		return Result{Error: err.Error()}
 	}
-	return Result{PNG: buf.Bytes()}
+	return Result{PNG: buf.Bytes(), Fit: fit}
 }
 
 // ErrUnknownWidget is returned for a widget name the plugin does not know.

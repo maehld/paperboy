@@ -236,6 +236,7 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0199](0199-a-timetable-from-static-configuration.md) | A timetable from static configuration | Accepted, implemented; adds the `timetable` plugin with static children, periods and weeks, the `day` and `week` widgets and the `today` and `tomorrow` values; the `day` widget superseded by [ADR-0200](0200-the-timetable-has-only-a-week-grid.md) |
 | [0200](0200-the-timetable-has-only-a-week-grid.md) | The timetable has only a week grid | Accepted, implemented; removes the `day` widget and supersedes decision 3 and the day-list parts of decision 4 of [ADR-0199](0199-a-timetable-from-static-configuration.md) |
 | [0201](0201-the-week-grid-shows-free-days.md) | The week grid shows free days | Accepted, implemented; a day without a lesson keeps its column and shows „Frei“ across the body |
+| [0202](0202-a-widget-receives-its-layout-context.md) | A widget receives its layout context | Prototype; protocol 11 adds `layout` to the widget request, roles, policies and content levels to the description and `fit` to the result, with `config/layouts/` and `layout:` pages in the fixed-slot spike [#596](https://github.com/maehld/paperboy/issues/596) |
 
 ## Delivery and releases
 

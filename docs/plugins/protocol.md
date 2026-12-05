@@ -4,14 +4,15 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **10** ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md) added version 3, [ADR 0057](../adr/0057-plugin-actions-from-the-plan.md) added
+- Current version: **11** ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md) added version 3, [ADR 0057](../adr/0057-plugin-actions-from-the-plan.md) added
   actions, [ADR 0081](../adr/0081-plugin-state-over-the-protocol.md) added plugin state and blobs and made 5 the minimum,
   [ADR 0111](../adr/0111-text-pages-from-plugin-values.md) added values,
   [ADR 0125](../adr/0125-remove-the-text-widget-path.md) removed the text action,
   [ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md) added the schedule event,
   [ADR 0127](../adr/0127-plan-conditions-are-values.md) added the `enum` value type and removed conditions,
-  [ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md) added the action options).
-  From version 5 on the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 adds the `action_options` request with the `active` flag. Paperboy keeps the floor at 5: a plugin below 8 that still has text widgets is accepted, because nothing asks it for text.
+  [ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md) added the action options,
+  [ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md) added the layout context).
+  From version 5 on the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 adds the `action_options` request with the `active` flag. Version 11 adds the layout context: the request's `layout` block, the roles, policies and content levels of a widget and the `fit` of a result. Paperboy keeps the floor at 5: a plugin below 8 that still has text widgets is accepted, because nothing asks it for text.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -78,13 +79,14 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `10` |
+| `version` | Protocol version, currently `11` |
 | `action` | `configure`, `state`, `describe`, `render`, `values`, `actions`, `action_options` or `action` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
 | `now` | Time of the request, RFC 3339 |
 | `page` | `title`, `number` (1-based), `count`, display `width`/`height`, and `ppi` for image displays |
 | `widgets` | For `render`: the widgets to draw |
+| `widgets[].layout` | For `render`, protocol 11: `slot`, `anchor`, `edges`, `role`, `policy`, `level` and `units` (ADR 0202) |
 | `values` | For `values`: the declared value keys the page needs |
 | `actions` | For `actions`, `action_options` and `action`: the concrete actions |
 | `device` | For `actions`, `action_options`, `action` and `values`: `id`, `name`, `hardware`; absent for a preview |
@@ -135,6 +137,14 @@ the page editor and the choices of a widget action.
         "title": "Site",
         "kinds": ["image"],
         "sizes": [{"columns": 3, "rows": 3}],
+        "roles": ["hero", "detail"],
+        "default_role": "hero",
+        "default_policy": "size",
+        "levels": [
+          {"name": "full", "min_units": [10, 6]},
+          {"name": "compact", "min_units": [6, 4]},
+          {"name": "minimal", "min_units": [4, 3]}
+        ],
         "args": {"short": {"type": "bool", "default": false}}
       }
     ],
@@ -166,6 +176,7 @@ the page editor and the choices of a widget action.
 ```
 
 - `widgets[].kinds` is `image`. A widget is for an image display; text pages read values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [ADR 0125](../adr/0125-remove-the-text-widget-path.md)).
+- `widgets[].roles`, `default_role`, `default_policy` and `levels` describe the layout context of protocol 11 ([ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md)). A level names its `min_units` in base-text cells. An old plugin leaves them empty and Paperboy sends no level.
 - `values[]` declares the data a text page can lay out ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md), [0122](../adr/0122-hide-and-progress-a-unit.md)): `name`, `title`, `type`, `unit`, `precision`, `progression`, `kind` and `args`.
   `type` is `number`, `text`, `duration`, `timestamp`, `direction` or `enum`. `unit` is the base unit the plugin answers a number in, and `precision` its number of decimals.
   An `enum` value declares its allowed keys in `enum`, e.g. `["normal", "low", "high", "urgent"]`; the plugin answers one key and Paperboy rejects any other. The declaration carries no labels: a text cell labels the keys it shows ([ADR 0127](../adr/0127-plan-conditions-are-values.md)).
@@ -202,12 +213,22 @@ arguments in `args` and the page's look in `style`:
 Paperboy converts the page's points to pixels with the display's `ppi`
 ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)). A widget never draws on a text display; text pages read values instead.
 
+A page with a layout template adds `layout` to each widget request
+([ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md)):
+
 ```json
-{"id":"3","version":5,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480,"ppi":125},"widgets":[{"widget":"site","width":400,"height":240,"args":{"short":true},"style":{"padding":8,"rule":1,"text_px":28}}]}
+{"slot":"weather","anchor":"top-right","edges":["top","right"],"role":"hero","policy":"size","level":"compact","units":{"width":14,"height":4}}
+```
+
+`units` is the inner text area after padding in base-text cells. `level` is the
+highest declared content level that fits. An old grid page sends no `layout`.
+
+```json
+{"id":"3","version":11,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480,"ppi":125},"widgets":[{"widget":"site","width":400,"height":240,"args":{"short":true},"style":{"padding":8,"rule":1,"text_px":28}}]}
 ```
 
 ```json
-{"id":"3","widgets":[{"png":"…base64…"}],"max_age":300}
+{"id":"3","widgets":[{"png":"…base64…","fit":{"level":"compact","truncated":true,"needed":[10,6]}}],"max_age":300}
 ```
 
 An answer carries one result per widget, in the request's order. A widget that
@@ -216,7 +237,9 @@ hatched notice in the widget's cell, so a widget must report a cell it cannot
 draw in instead of leaving it blank: `plugin.TooSmall(w)` wraps
 `plugin.ErrTooSmall` with the cell's pixel size and reads
 `cell too small: 800x180`. `max_age` (seconds) tells Paperboy how long it may
-reuse the results; `0` means its default of five minutes.
+reuse the results; `0` means its default of five minutes. A layout-aware widget
+sets `fit` with the level it drew and whether the slot cut its content. The fit
+does not change the image; Paperboy logs it for the layout report.
 
 ### `values`
 
@@ -497,6 +520,7 @@ Optional interfaces:
 | `Valuer` | `Values(req) (map[string]Value, error)` for the declared values of a text page |
 | `Eventer` | `Event(Event)` receives a schedule; embed `Demand` instead of writing it |
 | `Preparer` | `Prepare(req) error` once per request, before its widgets |
+| `LayoutRenderer` | `RenderLayout(req, w, canvas) (*Fit, error)` draws a content level and reports `fit` (protocol 11, [ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md)) |
 | `Starter` | `Start(ctx, notify)` for background work; `notify` sends `changed` |
 | `Ager` | `MaxAge(req) time.Duration` for widget and action caching |
 | `Actioner` | `Actions(req) ([]ActionState, error)` and `Invoke(req, call) (ActionOutcome, error)` |
@@ -546,13 +570,16 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 8 | The text action is removed: `text`, `Texter`, `answer.widgets[].lines`, `widgets[].scroll` and the `text` widget kind ([ADR 0125](../adr/0125-remove-the-text-widget-path.md)) |
 | 9 | The inbound `schedule` event and `sdk/plugin.Demand` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)); the `enum` value type with `ValueSpec.enum` and `Value.enum`, and the removal of conditions ([ADR 0127](../adr/0127-plan-conditions-are-values.md)) |
 | 10 | The `action_options` request with `answer.options`, and `ActionOptioner` with `ActionOptions`, `ActionOptions` and `ActionOption`; `active` and `disabled` per option ([ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md)) |
+| 11 | The layout context: `widgets[].layout`, `describe.widgets[].roles`/`default_role`/`default_policy`/`levels` and `answer.widgets[].fit` ([ADR 0202](../adr/0202-a-widget-receives-its-layout-context.md)) |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
 not equality: Paperboy requires at least version 5 and accepts newer ones.
 Version 8 removed the text action; version 9 adds the schedule event and the
-`enum` value type and removes conditions; version 10 adds the action options. A
+`enum` value type and removes conditions; version 10 adds the action options;
+version 11 adds the layout context. A
 plugin below 8 that still has text widgets is accepted, because nothing asks it
 for text; a plugin below 9 never receives a schedule and cannot declare an enum
-value; a plugin below 10 keeps the `actions` fallback for its options. That
+value; a plugin below 10 keeps the `actions` fallback for its options. A plugin
+below 11 ignores the layout fields. That
 version is the only thing a plugin has to announce; there is no separate
 capability list.

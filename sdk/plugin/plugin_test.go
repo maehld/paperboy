@@ -113,6 +113,29 @@ func (enumHandler) Describe() Description {
 	}}}}
 }
 
+type layoutHandler struct{ testHandler }
+
+func (layoutHandler) RenderLayout(_ *Request, w WidgetRequest, _ *image.Paletted) (*Fit, error) {
+	if w.Layout == nil {
+		return nil, nil
+	}
+	return &Fit{Level: w.Layout.Level, Truncated: true, Needed: [2]float64{10, 6}}, nil
+}
+
+func TestRenderLayoutFit(t *testing.T) {
+	h := &layoutHandler{}
+	m := Handle(h, &Request{Action: ActionRender, Levels: 4, Widgets: []WidgetRequest{{
+		Widget: "ok", Width: 3, Height: 2,
+		Layout: &LayoutInfo{Slot: "weather", Level: "compact", Units: SizeF{Width: 6, Height: 4}},
+	}}})
+	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Fit == nil {
+		t.Fatalf("render: %+v", m)
+	}
+	if fit := m.Widgets[0].Fit; fit.Level != "compact" || !fit.Truncated || fit.Needed != [2]float64{10, 6} {
+		t.Fatalf("fit = %+v", fit)
+	}
+}
+
 func TestRenderLevels(t *testing.T) {
 	h := &testHandler{}
 	for _, levels := range []int{1, 2, 3, 4, 16, 256} {
@@ -303,7 +326,7 @@ func (actionOptionsFewer) ActionOptions(*Request) ([]ActionOptions, error) {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 10 {
+	if Version != 11 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }
