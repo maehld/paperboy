@@ -258,9 +258,9 @@ server picks the highest level that fits.
 
 | Level | Minimum | Weather example |
 |---|---|---|
-| `full` | 10 × 6 | value, condition, feels-like, wind, rain note |
-| `compact` | 6 × 4 | value, condition |
-| `minimal` | 4 × 2 | value only |
+| `full` | 10 × 6 | value, condition, rain, feels-like, wind |
+| `compact` | 6 × 4 | value, condition, rain, feels-like |
+| `minimal` | 4 × 3 | value, condition, rain |
 
 ![Same slot, three displays](../images/spikes/fixed-slots/levels.png)
 
@@ -385,6 +385,9 @@ cells:
 
 The weather widget receives `units`, `hero` and `size` on every display. It
 draws minimal, compact or full. The page does not change.
+
+`minimal` keeps the value, the condition and the rain note. `compact` adds
+feels-like. `full` adds wind. The least actionable details drop first.
 
 On the Sticky the base page truncates the weather today. The new level is
 minimal and fits. On the e1001 and the e1003 the image stays close to the
