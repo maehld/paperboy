@@ -1,0 +1,14 @@
+# One page for three display types. The slots live in layouts/familie-spike.yaml
+# and its variants; the page only names the content and its intent (ADR 0202).
+title: Familie (Spike)
+kind: image
+layout: familie-spike
+cells:
+  - {slot: calendar, widget: calendar/agenda, role: list, policy: content, args: {age: true}}
+  - {slot: weather, widget: weather/current, role: hero, policy: size}
+  - {slot: departures, widget: departures/departures, role: list, policy: content, optional: true}
+  - {slot: news, widget: rss/feed, role: list, policy: content, optional: true}
+  - {slot: days, widget: weather/days, role: tiles, policy: content, optional: true, args: {days: 3}}
+  - {slot: evcc, widget: evcc/site, role: tiles, policy: content, optional: true}
+  - {slot: fuel, widget: fuel/cheapest, role: hero, policy: size, optional: true, args: {fuel: e5}}
+  - {slot: loadpoint, widget: evcc/loadpoint, role: detail, policy: balanced, optional: true}

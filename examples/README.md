@@ -100,6 +100,13 @@ without it writes `status_bar: false`. The text display type has no status bar.
 The plugin names in the pages are the file names under `config/plugins/`;
 `server/cmd/paperboy/paperboy.example.yaml` declares all of them.
 
+`layouts/familie-spike.yaml` and its `e1001` and `e1003` variants are the
+prototype of the fixed-slot model ([ADR 0202](../docs/adr/0202-a-widget-receives-its-layout-context.md)).
+The template owns the grid and the named slots; `pages/familie-spike.yaml` is
+one page for the three display types. Copy both directories into `config/` and
+render the page in the preview. The spike report is
+[`docs/spikes/fixed-slots-family.md`](../docs/spikes/fixed-slots-family.md).
+
 `plans/standard.yaml` pages through its pages and keeps the day fast and the
 night quiet: the refresh is 30 minutes, with a 10-minute window from 07:00 to
 22:00. Its `day` window also keeps `wetter` in the rotation only during that

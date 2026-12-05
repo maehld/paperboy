@@ -253,7 +253,7 @@ func goBuild(root, target, pkg string) error {
 // prepareInstance copies the examples and creates the directories Paperboy
 // expects (ADR 0183).
 func prepareInstance(root, instance, binDir string) error {
-	for _, dir := range []string{"displays", "pages", "plans", "devices"} {
+	for _, dir := range []string{"displays", "layouts", "pages", "plans", "devices"} {
 		if err := copyTree(filepath.Join(root, "examples", dir), filepath.Join(instance, "config", dir)); err != nil {
 			return err
 		}

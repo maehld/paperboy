@@ -1,0 +1,8 @@
+# The e1001 variant of the Familie spike. It adds the news slot and takes one
+# row from the weather and departures slots.
+grid: [6, 7]
+slots:
+  calendar: {at: [0, 0], span: [3, 7]}
+  weather: {at: [3, 0], span: [3, 2]}
+  departures: {at: [3, 2], span: [3, 2]}
+  news: {at: [3, 4], span: [3, 3]}

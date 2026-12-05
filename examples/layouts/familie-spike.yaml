@@ -1,0 +1,11 @@
+# Layout template of the fixed-slot spike (ADR 0202). The base variant serves
+# the Sticky; the e1001 and e1003 variants change the slots, not the page.
+grid: [6, 8]
+style: {padding: 4.5, rule: 0.6}
+slots:
+  calendar: {at: [0, 0], span: [3, 8]}
+  weather: {at: [3, 0], span: [3, 4]}
+  departures: {at: [3, 4], span: [3, 4]}
+variants:
+  e1001: e1001
+  e1003: e1003

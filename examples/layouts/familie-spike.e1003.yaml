@@ -1,0 +1,12 @@
+# The e1003 variant of the Familie spike: the large panel has room for every
+# optional block. The page stays the same.
+grid: [6, 15]
+style: {padding: 4.5, rule: 0.6, divider: 1}
+slots:
+  calendar: {at: [0, 0], span: [2, 11]}
+  weather: {at: [2, 0], span: [2, 4]}
+  days: {at: [4, 0], span: [2, 4]}
+  news: {at: [2, 4], span: [4, 7]}
+  fuel: {at: [0, 11], span: [2, 4]}
+  evcc: {at: [2, 11], span: [2, 4]}
+  loadpoint: {at: [4, 11], span: [2, 4]}
