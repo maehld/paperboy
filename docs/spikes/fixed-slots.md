@@ -308,6 +308,29 @@ across refreshes. A data change alters the content, not the geometry.
 The cache key contains the full layout context: slot, role, policy, level,
 units, anchor and edges. A change to any of them is a different render.
 
+## The flow today and with slots
+
+The two flows have the same fixed geometry. They differ in what each step
+knows and what it can report.
+
+![The exact flow: today and proposed](../images/spikes/fixed-slots/flow-today-proposed.png)
+
+| Stage | Today | Proposed | Why it is better |
+|---|---|---|---|
+| Authoring | `at`, `span`, `text_size` and a page variant | slot, role, policy | No numbers in the page; one page for all displays |
+| Display | one page file per display type | one page, template variant | The geometry changes in one template, not in every page |
+| Budget | width, height, padding, text_px | units, role, policy, level | The widget does not guess from pixels |
+| Content | the widget decides blindly | the widget picks a level | Full, compact and minimal are explicit |
+| Feedback | the operator sees the result on the device | fit goes to the editor | The loop closes before the device |
+| Stability | fixed cells, but variants drift | fixed slots, one source | The image stays stable, the layout stays consistent |
+| Runtime | one render per cell | one render per cell | The cost is similar; the server adds a small level choice |
+
+The new path is not faster. It is more predictable. The page keeps the fixed
+geometry, and the widget only changes its content inside the slot.
+
+What stays the same: the plan, the status bar, the plugin processes, the
+cache, the device API and the fixed positions.
+
 ## Editor
 
 The editor has two separate surfaces:
