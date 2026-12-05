@@ -150,6 +150,8 @@ cells:
 - `level` is optional. `auto` lets the server choose.
 - `at`, `span`, `grid` and `style` are rejected on such a page.
 - A page may use a subset of the template's slots. An unused slot stays empty.
+- `optional: true` skips the cell when the template variant has no such slot.
+  A required cell with a missing slot is an error.
 - A page keeps its `variants` map for **content** differences only. Layout
   differences live in the template's variants.
 
@@ -181,7 +183,7 @@ default policy and content levels:
   "default_policy": "size",
   "levels": [
     { "name": "full",    "min_units": [10, 6] },
-    { "name": "compact", "min_units": [6, 3] },
+    { "name": "compact", "min_units": [6, 4] },
     { "name": "minimal", "min_units": [4, 2] }
   ]
 }
@@ -257,7 +259,7 @@ server picks the highest level that fits.
 | Level | Minimum | Weather example |
 |---|---|---|
 | `full` | 10 × 6 | value, condition, feels-like, wind, rain note |
-| `compact` | 6 × 3 | value, condition |
+| `compact` | 6 × 4 | value, condition |
 | `minimal` | 4 × 2 | value only |
 
 ![Same slot, three displays](../images/spikes/fixed-slots/levels.png)
@@ -330,6 +332,66 @@ geometry, and the widget only changes its content inside the slot.
 
 What stays the same: the plan, the status bar, the plugin processes, the
 cache, the device API and the fixed positions.
+
+## Worked example: Familie
+
+Today the family page has three files: `familie.yaml`, `familie.e1001.yaml`
+and `familie.e1003.yaml`. Each file repeats the weather cell with another
+geometry.
+
+![Familie on three displays](../images/spikes/fixed-slots/familie-worked-example.png)
+
+| Display | Today | Template variant | Weather slot | Units | Level |
+|---|---|---|---|---|---|
+| Sticky | `familie.yaml` | `familie` (base) | 3 × 4 | 7 × 3.5 | minimal |
+| e1001 | `familie.e1001.yaml` | `familie.e1001` | 3 × 2 | 14 × 4 | compact |
+| e1003 | `familie.e1003.yaml` | `familie.e1003` | 2 × 4 | 12 × 6.5 | full |
+
+The template owns the geometry. The base template serves the Sticky. Two
+variants serve the e1001 and the e1003.
+
+```yaml
+# config/layouts/familie.yaml
+grid: [6, 8]
+slots:
+  calendar:   { at: [0, 0], span: [3, 8] }
+  weather:    { at: [3, 0], span: [3, 4] }
+  departures: { at: [3, 4], span: [3, 4] }
+variants:
+  e1001: e1001
+  e1003: e1003
+```
+
+`config/layouts/familie.e1001.yaml` adds the news slot and changes the
+weather slot to 3 × 2. `config/layouts/familie.e1003.yaml` uses the 6 × 15
+grid of the panel and adds the days, news, evcc, fuel and loadpoint slots.
+
+The page is one file. Optional cells cover the content that a display does
+not have:
+
+```yaml
+title: Familie
+layout: familie
+cells:
+  - { slot: calendar,   widget: calendar/agenda,       role: list, policy: content }
+  - { slot: weather,    widget: weather/current,       role: hero, policy: size }
+  - { slot: departures, widget: departures/departures, role: list, policy: content, optional: true }
+  - { slot: news,       widget: rss/feed,              role: list, policy: content, optional: true }
+  - { slot: days,       widget: weather/days,          role: tiles, policy: content, optional: true }
+  - { slot: evcc,       widget: evcc/site,             role: tiles, policy: content, optional: true }
+  - { slot: fuel,       widget: fuel/cheapest,         role: hero, policy: size, optional: true }
+  - { slot: loadpoint,  widget: evcc/loadpoint,        role: detail, policy: balanced, optional: true }
+```
+
+The weather widget receives `units`, `hero` and `size` on every display. It
+draws minimal, compact or full. The page does not change.
+
+On the Sticky the base page truncates the weather today. The new level is
+minimal and fits. On the e1001 and the e1003 the image stays close to the
+hand-tuned page. The page is one file, the geometry has one source, and the
+editor knows the level.
+
+No family device uses a Sticky today. The Sticky column shows the adaptation.
 
 ## Editor
 
