@@ -69,8 +69,8 @@ Text and geometry stay separate. `text_scale` caps the type. The graphic
 scale sizes cards, gaps, padding, strokes and borders, and it chooses its own
 design canvas. `evcc/flow` uses a full-width, half-height cell (800 × 240) as
 its canvas. Its card label uses the `Body` role and the value the `Title`
-role. A label may shrink down to the next role before the short form drops
-its content. Both roles shrink when a card cannot hold the two lines
+role. A label may shrink by up to a quarter before the short form drops its
+content. Both roles shrink when a card cannot hold the two lines
 ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)).
 
 ## Numbers

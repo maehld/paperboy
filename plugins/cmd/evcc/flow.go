@@ -257,6 +257,10 @@ const (
 const (
 	flowLabelShare = 0.72
 	flowValueShare = 1.07
+	// flowLabelFloor is the smallest share of a card label before the short
+	// form replaces it. A quarter of the role keeps "Battery 100 %" in the
+	// e1001 card.
+	flowLabelFloor = 0.75
 )
 
 // flowGeometry holds the scaled lengths of one diagram. The graphic scale
@@ -277,7 +281,10 @@ func flowGeometryFor(cell, area image.Rectangle) flowGeometry {
 	gap := math.Max(g.Px(flowGap), 1)
 	cardH := math.Min(H*0.26, g.Px(flowCardH))
 	hubD := math.Min(math.Min(H*0.24, W*0.10), g.Px(flowHubD))
-	sideW := math.Min(g.Px(flowSideW), math.Max((W-hubD)/2-2*gap, 0))
+	// Reserve one pixel after the two link gaps, so the horizontal links to
+	// the hub keep a drawable length in a small padded cell.
+	clamp := math.Floor((W-hubD)/2-2*gap) - 1
+	sideW := math.Min(g.Px(flowSideW), math.Max(clamp, 0))
 	return flowGeometry{
 		sideW:  sideW,
 		cardH:  cardH,
@@ -511,14 +518,14 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 }
 
 // flowCardLabel returns the label and its size for a card. A label shrinks by
-// one pixel at a time, down to the next role, before the short form drops its
+// one pixel at a time, up to a quarter, before the short form drops its
 // content, such as the battery's state of charge.
 func flowCardLabel(n *flowNode, size float64, textW int) (string, float64) {
 	label := n.label
 	if n.short == "" {
 		return label, size
 	}
-	floor := max(size*0.85, render.MinSize)
+	floor := max(size*flowLabelFloor, render.MinSize)
 	for s := size; s >= floor; s-- {
 		if render.Measure(label, s, false) <= textW {
 			return label, s

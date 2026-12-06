@@ -30,12 +30,15 @@ squeezes the text.
    the card height and the hub, so the boxes do not overlap.
 3. Text stays on the type scale. The card label uses the `Body` role, the
    value the `Title` role. The graphic scale alone does not shrink the type.
-   A label may shrink down to the next role before the short form drops its
-   content, such as the battery's state of charge. Both roles shrink when a
-   card cannot hold its two lines. `text_scale` caps the text.
+   A label may shrink by up to a quarter before the short form drops its
+   content, such as the battery's state of charge. After that the short form
+   replaces the label when it fits. Both roles shrink when a card cannot hold
+   its two lines. `text_scale` caps the text.
 4. The card border comes from `Graphic.Border`, not from `style.rule`, which
    is deprecated ([ADR 0202](0202-set-the-page-typography-from-the-display-text-scale.md)).
-   The border is 2 px on the E1001 at 1.5 m and 4 px on the E1003 at 1.7 m.
+   The border is 2 px on the full-screen E1001 at 1.5 m and 4 px on the
+   full-screen E1003 at 1.7 m. A half-high E1001 page cell (K ≈ 0.91) draws
+   1 px.
 5. A charger row starts under the home card. It passes a battery card on its
    right side, so the two never overlap.
 

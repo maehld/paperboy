@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -82,7 +83,7 @@ func TestFlowGeometry(t *testing.T) {
 		{"half cell, padding 11", image.Rect(0, 0, 800, 240), image.Rect(11, 11, 789, 229), 300, 186.72, 56.68, 52.32, 22.672, 7.5, 2, 7.8, 10, 11, 2},
 		{"e1001, padding 11", image.Rect(0, 0, 800, 480), image.Rect(11, 11, 789, 469), 300, 275, 110, 77.8, 30, 7.5, 2, 7.8, 10, 11, 2},
 		{"e1003, padding 23", image.Rect(0, 0, 1872, 1404), image.Rect(23, 23, 1849, 1381), 702, 643.5, 257.4, 182.6, 70.2, 17.55, 4.68, 18.252, 23.4, 26, 4},
-		{"minimal cell, padding 23", image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157), 82.8, 82.5, 33, 19.4, 9, 2.25, 1, 2.34, 3, 3, 1},
+		{"minimal cell, padding 23", image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157), 81, 81, 33, 19.4, 9, 2.25, 1, 2.34, 3, 3, 1},
 	}
 	for _, tt := range tests {
 		g := flowGeometryFor(tt.cell, tt.area)
@@ -192,12 +193,20 @@ func TestFlowCardLabel(t *testing.T) {
 	if label, size := flowCardLabel(english, 39, 196); label != "Battery 40 %" || size != 34 {
 		t.Errorf("e1001 English battery label = %q at %v, want the full label at 34", label, size)
 	}
+	full := &flowNode{label: "Battery 100 %", short: "Battery"}
+	if label, size := flowCardLabel(full, 39, 196); label != "Battery 100 %" || size != 31 {
+		t.Errorf("e1001 English full battery = %q at %v, want the full label at 31", label, size)
+	}
 	german := &flowNode{label: "Akku 40 %", short: "Akku"}
 	if label, size := flowCardLabel(german, 80, 455); label != "Akku 40 %" || size != 80 {
 		t.Errorf("e1003 German battery label = %q at %v, want the full label at 80", label, size)
 	}
 	if label, size := flowCardLabel(german, 39, 196); label != "Akku 40 %" || size != 39 {
 		t.Errorf("e1001 German battery label = %q at %v, want the full label at 39", label, size)
+	}
+	fullGerman := &flowNode{label: "Akku 100 %", short: "Akku"}
+	if label, size := flowCardLabel(fullGerman, 39, 196); label != "Akku 100 %" || size != 36 {
+		t.Errorf("e1001 German full battery = %q at %v, want the full label at 36", label, size)
 	}
 	long := &flowNode{label: "A very long vehicle name", short: "Car"}
 	if label, size := flowCardLabel(long, 20, 60); label != "Car" || size != 20 {
@@ -244,16 +253,49 @@ func TestFlowFullScreen(t *testing.T) {
 
 // TestFlowMinimalCellWithPadding renders the smallest accepted cell with the
 // large e1003 padding. The padded geometry keeps the side cards and the hub
-// apart.
+// apart, and the horizontal links stay drawable.
 func TestFlowMinimalCellWithPadding(t *testing.T) {
 	e := flowFixture(t, "flow_two_loadpoints")
 	e.cur.Loadpoints[2].Charging = true
 	e.cur.Loadpoints[2].ChargePower = 1500
-	renderFlowImage(t, e, 240, 180, 23, 80, nil, "minimal")
+	img := renderFlowImage(t, e, 240, 180, 23, 80, nil, "minimal")
+
+	g := flowGeometryFor(image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157))
+	cy := 90
+	gridRight := 23 + int(math.Round(g.sideW))
+	hubLeft := 120 - int(math.Round(g.hubD/2))
+	link := image.Rect(gridRight+1, cy-2, hubLeft, cy+3)
+	if link.Dx() < 1 || inkIn(img, link) == 0 {
+		t.Errorf("horizontal link %v has no ink: %d pixels", link, inkIn(img, link))
+	}
+}
+
+// TestFlowEmptyContent rejects a cell whose padding leaves no content.
+func TestFlowEmptyContent(t *testing.T) {
+	e := flowFixture(t, "flow_two_loadpoints")
+	img := render.NewCanvas(240, 180, 4)
+	w := plugin.WidgetRequest{Widget: "flow", Width: 240, Height: 180,
+		Style: plugin.Style{Padding: 120, Rule: 2, TextPx: 80}}
+	if err := e.Render(e.req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
+		t.Fatalf("empty content: error = %v, want ErrTooSmall", err)
+	}
+}
+
+// inkIn counts the pixels that are not white in r.
+func inkIn(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != uint8(len(img.Palette)-1) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // renderFlowImage renders one flow and checks that it leaves ink.
-func renderFlowImage(t *testing.T, e *evcc, width, height, pad int, textPx float64, args map[string]any, file string) {
+func renderFlowImage(t *testing.T, e *evcc, width, height, pad int, textPx float64, args map[string]any, file string) *image.Paletted {
 	t.Helper()
 	img := render.NewCanvas(width, height, 4)
 	w := plugin.WidgetRequest{Widget: "flow", Width: width, Height: height,
@@ -272,6 +314,7 @@ func renderFlowImage(t *testing.T, e *evcc, width, height, pad int, textPx float
 		png.Encode(f, img)
 		f.Close()
 	}
+	return img
 }
 
 func flowFixture(t *testing.T, name string) *evcc {
