@@ -55,7 +55,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	if n := w.Arg().Int("count", 0); n > 0 {
 		want = min(n, p.max)
 	}
-	rows, size := rowLayout(avail, scale.Body, rule, want)
+	rows, size := rowLayout(avail, req.Page.PPI, scale, rule, want)
 	deps := v.list
 	if len(deps) > rows {
 		deps = deps[:rows]
@@ -244,10 +244,10 @@ const (
 )
 
 // rowLayout returns the rows and text size of a departures list of avail
-// pixels. Without count the list fills the cell at the base text; count forces
-// that many rows and shrinks the text until they fit.
-func rowLayout(avail int, base float64, rule, count int) (rows int, size float64) {
-	return design.FitRows(avail, count, base, rule)
+// pixels. Without count the list fills the cell at the row role of the cell;
+// count forces that many rows and shrinks the text until they fit.
+func rowLayout(avail int, ppi float64, scale design.Scale, rule, count int) (rows int, size float64) {
+	return design.FitRows(avail, count, design.RowSize(avail, ppi, scale), rule)
 }
 
 // departuresFit is the destination text and the delay column of a list.

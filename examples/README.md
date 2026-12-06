@@ -10,7 +10,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
 - `uebersicht.yaml` - weather, energy flow from evcc, agenda and a three-day
   forecast. The display type adds the status bar with the page title and the
-  date (ADR 0168).
+  date (ADR 0168). The Sticky variant `uebersicht.sticky.yaml` pins seven
+  agenda rows in its compact cell.
 - `status.yaml` - the status of this device and of two devices from the device
   files, and two batteries as large gauges with the clock beside them. The
   display type adds the status bar with the page title, the room temperature,

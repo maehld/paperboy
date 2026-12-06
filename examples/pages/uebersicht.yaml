@@ -4,7 +4,7 @@
 # (ADR 0168).
 title: Übersicht
 kind: image
-variants: {lcd2004: lcd2004}
+variants: { sticky: sticky, lcd2004: lcd2004 }
 grid: [6, 7]
 style: { padding: 4.5, divider: 0.6 }
 cells:

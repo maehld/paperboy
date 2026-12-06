@@ -60,6 +60,58 @@ func TestTileDropsDetailFirst(t *testing.T) {
 	}
 }
 
+// A short tile keeps the value primary: the label uses Micro and the value
+// stays above it. A tall tile puts the Detail label above the Title value.
+func TestTileHierarchyFollowsTheCell(t *testing.T) {
+	sticky := NewScale(16*236.0/72, 56)
+	stickyTile := Tile{Label: "PV", Value: "9,7", Unit: "kW"}
+	p, ok := planTile(stickyTile, image.Rect(0, 0, 170, 56), sticky)
+	if !ok || p.showLabel || p.valueSize < sticky.Detail {
+		t.Fatalf("sticky tile: %+v ok=%v, want a value at least the detail role", p, ok)
+	}
+
+	e1001 := NewScale(16*1.40625*125.0/72, 71)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 170, 71), e1001)
+	if !ok || !p.showLabel || p.labelSize != e1001.Micro || p.valueSize <= p.labelSize {
+		t.Fatalf("e1001 tile: %+v ok=%v, want a micro label below the value", p, ok)
+	}
+
+	tall := NewScale(16*236.0/72, 200)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 170, 200), tall)
+	if !ok || !p.showLabel || p.labelSize != tall.Detail || p.valueSize != tall.Title {
+		t.Fatalf("tall tile: %+v ok=%v, want a detail label and the title value", p, ok)
+	}
+
+	// The e1003 site tile is tall: Detail label, Title value.
+	e1003 := NewScale(16*1.59375*227.0/72, 238)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 400, 238), e1003)
+	if !ok || !p.showLabel || p.labelSize != e1003.Detail || p.valueSize != e1003.Title {
+		t.Fatalf("e1003 tile: %+v ok=%v, want a detail label and the title value", p, ok)
+	}
+}
+
+// The label drops before the value shrinks below its floor. The detail drops
+// first, so a short tile never shows a huge label over a tiny value.
+func TestTileDropsTheLabelBeforeTheValueFloor(t *testing.T) {
+	s := NewScale(16*236.0/72, 72)
+	tile := Tile{Label: "PV", Value: "9,7", Unit: "kW", Detail: "solar"}
+	p, ok := planTile(tile, image.Rect(0, 0, 170, 72), s)
+	if !ok || p.showDetail {
+		t.Fatalf("short tile: %+v ok=%v, want no detail", p, ok)
+	}
+	if p.showLabel && p.valueSize < p.labelSize*1.1 {
+		t.Fatalf("label %v over a value of %v", p.labelSize, p.valueSize)
+	}
+	if p.valueSize < s.Detail {
+		t.Fatalf("value %v fell below the readable floor %v", p.valueSize, s.Detail)
+	}
+	// A 72 px tile at the Sticky scale has no room for a label and a readable
+	// value, so only the value stays.
+	if p.showLabel {
+		t.Fatalf("a 72 px Sticky tile kept a label: %+v", p)
+	}
+}
+
 func TestTilesDraw(t *testing.T) {
 	img := render.NewCanvas(400, 200, 4)
 	tiles := []Tile{

@@ -302,25 +302,44 @@ func TestRender(t *testing.T) {
 
 func TestRowLayout(t *testing.T) {
 	const base, rule = 52.4, 2
-	// Default: as many rows as fit at the base text.
-	rows, size := rowLayout(390, base, rule, 0)
+	// Without a ppi the height counts as points, so a 390 pt cell is tall and
+	// shows as many rows as fit at the base text.
+	rows, size := rowLayout(390, 72, design.NewScale(base, 390), rule, 0)
 	if rows != 5 || size != base {
 		t.Errorf("auto: %d rows at %v, want 5 at %v", rows, size, base)
 	}
 	// A wanted count keeps the base text while it fits.
-	four, fourSize := rowLayout(390, base, rule, 4)
+	four, fourSize := rowLayout(390, 72, design.NewScale(base, 390), rule, 4)
 	if four != 4 || fourSize != base {
 		t.Errorf("count 4: %d rows at %v, want the base text %v", four, fourSize, base)
 	}
 	// More rows make it smaller than four rows.
-	eight, eightSize := rowLayout(390, base, rule, 8)
+	eight, eightSize := rowLayout(390, 72, design.NewScale(base, 390), rule, 8)
 	if eight != 8 || eightSize >= fourSize || design.RowPitch(eightSize, rule)*eight > 390 {
 		t.Errorf("count 8: %d rows at %v, want all eight to fit", eight, eightSize)
 	}
 	// A crowded cell drops rows instead of shrinking below the smallest text.
-	rows, size = rowLayout(20, base, rule, 8)
+	rows, size = rowLayout(20, 72, design.NewScale(base, 390), rule, 8)
 	if rows != 2 || size != render.MinSize {
 		t.Errorf("crowded: %d rows at %v", rows, size)
+	}
+	// A Sticky cell is compact: its rows use Micro and keep the old count.
+	sticky := design.NewScale(16*236.0/72, 307)
+	rows, size = rowLayout(307, 236, sticky, 2, 0)
+	if rows != 5 || size != sticky.Micro {
+		t.Errorf("sticky: %d rows at %v, want 5 at the micro role %v", rows, size, sticky.Micro)
+	}
+	// A tall e1001 cell keeps the base text.
+	e1001 := design.NewScale(16*1.40625*125.0/72, 368)
+	rows, size = rowLayout(368, 125, e1001, 2, 0)
+	if rows != 6 || size != e1001.Body {
+		t.Errorf("e1001: %d rows at %v, want 6 at the body role %v", rows, size, e1001.Body)
+	}
+	// A full-height e1003 page cell also keeps the body role.
+	e1003 := design.NewScale(16*1.59375*227.0/72, 1183)
+	rows, size = rowLayout(1183, 227, e1003, 3, 0)
+	if rows != 10 || size != e1003.Body {
+		t.Errorf("e1003: %d rows at %v, want 10 at the body role %v", rows, size, e1003.Body)
 	}
 }
 
@@ -613,7 +632,7 @@ func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
 	if top, bottom := inkBounds(img); top < 0 || bottom >= 20 {
 		t.Errorf("empty message spans %d..%d, want it inside the 20 px cell", top, bottom)
 	}
-	rows, size := rowLayout(20, 52.4, 2, 0)
+	rows, size := rowLayout(20, 0, design.NewScale(52.4, 20), 2, 0)
 	if rows != 1 || size >= 52.4 || design.RowPitch(size, 2) > 20 {
 		t.Errorf("short row = %d rows at %v, pitch %d", rows, size, design.RowPitch(size, 2))
 	}

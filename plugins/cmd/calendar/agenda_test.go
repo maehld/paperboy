@@ -562,7 +562,8 @@ func TestAgendaPastNoteInk(t *testing.T) {
 				t.Fatal(err)
 			}
 			area := img.Rect.Inset(w.Style.Padding)
-			rows, size := design.FitRows(area.Dy(), 2, 16, max(w.Style.Rule, 1))
+			base := design.RowSize(area.Dy(), 0, design.NewScale(16, area.Dy()))
+			rows, size := design.FitRows(area.Dy(), 2, base, max(w.Style.Rule, 1))
 			rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
 			today := midnight(p.now.In(p.loc))
 			x := area.Min.X + render.Measure(p.dayLabel(today, today), size, true) + int(size*0.6)
@@ -613,7 +614,8 @@ func TestAgendaPastLine(t *testing.T) {
 		return img
 	}
 	area := renderAgenda(4).Rect.Inset(w.Style.Padding)
-	rows, size := design.FitRows(area.Dy(), 3, 16, max(w.Style.Rule, 1))
+	base := design.RowSize(area.Dy(), 0, design.NewScale(16, area.Dy()))
+	rows, size := design.FitRows(area.Dy(), 3, base, max(w.Style.Rule, 1))
 	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
 	baseline := func(i int) int { return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36) }
 	whenW := min(render.Measure("09:00", size, false), area.Dx()/2)
@@ -665,7 +667,8 @@ func TestAgendaRunningBold(t *testing.T) {
 		t.Fatal(err)
 	}
 	area := img.Rect.Inset(w.Style.Padding)
-	rows, size := design.FitRows(area.Dy(), 2, w.Style.TextPx, max(w.Style.Rule, 1))
+	base := design.RowSize(area.Dy(), 0, design.NewScale(w.Style.TextPx, area.Dy()))
+	rows, size := design.FitRows(area.Dy(), 2, base, max(w.Style.Rule, 1))
 	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
 	all, whenW, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) != 2 || !all[0].running || all[1].running {
@@ -767,7 +770,7 @@ func manyEvents(n int) string {
 	return ics(events...)
 }
 
-// The agenda fills its cell at the display's base text for 4, 8 and 20
+// The agenda fills its cell at the row role of the display for 4, 8 and 20
 // entries on every example display type.
 func TestAgendaFillsTheCell(t *testing.T) {
 	for _, d := range agendaDisplays {
@@ -776,7 +779,7 @@ func TestAgendaFillsTheCell(t *testing.T) {
 				p := agendaPlugin(t, manyEvents(n))
 				w, h := d.cell(3, 8)
 				img := render.NewCanvas(w, h, d.levels)
-				req := &plugin.Request{Now: p.now}
+				req := &plugin.Request{Now: p.now, Page: plugin.PageInfo{PPI: d.ppi}}
 				widget := plugin.WidgetRequest{Widget: "agenda", Width: w, Height: h,
 					Style: d.style(), Args: map[string]any{"location": true}}
 				if err := p.Render(req, widget, img); err != nil {
@@ -824,13 +827,55 @@ func TestAgendaExampleCells(t *testing.T) {
 			t.Run(d.name+"/"+c.name, func(t *testing.T) {
 				w, h := d.cell(c.cols, c.rows)
 				img := render.NewCanvas(w, h, d.levels)
-				req := &plugin.Request{Now: p.now}
+				req := &plugin.Request{Now: p.now, Page: plugin.PageInfo{PPI: d.ppi}}
 				widget := plugin.WidgetRequest{Widget: c.widget, Width: w, Height: h, Style: d.style(), Args: c.args}
 				if err := p.Render(req, widget, img); err != nil {
 					t.Fatalf("%dx%d: %v", w, h, err)
 				}
 			})
 		}
+	}
+}
+
+// The row role follows the cell: a compact Sticky cell keeps three agenda rows
+// in the Übersicht, an e1001 cell four and an e1003 cell six at the body role.
+// This keeps the Sticky at the row count of origin/main without shrinking the
+// larger panels.
+func TestAgendaRowCountFollowsTheCell(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		height   int
+		ppi      float64
+		base     float64
+		wantRows int
+		wantSize float64
+	}{
+		{"sticky/uebersicht", 199, 236, 16 * 236.0 / 72, 3, 0},
+		{"sticky/page", 371, 236, 16 * 236.0 / 72, 7, 0},
+		{"e1001/uebersicht", 228, 125, 16 * 1.40625 * 125.0 / 72, 4, 0},
+		{"e1003/uebersicht", 713, 227, 16 * 1.59375 * 227.0 / 72, 6, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			scale := design.NewScale(c.base, c.height)
+			size := design.RowSize(c.height, c.ppi, scale)
+			rows, got := design.FitRows(c.height, 0, size, 2)
+			if rows != c.wantRows || got != size {
+				t.Errorf("%d rows at %v, want %d at %v", rows, got, c.wantRows, size)
+			}
+			if rows < 1 {
+				t.Fatal("no rows")
+			}
+		})
+	}
+	// The Sticky role is the micro role, not the body role.
+	sticky := design.NewScale(16*236.0/72, 199)
+	if size := design.RowSize(199, 236, sticky); size != sticky.Micro {
+		t.Errorf("sticky row size %v, want the micro role %v", size, sticky.Micro)
+	}
+	// The Sticky variant pins seven rows in the same cell; the text shrinks.
+	rows, size := design.FitRows(199, 7, sticky.Micro, 2)
+	if rows != 7 || size >= sticky.Micro {
+		t.Errorf("sticky variant: %d rows at %v, want 7 below the micro role %v", rows, size, sticky.Micro)
 	}
 }
 

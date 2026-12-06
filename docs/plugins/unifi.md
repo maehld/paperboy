@@ -105,8 +105,11 @@ update now and online devices with an update available.
 | `detail` | Show the status line, default `true` |
 
 A 2 × 2 or 3 × 2 cell stacks the label, the large value and the status line. A
-6 × 1 cell puts the label and the value on the left and the status line on the
-right. Without `detail` the status line is left out and the value gets the room.
+short tile uses the Micro label and drops the status line before the value
+shrinks ([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)).
+A 6 × 1 cell puts the label and the value on the left and the status line on
+the right. Without `detail` the status line is left out and the value gets
+the room.
 
 Counts are integers and follow the request language. The label and the status
 line follow it too: `Geräte`/`Devices`, `1 Firmware-Update`/`1 firmware update`.

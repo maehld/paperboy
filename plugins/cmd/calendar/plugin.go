@@ -539,7 +539,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		want = max(w.Arg().Int("lines", 1), 1)
 	}
 	scale := design.NewScale(req.TextPx(w), area.Dy())
-	rows, size := design.FitRows(area.Dy(), want, scale.Body, rule)
+	rows, size := design.FitRows(area.Dy(), want, design.RowSize(area.Dy(), req.Page.PPI, scale), rule)
 	if area.Empty() || rows < 1 {
 		return plugin.TooSmall(w)
 	}

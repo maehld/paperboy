@@ -15,6 +15,24 @@ func RowPitch(size float64, rule int) int {
 	return int(RowLead*size) + max(rule, 0)
 }
 
+// compactRowPt is the height below which a cell is compact: its list rows use
+// the Micro role instead of the Body role of a normal cell.
+const compactRowPt = 120
+
+// RowSize returns the default text size of a list row in a cell of height
+// pixels on a display of ppi. A compact cell under 120 pt uses Micro, so it
+// keeps as many rows as the old point layout; a taller cell uses Body.
+// Without a ppi the height counts as points.
+func RowSize(height int, ppi float64, s Scale) float64 {
+	if ppi <= 0 {
+		ppi = 72
+	}
+	if float64(height)*72/ppi < compactRowPt {
+		return s.Micro
+	}
+	return s.Body
+}
+
 // FitRows fits rows of text into height. A positive want asks for exactly
 // that many rows; zero asks for as many as fit at size. The text shrinks to
 // fit a wanted count, never below render.MinSize, and rows drop when even the

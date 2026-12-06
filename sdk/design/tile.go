@@ -81,17 +81,22 @@ type tilePlan struct {
 	valueHeight                      int
 }
 
-// planTile resolves the sizes and the vertical placement of a tile. The
-// detail falls before the value does.
+// planTile resolves the sizes and the vertical placement of a tile. A tall
+// tile puts a Detail label above a Title value; a short tile uses the Micro
+// label. The detail falls first, then the label. The value never shrinks
+// below a readable floor while a label stays.
 func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 	if inner.Empty() {
 		return tilePlan{}, false
 	}
-	p := tilePlan{labelSize: s.Detail, valueSize: max(min(s.Title, float64(inner.Dy())*0.40), render.MinSize), detailSize: s.Micro}
+	p := tilePlan{labelSize: s.Micro, detailSize: s.Micro}
+	// A tall tile holds the full hierarchy: a Detail label over a Title value.
+	if float64(inner.Dy()) >= float64(lineHeight(s.Detail)+gap(s.Detail))+s.Title*1.05 {
+		p.labelSize = s.Detail
+	}
 	p.showLabel = t.Label != ""
 	p.showValue = t.Value != ""
 	p.showDetail = t.Detail != ""
-
 	if !p.showLabel && !p.showValue && !p.showDetail {
 		return tilePlan{}, false
 	}
@@ -114,32 +119,56 @@ func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 		}
 		return h
 	}
-	for p.showDetail && height(p) > inner.Dy() {
-		p.showDetail = false
+	// floor is the smallest value size that stays primary below a label.
+	floor := func(label bool) float64 {
+		if !label {
+			return render.MinSize
+		}
+		return max(s.Micro, p.labelSize*1.1, render.MinSize)
 	}
-	for p.showValue && p.valueSize > render.MinSize && height(p) > inner.Dy() {
-		p.valueSize *= 0.94
+	// The label falls only when the value would drop below its floor. A tile
+	// without a value keeps its label and detail.
+	type parts struct{ label, value, detail bool }
+	var candidates []parts
+	switch {
+	case p.showLabel && p.showValue:
+		candidates = append(candidates,
+			parts{true, true, p.showDetail},
+			parts{true, true, false},
+			parts{false, true, false})
+	case p.showValue:
+		candidates = append(candidates,
+			parts{false, true, p.showDetail},
+			parts{false, true, false})
+	default:
+		candidates = append(candidates, parts{p.showLabel, false, p.showDetail})
 	}
-	if height(p) > inner.Dy() {
-		p.showLabel = false
+	for _, c := range candidates {
+		q := p
+		q.showLabel, q.showValue, q.showDetail = c.label, c.value, c.detail
+		q.valueSize = min(s.Title, float64(inner.Dy())/1.05)
+		for q.valueSize > render.MinSize && height(q) > inner.Dy() {
+			q.valueSize *= 0.94
+		}
+		if height(q) > inner.Dy() || (q.showValue && q.valueSize < floor(q.showLabel)) {
+			continue
+		}
+		q.valueHeight = int(math.Round(q.valueSize * 1.05))
+		top := inner.Min.Y
+		if !q.showLabel && !q.showDetail {
+			top += (inner.Dy() - height(q)) / 2
+		}
+		q.labelTop = top
+		q.valueTop = top
+		if q.showLabel {
+			q.valueTop += lineHeight(q.labelSize) + gap(q.labelSize)
+		}
+		if q.showDetail {
+			q.detailTop = inner.Max.Y - lineHeight(q.detailSize)
+		}
+		return q, true
 	}
-	if height(p) > inner.Dy() {
-		return tilePlan{}, false
-	}
-	p.valueHeight = int(math.Round(p.valueSize * 1.05))
-	top := inner.Min.Y
-	if !p.showLabel && !p.showDetail {
-		top += (inner.Dy() - height(p)) / 2
-	}
-	p.labelTop = top
-	p.valueTop = top
-	if p.showLabel {
-		p.valueTop += lineHeight(p.labelSize) + gap(p.labelSize)
-	}
-	if p.showDetail {
-		p.detailTop = inner.Max.Y - lineHeight(p.detailSize)
-	}
-	return p, true
+	return tilePlan{}, false
 }
 
 // drawTile draws one tile into inner.
