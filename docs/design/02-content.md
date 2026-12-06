@@ -48,21 +48,22 @@ Parsing is strict: an unknown key or a second YAML document is an error. Cells m
 
 The display type's `text_scale` sets the page typography
 ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
-An image type carries the factor; the editor derives it from a viewing
+An image type carries the factor; the editor derives it from a view
 distance. A page or cell that leaves `style.text_size`, `style.padding` or
 `style.rule` unset gets these defaults:
 
 ```text
-base_pt    = 16 × text_scale
+base_pt    = style.text_size, or 16 × text_scale when unset
 text_px    = base_pt × ppi / 72
 padding_px = round(0.28 × text_px), at least 2
 rule_px    = max(1, round(0.04 × text_px))
 ```
 
 The base text is capped at `0.12 × display height` in pixels. The derived
-padding and rule follow the capped text. Each field resolves on its own: a page
-that sets only `text_size` keeps the padding and rule for that text size. A
-cell overrides each of these fields on its own.
+padding and rule follow the capped text. An unset `text_size` follows the
+display text scale. An unset `padding` or `rule` derives from the effective
+text size; a page's own `text_size` moves both. A cell overrides each field on
+its own.
 
 The explicit `style.text_size`, `style.padding` and `style.rule` fields stay for
 compatibility and are deprecated. A later configuration format removes them.
