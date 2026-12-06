@@ -2,6 +2,7 @@ package page
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,6 +122,45 @@ func TestEncodePageStatusBarSwitch(t *testing.T) {
 	}
 	if strings.Contains(string(data), "status_bar:") {
 		t.Fatalf("shown status bar written:\n%s", data)
+	}
+}
+
+// TestDividerBooleanRoundTrip keeps `divider: true` in YAML and in the editor
+// JSON; a number stays the old width in points (ADR 0202).
+func TestDividerBooleanRoundTrip(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+grid: [1, 1]
+style: { divider: true }
+cells: [{ widget: a/b }]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Encode(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "divider: true\n") {
+		t.Fatalf("boolean divider missing:\n%s", data)
+	}
+	got, err := Parse(bytes.NewReader(data))
+	if err != nil || !reflect.DeepEqual(tmpl, got) {
+		t.Fatalf("boolean divider round trip: %v\n%s", err, data)
+	}
+
+	var style Style
+	if err := json.Unmarshal([]byte(`{"divider": true}`), &style); err != nil || !style.Divider.On {
+		t.Fatalf("JSON boolean divider: %+v %v", style.Divider, err)
+	}
+	if out, err := json.Marshal(style); err != nil || string(out) != `{"divider":true}` {
+		t.Fatalf("JSON boolean divider writes %s %v", out, err)
+	}
+	if err := json.Unmarshal([]byte(`{"divider": 0.6}`), &style); err != nil || style.Divider.On || style.Divider.Pt != 0.6 {
+		t.Fatalf("JSON numeric divider: %+v %v", style.Divider, err)
+	}
+	if out, err := json.Marshal(style); err != nil || string(out) != `{"divider":0.6}` {
+		t.Fatalf("JSON numeric divider writes %s %v", out, err)
 	}
 }
 

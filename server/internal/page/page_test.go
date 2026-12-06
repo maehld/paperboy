@@ -519,7 +519,7 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 		return out
 	}
 	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar(), StatusBarFooter: true}
-	tmpl.Style.Divider = 1 // the grid edge must not double the status bar rule
+	tmpl.Style.Divider = Divider{Pt: 1} // the grid edge must not double the status bar rule
 	img, err := tmpl.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)

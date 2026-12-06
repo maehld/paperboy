@@ -192,8 +192,10 @@ func styleNode(s Style, flow bool) *yaml.Node {
 	if s.TextSize != 0 {
 		add(n, "text_size", num(s.TextSize))
 	}
-	if s.Divider != 0 {
-		add(n, "divider", num(s.Divider))
+	if s.Divider.On {
+		add(n, "divider", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	} else if s.Divider.Pt != 0 {
+		add(n, "divider", num(s.Divider.Pt))
 	}
 	return n
 }

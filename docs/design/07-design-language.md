@@ -170,7 +170,7 @@ draws no selection, because the tap names the option.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
-- A page keeps its `padding`, `rule` and `text_px` in points.
+- A page supplies `text_px`, `padding` and `rule` from the display's text scale unless the page overrides them ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
 
 ## Decisions
 
@@ -182,4 +182,5 @@ with `Tiny`) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·
 [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) ·
 [0166](../adr/0166-a-shared-battery-gauge.md) (the shared battery gauge) ·
-[0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark).
+[0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark) ·
+[0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md) (the page typography from the text scale).

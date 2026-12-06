@@ -107,6 +107,7 @@ kind: image
 size: [800, 480]
 gray_levels: 4     # 1, 4 or 16 (16 needs a panel and firmware that draw it)
 ppi: 125           # pixels per inch, required for image displays (800 px / 163 mm)
+text_scale: 1.41   # optional: base text × 1.41 at about 1.5 m reading distance (ADR 0202)
 min_refresh: 60s   # never report a shorter interval
 power: auto        # auto (default), battery or mains (ADR 0051)
 rotation: 0        # optional: page → panel, 0, 90, 180 or 270 (ADR 0102)
@@ -120,8 +121,10 @@ status_bar:        # every image display type has a status bar (ADR 0168, 0195)
   battery: true     # the battery gauge of the device that shows the page
 ```
 
-- A display type with `kind: text` is a text display ([ADR 0044](adr/0044-text-displays-on-the-device-api.md)). `size: [columns, rows]` is in characters and at most 80 × 24. `charset: utf8|ascii|hd44780` defaults to `utf8`. Paperboy rejects `gray_levels` and `ppi` for a text display.
-- An image display type needs `ppi`, its pixel density (pixels per inch, 20–1000; [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). The density does not depend on the orientation: compute it from either side, `ppi = pixels × 25.4 / millimetres` of the active area. Page styles are in points and are converted with it, so a widget has the same physical size on a small dense panel and a large coarse one.
+- A display type with `kind: text` is a text display ([ADR 0044](adr/0044-text-displays-on-the-device-api.md)). `size: [columns, rows]` is in characters and at most 80 × 24. `charset: utf8|ascii|hd44780` defaults to `utf8`. Paperboy rejects `gray_levels`, `ppi` and `text_scale` for a text display.
+- An image display type needs `ppi`, its pixel density (pixels per inch, 20–1000; [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). The density does not depend on the orientation: compute it from either side, `ppi = pixels × 25.4 / millimetres` of the active area. It stays the true hardware density and does not set the text size.
+- `text_scale` is the factor of the base text, from 0.1 to 10, default 1.0. One keeps 16 pt; 1.41 gives 22.6 pt at about 1.5 m reading distance ([ADR 0202](adr/0202-set-the-page-typography-from-the-display-text-scale.md)). The display type editor asks for the distance and writes the factor. A page derives its text size, padding and rule from it unless the page sets them.
+- The explicit `padding`, `rule` and `text_size` fields of a page style stay in points ([ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)) and override the derived defaults. They are deprecated.
 - `size` is the page Paperboy composes, not necessarily the panel's native orientation. A portrait page on the STICKY or the E1001 is a display type with `size: [480, 800]` at the same `ppi`, plus `rotation: 90` or `270` ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)). The rotation is the default for devices of the type; a device overrides it for its mounting. Text displays have no rotation.
 - `rotation` turns the composed page clockwise before the firmware paints it: `0` keeps the orientation the firmware was built for, `90` and `270` suit a portrait page on a landscape panel, `180` turns a landscape page upside down. The value belongs to the physical mounting, so a device may override it in its own file.
 - `grid` is the grid a new image page of this type starts with, `[columns, rows]` from 1 to 80, default `6 × 8`. It belongs to the page, not to the panel: a page file keeps its own grid, so this default only decides where the editor starts. The editor suggests the coarsest grid whose cells are square, for example `8 × 6` for a 4:3 page and `10 × 6` for 5:3 ([ADR 0128](adr/0128-a-default-grid-per-display-type.md)). A text display rejects it.

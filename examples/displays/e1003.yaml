@@ -1,6 +1,7 @@
 kind: image
 size: [1872, 1404]
 ppi: 227
+text_scale: 1.59  # 16 pt × 1.59 at about 1.7 m reading distance (ADR 0202)
 gray_levels: 16
 status_bar:
   height: 24

@@ -65,12 +65,87 @@ type Template struct {
 }
 
 // Style is the page's look in points (1/72 inch, ADR 0050); Paperboy
-// converts it with the display's PPI. Text displays ignore it.
+// converts it with the display's PPI. Text displays ignore it. An unset field
+// follows the display's text_scale (ADR 0202); the point values stay for
+// compatibility.
 type Style struct {
-	Padding  *float64 `yaml:"padding" json:"padding,omitempty"`     // inner margin of a widget, pt; default 4.5 (1.6 mm)
-	Rule     float64  `yaml:"rule" json:"rule,omitempty"`           // separator width a widget draws, pt; default 0.6 (0.2 mm), at least 1 px
-	TextSize float64  `yaml:"text_size" json:"text_size,omitempty"` // base text height, pt; default 16, capped at 0.12 of the display height
-	Divider  float64  `yaml:"divider" json:"divider,omitempty"`     // lines Paperboy draws between cells, pt; default 0 (none), at least 1 px
+	Padding  *float64 `yaml:"padding" json:"padding,omitempty"`     // inner margin of a widget, pt; deprecated, default from text_scale
+	Rule     float64  `yaml:"rule" json:"rule,omitempty"`           // separator width a widget draws, pt; deprecated, default from text_scale
+	TextSize float64  `yaml:"text_size" json:"text_size,omitempty"` // base text height, pt; deprecated, default 16 × text_scale
+	Divider  Divider  `yaml:"divider" json:"divider,omitzero"`      // true draws derived lines between cells; a number is a width in pt
+}
+
+// Divider is the page's line between cells (ADR 0202). True draws the width
+// that follows the text scale; a positive Pt is the old width in points.
+type Divider struct {
+	On bool    `yaml:"on,omitempty" json:"on,omitempty"`
+	Pt float64 `yaml:"pt,omitempty" json:"pt,omitempty"`
+}
+
+// IsZero keeps a divider without lines out of the editor API JSON.
+func (d Divider) IsZero() bool { return !d.On && d.Pt == 0 }
+
+// Enabled reports whether the page asks for lines between its cells.
+func (d Divider) Enabled() bool { return d.On || d.Pt > 0 }
+
+// UnmarshalYAML reads true or false and a width in points; the boolean
+// derives the width from the text scale.
+func (d *Divider) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag == "!!bool" {
+		var on bool
+		if err := n.Decode(&on); err != nil {
+			return fmt.Errorf("divider: %w", err)
+		}
+		*d = Divider{On: on}
+		return nil
+	}
+	var pt float64
+	if err := n.Decode(&pt); err != nil {
+		return fmt.Errorf("divider: expected true or a width in points")
+	}
+	if pt < 0 {
+		return fmt.Errorf("divider must not be negative")
+	}
+	*d = Divider{Pt: pt}
+	return nil
+}
+
+// MarshalYAML writes the boolean or the width, so a parsed page reads back
+// the same way.
+func (d Divider) MarshalYAML() (any, error) {
+	if d.On {
+		return true, nil
+	}
+	return d.Pt, nil
+}
+
+// UnmarshalJSON reads the boolean or the width from the editor API.
+func (d *Divider) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "true":
+		*d = Divider{On: true}
+		return nil
+	case "false":
+		*d = Divider{}
+		return nil
+	}
+	var pt float64
+	if err := json.Unmarshal(data, &pt); err != nil {
+		return fmt.Errorf("divider: expected true or a width in points")
+	}
+	if pt < 0 {
+		return fmt.Errorf("divider must not be negative")
+	}
+	*d = Divider{Pt: pt}
+	return nil
+}
+
+// MarshalJSON writes the boolean or the width.
+func (d Divider) MarshalJSON() ([]byte, error) {
+	if d.On {
+		return []byte("true"), nil
+	}
+	return json.Marshal(d.Pt)
 }
 
 // Cell places one widget on an image page or one box of text on a text page.
@@ -812,7 +887,7 @@ func (s *Style) validate() error {
 	if s.Padding != nil && *s.Padding < 0 {
 		return fmt.Errorf("padding must not be negative")
 	}
-	if s.Rule < 0 || s.Divider < 0 {
+	if s.Rule < 0 || s.Divider.Pt < 0 {
 		return fmt.Errorf("rule and divider must not be negative")
 	}
 	if s.TextSize != 0 && s.TextSize < MinTextPt {

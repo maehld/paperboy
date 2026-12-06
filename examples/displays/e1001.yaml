@@ -5,6 +5,7 @@ kind: image
 size: [800, 480]
 gray_levels: 4
 ppi: 125          # pixels per inch: 800 px / 163 mm active width
+text_scale: 1.41  # 16 pt × 1.41 at about 1.5 m reading distance (ADR 0202)
 status_bar:
   height: 24
   temperature: true

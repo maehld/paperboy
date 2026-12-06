@@ -33,7 +33,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **page** | An image grid of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
 | **page file** | `config/pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
 | **variant** | `config/pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
-| **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi or charset, power, rotation | display, panel, profile, device type |
+| **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi or charset, text scale, power, rotation | display, panel, profile, device type |
 | **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
 | **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
 | **plan** | The windows, the pages, the refresh schedule and the triggers of one device | playlist, schedule |

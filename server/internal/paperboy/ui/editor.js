@@ -260,7 +260,9 @@
     const out = {};
     const padding = num(style.padding);
     if (padding !== null) out.padding = padding;
+    if (style.divider === true) out.divider = true;
     for (const key of ['rule', 'text_size', 'divider']) {
+      if (key === 'divider' && style.divider === true) continue;
       const v = num(style[key]);
       if (v) out[key] = v;
     }
@@ -567,7 +569,8 @@
     el('padding').value = s.padding === undefined || s.padding === null ? '' : s.padding;
     el('rule').value = s.rule || '';
     el('text-size').value = s.text_size || '';
-    el('divider').value = s.divider || '';
+    el('divider').value = typeof s.divider === 'number' ? s.divider : '';
+    el('divider').placeholder = s.divider === true ? 'true (derived)' : '';
     if (el('overflow')) el('overflow').value = t.overflow || 'strip';
     const hasBar = !text() && !!state.statusBar;
     if (el('show-status-bar')) {

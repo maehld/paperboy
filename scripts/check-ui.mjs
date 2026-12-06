@@ -376,11 +376,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/display-editor.js"), "utf8");
   const display = {
-    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4,
+    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4, text_scale: 1.41,
     status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
+<input id="view-distance"><p id="text-scale-note"></p>
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
 <p id="ppi-note"></p><p id="size-note"></p><p id="grid-note"></p><p id="panel-hint"></p>
@@ -404,14 +405,23 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.URL.createObjectURL = () => "blob:status-bar";
   window.URL.revokeObjectURL = () => {};
   let previews = 0;
-  window.fetch = async (target) => {
+  let lastSave = null;
+  window.fetch = async (target, options = {}) => {
     const path = String(target);
     const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "", blob: async () => ({}) };
     if (path.includes("/status-bar-preview")) {
       previews++;
       return answer;
     }
-    if (path.startsWith("/api/displays/")) return { ...answer, json: async () => ({ hash: "h", yaml: "", display }) };
+    if (path.startsWith("/api/displays/")) {
+      if (options.method === "PUT") {
+        lastSave = JSON.parse(options.body);
+        const doc = { hash: "h2", yaml: "", display: lastSave.display };
+        const text = JSON.stringify(doc);
+        return { ...answer, json: async () => doc, text: async () => text };
+      }
+      return { ...answer, json: async () => ({ hash: "h", yaml: "", display }) };
+    }
     return answer;
   };
   window.eval(script);
@@ -426,6 +436,23 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const img = window.document.getElementById("status-bar-preview-img");
   check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
   check(previews > 0, "the display editor never asks for a status bar preview");
+  const distance = window.document.getElementById("view-distance");
+  check(distance.value === "1.5", "the editor does not derive the view distance from text_scale: " + distance.value);
+  const note = window.document.getElementById("text-scale-note");
+  check(note.textContent.includes("22.6 pt") && note.textContent.includes("39 px"), "the text scale note does not name the base text: " + note.textContent);
+  check(note.textContent.includes("2.21 m"), "the text scale note does not name the maximum distance: " + note.textContent);
+  distance.value = "5";
+  distance.dispatchEvent(new window.Event("input"));
+  check(note.textContent.includes("The 12 % cap applies"), "a distance past the cap does not warn: " + note.textContent);
+  check(note.classList.contains("warn"), "the cap warning does not carry the warn style");
+  distance.value = "1.7";
+  distance.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(!!lastSave && Math.abs(lastSave.display.text_scale - 1.59375) < 0.0001,
+    "Save does not write text_scale from the view distance: " + JSON.stringify(lastSave));
+  check(distance.value === "1.7", "the saved view distance does not round-trip: " + distance.value);
+  check(note.textContent.includes("25.5 pt") && note.textContent.includes("44 px"), "the saved distance does not move the base text: " + note.textContent);
   for (const failure of failures) problems.push(failure);
   if (problems.length === 0) console.log("display-editor.js switched the status bar parts and drew the preview");
   dom.window.close();
