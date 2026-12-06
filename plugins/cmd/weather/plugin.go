@@ -433,26 +433,33 @@ func (w *weather) Render(req *plugin.Request, wr plugin.WidgetRequest, img *imag
 }
 
 func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
-	c := w.cur.Current
 	b := img.Rect.Inset(wr.Style.Padding)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
-	text := b
-	detail := fmt.Sprintf("%s %s · %s %d · %s/%s", w.t("gefühlt", "feels"), w.temp(c.Apparent),
-		w.t("Wind", "wind"), c.Beaufort, w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min))
-	hero := design.Hero{
-		Value:   w.num(c.Temp, 1),
-		Unit:    "°C",
-		Caption: c.Text,
-		Details: []string{detail},
-		Note:    w.eventText(),
-		Icon:    icon(c.Symbol),
-	}
-	if !design.DrawHero(img, text, hero, design.NewScale(w.req.TextPx(wr), b.Dy())) {
+	if !design.DrawHero(img, b, w.currentHero(), design.NewScale(w.req.TextPx(wr), b.Dy())) {
 		return plugin.TooSmall(wr)
 	}
 	return nil
+}
+
+// currentHero builds the hero of the current widget. The details are ranks:
+// the hero drops the range before it shortens the apparent temperature and the
+// wind. The next precipitation stays the emphasized note.
+func (w *weather) currentHero() design.Hero {
+	c := w.cur.Current
+	return design.Hero{
+		Value:   w.num(c.Temp, 1),
+		Unit:    "°C",
+		Caption: c.Text,
+		Details: []string{
+			fmt.Sprintf("%s %s · %s %d", w.t("gefühlt", "feels"), w.temp(c.Apparent),
+				w.t("Wind", "wind"), c.Beaufort),
+			fmt.Sprintf("%s/%s", w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min)),
+		},
+		Note: w.eventText(),
+		Icon: icon(c.Symbol),
+	}
 }
 
 // nextEvent is the first event of today that is not over yet; the forecast may

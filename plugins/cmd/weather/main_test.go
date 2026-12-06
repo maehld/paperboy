@@ -486,6 +486,38 @@ func TestHoursLegendCanBeSwitchedOff(t *testing.T) {
 	}
 }
 
+// The hero of the current widget carries two ranked details: the apparent
+// temperature with the wind, then the range. The next precipitation is the
+// note, so it stays while a detail drops.
+func TestCurrentHeroSplitsDetails(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Width: 1872, Height: 498, PPI: 227}}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	h := p.currentHero()
+	if len(h.Details) != 2 {
+		t.Fatalf("%d details, want 2: %q", len(h.Details), h.Details)
+	}
+	if !strings.Contains(h.Details[0], "gefühlt") || !strings.Contains(h.Details[0], "Wind") {
+		t.Fatalf("the first detail does not carry the apparent temperature and the wind: %q", h.Details[0])
+	}
+	if strings.Contains(h.Details[1], "Wind") || !strings.Contains(h.Details[1], "/") {
+		t.Fatalf("the second detail does not carry the range: %q", h.Details[1])
+	}
+	if h.Value == "" || h.Caption == "" || h.Note == "" {
+		t.Fatalf("the hero lost its value, condition or next precipitation: %+v", h)
+	}
+}
+
 // TestValues checks the declared values of a text page: the readings stay
 // numbers with their unit, and the forecast carries one line per day.
 func TestValues(t *testing.T) {

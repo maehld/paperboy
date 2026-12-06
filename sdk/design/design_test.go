@@ -137,6 +137,62 @@ func TestHeroFitsOneDetailInAShortCell(t *testing.T) {
 	}
 }
 
+func TestHeroDropsWideDetailBeforeEllipsis(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"Wind 3", "ein sehr langer optionaler Detailtext der nicht passt"},
+		Note:    "Regen ab 18:00",
+	}
+	s := NewScale(20, 200)
+	r := image.Rect(0, 0, 200, 200)
+	if p, ok := planHero(h, r, s, 2, true, true); ok && p.details == 2 {
+		t.Fatalf("a detail wider than the cell fit: %+v", p)
+	}
+	p, ok := planHero(h, r, s, 1, true, true)
+	if !ok || p.details != 1 {
+		t.Fatalf("the first detail did not survive: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(200, 200, 4)
+	if !DrawHero(img, r, h, s) || ink(img) == 0 {
+		t.Fatal("a hero with a wide second detail left the canvas empty")
+	}
+}
+
+func TestHeroShrinksForTheNote(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Note:    "Regen ab 18:00, ca. 3 h",
+	}
+	s := NewScale(40, 300)
+	r := image.Rect(0, 0, 300, 300)
+	p, ok := planHero(h, r, s, 0, true, true)
+	if !ok {
+		t.Fatal("the hero did not shrink for a wide note")
+	}
+	if w := render.Measure(h.Note, p.s.Detail, true); w > r.Dx() {
+		t.Fatalf("the note is %d px wide in a %d px cell", w, r.Dx())
+	}
+	if p.s.Hero > s.Hero {
+		t.Fatalf("the hero grew beyond the display scale: %v > %v", p.s.Hero, s.Hero)
+	}
+}
+
+func TestValueSizesStayWithinTheScale(t *testing.T) {
+	s := NewScale(20, 400)
+	p, ok := planTile(Tile{Label: "PV", Value: "9,7", Unit: "kW"}, image.Rect(0, 0, 300, 300), s)
+	if !ok || p.valueSize > s.Title {
+		t.Fatalf("a tile value grew beyond the title role: %+v ok=%v", p, ok)
+	}
+	half := s.Scaled(0.5)
+	if half.Title > s.Title || half.Hero > s.Hero {
+		t.Fatalf("a scaled role grew: %+v above %+v", half, s)
+	}
+}
+
 func points(n int, base float64) []Point {
 	out := make([]Point, n)
 	start := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
@@ -246,6 +302,71 @@ func TestTrendSizes(t *testing.T) {
 	}
 	if title, axis := trendSizes(1, 1, 10); title < render.MinSize || axis < render.MinSize {
 		t.Fatalf("a tiny cell fell below the minimum: title %v axis %v", title, axis)
+	}
+}
+
+func TestTrendTitleAndAxisDoNotOverlap(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Axis:   true,
+		Label:  "Temperatur (°C)",
+	}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		base          float64
+	}{
+		{"e1001", 800, 148, 39.2},
+		{"e1003", 1844, 470, 80.2},
+		{"wide", 600, 160, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := image.Rect(0, 0, tc.width, tc.height)
+			p, ok := planTrend(trend, r, NewScale(tc.base, tc.height),
+				[]float64{5, 11, 17}, defaultFormat)
+			if !ok || !p.title || !p.axis {
+				t.Fatalf("title and axis did not fit: %+v ok=%v", p, ok)
+			}
+			if p.plot.Min.Y-p.overhang < r.Min.Y+p.titleH+2 {
+				t.Fatalf("the top label reaches into the title: plot %d overhang %d title %d",
+					p.plot.Min.Y, p.overhang, p.titleH)
+			}
+		})
+	}
+}
+
+func TestTrendPlanDropsChromeInOrder(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Axis:   true,
+		Label:  "Temperatur",
+		Legend: []LegendItem{{Label: "Regen %"}, {Label: "Schnee %"}, {Label: "beides %"}},
+	}
+	s := NewScale(20, 200)
+	yValues := []float64{5, 11, 17}
+	p, ok := planTrend(trend, image.Rect(0, 0, 800, 200), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || !p.ticks || !p.legend {
+		t.Fatalf("a tall wide cell dropped chrome: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 300, 200), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || !p.ticks || p.legend {
+		t.Fatalf("the legend did not drop first: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 43), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || p.ticks || p.legend {
+		t.Fatalf("the ticks did not drop next: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 32), s, yValues, defaultFormat)
+	if !ok || !p.title || p.axis || p.ticks || p.legend {
+		t.Fatalf("the value labels did not drop before the title: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 28), s, yValues, defaultFormat)
+	if !ok || p.title || p.axis || p.ticks || p.legend {
+		t.Fatalf("the title did not drop last: %+v ok=%v", p, ok)
 	}
 }
 

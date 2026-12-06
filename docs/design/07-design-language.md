@@ -30,11 +30,18 @@ for the two-level panels:
 | `Hero` | 2.40–2.80 | the one large value |
 
 The roles do not follow the cell height. A label therefore has the same size
-in every tile of a page. A plugin that ignores the scale can still use
-`render.Text` directly. A chart is another exception: `DrawTrend` caps its
-title row at 0.16 of the cell height and its axis at 0.7 of that title. A
-short cell keeps room for the plot, a tall cell keeps the scale
+in every tile of a page. Hero and tile values may grow with the cell, but the
+display's text scale bounds them. A page does not set a widget font size. A
+plugin that ignores the scale can still use `render.Text` directly. A chart is
+another exception: `DrawTrend` caps its title row at 0.16 of the cell height
+and its axis at 0.7 of that title. A short cell keeps room for the plot, a
+tall cell keeps the scale
 ([ADR 0160](../adr/0160-a-trend-chart-reads-in-a-short-cell.md)).
+
+The plot reserves the ascent of the top value label above its top edge. The
+title and the axis therefore never overlap. A chart drops the legend, then the
+time ticks, then the value labels, then the title before the plot loses its
+room ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
 
 `Tiny` is the second line of a dense list, such as an age, an author or a feed
 name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It is not for a
@@ -51,10 +58,13 @@ never gets two spellings. The package lives in
 
 Components drop optional content before they shrink type. A tile drops its
 detail line, then shrinks the value, then drops the label. A hero drops its
-details from the bottom, then the caption, then the note. While optional
-content remains, text stays at 80 % of its role or larger. A component that
-cannot draw a value returns false, and the plugin answers
-`plugin.ErrTooSmall`.
+details from the bottom, then the caption, then the note. A hero treats the
+details as ranks: the first line has the highest priority. It shrinks the type
+to fit the value, the label, the caption and the note. A detail that still
+does not fit the width drops with the lower ranks instead of getting an
+ellipsis. While optional content remains, text stays at 80 % of its role or
+larger. A component that cannot draw a value returns false, and the plugin
+answers `plugin.ErrTooSmall`.
 
 Spacing follows the type size: `design` uses a gap of 0.18 × the text size,
 at least two pixels. The page's `padding` and `rule` still come from

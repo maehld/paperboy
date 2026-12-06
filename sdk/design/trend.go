@@ -19,6 +19,10 @@ const (
 	// trendAxisShare caps the axis labels against the capped title, so the
 	// bottom row keeps its share of the cell too.
 	trendAxisShare = 0.7
+	// trendAxisOverhang is the share of the axis size a top value label
+	// reaches above the plot. The label sits 0.35 above its grid line and
+	// its ascent reaches 0.95 above the baseline.
+	trendAxisOverhang = 0.6
 )
 
 // SeriesStyle is how a trend series is drawn.
@@ -135,69 +139,25 @@ func DrawTrend(dst *image.Paletted, r image.Rectangle, t Trend, s Scale) bool {
 	if format == nil {
 		format = defaultFormat
 	}
-	titleSize, axisSize := trendSizes(s.Detail, s.Micro, r.Dy())
-	titleH := 0
-	if t.Label != "" || t.Current != "" || len(t.Legend) > 0 {
-		titleH = lineHeight(titleSize)
-	}
-	labelLeft := 0
-	rightW := 0
-	if t.Current != "" {
-		rightW = render.Measure(t.Current, titleSize, true)
-	}
-	legendRight := r.Max.X
-	if t.Current != "" {
-		legendRight -= rightW + gap(titleSize)
-	}
-	if len(t.Legend) > 0 {
-		w := measureLegend(t.Legend, titleSize, r.Dx())
-		if w > 0 && legendRight-w >= r.Min.X {
-			labelLeft = legendRight - w
-		}
-	}
-	labelRight := r.Max.X - rightW
-	if labelLeft > 0 {
-		labelRight = min(labelRight, labelLeft-gap(titleSize))
-	}
-	if t.Current != "" || len(t.Legend) > 0 {
-		// The title needs room for the value or the legend.
-		if labelRight < r.Min.X+40 {
-			labelRight = r.Min.X + 40
-		}
-	}
-
-	leftW := 0
 	yValues := []float64{lo, (lo + hi) / 2, hi}
-	if t.Axis {
-		for _, v := range yValues {
-			leftW = max(leftW, render.Measure(format(v), axisSize, false))
-		}
-		leftW += 6
-	}
-	bottom := r.Max.Y
-	if t.Axis || len(t.Ticks) > 0 {
-		bottom -= lineHeight(axisSize) + 3
-	}
-	top := r.Min.Y + titleH
-	if titleH > 0 {
-		top += 2
-	}
-	plot := image.Rect(r.Min.X+leftW, top, r.Max.X, bottom)
-	if plot.Dx() < 20 || plot.Dy() < 20 {
+	p, ok := planTrend(t, r, s, yValues, format)
+	if !ok {
 		return false
 	}
+	titleSize, axisSize := p.titleSize, p.axisSize
+	plot := p.plot
 
-	if titleH > 0 {
+	if p.title {
 		if t.Label != "" {
-			drawLine(dst, t.Label, image.Rect(r.Min.X, r.Min.Y, labelRight, r.Max.Y),
+			drawLine(dst, t.Label, image.Rect(r.Min.X, r.Min.Y, p.labelRight, r.Max.Y),
 				r.Min.Y, titleSize, true, render.Black, render.Left)
 		}
 		if t.Current != "" {
 			drawLine(dst, t.Current, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y),
 				r.Min.Y, titleSize, true, render.Black, render.Right)
 		}
-		if len(t.Legend) > 0 {
-			drawLegend(dst, r, t.Legend, titleSize, legendRight)
+		if p.legend {
+			drawLegend(dst, r, t.Legend, titleSize, p.legendRight)
 		}
 	}
 
@@ -216,7 +176,7 @@ func DrawTrend(dst *image.Paletted, r image.Rectangle, t Trend, s Scale) bool {
 			render.HLine(dst, plot.Min.X, yAt(v, lo, hi), plot.Max.X, 1)
 		}
 	}
-	if t.Axis {
+	if p.axis {
 		render.HLine(dst, plot.Min.X, plot.Max.Y, plot.Max.X, 1)
 		for _, v := range yValues {
 			y := yAt(v, lo, hi)
@@ -227,6 +187,9 @@ func DrawTrend(dst *image.Paletted, r image.Rectangle, t Trend, s Scale) bool {
 	ticks := t.Ticks
 	if len(ticks) == 0 && t.Axis {
 		ticks = []time.Time{from, from.Add(to.Sub(from) / 2), to}
+	}
+	if !p.ticks {
+		ticks = nil
 	}
 	tickFormat := t.TickFormat
 	if tickFormat == nil {
@@ -290,6 +253,108 @@ func DrawTrend(dst *image.Paletted, r image.Rectangle, t Trend, s Scale) bool {
 		drawMark(dst, plot, at, m.Label, axisSize, box, free, ok)
 	}
 	return true
+}
+
+// trendChrome names the optional parts of a trend that the layout may drop.
+type trendChrome struct {
+	title, legend, ticks, axis bool
+}
+
+// trendPlan is the resolved layout of a trend. The optional chrome drops in
+// this order before the plot loses its room: the legend, the time ticks, the
+// value labels, the title. The title and the top value label never overlap
+// because the plot leaves the label's ascent above its top edge.
+type trendPlan struct {
+	titleSize, axisSize float64
+	titleH              int
+	overhang            int
+	leftW               int
+	bottom              int
+	title               bool
+	legend              bool
+	ticks               bool
+	axis                bool
+	labelRight          int
+	legendRight         int
+	plot                image.Rectangle
+}
+
+// planTrend resolves the chrome and the plot of a trend. It returns false
+// when not even the bare plot has room.
+func planTrend(t Trend, r image.Rectangle, s Scale, yValues []float64, format func(float64) string) (trendPlan, bool) {
+	titleSize, axisSize := trendSizes(s.Detail, s.Micro, r.Dy())
+	canTitle := t.Label != "" || t.Current != "" || len(t.Legend) > 0
+	ticks := len(t.Ticks) > 0 || t.Axis
+	legend := len(t.Legend) > 0
+	candidates := []trendChrome{
+		{title: canTitle, legend: legend, ticks: ticks, axis: t.Axis},
+		{title: canTitle, ticks: ticks, axis: t.Axis},
+		{title: canTitle, axis: t.Axis},
+		{title: canTitle},
+		{},
+	}
+	for _, c := range candidates {
+		p := trendPlan{titleSize: titleSize, axisSize: axisSize}
+		if c.title {
+			rightW := 0
+			if t.Current != "" {
+				rightW = render.Measure(t.Current, titleSize, true)
+			}
+			legendRight := r.Max.X
+			if t.Current != "" {
+				legendRight -= rightW + gap(titleSize)
+			}
+			labelLeft := 0
+			if c.legend {
+				w := measureLegend(t.Legend, titleSize, r.Dx())
+				if w > 0 && legendRight-w >= r.Min.X {
+					labelLeft = legendRight - w
+					p.legend = true
+					p.legendRight = legendRight
+				}
+			}
+			p.title = t.Label != "" || t.Current != "" || p.legend
+			p.labelRight = r.Max.X - rightW
+			if labelLeft > 0 {
+				p.labelRight = min(p.labelRight, labelLeft-gap(titleSize))
+			}
+			if t.Current != "" || p.legend {
+				// The title needs room for the value or the legend.
+				if p.labelRight < r.Min.X+40 {
+					p.labelRight = r.Min.X + 40
+				}
+			}
+			p.labelRight = min(p.labelRight, r.Max.X)
+			if p.title {
+				p.titleH = lineHeight(titleSize)
+			}
+		}
+		if c.axis {
+			for _, v := range yValues {
+				p.leftW = max(p.leftW, render.Measure(format(v), axisSize, false))
+			}
+			p.leftW += 6
+			p.overhang = int(math.Ceil(axisSize * trendAxisOverhang))
+		}
+		p.axis = c.axis
+		p.ticks = c.ticks
+		switch {
+		case c.ticks:
+			p.bottom = lineHeight(axisSize) + 3
+		case c.axis:
+			// The bottom value label still needs its descent below the plot.
+			p.bottom = p.overhang
+		}
+		top := r.Min.Y + p.overhang
+		if p.titleH > 0 {
+			top += p.titleH + 2
+		}
+		p.plot = image.Rect(r.Min.X+p.leftW, top, r.Max.X, r.Max.Y-p.bottom)
+		if p.plot.Dx() >= 20 && p.plot.Dy() >= 20 {
+			return p, true
+		}
+	}
+	return trendPlan{}, false
 }
 
 // trendSizes caps the title row and the axis labels by the cell height. A
@@ -733,13 +798,14 @@ func drawLegend(dst *image.Paletted, r image.Rectangle, items []LegendItem, size
 		return 0
 	}
 	left := x
+	top := r.Min.Y + max((lineHeight(size)-square)/2, 0)
 	base := r.Min.Y + int(math.Round(size*0.95))
 	for _, it := range items {
 		fill := it.Fill
 		if fill == "" {
 			fill = "shade"
 		}
-		fillRect(dst, image.Rect(x, base-square, x+square, base), fill)
+		fillRect(dst, image.Rect(x, top, x+square, top+square), fill)
 		x += square + gap
 		w := render.Measure(it.Label, size, false)
 		render.TextAt(dst, it.Label, x, base, size, false, render.Black, render.Left)
