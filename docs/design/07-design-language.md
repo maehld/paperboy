@@ -18,7 +18,7 @@ for the two-level panels:
 ## The type scale
 
 `design.NewScale(base, cellHeight)` builds the roles from the page's
-`text_px`. Only `Hero` follows the cell height.
+`text_px`. `NewScale` caps only `Hero` by the cell height.
 
 | Role | Factor | Use |
 |---|---|---|
@@ -30,18 +30,19 @@ for the two-level panels:
 | `Hero` | 2.40–2.80 | the one large value |
 
 The roles do not follow the cell height. A label therefore has the same size
-in every tile of a page. Hero and tile values may grow with the cell, but the
-display's text scale bounds them. A page does not set a widget font size. A
-plugin that ignores the scale can still use `render.Text` directly. A chart is
-another exception: `DrawTrend` caps its title row at 0.16 of the cell height
-and its axis at 0.7 of that title. A short cell keeps room for the plot, a
-tall cell keeps the scale
+in every tile of a page. Hero and tile values never exceed their role in the
+display's text scale. They may shrink to fit their cell. A page does not set a
+widget font size. A plugin that ignores the scale can still use `render.Text`
+directly. A chart is another exception: `DrawTrend` caps its title row at 0.16
+of the cell height and its axis at 0.7 of that title. A short cell keeps room
+for the plot, a tall cell keeps the scale
 ([ADR 0160](../adr/0160-a-trend-chart-reads-in-a-short-cell.md)).
 
 The plot reserves the ascent of the top value label above its top edge. The
 title and the axis therefore never overlap. A chart drops the legend, then the
-time ticks, then the value labels, then the title before the plot loses its
-room ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
+time ticks, then the value labels, then the title. Each drop gives the plot
+more room; below 20 × 20 px the chart gives up
+([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
 
 `Tiny` is the second line of a dense list, such as an age, an author or a feed
 name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It is not for a
@@ -57,14 +58,15 @@ never gets two spellings. The package lives in
 ### When a component does not fit
 
 Components drop optional content before they shrink type. A tile drops its
-detail line, then shrinks the value, then drops the label. A hero drops its
-details from the bottom, then the caption, then the note. A hero treats the
-details as ranks: the first line has the highest priority. It shrinks the type
-to fit the value, the label, the caption and the note. A detail that still
-does not fit the width drops with the lower ranks instead of getting an
-ellipsis. While optional content remains, text stays at 80 % of its role or
-larger. A component that cannot draw a value returns false, and the plugin
-answers `plugin.ErrTooSmall`.
+detail line, then shrinks the value down to the smallest drawn size, then
+drops the label. A hero drops its details from the bottom, then the caption,
+then the note. A hero treats the details as ranks: the first line has the
+highest priority. It shrinks the type to fit the value, the label, the caption
+and the note. A detail that still does not fit the width drops with the lower
+ranks instead of getting an ellipsis. While details, caption or note remain, a
+hero never shrinks below 65 % of its roles. It drops a line instead. A
+component that cannot draw a value returns false, and the plugin answers
+`plugin.ErrTooSmall`.
 
 Spacing follows the type size: `design` uses a gap of 0.18 × the text size,
 at least two pixels. The page's `padding` and `rule` still come from

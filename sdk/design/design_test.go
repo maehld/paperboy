@@ -160,6 +160,29 @@ func TestHeroDropsWideDetailBeforeEllipsis(t *testing.T) {
 	}
 }
 
+func TestHeroDropsATooWideFirstDetail(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"ein sehr langer erster Detailtext der nicht passt", "Wind 3"},
+		Note:    "Regen ab 18:00",
+	}
+	s := NewScale(20, 200)
+	r := image.Rect(0, 0, 200, 200)
+	if _, ok := planHero(h, r, s, 1, true, true); ok {
+		t.Fatal("a too-wide first detail fit")
+	}
+	p, ok := planHero(h, r, s, 0, true, true)
+	if !ok || p.details != 0 {
+		t.Fatalf("the hero did not drop the first detail: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(200, 200, 4)
+	if !DrawHero(img, r, h, s) || ink(img) == 0 {
+		t.Fatal("a hero with a too-wide first detail left the canvas empty")
+	}
+}
+
 func TestHeroShrinksForTheNote(t *testing.T) {
 	h := Hero{
 		Value:   "12,4",
@@ -367,6 +390,64 @@ func TestTrendPlanDropsChromeInOrder(t *testing.T) {
 	p, ok = planTrend(trend, image.Rect(0, 0, 400, 28), s, yValues, defaultFormat)
 	if !ok || p.title || p.axis || p.ticks || p.legend {
 		t.Fatalf("the title did not drop last: %+v ok=%v", p, ok)
+	}
+}
+
+func TestTrendPlotMinimum(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+	}
+	s := NewScale(20, 200)
+	yValues := []float64{5, 11, 17}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 19, 200), s, yValues, defaultFormat); ok {
+		t.Fatal("a plot 19 px wide drew")
+	}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 200, 19), s, yValues, defaultFormat); ok {
+		t.Fatal("a plot 19 px high drew")
+	}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 20, 20), s, yValues, defaultFormat); !ok {
+		t.Fatal("a plot of 20 x 20 px did not draw")
+	}
+}
+
+func TestTrendTitleWithoutAxis(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Label:  "Temperatur",
+	}
+	r := image.Rect(0, 0, 400, 200)
+	p, ok := planTrend(trend, r, NewScale(20, 200), []float64{5, 11, 17}, defaultFormat)
+	if !ok || !p.title || p.axis || p.ticks || p.overhang != 0 {
+		t.Fatalf("a title without an axis: %+v ok=%v", p, ok)
+	}
+	if p.plot.Min.Y != r.Min.Y+p.titleH+2 {
+		t.Fatalf("the title without an axis left an overhang: plot %d title %d", p.plot.Min.Y, p.titleH)
+	}
+	img := render.NewCanvas(400, 200, 4)
+	if !DrawTrend(img, r, trend, NewScale(20, 200)) || ink(img) == 0 {
+		t.Fatal("a title without an axis left the canvas empty")
+	}
+}
+
+func TestTrendLegendWithoutTitleOrCurrent(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Legend: []LegendItem{{Label: "Regen %"}, {Label: "Schnee %"}},
+	}
+	r := image.Rect(0, 0, 800, 200)
+	p, ok := planTrend(trend, r, NewScale(20, 200), []float64{5, 11, 17}, defaultFormat)
+	if !ok || !p.title || !p.legend || p.axis || p.ticks {
+		t.Fatalf("a legend without a title or current value: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(800, 200, 4)
+	if !DrawTrend(img, r, trend, NewScale(20, 200)) || ink(img) == 0 {
+		t.Fatal("a legend without a title or current value left the canvas empty")
 	}
 }
 

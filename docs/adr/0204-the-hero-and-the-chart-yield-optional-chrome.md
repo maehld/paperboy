@@ -21,23 +21,23 @@ part, and the emphasized note lost its end too.
 1. `DrawTrend` reserves the ascent of the top value label above the plot. The
    title and the axis never overlap. The title and axis caps of ADR 0160
    stay. When the cell runs out of room, the chart drops the legend first,
-   then the time ticks, then the value labels, then the title. The plot keeps
-   at least 20 × 20 px before the chart gives up.
+   then the time ticks, then the value labels, then the title. Each drop
+   gives the plot more room. Below 20 × 20 px the chart gives up.
 2. `DrawHero` shrinks the type to fit the value, the label, the caption and
    the note. `Details` are ranks: the first line has the highest priority. A
    detail that still exceeds the cell width drops with the lower ranks
    instead of getting an ellipsis. The height order stays: details, caption,
    note.
-3. Hero and tile values may grow with the cell, but the display's text scale
-   bounds them. A page still sets no widget font size.
+3. Hero and tile values stay within their role in the display's text scale,
+   even when the cell grows. A page still sets no widget font size.
 4. `weather/current` passes the apparent temperature and the wind as the
    first detail and the day's range as the second. The next precipitation
    stays the note.
 
 ## Consequences
 
-- A larger page loses its legend and its time ticks before the plot shrinks.
-  The title and the value axis stay readable.
+- A larger text scale loses its legend and its time ticks first. The title
+  and the value axis stay readable.
 - A narrow hero shrinks its type to keep the note. Wide optional details drop
   as whole lines and never end in an ellipsis.
 - The weather hero shows the range only while the cell has room for it. The
