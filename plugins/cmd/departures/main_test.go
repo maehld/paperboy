@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -545,23 +546,124 @@ func TestFitDeparturesDropsDetailFirst(t *testing.T) {
 	}
 
 	// The delay goes first: the full destination fits without it.
-	fit := fitDepartures(full, short, size, fullW-1, fullW, true)
+	fit := fitDepartures(full, short, size, fullW-1, fullW, true, true)
 	if fit.delay || fit.size != size || fit.names[0] != full[0] {
 		t.Errorf("delay drop = %+v, want the full name without a delay", fit)
 	}
 	// Then the locality: the stop alone fits, so the name stays whole.
-	fit = fitDepartures(full, short, size, fullW-1, shortW, true)
+	fit = fitDepartures(full, short, size, fullW-1, shortW, true, true)
 	if fit.delay || fit.size != size || fit.names[0] != short[0] {
 		t.Errorf("locality drop = %+v, want %q", fit, short[0])
 	}
 	// Only then the destination shrinks and ends in an ellipsis.
-	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true)
+	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, true)
 	if fit.delay || fit.size != size*minDestScale {
 		t.Errorf("shortened = %+v, want the floor size %v", fit, size*minDestScale)
 	}
 	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
 		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
 	}
+	// locality: never keeps the town. The destination shrinks and ends in an
+	// ellipsis instead.
+	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, false)
+	if fit.delay || fit.names[0] != full[0] || fit.size != size*minDestScale {
+		t.Errorf("locality never = %+v, want the full name at the floor size", fit)
+	}
+	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
+		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
+	}
+}
+
+// A count of zero is the default: it fills the cell like an absent argument.
+// Only a positive count forces rows.
+func TestDeparturesCountZeroFillsTheCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	req.Page.PPI = 125
+	draw := func(args map[string]any) *image.Paletted {
+		t.Helper()
+		img := render.NewCanvas(400, 300, 2)
+		w := plugin.WidgetRequest{Widget: "departures", Width: 400, Height: 300,
+			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}, Args: args}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	absent := draw(nil)
+	zero := draw(map[string]any{"count": 0})
+	three := draw(map[string]any{"count": 3})
+	if !bytes.Equal(absent.Pix, zero.Pix) {
+		t.Error("count: 0 differs from an absent count")
+	}
+	if inkBottom(zero) <= inkBottom(three) {
+		t.Errorf("count 0 ends at %d, count 3 at %d; want the filled cell lower", inkBottom(zero), inkBottom(three))
+	}
+}
+
+// The empty message uses the same row fit, so it stays inside a short cell.
+func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	first(t, p).list = nil
+	w := plugin.WidgetRequest{Widget: "departures", Width: 400, Height: 20,
+		Style: plugin.Style{Padding: 0, Rule: 2, TextPx: 52.4}}
+	img := render.NewCanvas(400, 20, 2)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if top, bottom := inkBounds(img); top < 0 || bottom >= 20 {
+		t.Errorf("empty message spans %d..%d, want it inside the 20 px cell", top, bottom)
+	}
+	rows, size := rowLayout(20, 52.4, 2, 0)
+	if rows != 1 || size >= 52.4 || design.RowPitch(size, 2) > 20 {
+		t.Errorf("short row = %d rows at %v, pitch %d", rows, size, design.RowPitch(size, 2))
+	}
+}
+
+// A forced count keeps its slots and centers a short block in them.
+func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	first(t, p).list = departureList(req.Now, 2)
+	w := plugin.WidgetRequest{Widget: "departures", Width: 400, Height: 600,
+		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}, Args: map[string]any{"count": 6}}
+	img := render.NewCanvas(400, 600, 2)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	top, bottom := inkBounds(img)
+	if top < 0 || abs((top+bottom)/2-300) > 25 {
+		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// inkBottom is the last row with ink.
+func inkBottom(img *image.Paletted) int {
+	_, bottom := inkBounds(img)
+	return bottom
+}
+
+// inkBounds is the first and last row with ink; top is -1 for an empty image.
+func inkBounds(img *image.Paletted) (top, bottom int) {
+	top, bottom = -1, -1
+	white := uint8(len(img.Palette) - 1)
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				if top < 0 {
+					top = y
+				}
+				bottom = y
+				break
+			}
+		}
+	}
+	return top, bottom
 }
 
 func hasInk(img *image.Paletted) bool {

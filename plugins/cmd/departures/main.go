@@ -186,7 +186,7 @@ func (p *departures) valueArgs() map[string]plugin.Arg {
 	return map[string]plugin.Arg{
 		"stop": {Type: "string", Default: first, Enum: names, Description: "one of the configured stops by name; default the first"},
 		"time": {Type: "string", Default: "auto", Description: "auto: minutes, a clock time from one hour on; minutes; clock", Enum: []any{"auto", "minutes", "clock"}},
-		"locality": {Type: "string", Default: "auto", Description: "locality of a destination (\"City, Stop\"): auto drops it when it is the monitored stop's locality; always drops it; never keeps it",
+		"locality": {Type: "string", Default: "auto", Description: "locality of a destination (\"City, Stop\"): auto drops it when it is the monitored stop's locality; always drops it; never keeps it and shortens the destination in a narrow cell",
 			Enum: []any{"auto", "always", "never"}},
 		"locality_order": {Type: "string", Default: "after", Description: "where the locality sits: after the stop (\"Stop, City\"), before it (\"City, Stop\") or nowhere; for the header and the destinations",
 			Enum: []any{"after", "before", "none"}},

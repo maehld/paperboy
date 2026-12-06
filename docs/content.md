@@ -15,7 +15,7 @@ style: { divider: true }   # optional: lines between cells; typography follows t
 cells:
   - { at: [0, 0], span: [3, 3], widget: weather/current, args: { clothing: true } }
   - { at: [3, 0], span: [3, 3], widget: evcc/site }
-  - { at: [0, 3], span: [3, 4], widget: calendar/agenda, args: { lines: 7 }, style: { padding: 2 } }
+  - { at: [0, 3], span: [3, 4], widget: calendar/agenda, style: { padding: 2 } }
   - { at: [3, 3], span: [3, 4], widget: weather/days, args: { days: 3 } }
 ```
 

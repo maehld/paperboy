@@ -549,6 +549,14 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		return err
 	}
 	all, whenW, inline := p.agendaLayout(rows, opts, area, size)
+	if len(all) == 0 {
+		// An empty cell centers its message, whatever a forced line count is.
+		rowH, top := design.PlaceRows(area.Dy(), 1, size, rule)
+		baseline := area.Min.Y + top + rowH/2 + int(size*0.36)
+		render.Text(img, p.emptyText(opts), area.Min.X+area.Dx()/2, baseline,
+			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
+		return nil
+	}
 	forced := want > 0
 	if len(all) < rows && !forced {
 		// A short list keeps the base text and centers its block.
@@ -562,11 +570,6 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	}
 	baseline := func(i int) int {
 		return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36)
-	}
-	if len(all) == 0 {
-		render.Text(img, p.emptyText(opts), area.Min.X+area.Dx()/2, baseline(0),
-			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
-		return nil
 	}
 	gap := int(size * 0.6)
 	textX := area.Min.X

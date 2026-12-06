@@ -41,6 +41,23 @@ func TestFitRowsFillsAtTheBaseText(t *testing.T) {
 	}
 }
 
+func TestFitRowsShrinksOneRowIntoAShortCell(t *testing.T) {
+	// The height is below the natural pitch but above the minimum pitch.
+	rows, size := FitRows(40, 0, 52.4, 2)
+	if rows != 1 || size >= 52.4 || RowPitch(size, 2) > 40 {
+		t.Errorf("one short row = %d rows at %v, pitch %d", rows, size, RowPitch(size, 2))
+	}
+	// A wanted single row follows the same rule.
+	rows, size = FitRows(40, 1, 52.4, 2)
+	if rows != 1 || size >= 52.4 || RowPitch(size, 2) > 40 {
+		t.Errorf("wanted short row = %d rows at %v, pitch %d", rows, size, RowPitch(size, 2))
+	}
+	// Below the minimum pitch nothing fits.
+	if rows, _ = FitRows(9, 0, 52.4, 2); rows != 0 {
+		t.Errorf("tiny height = %d rows, want 0", rows)
+	}
+}
+
 func TestPlaceRowsFillsAndCenters(t *testing.T) {
 	// Many rows share the height.
 	rowH, top := PlaceRows(390, 7, 40, 2)

@@ -863,3 +863,53 @@ func TestAgendaDetailDropsBeforeTitle(t *testing.T) {
 		t.Errorf("title cut = %q cut %v, want a shortened title", got, cut)
 	}
 }
+
+// An empty cell centers "Keine Termine" even when lines forces many slots.
+func TestAgendaEmptyCellWithLinesIsCentered(t *testing.T) {
+	p := agendaPlugin(t, ics())
+	w := plugin.WidgetRequest{Widget: "agenda", Width: 400, Height: 600,
+		Style: plugin.Style{Padding: 4, Rule: 2, TextPx: 20}, Args: map[string]any{"lines": 10}}
+	img := render.NewCanvas(400, 600, 2)
+	if err := p.Render(&plugin.Request{Now: p.now}, w, img); err != nil {
+		t.Fatal(err)
+	}
+	top, bottom := inkBounds(img)
+	if top < 0 || math.Abs(float64((top+bottom)/2)-300) > 15 {
+		t.Errorf("empty message spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+// A forced line count keeps its slots and centers a short block in them.
+func TestAgendaForcedLinesCenterShortBlock(t *testing.T) {
+	p := agendaPlugin(t, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T150000", "DTEND;TZID=Europe/Berlin:20261103T160000", "SUMMARY:Zahnarzt"),
+	))
+	w := plugin.WidgetRequest{Widget: "agenda", Width: 400, Height: 600,
+		Style: plugin.Style{Padding: 4, Rule: 2, TextPx: 20},
+		Args:  map[string]any{"lines": 10, "days": 1, "headings": false}}
+	img := render.NewCanvas(400, 600, 2)
+	if err := p.Render(&plugin.Request{Now: p.now}, w, img); err != nil {
+		t.Fatal(err)
+	}
+	top, bottom := inkBounds(img)
+	if top < 0 || math.Abs(float64((top+bottom)/2)-300) > 20 {
+		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+// inkBounds is the first and last row with ink; top is -1 for an empty image.
+func inkBounds(img *image.Paletted) (top, bottom int) {
+	top, bottom = -1, -1
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.At(x, y) != render.White {
+				if top < 0 {
+					top = y
+				}
+				bottom = y
+				break
+			}
+		}
+	}
+	return top, bottom
+}

@@ -27,15 +27,39 @@ func FitRows(height, want int, size float64, rule int) (rows int, rowSize float6
 		return 0, render.MinSize
 	}
 	if want < 1 {
-		return max(height/RowPitch(size, rule), 1), size
+		pitch := RowPitch(size, rule)
+		if pitch <= height {
+			return height / pitch, size
+		}
+		// One row fits, but its natural pitch does not. Shrink that row until
+		// it fits, never below the smallest text.
+		rowSize = shrinkRow(height, size, rule)
+		if RowPitch(rowSize, rule) > height {
+			return 0, rowSize
+		}
+		return 1, rowSize
 	}
-	fit := (float64(height)/float64(want) - float64(rule)) / RowLead
-	rowSize = min(size, max(fit, render.MinSize))
+	rowSize = fitRowSize(height, want, size, rule)
 	rows = want
 	if pitch := RowPitch(rowSize, rule); pitch > 0 && rows*pitch > height {
 		rows = height / pitch
 	}
 	return rows, rowSize
+}
+
+// fitRowSize returns the largest text size up to size at which want rows fit.
+func fitRowSize(height, want int, size float64, rule int) float64 {
+	fit := (float64(height)/float64(want) - float64(rule)) / RowLead
+	return min(size, max(fit, render.MinSize))
+}
+
+// shrinkRow returns the largest text size up to size at which one row fits.
+func shrinkRow(height int, size float64, rule int) float64 {
+	rowSize := min(size, max((float64(height)-float64(rule))/RowLead, render.MinSize))
+	for rowSize > render.MinSize && RowPitch(rowSize, rule) > height {
+		rowSize = max(rowSize-0.5, render.MinSize)
+	}
+	return rowSize
 }
 
 // PlaceRows distributes rows over height. It returns the row pitch and the

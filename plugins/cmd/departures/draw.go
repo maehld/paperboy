@@ -52,8 +52,8 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 	want := 0
-	if _, ok := w.Arg()["count"]; ok {
-		want = min(max(w.Arg().Int("count", 1), 1), p.max)
+	if n := w.Arg().Int("count", 0); n > 0 {
+		want = min(n, p.max)
 	}
 	rows, size := rowLayout(avail, scale.Body, rule, want)
 	deps := v.list
@@ -65,9 +65,9 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		layoutRows = rows
 	}
 	if len(deps) == 0 {
-		rowH, blockTop := design.PlaceRows(avail, 1, scale.Body, rule)
-		base := top + blockTop + rowH/2 + int(scale.Body*0.36)
-		render.Text(img, p.t("Keine Abfahrten", "No departures"), left, base, render.Style{Size: scale.Body, Shrink: true}, right-left, color.Black, render.Left)
+		rowH, blockTop := design.PlaceRows(avail, 1, size, rule)
+		base := top + blockTop + rowH/2 + int(size*0.36)
+		render.Text(img, p.t("Keine Abfahrten", "No departures"), left, base, render.Style{Size: size, Shrink: true}, right-left, color.Black, render.Left)
 		return nil
 	}
 	rowH, blockTop := design.PlaceRows(avail, layoutRows, size, rule)
@@ -104,7 +104,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	destEnd := timeX - timeW
 	withDelay := destEnd - gap - delayW - destX
 	withoutDelay := destEnd - gap/2 - destX
-	fit := fitDepartures(full, short, size, withDelay, withoutDelay, hasDelay && delayW > 0)
+	fit := fitDepartures(full, short, size, withDelay, withoutDelay, hasDelay && delayW > 0, locMode != "never")
 	if !fit.delay {
 		delayW = 0
 	}
@@ -258,20 +258,24 @@ type departuresFit struct {
 }
 
 // fitDepartures chooses what the rows show. The delay drops first, then the
-// locality of the destination; only when both are gone does a name shrink and
-// end in an ellipsis. withDelay and withoutDelay are the destination widths
-// with and without the delay column.
-func fitDepartures(full, short []string, size float64, withDelay, withoutDelay int, hasDelay bool) departuresFit {
+// locality of the destination, unless locality never asked to keep it. Only
+// when both are gone does a name shrink and end in an ellipsis. withDelay and
+// withoutDelay are the destination widths with and without the delay column.
+func fitDepartures(full, short []string, size float64, withDelay, withoutDelay int, hasDelay, dropLocality bool) departuresFit {
 	if hasDelay && destinationsFit(full, size, withDelay) {
 		return departuresFit{names: full, size: size, delay: true}
 	}
 	if destinationsFit(full, size, withoutDelay) {
 		return departuresFit{names: full, size: size}
 	}
-	if destinationsFit(short, size, withoutDelay) {
-		return departuresFit{names: short, size: size}
+	names := full
+	if dropLocality {
+		if destinationsFit(short, size, withoutDelay) {
+			return departuresFit{names: short, size: size}
+		}
+		names = short
 	}
-	return departuresFit{names: short, size: destinationSize(short, size, withoutDelay)}
+	return departuresFit{names: names, size: destinationSize(names, size, withoutDelay)}
 }
 
 // destinationsFit reports whether every name fits the width at size.
