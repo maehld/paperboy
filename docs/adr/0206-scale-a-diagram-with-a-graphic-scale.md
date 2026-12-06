@@ -17,29 +17,37 @@ squeezes the text.
 ## Decision
 
 1. `sdk/design` gets `Graphic` and `Canvas`. `NewGraphic` fits a design canvas
-   into a cell with
-   `K = min(cell width / canvas width, cell height / canvas height)`. `Px`
-   maps a design length to the cell. `Border` returns a border or stroke
+   into a rect with
+   `K = min(rect width / canvas width, rect height / canvas height)`. `Px`
+   maps a design length to the rect. `Border` returns a border or stroke
    width, rounded with `K` and never below one pixel.
 2. `evcc/flow` uses `Canvas{800, 240}`, a full-width, half-height cell of the
-   reference grid. Cards, the hub, gaps, padding, the arrow stroke and head,
-   and the card border scale with `K`. The topology and the whitespace
-   fractions stay. The cell still limits the card height and the hub, so the
-   boxes keep their distance and do not overlap.
+   reference grid. The diagram scales from the cell and clamps the side cards
+   to the padded content rect. The padding never pushes them into the hub.
+   Cards, the hub, gaps, padding, the arrow stroke and head, and the card
+   border scale with `K`. The topology stays. A width-limited tall cell keeps
+   extra vertical room between the cards and the hub. The content still limits
+   the card height and the hub, so the boxes do not overlap.
 3. Text stays on the type scale. The card label uses the `Body` role, the
-   value the `Title` role. The graphic scale alone does not shrink the type;
-   both roles shrink only when a card cannot hold its two lines. `text_scale`
-   caps the text.
-4. A charger row starts under the home card. It passes a battery card on its
+   value the `Title` role. The graphic scale alone does not shrink the type.
+   A label may shrink down to the next role before the short form drops its
+   content, such as the battery's state of charge. Both roles shrink when a
+   card cannot hold its two lines. `text_scale` caps the text.
+4. The card border comes from `Graphic.Border`, not from `style.rule`, which
+   is deprecated ([ADR 0202](0202-set-the-page-typography-from-the-display-text-scale.md)).
+   The border is 2 px on the E1001 at 1.5 m and 4 px on the E1003 at 1.7 m.
+5. A charger row starts under the home card. It passes a battery card on its
    right side, so the two never overlap.
 
 ## Consequences
 
-- A full-screen E1001 at 1.5 m draws 300 × 110 px cards, an 80 px hub and a
-  2 px border. The E1003 at 1.7 m draws 702 × 257 px cards, a 187 px hub and
+- A full-screen E1001 at 1.5 m draws 300 × 110 px cards, a 78 px hub and a
+  2 px border. The E1003 at 1.7 m draws 702 × 257 px cards, a 183 px hub and
   a 4 px border. The card text keeps the `Body` and `Title` roles of its page.
-- A half-height cell keeps the card width and shrinks the card height. Its
-  text shrinks only there, and it stays above the old fixed-size labels.
+- A half-height cell shrinks the card height and the rows. Its text shrinks
+  only there, and it stays above the old fixed-size labels.
+- A tall cell with a width limit keeps extra vertical room instead of
+  stretching the cards.
 - A 3 m profile raises `text_scale` only. The diagram geometry does not
   change; the text shrinks when the cards can no longer hold it.
 - Other diagrams and art widgets keep their own drawing. A later audit can

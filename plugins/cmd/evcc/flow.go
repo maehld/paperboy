@@ -128,8 +128,11 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 		return plugin.TooSmall(w)
 	}
 	b := img.Rect.Inset(w.Style.Padding)
+	if b.Empty() {
+		return plugin.TooSmall(w)
+	}
 	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
-	g := flowGeometryFor(img.Rect)
+	g := flowGeometryFor(img.Rect, b)
 	W, H := float64(b.Dx()), float64(b.Dy())
 	cx := float64(b.Min.X) + W/2
 	cy := float64(b.Min.Y) + H/2
@@ -265,20 +268,23 @@ type flowGeometry struct {
 	pad, border                    int
 }
 
-// flowGeometryFor scales the design canvas into cell. The cell still limits
-// the card height and the hub, so the boxes keep their distance and never
-// overlap in a short cell.
-func flowGeometryFor(cell image.Rectangle) flowGeometry {
+// flowGeometryFor scales the design canvas of cell into its padded content
+// area. The scale follows the cell, but the side cards clamp to the content
+// so a small padded cell never pushes them into the hub.
+func flowGeometryFor(cell, area image.Rectangle) flowGeometry {
 	g := design.NewGraphic(cell, flowCanvas)
-	W, H := float64(cell.Dx()), float64(cell.Dy())
+	W, H := float64(area.Dx()), float64(area.Dy())
+	gap := math.Max(g.Px(flowGap), 1)
 	cardH := math.Min(H*0.26, g.Px(flowCardH))
+	hubD := math.Min(math.Min(H*0.24, W*0.10), g.Px(flowHubD))
+	sideW := math.Min(g.Px(flowSideW), math.Max((W-hubD)/2-2*gap, 0))
 	return flowGeometry{
-		sideW:  g.Px(flowSideW),
+		sideW:  sideW,
 		cardH:  cardH,
-		midW:   math.Min(math.Max(W*0.24, cardH*2.5), g.Px(flowSideW)),
-		hubD:   math.Min(math.Min(H*0.24, W*0.10), g.Px(flowHubD)),
+		midW:   math.Min(math.Max(W*0.24, cardH*2.5), sideW),
+		hubD:   hubD,
 		rowH:   math.Min(cardH*0.40, g.Px(flowRowH)),
-		gap:    math.Max(g.Px(flowGap), 1),
+		gap:    gap,
 		stroke: math.Max(g.Px(flowStroke), 1),
 		head:   math.Max(g.Px(flowHead), 2),
 		radius: g.Px(flowRadius),
@@ -496,15 +502,32 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 		tx0 += int(iw) + pad/2
 	}
 	textW := r.Max.X - pad - tx0
-	label := n.label
-	if n.short != "" && render.Measure(label, labelSz, false) > textW && render.Measure(n.short, labelSz, false) <= textW {
-		label = n.short
-	}
+	label, labelSz := flowCardLabel(n, labelSz, textW)
 	tcx := tx0 + textW/2
 	th := labelSz*flowLabelShare + valueSz*flowValueShare
 	top := float64(r.Min.Y+r.Max.Y)/2 - th/2
 	render.Text(img, label, tcx, int(math.Round(top+labelSz*flowLabelShare)), render.Style{Size: labelSz, Shrink: true}, textW, color.Black, render.Center)
 	render.Text(img, n.value, tcx, int(math.Round(top+th)), render.Style{Size: valueSz, Bold: true, Shrink: true}, textW, color.Black, render.Center)
+}
+
+// flowCardLabel returns the label and its size for a card. A label shrinks by
+// one pixel at a time, down to the next role, before the short form drops its
+// content, such as the battery's state of charge.
+func flowCardLabel(n *flowNode, size float64, textW int) (string, float64) {
+	label := n.label
+	if n.short == "" {
+		return label, size
+	}
+	floor := max(size*0.85, render.MinSize)
+	for s := size; s >= floor; s-- {
+		if render.Measure(label, s, false) <= textW {
+			return label, s
+		}
+	}
+	if render.Measure(n.short, size, false) <= textW {
+		return n.short, size
+	}
+	return label, size
 }
 
 // flowTextSizes returns the label and value sizes of a card. The label uses
