@@ -161,7 +161,7 @@
 
   // ---- view distance → text scale ----
   //
-  // A panel has no reading distance of its own, so the editor asks for one and
+  // A panel has no view distance of its own, so the editor asks for one and
   // stores the factor of the base text (ADR 0202). The page derives its
   // padding and rule from that base text; the cap keeps the base text at 12 %
   // of the display height.
@@ -170,13 +170,17 @@
     return Math.round(v * 10) / 10;
   }
 
+  function round2(v) {
+    return Math.round(v * 100) / 100;
+  }
+
   function textScaleOf() {
     const scale = Number(state.display.text_scale);
     return scale > 0 ? scale : 1;
   }
 
   function viewDistanceOf(scale) {
-    return Number((scale * 16 / 15).toFixed(2));
+    return round2(scale * 16 / 15);
   }
 
   function updateTextScale(updateInput) {
@@ -202,7 +206,8 @@
     const capPx = 0.12 * h;
     const maxDistance = capPx * 72 / ppi / 15;
     const capped = textPx > capPx;
-    const factor = scale === 1 ? '16 pt' : '16 × ' + Math.round(scale * 100) / 100 + ' = ' + round1(basePt) + ' pt';
+    const inRange = scale >= 0.1 && scale <= 10;
+    const factor = scale === 1 ? '16 pt' : '16 × ' + round2(scale) + ' = ' + round1(basePt) + ' pt';
     let text = 'Base text ' + factor + ' (' + Math.round(textPx) + ' px). ';
     if (capped) {
       text += 'The 12 % cap applies: the base text stays at ' + Math.round(capPx) + ' px (' + round1(capPx * 72 / ppi) +
@@ -211,7 +216,12 @@
       text += 'The 12 % cap allows ' + Math.round(capPx) + ' px, so distances up to ' + maxDistance.toFixed(2) + ' m stay uncapped.';
       if (scale === 1) text += ' A shorter distance keeps 16 pt.';
     }
-    note.className = 'hint image-only' + (capped ? ' warn' : '');
+    if (scale > 10) {
+      text += ' text_scale ' + round2(scale) + ' is above 10; use a view distance up to 10.67 m.';
+    } else if (scale < 0.1) {
+      text += ' text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance.';
+    }
+    note.className = 'hint image-only' + (capped || !inRange ? ' warn' : '');
     note.textContent = text;
   }
 
@@ -690,7 +700,12 @@
       const ppi = Number(d.ppi);
       if (!(ppi >= 20 && ppi <= 1000)) return 'an image display needs a pixel density between 20 and 1000 ppi';
       const scale = Number(d.text_scale) || 1;
-      if (!(scale > 0)) return 'the view distance needs a positive number';
+      if (scale > 10) {
+        return 'the view distance gives text_scale ' + round2(scale) + ', above 10; use at most 10.67 m';
+      }
+      if (scale < 0.1) {
+        return 'text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance';
+      }
       if (d.grid && d.grid[0] > 0 && (d.grid[0] > 80 || d.grid[1] > 80)) {
         return 'the grid is at most 80 × 80 cells';
       }

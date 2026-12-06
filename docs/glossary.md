@@ -34,6 +34,8 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **page file** | `config/pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
 | **variant** | `config/pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
 | **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi or charset, text scale, power, rotation | display, panel, profile, device type |
+| **view distance** | The distance between the operator and the panel, in metres; the display type editor asks for it as `view_distance` | reading distance, viewing distance |
+| **text scale** | The factor of the base text on an image display type, stored as `text_scale`; the view distance derives it | font scale, text size, scale |
 | **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
 | **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
 | **plan** | The windows, the pages, the refresh schedule and the triggers of one device | playlist, schedule |

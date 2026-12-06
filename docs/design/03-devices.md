@@ -24,7 +24,7 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 
 The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `text_scale`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
 
-`text_scale` follows the reading distance of the panel. The editor asks for a distance in metres and writes `text_scale = max(1, 15 × distance / 16)`. The default 1.0 keeps 16 pt. The base text, padding and rule of every page follow it unless the page sets them ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
+`text_scale` follows the view distance of the panel. The editor asks for a view distance in metres and writes `text_scale = max(1, 15 × distance / 16)`. The default 1.0 keeps 16 pt. Each of the page's `text_size`, `padding` and `rule` fields follows the display text scale when the page does not set that field ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
 
 ## Device files
 

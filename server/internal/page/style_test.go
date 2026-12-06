@@ -30,12 +30,13 @@ func TestStyleScalesWithPPI(t *testing.T) {
 
 // TestStickyScaleOneRendersAsBefore keeps the acceptance criterion of ADR
 // 0202: the derived defaults at text_scale 1 render exactly like the old
-// explicit point style at 236 ppi.
+// explicit point style at 236 ppi, including the status bar and the divider.
 func TestStickyScaleOneRendersAsBefore(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(`
 title: Sticky
 kind: image
 grid: [2, 1]
+style: { divider: true }
 cells:
   - { widget: a/b }
   - { at: [1, 0], widget: a/b }
@@ -43,7 +44,8 @@ cells:
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Display{Width: 800, Height: 480, Levels: 4, PPI: 236, TextScale: 1}
+	d := Display{Width: 800, Height: 480, Levels: 4, PPI: 236, TextScale: 1,
+		StatusBar: &StatusBar{Height: 24, Temperature: true, Clock: "time", Battery: true}}
 	src := func(b Batch) []Result {
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
@@ -61,7 +63,7 @@ cells:
 	}
 	pad := 4.5
 	old := *tmpl
-	old.Style = Style{Padding: &pad, Rule: 0.6, TextSize: 16}
+	old.Style = Style{Padding: &pad, Rule: 0.6, TextSize: 16, Divider: Divider{Pt: 0.6}}
 	explicit, err := old.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +73,8 @@ cells:
 	}
 }
 
-func TestTextScaleDerivesTheStyle(t *testing.T) { // Sticky at 1.0 keeps the old 16 pt look: same text, padding and rule.
+func TestTextScaleDerivesTheStyle(t *testing.T) {
+	// Sticky at 1.0 keeps the old 16 pt look: same text, padding and rule.
 	sticky := Display{Width: 800, Height: 480, PPI: 236, TextScale: 1}
 	if s := DefaultStyle(sticky); !near(s.TextPx, 16*236.0/72) || s.Padding != 15 || s.Rule != 2 {
 		t.Fatalf("sticky at 1.0: %+v", s)

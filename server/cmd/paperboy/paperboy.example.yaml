@@ -97,6 +97,7 @@ defaults:
 #   size: [800, 480]
 #   gray_levels: 4
 #   ppi: 125          # pixels per inch: 800 px / 163 mm active width
+#   text_scale: 1.41  # optional: base text × 1.41 at about 1.5 m view distance (ADR 0202)
 #   min_refresh: 60s
 #   # power: auto      # auto (default: what the firmware reports, else battery), battery or mains (ADR 0051)
 #

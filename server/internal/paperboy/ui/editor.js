@@ -546,7 +546,7 @@
     if (state.widgetsPage) return;
     const t = state.template;
     const off = !t || state.readOnly;
-    for (const id of ['title', 'padding', 'rule', 'text-size', 'divider']) el(id).disabled = off;
+    for (const id of ['title', 'padding', 'rule', 'text-size', 'divider', 'divider-true']) el(id).disabled = off;
     if (el('overflow')) el('overflow').disabled = off;
     el('title').disabled = off;
     // A variant inherits the title and cannot change it (ADR 0110).
@@ -557,6 +557,8 @@
     renderGridLock(off);
     if (!t) {
       for (const id of ['title', 'cols', 'rows', 'padding', 'rule', 'text-size', 'divider']) el(id).value = '';
+      el('divider-true').checked = false;
+      el('divider').placeholder = '';
       if (el('status-bar-note')) el('status-bar-note').textContent = '';
       if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
@@ -569,8 +571,12 @@
     el('padding').value = s.padding === undefined || s.padding === null ? '' : s.padding;
     el('rule').value = s.rule || '';
     el('text-size').value = s.text_size || '';
+    const dividerTrue = s.divider === true;
     el('divider').value = typeof s.divider === 'number' ? s.divider : '';
-    el('divider').placeholder = s.divider === true ? 'true (derived)' : '';
+    el('divider').placeholder = dividerTrue ? 'true (derived)' : '';
+    el('divider').disabled = off || dividerTrue;
+    el('divider-true').checked = dividerTrue;
+    el('divider-true').disabled = off;
     if (el('overflow')) el('overflow').value = t.overflow || 'strip';
     const hasBar = !text() && !!state.statusBar;
     if (el('show-status-bar')) {
@@ -3005,7 +3011,7 @@
     }
     on('grid-lock', 'click', () => setGridLock(!state.gridLock));
   }
-  for (const [id, key] of [['padding', 'padding'], ['rule', 'rule'], ['text-size', 'text_size'], ['divider', 'divider']]) {
+  for (const [id, key] of [['padding', 'padding'], ['rule', 'rule'], ['text-size', 'text_size']]) {
     on(id, 'input', () => {
       if (!state.template) return;
       state.template.style = state.template.style || {};
@@ -3015,6 +3021,32 @@
       changed();
     });
   }
+  // divider holds true or a legacy width. The checkbox writes the boolean;
+  // a number in the field replaces it (ADR 0202).
+  on('divider', 'input', () => {
+    if (!state.template) return;
+    state.template.style = state.template.style || {};
+    el('divider-true').checked = false;
+    el('divider').placeholder = '';
+    const v = num(el('divider').value);
+    if (v === null) delete state.template.style.divider;
+    else state.template.style.divider = v;
+    changed();
+  });
+  on('divider-true', 'change', () => {
+    if (!state.template) return;
+    state.template.style = state.template.style || {};
+    if (el('divider-true').checked) {
+      state.template.style.divider = true;
+      el('divider').value = '';
+      el('divider').placeholder = 'true (derived)';
+    } else {
+      delete state.template.style.divider;
+      el('divider').placeholder = '';
+    }
+    el('divider').disabled = state.readOnly || el('divider-true').checked;
+    changed();
+  });
   on('show-status-bar', 'change', () => {
     if (!state.template) return;
     if (el('show-status-bar').checked) delete state.template.status_bar;
