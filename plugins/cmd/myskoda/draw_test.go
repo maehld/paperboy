@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -316,5 +317,42 @@ func TestFactKeepsItsTextBeforeTheAddition(t *testing.T) {
 	}
 	if rectHasInk(img, image.Rect(90, 0, 126, 50)) {
 		t.Error("the addition kept its room and clipped the text")
+	}
+}
+
+// The flat e1001 page cell leaves 87 px inside. Two facts need exactly that
+// height, so the second row must draw: fitting, height and drawing share the
+// same rule.
+func TestBatteryFactsFillTheFlatPageCell(t *testing.T) {
+	d := myskodaDisplays[0]
+	m := testPlugin(t, "enyaq.json")
+	w, h := d.pageCell(6, 2)
+	if w != 800 || h != 109 {
+		t.Fatalf("cell = %dx%d, want 800x109", w, h)
+	}
+	img := renderAt(t, m, "battery", d, w, h)
+
+	style := d.style()
+	b := image.Rect(style.Padding, style.Padding, w-style.Padding, h-style.Padding)
+	scale := design.NewScale(style.TextPx, b.Dy())
+	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
+	widget := plugin.WidgetRequest{Widget: "battery", Width: w, Height: h, Style: style}
+	facts := fitFacts(m.batteryFacts(widget, scale), b.Dy(), gap)
+	if len(facts) < 2 {
+		t.Fatalf("only %d facts fit %d px", len(facts), b.Dy())
+	}
+	height := factsHeight(facts, gap)
+	if height > b.Dy() {
+		t.Fatalf("facts claim %d px in %d px", height, b.Dy())
+	}
+
+	meterW := b.Dx() * 45 / 100
+	block := image.Rect(b.Min.X+meterW+gap*2, b.Min.Y+(b.Dy()-height)/2, b.Max.X, b.Max.Y)
+	second := block.Min.Y + factLine(facts[0]) + gap
+	if !rectHasInk(img, image.Rect(block.Min.X, second, block.Max.X, second+factLine(facts[1]))) {
+		t.Error("the second fitted fact row is missing")
+	}
+	if rectHasInk(img, image.Rect(0, 0, w, 1)) || rectHasInk(img, image.Rect(0, h-1, w, h)) {
+		t.Error("the meter is clipped at the cell edge")
 	}
 }

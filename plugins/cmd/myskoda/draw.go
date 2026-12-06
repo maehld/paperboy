@@ -53,7 +53,7 @@ func drawFacts(img *image.Paletted, r image.Rectangle, facts []fact, gap int) in
 			continue
 		}
 		size := max(f.size, render.MinSize)
-		line := int(size*1.15) + gap
+		line := factLine(f)
 		if y+line > r.Max.Y {
 			break
 		}
@@ -72,9 +72,14 @@ func drawFacts(img *image.Paletted, r image.Rectangle, facts []fact, gap int) in
 		}
 		render.Text(img, f.text, r.Min.X, y+int(size), render.Style{Size: size, Bold: f.bold, Shrink: true},
 			r.Dx()-rightW, color.Black, render.Left)
-		y += line
+		y += line + gap
 	}
 	return y
+}
+
+// factLine is the height of one fact line, without the gap below it.
+func factLine(f fact) int {
+	return int(max(f.size, render.MinSize) * 1.15)
 }
 
 // drawBattery draws the state of charge with a bar and the facts around it.
@@ -101,13 +106,24 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 		// Meter on the left, facts on the right, both vertically centred.
 		meterW := b.Dx() * 45 / 100
 		big := max(min(scale.Hero, float64(meterW)*0.48), scale.Body)
+		label := true
 		groupH := labelH + int(big) + gap + barH
+		if b.Min.Y+groupH > img.Rect.Max.Y {
+			// The value and the meter are the battery; the label is the first
+			// secondary content that gives up its room.
+			label = false
+			groupH = int(big) + gap + barH
+		}
 		y := b.Min.Y + max((b.Dy()-groupH)/2, 0)
-		render.Text(img, m.t("Akku", "Battery"), b.Min.X, y+int(scale.Detail*0.95), render.Style{Size: scale.Detail}, meterW, color.Black, render.Left)
-		render.Text(img, value, b.Min.X, y+labelH+int(big), render.Style{Size: big, Bold: true, Shrink: true},
+		valueTop := y + int(big)
+		if label {
+			render.Text(img, m.t("Akku", "Battery"), b.Min.X, y+int(scale.Detail*0.95), render.Style{Size: scale.Detail}, meterW, color.Black, render.Left)
+			valueTop += labelH
+		}
+		render.Text(img, value, b.Min.X, valueTop, render.Style{Size: big, Bold: true, Shrink: true},
 			meterW, color.Black, render.Left)
 		if hasSoC {
-			bar := image.Rect(b.Min.X, y+labelH+int(big)+gap, b.Min.X+meterW, y+labelH+int(big)+gap+barH)
+			bar := image.Rect(b.Min.X, valueTop+gap, b.Min.X+meterW, valueTop+gap+barH)
 			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, rule)
 		}
 		facts = fitFacts(facts, b.Dy(), gap)
@@ -148,7 +164,7 @@ func fitFacts(facts []fact, maxHeight, gap int) []fact {
 		if f.text == "" && f.right == "" {
 			continue
 		}
-		line := int(max(f.size, render.MinSize) * 1.15)
+		line := factLine(f)
 		if len(out) > 0 {
 			line += gap
 		}
@@ -161,14 +177,15 @@ func fitFacts(facts []fact, maxHeight, gap int) []fact {
 	return out
 }
 
-// factsHeight is the height of the facts stack drawFacts needs.
+// factsHeight is the height of the facts stack drawFacts needs: the line
+// heights and the gaps between them, without a gap after the last line.
 func factsHeight(facts []fact, gap int) int {
 	h := 0
 	for _, f := range facts {
 		if f.text == "" && f.right == "" {
 			continue
 		}
-		h += int(max(f.size, render.MinSize)*1.15) + gap
+		h += factLine(f) + gap
 	}
 	return max(h-gap, 0)
 }
