@@ -212,10 +212,11 @@ func (d *dexcom) Describe() plugin.Description {
 				Sizes:    []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}},
 				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
+					"title": {Type: "string", Description: "heading, empty for none"},
 					"values": {Type: "list", Enum: valueKeys(),
 						Description: "the values to show, one row each"},
 					"columns": {Type: "int", Default: 1,
-						Description: "how many columns of rows, 1 to 2"},
+						Description: "kept for older pages; the cell decides the layout"},
 				},
 			},
 		},

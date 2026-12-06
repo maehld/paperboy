@@ -1,0 +1,10 @@
+# Two values cells side by side vertically: weather above and evcc below. A
+# wide cell draws tiles, so four values fill two columns. The title names the
+# source; without it the cell has no header.
+title: Werte
+kind: image
+grid: [6, 4]
+style: { padding: 4.5, divider: 0.6 }
+cells:
+  - { at: [0, 0], span: [6, 2], widget: weather/values, args: { title: Wetter, values: [temperature, condition, humidity, precipitation-probability] } }
+  - { at: [0, 2], span: [6, 2], widget: evcc/values, args: { title: Energie, values: [pv, home, grid, battery] } }

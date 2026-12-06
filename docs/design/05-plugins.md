@@ -64,6 +64,8 @@ A widget that cannot draw anything in its cell reports `ErrTooSmall` with the ce
 
 A Go plugin draws with `sdk/render` and can use the shared type scale and components of `sdk/design` ([design language](07-design-language.md), [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md)). The package is optional. A plugin keeps its own layout and can paint anything itself. Numbers come from `sdk/format.Number`, so one value never gets two spellings.
 
+A plugin with scalar values offers a `values` widget. Its arguments are `title`, which may be empty, and an ordered `values` list of value keys; the order is the priority. The plugin formats each value and draws the cell with `design.Values`, so a wide cell gets tiles and a narrow cell a list ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The widget carries no density, column or font-size argument.
+
 ## The plugin host
 
 `server/internal/widget` owns the processes ([ADR 0049](../adr/0049-plugin-widgets.md)).

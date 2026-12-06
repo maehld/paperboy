@@ -178,7 +178,7 @@ Image displays only.
 
 ## Widget `values`
 
-Single values as rows, like the `values` widget of the evcc plugin. The list arg `values` has one check box per entry in the editor:
+Single values as tiles in a wide cell and as a list in a narrow or tall cell. They use the shared widget of evcc ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The list arg `values` has one check box per entry in the editor:
 
 | Key | Shows |
 |---|---|
@@ -188,12 +188,12 @@ Single values as rows, like the `values` widget of the evcc plugin. The list arg
 | `cv`, `gmi` | Variability (CV) and the glucose management indicator (GMI) |
 | `min`, `max` | The lowest and highest reading of 24 hours |
 | `delta` | The change over the last 15 minutes |
-| `trend` | The trend: the same arrow the `glucose` widget draws |
+| `trend` | The trend as a text arrow |
 | `age` | How old the newest reading is |
 | `count` | How many readings in 24 hours |
 | `band` | The configured target range |
 
-Without `values` all entries are shown; `columns` sets one or two columns. Rows that do not fit the cell are left out, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
+`title` names the heading; an empty title draws none. Without `values` all entries are shown. `columns` stays accepted for older pages and no longer changes the layout. Values that do not fit the cell are left out from the bottom, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
 
 ## Values
 

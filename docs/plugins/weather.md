@@ -14,9 +14,13 @@ curve:
 
 ![The sky page](../images/plugins/weather/page-himmel.png)
 
-| `current` | `days` | `hours` | `sun` | `moon` |
-|---|---|---|---|---|
-| ![current](../images/plugins/weather/current.png) | ![days](../images/plugins/weather/days.png) | ![hours](../images/plugins/weather/hours.png) | ![sun](../images/plugins/weather/sun.png) | ![moon](../images/plugins/weather/moon.png) |
+The example page `werte-kurz` shows weather and evcc values as tiles:
+
+![The values page](../images/plugins/weather/page-werte-kurz.png)
+
+| `current` | `days` | `hours` | `sun` | `moon` | `values` |
+|---|---|---|---|---|---|
+| ![current](../images/plugins/weather/current.png) | ![days](../images/plugins/weather/days.png) | ![hours](../images/plugins/weather/hours.png) | ![sun](../images/plugins/weather/sun.png) | ![moon](../images/plugins/weather/moon.png) | ![values](../images/plugins/weather/values.png) |
 
 ## Configuration
 
@@ -37,6 +41,7 @@ All widgets are for image displays.
 - `hours`: today's temperature as a line with the precipitation probability as bars. The fill names the type: rain shaded, snow hatched, a mixed hour solid. The heading names the fill patterns, the dashed line marks now. Args: `mark` (`none`, `min`, `max`, `both`) labels the lowest and the highest temperature; default `none`. `legend: false` drops the three fill entries, so a short cell keeps the room for the plot.
 - `sun`: a half-ellipse arc from sunrise to sunset, the two glyphs and local times at its ends, and the day length above it. A dot marks now. Outside daylight the heading reads `Night`, `Polar night` or `Midnight sun`.
 - `moon`: one of 28 phase glyphs beside the localised phase name and the illuminated share. The phase counts the synodic month from the new moon of 6 January 2000, 18:14 UTC.
+- `values`: the selected values as tiles in a wide cell and as a list in a narrow or tall cell. Args: `title` names the heading; an empty title draws none. `values` is the ordered list of value keys; the order is the priority, so the last values drop first when the cell is too small. `forecast` and `condition-key` are not widget keys. Example: `{title: Wetter, values: [temperature, condition, humidity, precipitation-probability]}`.
 
 An event is a contiguous run of hours with at least 0.1 mm. Open-Meteo gives precipitation as water equivalent, so snow counts too. An hour with rain and snow is mixed. The plugin decides about the event at render time, so an old forecast still says when a running event ends.
 
@@ -78,6 +83,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `wind` | number | km/h | 1 | now |
 | `beaufort` | number | Bft | 0 | wind force |
 | `condition` | text | | | condition in the global language |
+| `condition-key` | enum | | | stable key for a plan condition, e.g. `clear`, `overcast` or `rain` |
 | `min-today` | number | °C | 1 | lowest today |
 | `max-today` | number | °C | 1 | highest today |
 | `sunrise` | timestamp | | | today |
@@ -90,3 +96,7 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 
 `paperboy` formats the numbers and the timestamps; the plugin never pads or
 aligns them.
+
+A plan can show a page while `weather/condition-key` is one of `rain`, `snow`
+or another stable key ([ADR 0127](../adr/0127-plan-conditions-are-values.md)).
+The text value `condition` keeps the localized condition of a text page.

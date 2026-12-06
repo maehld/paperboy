@@ -4,6 +4,10 @@ Shows data from [evcc](https://evcc.io) over its REST API: live values from `/ap
 
 ## Screenshots
 
+The example page `werte-kurz` composes evcc and weather values as tiles:
+
+![The values page](../images/plugins/evcc/page-werte-kurz.png)
+
 The example page `energie` shows the current energy flow with the site values
 and the charging point. `energie-woche` shows the flow and the balance of this
 week in kWh; `ertrag` compares the energy history of today, yesterday, the week,
@@ -42,7 +46,7 @@ the month and the year:
 - `forecast`: solar forecast as an area and the grid price as steps for the next `hours` (default 24). Image only.
 - `history`: energy totals for today, yesterday, this week (from Monday), last week, this month, last month and this year. Args: `source` (`pv` default, `battery`, `loadpoint`, `grid` or `home`), `metric` (`energy` default, or `return` for the battery's discharge and the grid's export) and `index` (the loadpoint of `/api/state`, default 0). The values come from evcc's energy history (`/api/history/energy`, one request per group with day buckets), so a year is one request; the long periods drop first when the cell is too small. The battery and the grid show the charged or discharged, imported or exported energy, the loadpoint its charged energy.
 - `chart`: one series as bars, with the same `source`, `metric` and `index`. `period` selects what the bars are: `today` and `yesterday` one hour each, `week` and `last_week` one day each, `month` and `last_month` one day each, `year` (default) and `last_year` one month each. The heading names the series and the period, the value at the top right is the sum of the bars, the kWh axis stands on the right. Long labels thin out when the cell is narrow; a value dial is not drawn on the bars. Image only.
-- `values`: the values evcc reports in `/api/state` and its energy history, one row each with a label and a value. `values` selects them (a list, one check box per entry in the editor), `columns` (`1` to `4`, default 1) puts several next to each other for a wide, flat cell. The entries that do not fit are left out.
+- `values`: the values evcc reports in `/api/state` and its energy history, with a label and a value each. `values` selects them (a list, one check box per entry in the editor); the order is the priority. `title` names the heading; an empty title draws none. A wide cell uses tiles and a narrow or tall cell a list ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The last values drop first when the cell is too small. `columns` stays accepted for older pages and no longer changes the layout.
 
 | `values` key | Shows |
 |---|---|

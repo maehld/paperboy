@@ -65,6 +65,7 @@ at least two pixels. The page's `padding` and `rule` still come from
 | Component | Shape |
 |---|---|
 | `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers |
+| `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero |
@@ -78,6 +79,16 @@ at least two pixels. The page's `padding` and `rule` still come from
 A component draws into an `image.Rectangle` and returns whether it drew. It
 does not import `sdk/plugin`, so it knows no widget request, no language and
 no unit. The plugin formats the strings and passes them in.
+
+`Values` takes an ordered list of facts, each with a label, a formatted value
+and a text flag. A number uses the `Title` role and a text value the `Detail`
+role. The component takes the largest role that fits every selected value. A
+wide cell draws tiles; four values take 2 × 2, six take 3 × 2 and eight take
+4 × 2. A tile grid needs its minimum width; otherwise it falls back to a list.
+A narrow or tall cell and more than eight values draw a list. When even the
+smallest role does not fit, the last values drop first. An empty `title` draws
+no header; a set title draws one. The component has no `density`, `columns` or
+font-size argument ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 
 `DrawBattery` takes a `Battery` with the charge as a fraction, a missing
 reading, a charging mark and a level. A stroke of zero follows the height. The
@@ -119,9 +130,10 @@ the same dot with `DrawMark`.
 
 ## Which plugins use it
 
-[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget.
+[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget and `Values` for
+its value lists.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
-[`weather`](../plugins/weather.md) uses `DrawHero` and `DrawTrend`.
+[`weather`](../plugins/weather.md) uses `DrawHero`, `DrawTrend` and `Values`.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring
 style, `DrawProgressRing`.
 The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
@@ -133,10 +145,11 @@ header gauges on one side, the battery of the flow diagram on the other.
 lists. [`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
 secondary ink. [`prusalink`](../plugins/prusalink.md) uses the scale, the
 progress ring, the meter and the secondary ink.
+[`vicare`](../plugins/vicare.md) uses the scale and `Values`.
 [`calendar`](../plugins/calendar.md) uses the scale in the agenda and the week
 view; the month grid stays custom. [`timetable`](../plugins/timetable.md) uses
-the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the
-scale for its reading, graph and value rows. Its trend arrows, target band and
+the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the scale,
+`Values`, its graph and value rows. Its trend arrows, target band and
 child-friendly smileys stay custom
 ([ADR 0176](../adr/0176-child-friendly-signs.md)).
 [`unifi`](../plugins/unifi.md) uses `Tiles` for its network status and
@@ -176,7 +189,8 @@ draws no selection, because the tap names the option.
 
 [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md) (the
 design language, extended by [ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)
-with `Tiny`) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
+with `Tiny`) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
+values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) ·
 [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (the action view), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the selection), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (the active option) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·

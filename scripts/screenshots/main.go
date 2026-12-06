@@ -46,8 +46,8 @@ import (
 // pageShots maps a plugin to the example pages its documentation shows. A page
 // that ends in .lcd2004 is a text page for the 20x4 display.
 var pageShots = map[string][]string{
-	"weather":    {"wetter", "himmel"},
-	"evcc":       {"energie", "energie-woche", "ertrag"},
+	"weather":    {"wetter", "himmel", "werte-kurz"},
+	"evcc":       {"energie", "energie-woche", "ertrag", "werte-kurz"},
 	"calendar":   {"kalender", "woche", "geburtstage", "geburtstage.lcd2004"},
 	"departures": {"abfahrten", "abfahrten.lcd2004"},
 	"pokedex":    {"pokemon"},
@@ -83,6 +83,7 @@ var widgetArgs = map[string]map[string]string{
 	"paperboy/title":      {"title": "Übersicht"},
 	"timetable/week":      {"child": "anna"},
 	"weather/hours":       {"mark": "both"},
+	"weather/values":      {"title": "Wetter"},
 }
 
 // plugins are the shipped plugins: the directories under plugins/cmd/ with a

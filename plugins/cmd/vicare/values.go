@@ -203,6 +203,13 @@ func (v *vicare) valueFact(key string, circuit int) (fact, bool) {
 	return fact{}, false
 }
 
+// textValueKeys are the values that name text rather than a number, so the
+// shared values widget draws them in the detail role.
+var textValueKeys = map[string]bool{
+	"burner": true, "program": true, "state": true, "error": true,
+	"model": true, "updated": true,
+}
+
 // Values answers the declared values of a text page from the last snapshot
 // (ADR 0111). A value the device did not report becomes a dash.
 func (v *vicare) Values(req *plugin.Request) (map[string]plugin.Value, error) {

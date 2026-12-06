@@ -203,8 +203,9 @@ func (e *evcc) Describe() plugin.Description {
 			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 120, MinHeight: 40,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 1}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
+					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: []any{"pv", "home", "grid", "battery"}, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(e.lang)},
-					"columns": {Type: "int", Default: 1, Description: "values next to each other: 1 to 4", Enum: []any{1, 2, 3, 4}},
+					"columns": {Type: "int", Default: 1, Description: "kept for older pages; the cell decides the layout", Enum: []any{1, 2, 3, 4}},
 				}},
 			{Widget: "chart", Title: "Energy chart", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 100,
 				Sizes: []plugin.Span{{Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}},

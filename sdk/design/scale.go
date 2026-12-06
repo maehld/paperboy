@@ -1,6 +1,6 @@
 // Package design is the drawing language of Paperboy's widgets: a page-wide
-// type scale and the shapes that many plugins repeat, such as tiles, hero
-// elements, trend charts and meters.
+// type scale and the shapes that many plugins repeat, such as value lists,
+// tiles, hero elements, trend charts and meters.
 //
 // The package draws into a rectangle and returns whether it drew. A plugin
 // keeps the cell, the data and the decision what to show; it can use one

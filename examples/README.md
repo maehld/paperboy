@@ -42,6 +42,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   first loadpoint for today, yesterday, the week, the month and the year.
 - `werte.yaml` - evcc values: today's energy, meter readings and charging
   statistics as lists, without a graph.
+- `werte-kurz.yaml` - weather and evcc values as tiles: two wide cells of four
+  values each, with a heading per source.
 - `abfahrten.yaml` - real-time departures; `abfahrten.lcd2004.yaml` lists the
   stop and the departures with clock times on 20×4.
 - `glukose.yaml` - the glucose reading next to the day with the numbers of the
