@@ -70,6 +70,14 @@ func TestTileHierarchyFollowsTheCell(t *testing.T) {
 		t.Fatalf("sticky tile: %+v ok=%v, want a value at least the detail role", p, ok)
 	}
 
+	// The Sticky Übersicht tile is 190 x 75 after the reduced internal gap. It
+	// keeps a Tiny label above a larger value.
+	overview := NewScale(16*236.0/72, 75)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 190, 75), overview)
+	if !ok || !p.showLabel || p.labelSize != overview.Tiny || p.valueSize <= p.labelSize {
+		t.Fatalf("sticky overview tile: %+v ok=%v, want a tiny label below the value", p, ok)
+	}
+
 	e1001 := NewScale(16*1.40625*125.0/72, 71)
 	p, ok = planTile(stickyTile, image.Rect(0, 0, 170, 71), e1001)
 	if !ok || !p.showLabel || p.labelSize != e1001.Micro || p.valueSize <= p.labelSize {
@@ -105,10 +113,19 @@ func TestTileDropsTheLabelBeforeTheValueFloor(t *testing.T) {
 	if p.valueSize < s.Detail {
 		t.Fatalf("value %v fell below the readable floor %v", p.valueSize, s.Detail)
 	}
-	// A 72 px tile at the Sticky scale has no room for a label and a readable
-	// value, so only the value stays.
+	// A 72 px tile at the Sticky scale has no room for a label and a value
+	// above 1.1 times it, so only the value stays.
 	if p.showLabel {
 		t.Fatalf("a 72 px Sticky tile kept a label: %+v", p)
+	}
+}
+
+// A tile without a value drops its detail before it gives up.
+func TestTileDropsDetailWithoutAValue(t *testing.T) {
+	s := NewScale(20, 35)
+	p, ok := planTile(Tile{Label: "Status", Detail: "offline"}, image.Rect(0, 0, 200, 35), s)
+	if !ok || !p.showLabel || p.showDetail {
+		t.Fatalf("label with detail: %+v ok=%v, want the label without the detail", p, ok)
 	}
 }
 
@@ -253,6 +270,29 @@ func TestHeroShrinksForTheNote(t *testing.T) {
 	}
 	if p.s.Hero > s.Hero {
 		t.Fatalf("the hero grew beyond the display scale: %v > %v", p.s.Hero, s.Hero)
+	}
+}
+
+// The Sticky Übersicht hero keeps its condition and the next event. Its text
+// area beside the 123 px icon is 238 x 142 px; the optional details drop first.
+func TestHeroKeepsConditionAndNoteOnTheStickyOverview(t *testing.T) {
+	h := Hero{
+		Value:       "12,4",
+		Unit:        "°C",
+		Caption:     "Teilweise bewölkt",
+		Details:     []string{"gefühlt 11° · Wind 3", "16°/7°"},
+		Note:        "Schnee ab 01:00, ca. 3 h",
+		KeepCaption: true,
+	}
+	s := NewScale(16*236.0/72, 142)
+	r := image.Rect(0, 0, 238, 142)
+	p, ok := planHeroFloor(h, r, s, 0, true, true, 0)
+	if !ok || !p.showCap || !p.showNote || p.details != 0 {
+		t.Fatalf("sticky hero: %+v ok=%v, want the condition and the note without details", p, ok)
+	}
+	img := render.NewCanvas(238, 142, 4)
+	if !DrawHero(img, img.Rect, h, s) || ink(img) == 0 {
+		t.Fatal("the sticky hero did not draw")
 	}
 }
 

@@ -26,22 +26,27 @@ six pixels. The value is the important part of a tile.
    therefore keeps the row count of the old point layout. The `lines` and
    `count` arguments stay as overrides and shrink from that role.
 2. `design.Tiles` puts the value first. A tall tile shows a `Detail` label
-   above the `Title` value. A short tile uses the `Micro` label.
-3. A tile value never shrinks below a readable floor while its label stays.
-   The floor is `Micro` and at least 1.1 times the label size. The tile drops
-   its detail first, then the label, and only then uses the free height for a
-   larger value. The value stays at most `Title`.
-4. The Sticky example page pins seven agenda rows in a variant
+   above the `Title` value. A shorter tile shrinks the label to `Micro` or
+   `Tiny`. It drops the label only when no value above 1.1 times the label
+   fits.
+3. A tile value never shrinks below 1.1 times its label while the label
+   stays. The tile drops its detail first, then shrinks the label role, then
+   drops the label, and only then uses the free height for a larger value.
+   The value stays at most `Title`. A tile without a value drops its detail
+   before it gives up.
+4. `evcc/site` uses a third of the page padding as the internal tile gap. A
+   2 × 2 Sticky tile therefore holds a `Tiny` label above a readable value.
+5. The Sticky example page pins seven agenda rows in a variant
    (`uebersicht.sticky.yaml`). The shared page keeps the default fill for the
    larger panels.
-5. e1001 and e1003 keep the `Body` rows and the `Title` values. Their cells
+6. e1001 and e1003 keep the `Body` rows and the `Title` values. Their cells
    are taller than 120 pt, so the compact role does not apply.
 
 ## Consequences
 
 - The Sticky Übersicht and Abfahrten show as many rows as before, at a
-  compact type. The evcc site tiles on the Sticky show only values; the cell
-  cannot hold a label and a readable value at the same time.
+  compact type. The evcc site tiles on the Sticky keep PV, Haus, Netz and
+  Akku as small labels above readable values.
 - A short tile without a label uses its full height for the value. A label
   therefore never sits over a tiny value.
 - The protocol does not change. Every plugin that imports `sdk/design` raises

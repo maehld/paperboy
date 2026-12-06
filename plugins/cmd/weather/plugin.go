@@ -457,8 +457,9 @@ func (w *weather) currentHero() design.Hero {
 				w.t("Wind", "wind"), c.Beaufort),
 			fmt.Sprintf("%s/%s", w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min)),
 		},
-		Note: w.eventText(),
-		Icon: icon(c.Symbol),
+		Note:        w.eventText(),
+		KeepCaption: true,
+		Icon:        icon(c.Symbol),
 	}
 }
 

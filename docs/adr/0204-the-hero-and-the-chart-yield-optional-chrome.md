@@ -26,20 +26,23 @@ part, and the emphasized note lost its end too.
 2. `DrawHero` shrinks the type to fit the value, the label, the caption and
    the note. `Details` are ranks: the first line has the highest priority. A
    detail that still exceeds the cell width drops with the lower ranks
-   instead of getting an ellipsis. The height order stays: details, caption,
-   note.
+   instead of getting an ellipsis. The details drop first. A hero with
+   `KeepCaption` keeps its condition and note: when only they and the value
+   remain, it shrinks below 65 % of its roles to keep both. It does not drop
+   the condition to keep the note. `weather/current` sets the flag. A caption
+   or a note without the other still drops when the cell is too small.
 3. Hero and tile values stay within their role in the display's text scale,
    even when the cell grows. A page still sets no widget font size.
 4. `weather/current` passes the apparent temperature and the wind as the
    first detail and the day's range as the second. The next precipitation
-   stays the note.
+   stays the note, and `KeepCaption` keeps the condition on a short cell.
 
 ## Consequences
 
 - A larger text scale loses its legend and its time ticks first. The title
   and the value axis stay readable.
-- A narrow hero shrinks its type to keep the note. Wide optional details drop
-  as whole lines and never end in an ellipsis.
+- A narrow hero shrinks its type to keep the condition and the note. Wide
+  optional details drop as whole lines and never end in an ellipsis.
 - The weather hero shows the range only while the cell has room for it. The
   `days` widget still names the range.
 - The tests pin the chrome order of the chart and the rank order of the hero.

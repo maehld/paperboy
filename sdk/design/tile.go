@@ -82,18 +82,14 @@ type tilePlan struct {
 }
 
 // planTile resolves the sizes and the vertical placement of a tile. A tall
-// tile puts a Detail label above a Title value; a short tile uses the Micro
-// label. The detail falls first, then the label. The value never shrinks
-// below a readable floor while a label stays.
+// tile puts a Detail label above a Title value. A shorter tile shrinks the
+// label to Micro or Tiny before it drops it. The detail falls first. The
+// value never shrinks below 1.1 times its label.
 func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 	if inner.Empty() {
 		return tilePlan{}, false
 	}
-	p := tilePlan{labelSize: s.Micro, detailSize: s.Micro}
-	// A tall tile holds the full hierarchy: a Detail label over a Title value.
-	if float64(inner.Dy()) >= float64(lineHeight(s.Detail)+gap(s.Detail))+s.Title*1.05 {
-		p.labelSize = s.Detail
-	}
+	p := tilePlan{detailSize: s.Micro}
 	p.showLabel = t.Label != ""
 	p.showValue = t.Value != ""
 	p.showDetail = t.Detail != ""
@@ -115,42 +111,62 @@ func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 			add(int(math.Round(p.valueSize*1.05)), gap(p.labelSize))
 		}
 		if p.showDetail {
-			add(lineHeight(p.detailSize), gap(p.valueSize))
+			space := gap(p.labelSize)
+			if p.showValue {
+				space = gap(p.valueSize)
+			}
+			add(lineHeight(p.detailSize), space)
 		}
 		return h
 	}
-	// floor is the smallest value size that stays primary below a label.
-	floor := func(label bool) float64 {
-		if !label {
-			return render.MinSize
-		}
-		return max(s.Micro, p.labelSize*1.1, render.MinSize)
+	// A tall tile uses the Detail label. A shorter tile tries Micro, then Tiny.
+	// The detail drops within each role before the label shrinks.
+	roles := []float64{s.Micro, s.Tiny}
+	if float64(inner.Dy()) >= float64(lineHeight(s.Detail)+gap(s.Detail))+s.Title*1.05 {
+		roles = []float64{s.Detail}
 	}
-	// The label falls only when the value would drop below its floor. A tile
-	// without a value keeps its label and detail.
-	type parts struct{ label, value, detail bool }
+	if !p.showLabel {
+		roles = []float64{s.Tiny}
+	}
+	type parts struct {
+		labelSize                        float64
+		showLabel, showValue, showDetail bool
+	}
 	var candidates []parts
-	switch {
-	case p.showLabel && p.showValue:
-		candidates = append(candidates,
-			parts{true, true, p.showDetail},
-			parts{true, true, false},
-			parts{false, true, false})
-	case p.showValue:
-		candidates = append(candidates,
-			parts{false, true, p.showDetail},
-			parts{false, true, false})
-	default:
-		candidates = append(candidates, parts{p.showLabel, false, p.showDetail})
+	for _, role := range roles {
+		if p.showValue {
+			if p.showDetail {
+				candidates = append(candidates, parts{role, p.showLabel, true, true})
+			}
+			candidates = append(candidates, parts{role, p.showLabel, true, false})
+		} else if p.showDetail {
+			candidates = append(candidates,
+				parts{role, p.showLabel, false, true},
+				parts{role, p.showLabel, false, false})
+		} else {
+			candidates = append(candidates, parts{role, p.showLabel, false, false})
+		}
+	}
+	if p.showValue {
+		candidates = append(candidates, parts{0, false, true, false})
+	} else if p.showDetail {
+		candidates = append(candidates, parts{0, false, false, true})
 	}
 	for _, c := range candidates {
+		if !c.showLabel && !c.showValue && !c.showDetail {
+			continue
+		}
 		q := p
-		q.showLabel, q.showValue, q.showDetail = c.label, c.value, c.detail
+		q.labelSize = c.labelSize
+		q.showLabel, q.showValue, q.showDetail = c.showLabel, c.showValue, c.showDetail
 		q.valueSize = min(s.Title, float64(inner.Dy())/1.05)
 		for q.valueSize > render.MinSize && height(q) > inner.Dy() {
 			q.valueSize *= 0.94
 		}
-		if height(q) > inner.Dy() || (q.showValue && q.valueSize < floor(q.showLabel)) {
+		if height(q) > inner.Dy() || (q.showValue && q.valueSize < render.MinSize) {
+			continue
+		}
+		if q.showValue && q.showLabel && q.valueSize < q.labelSize*1.1 {
 			continue
 		}
 		q.valueHeight = int(math.Round(q.valueSize * 1.05))

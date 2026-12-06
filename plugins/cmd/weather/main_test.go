@@ -516,6 +516,9 @@ func TestCurrentHeroSplitsDetails(t *testing.T) {
 	if h.Value == "" || h.Caption == "" || h.Note == "" {
 		t.Fatalf("the hero lost its value, condition or next precipitation: %+v", h)
 	}
+	if !h.KeepCaption {
+		t.Fatal("the hero does not keep the condition on a short cell")
+	}
 }
 
 // TestValues checks the declared values of a text page: the readings stay

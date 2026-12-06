@@ -22,18 +22,18 @@ for the two-level panels:
 
 | Role | Factor | Use |
 |---|---|---|
-| `Tiny` | 0.55 | dense list metadata, "2 h ago" |
+| `Tiny` | 0.55 | dense list metadata, "2 h ago", a very short tile label |
 | `Micro` | 0.70 | axis ticks, footnotes, "since 14:20", a short tile label |
 | `Detail` | 0.85 | details, a tall tile label |
 | `Body` | 1.00 | list rows, normal text |
 | `Title` | 1.25 | widget title, tile value |
 | `Hero` | 2.40–2.80 | the one large value |
 
-The roles mostly follow the page, not the cell height. A tile label is the
-exception: a short tile uses `Micro` and a tall tile `Detail`. Hero and tile
-values never exceed their role in the display's text scale. A tile value may
-shrink or the label drops to keep the value readable. A page does not set a
-widget font size. A plugin that ignores the scale can still use `render.Text`
+The roles mostly follow the page, not the cell height. Two helpers follow the
+cell: a tile label shrinks from `Detail` to `Micro` or `Tiny`, and `RowSize`
+selects the list row role. Hero and tile values never exceed their role in the
+display's text scale. A tile value stays above 1.1 times its label; the label
+shrinks before it drops. A page does not set a widget font size. A plugin that ignores the scale can still use `render.Text`
 directly. A chart is another exception: `DrawTrend` caps its title row at 0.16
 of the cell height and its axis at 0.7 of that title. A short cell keeps room
 for the plot, a tall cell keeps the scale
@@ -46,8 +46,9 @@ more room; below 20 × 20 px the chart gives up
 ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
 
 `Tiny` is the second line of a dense list, such as an age, an author or a feed
-name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It is not for a
-tile label or a chart annotation.
+name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
+a tile label on a very short tile, such as the Sticky site tiles. It is not for
+a chart annotation.
 
 `RowSize` selects the row role of a cell. A cell below 120 pt uses `Micro`, a
 taller cell `Body`. A compact cell therefore keeps the row count of the old
@@ -88,15 +89,18 @@ never gets two spellings. The package lives in
 
 Components drop optional content before they shrink type. A label and its
 value keep a gap; the label ellipsizes rather than collide with the value. A
-tile drops its detail line, then drops its label before the value shrinks
-below the readable floor. A value without a label takes the free height up to
-`Title`, so the value stays primary on a short tile
-([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A hero drops its details from the bottom, then the
-caption, then the note. A hero treats the details as ranks: the first line has
-the highest priority. It shrinks the type to fit the value, the label, the
+tile drops its detail line, then shrinks its label from `Detail` to `Micro`
+or `Tiny`. It drops the label only when no value above 1.1 times the label
+fits. A value without a label takes the free height up to `Title`
+([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A hero drops its
+details from the bottom. A hero treats the details as ranks: the first line
+has the highest priority. It shrinks the type to fit the value, the label, the
 caption and the note. A detail that still does not fit the width drops with the
-lower ranks instead of getting an ellipsis. While details, caption or note
-remain, a hero never shrinks below 65 % of its roles. It drops a line instead.
+lower ranks instead of getting an ellipsis. While an optional detail remains, a
+hero never shrinks below 65 % of its roles. A hero with `KeepCaption` holds
+its condition and note: when only they and the value remain, it may shrink
+further to keep both
+([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
 A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
@@ -108,7 +112,7 @@ at least two pixels. The page's `padding` and `rule` still come from
 
 | Component | Shape |
 |---|---|
-| `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile drops the label to keep the value readable |
+| `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile shrinks the label to Micro or Tiny, and to nothing only when no readable value fits below it |
 | `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |

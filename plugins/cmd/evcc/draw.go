@@ -133,10 +133,12 @@ func (e *evcc) site(w plugin.WidgetRequest, img *image.Paletted) error {
 		cols = 4
 	}
 	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
+	// A 2x2 tile has little room: the page padding would leave no space for a
+	// label and a readable value, so the internal gap is a third of it.
 	if !design.Tiles(img, img.Rect, tiles, s, design.TileOptions{
 		Columns: cols,
 		Divider: true,
-		Gap:     w.Style.Padding,
+		Gap:     max(w.Style.Padding/3, 2),
 		Rule:    max(w.Style.Rule, 1),
 	}) {
 		return plugin.TooSmall(w)

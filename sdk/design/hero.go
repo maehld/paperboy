@@ -18,11 +18,14 @@ type Hero struct {
 	Details []string
 	// Note is one emphasized line below the details, for a warning or the
 	// next event.
-	Note  string
-	Icon  *render.Mask
-	Meter *Meter
-	Align render.Align
-	Rule  int
+	Note string
+	// KeepCaption keeps the caption and the note on a short cell. The hero
+	// shrinks below its usual floor instead of dropping either.
+	KeepCaption bool
+	Icon        *render.Mask
+	Meter       *Meter
+	Align       render.Align
+	Rule        int
 }
 
 // heroFitFloor is the smallest share of a role a hero may use while optional
@@ -73,6 +76,14 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 			return drawHero(dst, textR, h, p)
 		}
 	}
+	// A hero that keeps its caption holds the condition and the note. When
+	// only they and the value remain, it shrinks below its usual floor
+	// instead of dropping a line.
+	if h.KeepCaption && h.Caption != "" && h.Note != "" {
+		if p, ok := planHeroFloor(h, textR, s, 0, true, true, 0); ok {
+			return drawHero(dst, textR, h, p)
+		}
+	}
 	if h.Caption != "" {
 		if p, ok := planHero(h, textR, s, 0, false, h.Note != ""); ok {
 			return drawHero(dst, textR, h, p)
@@ -88,6 +99,13 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 
 // planHero resolves a hero with the given number of details.
 func planHero(h Hero, r image.Rectangle, s Scale, details int, caption, note bool) (heroPlan, bool) {
+	return planHeroFloor(h, r, s, details, caption, note, heroFitFloor)
+}
+
+// planHeroFloor is planHero with an explicit share below which the hero drops
+// an optional line. A floor of zero keeps the caption and the note and shrinks
+// the type instead.
+func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, note bool, floor float64) (heroPlan, bool) {
 	details = max(min(details, len(h.Details)), 0)
 	caption = caption && h.Caption != ""
 	note = note && h.Note != ""
@@ -160,7 +178,7 @@ func planHero(h Hero, r image.Rectangle, s Scale, details int, caption, note boo
 		}
 		// Drop content before the type falls below the floor. A shorter
 		// hero reads better than a page of tiny details.
-		if f < heroFitFloor && (details > 0 || caption || note) {
+		if f < floor && (details > 0 || caption || note) {
 			return heroPlan{}, false
 		}
 		cur = cur.Scaled(f)

@@ -747,9 +747,14 @@ func (d testDisplay) style() plugin.Style {
 // cell is the pixel rectangle of a widget that spans cols x rows of the 6 x 8
 // reference grid below the status bar.
 func (d testDisplay) cell(cols, rows int) (int, int) {
+	return d.cellOn(cols, rows, 8)
+}
+
+// cellOn is cell on a page with gridRows rows, such as the 6 x 7 Übersicht.
+func (d testDisplay) cellOn(cols, rows, gridRows int) (int, int) {
 	status := int(math.Round(24 * d.ppi / 72))
 	gridH := d.height - status
-	return d.width * cols / 6, gridH * rows / 8
+	return d.width * cols / 6, gridH * rows / gridRows
 }
 
 // manyEvents writes n timed events on one day, each with a location.
@@ -811,21 +816,22 @@ func TestAgendaExampleCells(t *testing.T) {
 	}
 
 	cells := []struct {
-		name   string
-		widget string
-		cols   int
-		rows   int
-		args   map[string]any
+		name     string
+		widget   string
+		cols     int
+		rows     int
+		gridRows int
+		args     map[string]any
 	}{
-		{"kalender", "agenda", 3, 8, map[string]any{"location": true}},
-		{"uebersicht", "agenda", 3, 4, nil},
-		{"geburtstage", "birthdays", 4, 8, nil},
-		{"geburtstage-agenda", "agenda", 2, 8, map[string]any{"days": 3, "empty": false, "age": true, "calendars": []any{"Privat"}}},
+		{"kalender", "agenda", 3, 8, 8, map[string]any{"location": true}},
+		{"uebersicht", "agenda", 3, 4, 7, nil},
+		{"geburtstage", "birthdays", 4, 8, 8, nil},
+		{"geburtstage-agenda", "agenda", 2, 8, 8, map[string]any{"days": 3, "empty": false, "age": true, "calendars": []any{"Privat"}}},
 	}
 	for _, d := range agendaDisplays {
 		for _, c := range cells {
 			t.Run(d.name+"/"+c.name, func(t *testing.T) {
-				w, h := d.cell(c.cols, c.rows)
+				w, h := d.cellOn(c.cols, c.rows, c.gridRows)
 				img := render.NewCanvas(w, h, d.levels)
 				req := &plugin.Request{Now: p.now, Page: plugin.PageInfo{PPI: d.ppi}}
 				widget := plugin.WidgetRequest{Widget: c.widget, Width: w, Height: h, Style: d.style(), Args: c.args}
