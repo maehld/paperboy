@@ -525,6 +525,31 @@ func TestProgressRing(t *testing.T) {
 	}
 }
 
+func TestProgressRingUnitGap(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		diameter float64
+		scale    Scale
+		value    string
+		unit     string
+	}{
+		{"e1001", 118, NewScale(39.17, 197), "25", "Tage"},
+		{"e1003", 400, NewScale(80.17, 664), "25", "Tage"},
+		{"percent", 160, NewScale(16, 160), "100", "%"},
+	} {
+		p := layoutRingValue(c.diameter, c.value, c.unit, c.scale)
+		if p.space < 2 {
+			t.Errorf("%s: unit gap = %d, want at least 2", c.name, p.space)
+		}
+		if p.space < int(p.valueSize*0.1) {
+			t.Errorf("%s: unit gap = %d at value size %.1f, want a tenth of it", c.name, p.space, p.valueSize)
+		}
+		if p.width > int(c.diameter*0.7) {
+			t.Errorf("%s: group width = %d does not fit the opening", c.name, p.width)
+		}
+	}
+}
+
 func TestMuted(t *testing.T) {
 	if got := Muted(render.NewCanvas(1, 1, 2)); got != render.Black {
 		t.Fatalf("one-bit muted is %v", got)

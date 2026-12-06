@@ -97,7 +97,9 @@ No arguments. Use it where the progress matters more than the temperatures.
 
 The nozzle and the bed as a number each, with the target after a slash. A
 gauge below shows the current heat against the scale of the heater: 300 °C for
-the nozzle and 120 °C for the bed. A tick marks the target.
+the nozzle and 120 °C for the bed. A tick marks the target. The label keeps a
+gap to its value. The value falls back to a smaller role before the label is
+cut; a value that still does not fit shrinks, and the label ellipsizes.
 
 No arguments.
 

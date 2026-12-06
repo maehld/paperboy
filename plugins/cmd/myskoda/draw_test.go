@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -186,5 +187,134 @@ func TestProfileListLimit(t *testing.T) {
 	}
 	if got := len(m.profileList(99)); got != 2 {
 		t.Fatalf("max 99: %d", got)
+	}
+}
+
+// testDisplay is one example display type: its panel, the text scale of its
+// view distance and the derived page style (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var myskodaDisplays = []testDisplay{
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+// style is the page style Paperboy derives for the display.
+func (d testDisplay) style() plugin.Style {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Style{
+		Padding: max(int(math.Round(0.28*base)), 2),
+		Rule:    max(int(math.Round(0.04*base)), 1),
+		TextPx:  base,
+	}
+}
+
+// pageCell is the pixel rectangle of a widget that spans cols x rows of the
+// 6 x 8 reference grid below the status bar.
+func (d testDisplay) pageCell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	return d.width * cols / 6, (d.height - status) * rows / 8
+}
+
+// previewCell is the same span in the widget preview, which uses the whole
+// display height.
+func (d testDisplay) previewCell(cols, rows int) (int, int) {
+	return d.width * cols / 6, d.height * rows / 8
+}
+
+// renderAt draws one widget into a cell of the display.
+func renderAt(t *testing.T, m *myskoda, name string, d testDisplay, width, height int) *image.Paletted {
+	t.Helper()
+	m.req.Page = plugin.PageInfo{Width: d.width, Height: d.height, PPI: d.ppi}
+	img := render.NewCanvas(width, height, d.levels)
+	w := plugin.WidgetRequest{Widget: name, Width: width, Height: height, Style: d.style()}
+	if err := m.Render(m.req, w, img); err != nil {
+		t.Fatalf("%s %dx%d: %v", name, width, height, err)
+	}
+	return img
+}
+
+// rectHasInk reports whether a part of the canvas holds a non-white pixel.
+func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
+	white := uint8(len(img.Palette) - 1)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The battery stays inside its cell at the example view distances: the facts
+// start at the top edge and drop from the bottom instead. The 6 x 2 preview is
+// the flat case from the docs, the 2 x 3 span the cell of the auto page.
+func TestBatteryFitsTheCellAtTheViewDistance(t *testing.T) {
+	for _, d := range myskodaDisplays {
+		t.Run(d.name, func(t *testing.T) {
+			m := testPlugin(t, "enyaq.json")
+			pw, ph := d.previewCell(6, 2)
+			cw, ch := d.pageCell(2, 3)
+			for _, c := range []struct {
+				name   string
+				width  int
+				height int
+			}{
+				{"preview", pw, ph},
+				{"page", cw, ch},
+			} {
+				w, h := c.width, c.height
+				img := renderAt(t, m, "battery", d, w, h)
+				if rectHasInk(img, image.Rect(0, 0, w, 1)) {
+					t.Errorf("%s %dx%d: the top row is clipped", c.name, w, h)
+				}
+				if rectHasInk(img, image.Rect(0, h-1, w, h)) {
+					t.Errorf("%s %dx%d: the bottom row is clipped", c.name, w, h)
+				}
+				if !rectHasInk(img, img.Rect) {
+					t.Errorf("%s %dx%d: the cell stayed empty", c.name, w, h)
+				}
+			}
+		})
+	}
+}
+
+// The location leaves the coordinates their room, so the bottom page edge
+// stays white.
+func TestLocationFitsTheCellAtTheViewDistance(t *testing.T) {
+	for _, d := range myskodaDisplays {
+		t.Run(d.name, func(t *testing.T) {
+			m := testPlugin(t, "enyaq.json")
+			w, h := d.pageCell(3, 3)
+			img := renderAt(t, m, "location", d, w, h)
+			if rectHasInk(img, image.Rect(0, 0, w, 1)) {
+				t.Errorf("%dx%d: the top row is clipped", w, h)
+			}
+			if rectHasInk(img, image.Rect(0, h-1, w, h)) {
+				t.Errorf("%dx%d: the bottom row is clipped", w, h)
+			}
+			if !rectHasInk(img, img.Rect) {
+				t.Errorf("%dx%d: the cell stayed empty", w, h)
+			}
+		})
+	}
+}
+
+// A fact keeps its own text when the addition does not leave room: the state
+// drops before it starts, the power after it.
+func TestFactKeepsItsTextBeforeTheAddition(t *testing.T) {
+	img := render.NewCanvas(126, 50, 2)
+	drawFacts(img, img.Rect, []fact{{text: "Lädt", size: 39.17, bold: true, right: "20,2 kW"}}, 4)
+	if !rectHasInk(img, image.Rect(0, 0, 20, 50)) {
+		t.Fatal("the fact text is missing")
+	}
+	if rectHasInk(img, image.Rect(90, 0, 126, 50)) {
+		t.Error("the addition kept its room and clipped the text")
 	}
 }

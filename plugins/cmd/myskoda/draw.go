@@ -59,7 +59,15 @@ func drawFacts(img *image.Paletted, r image.Rectangle, facts []fact, gap int) in
 		}
 		rightW := 0
 		if f.right != "" {
+			// The text keeps the first place on its line; the addition
+			// drops before the text loses its room.
 			rightW = render.Measure(f.right, size, f.bold) + gap*2
+			if f.text != "" && render.Measure(f.text, size, f.bold)+gap*2 > r.Dx()-rightW {
+				rightW = 0
+				f.right = ""
+			}
+		}
+		if f.right != "" {
 			render.TextAt(img, f.right, r.Max.X, y+int(size), size, f.bold, color.Black, render.Right)
 		}
 		render.Text(img, f.text, r.Min.X, y+int(size), render.Style{Size: size, Bold: f.bold, Shrink: true},
@@ -81,7 +89,6 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 	soc, hasSoC := m.soc()
 
 	facts := m.batteryFacts(w, scale)
-	factsH := factsHeight(facts, gap)
 	labelH := int(scale.Detail * 1.05)
 	barH := max(int(scale.Body*0.35), rule*2+4)
 	wide := b.Dx() >= b.Dy()*13/10
@@ -103,14 +110,19 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 			bar := image.Rect(b.Min.X, y+labelH+int(big)+gap, b.Min.X+meterW, y+labelH+int(big)+gap+barH)
 			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, rule)
 		}
+		facts = fitFacts(facts, b.Dy(), gap)
+		factsH := factsHeight(facts, gap)
 		right := image.Rect(b.Min.X+meterW+gap*2, b.Min.Y+(b.Dy()-factsH)/2, b.Max.X, b.Max.Y)
 		drawFacts(img, right, facts, gap)
 		return nil
 	}
 
-	// Tall cell: meter above the facts.
+	// Tall cell: meter above the facts. The meter keeps its room; facts that
+	// do not fit drop from the bottom.
 	big := min(scale.Hero, min(float64(b.Dy())*0.35, float64(b.Dx())*0.55))
 	big = max(big, scale.Body)
+	facts = fitFacts(facts, b.Dy()-(labelH+int(big)+gap+barH+gap), gap)
+	factsH := factsHeight(facts, gap)
 	groupH := labelH + int(big) + gap + barH + gap + factsH
 	y := b.Min.Y + max((b.Dy()-groupH)/2, 0)
 	render.Text(img, m.t("Akku", "Battery"), b.Min.X, y+int(scale.Detail*0.95), render.Style{Size: scale.Detail}, b.Dx(), color.Black, render.Left)
@@ -123,6 +135,30 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 	top += barH + gap
 	drawFacts(img, image.Rect(b.Min.X, top, b.Max.X, b.Max.Y), facts, gap)
 	return nil
+}
+
+// fitFacts keeps the longest prefix of facts that fits maxHeight.
+func fitFacts(facts []fact, maxHeight, gap int) []fact {
+	if maxHeight <= 0 {
+		return nil
+	}
+	out := make([]fact, 0, len(facts))
+	h := 0
+	for _, f := range facts {
+		if f.text == "" && f.right == "" {
+			continue
+		}
+		line := int(max(f.size, render.MinSize) * 1.15)
+		if len(out) > 0 {
+			line += gap
+		}
+		if h+line > maxHeight {
+			break
+		}
+		h += line
+		out = append(out, f)
+	}
+	return out
 }
 
 // factsHeight is the height of the facts stack drawFacts needs.
@@ -329,6 +365,10 @@ func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) erro
 		return nil
 	}
 	y := b.Min.Y
+	coordsH := 0
+	if p.GPS != nil && w.Arg().Bool("coords", true) {
+		coordsH = int(scale.Micro * 1.25)
+	}
 	if p.State == "IN_MOTION" {
 		render.Text(img, m.t("Unterwegs", "In motion"), b.Min.X, y+int(scale.Body),
 			render.Style{Size: scale.Body, Bold: true}, b.Dx(), color.Black, render.Left)
@@ -340,7 +380,13 @@ func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) erro
 		}
 		size := scale.Body
 		step := int(size * 1.15)
-		room := max((b.Dy()-y+b.Min.Y-gap*2)/max(step, 1), 1)
+		// The coordinates keep their room, so the last line stays inside
+		// the cell. The address gives up lines, then the age.
+		reserved := coordsH
+		if coordsH > 0 {
+			reserved += gap
+		}
+		room := max((b.Max.Y-y-reserved)/max(step, 1), 1)
 		if room > 3 {
 			room = 3
 		}
@@ -355,13 +401,14 @@ func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) erro
 		}
 		y += len(lines)*step + gap
 	}
-	if gps := p.GPS; gps != nil && w.Arg().Bool("coords", true) {
+	if coordsH > 0 && y+coordsH <= b.Max.Y {
+		gps := p.GPS
 		coords := m.num(gps.Latitude, 4) + ", " + m.num(gps.Longitude, 4)
 		render.Text(img, coords, b.Min.X, y+int(scale.Micro), render.Style{Size: scale.Micro, Shrink: true},
 			b.Dx(), color.Black, render.Left)
-		y += int(scale.Micro * 1.25)
+		y += coordsH
 	}
-	if age := m.captured(p.Captured); age != "" {
+	if age := m.captured(p.Captured); age != "" && y+int(scale.Tiny*1.25) <= b.Max.Y {
 		render.Text(img, age, b.Min.X, y+int(scale.Tiny), render.Style{Size: scale.Tiny, Shrink: true},
 			b.Dx(), color.Black, render.Left)
 	}

@@ -503,3 +503,80 @@ func TestTooSmallCell(t *testing.T) {
 		t.Errorf("countdown in a 10x10 cell: error = %v, want ErrTooSmall", err)
 	}
 }
+
+// testDisplay is one example display type: its panel, the text scale of its
+// view distance and the derived page style (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var countdownDisplays = []testDisplay{
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+// style is the page style Paperboy derives for the display.
+func (d testDisplay) style() plugin.Style {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Style{
+		Padding: max(int(math.Round(0.28*base)), 2),
+		Rule:    max(int(math.Round(0.04*base)), 1),
+		TextPx:  base,
+	}
+}
+
+// pageCell is the pixel rectangle of a widget that spans cols x rows of the
+// 6 x 8 reference grid below the status bar.
+func (d testDisplay) pageCell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	return d.width * cols / 6, (d.height - status) * rows / 8
+}
+
+// rectHasInk reports whether a part of the canvas holds a non-white pixel.
+func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
+	white := uint8(len(img.Palette) - 1)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The ring stays inside its cell at the example view distances. The gap
+// between the value and its unit is pinned in the design package.
+func TestRingFitsTheCellAtTheViewDistance(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 6, 12, 0, loc)
+	for _, d := range countdownDisplays {
+		t.Run(d.name, func(t *testing.T) {
+			w, h := d.pageCell(3, 4)
+			req := &plugin.Request{
+				Language: "de", Timezone: "Europe/Berlin", Now: now,
+				Page: plugin.PageInfo{Width: d.width, Height: d.height, PPI: d.ppi},
+			}
+			img := render.NewCanvas(w, h, d.levels)
+			widget := plugin.WidgetRequest{Widget: "countdown", Width: w, Height: h,
+				Style: d.style(), Args: map[string]any{
+					"label": "Silvester", "date": "12-31", "since": "01-01", "style": styleRing,
+				}}
+			if err := (countdown{}).Render(req, widget, img); err != nil {
+				t.Fatalf("%dx%d: %v", w, h, err)
+			}
+			if rectHasInk(img, image.Rect(0, 0, w, 1)) {
+				t.Errorf("%dx%d: the top row is clipped", w, h)
+			}
+			if rectHasInk(img, image.Rect(0, h-1, w, h)) {
+				t.Errorf("%dx%d: the bottom row is clipped", w, h)
+			}
+			if !rectHasInk(img, img.Rect) {
+				t.Errorf("%dx%d: the cell stayed empty", w, h)
+			}
+		})
+	}
+}

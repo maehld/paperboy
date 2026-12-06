@@ -82,15 +82,16 @@ never gets two spellings. The package lives in
 
 ### When a component does not fit
 
-Components drop optional content before they shrink type. A tile drops its
-detail line, then shrinks the value down to the smallest drawn size, then
-drops the label. A hero drops its details from the bottom, then the caption,
-then the note. A hero treats the details as ranks: the first line has the
-highest priority. It shrinks the type to fit the value, the label, the caption
-and the note. A detail that still does not fit the width drops with the lower
-ranks instead of getting an ellipsis. While details, caption or note remain, a
-hero never shrinks below 65 % of its roles. It drops a line instead. A
-component that cannot draw a value returns false, and the plugin answers
+Components drop optional content before they shrink type. A label and its
+value keep a gap; the label ellipsizes rather than collide with the value. A
+tile drops its detail line, then shrinks the value down to the smallest drawn
+size, then drops the label. A hero drops its details from the bottom, then the
+caption, then the note. A hero treats the details as ranks: the first line has
+the highest priority. It shrinks the type to fit the value, the label, the
+caption and the note. A detail that still does not fit the width drops with the
+lower ranks instead of getting an ellipsis. While details, caption or note
+remain, a hero never shrinks below 65 % of its roles. It drops a line instead.
+A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
 Spacing follows the type size: `design` uses a gap of 0.18 × the text size,
@@ -147,6 +148,7 @@ segments return, also while the charger still reports charging
 `DrawProgressRing` takes a fraction from 0 to 1, a value and a unit. The ring
 starts at the top and fills clockwise. The value and the unit share one
 baseline, and the unit stays smaller, so `42%` and `100%` read as one value. A
+gap of at least two pixels, a tenth of the value size, separates them. A
 four-level panel shows a light track behind the progress; a one-bit panel draws
 a thin outline instead. The component uses the largest circle in its rectangle
 and returns false when the value no longer fits.
