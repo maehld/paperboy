@@ -25,7 +25,7 @@ type Display struct {
 	Charset string  // text displays only
 	PPI     float64 // pixels per inch of an image display (ADR 0050)
 	// TextScale multiplies the base text of the page (ADR 0202). It follows
-	// the reading distance of the panel; zero means 1.
+	// the view distance of the panel; zero means 1.
 	TextScale float64
 	Language  string // "de" or "en"; empty means "de"
 	Timezone  *time.Location
@@ -356,8 +356,8 @@ func styleTextPx(s Style, d Display) float64 {
 	return min(d.px(s.TextSize), maxTextShare*float64(d.Height))
 }
 
-// baseTextPx is the page's base text without a cell override. The status bar
-// and the derived dividers use it.
+// baseTextPx is the page's base text without a cell override. The derived
+// dividers use it; the status bar has its own chrome style.
 func (t *Template) baseTextPx(d Display) float64 { return styleTextPx(t.Style, d) }
 
 // chromeStyle resolves the status bar's style. The bar is fixed chrome with

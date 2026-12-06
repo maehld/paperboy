@@ -62,7 +62,7 @@ rule_px    = max(1, round(0.04 × text_px))
 The base text is capped at `0.12 × display height` in pixels. The derived
 padding and rule follow the capped text. Each field resolves on its own: a page
 that sets only `text_size` keeps the padding and rule for that text size. A
-cell still overrides the page.
+cell overrides each of these fields on its own.
 
 The explicit `style.text_size`, `style.padding` and `style.rule` fields stay for
 compatibility and are deprecated. A later configuration format removes them.

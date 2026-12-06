@@ -7,12 +7,12 @@
 
 ## Context
 
-A display type has a true pixel density (`ppi`), but no reading distance. 16 pt
+A display type has a true pixel density (`ppi`), but no view distance. 16 pt
 is 5.6 mm on every panel. Its angle is therefore 0.81° on the Sticky at 0.4 m,
 and 0.11° on the E1003 at 3 m. A page with 16 pt text is readable on the desk
 and tiny across the room. The layout spikes of issues #592, #594/#596 and #580
 showed that a different grid or font factor alone does not fill a page. The
-missing input is the distance between the operator and the panel.
+missing input is the view distance between the operator and the panel.
 
 ## Decision
 
@@ -23,14 +23,15 @@ missing input is the distance between the operator and the panel.
   10. A text display type rejects the key.
 - `ppi` stays the true hardware density. It is not a typography input and does
   not change.
-- The file keeps `text_scale`; the distance is not stored. The editor asks for
-  `view_distance` in metres and computes
-  `text_scale = max(1, 15 × distance / 16)`. The editor rounds nothing, so
-  editing the distance and saving again keeps it. A hand-written factor shows
-  its distance.
+- The file keeps `text_scale`; the view distance is not stored. The editor
+  asks for `view_distance` in metres and computes
+  `text_scale = max(1, 15 × distance / 16)`. It shows the view distance with
+  two decimals and stores the computed factor without rounding, so a saved
+  view distance reads back the same. A hand-written factor shows its view
+  distance.
 - The editor names the derived base text in points and pixels. It also names
-  the 12 % cap and the longest distance without the cap, and warns when the
-  cap applies.
+  the 12 % cap and the longest view distance without the cap, and warns when
+  the cap applies.
 
 ### Page style defaults
 
@@ -77,10 +78,12 @@ text. A page may still override its padding and rule explicitly.
   80 px. Their pages get more white space and fewer details per cell.
 - The plugin protocol does not change. `plugin.Style` already carries
   `text_px`, `padding` and `rule` in pixels, so no plugin version rises.
-- The page editor still writes the deprecated fields. A page with an explicit
-  style keeps its behavior.
+- The page editor still writes the deprecated fields. A page that sets
+  `text_size`, `padding` and `rule` keeps its old look. A page that sets only
+  some of them keeps those fields and gets each unset field from the display
+  text scale.
 - `divider: true` follows the text scale; the saved file stays short and does
   not repeat the derived width.
-- Rejected: a page-level distance or scale (the page serves several display
+- Rejected: a page-level view distance or scale (the page serves several display
   types), a changed `ppi` (it would lie about the panel), auto layout at
   runtime, and a second unit next to points.

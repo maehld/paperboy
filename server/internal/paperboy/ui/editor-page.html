@@ -216,6 +216,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
         <label class="field"><span>rule</span><input id="rule" type="number" step="0.1" min="0"></label>
         <label class="field"><span>text size</span><input id="text-size" type="number" step="0.1" min="0"></label>
         <label class="field"><span>divider</span><input id="divider" type="number" step="0.1" min="0"></label>
+        <label class="field"><span>derived</span><span><input id="divider-true" type="checkbox"> divider: true, width from the text scale</span></label>
       </div>
       {{if .TextPage}}<label class="field"><span>overflow</span><select id="overflow"><option value="strip">strip</option><option value="wrap">wrap</option><option value="scroll">scroll</option></select></label>{{end}}
     </section>
