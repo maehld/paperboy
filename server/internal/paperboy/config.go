@@ -32,6 +32,7 @@ type Profile struct {
 	Height     int      `json:"height"`
 	Levels     int      `json:"levels"`                // gray tones of an image display: 2, 4 or 16
 	PPI        float64  `json:"ppi,omitempty"`         // image displays: pixels per inch (ADR 0050)
+	TextScale  float64  `json:"text_scale,omitempty"`  // image displays: factor of the base text, default 1 (ADR 0202)
 	MinRefresh Duration `json:"min_refresh,omitempty"` // configured floor; 0 = default of the power source (ADR 0051)
 	Power      string   `json:"power"`                 // auto, battery or mains (ADR 0051)
 	// Rotation turns composed pages clockwise before the firmware paints them

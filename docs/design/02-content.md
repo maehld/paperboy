@@ -16,8 +16,6 @@ variants:
   sticky: hochkant
   lcd2004: lcd
 style:
-  padding: 4.5
-  text_size: 16
   divider: true
 cells:
   - at: [0, 0]
@@ -36,15 +34,41 @@ A variant file carries `kind`, `grid`, `status_bar`, `style` and `cells`. It inh
 | `grid` | Columns and rows of an image page, 1 to 80 each. The display type suggests one, 6 × 8 by default ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). |
 | `status_bar` | `false` hides the display type's status bar; an absent key shows it. The old `header` and `status_line` keys read as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
 | `variants` | Display type to file label. The page file only. |
-| `style.padding` | Space around the grid in points, default 4.5 |
-| `style.rule` | Gap between cells in points, default 0.6 and at least one pixel |
-| `style.text_size` | Base text size in points, 4–144, default 16, capped at 0.12 of the display height |
-| `style.divider` | Lines that Paperboy draws between the cells |
+| `style.padding` | Deprecated override in points; default from the display's text scale |
+| `style.rule` | Deprecated override in points, at least one pixel; default from the display's text scale |
+| `style.text_size` | Deprecated override in points, 4–144; default 16 × `text_scale`, capped at 0.12 of the display height |
+| `style.divider` | `true` draws the derived lines between the cells; a number is the old width in points |
 | `cells` | Image pages: `at` (column, row), `span` (columns, rows), `widget`, `args`, `action`, `style` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
 | `cells` | Text pages: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 
 Parsing is strict: an unknown key or a second YAML document is an error. Cells must not overlap. Sizes are in points since [ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md). A fraction such as `0.06` is rejected with a hint: points are physical, and the display type's `ppi` converts them into pixels.
+
+### Typography
+
+The display type's `text_scale` sets the page typography
+([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
+An image type carries the factor; the editor derives it from a viewing
+distance. A page or cell that leaves `style.text_size`, `style.padding` or
+`style.rule` unset gets these defaults:
+
+```text
+base_pt    = 16 × text_scale
+text_px    = base_pt × ppi / 72
+padding_px = round(0.28 × text_px), at least 2
+rule_px    = max(1, round(0.04 × text_px))
+```
+
+The base text is capped at `0.12 × display height` in pixels. The derived
+padding and rule follow the capped text. Each field resolves on its own: a page
+that sets only `text_size` keeps the padding and rule for that text size. A
+cell still overrides the page.
+
+The explicit `style.text_size`, `style.padding` and `style.rule` fields stay for
+compatibility and are deprecated. A later configuration format removes them.
+`style.divider: true` draws the lines between cells with the derived rule
+width; a number stays the old width in points. Both keep the minimum of one
+pixel.
 
 A widget declares its sizes as spans of the 6 × 8 reference grid, so an author places cells without knowing the panel. That reference grid is a fraction vocabulary, not a density. A span of 3 × 4 means half the width and half the height, and the shipped plugins use halves and quarters.
 
@@ -72,7 +96,9 @@ after one space. Each is a switch:
 `clock` is `time`, `date`, `datetime` or `none` (default `time`). A reading
 appears when the device measures it. The title, the readings and the clock use
 one text size; only the title is bold. The battery gauge is a little smaller
-and shows no percentage.
+and shows no percentage. The bar is fixed chrome with a height in points, so
+`text_scale` does not change its text or its padding
+([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
 
 The bar is one internal widget of the built-in plugin. It draws the text at
 one size, the title bold, and the battery gauge a little smaller. The old
@@ -316,4 +342,4 @@ On a text page the built-in plugin provides six values. `title` is the page titl
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (widget actions), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the key-operated action mode), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md) (action arguments), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (action options), [0171](../adr/0171-a-tap-on-the-active-option-closes-the-action-mode.md) (the active tile closes the mode) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md) (text scale and the page typography) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts)
