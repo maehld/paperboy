@@ -56,6 +56,22 @@ centers the block. The agenda, the birthdays and the departures use both
 helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md)).
 A list row uses the `Body` role unless its cell forces a smaller size.
 
+## The graphic scale
+
+A diagram needs a geometric scale next to the type scale.
+`design.NewGraphic(cell, design.Canvas{Width: 800, Height: 240})` returns a
+factor `K = min(cell width / canvas width, cell height / canvas height)`.
+`Px` maps a length of the canvas into the cell. `Border` returns a border or
+stroke width in pixels: at least one, and it grows with the drawing. A large
+cell therefore gets thicker lines.
+
+Text and geometry stay separate. `text_scale` caps the type. The graphic
+scale sizes cards, gaps, padding, strokes and borders, and it chooses its own
+design canvas. `evcc/flow` uses a full-width, half-height cell (800 × 240) as
+its canvas. Its card label uses the `Body` role and the value the `Title`
+role; both shrink only when a card cannot hold the two lines
+([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)).
+
 ## Numbers
 
 `format.Number(value, decimals, language)` writes `12,4` in German and `12.4`
@@ -152,8 +168,8 @@ the same dot with `DrawMark`.
 
 ## Which plugins use it
 
-[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget and `Values` for
-its value lists.
+[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget, `Values` for
+its value lists and the graphic scale for its flow diagram.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
 [`weather`](../plugins/weather.md) uses `DrawHero`, `DrawTrend` and `Values`.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring

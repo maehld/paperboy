@@ -62,7 +62,7 @@ An argument declares its type, default, whether it is required and its descripti
 
 A widget that cannot draw anything in its cell reports `ErrTooSmall` with the cell size instead of leaving the cell empty. Paperboy draws its hatched notice with that reason, and every shipped plugin does this.
 
-A Go plugin draws with `sdk/render` and can use the shared type scale and components of `sdk/design` ([design language](07-design-language.md), [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md)). The package is optional. A plugin keeps its own layout and can paint anything itself. Numbers come from `sdk/format.Number`, so one value never gets two spellings.
+A Go plugin draws with `sdk/render` and can use the shared type scale, graphic scale and components of `sdk/design` ([design language](07-design-language.md), [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md), [ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). The package is optional. A plugin keeps its own layout and can paint anything itself. Numbers come from `sdk/format.Number`, so one value never gets two spellings.
 
 The four pilot plugins `weather`, `evcc`, `vicare` and `dexcom` offer a `values` widget. Its arguments are `title`, which may be empty, and an ordered `values` list of value keys; the order is the priority. The plugin formats each value and draws the cell with `design.Values`, so a wide cell gets tiles and a narrow cell a list ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The shared component has no density, column or font-size argument. Old plugin arguments such as `columns` remain valid and are ignored for compatibility. The other plugins follow later.
 
