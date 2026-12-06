@@ -201,7 +201,7 @@ func (e *evcc) Describe() plugin.Description {
 					"index":  {Type: "int", Default: 0, Description: "loadpoint, counted from 0 (source loadpoint)"},
 				}},
 			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 120, MinHeight: 40,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 1}, {Columns: 6, Rows: 2}},
+				Sizes: []plugin.Span{{Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 1}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
 					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: []any{"pv", "home", "grid", "battery"}, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(e.lang)},

@@ -238,4 +238,7 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) ·
 [0166](../adr/0166-a-shared-battery-gauge.md) (the shared battery gauge) ·
 [0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark) ·
+[0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
+[0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
+[0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
 [0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md) (the page typography from the text scale).
