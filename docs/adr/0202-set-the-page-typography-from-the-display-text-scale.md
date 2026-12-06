@@ -36,10 +36,10 @@ missing input is the view distance between the operator and the panel.
 ### Page style defaults
 
 When a page or cell does not set `style.text_size`, `style.padding` or
-`style.rule`, Paperboy derives each field from the display:
+`style.rule`, Paperboy derives the field from the effective text size:
 
 ```text
-base_pt    = 16 × text_scale
+base_pt    = style.text_size, or 16 × text_scale when unset
 text_px    = base_pt × ppi / 72
 padding_px = round(0.28 × text_px), at least 2
 rule_px    = max(1, round(0.04 × text_px))
@@ -48,10 +48,11 @@ rule_px    = max(1, round(0.04 × text_px))
 The base text is capped at `0.12 × display height` in pixels. The cap applies
 to the text, and the derived padding and rule follow the capped text.
 
-Each field resolves on its own. A page that sets only `text_size` keeps the
-derived padding and rule for that text size. A cell overrides the page as
-before. The explicit `text_size`, `padding` and `rule` fields stay for
-compatibility and are deprecated; a later configuration format removes them.
+Each field resolves on its own. An explicit `text_size` replaces the display
+base text, so an unset `padding` or `rule` derives from that text size, not
+from the display text scale. A cell overrides each field on its own. The
+explicit `text_size`, `padding` and `rule` fields stay for compatibility and
+are deprecated; a later configuration format removes them.
 
 ### Dividers
 
@@ -79,9 +80,9 @@ text. A page may still override its padding and rule explicitly.
 - The plugin protocol does not change. `plugin.Style` already carries
   `text_px`, `padding` and `rule` in pixels, so no plugin version rises.
 - The page editor still writes the deprecated fields. A page that sets
-  `text_size`, `padding` and `rule` keeps its old look. A page that sets only
-  some of them keeps those fields and gets each unset field from the display
-  text scale.
+  `text_size`, `padding` and `rule` keeps its old look. An unset `text_size`
+  follows the display text scale. An unset `padding` or `rule` derives from
+  the effective text size, so a page's own `text_size` also moves it.
 - `divider: true` follows the text scale; the saved file stays short and does
   not repeat the derived width.
 - Rejected: a page-level view distance or scale (the page serves several display

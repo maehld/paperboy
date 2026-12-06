@@ -170,7 +170,7 @@ draws no selection, because the tap names the option.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
-- A page supplies `text_px`, `padding` and `rule` from the display's text scale unless the page overrides that field ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
+- A page supplies `text_px` from the display's text scale or its own `text_size`. Padding and rule follow the effective text size unless the page overrides them ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
 
 ## Decisions
 

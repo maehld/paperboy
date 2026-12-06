@@ -166,6 +166,11 @@
   // padding and rule from that base text; the cap keeps the base text at 12 %
   // of the display height.
 
+  // The server accepts text_scale 0.1 to 10. The longest distance below 10 is
+  // 10.66 m; 10.67 m gives 10.003125 and is rejected.
+  const maxTextScale = 10;
+  const maxViewDistance = Math.floor(maxTextScale * 16 / 15 * 100) / 100;
+
   function round1(v) {
     return Math.round(v * 10) / 10;
   }
@@ -206,7 +211,7 @@
     const capPx = 0.12 * h;
     const maxDistance = capPx * 72 / ppi / 15;
     const capped = textPx > capPx;
-    const inRange = scale >= 0.1 && scale <= 10;
+    const inRange = scale >= 0.1 && scale <= maxTextScale;
     const factor = scale === 1 ? '16 pt' : '16 × ' + round2(scale) + ' = ' + round1(basePt) + ' pt';
     let text = 'Base text ' + factor + ' (' + Math.round(textPx) + ' px). ';
     if (capped) {
@@ -216,8 +221,8 @@
       text += 'The 12 % cap allows ' + Math.round(capPx) + ' px, so distances up to ' + maxDistance.toFixed(2) + ' m stay uncapped.';
       if (scale === 1) text += ' A shorter distance keeps 16 pt.';
     }
-    if (scale > 10) {
-      text += ' text_scale ' + round2(scale) + ' is above 10; use a view distance up to 10.67 m.';
+    if (scale > maxTextScale) {
+      text += ' text_scale ' + round2(scale) + ' is above ' + maxTextScale + '; use a view distance up to ' + maxViewDistance.toFixed(2) + ' m.';
     } else if (scale < 0.1) {
       text += ' text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance.';
     }
@@ -700,8 +705,8 @@
       const ppi = Number(d.ppi);
       if (!(ppi >= 20 && ppi <= 1000)) return 'an image display needs a pixel density between 20 and 1000 ppi';
       const scale = Number(d.text_scale) || 1;
-      if (scale > 10) {
-        return 'the view distance gives text_scale ' + round2(scale) + ', above 10; use at most 10.67 m';
+      if (scale > maxTextScale) {
+        return 'the view distance gives text_scale ' + round2(scale) + ', above ' + maxTextScale + '; use at most ' + maxViewDistance.toFixed(2) + ' m';
       }
       if (scale < 0.1) {
         return 'text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance';

@@ -500,13 +500,21 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(distance.value === "1.7", "the saved view distance does not round-trip: " + distance.value);
   check(note.textContent.includes("25.5 pt") && note.textContent.includes("44 px"), "the saved distance does not move the base text: " + note.textContent);
   const saved = saves;
-  distance.value = "100";
+  distance.value = "10.66";
+  distance.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(saves === saved + 1 && lastSave && Math.abs(lastSave.display.text_scale - 9.99375) < 0.0001,
+    "10.66 m is not accepted at the text_scale boundary: " + JSON.stringify(lastSave));
+  const accepted = saves;
+  distance.value = "10.67";
   distance.dispatchEvent(new window.Event("input"));
   check(note.classList.contains("warn") && note.textContent.includes("above 10"),
     "a text_scale above 10 does not warn: " + note.textContent);
+  check(note.textContent.includes("10.66"), "the warning does not name the safe maximum: " + note.textContent);
   window.document.getElementById("save").click();
   await sleep(30);
-  check(saves === saved, "the display editor writes text_scale above 10");
+  check(saves === accepted, "the display editor writes 10.67 m as text_scale above 10");
   check(window.document.getElementById("status").textContent.includes("text_scale"),
     "the display editor does not name the rejected text_scale: " + window.document.getElementById("status").textContent);
   for (const failure of failures) problems.push(failure);
