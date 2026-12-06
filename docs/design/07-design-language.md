@@ -48,6 +48,14 @@ more room; below 20 × 20 px the chart gives up
 name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It is not for a
 tile label or a chart annotation.
 
+`FitRows` fits a wanted number of text rows into a height at the base text. A
+wanted count shrinks the text down to the smallest size; rows drop after that.
+`PlaceRows` distributes the rows. Many rows share the cell height. A block
+with fewer rows stretches a row to twice its natural pitch at most and then
+centers the block. The agenda, the birthdays and the departures use both
+helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md)).
+A list row uses the `Body` role unless its cell forces a smaller size.
+
 ## Numbers
 
 `format.Number(value, decimals, language)` writes `12,4` in German and `12.4`

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -561,11 +562,11 @@ func TestAgendaPastNoteInk(t *testing.T) {
 				t.Fatal(err)
 			}
 			area := img.Rect.Inset(w.Style.Padding)
-			lineH := area.Dy() / 2
-			size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
+			rows, size := design.FitRows(area.Dy(), 2, 16, max(w.Style.Rule, 1))
+			rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
 			today := midnight(p.now.In(p.loc))
 			x := area.Min.X + render.Measure(p.dayLabel(today, today), size, true) + int(size*0.6)
-			note := image.Rect(x, area.Min.Y, area.Max.X, area.Min.Y+lineH)
+			note := image.Rect(x, area.Min.Y+top, area.Max.X, area.Min.Y+top+rowH)
 			if tc.absent {
 				if hasInk(img, note, render.DarkGray) || hasInk(img, note, render.Black) {
 					t.Error("a narrow cell drew the note")
@@ -612,14 +613,14 @@ func TestAgendaPastLine(t *testing.T) {
 		return img
 	}
 	area := renderAgenda(4).Rect.Inset(w.Style.Padding)
-	lineH := area.Dy() / 3
-	size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
-	baseline := func(i int) int { return area.Min.Y + i*lineH + lineH/2 + int(size*0.36) }
+	rows, size := design.FitRows(area.Dy(), 3, 16, max(w.Style.Rule, 1))
+	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
+	baseline := func(i int) int { return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36) }
 	whenW := min(render.Measure("09:00", size, false), area.Dx()/2)
 	x := area.Min.X + whenW + int(size*0.6)/2
 	y := baseline(1) - int(math.Round(size*0.28))
 	title := func(i int) image.Rectangle {
-		return image.Rect(area.Min.X+whenW+int(size*0.6), area.Min.Y+i*lineH+lineH/4, area.Max.X, area.Min.Y+(i+1)*lineH)
+		return image.Rect(area.Min.X+whenW+int(size*0.6), area.Min.Y+top+i*rowH+rowH/4, area.Max.X, area.Min.Y+top+(i+1)*rowH)
 	}
 	all, _, _ := p.agendaLayout(3, p.agendaArgs(w.Arg(), true), area, size)
 	if len(all) != 3 || !all[1].past || all[1].running || all[2].past {
@@ -664,8 +665,8 @@ func TestAgendaRunningBold(t *testing.T) {
 		t.Fatal(err)
 	}
 	area := img.Rect.Inset(w.Style.Padding)
-	lineH := area.Dy() / 2
-	size := max(min(design.NewScale(w.Style.TextPx, area.Dy()).Detail, 0.6*float64(lineH)), render.MinSize)
+	rows, size := design.FitRows(area.Dy(), 2, w.Style.TextPx, max(w.Style.Rule, 1))
+	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Style.Rule, 1))
 	all, whenW, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) != 2 || !all[0].running || all[1].running {
 		t.Fatalf("running flags = %+v", all)
@@ -678,7 +679,7 @@ func TestAgendaRunningBold(t *testing.T) {
 	textX := area.Min.X + whenW + int(size*0.6)
 	inkRight := func(i int) int {
 		for x := area.Max.X - 1; x >= textX; x-- {
-			for y := area.Min.Y + i*lineH; y < area.Min.Y+(i+1)*lineH; y++ {
+			for y := area.Min.Y + top + i*rowH; y < area.Min.Y+top+(i+1)*rowH; y++ {
 				if img.At(x, y) != render.White {
 					return x
 				}
@@ -700,7 +701,7 @@ func TestAgendaRunningBold(t *testing.T) {
 	}
 }
 
-// Only the agenda widget declares past_today; the values of a text page do not.
+// only the agenda widget declares past_today; the values of a text page do not.
 func TestPastTodayArgumentDeclared(t *testing.T) {
 	p := &calendarPlugin{}
 	for _, w := range p.Describe().Widgets {
@@ -712,5 +713,153 @@ func TestPastTodayArgumentDeclared(t *testing.T) {
 		if _, ok := v.Args["past_today"]; ok {
 			t.Errorf("value %s declares past_today", v.Name)
 		}
+	}
+}
+
+// testDisplay is one example display type: its page, the text scale of its
+// view distance and the derived page style (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var agendaDisplays = []testDisplay{
+	{"sticky", 800, 480, 236, 1.0, 4},
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+// style is the page style Paperboy derives for the display.
+func (d testDisplay) style() plugin.Style {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Style{
+		Padding: max(int(math.Round(0.28*base)), 2),
+		Rule:    max(int(math.Round(0.04*base)), 1),
+		TextPx:  base,
+	}
+}
+
+// cell is the pixel rectangle of a widget that spans cols x rows of the 6 x 8
+// reference grid below the status bar.
+func (d testDisplay) cell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	gridH := d.height - status
+	return d.width * cols / 6, gridH * rows / 8
+}
+
+// manyEvents writes n timed events on one day, each with a location.
+func manyEvents(n int) string {
+	events := make([]string, 0, n)
+	for i := range n {
+		minutes := 9*60 + i*30
+		start := fmt.Sprintf("20261103T%02d%02d00", minutes/60, minutes%60)
+		end := fmt.Sprintf("20261103T%02d%02d00", (minutes+25)/60, (minutes+25)%60)
+		events = append(events, vevent(
+			fmt.Sprintf("UID:%d", i),
+			"DTSTART;TZID=Europe/Berlin:"+start,
+			"DTEND;TZID=Europe/Berlin:"+end,
+			fmt.Sprintf("SUMMARY:Termin %d mit einem längeren Titel", i+1),
+			"LOCATION:Praxis Dr. Meyer",
+		))
+	}
+	return ics(events...)
+}
+
+// The agenda fills its cell at the display's base text for 4, 8 and 20
+// entries on every example display type.
+func TestAgendaFillsTheCell(t *testing.T) {
+	for _, d := range agendaDisplays {
+		for _, n := range []int{4, 8, 20} {
+			t.Run(fmt.Sprintf("%s/%d", d.name, n), func(t *testing.T) {
+				p := agendaPlugin(t, manyEvents(n))
+				w, h := d.cell(3, 8)
+				img := render.NewCanvas(w, h, d.levels)
+				req := &plugin.Request{Now: p.now}
+				widget := plugin.WidgetRequest{Widget: "agenda", Width: w, Height: h,
+					Style: d.style(), Args: map[string]any{"location": true}}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+				if !hasInk(img, img.Rect, render.Black) {
+					t.Error("the cell stayed empty")
+				}
+			})
+		}
+	}
+}
+
+// The example cells of the agenda and the birthdays do not answer ErrTooSmall
+// on the example display types.
+func TestAgendaExampleCells(t *testing.T) {
+	p := agendaPlugin(t, ics(
+		vevent("UID:a", "DTSTART;TZID=Europe/Berlin:20261103T150000", "DTEND;TZID=Europe/Berlin:20261103T160000", "SUMMARY:Zahnarzt", "LOCATION:Praxis Dr. Meyer"),
+		vevent("UID:b", "DTSTART;VALUE=DATE:19851104", "RRULE:FREQ=YEARLY", "SUMMARY:Anna"),
+		vevent("UID:c", "DTSTART;TZID=Europe/Berlin:20261104T090000", "DTEND;TZID=Europe/Berlin:20261104T100000", "SUMMARY:Standup"),
+	))
+	p.opts.birthdays = []string{"Geburtstage"}
+	p.calendars = []string{"Privat", "Geburtstage"}
+	for i := range p.events {
+		p.events[i].Calendar = "Privat"
+		if p.events[i].Title == "Anna" {
+			p.events[i].Calendar = "Geburtstage"
+		}
+	}
+
+	cells := []struct {
+		name   string
+		widget string
+		cols   int
+		rows   int
+		args   map[string]any
+	}{
+		{"kalender", "agenda", 3, 8, map[string]any{"location": true}},
+		{"uebersicht", "agenda", 3, 4, nil},
+		{"geburtstage", "birthdays", 4, 8, nil},
+		{"geburtstage-agenda", "agenda", 2, 8, map[string]any{"days": 3, "empty": false, "age": true, "calendars": []any{"Privat"}}},
+	}
+	for _, d := range agendaDisplays {
+		for _, c := range cells {
+			t.Run(d.name+"/"+c.name, func(t *testing.T) {
+				w, h := d.cell(c.cols, c.rows)
+				img := render.NewCanvas(w, h, d.levels)
+				req := &plugin.Request{Now: p.now}
+				widget := plugin.WidgetRequest{Widget: c.widget, Width: w, Height: h, Style: d.style(), Args: c.args}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+			})
+		}
+	}
+}
+
+// A narrow cell drops the location and the age before it shortens the title.
+func TestAgendaDetailDropsBeforeTitle(t *testing.T) {
+	p := &calendarPlugin{lang: "de"}
+	const size = 20.0
+	line := agendaLine{event: true, text: "Zahnarzt", age: 41, location: "Praxis Dr. Meyer"}
+	full := p.lineText(line, true)
+	title := render.Measure("Zahnarzt", size, false)
+	withAge := render.Measure("Zahnarzt wird 41", size, false)
+	withAll := render.Measure(full, size, false)
+	if title >= withAge || withAge >= withAll {
+		t.Fatalf("measures: title %d, age %d, all %d", title, withAge, withAll)
+	}
+
+	if got, cut := p.agendaTextFor(line, size, false, withAll); cut || got != full {
+		t.Errorf("full width = %q cut %v, want %q", got, cut, full)
+	}
+	// The location drops first.
+	if got, cut := p.agendaTextFor(line, size, false, withAge+1); cut || got != "Zahnarzt wird 41" {
+		t.Errorf("location drop = %q cut %v", got, cut)
+	}
+	// Then the age drops.
+	if got, cut := p.agendaTextFor(line, size, false, title+1); cut || got != "Zahnarzt" {
+		t.Errorf("age drop = %q cut %v", got, cut)
+	}
+	// Only then the title gets an ellipsis.
+	if got, cut := p.agendaTextFor(line, size, false, title-1); !cut || got == "Zahnarzt" {
+		t.Errorf("title cut = %q cut %v, want a shortened title", got, cut)
 	}
 }

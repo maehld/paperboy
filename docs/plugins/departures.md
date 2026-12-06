@@ -70,11 +70,13 @@ The arg `locality` decides whether a destination shows its town at all:
 |---|---|
 | `auto` (default) | Drop the town when it is the monitored stop's own town: „Sieker“ for „Bielefeld, Sieker“, but „Bahnhof, Herford“ for „Herford, Bahnhof“ (with `locality_order: before` both keep EFA's order) |
 | `always` | Always drop it: „Bielefeld, Sieker“ becomes „Sieker“ |
-| `never` | Always keep it; `locality_order` still decides where |
+| `never` | Keep it while the cell has room; a narrow cell drops it before the destination is shortened |
 
-`locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town. On image displays all destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the base text. Destinations still too long at that size end with an ellipsis; line, delay and time keep their size.
+`locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
-On image displays the rows use a text of 0.6 of the page's base text, the share the calendar agenda uses ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)). The widget shows as many departures as fit. The arg `count` shows that many rows instead and sizes their text to the cell. Fewer rows make the text bigger, up to the base text; the configured `max` caps the rows.
+On image displays the rows fill the cell at the display's base text ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md), [0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shrinks or shortens the destination. The line, the destination and the time always stay. All destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the base text; a name still too long ends with an ellipsis.
+
+The arg `count` stays as an advanced override for an exact page. It shows that many rows and shrinks their text until they fit; the configured `max` caps the rows.
 
 ## Values
 

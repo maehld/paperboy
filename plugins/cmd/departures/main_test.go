@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -299,25 +301,25 @@ func TestRender(t *testing.T) {
 
 func TestRowLayout(t *testing.T) {
 	const base, rule = 52.4, 2
-	scale := design.NewScale(base, 390)
-	// Default: rows at Micro, as many as fit.
-	rows, rowH, size := rowLayout(390, scale, rule, 0)
-	if rows != 7 || rowH != 53 || size != scale.Micro {
-		t.Errorf("auto: %d rows of %d px, text %v", rows, rowH, size)
+	// Default: as many rows as fit at the base text.
+	rows, size := rowLayout(390, base, rule, 0)
+	if rows != 5 || size != base {
+		t.Errorf("auto: %d rows at %v, want 5 at %v", rows, size, base)
 	}
-	// Fewer rows make the text bigger, up to Body.
-	four, _, fourSize := rowLayout(390, scale, rule, 4)
-	if four != 4 || fourSize != scale.Body {
-		t.Errorf("count 4: %d rows, text %v, want the base text %v", four, fourSize, scale.Body)
+	// A wanted count keeps the base text while it fits.
+	four, fourSize := rowLayout(390, base, rule, 4)
+	if four != 4 || fourSize != base {
+		t.Errorf("count 4: %d rows at %v, want the base text %v", four, fourSize, base)
 	}
 	// More rows make it smaller than four rows.
-	if _, rowH, s := rowLayout(390, scale, rule, 8); s >= fourSize || rowH*8 > 390 {
-		t.Errorf("count 8: text %v of %d px rows, want smaller than %v", s, rowH, fourSize)
+	eight, eightSize := rowLayout(390, base, rule, 8)
+	if eight != 8 || eightSize >= fourSize || design.RowPitch(eightSize, rule)*eight > 390 {
+		t.Errorf("count 8: %d rows at %v, want all eight to fit", eight, eightSize)
 	}
 	// A crowded cell drops rows instead of shrinking below the smallest text.
-	rows, rowH, size = rowLayout(20, scale, rule, 8)
-	if rows != 2 || rowH != 10 || size != render.MinSize {
-		t.Errorf("crowded: %d rows of %d px, text %v", rows, rowH, size)
+	rows, size = rowLayout(20, base, rule, 8)
+	if rows != 2 || size != render.MinSize {
+		t.Errorf("crowded: %d rows at %v", rows, size)
 	}
 }
 
@@ -424,6 +426,141 @@ func TestLocalityImage(t *testing.T) {
 			png.Encode(f, img)
 			f.Close()
 		}
+	}
+}
+
+// testDisplay is one example display type: its page, the text scale of its
+// view distance and the derived page style (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var departureDisplays = []testDisplay{
+	{"sticky", 800, 480, 236, 1.0, 4},
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+func (d testDisplay) style() plugin.Style {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Style{
+		Padding: max(int(math.Round(0.28*base)), 2),
+		Rule:    max(int(math.Round(0.04*base)), 1),
+		TextPx:  base,
+	}
+}
+
+// cell is the pixel rectangle of a widget that spans cols x rows of the 6 x 8
+// reference grid below the status bar.
+func (d testDisplay) cell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	gridH := d.height - status
+	return d.width * cols / 6, gridH * rows / 8
+}
+
+// departureList writes n departures with a long destination and some delays.
+func departureList(now time.Time, n int) []departure {
+	out := make([]departure, 0, n)
+	for i := range n {
+		planned := now.Add(time.Duration(5+i*4) * time.Minute)
+		out = append(out, departure{
+			Line:        fmt.Sprintf("%d", i+1),
+			Destination: "Beispielstadt, Ziel mit einem langen Namen",
+			Planned:     planned,
+			Expected:    planned.Add(time.Duration(i%3) * time.Minute),
+		})
+	}
+	return out
+}
+
+// The departures fill their cell at the display's base text for 4, 8 and 20
+// entries on every example display type.
+func TestDeparturesFillTheCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	p.max = 20
+	v := first(t, p)
+	for _, d := range departureDisplays {
+		for _, n := range []int{4, 8, 20} {
+			t.Run(fmt.Sprintf("%s/%d", d.name, n), func(t *testing.T) {
+				v.list = departureList(req.Now, n)
+				w, h := d.cell(6, 8)
+				img := render.NewCanvas(w, h, d.levels)
+				req.Page.PPI = d.ppi
+				widget := plugin.WidgetRequest{Widget: "departures", Width: w, Height: h,
+					Style: d.style(), Args: map[string]any{"header": true}}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+				if !hasInk(img) {
+					t.Error("the cell stayed empty")
+				}
+			})
+		}
+	}
+}
+
+// The example cells of the departures do not answer ErrTooSmall on the example
+// display types.
+func TestDeparturesExampleCells(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	cells := []struct {
+		name string
+		rows int
+	}{
+		{"abfahrten", 8},
+		{"unterwegs", 5},
+	}
+	for _, d := range departureDisplays {
+		for _, c := range cells {
+			t.Run(d.name+"/"+c.name, func(t *testing.T) {
+				w, h := d.cell(6, c.rows)
+				img := render.NewCanvas(w, h, d.levels)
+				req.Page.PPI = d.ppi
+				widget := plugin.WidgetRequest{Widget: "departures", Width: w, Height: h,
+					Style: d.style(), Args: map[string]any{"header": true}}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+				if !hasInk(img) {
+					t.Error("the cell stayed empty")
+				}
+			})
+		}
+	}
+}
+
+// A narrow cell drops the delay, then the locality, before it shrinks or
+// shortens the destination. Line and time keep their columns.
+func TestFitDeparturesDropsDetailFirst(t *testing.T) {
+	const size = 20.0
+	full := []string{"Bahnhof, Nachbarstadt"}
+	short := []string{"Bahnhof"}
+	fullW := render.Measure(full[0], size, false)
+	shortW := render.Measure(short[0], size, false)
+	if shortW >= fullW {
+		t.Fatalf("measures: short %d, full %d", shortW, fullW)
+	}
+
+	// The delay goes first: the full destination fits without it.
+	fit := fitDepartures(full, short, size, fullW-1, fullW, true)
+	if fit.delay || fit.size != size || fit.names[0] != full[0] {
+		t.Errorf("delay drop = %+v, want the full name without a delay", fit)
+	}
+	// Then the locality: the stop alone fits, so the name stays whole.
+	fit = fitDepartures(full, short, size, fullW-1, shortW, true)
+	if fit.delay || fit.size != size || fit.names[0] != short[0] {
+		t.Errorf("locality drop = %+v, want %q", fit, short[0])
+	}
+	// Only then the destination shrinks and ends in an ellipsis.
+	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true)
+	if fit.delay || fit.size != size*minDestScale {
+		t.Errorf("shortened = %+v, want the floor size %v", fit, size*minDestScale)
+	}
+	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
+		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
 	}
 }
 
