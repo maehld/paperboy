@@ -214,7 +214,7 @@ func (d *dexcom) Describe() plugin.Description {
 				Args: map[string]plugin.Arg{
 					"title": {Type: "string", Description: "heading, empty for none"},
 					"values": {Type: "list", Enum: valueKeys(),
-						Description: "the values to show, one row each"},
+						Description: "the values to show, in order"},
 					"columns": {Type: "int", Default: 1,
 						Description: "kept for older pages; the cell decides the layout"},
 				},

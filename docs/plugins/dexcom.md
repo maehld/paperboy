@@ -20,7 +20,7 @@ numbers of 24 hours:
 | ![ranges as a bar](../images/plugins/dexcom/ranges.png) | ![ranges as a column](../images/plugins/dexcom/ranges-2x5.png) |
 
 The example page `glukose-kinder` shows the reading with the smiley and
-the numbers of the day in one column:
+the numbers of the day below:
 
 ![The child page](../images/plugins/dexcom/page-glukose-kinder.png)
 
@@ -178,7 +178,7 @@ Image displays only.
 
 ## Widget `values`
 
-Single values as tiles in a wide cell and as a list in a narrow or tall cell. They use the shared widget of evcc ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The list arg `values` has one check box per entry in the editor:
+Single values as tiles in a wide cell and as a list in a narrow or tall cell. They use `design.Values` ([ADR 0203](../adr/0203-a-shared-values-widget.md)). More than eight values draw a list. The list arg `values` has one check box per entry in the editor:
 
 | Key | Shows |
 |---|---|
@@ -193,7 +193,7 @@ Single values as tiles in a wide cell and as a list in a narrow or tall cell. Th
 | `count` | How many readings in 24 hours |
 | `band` | The configured target range |
 
-`title` names the heading; an empty title draws none. Without `values` all entries are shown. `columns` stays accepted for older pages and no longer changes the layout. Values that do not fit the cell are left out from the bottom, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
+`title` names the heading; an empty title draws none. Without `values`, all entries are selected. `columns` stays accepted for older pages and is ignored for compatibility. Values that do not fit the cell are left out from the bottom, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
 
 ## Values
 

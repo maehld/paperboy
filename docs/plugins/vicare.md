@@ -141,10 +141,11 @@ data. `circuit` names the heating circuit and falls back to the first one.
   or the compressor follow. Args: `circuit` (default 0), `room` (default
   `true`; shows the room temperature and the room setpoint).
 - `values`: the selected values as tiles in a wide cell and as a list in a
-  narrow or tall cell; a value the device does not report is left out. Args:
-  `title` (heading, empty for none), `values` (all values below; the default is
-  outside, flow, room, room_target, dhw, return and boiler), `circuit` (default
-  0). The order of `values` is the priority, so the last values drop first
+  narrow or tall cell; more than eight values draw a list. A value the device
+  does not report is left out. Args: `title` (heading, empty for none),
+  `values` (all values below; the default is outside, flow, room, room_target,
+  dhw, return and boiler), `circuit` (default 0). The order of `values` is the
+  priority, so the last values drop first
   ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 - `dhw`: the storage temperature with a bar to the target, the charging state
   and the operating mode. Args: `meter` (default `true`).

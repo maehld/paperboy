@@ -80,15 +80,17 @@ A component draws into an `image.Rectangle` and returns whether it drew. It
 does not import `sdk/plugin`, so it knows no widget request, no language and
 no unit. The plugin formats the strings and passes them in.
 
-`Values` takes an ordered list of facts, each with a label, a formatted value
+`Values` takes an ordered list of values, each with a label, a formatted value
 and a text flag. A number uses the `Title` role and a text value the `Detail`
 role. The component takes the largest role that fits every selected value. A
 wide cell draws tiles; four values take 2 × 2, six take 3 × 2 and eight take
 4 × 2. A tile grid needs its minimum width; otherwise it falls back to a list.
 A narrow or tall cell and more than eight values draw a list. When even the
 smallest role does not fit, the last values drop first. An empty `title` draws
-no header; a set title draws one. The component has no `density`, `columns` or
-font-size argument ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
+no header; a set title draws one. `ValuesOptions` carries `Title` and `Rule`,
+the divider width. The shared component has no `density`, `columns` or
+font-size argument. Old plugin arguments such as `columns` remain valid and
+are ignored for compatibility ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 
 `DrawBattery` takes a `Battery` with the charge as a fraction, a missing
 reading, a charging mark and a level. A stroke of zero follows the height. The
@@ -149,7 +151,7 @@ progress ring, the meter and the secondary ink.
 [`calendar`](../plugins/calendar.md) uses the scale in the agenda and the week
 view; the month grid stays custom. [`timetable`](../plugins/timetable.md) uses
 the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the scale,
-`Values`, its graph and value rows. Its trend arrows, target band and
+`Values` and its graph. Its trend arrows, target band and
 child-friendly smileys stay custom
 ([ADR 0176](../adr/0176-child-friendly-signs.md)).
 [`unifi`](../plugins/unifi.md) uses `Tiles` for its network status and
