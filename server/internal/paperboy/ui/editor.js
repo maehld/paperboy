@@ -210,7 +210,6 @@
       span: Array.isArray(c.span) && c.span.length === 2 ? [c.span[0], c.span[1]] : [1, 1],
       widget: c.widget,
       args: c.args || {},
-      style: c.style || {},
       action: normalizeAction(c.action),
     }));
     return t;
@@ -257,16 +256,7 @@
   }
 
   function styleOut(style) {
-    const out = {};
-    const padding = num(style.padding);
-    if (padding !== null) out.padding = padding;
-    if (style.divider === true) out.divider = true;
-    for (const key of ['rule', 'text_size', 'divider']) {
-      if (key === 'divider' && style.divider === true) continue;
-      const v = num(style[key]);
-      if (v) out[key] = v;
-    }
-    return out;
+    return style && style.divider === true ? { divider: true } : {};
   }
 
   // serialize builds the body of PUT /api/pages: only the fields the API
@@ -301,8 +291,6 @@
     if (t.status_bar === false) out.status_bar = false;
     out.cells = t.cells.map((c) => {
       const cell = { at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]], widget: c.widget, args: c.args || {} };
-      const style = styleOut(c.style || {});
-      if (Object.keys(style).length) cell.style = style;
       // The action's args belong to the action; the file keeps the scalar
       // shorthand while the action has no args (ADR 0164).
       if (c.action && c.action.name) {
@@ -546,7 +534,7 @@
     if (state.widgetsPage) return;
     const t = state.template;
     const off = !t || state.readOnly;
-    for (const id of ['title', 'padding', 'rule', 'text-size', 'divider', 'divider-true']) el(id).disabled = off;
+    for (const id of ['title', 'divider']) el(id).disabled = off;
     if (el('overflow')) el('overflow').disabled = off;
     el('title').disabled = off;
     // A variant inherits the title and cannot change it (ADR 0110).
@@ -556,9 +544,8 @@
     el('rows').disabled = off || text();
     renderGridLock(off);
     if (!t) {
-      for (const id of ['title', 'cols', 'rows', 'padding', 'rule', 'text-size', 'divider']) el(id).value = '';
-      el('divider-true').checked = false;
-      el('divider').placeholder = '';
+      for (const id of ['title', 'cols', 'rows']) el(id).value = '';
+      el('divider').checked = false;
       if (el('status-bar-note')) el('status-bar-note').textContent = '';
       if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
@@ -568,15 +555,8 @@
     el('title').value = t.title || state.pageTitle || '';
     el('cols').value = rowsPage() ? state.width : t.grid[0];
     el('rows').value = rowsPage() ? state.height : t.grid[1];
-    el('padding').value = s.padding === undefined || s.padding === null ? '' : s.padding;
-    el('rule').value = s.rule || '';
-    el('text-size').value = s.text_size || '';
-    const dividerTrue = s.divider === true;
-    el('divider').value = typeof s.divider === 'number' ? s.divider : '';
-    el('divider').placeholder = dividerTrue ? 'true (derived)' : '';
-    el('divider').disabled = off || dividerTrue;
-    el('divider-true').checked = dividerTrue;
-    el('divider-true').disabled = off;
+    el('divider').checked = s.divider === true;
+    el('divider').disabled = off;
     if (el('overflow')) el('overflow').value = t.overflow || 'strip';
     const hasBar = !text() && !!state.statusBar;
     if (el('show-status-bar')) {
@@ -1614,7 +1594,7 @@
       p.className = 'empty';
       p.textContent = state.widgetsPage
         ? 'Pick a widget from the palette to change its size and its arguments.'
-        : 'Select a cell to change its size, its arguments and its style.';
+        : 'Select a cell to change its size, its arguments and its action.';
       box.appendChild(p);
       updateSave();
       return;
@@ -1764,22 +1744,6 @@
         else hint.textContent = 'A short home shows this action here.';
       }
       box.appendChild(hint);
-    }
-
-    const style = c.style || {};
-    c.style = style;
-    const h = document.createElement('h4');
-    h.textContent = 'Style (pt)';
-    box.appendChild(h);
-    for (const key of ['padding', 'rule', 'text_size']) {
-      const input = numberInput(style[key], 0.1, 0);
-      input.addEventListener('input', () => {
-        const v = num(input.value);
-        if (v === null) delete style[key];
-        else style[key] = v;
-        changed('inspector');
-      });
-      box.appendChild(field(key, input));
     }
 
     const remove = document.createElement('button');
@@ -3011,40 +2975,11 @@
     }
     on('grid-lock', 'click', () => setGridLock(!state.gridLock));
   }
-  for (const [id, key] of [['padding', 'padding'], ['rule', 'rule'], ['text-size', 'text_size']]) {
-    on(id, 'input', () => {
-      if (!state.template) return;
-      state.template.style = state.template.style || {};
-      const v = num(el(id).value);
-      if (v === null) delete state.template.style[key];
-      else state.template.style[key] = v;
-      changed();
-    });
-  }
-  // divider holds true or a legacy width. The checkbox writes the boolean;
-  // a number in the field replaces it (ADR 0202).
-  on('divider', 'input', () => {
+  on('divider', 'change', () => {
     if (!state.template) return;
     state.template.style = state.template.style || {};
-    el('divider-true').checked = false;
-    el('divider').placeholder = '';
-    const v = num(el('divider').value);
-    if (v === null) delete state.template.style.divider;
-    else state.template.style.divider = v;
-    changed();
-  });
-  on('divider-true', 'change', () => {
-    if (!state.template) return;
-    state.template.style = state.template.style || {};
-    if (el('divider-true').checked) {
-      state.template.style.divider = true;
-      el('divider').value = '';
-      el('divider').placeholder = 'true (derived)';
-    } else {
-      delete state.template.style.divider;
-      el('divider').placeholder = '';
-    }
-    el('divider').disabled = state.readOnly || el('divider-true').checked;
+    if (el('divider').checked) state.template.style.divider = true;
+    else delete state.template.style.divider;
     changed();
   });
   on('show-status-bar', 'change', () => {

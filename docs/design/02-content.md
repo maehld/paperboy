@@ -75,7 +75,7 @@ Every image display type carries a status bar
 [0196](../adr/0196-the-status-bar-carries-the-messages.md)). The bar lives
 in `config/displays/<name>.yaml` and is fixed chrome, not a widget row.
 `status_bar.height` is in base pixels at 100 %, 24 by default. The rendered
-height is `height × text_scale`. Its padding and rule follow the same scale
+height is `round(height × text_scale)`. Its padding and rule follow the same scale
 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 The device places the bar above the grid by default. A device file writes
 `status_bar: footer` to put it below the grid. The grid divides only the

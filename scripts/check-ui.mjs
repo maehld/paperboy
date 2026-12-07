@@ -182,7 +182,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <input id="title"><input id="cols" type="number"><input id="rows" type="number">
 <button id="grid-lock" type="button"></button>
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
-<input id="padding"><input id="rule"><input id="text-size"><input id="divider"><input id="divider-true" type="checkbox">
+<input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" checked>
 <div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="inspector"></section>`;
 
@@ -297,18 +297,15 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
-  // The page editor writes divider: true, a legacy numeric width, and no
-  // divider from one control (ADR 0202).
+  // The page editor writes a single divider switch (ADR 0208).
   {
     const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: { divider: true }, cells: [
       { at: [0, 0], span: [1, 1], widget: "demo/clock", args: {} },
     ] } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
-    const derived = window.document.getElementById("divider-true");
     const input = window.document.getElementById("divider");
-    check(derived.checked, "the page editor does not show divider: true");
-    check(input.disabled && input.placeholder.includes("derived"), "the numeric divider stays active beside divider: true");
+    check(input.checked, "the page editor does not show divider: true");
     let put = null;
     let saves = 0;
     window.fetch = async (target, options = {}) => {
@@ -321,20 +318,13 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
       }
       return { ok: true, status: 200, text: async () => "", json: async () => ({}) };
     };
-    derived.checked = false;
-    derived.dispatchEvent(new window.Event("change"));
-    check(!input.disabled, "clearing divider: true does not enable the width");
+    input.checked = false;
+    input.dispatchEvent(new window.Event("change"));
     window.document.getElementById("save").click();
     await sleep(30);
-    check(put && put.template.style.divider === undefined, "clearing divider: true still writes a divider: " + JSON.stringify(put));
-    input.value = "0.6";
-    input.dispatchEvent(new window.Event("input"));
-    window.document.getElementById("save").click();
-    await sleep(30);
-    check(put && put.template.style.divider === 0.6, "the numeric divider does not save: " + JSON.stringify(put));
-    derived.checked = true;
-    derived.dispatchEvent(new window.Event("change"));
-    check(input.disabled && input.value === "", "divider: true does not disable the numeric field");
+    check(put && put.template.style.divider === undefined, "clearing the divider still writes one: " + JSON.stringify(put));
+    input.checked = true;
+    input.dispatchEvent(new window.Event("change"));
     window.document.getElementById("save").click();
     await sleep(30);
     check(put && put.template.style.divider === true, "divider: true does not save: " + JSON.stringify(put));

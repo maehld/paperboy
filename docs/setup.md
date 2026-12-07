@@ -22,7 +22,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
     devices/         state of every MAC: <MAC>.json with API key, page cursor, battery and the address of the last contact (ADR 0080, 0083)
     plugins/         plugin state <id>/state.json and the declared blobs <id>/blobs/<name> (ADR 0081)
     history/         versions Paperboy wrote: <kind>/<label>/ with content and metadata (ADR 0183)
-    migrations/      snapshot of a v3 migration
+    migrations/      snapshot of a v3 or format 4 migration
   cache/             never back it up
     releases/        cache per train: plugins/ and firmware/ with cache.json and one archive each, paperboy/ with cache.json only (ADR 0060, 0090, 0101)
     tmp/             download staging, emptied at startup
