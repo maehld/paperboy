@@ -42,8 +42,7 @@ Geräte 2  Clients 74
 **Demand:** Paperboy names the next moment a display needs the data and the
 plugin reads then, never more often than `refresh`
 ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). The plugin reads
-once at start. A page that no display shows costs no request. The plugin
-requires Paperboy protocol 9.
+once at start. A page that no display shows costs no request.
 
 ```yaml
 plugins:

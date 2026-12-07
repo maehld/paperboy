@@ -5,7 +5,7 @@ title: World of Warcraft
 kind: image
 status_bar: false
 grid: [6, 8]
-style: { padding: 4.5 }
+
 cells:
   - { at: [0, 0], span: [4, 8], widget: armory/character }
   - { at: [4, 0], span: [2, 4], widget: armory/mythic }

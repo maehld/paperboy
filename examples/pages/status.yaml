@@ -6,7 +6,7 @@
 title: Status
 kind: image
 grid: [6, 7]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 2], widget: paperboy/device-status }
   - { at: [0, 2], span: [6, 2], widget: paperboy/device-status, args: { devices: [wohnzimmer, lcd] } }

@@ -51,7 +51,7 @@ Glukose
 | `tight_low`, `tight_high` | The tight range inside the target range, time in tight range. Without a value the lower edge follows `low` and the upper edge is 140 mg/dL or 7.8 mmol/L, at most `high` |
 | `min`, `max` | The scale of the chart, default 40 and 300 mg/dL or 2.2 and 16.7 mmol/L |
 
-**Demand:** Paperboy names the next moment a display needs the readings and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). The `state` value counts as demand while a plan condition names it, because Paperboy reads it before every sync. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the readings and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). The `state` value counts as demand while a plan condition names it, because Paperboy reads it before every sync.
 
 The defaults are the consensus ranges: time in range (TIR) covers 70 to 180 mg/dL (3.9 to 10.0 mmol/L), time in tight range (TITR) 70 to 140 mg/dL (3.9 to 7.8 mmol/L). Thresholds are read in the unit of the account, so a mmol/L account sets `low: 3.9` rather than `70`. A tight range that the configuration does not name follows the target range, so a moved range keeps its order.
 

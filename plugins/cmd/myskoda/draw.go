@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strconv"
 	"strings"
 
@@ -84,13 +85,13 @@ func factLine(f fact) int {
 
 // drawBattery draws the state of charge with a bar and the facts around it.
 func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 30 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	rule := max(w.Style.Rule, 1)
-	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
+	rule := max(w.Layout.RulePx, 1)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
 	soc, hasSoC := m.soc()
 
 	facts := m.batteryFacts(w, scale)
@@ -218,12 +219,12 @@ func (m *myskoda) batteryFacts(w plugin.WidgetRequest, scale design.Scale) []fac
 
 // drawCharging draws the charging state with power, target, plug and profile.
 func (m *myskoda) drawCharging(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 24 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
 	facts := []fact{{text: m.chargeState(), size: scale.Body, bold: true}}
 	if p, ok := m.power(); ok {
 		facts[0].right = m.num(p, 1) + " kW"
@@ -258,7 +259,7 @@ func (m *myskoda) drawCharging(w plugin.WidgetRequest, img *image.Paletted) erro
 
 // drawProfiles lists the saved charging profiles with their target and times.
 func (m *myskoda) drawProfiles(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 20 {
 		return plugin.TooSmall(w)
 	}
@@ -269,8 +270,8 @@ func (m *myskoda) drawProfiles(w plugin.WidgetRequest, img *image.Paletted) erro
 			render.Style{Size: scale.Body, Shrink: true}, b.Dx(), color.Black, render.Left)
 		return nil
 	}
-	gap := max(int(m.req.MMPx(0.4)), 1)
-	rule := max(w.Style.Rule, 1)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.05)), 1)
+	rule := max(w.Layout.RulePx, 1)
 	y := b.Min.Y
 	nameSize := scale.Detail
 	timeSize := scale.Tiny
@@ -369,12 +370,12 @@ func dayShort(days []string, lang string) string {
 
 // drawLocation draws the parking position with its address.
 func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 20 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(m.req.MMPx(0.6)+0.5), 2)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.075)), 2)
 	p := m.cur.ParkingPosition
 	if p == nil {
 		render.Text(img, m.t("Keine Position", "No position"), b.Min.X, b.Min.Y+int(scale.Body),
@@ -434,12 +435,12 @@ func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) erro
 
 // drawClimate draws the air conditioning with its target and auxiliary states.
 func (m *myskoda) drawClimate(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 20 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
 	if m.cur.AirConditioning == nil {
 		render.Text(img, m.t("Keine Klimadaten", "No climate data"), b.Min.X, b.Min.Y+int(scale.Body),
 			render.Style{Size: scale.Body, Shrink: true}, b.Dx(), color.Black, render.Left)
@@ -518,12 +519,12 @@ func (m *myskoda) climateToken(s string) string {
 
 // drawCard draws the vehicle render image with its name and state.
 func (m *myskoda) drawCard(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 30 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
 	args := w.Arg()
 
 	// Text below the image: name and one state line.
@@ -564,12 +565,12 @@ func (m *myskoda) drawCard(w plugin.WidgetRequest, img *image.Paletted) error {
 
 // drawCar draws a compact overview for small cells.
 func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 20 {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(m.req.MMPx(0.6)+0.5), 2)
+	gap := max(int(math.Round(m.req.TextPx(w)*0.075)), 2)
 	args := w.Arg()
 	name := m.cur.Name
 	if name == "" {
@@ -598,7 +599,7 @@ func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
 		barH := max(int(scale.Body*0.3), 3)
 		if b.Dy() > barH*3 {
 			bar := image.Rect(b.Min.X, b.Max.Y-barH, b.Max.X, b.Max.Y)
-			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, max(w.Style.Rule, 1))
+			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, max(w.Layout.RulePx, 1))
 			area.Max.Y = bar.Min.Y - gap
 		}
 	}

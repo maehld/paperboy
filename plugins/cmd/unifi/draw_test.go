@@ -39,17 +39,16 @@ func statusRequest(lang string) *plugin.Request {
 
 func statusWidget(width, height int) plugin.WidgetRequest {
 	return plugin.WidgetRequest{
-		Widget: "status", Width: width, Height: height,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 27.78},
+		Widget: "status", Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: 8, RulePx: 1, BodyPx: 27.78},
 	}
 }
 
 // renderStatus draws the status widget and returns the encoded PNG.
 func renderStatus(t *testing.T, p *unifi, req *plugin.Request, w plugin.WidgetRequest, levels int) []byte {
 	t.Helper()
-	img := render.NewCanvas(w.Width, w.Height, levels)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, levels)
 	if err := p.Render(req, w, img); err != nil {
-		t.Fatalf("render %dx%d: %v", w.Width, w.Height, err)
+		t.Fatalf("render %dx%d: %v", w.Layout.Cell.Width, w.Layout.Cell.Height, err)
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
@@ -123,8 +122,8 @@ func TestRenderFocusChangesValue(t *testing.T) {
 func TestRenderMinimumCell(t *testing.T) {
 	p := renderedPlugin()
 	w := statusWidget(120, 60)
-	w.Style.Padding = 5
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	w.Layout.PaddingPx = 5
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := p.Render(statusRequest("de"), w, img); err != nil {
 		t.Errorf("120x60: %v, want a drawing", err)
 	}
@@ -159,8 +158,8 @@ func TestRenderWithoutData(t *testing.T) {
 
 func TestRenderTooSmall(t *testing.T) {
 	p := renderedPlugin()
-	w := plugin.WidgetRequest{Widget: "status", Width: 60, Height: 40}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	w := plugin.WidgetRequest{Widget: "status", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 60, Height: 40}}}
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := p.Render(statusRequest("de"), w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("60x40: err = %v, want ErrTooSmall", err)
 	}
@@ -170,7 +169,7 @@ func TestRenderUnknownWidget(t *testing.T) {
 	p := renderedPlugin()
 	w := statusWidget(390, 116)
 	w.Widget = "nope"
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := p.Render(statusRequest("de"), w, img); !errors.Is(err, plugin.ErrUnknownWidget) {
 		t.Errorf("unknown widget: err = %v, want ErrUnknownWidget", err)
 	}
@@ -178,8 +177,7 @@ func TestRenderUnknownWidget(t *testing.T) {
 
 func wanWidget(width, height int) plugin.WidgetRequest {
 	return plugin.WidgetRequest{
-		Widget: "wan", Width: width, Height: height,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 27.78},
+		Widget: "wan", Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: 8, RulePx: 1, BodyPx: 27.78},
 	}
 }
 
@@ -187,7 +185,7 @@ func TestRenderWANKeepsRequestedSize(t *testing.T) {
 	for _, size := range [][2]int{{266, 120}, {400, 120}, {800, 60}} {
 		p := renderedPlugin()
 		w := wanWidget(size[0], size[1])
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(statusRequest("de"), w, img); err != nil {
 			t.Errorf("%dx%d: %v", size[0], size[1], err)
 		}
@@ -232,7 +230,7 @@ func TestRenderWANNeedsTheConfig(t *testing.T) {
 	p := renderedPlugin()
 	p.wanEnabled = false
 	w := wanWidget(400, 120)
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	err := p.Render(statusRequest("de"), w, img)
 	if err == nil || !strings.Contains(err.Error(), "wan: true") {
 		t.Errorf("err = %v, want a hint about wan: true", err)
@@ -249,7 +247,7 @@ func TestRenderWANWithoutData(t *testing.T) {
 func TestRenderWANTooSmall(t *testing.T) {
 	p := renderedPlugin()
 	w := wanWidget(60, 40)
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := p.Render(statusRequest("de"), w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("60x40: err = %v, want ErrTooSmall", err)
 	}

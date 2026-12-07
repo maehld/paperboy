@@ -32,13 +32,13 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 	if err != nil {
 		return err
 	}
-	inner := img.Rect.Inset(w.Style.Padding)
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
 	base := max(req.TextPx(w), render.MinSize)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	now := p.now(req)
 	source := p.sourcesOn(w, name)
@@ -138,7 +138,7 @@ func (p *rss) renderHeadline(req *plugin.Request, w plugin.WidgetRequest, img *i
 	if err != nil {
 		return err
 	}
-	inner := img.Rect.Inset(w.Style.Padding)
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}

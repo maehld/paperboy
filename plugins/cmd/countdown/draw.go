@@ -17,13 +17,13 @@ import (
 // when the cell is too small; the value stays.
 func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	st := a.evaluate()
-	inner := img.Rect.Inset(w.Style.Padding)
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
 	s := design.NewScale(req.TextPx(w), inner.Dy())
 	base := s.Body
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	gap := max(int(math.Round(base*0.25)), 2)
 
 	value := a.value(req, st)

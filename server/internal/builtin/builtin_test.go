@@ -95,8 +95,7 @@ func TestValuesDeclared(t *testing.T) {
 // indicator reach it, and a narrow status bar still draws the same string.
 func TestStatusBarDrawsPageTitle(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 240, Height: 30,
-		Style: plugin.Style{Padding: 3, TextPx: 16}, Args: map[string]any{"page_indicator": true}}
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 30}, PaddingPx: 3, BodyPx: 16}, Args: map[string]any{"page_indicator": true}}
 	img := render.NewCanvas(240, 30, 2)
 	if err := (Plugin{}).Render(req, w, img); err != nil {
 		t.Fatal(err)
@@ -117,8 +116,7 @@ func TestStatusBarDrawsPageTitle(t *testing.T) {
 // fits (variant A of issue #556).
 func TestStatusBarMessageInline(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 800, Height: 42,
-		Style: plugin.Style{Padding: 8, TextPx: 16},
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 42}, PaddingPx: 8, BodyPx: 16},
 		Args: map[string]any{"page_indicator": true, "clock": "time", "temperature": true,
 			"message": "Veraltet: calendar/agenda", "message_kind": "stale"}}
 	img := render.NewCanvas(800, 42, 2)
@@ -144,8 +142,7 @@ func TestStatusBarMessageInline(t *testing.T) {
 // chrome; it takes the whole bar instead (issue #556).
 func TestStatusBarMessageKeepsItsText(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 500, Height: 42,
-		Style: plugin.Style{Padding: 8, TextPx: 16},
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 500, Height: 42}, PaddingPx: 8, BodyPx: 16},
 		Args: map[string]any{"page_indicator": true, "clock": "time", "temperature": true,
 			"message": "Veraltet: calendar/agenda", "message_kind": "stale"}}
 	img := render.NewCanvas(500, 42, 2)
@@ -161,8 +158,7 @@ func TestStatusBarMessageKeepsItsText(t *testing.T) {
 // the line has no room for the chrome (variant C of issue #556).
 func TestStatusBarMessageGrowsToFullBar(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 240, Height: 42,
-		Style: plugin.Style{Padding: 8, TextPx: 16},
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 42}, PaddingPx: 8, BodyPx: 16},
 		Args: map[string]any{"page_indicator": true, "clock": "none",
 			"message": "Aktion fehlgeschlagen: calendar", "message_kind": "action"}}
 	img := render.NewCanvas(240, 42, 2)
@@ -178,7 +174,7 @@ func TestStatusBarMessageGrowsToFullBar(t *testing.T) {
 // its notice instead of an empty cell.
 func TestTooSmallCell(t *testing.T) {
 	req := &plugin.Request{Language: "de"}
-	w := plugin.WidgetRequest{Width: 10, Height: 10, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 16},
+	w := plugin.WidgetRequest{Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}, PaddingPx: 8, RulePx: 1, BodyPx: 16},
 		Args: map[string]any{"text": "x"}}
 	for _, name := range []string{"text", "status-bar", "clock", "logo"} {
 		w.Widget = name

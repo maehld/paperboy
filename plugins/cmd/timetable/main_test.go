@@ -387,12 +387,12 @@ func TestRenderViaProtocol(t *testing.T) {
 	now := at(t, 2026, 12, 7, 9, 0)
 	req := &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
-			{Widget: "week", Width: 400, Height: 440, Args: map[string]any{"child": "ben", "days": 1, "start": "today"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "anna"}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 440}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "ben", "days": 1, "start": "today"}},
 		},
 	}
 	m := plugin.Handle(p, req)
@@ -407,7 +407,7 @@ func TestRenderViaProtocol(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if img.Bounds().Dx() != req.Widgets[i].Width || img.Bounds().Dy() != req.Widgets[i].Height {
+		if img.Bounds().Dx() != req.Widgets[i].Layout.Cell.Width || img.Bounds().Dy() != req.Widgets[i].Layout.Cell.Height {
 			t.Errorf("widget %d size %v", i, img.Bounds())
 		}
 		ink := 0
@@ -432,10 +432,10 @@ func TestRenderTooSmall(t *testing.T) {
 	now := at(t, 2026, 12, 7, 9, 0)
 	req := &plugin.Request{
 		Action: plugin.ActionRender, Levels: 2, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 80, Height: 40, Args: map[string]any{"child": "anna"}},
-			{Widget: "week", Width: 120, Height: 100, Args: map[string]any{"child": "anna"}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 80, Height: 40}}, Args: map[string]any{"child": "anna"}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 120, Height: 100}}, Args: map[string]any{"child": "anna"}},
 		},
 	}
 	m := plugin.Handle(p, req)
@@ -451,11 +451,11 @@ func TestRenderArgs(t *testing.T) {
 	now := at(t, 2026, 12, 7, 9, 0)
 	req := &plugin.Request{
 		Action: plugin.ActionRender, Levels: 2, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 400, Height: 240, Args: map[string]any{"child": "carla"}},
-			{Widget: "nope", Width: 400, Height: 240},
-			{Widget: "week", Width: 400, Height: 240, Args: map[string]any{"child": "anna", "days": 99}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240}}, Args: map[string]any{"child": "carla"}},
+			{Widget: "nope", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240}}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240}}, Args: map[string]any{"child": "anna", "days": 99}},
 		},
 	}
 	m := plugin.Handle(p, req)
@@ -496,10 +496,10 @@ func TestRenderRange(t *testing.T) {
 	render := func(args map[string]any) []byte {
 		m := plugin.Handle(p, &plugin.Request{
 			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Page: plugin.PageInfo{Width: 800, Height: 480},
 			Widgets: []plugin.WidgetRequest{{
-				Widget: "week", Width: 800, Height: 240,
-				Args: args, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+				Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: args,
 			}},
 		})
 		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
@@ -540,10 +540,10 @@ func TestRenderShortBreaks(t *testing.T) {
 	now := at(t, 2026, 12, 7, 9, 0)
 	m := plugin.Handle(p, &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{{
-			Widget: "week", Width: 800, Height: 219, Args: map[string]any{"child": "short"},
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+			Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 219}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+			Args: map[string]any{"child": "short"},
 		}},
 	})
 	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
@@ -562,10 +562,10 @@ func TestEnglish(t *testing.T) {
 	}
 	m := plugin.Handle(p, &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "en", Timezone: "Europe/Berlin", Now: sunday,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "anna"}},
 		},
 	})
 	if m.Error != "" || len(m.Widgets) != 1 {
@@ -598,10 +598,10 @@ func TestFreeDay(t *testing.T) {
 	}
 	m := plugin.Handle(p, &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "free", "days": 1},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "free", "days": 1}},
 		},
 	})
 	if m.Error != "" || len(m.Widgets) != 1 {
@@ -673,11 +673,10 @@ func TestRenderFreeColumn(t *testing.T) {
 	friday := at(t, 2026, 12, 4, 9, 0)
 	m := plugin.Handle(p, &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: friday,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{{
-			Widget: "week", Width: 800, Height: 438,
-			Args:  map[string]any{"child": "frei", "start": "fri", "days": 2},
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+			Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 438}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+			Args: map[string]any{"child": "frei", "start": "fri", "days": 2},
 		}},
 	})
 	if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" {
@@ -709,10 +708,10 @@ func TestRenderDefaultChild(t *testing.T) {
 	render := func(args map[string]any) []byte {
 		m := plugin.Handle(p, &plugin.Request{
 			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Page: plugin.PageInfo{Width: 800, Height: 480},
 			Widgets: []plugin.WidgetRequest{{
-				Widget: "week", Width: 800, Height: 240, Args: args,
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+				Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: args,
 			}},
 		})
 		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
@@ -733,10 +732,10 @@ func TestRenderStart(t *testing.T) {
 	render := func(args map[string]any) []byte {
 		m := plugin.Handle(p, &plugin.Request{
 			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: friday,
-			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Page: plugin.PageInfo{Width: 800, Height: 480},
 			Widgets: []plugin.WidgetRequest{{
-				Widget: "week", Width: 800, Height: 240, Args: args,
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+				Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: args,
 			}},
 		})
 		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" || len(m.Widgets[0].PNG) == 0 {
@@ -774,12 +773,12 @@ func TestRenderMultiline(t *testing.T) {
 	now := at(t, 2026, 12, 7, 9, 0)
 	m := plugin.Handle(p, &plugin.Request{
 		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 		Widgets: []plugin.WidgetRequest{
-			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
-			{Widget: "week", Width: 800, Height: 240, Args: map[string]any{"child": "anna", "start": "today"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "anna"}},
+			{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "anna", "start": "today"}},
 		},
 	})
 	if m.Error != "" || len(m.Widgets) != 2 {
@@ -814,10 +813,10 @@ func TestCurrentLessonChangesImage(t *testing.T) {
 	render := func(now time.Time, widget string) []byte {
 		m := plugin.Handle(p, &plugin.Request{
 			Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
-			Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+			Page: plugin.PageInfo{Width: 800, Height: 480},
 			Widgets: []plugin.WidgetRequest{{
-				Widget: widget, Width: 800, Height: 438, Args: map[string]any{"child": "anna"},
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+				Widget: widget, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 438}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args: map[string]any{"child": "anna"},
 			}},
 		})
 		if m.Error != "" || len(m.Widgets) != 1 || m.Widgets[0].Error != "" {

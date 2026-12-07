@@ -37,7 +37,7 @@ func (p *prusalink) Render(req *plugin.Request, w plugin.WidgetRequest, img *ima
 // drawOffline fills the cell with the offline notice, so a switched-off
 // printer looks the same in every widget.
 func drawOffline(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	size := min(design.NewScale(req.TextPx(w), inner.Dy()).Body, float64(inner.Dy())*0.5)
 	if inner.Dx() < 40 || size < render.MinSize {
 		return plugin.TooSmall(w)
@@ -104,12 +104,12 @@ func tempText(cur, target *float64) string {
 }
 
 func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 150 || inner.Dy() < int(base*3.2) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	d := p.snap
@@ -185,7 +185,7 @@ func tempRow(img *image.Paletted, r image.Rectangle, scale design.Scale, muted c
 }
 
 func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	if inner.Dx() < 130 || inner.Dy() < 90 {
 		return plugin.TooSmall(w)
 	}
@@ -256,12 +256,12 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 }
 
 func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 140 || inner.Dy() < int(base*2.6) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	d := p.snap

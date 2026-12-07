@@ -4,7 +4,7 @@
 title: GitHub
 kind: image
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 2], widget: github/repo, args: { repo: paperboy } }
   - { at: [0, 2], span: [3, 3], widget: github/issues, args: { repo: paperboy, count: 6 } }

@@ -55,7 +55,7 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 30 {
 		return plugin.TooSmall(w)
 	}
@@ -263,7 +263,7 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 60 || b.Dy() < 40 {
 		return plugin.TooSmall(w)
 	}
@@ -556,7 +556,7 @@ func (d *dexcom) valuesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 		return loadErr
 	}
 	keys := d.valueKeysFor(w)
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -578,7 +578,7 @@ func (d *dexcom) valuesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 	scale := design.NewScale(req.TextPx(w), b.Dy())
 	if !design.Values(img, b, facts, scale, design.ValuesOptions{
 		Title: w.Arg().String("title", ""),
-		Rule:  max(w.Style.Rule, 1),
+		Rule:  max(w.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(w)
 	}

@@ -156,11 +156,11 @@ cells: [{ widget: a/b }]
 	if out, err := json.Marshal(style); err != nil || string(out) != `{"divider":true}` {
 		t.Fatalf("JSON boolean divider writes %s %v", out, err)
 	}
-	if err := json.Unmarshal([]byte(`{"divider": 0.6}`), &style); err != nil || style.Divider.On || style.Divider.Pt != 0.6 {
+	if err := json.Unmarshal([]byte(`{"divider": 0.6}`), &style); err == nil || !strings.Contains(err.Error(), "format 5") {
 		t.Fatalf("JSON numeric divider: %+v %v", style.Divider, err)
 	}
-	if out, err := json.Marshal(style); err != nil || string(out) != `{"divider":0.6}` {
-		t.Fatalf("JSON numeric divider writes %s %v", out, err)
+	if out, err := json.Marshal(Style{}); err != nil || string(out) != `{}` {
+		t.Fatalf("empty style writes %s %v", out, err)
 	}
 }
 

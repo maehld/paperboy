@@ -3,7 +3,7 @@
 title: Werte
 kind: image
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [3, 8], widget: evcc/values, args: { values: [pv-today, home-today, grid-import-today, grid-export-today, battery-charge-today, battery-discharge-today, charge-today] } }
   - { at: [3, 0], span: [3, 4], widget: evcc/values, args: { values: [pv-energy, grid-import, grid-export, battery-charge, battery-discharge] } }

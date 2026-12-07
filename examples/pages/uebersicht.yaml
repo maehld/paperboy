@@ -6,7 +6,7 @@ title: Übersicht
 kind: image
 variants: { sticky: sticky, lcd2004: lcd2004 }
 grid: [6, 7]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [3, 3], widget: weather/current }
   - { at: [3, 0], span: [3, 3], widget: evcc/site, args: { columns: 2 } }

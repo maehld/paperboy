@@ -503,7 +503,7 @@ func (e *evcc) valuesWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -518,7 +518,7 @@ func (e *evcc) valuesWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	s := design.NewScale(e.req.TextPx(w), b.Dy())
 	if !design.Values(img, b, facts, s, design.ValuesOptions{
 		Title: w.Arg().String("title", ""),
-		Rule:  max(w.Style.Rule, 1),
+		Rule:  max(w.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(w)
 	}

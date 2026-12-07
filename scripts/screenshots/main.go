@@ -271,7 +271,7 @@ func prepareInstance(root, instance, binDir string) error {
 // that reaches a remote service points at the mock; unifi points at its TLS
 // listener.
 func writeConfig(instance, base, tlsBase string) error {
-	manifest := `format: 4
+	manifest := `format: 5
 language: de
 timezone: Europe/Berlin
 defaults:

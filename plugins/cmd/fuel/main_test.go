@@ -350,20 +350,21 @@ func TestWidgets(t *testing.T) {
 	for _, widget := range []string{"prices", "cheapest", "history"} {
 		t.Run(widget, func(t *testing.T) {
 			w := plugin.WidgetRequest{
-				Widget: widget, Width: 400, Height: 200,
-				Args:  map[string]any{"fuel": "diesel"},
-				Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16},
+				Widget: widget,
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 4, RulePx: 1, BodyPx: 16},
+				Args:   map[string]any{"fuel": "diesel"},
 			}
-			img := render.NewCanvas(w.Width, w.Height, 2)
+			img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 2)
 			if err := f.Render(f.req, w, img); err != nil {
 				t.Fatal(err)
 			}
-			if img.Rect.Dx() != w.Width {
+			if img.Rect.Dx() != w.Layout.Cell.Width {
 				t.Error("canvas changed")
 			}
 
-			small := plugin.WidgetRequest{Widget: widget, Width: 30, Height: 20,
-				Args: map[string]any{"fuel": "diesel"}, Style: plugin.Style{Padding: 4}}
+			small := plugin.WidgetRequest{Widget: widget,
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: 30, Height: 20}, PaddingPx: 4},
+				Args:   map[string]any{"fuel": "diesel"}}
 			if err := f.Render(f.req, small, render.NewCanvas(30, 20, 2)); !errors.Is(err, plugin.ErrTooSmall) {
 				t.Errorf("small cell: %v", err)
 			}
@@ -371,8 +372,9 @@ func TestWidgets(t *testing.T) {
 	}
 
 	empty := testFuel()
-	w := plugin.WidgetRequest{Widget: "history", Width: 400, Height: 200,
-		Args: map[string]any{"fuel": "diesel"}, Style: plugin.Style{Padding: 4, TextPx: 16}}
+	w := plugin.WidgetRequest{Widget: "history",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 4, BodyPx: 16},
+		Args:   map[string]any{"fuel": "diesel"}}
 	if err := empty.Render(empty.req, w, render.NewCanvas(400, 200, 2)); err != nil {
 		t.Errorf("empty history: %v", err)
 	}

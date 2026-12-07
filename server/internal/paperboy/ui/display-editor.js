@@ -159,17 +159,15 @@
     updateTextScale(false);
   }
 
-  // ---- view distance → text scale ----
+  // ---- text scale ----
   //
-  // A panel has no view distance of its own, so the editor asks for one and
-  // stores the factor of the base text (ADR 0202). The page derives its
-  // padding and rule from that base text; the cap keeps the base text at 12 %
-  // of the display height.
+  // The display type stores text_scale; the default is 1 (100 %). The
+  // calculator suggests ppi / 72, which keeps 16 pt physical. The page derives
+  // padding and rules from the scale, and 0.12 of the height caps the base
+  // text (ADR 0208).
 
-  // The server accepts text_scale 0.1 to 10. The longest distance below 10 is
-  // 10.66 m; 10.67 m gives 10.003125 and is rejected.
+  const minTextScale = 0.5;
   const maxTextScale = 10;
-  const maxViewDistance = Math.floor(maxTextScale * 16 / 15 * 100) / 100;
 
   function round1(v) {
     return Math.round(v * 10) / 10;
@@ -184,8 +182,9 @@
     return scale > 0 ? scale : 1;
   }
 
-  function viewDistanceOf(scale) {
-    return round2(scale * 16 / 15);
+  function suggestedScale() {
+    const ppi = Number(state.display.ppi);
+    return ppi >= 20 && ppi <= 1000 ? ppi / 72 : 0;
   }
 
   function updateTextScale(updateInput) {
@@ -197,45 +196,46 @@
       note.className = 'hint image-only';
       return;
     }
-    if (updateInput) el('view-distance').value = viewDistanceOf(textScaleOf());
-    const ppi = Number(d.ppi);
-    const h = Number(d.size[1]);
-    if (!(ppi > 0 && h > 0)) {
-      note.className = 'hint image-only';
-      note.textContent = 'Enter ppi and height to see the base text.';
-      return;
-    }
+    if (updateInput) el('text-scale').value = Math.round(textScaleOf() * 100);
     const scale = textScaleOf();
-    const basePt = 16 * scale;
-    const textPx = basePt * ppi / 72;
-    const capPx = 0.12 * h;
-    const maxDistance = capPx * 72 / ppi / 15;
-    const capped = textPx > capPx;
-    const inRange = scale >= 0.1 && scale <= maxTextScale;
-    const factor = scale === 1 ? '16 pt' : '16 × ' + round2(scale) + ' = ' + round1(basePt) + ' pt';
-    let text = 'Base text ' + factor + ' (' + Math.round(textPx) + ' px). ';
-    if (capped) {
-      text += 'The 12 % cap applies: the base text stays at ' + Math.round(capPx) + ' px (' + round1(capPx * 72 / ppi) +
-        ' pt), and the longest distance without the cap is ' + maxDistance.toFixed(2) + ' m.';
-    } else {
-      text += 'The 12 % cap allows ' + Math.round(capPx) + ' px, so distances up to ' + maxDistance.toFixed(2) + ' m stay uncapped.';
-      if (scale === 1) text += ' A shorter distance keeps 16 pt.';
+    const h = Number(d.size[1]);
+    const base = 16 * scale;
+    const cap = 0.12 * h;
+    const barBase = Number(d.status_bar && d.status_bar.height) || 24;
+    const inRange = scale >= minTextScale && scale <= maxTextScale;
+    let text = 'Base text ' + round1(base) + ' px; the status bar is ' + Math.round(barBase * scale) + ' px.';
+    if (h > 0 && base > cap) {
+      text += ' The 12 % cap limits the base text to ' + round1(cap) + ' px.';
     }
-    if (scale > maxTextScale) {
-      text += ' text_scale ' + round2(scale) + ' is above ' + maxTextScale + '; use a view distance up to ' + maxViewDistance.toFixed(2) + ' m.';
-    } else if (scale < 0.1) {
-      text += ' text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance.';
+    const suggestion = suggestedScale();
+    if (suggestion > 0) {
+      text += ' ppi / 72 suggests ' + Math.round(suggestion * 100) + ' %.';
     }
-    note.className = 'hint image-only' + (capped || !inRange ? ' warn' : '');
+    if (scale < minTextScale) text += ' text_scale must be at least ' + minTextScale + '.';
+    if (scale > maxTextScale) text += ' text_scale must be at most ' + maxTextScale + '.';
+    note.className = 'hint image-only' + (inRange && (h <= 0 || base <= cap) ? '' : ' warn');
     note.textContent = text;
+    const out = el('suggested-scale');
+    if (out) out.textContent = suggestion > 0 ? Math.round(suggestion * 100) + ' %' : '—';
+    const use = el('use-text-scale');
+    if (use) use.disabled = state.readOnly || !(suggestion > 0);
   }
 
-  function onViewDistance() {
-    el('view-distance').addEventListener('input', () => {
+  function onTextScale() {
+    el('text-scale').addEventListener('input', () => {
       if (state.readOnly) return;
-      const meters = Number(el('view-distance').value);
-      if (!(meters > 0)) return;
-      state.display.text_scale = Math.max(1, 15 * meters / 16);
+      const pct = Number(el('text-scale').value);
+      if (!(pct > 0)) return;
+      state.display.text_scale = pct / 100;
+      updateTextScale(false);
+      changed();
+    });
+    el('use-text-scale').addEventListener('click', () => {
+      if (state.readOnly) return;
+      const suggestion = suggestedScale();
+      if (!(suggestion > 0)) return;
+      state.display.text_scale = Math.max(minTextScale, Math.min(maxTextScale, suggestion));
+      el('text-scale').value = Math.round(state.display.text_scale * 100);
       updateTextScale(false);
       changed();
     });
@@ -440,7 +440,7 @@
     el('status-bar-clock').value = h ? (h.clock || 'time') : 'time';
     el('status-bar-hint').textContent = text
       ? ''
-      : 'A page hides the bar with status_bar: false. The preview uses the saved size, ppi and gray levels.';
+      : 'A page hides the bar with status_bar: false. The preview uses the saved size, text scale and gray levels.';
     schedulePreview();
   }
 
@@ -501,7 +501,7 @@
       res = await fetch('/api/displays/' + encodeURIComponent(state.name) + '/status-bar-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status_bar: statusBarOut(h) }),
+        body: JSON.stringify({ status_bar: statusBarOut(h), text_scale: textScaleOf() }),
       });
     } catch (e) {
       if (seq === state.previewSeq) show('preview failed: ' + e);
@@ -706,10 +706,10 @@
       if (!(ppi >= 20 && ppi <= 1000)) return 'an image display needs a pixel density between 20 and 1000 ppi';
       const scale = Number(d.text_scale) || 1;
       if (scale > maxTextScale) {
-        return 'the view distance gives text_scale ' + round2(scale) + ', above ' + maxTextScale + '; use at most ' + maxViewDistance.toFixed(2) + ' m';
+        return 'text_scale ' + round2(scale) + ' is above ' + maxTextScale;
       }
-      if (scale < 0.1) {
-        return 'text_scale ' + round2(scale) + ' is below 0.1; use a longer view distance';
+      if (scale < minTextScale) {
+        return 'text_scale ' + round2(scale) + ' is below ' + minTextScale;
       }
       if (d.grid && d.grid[0] > 0 && (d.grid[0] > 80 || d.grid[1] > 80)) {
         return 'the grid is at most 80 × 80 cells';
@@ -832,7 +832,7 @@
   onSize();
   onPPI();
   onPanel();
-  onViewDistance();
+  onTextScale();
   onGrid();
   onStatusBar();
   window.addEventListener('beforeunload', (e) => {

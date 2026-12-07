@@ -205,7 +205,7 @@ func (a *armory) Render(req *plugin.Request, w plugin.WidgetRequest, canvas *ima
 	if err != nil {
 		return err
 	}
-	area := canvas.Rect.Inset(w.Style.Padding)
+	area := canvas.Rect.Inset(w.Layout.PaddingPx)
 	switch w.Widget {
 	case "character":
 		if !drawCharacter(canvas, area, req, w, c) {

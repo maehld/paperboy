@@ -82,7 +82,7 @@ func drawMark(img *image.Paletted, r image.Rectangle) {
 // logo draws the mark into the cell, centered and as large as the cell allows;
 // the arg wordmark adds the wordmark of the lockup.
 func (Plugin) logo(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

@@ -678,7 +678,7 @@ func TestEditorPage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`"name":"solar","display":"small","file":"","kind":"image","width":40,"height":20,"ppi":125,"new":false,"grid":[2,2],"reference":[6,8],"page_hash":`,
+		`"name":"solar","display":"small","file":"","kind":"image","width":40,"height":20,"text_scale":1,"new":false,"grid":[2,2],"reference":[6,8],"page_hash":`,
 		`"page_exists":true`,
 		`"displays":[{"name":"lcd","kind":"text","width":20,"height":4,"scroll_step":300},{"name":"small","kind":"image","width":40,"height":20,"grid":[6,8]}]`,
 		// The preview type is the served one; the file is not a link there.
@@ -714,7 +714,7 @@ func TestEditorPage(t *testing.T) {
 	// A new page starts with the kind and the character grid of the display
 	// type, and its state names the page file the first save writes.
 	body = request(t, s, http.MethodGet, "/ui/pages/neu?display=lcd&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"name":"neu","display":"lcd","file":"","kind":"text","width":20,"height":4,"ppi":0,"new":true,"grid":[20,4]`) {
+	if !strings.Contains(body, `"name":"neu","display":"lcd","file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true,"grid":[20,4]`) {
 		t.Fatalf("new text page:\n%s", body)
 	}
 
@@ -795,7 +795,7 @@ func TestEditorGridFromDisplayType(t *testing.T) {
 	// A new image page starts at the type's grid; the reference grid stays
 	// 6 × 8, because plugins declare their sizes on it.
 	body := request(t, s, http.MethodGet, "/ui/pages/neu?kind=image&display=wide&new=1", nil, nil).Body.String()
-	for _, want := range []string{`"kind":"image","width":800,"height":480,"ppi":125,"new":true`, `"grid":[10,6]`, `"reference":[6,8]`} {
+	for _, want := range []string{`"kind":"image","width":800,"height":480,"text_scale":0,"new":true`, `"grid":[10,6]`, `"reference":[6,8]`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("new page on the wide type lacks %q:\n%s", want, body)
 		}
@@ -843,9 +843,9 @@ func TestDisplayStatusBarPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 2 pt at 125 ppi are 3 px; the strip is the panel width.
-	if img.Bounds().Dx() != 40 || img.Bounds().Dy() != 3 {
-		t.Fatalf("status bar is %v, want 40x3", img.Bounds())
+	// 2 base px at 100 % are 2 px; the strip is the panel width.
+	if img.Bounds().Dx() != 40 || img.Bounds().Dy() != 2 {
+		t.Fatalf("status bar is %v, want 40x2", img.Bounds())
 	}
 	// A status bar that leaves no room, a type without one, a missing status_bar and
 	// the old free part list are refused with the answer the editor shows.
@@ -876,7 +876,7 @@ func TestEditorNewPageCreatesFromType(t *testing.T) {
 	// A new text page next to a variant of another kind starts with the
 	// character grid of the chosen text display type.
 	body := request(t, s, http.MethodGet, "/ui/pages/wetter?kind=text&display=lcd&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"file":"","kind":"text","width":20,"height":4,"ppi":0,"new":true,"grid":[20,4]`) {
+	if !strings.Contains(body, `"file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true,"grid":[20,4]`) {
 		t.Fatalf("new text page next to a variant:\n%s", body)
 	}
 	// Without a chosen grid it takes the first configured text type.
@@ -887,7 +887,7 @@ func TestEditorNewPageCreatesFromType(t *testing.T) {
 	// A new image page is its own file as well, whatever display type a stale
 	// link names.
 	body = request(t, s, http.MethodGet, "/ui/pages/wetter?kind=image&display=lcd&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"file":"","kind":"image","width":40,"height":20,"ppi":125,"new":true`) {
+	if !strings.Contains(body, `"file":"","kind":"image","width":40,"height":20,"text_scale":1,"new":true`) {
 		t.Fatalf("new image page next to a variant:\n%s", body)
 	}
 	// An unknown kind is refused.

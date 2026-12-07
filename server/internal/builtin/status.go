@@ -222,7 +222,7 @@ func runeLen(s string) int { return len([]rune(s)) }
 // battery draws the battery widget: a gauge with the charge beside or below it.
 func (Plugin) battery(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -398,7 +398,7 @@ func fitSize(s string, size float64, maxW int) float64 {
 // runtime and the last contact on the right.
 func (Plugin) deviceStatus(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

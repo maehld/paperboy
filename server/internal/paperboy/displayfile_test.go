@@ -92,7 +92,7 @@ func TestDisplayStatusBarAlways(t *testing.T) {
 	if err := f.check("e1001"); err != nil {
 		t.Fatal(err)
 	}
-	if f.StatusBar == nil || f.StatusBar.Height != page.DefaultStatusBarPt || f.StatusBar.Clock != "time" {
+	if f.StatusBar == nil || f.StatusBar.Height != page.DefaultStatusBarBasePx || f.StatusBar.Clock != "time" {
 		t.Fatalf("image without a status bar: %+v", f.StatusBar)
 	}
 	data, err := encodeDisplayFile(&f)
@@ -168,7 +168,7 @@ func TestDisplayFileValidation(t *testing.T) {
 		t.Fatalf("status bar: %v", err)
 	}
 	hp := withLine.profile()
-	if err := validateProfile("e1001", &hp); err != nil || hp.StatusBar == nil || hp.StatusBar.Height != page.DefaultStatusBarPt {
+	if err := validateProfile("e1001", &hp); err != nil || hp.StatusBar == nil || hp.StatusBar.Height != page.DefaultStatusBarBasePx {
 		t.Fatalf("status bar profile: %+v %v", hp.StatusBar, err)
 	}
 
@@ -190,6 +190,7 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"ppi on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, PPI: 125}, "do not apply to kind text"},
 		{"text_scale on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, TextScale: 1.5}, "text_scale only applies"},
 		{"low text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.05}, "text_scale"},
+		{"below the range", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.4}, "text_scale"},
 		{"high text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 11}, "text_scale"},
 		{"gray on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, GrayLevels: 4}, "do not apply to kind text"},
 		{"gray levels", displayFile{Size: [2]int{800, 480}, PPI: 125, GrayLevels: 2}, "gray_levels must be 1, 4 or 16"},

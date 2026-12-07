@@ -127,7 +127,7 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	if img.Rect.Dx() < 240 || img.Rect.Dy() < 180 {
 		return plugin.TooSmall(w)
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

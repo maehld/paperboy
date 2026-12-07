@@ -24,7 +24,7 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 	if r.Dx() < 160 || r.Dy() < 120 {
 		return false
 	}
-	drawn, col := characterColumns(img, r, w.Style.Padding, c.portrait)
+	drawn, col := characterColumns(img, r, w.Layout.PaddingPx, c.portrait)
 	if col.Dx() < 60 {
 		// Only the render fits; the card stays a picture.
 		return !drawn.Empty()
@@ -107,12 +107,12 @@ func drawCharacterText(img *image.Paletted, r image.Rectangle, req *plugin.Reque
 		value = format.Number(c.itemLevel, 0, req.Lang())
 		label = req.T("Itemlevel", "Item level")
 	}
-	rule := w.Style.Rule
+	rule := w.Layout.RulePx
 	if rule < 1 {
 		rule = 1
 	}
 	render.HLine(img, r.Min.X, y, r.Max.X, rule)
-	hero := image.Rect(r.Min.X, y+rule+w.Style.Padding/2, r.Max.X, r.Max.Y)
+	hero := image.Rect(r.Min.X, y+rule+w.Layout.PaddingPx/2, r.Max.X, r.Max.Y)
 	design.DrawHero(img, hero, design.Hero{Label: label, Value: value, Details: details, Rule: rule}, s)
 	return true
 }
@@ -152,7 +152,7 @@ func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w p
 		return false
 	}
 	s := design.NewScale(req.TextPx(w), r.Dy())
-	hero := design.Hero{Label: "Mythic+", Value: "—", Rule: max(w.Style.Rule, 1)}
+	hero := design.Hero{Label: "Mythic+", Value: "—", Rule: max(w.Layout.RulePx, 1)}
 	if c.score > 0 {
 		hero.Value = format.Number(c.score, 0, req.Lang())
 		hero.Caption = c.bestRun
@@ -180,7 +180,7 @@ func drawRaid(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 	minRow := max(int(math.Round(s.Tiny*1.35)), 1)
 	rows := min(len(c.raids), max((r.Max.Y-top)/minRow, 1))
 	rowH := (r.Max.Y - top) / rows
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	for i := 0; i < rows; i++ {
 		rp := c.raids[i]
@@ -190,7 +190,7 @@ func drawRaid(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 		}
 		d := topDifficulty(rp.tiers)
 		value := fmt.Sprintf("%d/%d %s", d.killed, d.total, difficultyLetter(d.key))
-		valueW := render.Measure(value, s.Detail, true) + w.Style.Padding
+		valueW := render.Measure(value, s.Detail, true) + w.Layout.PaddingPx
 		baseline := row.Min.Y + rowH/2 + int(math.Round(s.Detail*0.35))
 		drawLine(img, rp.name, image.Rect(row.Min.X, row.Min.Y, row.Max.X-valueW, row.Max.Y),
 			baseline, s.Tiny, true, muted)
@@ -214,7 +214,7 @@ func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 	if r.Dx() >= 400 {
 		cols = 2
 	}
-	rowH := int(math.Round(s.Tiny*1.15)) + int(math.Round(s.Detail*1.15)) + w.Style.Padding
+	rowH := int(math.Round(s.Tiny*1.15)) + int(math.Round(s.Detail*1.15)) + w.Layout.PaddingPx
 	rows := r.Dy() / max(rowH, 1)
 	if rows < 1 {
 		return false
@@ -226,14 +226,14 @@ func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 	rows = (n + cols - 1) / cols
 	cw := r.Dx() / cols
 	rh := min(r.Dy()/rows, int(float64(rowH)*1.8))
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 
 	for i := 0; i < n; i++ {
 		it := c.gear[i]
 		x := r.Min.X + (i/rows)*cw
 		y := r.Min.Y + (i%rows)*rh
-		cell := image.Rect(x, y, x+cw-w.Style.Padding*2, y+rh)
+		cell := image.Rect(x, y, x+cw-w.Layout.PaddingPx*2, y+rh)
 
 		meta := it.name
 		for _, part := range []string{it.quality, it.origin} {
@@ -249,7 +249,7 @@ func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 		}
 		levelW := 0
 		if level != "" {
-			levelW = render.Measure(level, s.Title, true) + w.Style.Padding
+			levelW = render.Measure(level, s.Title, true) + w.Layout.PaddingPx
 		}
 		top := cell.Min.Y + int(math.Round(s.Tiny*1.15))
 		drawLine(img, it.item, image.Rect(cell.Min.X, cell.Min.Y, cell.Max.X-levelW, cell.Max.Y),
@@ -259,7 +259,7 @@ func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 				render.Style{Size: s.Title, Bold: true}, cell.Dx(), render.Black, render.Right)
 		}
 		if i%rows > 0 {
-			render.HLine(img, cell.Min.X, y, cell.Max.X+w.Style.Padding, rule)
+			render.HLine(img, cell.Min.X, y, cell.Max.X+w.Layout.PaddingPx, rule)
 		}
 	}
 	return true

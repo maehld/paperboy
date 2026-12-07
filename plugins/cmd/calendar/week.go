@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -158,16 +159,17 @@ func weekTimedFit(count, hidden, avail int, costOf func(int) int, more bool) (sh
 // with start time and ellipsized title; the "+N weitere" summary names the
 // rest unless the more argument is off.
 func (p *calendarPlugin) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	area := img.Rect.Inset(w.Style.Padding)
+	area := img.Rect.Inset(w.Layout.PaddingPx)
 	n := weekDays(w.Arg(), 7)
 	if area.Dx() < n*24 || area.Dy() < 60 {
 		return plugin.TooSmall(w)
 	}
-	size := max(design.NewScale(req.TextPx(w), area.Dy()).Tiny, req.PtPx(6.3), render.MinSize)
+	body := req.TextPx(w)
+	size := max(design.NewScale(body, area.Dy()).Tiny, body*0.4, render.MinSize)
 	lineH := int(size*1.25 + 0.5)
 	colW := area.Dx() / n
 	x0 := area.Min.X + (area.Dx()-colW*n)/2
-	pad := max(int(req.PtPx(1.5)), 2)
+	pad := max(int(math.Round(body*0.1)), 2)
 	today := midnight(p.now.In(p.loc))
 	first := p.weekFirst(w.Arg(), "week")
 
@@ -261,7 +263,7 @@ func (p *calendarPlugin) week(req *plugin.Request, w plugin.WidgetRequest, img *
 // weekLines is the text variant: one line per day, "Mo  7 title, 09:30 title".
 // With fewer lines than days only the first days are shown.
 func (p *calendarPlugin) weekLines(w plugin.WidgetRequest, events []event) []string {
-	n := min(weekDays(w.Arg(), 7), max(w.Height, 1))
+	n := min(weekDays(w.Arg(), 7), max(w.Layout.Cell.Height, 1))
 	first := p.weekFirst(w.Arg(), "today") // few lines: start with today
 	bars, timed := assignDays(p.parsed(events), first, n, p.loc)
 	today := midnight(p.now.In(p.loc))

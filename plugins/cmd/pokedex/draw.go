@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,10 +72,10 @@ func (m *mon) number() string { return fmt.Sprintf("#%04d", m.id) }
 // height, stroke width and padding (physical since ADR 0050), the gaps from
 // millimetres.
 func drawCard(m *mon, req *plugin.Request, lang string, w plugin.WidgetRequest, img *image.Paletted) error {
-	pad := w.Style.Padding
-	rule := max(w.Style.Rule, 1)
+	pad := w.Layout.PaddingPx
+	rule := max(w.Layout.RulePx, 1)
 	base := req.TextPx(w)
-	gap := max(int(req.MMPx(0.8)+0.5), 2)
+	gap := max(int(math.Round(base*0.1)), 2)
 	b := img.Rect
 	inner := image.Rect(b.Min.X+pad, b.Min.Y+pad, b.Max.X-pad, b.Max.Y-pad)
 	if inner.Dx() < 20 || inner.Dy() < 20 {

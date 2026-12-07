@@ -274,8 +274,8 @@ func TestFlowMinimalCellWithPadding(t *testing.T) {
 func TestFlowEmptyContent(t *testing.T) {
 	e := flowFixture(t, "flow_two_loadpoints")
 	img := render.NewCanvas(240, 180, 4)
-	w := plugin.WidgetRequest{Widget: "flow", Width: 240, Height: 180,
-		Style: plugin.Style{Padding: 120, Rule: 2, TextPx: 80}}
+	w := plugin.WidgetRequest{Widget: "flow",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 180}, PaddingPx: 120, RulePx: 2, BodyPx: 80}}
 	if err := e.Render(e.req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Fatalf("empty content: error = %v, want ErrTooSmall", err)
 	}
@@ -298,8 +298,10 @@ func inkIn(img *image.Paletted, r image.Rectangle) int {
 func renderFlowImage(t *testing.T, e *evcc, width, height, pad int, textPx float64, args map[string]any, file string) *image.Paletted {
 	t.Helper()
 	img := render.NewCanvas(width, height, 4)
-	w := plugin.WidgetRequest{Widget: "flow", Width: width, Height: height,
-		Style: plugin.Style{Padding: pad, Rule: 2, TextPx: textPx}, Args: args}
+	w := plugin.WidgetRequest{Widget: "flow",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height},
+			PaddingPx: pad, RulePx: 2, BodyPx: textPx},
+		Args: args}
 	if err := e.Render(e.req, w, img); err != nil {
 		t.Fatalf("%s: %v", file, err)
 	}
@@ -326,7 +328,7 @@ func flowFixture(t *testing.T, name string) *evcc {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &plugin.Request{Language: "en", Timezone: "UTC", Page: plugin.PageInfo{Height: 480, PPI: 125}}
+	req := &plugin.Request{Language: "en", Timezone: "UTC", Page: plugin.PageInfo{Height: 480}}
 	return &evcc{cur: s, req: req, lang: "en"}
 }
 
@@ -362,7 +364,8 @@ func TestFlowImage(t *testing.T) {
 			for _, size := range [][3]int{{400, 300, 20}, {400, 180, 20}, {700, 500, 20}, {792, 232, 28}, {260, 230, 16}} {
 				e := flowFixture(t, name)
 				img := render.NewCanvas(size[0], size[1], levels)
-				w := plugin.WidgetRequest{Widget: "flow", Width: size[0], Height: size[1], Style: plugin.Style{Padding: 8, Rule: 1, TextPx: float64(size[2])}}
+				w := plugin.WidgetRequest{Widget: "flow", Layout: plugin.Layout{
+					Cell: plugin.CellSize{Width: size[0], Height: size[1]}, PaddingPx: 8, RulePx: 1, BodyPx: float64(size[2])}}
 				if err := e.Render(e.req, w, img); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}

@@ -62,13 +62,16 @@ fixed chrome, not a list of widgets:
 
 ```yaml
 status_bar:
-  height: 24
+  height: 24             # base pixels at 100 %, scaled by text_scale
   page_indicator: true   # default true
   temperature: true
   humidity: true
   clock: time            # time, date, datetime or none
   battery: true
 ```
+
+The bar and its parts follow the display type's `text_scale`: 24 base pixels
+are 24 px at 100 % ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 
 The title and its page indicator sit on the left. The right group is
 right-aligned and holds the room temperature, the humidity, the clock and the

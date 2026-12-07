@@ -11,7 +11,7 @@ import (
 )
 
 const validConfig = `
-format: 4
+format: 5
 language: en
 timezone: Europe/Berlin
 defaults:
@@ -103,12 +103,12 @@ func loadInstance(t *testing.T, text string, displays, devices map[string]string
 }
 
 // loadInstancePlugins also writes plugin configuration files (ADR 0183). The
-// helper adds "format: 4" when a test names no format, so an error case can
+// helper adds "format: 5" when a test names no format, so an error case can
 // focus on its own key.
 func loadInstancePlugins(t *testing.T, text string, displays, devices, plugins map[string]string) (*Config, string, error) {
 	t.Helper()
 	if strings.TrimSpace(text) != "" && !strings.Contains(text, "format:") {
-		text = "format: 4\n" + text
+		text = "format: 5\n" + text
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, configDirName, configFileName)
@@ -343,7 +343,7 @@ func TestLoadConfigRejectsFilePath(t *testing.T) {
 // cannot tell from a missing section, yet the section's presence is what turns
 // the release checks on; a source is optional (the official repository).
 func TestLoadConfigEmptyDownloadSection(t *testing.T) {
-	cfg, _, err := loadConfig(t, "format: 4\ntimezone: UTC\ndownload:\n")
+	cfg, _, err := loadConfig(t, "format: 5\ntimezone: UTC\ndownload:\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,14 +358,14 @@ func TestLoadConfigEmptyDownloadSection(t *testing.T) {
 // TestLoadConfigDownloadSectionOptional guards the two neighbours of the bare
 // key: no section at all stays off, and a section without a source works.
 func TestLoadConfigDownloadSectionOptional(t *testing.T) {
-	cfg, _, err := loadConfig(t, "format: 4\ntimezone: UTC\n")
+	cfg, _, err := loadConfig(t, "format: 5\ntimezone: UTC\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Download != nil {
 		t.Fatalf("a missing download section must stay off: %+v", cfg.Download)
 	}
-	cfg, _, err = loadConfig(t, "format: 4\ntimezone: UTC\ndownload:\n  interval: 2h\n")
+	cfg, _, err = loadConfig(t, "format: 5\ntimezone: UTC\ndownload:\n  interval: 2h\n")
 	if err != nil {
 		t.Fatal(err)
 	}

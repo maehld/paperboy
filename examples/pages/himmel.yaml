@@ -3,7 +3,7 @@
 title: Himmel
 kind: image
 grid: [6, 7]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 2], widget: weather/sun }
   - { at: [0, 2], span: [6, 2], widget: weather/moon }

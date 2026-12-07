@@ -331,7 +331,7 @@ func (p *calendarPlugin) Values(req *plugin.Request) (map[string]plugin.Value, e
 	if err := req.ValueArgs.Check(p.valueArgs(false)); err != nil {
 		return nil, err
 	}
-	w := plugin.WidgetRequest{Widget: "week", Width: 40, Height: 7, Args: req.ValueArgs}
+	w := plugin.WidgetRequest{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 40, Height: 7}}, Args: req.ValueArgs}
 	out := make(map[string]plugin.Value, len(req.Values))
 	for _, name := range req.Values {
 		switch name {
@@ -530,8 +530,8 @@ func (p *calendarPlugin) birthdayAge(e parsedEvent) (int, bool) {
 }
 
 func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	rule := max(w.Style.Rule, 1)
-	area := img.Rect.Inset(w.Style.Padding)
+	rule := max(w.Layout.RulePx, 1)
+	area := img.Rect.Inset(w.Layout.PaddingPx)
 	// The rows fill the cell at the page's base text. The lines argument stays
 	// as an advanced override and forces that many rows.
 	want := 0
@@ -539,7 +539,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		want = max(w.Arg().Int("lines", 1), 1)
 	}
 	scale := design.NewScale(req.TextPx(w), area.Dy())
-	rows, size := design.FitRows(area.Dy(), want, design.RowSize(area.Dy(), req.Page.PPI, scale), rule)
+	rows, size := design.FitRows(area.Dy(), want, design.RowSize(area.Dy(), scale), rule)
 	if area.Empty() || rows < 1 {
 		return plugin.TooSmall(w)
 	}
@@ -1104,7 +1104,7 @@ func monthBlocks(cell image.Rectangle, count, w, h, gap int) []image.Rectangle {
 // inverted; days with events show their titles when the cell is tall enough,
 // otherwise one block per event at the bottom left, side by side.
 func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	pad := w.Style.Padding
+	pad := w.Layout.PaddingPx
 	area := img.Rect.Inset(pad)
 	if area.Dx() < 70 || area.Dy() < 60 {
 		return plugin.TooSmall(w)
@@ -1148,7 +1148,7 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 	byDay := p.eventsByDay(evs, gridStart, weeks*7)
 	numSize := min(float64(cellH)*0.32, float64(cellW)*0.42)
 	scale := design.NewScale(req.TextPx(w), cellH)
-	lineSize := max(min(float64(cellH)*0.22, scale.Micro), req.PtPx(6.3), render.MinSize)
+	lineSize := max(min(float64(cellH)*0.22, scale.Micro), req.TextPx(w)*0.4, render.MinSize)
 	for i := range weeks * 7 {
 		day := gridStart.AddDate(0, 0, i)
 		c, r := i%7, i/7

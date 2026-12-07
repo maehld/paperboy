@@ -21,8 +21,8 @@ const (
 func drawWidget(t *testing.T, v *vicare, name string, w, h int, args map[string]any) (*image.Paletted, error) {
 	t.Helper()
 	img := render.NewCanvas(w, h, 4)
-	req := plugin.WidgetRequest{Widget: name, Width: w, Height: h, Args: args,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: textPx}}
+	req := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h}, PaddingPx: 8, RulePx: 1, BodyPx: textPx},
+		Args: args}
 	return img, v.Render(v.req, req, img)
 }
 
@@ -59,8 +59,8 @@ func TestRenderEveryWidgetAtEverySize(t *testing.T) {
 func TestRenderTextAndImageWidgetsOnOneBit(t *testing.T) {
 	v := testPlugin(t, "de")
 	img := render.NewCanvas(400, 120, 2)
-	err := v.Render(v.req, plugin.WidgetRequest{Widget: "curve", Width: 400, Height: 120,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: textPx}}, img)
+	err := v.Render(v.req, plugin.WidgetRequest{Widget: "curve", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 120},
+		PaddingPx: 8, RulePx: 1, BodyPx: textPx}}, img)
 	if err != nil {
 		t.Fatal(err)
 	}

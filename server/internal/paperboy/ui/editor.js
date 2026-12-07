@@ -21,7 +21,7 @@
     kind: start.kind, // image or text: the kind of the open file
     width: start.width, // characters of a text display, pixels of an image display
     height: start.height,
-    ppi: start.ppi || 0, // points of the status bar to pixels
+    textScale: start.text_scale || 1, // base text and status bar follow it (ADR 0208)
     reference: start.reference, // grid plugins declare their sizes on
     grid: start.grid, // grid a new page starts with
     file: start.file || '', // label of the open file; empty: the page file
@@ -216,13 +216,13 @@
     return t;
   }
 
-  // statusBarPixels is the status bar height on the preview: points converted with the
-  // display's ppi, never taller than the page itself (ADR 0168).
+  // statusBarPixels is the status bar height on the preview: its base height
+  // times the display's text scale, never taller than the page itself
+  // (ADR 0168, 0208).
   function statusBarPixels() {
     const h = state.statusBar;
     if (!h || (state.template && state.template.status_bar === false)) return 0;
-    const ppi = state.ppi > 0 ? state.ppi : 72;
-    return Math.max(1, Math.min(state.height - 1, Math.round(h.height * ppi / 72)));
+    return Math.max(1, Math.min(state.height - 1, Math.round(h.height * state.textScale)));
   }
 
   // normalizeAction keeps the scalar shorthand and the block in one shape:

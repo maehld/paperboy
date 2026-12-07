@@ -203,12 +203,12 @@ func fakePlugin(mode string) {
 		}
 		msg := plugin.Message{ID: req.ID, Version: version, MaxAge: 60}
 		for _, w := range req.Widgets {
-			width := w.Width
+			width := w.Layout.Cell.Width
 			if mode == "wrongsize" {
 				width++
 			}
 			var buf bytes.Buffer
-			png.Encode(&buf, image.NewGray(image.Rect(0, 0, width, w.Height)))
+			png.Encode(&buf, image.NewGray(image.Rect(0, 0, width, w.Layout.Cell.Height)))
 			msg.Widgets = append(msg.Widgets, plugin.Result{PNG: buf.Bytes()})
 		}
 		switch mode {
@@ -298,8 +298,8 @@ func batch(widgets ...page.WidgetRequest) page.Batch {
 	return page.Batch{Levels: 4, Widgets: widgets}
 }
 
-func w(plugin, widget string, width, height int) page.WidgetRequest {
-	return page.WidgetRequest{Plugin: plugin, Widget: widget, Width: width, Height: height}
+func w(pluginName, widget string, width, height int) page.WidgetRequest {
+	return page.WidgetRequest{Plugin: pluginName, Widget: widget, Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}}}
 }
 
 func TestHostCachesAndBatches(t *testing.T) {
@@ -309,7 +309,7 @@ func TestHostCachesAndBatches(t *testing.T) {
 	for range 2 {
 		out := h.Fetch(context.Background(), b)
 		for i, r := range out {
-			if r.Image == nil || r.Image.Bounds().Dx() != b.Widgets[i].Width {
+			if r.Image == nil || r.Image.Bounds().Dx() != b.Widgets[i].Layout.Cell.Width {
 				t.Fatalf("widget %d: %+v", i, r)
 			}
 		}
@@ -397,16 +397,16 @@ func TestHostActionOptions(t *testing.T) {
 	}
 }
 
-// TestHostProtocolOfAnOlderPlugin pins the fallback: a protocol 9 plugin
-// reports its version, so the server keeps the actions path (ADR 0165).
-func TestHostProtocolOfAnOlderPlugin(t *testing.T) {
+// TestHostProtocolReportsThePluginVersion keeps the protocol of a plugin
+// that speaks the current version (ADR 0058).
+func TestHostProtocolReportsThePluginVersion(t *testing.T) {
 	f := newFake(t)
-	h := newHost(t, f.spec("oldactions"))
+	h := newHost(t, f.spec("actions"))
 	if _, err := h.Describe(context.Background(), "fake"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.Protocol("fake"); got != plugin.Version-1 {
-		t.Fatalf("protocol = %d, want %d", got, plugin.Version-1)
+	if got := h.Protocol("fake"); got != plugin.Version {
+		t.Fatalf("protocol = %d, want %d", got, plugin.Version)
 	}
 }
 
@@ -619,8 +619,8 @@ func TestHostBuiltinAfterPlugin(t *testing.T) {
 	h := newHost(t, f.spec("ok"))
 	h.Builtin = map[string]plugin.Handler{"paperboy": builtinStub{}}
 	out := h.Fetch(context.Background(), page.Batch{Levels: 2, Widgets: []page.WidgetRequest{
-		{Plugin: "fake", Widget: "a", Width: 10, Height: 1},
-		{Plugin: "paperboy", Widget: "status-bar", Width: 10, Height: 1},
+		{Plugin: "fake", Widget: "a", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 1}}},
+		{Plugin: "paperboy", Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 1}}},
 	}})
 	if len(out) != 2 || out[0].Err != nil || out[0].Image == nil {
 		t.Fatalf("fake widget: %+v", out[0])
@@ -707,7 +707,7 @@ func TestHostRejectsWrongSizeAndUnknownPlugins(t *testing.T) {
 func TestHostRejectsOtherProtocolVersions(t *testing.T) {
 	for mode, want := range map[string]string{
 		"noversion":  "reports no protocol version",
-		"oldversion": "needs at least 5",
+		"oldversion": "needs at least 11",
 		"ok":         "", // control: the same plugin with the right version works
 	} {
 		f := newFake(t)
@@ -857,18 +857,18 @@ func TestHostIgnoresUnusableState(t *testing.T) {
 func TestHostAcceptsNewerProtocol(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("newer"))
-	// The protocol grows additively, so a newer plugin runs (ADR 0081).
+	// A newer plugin is accepted; version 11 is the floor (ADR 0081).
 	if out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5))); out[0].Err != nil {
 		t.Fatalf("a newer protocol must run: %v", out[0].Err)
 	}
 }
 
-func TestHostRejectsProtocol4(t *testing.T) {
+func TestHostRejectsProtocolBelowTheCut(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("oldversion"))
 	out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5)))
-	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 5") {
-		t.Fatalf("protocol 4 must be refused: %+v", out[0])
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 11") {
+		t.Fatalf("protocol 10 must be refused: %+v", out[0])
 	}
 }
 

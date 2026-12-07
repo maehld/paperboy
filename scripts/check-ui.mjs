@@ -420,12 +420,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/display-editor.js"), "utf8");
   const display = {
-    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4, text_scale: 1.41,
+    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4, text_scale: 1.0,
     status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
-<input id="view-distance"><p id="text-scale-note"></p>
+<input id="text-scale"><p id="text-scale-note"></p><span id="suggested-scale"></span><button id="use-text-scale" type="button"></button>
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
 <p id="ppi-note"></p><p id="size-note"></p><p id="grid-note"></p><p id="panel-hint"></p>
@@ -482,39 +482,36 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const img = window.document.getElementById("status-bar-preview-img");
   check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
   check(previews > 0, "the display editor never asks for a status bar preview");
-  const distance = window.document.getElementById("view-distance");
-  check(distance.value === "1.5", "the editor does not derive the view distance from text_scale: " + distance.value);
+  const scaleInput = window.document.getElementById("text-scale");
   const note = window.document.getElementById("text-scale-note");
-  check(note.textContent.includes("22.6 pt") && note.textContent.includes("39 px"), "the text scale note does not name the base text: " + note.textContent);
-  check(note.textContent.includes("2.21 m"), "the text scale note does not name the maximum distance: " + note.textContent);
-  distance.value = "5";
-  distance.dispatchEvent(new window.Event("input"));
-  check(note.textContent.includes("The 12 % cap applies"), "a distance past the cap does not warn: " + note.textContent);
-  check(note.classList.contains("warn"), "the cap warning does not carry the warn style");
-  distance.value = "1.7";
-  distance.dispatchEvent(new window.Event("input"));
+  check(scaleInput.value === "100", "the editor does not show the default text_scale: " + scaleInput.value);
+  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar is 24 px"),
+    "the text scale note does not name the base text and the bar: " + note.textContent);
+  check(window.document.getElementById("suggested-scale").textContent === "174 %",
+    "the ppi calculator does not suggest 174 %: " + window.document.getElementById("suggested-scale").textContent);
+  window.document.getElementById("use-text-scale").click();
+  check(scaleInput.value === "174", "the calculator does not write its suggestion: " + scaleInput.value);
+  check(note.textContent.includes("27.8 px") && note.textContent.includes("42 px"),
+    "the suggestion does not move the base text and the bar: " + note.textContent);
   window.document.getElementById("save").click();
   await sleep(30);
-  check(!!lastSave && Math.abs(lastSave.display.text_scale - 1.59375) < 0.0001,
-    "Save does not write text_scale from the view distance: " + JSON.stringify(lastSave));
-  check(distance.value === "1.7", "the saved view distance does not round-trip: " + distance.value);
-  check(note.textContent.includes("25.5 pt") && note.textContent.includes("44 px"), "the saved distance does not move the base text: " + note.textContent);
-  const saved = saves;
-  distance.value = "10.66";
-  distance.dispatchEvent(new window.Event("input"));
-  window.document.getElementById("save").click();
-  await sleep(30);
-  check(saves === saved + 1 && lastSave && Math.abs(lastSave.display.text_scale - 9.99375) < 0.0001,
-    "10.66 m is not accepted at the text_scale boundary: " + JSON.stringify(lastSave));
+  check(!!lastSave && Math.abs(lastSave.display.text_scale - 125 / 72) < 0.0001,
+    "Save does not write the suggested text_scale: " + JSON.stringify(lastSave));
   const accepted = saves;
-  distance.value = "10.67";
-  distance.dispatchEvent(new window.Event("input"));
-  check(note.classList.contains("warn") && note.textContent.includes("above 10"),
-    "a text_scale above 10 does not warn: " + note.textContent);
-  check(note.textContent.includes("10.66"), "the warning does not name the safe maximum: " + note.textContent);
+  scaleInput.value = "1000";
+  scaleInput.dispatchEvent(new window.Event("input"));
   window.document.getElementById("save").click();
   await sleep(30);
-  check(saves === accepted, "the display editor writes 10.67 m as text_scale above 10");
+  check(saves === accepted + 1 && lastSave && Math.abs(lastSave.display.text_scale - 10) < 0.0001,
+    "10.0 is not accepted at the text_scale boundary: " + JSON.stringify(lastSave));
+  const rejected = saves;
+  scaleInput.value = "1001";
+  scaleInput.dispatchEvent(new window.Event("input"));
+  check(note.classList.contains("warn") && note.textContent.includes("at most 10"),
+    "a text_scale above 10 does not warn: " + note.textContent);
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(saves === rejected, "the display editor writes text_scale above 10");
   check(window.document.getElementById("status").textContent.includes("text_scale"),
     "the display editor does not name the rejected text_scale: " + window.document.getElementById("status").textContent);
   for (const failure of failures) problems.push(failure);

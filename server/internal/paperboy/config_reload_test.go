@@ -18,7 +18,7 @@ import (
 )
 
 const reloadConfig = `
-format: 4
+format: 5
 language: de
 `
 
@@ -409,7 +409,7 @@ func TestDegradedStartAnswers503(t *testing.T) {
 
 // timezoneConfig is one device on a plan, parameterized by the global timezone.
 const timezoneConfig = `
-format: 4
+format: 5
 timezone: %s
 `
 

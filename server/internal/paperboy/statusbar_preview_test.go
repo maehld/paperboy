@@ -58,7 +58,7 @@ func TestWriteStatusBarPreviews(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := page.Display{Width: tc.width, Height: tc.height, Levels: 4, PPI: 125, Language: "de", Timezone: time.UTC,
+		d := page.Display{Width: tc.width, Height: tc.height, Levels: 4, Language: "de", Timezone: time.UTC,
 			StatusBar: &page.StatusBar{Height: 24, Temperature: true, Humidity: true, Clock: "time", Battery: true}}
 		tc.ctx.Widgets = previewSource(t, now, status, tc.stale)
 		img, err := tmpl.RenderImage(d, tc.ctx)
@@ -73,7 +73,7 @@ const previewPage = `
 title: Übersicht
 kind: image
 grid: [6, 8]
-style: { padding: 4.5, rule: 0.6, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 2], widget: calendar/agenda }
   - { at: [0, 2], span: [3, 3], widget: weather/current }
@@ -91,11 +91,11 @@ func previewSource(t *testing.T, now time.Time, status *plugin.ServerStatus, sta
 	return func(b page.Batch) []page.Result {
 		out := make([]page.Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			img := render.NewCanvas(w.Width, w.Height, b.Levels)
+			img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, b.Levels)
 			if w.Plugin == builtin.Name && w.Widget == "status-bar" {
 				req := &plugin.Request{Language: "de", Timezone: "UTC", Now: now, Page: b.Page, ServerStatus: status}
 				if err := (builtin.Plugin{}).Render(req, plugin.WidgetRequest{
-					Widget: w.Widget, Width: w.Width, Height: w.Height, Style: w.Style, Args: w.Args,
+					Widget: w.Widget, Layout: w.Layout, Args: w.Args,
 				}, img); err != nil {
 					t.Errorf("status bar: %v", err)
 				}

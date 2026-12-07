@@ -43,7 +43,8 @@ func timedTitles(timed [][]parsedEvent) [][]string {
 }
 
 func newWeekRequest(args map[string]any, height int) plugin.WidgetRequest {
-	return plugin.WidgetRequest{Widget: "week", Width: 20, Height: height, Args: args}
+	return plugin.WidgetRequest{Widget: "week", Args: args,
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 20, Height: height}}}
 }
 
 func TestWeekStart(t *testing.T) {

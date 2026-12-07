@@ -31,10 +31,10 @@ func parseManifestDocument(data []byte, dir string) (*fileConfig, *time.Location
 		return nil, nil, err
 	}
 	if f.Format == 0 || f.Format < FormatVersion {
-		return nil, nil, fmt.Errorf("%w: format: 4 is missing; this is a v3 instance layout, run `paperboy migrate -instance %s` (ADR 0183)", ErrLayout, dir)
+		return nil, nil, fmt.Errorf("%w: format: %d is missing; this instance uses an older layout, run `paperboy migrate -instance %s` (ADR 0183, 0208)", ErrLayout, FormatVersion, dir)
 	}
 	if f.Format > FormatVersion {
-		return nil, nil, fmt.Errorf("%w: instance format %d needs a newer Paperboy (this one knows format %d)", ErrLayout, f.Format, FormatVersion)
+		return nil, nil, fmt.Errorf("%w: instance format %d needs a newer Paperboy; this server is too old and knows format %d", ErrLayout, f.Format, FormatVersion)
 	}
 	tz := time.Local
 	if f.Timezone != "" {

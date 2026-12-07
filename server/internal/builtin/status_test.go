@@ -78,8 +78,7 @@ func TestDeviceStatusAndBatteryDraw(t *testing.T) {
 		{"battery-icon", "battery", map[string]any{"label": "none"}, 80, 40},
 	} {
 		req := &plugin.Request{Language: "de", ServerStatus: testStatus()}
-		w := plugin.WidgetRequest{Widget: c.widget, Width: c.w, Height: c.h, Args: c.args,
-			Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16}}
+		w := plugin.WidgetRequest{Widget: c.widget, Layout: plugin.Layout{Cell: plugin.CellSize{Width: c.w, Height: c.h}, PaddingPx: 4, RulePx: 1, BodyPx: 16}, Args: c.args}
 		img := render.NewCanvas(c.w, c.h, 2)
 		if err := (Plugin{}).Render(req, w, img); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -111,13 +110,13 @@ func batteryRequest(percent *float64, level string, charging bool) *plugin.Reque
 // cell, the area the widget must stay inside.
 func renderBattery(t *testing.T, req *plugin.Request, w, h int, args map[string]any) (*image.Paletted, image.Rectangle) {
 	t.Helper()
-	style := plugin.Style{Padding: 4, Rule: 1, TextPx: 16}
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h}, PaddingPx: 4, RulePx: 1, BodyPx: 16}
 	img := render.NewCanvas(w, h, 2)
-	wr := plugin.WidgetRequest{Widget: "battery", Width: w, Height: h, Args: args, Style: style}
+	wr := plugin.WidgetRequest{Widget: "battery", Layout: layout, Args: args}
 	if err := (Plugin{}).Render(req, wr, img); err != nil {
 		t.Fatalf("battery %dx%d: %v", w, h, err)
 	}
-	return img, image.Rect(0, 0, w, h).Inset(style.Padding)
+	return img, image.Rect(0, 0, w, h).Inset(layout.PaddingPx)
 }
 
 // inkCount counts the black pixels in r.
@@ -292,21 +291,21 @@ func TestBatteryLevelMark(t *testing.T) {
 
 func TestStatusBarBatteryIconOnly(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: testStatusTime, Page: plugin.PageInfo{Title: ""}, ServerStatus: testStatus()}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 400, Height: 60, Style: plugin.Style{Rule: 1, TextPx: 16},
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 60}, RulePx: 1, BodyPx: 16},
 		Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
-	img := render.NewCanvas(w.Width, w.Height, 2)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 2)
 	if err := (Plugin{}).Render(req, w, img); err != nil {
 		t.Fatal(err)
 	}
 	// The status bar draws only the gauge; the rule comes from the page.
-	box, ok := inkBox(img, image.Rect(0, 0, w.Width, w.Height))
+	box, ok := inkBox(img, image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
 	if !ok {
 		t.Fatal("nothing drawn")
 	}
-	if box.Max.X != w.Width {
+	if box.Max.X != w.Layout.Cell.Width {
 		t.Errorf("the gauge does not reach the right edge: %v", box)
 	}
-	if want := w.Height/2 + int(float64(w.Height)*0.5*0.36); box.Max.Y != want {
+	if want := w.Layout.Cell.Height/2 + int(float64(w.Layout.Cell.Height)*0.5*0.36); box.Max.Y != want {
 		t.Errorf("the gauge does not sit on the text baseline: %v, want bottom %d", box, want)
 	}
 	if box.Dx() > 2*box.Dy()+2 {
@@ -317,22 +316,23 @@ func TestStatusBarBatteryIconOnly(t *testing.T) {
 // TestStatusBarBatteryMatchesTheText keeps the gauge at the height of a capital
 // letter when the status bar is tall, as on the E1003.
 func TestStatusBarBatteryMatchesTheText(t *testing.T) {
-	// The E1003's status bar: one row of 1404 / 8 px at 227 ppi.
-	style := plugin.Style{Padding: 14, Rule: 2, TextPx: 16 * 227.0 / 72}
+	// The E1003's status bar at 500 %: 80 px base text, 120 px bar. The cell
+	// keeps the old test height to compare the gauge with a tall line.
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 1872, Height: 1404 / 8}, PaddingPx: 14, RulePx: 2, BodyPx: 80}
 	req := &plugin.Request{Language: "de", Now: testStatusTime,
-		Page:         plugin.PageInfo{Title: "", Width: 1872, Height: 1404, PPI: 227},
+		Page:         plugin.PageInfo{Title: "", Width: 1872, Height: 1404},
 		ServerStatus: testStatus()}
-	w := plugin.WidgetRequest{Widget: "status-bar", Width: 1872, Height: 1404 / 8, Style: style,
+	w := plugin.WidgetRequest{Widget: "status-bar", Layout: layout,
 		Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := (Plugin{}).Render(req, w, img); err != nil {
 		t.Fatal(err)
 	}
-	box, ok := inkBox(img, image.Rect(0, 0, w.Width, w.Height-style.Rule))
+	box, ok := inkBox(img, image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height-layout.RulePx))
 	if !ok {
 		t.Fatal("nothing drawn")
 	}
-	textSize := float64(w.Height) * 0.5
+	textSize := float64(w.Layout.Cell.Height) * 0.5
 	capH := int(render.Face(textSize, false).Metrics().CapHeight.Round())
 	if box.Dy() > capH+1 {
 		t.Errorf("the gauge is %d px high, a capital letter is %d", box.Dy(), capH)

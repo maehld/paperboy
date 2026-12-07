@@ -240,7 +240,7 @@ func (f *fuel) km(v float64) string { return f.num(v, 1) + " km" }
 
 // message draws a short text in the middle of the cell.
 func (f *fuel) message(w plugin.WidgetRequest, img *image.Paletted, text string) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

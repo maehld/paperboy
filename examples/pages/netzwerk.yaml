@@ -6,7 +6,7 @@ title: Netzwerk
 kind: image
 variants: {lcd2004: lcd2004}
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [2, 2], widget: unifi/status, args: { focus: clients } }
   - { at: [2, 0], span: [2, 2], widget: unifi/status, args: { focus: devices } }

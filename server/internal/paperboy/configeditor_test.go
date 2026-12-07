@@ -41,7 +41,7 @@ func configEditorServer(t *testing.T, manifest string, extra map[string]string) 
 
 // baseManifest is a loadable manifest with a comment the tests can look for.
 const baseManifest = `# the instance manifest
-format: 4
+format: 5
 language: de
 timezone: Europe/Berlin
 defaults:
@@ -114,7 +114,7 @@ func TestManifestEditorWritesWithHistory(t *testing.T) {
 	if rec.Code != http.StatusOK || state.Error != "" || state.Form == nil {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body)
 	}
-	if state.Hash == "" || state.Format != 4 || state.Form.Language != "de" || state.Form.Refresh != "5m" {
+	if state.Hash == "" || state.Format != 5 || state.Form.Language != "de" || state.Form.Refresh != "5m" {
 		t.Fatalf("state: %+v", state)
 	}
 	if state.Form.Download != nil || state.ReadOnly {
@@ -188,7 +188,7 @@ func TestManifestEditorConflictRefusesAStaleHash(t *testing.T) {
 // value and that an unset variable fails the save (ADR 0184).
 func TestManifestEditorSecrets(t *testing.T) {
 	t.Setenv("PAPERBOY_TEST_TOKEN", "token-value")
-	manifest := `format: 4
+	manifest := `format: 5
 language: de
 timezone: Europe/Berlin
 defaults:
@@ -401,7 +401,7 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 // TestManifestFormKeepsTheFirmwarePin checks that the form does not show the
 // instance-wide firmware pin and a form save leaves the key untouched.
 func TestManifestFormKeepsTheFirmwarePin(t *testing.T) {
-	manifest := `format: 4
+	manifest := `format: 5
 language: de
 timezone: Europe/Berlin
 defaults:
@@ -661,7 +661,7 @@ func TestConfigSaveReloads(t *testing.T) {
 // above a key and a comment beside a value survive an untouched save, and an
 // untouched value keeps its spelling.
 func TestYAMLNodeMergeKeepsComments(t *testing.T) {
-	current := []byte("# top\nformat: 4\n# about language\nlanguage: de # German\ndefaults:\n  refresh: 90s # short\n")
+	current := []byte("# top\nformat: 5\n# about language\nlanguage: de # German\ndefaults:\n  refresh: 90s # short\n")
 	doc, root, err := yamlDocumentRoot(current)
 	if err != nil {
 		t.Fatal(err)
@@ -677,7 +677,7 @@ func TestYAMLNodeMergeKeepsComments(t *testing.T) {
 			t.Fatalf("merge lost %q:\n%s", want, text)
 		}
 	}
-	if !bytes.Contains(out, []byte("format: 4")) {
+	if !bytes.Contains(out, []byte("format: 5")) {
 		t.Fatalf("format was rewritten:\n%s", text)
 	}
 }

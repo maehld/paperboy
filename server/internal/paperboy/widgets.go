@@ -122,8 +122,8 @@ func (s *Server) parseWidgetQuery(cfg *Config, pluginName, widgetName string, q 
 		}
 		w, h = spanPixels(p, span, grid)
 	}
-	wq.req = page.WidgetRequest{Plugin: pluginName, Widget: widgetName, Args: widgetArgs(q), Width: w, Height: h}
-	wq.req.Style = page.DefaultStyle(s.display(cfg, p))
+	d := s.display(cfg, p)
+	wq.req = page.WidgetRequest{Plugin: pluginName, Widget: widgetName, Args: widgetArgs(q), Layout: page.LayoutFor(d, w, h)}
 	return wq, nil
 }
 
@@ -135,7 +135,7 @@ func (s *Server) fetchWidget(ctx context.Context, cfg *Config, wq widgetQuery) p
 		levels = 2
 	}
 	b := page.Batch{Levels: levels, Charset: d.Charset, Widgets: []page.WidgetRequest{wq.req},
-		Page:         plugin.PageInfo{Title: wq.req.Plugin + "/" + wq.req.Widget, Number: 1, Count: 1, Width: d.Width, Height: d.Height, PPI: d.PPI},
+		Page:         plugin.PageInfo{Title: wq.req.Plugin + "/" + wq.req.Widget, Number: 1, Count: 1, Width: d.Width, Height: d.Height},
 		ServerStatus: s.statusSnapshot(cfg, wq.profile, "", selectedDeviceIDsFor(wq.req.Plugin, wq.req.Widget, wq.req.Args), s.now())}
 	if out := s.widgets.Fetch(ctx, b); len(out) == 1 {
 		return out[0]
@@ -162,7 +162,7 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 	if levels < 2 {
 		levels = 2
 	}
-	writePNG(w, encodePNG(page.WidgetImage(res, wq.req.Width, wq.req.Height, levels, label)))
+	writePNG(w, encodePNG(page.WidgetImage(res, wq.req.Layout.Cell.Width, wq.req.Layout.Cell.Height, levels, label)))
 }
 
 // ---- widgets page ----

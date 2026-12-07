@@ -59,7 +59,7 @@ Two memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-cac
 All content lives in one directory, selected with `-instance <dir>`; the default is `.` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Four roots separate the files by what a loss means.
 
 ```text
-config/paperboy.yaml                       the instance manifest, with format: 4
+config/paperboy.yaml                       the instance manifest, with format: 5
 config/displays/<name>.yaml                display types
 config/devices/<id>.yaml                   devices
 config/pages/<page>.yaml                   a page for its kind, with its variants map
@@ -74,6 +74,7 @@ state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
 state/history/<kind>/<label>/               versions Paperboy wrote, with metadata
 state/history/config/<version>              the manifest versions, without a label (ADR 0183)
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
+state/migrations/v4-<stamp>/               snapshot of a format 4 migration
 cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
 cache/tmp/                                 download staging, emptied at startup
 ```
@@ -84,7 +85,7 @@ The file name is the stable name. A variant is named by the label that the page 
 
 `bin/` is optional. Paperboy finds a program in `bin/plugins/` first and on `PATH` second. A pin and the highest downloaded version decide between several programs ([ADR 0060](../adr/0060-download-from-releases.md), [0075](../adr/0075-plugin-versions.md)).
 
-A v3 instance has no `config/` and no `format`. The loader rejects it with a hint to run `paperboy migrate -instance <dir>`. The migration is manual and snapshots the config content under `state/migrations/` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
+A v3 instance has no `config/` and no `format`. A format 4 instance has `config/` and `format: 4`. The loader rejects both with a hint to run `paperboy migrate -instance <dir>`. The migration is manual and snapshots the config content under `state/migrations/` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). A v3 tree converts in one run to format 5; a format 4 tree also converts to 5. The operator steps are in [releases](../releases.md#upgrading-to-format-5).
 
 Old instances from version 1 still carry `providers/` and `icons/`. Nothing reads them, and they can be deleted by hand.
 
@@ -94,7 +95,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 
 | Key | Content |
 |---|---|
-| `format` | `4`; a missing value is a v3 instance, a higher value needs a newer Paperboy |
+| `format` | `5`; a missing value is a v3 instance, a lower value needs the migration, a higher value needs a newer Paperboy |
 | `language`, `timezone` | Language and zone for every page, plan and plugin ([ADR 0033](../adr/0033-global-language-and-timezone.md)) |
 | `download` | `source`, `token`, `interval`, `plugin_interval`, `firmware_interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md), [0190](../adr/0190-check-the-release-trains-separately.md)) |
 | `defaults` | `refresh` |
@@ -103,7 +104,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 
 Each plugin has its own file, `config/plugins/<name>.yaml`, with `version`, `timeout`, `env` and `config` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). The file name is the plugin name. An empty file loads the plugin with its default config. The values expand `${VAR}` from the environment, `$$` becomes `$`, and an unset variable is an error. Secrets therefore stay out of the file. The plugin name `paperboy` is reserved for the built-in plugin, and a `command` key is rejected with a hint.
 
-`GET /ui/config` edits the manifest and `GET /ui/config/plugins/<name>` edits one plugin file ([ADR 0184](../adr/0184-a-config-editor.md)). A form save changes the `yaml.Node` of the file, so comments and `${VAR}` references survive. The editor validates with the loader's reader. It keeps `format` at 4, replaces the file atomically and keeps the content it overwrites as a version with source `ui`. A read-only `config/` shows a read-only state, and a save answers `403`.
+`GET /ui/config` edits the manifest and `GET /ui/config/plugins/<name>` edits one plugin file ([ADR 0184](../adr/0184-a-config-editor.md)). A form save changes the `yaml.Node` of the file, so comments and `${VAR}` references survive. The editor validates with the loader's reader. It keeps `format` at 5, replaces the file atomically and keeps the content it overwrites as a version with source `ui`. A read-only `config/` shows a read-only state, and a save answers `403`.
 
 The sections `plugins`, `display_types` and `devices` of v3 are rejected with a hint. Display types are files under `config/displays/` ([ADR 0071](../adr/0071-display-types-in-files-of-their-own.md)), devices are files under `config/devices/` ([ADR 0070](../adr/0070-devices-in-their-own-files.md)). `server` and `providers` are rejected the same way. The removed battery keys `defaults.battery`, a device `battery` block and `firmware.min_battery_volts` are rejected with a hint to the code profiles ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
 
@@ -149,4 +150,4 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 
 ## Decisions
 
-[ADR 0028](../adr/0028-paperboy-eigenes-repository.md), [0029](../adr/0029-repository-trennung-umgesetzt.md) (own repository) · [0031](../adr/0031-everything-in-english.md) (English) · [0033](../adr/0033-global-language-and-timezone.md) (language and timezone) · [0037](../adr/0037-instance-directory-layout.md) (instance directory, layout superseded by [ADR-0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)) · [0047](../adr/0047-config-reload.md) (reload) · [0049](../adr/0049-plugin-widgets.md) (v2 and plugin widgets) · [0056](../adr/0056-repository-layout-and-release-trains.md) (repository and release trains) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0079](../adr/0079-rename-config-items.md) (renaming) · [0096](../adr/0096-a-password-for-the-operator-ui.md) (UI password) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0138](../adr/0138-resolve-plans-outside-the-state-lock.md) (plans outside the state lock) · [0139](../adr/0139-bound-the-page-caches.md) (bounded page caches) · [0146](../adr/0146-server-plugins-and-firmware-in-their-own-directories.md) (one directory per deliverable)
+[ADR 0028](../adr/0028-paperboy-eigenes-repository.md), [0029](../adr/0029-repository-trennung-umgesetzt.md) (own repository) · [0031](../adr/0031-everything-in-english.md) (English) · [0033](../adr/0033-global-language-and-timezone.md) (language and timezone) · [0037](../adr/0037-instance-directory-layout.md) (instance directory, layout superseded by [ADR-0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)) · [0047](../adr/0047-config-reload.md) (reload) · [0049](../adr/0049-plugin-widgets.md) (v2 and plugin widgets) · [0056](../adr/0056-repository-layout-and-release-trains.md) (repository and release trains) · [0070](../adr/0070-devices-in-their-own-files.md), [0071](../adr/0071-display-types-in-files-of-their-own.md) (device and display type files) · [0079](../adr/0079-rename-config-items.md) (renaming) · [0096](../adr/0096-a-password-for-the-operator-ui.md) (UI password) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0138](../adr/0138-resolve-plans-outside-the-state-lock.md) (plans outside the state lock) · [0139](../adr/0139-bound-the-page-caches.md) (bounded page caches) · [0146](../adr/0146-server-plugins-and-firmware-in-their-own-directories.md) (one directory per deliverable) · [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (format 5 and the format 4 migration)

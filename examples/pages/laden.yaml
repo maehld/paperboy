@@ -3,7 +3,7 @@ title: Laden
 kind: image
 variants: {lcd2004: lcd2004}
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [3, 4], widget: evcc/site }
   - { at: [3, 0], span: [3, 4], widget: evcc/loadpoint }

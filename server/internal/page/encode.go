@@ -125,7 +125,7 @@ func StatusBarNode(h StatusBar) *yaml.Node {
 	n := newMap()
 	height := h.Height
 	if height == 0 {
-		height = DefaultStatusBarPt
+		height = DefaultStatusBarBasePx
 	}
 	clock := h.Clock
 	if clock == "" {
@@ -168,34 +168,19 @@ func cellNode(c Cell) *yaml.Node {
 			add(n, "action", action)
 		}
 	}
-	if c.Style != nil {
-		if s := styleNode(*c.Style, true); len(s.Content) > 0 {
-			add(n, "style", s)
-		}
-	}
 	return n
 }
 
-// styleNode writes the fields of a page or cell style that differ from the
-// defaults, so a saved page carries only what an operator chose.
+// styleNode writes the fields of a page style that differ from the defaults,
+// so a saved page carries only what an operator chose. Since format 5 the
+// divider is the only field (ADR 0208).
 func styleNode(s Style, flow bool) *yaml.Node {
 	n := newMap()
 	if flow {
 		n.Style = yaml.FlowStyle
 	}
-	if s.Padding != nil {
-		add(n, "padding", num(*s.Padding))
-	}
-	if s.Rule != 0 {
-		add(n, "rule", num(s.Rule))
-	}
-	if s.TextSize != 0 {
-		add(n, "text_size", num(s.TextSize))
-	}
 	if s.Divider.On {
 		add(n, "divider", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
-	} else if s.Divider.Pt != 0 {
-		add(n, "divider", num(s.Divider.Pt))
 	}
 	return n
 }

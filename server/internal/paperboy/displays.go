@@ -31,7 +31,7 @@ type displayFile struct {
 	Size             [2]int          `yaml:"size" json:"size"`
 	GrayLevels       int             `yaml:"gray_levels" json:"gray_levels,omitempty"`
 	PPI              float64         `yaml:"ppi" json:"ppi,omitempty"`
-	TextScale        float64         `yaml:"text_scale,omitempty" json:"text_scale,omitempty"` // factor of the base text, default 1 (ADR 0202)
+	TextScale        float64         `yaml:"text_scale,omitempty" json:"text_scale,omitempty"` // factor of the 16 px base text, default 1 (ADR 0208)
 	Charset          string          `yaml:"charset" json:"charset,omitempty"`
 	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
 	Power            string          `yaml:"power" json:"power,omitempty"`
@@ -44,10 +44,10 @@ type displayFile struct {
 	WidthMM          *int            `yaml:"width_mm,omitempty" json:"width_mm,omitempty"`     // removed by ADR 0050, rejected with a hint
 }
 
-// Limits of text_scale (ADR 0202). One is 16 pt; the cap keeps a typo from
-// making a page unusable.
+// Limits of text_scale (ADR 0208). One is 16 logical pixels; the range
+// keeps a typo from making a page unusable.
 const (
-	minTextScale = 0.1
+	minTextScale = 0.5
 	maxTextScale = 10.0
 )
 

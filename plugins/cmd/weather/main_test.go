@@ -426,13 +426,14 @@ func TestRenderWidgets(t *testing.T) {
 		w, h, ppi := size[0], size[1], size[2]
 		req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 			Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-			Page: plugin.PageInfo{Width: w, Height: h, PPI: float64(ppi)}}
+			Page: plugin.PageInfo{Width: w, Height: h}}
 		p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
-		style := plugin.Style{Padding: 8, Rule: 1, TextPx: 16 * float64(ppi) / 72}
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h},
+			PaddingPx: 8, RulePx: 1, BodyPx: 16 * float64(ppi) / 72}
 		for _, levels := range []int{2, 4, 16} {
 			for _, name := range []string{"current", "days", "hours", "sun", "moon", "values"} {
 				img := render.NewCanvas(w, h, levels)
-				wr := plugin.WidgetRequest{Widget: name, Width: w, Height: h, Style: style}
+				wr := plugin.WidgetRequest{Widget: name, Layout: layout}
 				if err := p.Render(req, wr, img); err != nil {
 					t.Fatalf("%s at %dx%d with %d levels: %v", name, w, h, levels, err)
 				}
@@ -455,12 +456,13 @@ func TestHoursLegendCanBeSwitchedOff(t *testing.T) {
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-		Page: plugin.PageInfo{Width: 800, Height: 120, PPI: 236}}
+		Page: plugin.PageInfo{Width: 800, Height: 120}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
 	draw := func(args map[string]any) *image.Paletted {
 		img := render.NewCanvas(800, 120, 4)
-		wr := plugin.WidgetRequest{Widget: "hours", Width: 800, Height: 120,
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 52}, Args: args}
+		wr := plugin.WidgetRequest{Widget: "hours", Args: args,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 120},
+				PaddingPx: 8, RulePx: 1, BodyPx: 52}}
 		if err := p.Render(req, wr, img); err != nil {
 			t.Fatal(err)
 		}
@@ -501,7 +503,7 @@ func TestCurrentHeroSplitsDetails(t *testing.T) {
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-		Page: plugin.PageInfo{Width: 1872, Height: 498, PPI: 227}}
+		Page: plugin.PageInfo{Width: 1872, Height: 498}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
 	h := p.currentHero()
 	if len(h.Details) != 2 {
@@ -603,12 +605,13 @@ func TestValuesWidget(t *testing.T) {
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-		Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 800, Height: 480}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 30}
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 200},
+		PaddingPx: 8, RulePx: 1, BodyPx: 30}
 	draw := func(args map[string]any) *image.Paletted {
 		img := render.NewCanvas(800, 200, 4)
-		wr := plugin.WidgetRequest{Widget: "values", Width: 800, Height: 200, Style: style, Args: args}
+		wr := plugin.WidgetRequest{Widget: "values", Layout: layout, Args: args}
 		if err := p.Render(req, wr, img); err != nil {
 			t.Fatal(err)
 		}
@@ -624,7 +627,7 @@ func TestValuesWidget(t *testing.T) {
 	if ink := countInk(draw(map[string]any{"values": []any{}})); ink != 0 {
 		t.Fatalf("an explicit empty list drew %d pixels", ink)
 	}
-	wr := plugin.WidgetRequest{Widget: "values", Width: 800, Height: 200, Style: style,
+	wr := plugin.WidgetRequest{Widget: "values", Layout: layout,
 		Args: map[string]any{"values": []any{"nope"}}}
 	if err := p.Render(req, wr, render.NewCanvas(800, 200, 4)); !errors.Is(err, plugin.ErrUnknownValue) {
 		t.Fatalf("unknown value: %v", err)
@@ -767,7 +770,8 @@ func TestMoonName(t *testing.T) {
 // of an empty cell.
 func TestTooSmallCell(t *testing.T) {
 	req := &plugin.Request{}
-	w := plugin.WidgetRequest{Width: 10, Height: 10, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 16}}
+	w := plugin.WidgetRequest{Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10},
+		PaddingPx: 8, RulePx: 1, BodyPx: 16}}
 	p := &weather{cur: &branch{}, req: req}
 	for _, name := range []string{"current", "days", "hours", "sun", "moon"} {
 		w.Widget = name

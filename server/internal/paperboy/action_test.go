@@ -20,7 +20,6 @@ import (
 // (ADR 0164).
 const actionPage = `kind: image
 grid: [2, 1]
-style: { padding: 0 }
 cells:
   - { at: [0, 0], span: [1, 1], widget: act/loadpoint, args: { index: 0 }, action: { name: mode, args: { index: 0 } } }
   - { at: [1, 0], span: [1, 1], widget: paperboy/text, args: { text: side } }
@@ -416,7 +415,6 @@ func darkAt(t *testing.T, s *Server, path string, x, y int) bool {
 func TestActionModeNeedsAnAction(t *testing.T) {
 	plain := `kind: image
 grid: [1, 1]
-style: { padding: 0 }
 cells:
   - { at: [0, 0], widget: act/loadpoint, args: { index: 0 } }
 `
@@ -645,7 +643,6 @@ func TestActionUnknownName(t *testing.T) {
 func TestActionArgsAreTheActionsOwn(t *testing.T) {
 	page := `kind: image
 grid: [1, 1]
-style: { padding: 0 }
 cells:
   - { at: [0, 0], widget: act/loadpoint, args: { index: 0 }, action: { name: mode, args: { index: 1 } } }
 `
@@ -880,7 +877,7 @@ func TestActionViewFollowsForcedStatusBar(t *testing.T) {
 	if len(opts) == 0 {
 		t.Fatal("no action options")
 	}
-	bar := 42 // 24 pt at 125 ppi
+	bar := 24 // 24 base px at 100 %
 	for _, o := range opts {
 		if o.Rect[1] < bar {
 			t.Fatalf("an action tile sits in the status bar: %+v", o.Rect)
@@ -905,7 +902,7 @@ func TestActionViewFollowsForcedFooterBar(t *testing.T) {
 	if len(opts) == 0 {
 		t.Fatal("no action options")
 	}
-	bottom := 300 - 42 // 24 pt at 125 ppi
+	bottom := 300 - 24 // 24 base px at 100 %
 	for _, o := range opts {
 		if o.Rect[3] > bottom {
 			t.Fatalf("an action tile sits in the footer bar: %+v", o.Rect)

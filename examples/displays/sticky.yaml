@@ -3,7 +3,7 @@ kind: image
 size: [800, 480]
 gray_levels: 4
 ppi: 236          # 800 px / 86 mm
-text_scale: 1.0   # 16 pt at about 0.4 m view distance (ADR 0202)
+# text_scale defaults to 1.0 (100 %); the display editor suggests ppi / 72.
 status_bar:
   height: 24
   temperature: true

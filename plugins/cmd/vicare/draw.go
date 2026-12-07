@@ -13,12 +13,12 @@ import (
 
 // Render draws one widget on an image display.
 func (v *vicare) Render(_ *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 24 {
 		return plugin.TooSmall(w)
 	}
 	s := design.NewScale(v.req.TextPx(w), b.Dy())
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	switch w.Widget {
 	case "heating":
 		return v.drawHeating(w, img, b, s)
@@ -110,7 +110,7 @@ func (v *vicare) drawValues(w plugin.WidgetRequest, img *image.Paletted, b image
 	}
 	if !design.Values(img, b, facts, s, design.ValuesOptions{
 		Title: w.Arg().String("title", ""),
-		Rule:  max(w.Style.Rule, 1),
+		Rule:  max(w.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(w)
 	}

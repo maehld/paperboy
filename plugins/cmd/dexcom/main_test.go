@@ -127,7 +127,7 @@ func newTestDexcom(t *testing.T, now time.Time) (*dexcom, *fakeShare, *plugin.Re
 	d := &dexcom{}
 	req := &plugin.Request{
 		Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 	}
 	err := d.Configure(plugin.Values{
 		"account_name": "someone@example.com",
@@ -153,7 +153,9 @@ func newTestDexcom(t *testing.T, now time.Time) (*dexcom, *fakeShare, *plugin.Re
 	return d, f, req
 }
 
-func style() plugin.Style { return plugin.Style{Padding: 8, Rule: 1, TextPx: 16} }
+func layout(width, height int) plugin.Layout {
+	return plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: 8, RulePx: 1, BodyPx: 16}
+}
 
 func TestParseDexDate(t *testing.T) {
 	cases := []struct {
@@ -329,7 +331,7 @@ func TestWidgets(t *testing.T) {
 					continue
 				}
 				img := render.NewCanvas(size.Dx(), size.Dy(), levels)
-				w := plugin.WidgetRequest{Widget: widget, Width: size.Dx(), Height: size.Dy(), Style: style()}
+				w := plugin.WidgetRequest{Widget: widget, Layout: layout(size.Dx(), size.Dy())}
 				if err := d.Render(req, w, img); err != nil {
 					t.Fatalf("%s at %v with %d levels: %v", widget, size, levels, err)
 				}
@@ -337,13 +339,13 @@ func TestWidgets(t *testing.T) {
 		}
 	}
 	img := render.NewCanvas(266, 120, 2)
-	w := plugin.WidgetRequest{Widget: "agp", Width: 266, Height: 120, Style: style()}
+	w := plugin.WidgetRequest{Widget: "agp", Layout: layout(266, 120)}
 	if err := d.Render(req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Fatalf("agp in a small cell: %v", err)
 	}
 
 	img = render.NewCanvas(400, 240, 4)
-	w = plugin.WidgetRequest{Widget: "graph", Width: 400, Height: 240, Style: style(),
+	w = plugin.WidgetRequest{Widget: "graph", Layout: layout(400, 240),
 		Args: map[string]any{"period": "hour"}}
 	if err := d.Render(req, w, img); err != nil {
 		t.Fatalf("hour graph: %v", err)
@@ -391,13 +393,13 @@ func TestAlarmStates(t *testing.T) {
 		t.Errorf("trend = %+v", v)
 	}
 	img := render.NewCanvas(400, 240, 4)
-	if err := d.Render(req, plugin.WidgetRequest{Widget: "glucose", Width: 400, Height: 240, Style: style()}, img); err != nil {
+	if err := d.Render(req, plugin.WidgetRequest{Widget: "glucose", Layout: layout(400, 240)}, img); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // A Sticky cell of 6x3 is 800x180 px, while the base text of the page is 52 px
-// tall at 236 ppi: the chart has to draw there instead of staying blank. The
+// tall: the chart has to draw there instead of staying blank. The
 // heading and the scale labels follow the cell height, and without a header the
 // plot gets the header's room too.
 func TestGraphInAShortCell(t *testing.T) {
@@ -406,11 +408,11 @@ func TestGraphInAShortCell(t *testing.T) {
 	if err := d.update(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	sticky := plugin.Style{Padding: 15, Rule: 2, TextPx: 16 * 236.0 / 72}
 	draw := func(width, height int, header bool) *image.Paletted {
 		img := render.NewCanvas(width, height, 4)
-		w := plugin.WidgetRequest{Widget: "graph", Width: width, Height: height, Style: sticky,
-			Args: map[string]any{"header": header}}
+		w := plugin.WidgetRequest{Widget: "graph",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28},
+			Args:   map[string]any{"header": header}}
 		if err := d.Render(req, w, img); err != nil {
 			t.Fatalf("graph at %dx%d, header %v: %v", width, height, header, err)
 		}
@@ -436,7 +438,8 @@ func TestGraphInAShortCell(t *testing.T) {
 	// A cell with no room left is reported, so Paperboy draws its notice
 	// instead of an empty cell.
 	img := render.NewCanvas(800, 60, 4)
-	w := plugin.WidgetRequest{Widget: "graph", Width: 800, Height: 60, Style: sticky}
+	w := plugin.WidgetRequest{Widget: "graph",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 60}, PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28}}
 	if err := d.Render(req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("graph at 800x60: error = %v, want ErrTooSmall", err)
 	}
@@ -478,7 +481,7 @@ func TestValuesTrendArrow(t *testing.T) {
 	d.mu.Unlock()
 
 	img := render.NewCanvas(300, 60, 4)
-	w := plugin.WidgetRequest{Widget: "values", Width: 300, Height: 60, Style: style(),
+	w := plugin.WidgetRequest{Widget: "values", Layout: layout(300, 60),
 		Args: map[string]any{"values": []any{"trend"}}}
 	if err := d.Render(req, w, img); err != nil {
 		t.Fatal(err)
@@ -508,7 +511,7 @@ func TestSigns(t *testing.T) {
 		for _, levels := range []int{2, 4, 16} {
 			for _, size := range sizes {
 				img := render.NewCanvas(size.Dx(), size.Dy(), levels)
-				w := plugin.WidgetRequest{Widget: "glucose", Width: size.Dx(), Height: size.Dy(), Style: style(),
+				w := plugin.WidgetRequest{Widget: "glucose", Layout: layout(size.Dx(), size.Dy()),
 					Args: map[string]any{"sign": sign}}
 				if err := d.Render(req, w, img); err != nil {
 					t.Fatalf("glucose with the %s smiley at %v and %d levels: %v", sign, size, levels, err)
@@ -518,7 +521,7 @@ func TestSigns(t *testing.T) {
 	}
 
 	img := render.NewCanvas(400, 240, 4)
-	w := plugin.WidgetRequest{Widget: "glucose", Width: 400, Height: 240, Style: style(),
+	w := plugin.WidgetRequest{Widget: "glucose", Layout: layout(400, 240),
 		Args: map[string]any{"sign": "outline"}}
 	if err := d.Render(req, w, img); err != nil {
 		t.Fatal(err)
@@ -541,7 +544,7 @@ func TestStaleSign(t *testing.T) {
 	d.readings = []reading{{at: now.Add(-staleAfter - time.Minute), value: 48, trend: "DoubleDown"}}
 	d.mu.Unlock()
 	img := render.NewCanvas(400, 240, 4)
-	w := plugin.WidgetRequest{Widget: "glucose", Width: 400, Height: 240, Style: style(),
+	w := plugin.WidgetRequest{Widget: "glucose", Layout: layout(400, 240),
 		Args: map[string]any{"sign": "outline"}}
 	if err := d.Render(req, w, img); err != nil {
 		t.Fatalf("glucose with a stale reading: %v", err)
@@ -858,8 +861,8 @@ func TestProtocol(t *testing.T) {
 	}
 
 	send(plugin.Request{ID: "3", Action: plugin.ActionRender, Language: "de", Now: now, Levels: 4,
-		Page:    plugin.PageInfo{Width: 800, Height: 480, PPI: 125},
-		Widgets: []plugin.WidgetRequest{{Widget: "glucose", Width: 400, Height: 240, Style: style()}}})
+		Page:    plugin.PageInfo{Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{Widget: "glucose", Layout: layout(400, 240)}}})
 	m = next()
 	if len(m.Widgets) != 1 || len(m.Widgets[0].PNG) == 0 || m.Widgets[0].Error != "" {
 		t.Fatalf("render answer = %+v", m.Widgets)
@@ -874,8 +877,8 @@ func TestProtocol(t *testing.T) {
 	}
 
 	send(plugin.Request{ID: "5", Action: plugin.ActionRender, Language: "de", Now: now, Levels: 4,
-		Page:    plugin.PageInfo{Width: 800, Height: 480, PPI: 125},
-		Widgets: []plugin.WidgetRequest{{Widget: "nope", Width: 100, Height: 100, Style: style()}}})
+		Page:    plugin.PageInfo{Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{Widget: "nope", Layout: layout(100, 100)}}})
 	m = next()
 	if len(m.Widgets) != 1 || m.Widgets[0].Error == "" {
 		t.Fatalf("an unknown widget did not fail: %+v", m.Widgets)

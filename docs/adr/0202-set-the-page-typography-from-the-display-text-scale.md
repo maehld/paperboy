@@ -1,6 +1,6 @@
 # 0202: Set the page typography from the display's text scale
 
-- Status: Accepted, implemented
+- Status: Superseded by ADR 0208
 - Date: 2026-12-06
 - Builds on: ADR 0050 (physical scaling by `ppi`), ADR 0151 (the design language)
 - Answers: issue #598

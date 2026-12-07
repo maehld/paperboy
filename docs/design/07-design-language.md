@@ -17,8 +17,9 @@ for the two-level panels:
 
 ## The type scale
 
-`design.NewScale(base, cellHeight)` builds the roles from the page's
-`text_px`. `NewScale` caps only `Hero` by the cell height.
+`design.NewScale(base, cellHeight)` builds the roles from the layout's
+`body_px` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+`NewScale` caps only `Hero` by the cell height.
 
 | Role | Factor | Use |
 |---|---|---|
@@ -50,9 +51,9 @@ name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
 a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
-`RowSize` selects the row role of a cell. A cell below 120 pt uses `Micro`, a
-taller cell `Body`. A compact cell therefore keeps the row count of the old
-point layout. `FitRows` fits a wanted number of text rows into a height at
+`RowSize` selects the row role of a cell. A cell below 120 logical pixels uses
+`Micro`, a taller cell `Body` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+A compact cell therefore keeps the row count of the old point layout. `FitRows` fits a wanted number of text rows into a height at
 that role. A wanted count shrinks the text down to the smallest size; rows
 drop after that. `PlaceRows` distributes the rows. Many rows share the cell
 height. A block with fewer rows stretches a row to twice its natural pitch at
@@ -105,8 +106,10 @@ A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
 Spacing follows the type size: `design` uses a gap of 0.18 × the text size,
-at least two pixels. The page's `padding` and `rule` still come from
-`plugin.Style`.
+at least two pixels. A widget takes its padding and rule from the layout block:
+`padding_px` and `rule_px` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+`design.NewPen(rule_px)` carries the three line tokens: hairline 1, rule
+`rule_px`, frame `max(1, 2 × rule_px)`.
 
 ## Components
 
@@ -230,11 +233,11 @@ draws no selection, because the tap names the option.
 
 ## What the design language does not change
 
-- The protocol and its version stay unchanged. This is a Go SDK package.
+- The design language stays a Go SDK package. Protocol 11 passes the layout to it.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
-- A page supplies `text_px` from the display's text scale or its own `text_size`. Padding and rule follow the effective text size unless the page overrides them ([ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md)).
+- The display type's text scale supplies `body_px`, `padding_px` and `rule_px`. Neither a page nor a cell overrides them ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 
 ## Decisions
 
@@ -242,7 +245,7 @@ draws no selection, because the tap names the option.
 design language, extended by [ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)
 with `Tiny`) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
 values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
-[0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) ·
+[0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) ·
 [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (the action view), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the selection), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (the active option) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·
 [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) ·
@@ -251,4 +254,4 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
-[0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md) (the page typography from the text scale).
+[0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).

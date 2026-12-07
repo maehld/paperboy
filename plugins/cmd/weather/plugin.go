@@ -433,7 +433,7 @@ func (w *weather) Render(req *plugin.Request, wr plugin.WidgetRequest, img *imag
 }
 
 func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -512,7 +512,7 @@ func (w *weather) dayList(n int) []day {
 }
 
 func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -534,8 +534,8 @@ func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
 		iconH := h * 45 / 100
 		icon(symbol(d.Code, true)).Draw(img, image.Rect(col.Min.X, col.Min.Y+h*24/100, col.Max.X, col.Min.Y+h*24/100+iconH), iconH*85/100, render.Center)
 		render.Text(img, w.temp(d.Max)+" / "+w.temp(d.Min), cx, col.Max.Y-h*4/100, render.Style{Size: text, Shrink: true}, cw-4, color.Black, render.Center)
-		if i > 0 && wr.Style.Rule > 0 {
-			render.VLine(img, col.Min.X, col.Min.Y+h/10, col.Max.Y-h/10, wr.Style.Rule)
+		if i > 0 && wr.Layout.RulePx > 0 {
+			render.VLine(img, col.Min.X, col.Min.Y+h/10, col.Max.Y-h/10, wr.Layout.RulePx)
 		}
 	}
 	return nil
@@ -545,7 +545,7 @@ func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
 // precipitation probability as bars. The fill of a bar names the type: rain is
 // shaded, snow hatched and a mixed hour solid.
 func (w *weather) hours(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -642,7 +642,7 @@ func (w *weather) valuesWidget(wr plugin.WidgetRequest, img *image.Paletted) err
 		}
 		keys = defaultValueKeys
 	}
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -660,7 +660,7 @@ func (w *weather) valuesWidget(wr plugin.WidgetRequest, img *image.Paletted) err
 	s := design.NewScale(w.req.TextPx(wr), b.Dy())
 	if !design.Values(img, b, facts, s, design.ValuesOptions{
 		Title: wr.Arg().String("title", ""),
-		Rule:  max(wr.Style.Rule, 1),
+		Rule:  max(wr.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(wr)
 	}

@@ -108,8 +108,7 @@ screen. A failing request is retried at the next interval, not in a loop.
 **Demand:** Paperboy names the next moment a display needs the data and the
 plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)).
 Between those moments it answers every request from the last snapshot. A page
-that no display shows costs no request. The plugin requires Paperboy protocol
-9; an older host is refused with a clear error.
+that no display shows costs no request.
 
 **Restarts:** the plugin keeps the snapshot, the fetch times and the current
 tokens as plugin state ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md),

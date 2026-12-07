@@ -139,7 +139,7 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 // span one cell when no break separates them; a break is a gray bar across the
 // grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	area := img.Rect.Inset(w.Style.Padding)
+	area := img.Rect.Inset(w.Layout.PaddingPx)
 	if area.Dx() < 80 || area.Dy() < 40 {
 		return plugin.TooSmall(w)
 	}
@@ -190,10 +190,11 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	showEnd := w.Arg().Bool("end", true)
-	floor := max(req.PtPx(6.3), float64(render.MinSize))
-	scale := design.NewScale(req.TextPx(w), area.Dy())
+	body := req.TextPx(w)
+	floor := max(body*0.4, float64(render.MinSize))
+	scale := design.NewScale(body, area.Dy())
 	size := max(scale.Micro, floor)
-	pad := max(int(req.PtPx(1.5)), 2)
+	pad := max(int(math.Round(body*0.1)), 2)
 	gutterSample := "00:00"
 	if ranges {
 		gutterSample = "00:00–00:00"
@@ -351,7 +352,8 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 // emptyWeek draws the message of a week without any lesson.
 func (p *timetable) emptyWeek(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, area image.Rectangle) error {
-	size := max(design.NewScale(req.TextPx(w), area.Dy()).Body, req.PtPx(6.3), float64(render.MinSize))
+	body := req.TextPx(w)
+	size := max(design.NewScale(body, area.Dy()).Body, body*0.4, float64(render.MinSize))
 	render.Text(img, p.text("Kein Unterricht", "No school"), area.Min.X+area.Dx()/2, area.Min.Y+area.Dy()/2, render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
 	return nil
 }

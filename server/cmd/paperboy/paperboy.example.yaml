@@ -4,7 +4,7 @@
 # <dir>/bin/{plugins,firmware}, <dir>/state/ and <dir>/cache/. No path is
 # configured here.
 
-format: 4               # required; 4 is the current layout
+format: 5               # required; 5 is the current layout (ADR 0208)
 
 # Optional; default: system language and timezone (ADR 0033).
 # language: de            # de or en: built-in texts, number format, plugins
@@ -97,7 +97,7 @@ defaults:
 #   size: [800, 480]
 #   gray_levels: 4
 #   ppi: 125          # pixels per inch: 800 px / 163 mm active width
-#   text_scale: 1.41  # optional: base text × 1.41 at about 1.5 m view distance (ADR 0202)
+#   text_scale: 1.74  # optional: 174 %, the ppi / 72 suggestion (ADR 0208); default 1 (100 %), range 0.5-10
 #   min_refresh: 60s
 #   # power: auto      # auto (default: what the firmware reports, else battery), battery or mains (ADR 0051)
 #

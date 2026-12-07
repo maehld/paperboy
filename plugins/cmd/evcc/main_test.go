@@ -66,11 +66,12 @@ func newTestPlugin(t *testing.T) (*evcc, *plugin.Request) {
 
 func TestWidgets(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}
 	for _, levels := range []int{4, 16} {
 		for _, name := range []string{"site", "loadpoint", "forecast", "values"} {
 			img := render.NewCanvas(400, 200, levels)
-			if err := e.Render(req, plugin.WidgetRequest{Widget: name, Width: 400, Height: 200, Style: style}, img); err != nil {
+			w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+				Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}
+			if err := e.Render(req, w, img); err != nil {
 				t.Fatalf("%s with %d levels: %v", name, levels, err)
 			}
 			if !hasInk(img) {
@@ -78,7 +79,9 @@ func TestWidgets(t *testing.T) {
 			}
 		}
 	}
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "loadpoint", Width: 10, Height: 10, Args: map[string]any{"index": 3.0}},
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "loadpoint",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}},
+		Args:   map[string]any{"index": 3.0}},
 		render.NewCanvas(10, 10, 2)); err == nil {
 		t.Error("unknown loadpoint accepted")
 	}
@@ -136,10 +139,10 @@ func inkBands(img *image.Paletted, r image.Rectangle) [][2]int {
 // gap keeps a Tiny label above a larger value in every tile.
 func TestSiteStickyOverviewKeepsLabels(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 15, Rule: 2, TextPx: 16 * 236.0 / 72}
 	img := render.NewCanvas(400, 171, 4)
-	w := plugin.WidgetRequest{Widget: "site", Width: 400, Height: 171, Style: style,
-		Args: map[string]any{"columns": 2}}
+	w := plugin.WidgetRequest{Widget: "site",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 171}, PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28},
+		Args:   map[string]any{"columns": 2}}
 	if err := e.Render(req, w, img); err != nil {
 		t.Fatal(err)
 	}
@@ -179,10 +182,11 @@ func hasInk(img *image.Paletted) bool {
 // A cell without room is reported, so Paperboy draws its notice.
 func TestTooSmallCell(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}
 	for _, name := range []string{"site", "flow", "balance", "loadpoint", "forecast", "history", "chart", "values"} {
 		img := render.NewCanvas(10, 10, 2)
-		err := e.Render(req, plugin.WidgetRequest{Widget: name, Width: 10, Height: 10, Style: style}, img)
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 10, Height: 10}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}
+		err := e.Render(req, w, img)
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s in a 10x10 cell: error = %v, want ErrTooSmall", name, err)
 		}

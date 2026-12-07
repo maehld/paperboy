@@ -78,11 +78,11 @@ func TestStickyOverviewVariantRenders(t *testing.T) {
 		batch = b
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height))}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))}
 		}
 		return out
 	}
-	display := Display{Width: 800, Height: 480, Levels: 4, PPI: 236, TextScale: 1,
+	display := Display{Width: 800, Height: 480, Levels: 4, TextScale: 1,
 		StatusBar: &StatusBar{Height: 24}}
 	if _, err := variant.RenderImage(display, Context{Now: time.Now(), Widgets: src}); err != nil {
 		t.Fatal(err)
@@ -96,8 +96,8 @@ func TestStickyOverviewVariantRenders(t *testing.T) {
 		if w.Args["lines"] != 7 {
 			t.Errorf("agenda lines = %v, want 7", w.Args["lines"])
 		}
-		if w.Width != 400 || w.Height != 230 {
-			t.Errorf("agenda cell = %dx%d, want 400x230", w.Width, w.Height)
+		if w.Layout.Cell.Width != 400 || w.Layout.Cell.Height != 261 {
+			t.Errorf("agenda cell = %dx%d, want 400x261", w.Layout.Cell.Width, w.Layout.Cell.Height)
 		}
 	}
 	if !found {

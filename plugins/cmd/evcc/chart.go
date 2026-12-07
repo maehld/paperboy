@@ -155,7 +155,7 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	if err != nil {
 		return err
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -169,7 +169,7 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	totalText := e.kwh(total)
 	totalW := render.Measure(totalText, head, true)
 	render.Text(img, title, b.Min.X, b.Min.Y+int(head), render.Style{Size: head, Bold: true, Shrink: true},
-		b.Dx()-totalW-max(w.Style.Padding, 4), color.Black, render.Left)
+		b.Dx()-totalW-max(w.Layout.PaddingPx, 4), color.Black, render.Left)
 	render.Text(img, totalText, b.Max.X, b.Min.Y+int(head), render.Style{Size: head, Bold: true, Shrink: true},
 		totalW+int(base), color.Black, render.Right)
 
@@ -184,7 +184,7 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	top := math.Ceil(maxValue/step) * step
 	axisW := 0
 	if top > 0 {
-		axisW = render.Measure(e.kwh(top), labelSize, false) + max(w.Style.Padding, 4)
+		axisW = render.Measure(e.kwh(top), labelSize, false) + max(w.Layout.PaddingPx, 4)
 	}
 	left, right := b.Min.X, b.Max.X-axisW
 	plotTop, bottom := b.Min.Y+int(head*1.9), b.Max.Y-xH
@@ -197,15 +197,15 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 		for v := 0.0; v <= top+step/2; v += step {
 			y := bottom - int(v/top*float64(bottom-plotTop))
 			if v == 0 {
-				render.HLine(img, left, y, right, max(w.Style.Rule, 1))
+				render.HLine(img, left, y, right, max(w.Layout.RulePx, 1))
 			} else {
 				render.HLine(img, left, y, right, 1)
 			}
-			render.Text(img, e.tick(v, step), right+max(w.Style.Padding, 4), y+int(labelSize*0.35),
+			render.Text(img, e.tick(v, step), right+max(w.Layout.PaddingPx, 4), y+int(labelSize*0.35),
 				render.Style{Size: labelSize}, axisW, color.Black, render.Left)
 		}
 	}
-	render.HLine(img, left, bottom, right, max(w.Style.Rule, 1))
+	render.HLine(img, left, bottom, right, max(w.Layout.RulePx, 1))
 
 	// Bars and their labels: a label that would touch the one before it is
 	// left out, so the month names of a narrow chart become every other one.

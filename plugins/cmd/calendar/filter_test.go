@@ -66,8 +66,8 @@ func TestCalendarFilterUnknown(t *testing.T) {
 	}
 
 	img := render.NewCanvas(300, 200, 2)
-	w := plugin.WidgetRequest{Widget: "month", Width: 300, Height: 200, Args: map[string]any{"calendars": []any{"Gibt es nicht"}}}
-	w.Style.Padding = 4
+	w := plugin.WidgetRequest{Widget: "month", Args: map[string]any{"calendars": []any{"Gibt es nicht"}},
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 300, Height: 200}, PaddingPx: 4}}
 	if err := p.Render(&plugin.Request{}, w, img); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("month error = %v", err)
 	}
@@ -102,7 +102,8 @@ func TestWeekCalendarFilter(t *testing.T) {
 			}
 			args["calendars"] = list
 		}
-		return p.weekValue(plugin.WidgetRequest{Widget: "week", Width: 30, Height: 2, Args: args})
+		return p.weekValue(plugin.WidgetRequest{Widget: "week", Args: args,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 30, Height: 2}}})
 	}
 	got, err := week("Familie")
 	if err != nil {

@@ -3,7 +3,7 @@
 # role of the cell (ADR 0207).
 kind: image
 grid: [6, 7]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [3, 3], widget: weather/current }
   - { at: [3, 0], span: [3, 3], widget: evcc/site, args: { columns: 2 } }

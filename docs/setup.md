@@ -9,7 +9,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
 ```text
 <dir>/
   config/            yours; back it up
-    paperboy.yaml    the manifest, with format: 4
+    paperboy.yaml    the manifest, with format: 5
     displays/        display types <name>.yaml (ADR 0071)
     pages/           pages <page>.yaml and the variants their map names
     plans/           plans <name>.yaml
@@ -32,14 +32,14 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
 - `bin/` is an installation: a release or a build creates it. The backup needs it only when it holds hand-built programs or images.
 - `state/` is created at startup. Back up `state/devices/`: it holds the API keys, page cursors, battery levels and history, the wake counters, the address of the last contact and last served pages. Without it, the devices get new keys on their next sync (401, then registration by MAC). A state file whose MAC no device file uses is unclaimed hardware. The devices tab of the editor shows it with *Claim* (asks first) and *Forget*. The state follows the MAC, so renaming or deleting a device file does not touch it.
 - `cache/` holds only time: release lists, archives and the staging of a download. Paperboy empties `cache/tmp/` at every start.
-- A v3 instance has no `config/` and no `format`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`. Add `--with-state` to copy `state/devices/` and `state/plugins/` into the snapshot too; the migration itself does not change them.
+- A v3 instance has no `config/` and no `format`. A format 4 instance carries `format: 4`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`. It converts a v3 or format 4 instance to format 5. Add `--with-state` to copy `state/devices/` and `state/plugins/` into a v3 snapshot too; the migration itself does not change them. The steps are in [Upgrading to format 5](releases.md#upgrading-to-format-5).
 
 ## Configuration
 
 `config/paperboy.yaml` is the manifest ([ADR 0026](adr/0026-konfiguration-als-yaml.md), [ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). Paperboy parses the file strictly: an unknown key, a duplicate MAC address and an unsupported protocol reject the configuration. A plan that is missing or broken does not: Paperboy logs it and the device gets a notice page, because plan files may be added while the server runs ([ADR 0047](adr/0047-config-reload.md)).
 
 ```yaml
-format: 4               # required; 4 is the current layout
+format: 5               # required; 5 is the current layout
 language: de            # de or en; default: system language
 timezone: Europe/Berlin # IANA zone; default: system timezone
 defaults:
@@ -107,13 +107,12 @@ kind: image
 size: [800, 480]
 gray_levels: 4     # 1, 4 or 16 (16 needs a panel and firmware that draw it)
 ppi: 125           # pixels per inch, required for image displays (800 px / 163 mm)
-text_scale: 1.41   # optional: base text × 1.41 at about 1.5 m view distance (ADR 0202)
 min_refresh: 60s   # never report a shorter interval
 power: auto        # auto (default), battery or mains (ADR 0051)
 rotation: 0        # optional: page → panel, 0, 90, 180 or 270 (ADR 0102)
 grid: [10, 6]      # optional: grid a new page starts with, default 6 × 8 (ADR 0128)
 status_bar:        # every image display type has a status bar (ADR 0168, 0195)
-  height: 24        # points
+  height: 24        # base pixels at 100 %; follows text_scale
   page_indicator: true  # 3/7 behind the title; true by default
   temperature: true # the device's room temperature, when it measures one
   humidity: true    # the device's room humidity, when it measures one
@@ -122,13 +121,14 @@ status_bar:        # every image display type has a status bar (ADR 0168, 0195)
 ```
 
 - A display type with `kind: text` is a text display ([ADR 0044](adr/0044-text-displays-on-the-device-api.md)). `size: [columns, rows]` is in characters and at most 80 × 24. `charset: utf8|ascii|hd44780` defaults to `utf8`. Paperboy rejects `gray_levels`, `ppi` and `text_scale` for a text display.
-- An image display type needs `ppi`, its pixel density (pixels per inch, 20–1000; [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). The density does not depend on the orientation: compute it from either side, `ppi = pixels × 25.4 / millimetres` of the active area. It stays the true hardware density and does not set the text size.
-- `text_scale` is the factor of the base text, from 0.1 to 10, default 1.0. One keeps 16 pt; 1.41 gives 22.5 pt at about 1.5 m view distance ([ADR 0202](adr/0202-set-the-page-typography-from-the-display-text-scale.md)). The display type editor asks for the view distance and writes the factor. A page's unset `text_size` follows the display text scale. An unset `padding` or `rule` derives from the effective text size, including the page's `text_size`.
-- The explicit `padding`, `rule` and `text_size` fields of a page style stay in points ([ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)) and override the derived defaults. They are deprecated.
+- An image display type needs `ppi`, its pixel density (pixels per inch, 20–1000; [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). The density does not depend on the orientation: compute it from either side, `ppi = pixels × 25.4 / millimetres` of the active area. It stays the true hardware density: it converts pixels to millimetres and suggests the text scale. It does not set the text size ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+- `text_scale` is the factor of the 16 logical-pixel base text, from 0.5 to 10.0, default 1.0 (100 %). A file without the key uses 100 %. The base text is capped at 0.12 of the display height and floored at 8 px ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The display type editor shows a percentage and a calculator. The calculator suggests `ppi / 72`, which keeps 16 pt physical, with a *use* action. There is no view distance field and no stored default scale. The file keeps only `text_scale`. A page and a cell cannot override the text size, the padding or the rule.
+- A page style has one key, `divider: true`. It draws the lines between the cells at the rule width. Format 5 removed `text_size`, `padding` and `rule` from the page style and every cell style block. `paperboy migrate` converts an old instance.
+- The status bar height, padding, rule and text follow `text_scale`. `height` is in base pixels at 100 %.
 - `size` is the page Paperboy composes, not necessarily the panel's native orientation. A portrait page on the STICKY or the E1001 is a display type with `size: [480, 800]` at the same `ppi`, plus `rotation: 90` or `270` ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)). The rotation is the default for devices of the type; a device overrides it for its mounting. Text displays have no rotation.
 - `rotation` turns the composed page clockwise before the firmware paints it: `0` keeps the orientation the firmware was built for, `90` and `270` suit a portrait page on a landscape panel, `180` turns a landscape page upside down. The value belongs to the physical mounting, so a device may override it in its own file.
 - `grid` is the grid a new image page of this type starts with, `[columns, rows]` from 1 to 80, default `6 × 8`. It belongs to the page, not to the panel: a page file keeps its own grid, so this default only decides where the editor starts. The editor suggests the coarsest grid whose cells are square, for example `8 × 6` for a 4:3 page and `10 × 6` for 5:3 ([ADR 0128](adr/0128-a-default-grid-per-display-type.md)). A text display rejects it.
-- Every image display type has a `status_bar` ([ADR 0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). `height` is in points, 24 by default. The title and its `page_indicator` (default `true`) sit on the left. The right group is right-aligned: `temperature` and `humidity` (each a switch, shown when the device measures it), `clock` (`time`, `date`, `datetime` or `none`, default `time`) and `battery` (the gauge without a percentage). A page hides the bar with `status_bar: false`. The old `header` and `status_line` keys stay readable. A device puts the bar above or below its grid with `status_bar: header` (default) or `status_bar: footer`.
+- Every image display type has a `status_bar` ([ADR 0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md), [0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). `height` is in base pixels at 100 %, 24 by default; the rendered height follows `text_scale`. The title and its `page_indicator` (default `true`) sit on the left. The right group is right-aligned: `temperature` and `humidity` (each a switch, shown when the device measures it), `clock` (`time`, `date`, `datetime` or `none`, default `time`) and `battery` (the gauge without a percentage). A page hides the bar with `status_bar: false`. The old `header` and `status_line` keys stay readable. A device puts the bar above or below its grid with `status_bar: header` (default) or `status_bar: footer`.
 - Create, edit and rename display types at `/ui/display-types` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md), [0079](adr/0079-rename-config-items.md)). The files stay the source of truth, so Paperboy picks up a hand edit on the next request. A rename moves `config/displays/<name>.yaml` and nothing else. The pages and devices that keep the old name stay editable. A device whose display type is missing answers with 503 until its file is fixed. A variant of a display type that is gone stays listed with its error. Delete works in the editor ([ADR 0073](adr/0073-edit-creates-and-deletes.md)). The confirmation names the pages and devices that keep pointing at the missing type, and a version stays under `state/history/`.
 - Paperboy needs at least one display type. Without one it rejects the configuration (see [Configuration](#configuration)). Several devices can share a display type. No device has to use a type. A page whose `variants` map names a type that is not configured is listed as usual: the entry is unused, and the editor shows it ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)).
 

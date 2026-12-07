@@ -71,7 +71,7 @@ func (Plugin) readingWidget(req *plugin.Request, w plugin.WidgetRequest, img *im
 	if !ok {
 		return fmt.Errorf("unknown reading %q", name)
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

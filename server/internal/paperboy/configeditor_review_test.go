@@ -72,7 +72,7 @@ func TestCreateThroughTheHTMLForm(t *testing.T) {
 			t.Fatalf("form create: %d %s", rec.Code, rec.Body)
 		}
 		written := mustReadFile(t, cfg.ManifestPath())
-		for _, want := range []string{"format: 4", "language: en", "timezone: Europe/Berlin"} {
+		for _, want := range []string{"format: 5", "language: en", "timezone: Europe/Berlin"} {
 			if !strings.Contains(written, want) {
 				t.Fatalf("the form did not create the manifest (%q):\n%s", want, written)
 			}
@@ -174,7 +174,7 @@ func TestAFileThatAppearedDuringCreateIsNotOverwritten(t *testing.T) {
 		}
 		page := htmlRequest(t, s, "/ui/config")
 		hash := hashFromPage(t, page.Body.String())
-		raced := "format: 4\nlanguage: en\n"
+		raced := "format: 5\nlanguage: en\n"
 		writePageFile(t, cfg.ManifestPath(), raced)
 		rec := formRequest(t, s, http.MethodPost, "/ui/config", url.Values{
 			"hash": {hash}, "create": {"1"}, "language": {"de"}, "timezone": {"Europe/Berlin"},
@@ -220,7 +220,7 @@ func TestPluginFileNamedNew(t *testing.T) {
 func TestInvalidManifestWarnsBeforeASave(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
 	cfg := s.config()
-	invalid := "format: 4\nlanguage: fr\n"
+	invalid := "format: 5\nlanguage: fr\n"
 	writePageFile(t, cfg.ManifestPath(), invalid)
 	page := htmlRequest(t, s, "/ui/config")
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "This file does not load") ||
@@ -269,7 +269,7 @@ func TestFailedManifestSaveKeepsTheSectionAndDraft(t *testing.T) {
 // the opt-in with every default, so the form shows it enabled and can turn it
 // off (ADR 0060).
 func TestBareDownloadSectionIsEnabled(t *testing.T) {
-	s := configEditorServer(t, "format: 4\nlanguage: de\ndownload:\n", nil)
+	s := configEditorServer(t, "format: 5\nlanguage: de\ndownload:\n", nil)
 	cfg := s.config()
 	var state manifestState
 	request(t, s, http.MethodGet, "/api/config", nil, &state)

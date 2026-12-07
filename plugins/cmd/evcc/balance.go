@@ -162,7 +162,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 	if img.Rect.Dx() < 260 || img.Rect.Dy() < 120 {
 		return plugin.TooSmall(w)
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 240 || b.Dy() < 100 {
 		return plugin.TooSmall(w)
 	}

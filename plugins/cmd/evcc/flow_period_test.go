@@ -124,8 +124,9 @@ func TestFlowPeriodImage(t *testing.T) {
 				"loadpoint:Street":  {energyDay(2026, 11, 18, 0, 0)},
 			}
 			img := render.NewCanvas(792, 232, levels)
-			w := plugin.WidgetRequest{Widget: "flow", Width: 792, Height: 232,
-				Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}, Args: map[string]any{"period": "today"}}
+			w := plugin.WidgetRequest{Widget: "flow",
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: 792, Height: 232}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Args:   map[string]any{"period": "today"}}
 			if err := e.Render(e.req, w, img); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -176,8 +177,9 @@ func TestBalanceImage(t *testing.T) {
 			for _, size := range [][3]int{{400, 300, 20}, {792, 232, 28}, {260, 230, 16}} {
 				e := flowFixture(t, name)
 				img := render.NewCanvas(size[0], size[1], levels)
-				w := plugin.WidgetRequest{Widget: "balance", Width: size[0], Height: size[1],
-					Style: plugin.Style{Padding: 8, Rule: 1, TextPx: float64(size[2])}}
+				w := plugin.WidgetRequest{Widget: "balance",
+					Layout: plugin.Layout{Cell: plugin.CellSize{Width: size[0], Height: size[1]},
+						PaddingPx: 8, RulePx: 1, BodyPx: float64(size[2])}}
 				if err := e.Render(e.req, w, img); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
@@ -271,9 +273,10 @@ func TestBalancePeriodImage(t *testing.T) {
 					"loadpoint:Carport": {energyDay(2026, 11, 18, 6, 0)},
 				}
 				img := render.NewCanvas(size[0], size[1], levels)
-				w := plugin.WidgetRequest{Widget: "balance", Width: size[0], Height: size[1],
-					Style: plugin.Style{Padding: 8, Rule: 1, TextPx: float64(size[2])},
-					Args:  map[string]any{"period": "today"}}
+				w := plugin.WidgetRequest{Widget: "balance",
+					Layout: plugin.Layout{Cell: plugin.CellSize{Width: size[0], Height: size[1]},
+						PaddingPx: 8, RulePx: 1, BodyPx: float64(size[2])},
+					Args: map[string]any{"period": "today"}}
 				if err := e.Render(e.req, w, img); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}

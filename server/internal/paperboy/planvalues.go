@@ -59,9 +59,6 @@ func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Pl
 	info := plugin.PageInfo{Number: 1, Count: 1}
 	if p, ok := cfg.Profiles[profile]; ok {
 		info.Width, info.Height = p.Width, p.Height
-		if !p.text() {
-			info.PPI = p.PPI
-		}
 	}
 	batch := page.ValueBatch{Page: info, Values: requests}
 	if d != nil {

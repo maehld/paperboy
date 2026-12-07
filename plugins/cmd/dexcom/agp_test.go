@@ -113,7 +113,7 @@ func TestAGPWidget(t *testing.T) {
 	d := &dexcom{unit: unitMGDL, set: map[string]float64{}}
 	d.readings = foldSeries(now, 14)
 	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: now,
-		Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 800, Height: 480}}
 	for _, size := range []image.Rectangle{
 		image.Rect(0, 0, 800, 240),
 		image.Rect(0, 0, 400, 240),
@@ -121,7 +121,7 @@ func TestAGPWidget(t *testing.T) {
 	} {
 		for _, levels := range []int{2, 4, 16} {
 			img := render.NewCanvas(size.Dx(), size.Dy(), levels)
-			w := plugin.WidgetRequest{Widget: "agp", Width: size.Dx(), Height: size.Dy(), Style: style()}
+			w := plugin.WidgetRequest{Widget: "agp", Layout: layout(size.Dx(), size.Dy())}
 			if err := d.Render(req, w, img); err != nil {
 				t.Fatalf("agp at %v with %d levels: %v", size, levels, err)
 			}
@@ -137,7 +137,7 @@ func TestAGPWidget(t *testing.T) {
 		d.readings[i].value = 5 + 3*math.Sin(float64(i)/40)
 	}
 	img := render.NewCanvas(800, 240, 16)
-	w := plugin.WidgetRequest{Widget: "agp", Width: 800, Height: 240, Style: style()}
+	w := plugin.WidgetRequest{Widget: "agp", Layout: layout(800, 240)}
 	if err := d.Render(req, w, img); err != nil {
 		t.Fatalf("mmol/L: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestAGPWidget(t *testing.T) {
 	for _, days := range []int{1, 2} {
 		d.readings = foldSeries(now, days)
 		img = render.NewCanvas(800, 240, 4)
-		w = plugin.WidgetRequest{Widget: "agp", Width: 800, Height: 240, Style: style()}
+		w = plugin.WidgetRequest{Widget: "agp", Layout: layout(800, 240)}
 		if err := d.Render(req, w, img); err != nil {
 			t.Fatalf("%d days: %v", days, err)
 		}
@@ -163,7 +163,7 @@ func TestAGPWidget(t *testing.T) {
 	}
 
 	for _, days := range []int{0, 31} {
-		w = plugin.WidgetRequest{Widget: "agp", Width: 800, Height: 240, Style: style(),
+		w = plugin.WidgetRequest{Widget: "agp", Layout: layout(800, 240),
 			Args: map[string]any{"days": days}}
 		if err := d.Render(req, w, render.NewCanvas(800, 240, 4)); err == nil {
 			t.Errorf("days %d passed the check", days)

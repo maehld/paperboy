@@ -4,14 +4,9 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **10** ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md) added version 3, [ADR 0057](../adr/0057-plugin-actions-from-the-plan.md) added
-  actions, [ADR 0081](../adr/0081-plugin-state-over-the-protocol.md) added plugin state and blobs and made 5 the minimum,
-  [ADR 0111](../adr/0111-text-pages-from-plugin-values.md) added values,
-  [ADR 0125](../adr/0125-remove-the-text-widget-path.md) removed the text action,
-  [ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md) added the schedule event,
-  [ADR 0127](../adr/0127-plan-conditions-are-values.md) added the `enum` value type and removed conditions,
-  [ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md) added the action options).
-  From version 5 on the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 adds the `action_options` request with the `active` flag. Paperboy keeps the floor at 5: a plugin below 8 that still has text widgets is accepted, because nothing asks it for text.
+- Current version: **11** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+  The version history below lists the changes.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 adds the `action_options` request with the `active` flag. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Paperboy requires version 11 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -61,9 +56,9 @@ stateDiagram-v2
   invalid. Paperboy kills a hanging process after `timeout` (default 30 s).
   The last results stay as stale in the widget cache. The host asks a failed
   plugin again after one minute.
-- A plugin without a version or below version 5 fails at its first answer
+- A plugin without a version or below version 11 fails at its first answer
   ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). A newer version is
-  accepted, because the protocol only grows.
+  accepted.
 - A change of the plugin configuration replaces the process on its next
   request. Paperboy reads the state files before `configure`, so the new
   process gets the same state.
@@ -78,13 +73,13 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `10` |
+| `version` | Protocol version, currently `11` |
 | `action` | `configure`, `state`, `describe`, `render`, `values`, `actions`, `action_options` or `action` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
 | `now` | Time of the request, RFC 3339 |
-| `page` | `title`, `number` (1-based), `count`, display `width`/`height`, and `ppi` for image displays |
-| `widgets` | For `render`: the widgets to draw |
+| `page` | `title`, `number` (1-based), `count` and the display `width`/`height` (pixels for image displays, columns and rows for text displays) |
+| `widgets` | For `render`: the widgets to draw, each with its `layout` and `args` |
 | `values` | For `values`: the declared value keys the page needs |
 | `actions` | For `actions`, `action_options` and `action`: the concrete actions |
 | `device` | For `actions`, `action_options`, `action` and `values`: `id`, `name`, `hardware`; absent for a preview |
@@ -187,23 +182,31 @@ the page editor and the choices of a widget action.
 
 ### `render`
 
-`render` draws each widget on a canvas of exactly `width` × `height` pixels
-with `levels` gray levels and returns a PNG. A text page of values does not use
-widgets ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md)); version 8 removed the text action
-([ADR 0125](../adr/0125-remove-the-text-widget-path.md)). Widgets get their
-arguments in `args` and the page's look in `style`:
+`render` draws each widget inside the cell of its `layout` with `levels` gray
+levels and returns a PNG. A text page of values does not use widgets
+([ADR 0111](../adr/0111-text-pages-from-plugin-values.md)); version 8 removed the text action
+([ADR 0125](../adr/0125-remove-the-text-widget-path.md)). Widgets get the page's logical
+layout in `layout` and their arguments in `args`:
 
-| `style` field | Meaning |
+| `layout` field | Meaning |
 |---|---|
-| `padding` | Inner margin in pixels |
-| `rule` | Width of separator lines in pixels, at least 1 |
-| `text_px` | Base text height in pixels |
+| `cell.width`, `cell.height` | Native size of the cell in panel pixels |
+| `body_px` | Base text height in logical pixels, 16 × the display's `text_scale`, capped at 0.12 of the display height |
+| `padding_px` | Inner margin in logical pixels |
+| `rule_px` | Separator line width in logical pixels, at least 1 |
+| `units.columns`, `units.rows` | Text budget inside the padding, in base-text cells |
 
-Paperboy converts the page's points to pixels with the display's `ppi`
-([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)). A widget never draws on a text display; text pages read values instead.
+One logical pixel is one panel pixel ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+The request carries no `ppi`, no scale and no `text_px`. A widget sizes its
+text from `layout.body_px` and its margins and lines from `layout.padding_px`
+and `layout.rule_px`. `design.Pen` turns `rule_px` into `hairline` (1), `rule`
+(`rule_px`) and `frame` (at least 2 × `rule_px`). A graphic widget uses its own
+design-canvas scale
+([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). A widget never
+draws on a text display; text pages read values instead.
 
 ```json
-{"id":"3","version":5,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480,"ppi":125},"widgets":[{"widget":"site","width":400,"height":240,"args":{"short":true},"style":{"padding":8,"rule":1,"text_px":28}}]}
+{"id":"3","version":11,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
 ```
 
 ```json
@@ -294,7 +297,7 @@ Reports the current state of the concrete actions, one answer per call, in the
 request's order.
 
 ```json
-{"id":"4","version":5,"action":"actions","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","name":"Kitchen","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480,"ppi":125},"actions":[{"action":"mode","args":{"mode":"now"}},{"action":"refresh"}]}
+{"id":"4","version":11,"action":"actions","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","name":"Kitchen","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"actions":[{"action":"mode","args":{"mode":"now"}},{"action":"refresh"}]}
 ```
 
 ```json
@@ -339,9 +342,9 @@ The action view of a widget uses it.
   with the reason. An empty option list without a reason is a plugin fault.
 - The plugin flattens multiple dimensions into one list. Paperboy does not group
   or combine options.
-- The request needs protocol 10. Paperboy asks it only of a plugin that reports
-  version 10 or newer; an older plugin keeps the `actions` path of
-  [ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md).
+- The request needs protocol 10. Paperboy requires protocol 11, so every
+  accepted plugin receives it. A plugin without `ActionOptioner` answers an
+  error.
 - The number of option sets must match the number of calls.
 
 ### `action`
@@ -349,7 +352,7 @@ The action view of a widget uses it.
 Runs exactly one concrete action. Paperboy sends one `actions` entry.
 
 ```json
-{"id":"5","version":5,"action":"action","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480,"ppi":125},"actions":[{"action":"mode","args":{"mode":"now"}}]}
+{"id":"5","version":11,"action":"action","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"actions":[{"action":"mode","args":{"mode":"now"}}]}
 ```
 
 ```json
@@ -372,8 +375,7 @@ for its request: `widgets`, `values`, `actions`, `options`, `result`,
 `Handle` fills `version` with the protocol version the plugin was built
 against, in every answer and in the `changed` event. Paperboy calls
 `Message.CheckVersion` on every answer and refuses the plugin when the version
-is missing or older than 5 ([ADR 0058](../adr/0058-plugin-protocol-version-check.md), [ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)); newer versions are accepted,
-because the protocol only grows additively. The cells show the error
+is missing or older than 11 ([ADR 0058](../adr/0058-plugin-protocol-version-check.md), [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The cells show the error
 and the plugin is dropped with one log line. Plugins written by hand in another
 language must print the field themselves.
 
@@ -407,17 +409,15 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
   Missing or null means no display needs it now.
 - Paperboy sends the event when the plugin starts and when the moment changes
   by more than about a minute.
-- It sends it only to a plugin that reports version 9 or newer, so an older
-  plugin never sees a line it does not understand.
+- Paperboy requires protocol 11, so every accepted plugin understands the
+  event.
 - A plugin ignores events it does not know.
 - `sdk/plugin.Demand` receives the event. `Wait(ctx, floor)` sleeps until
   `next_refresh` minus 30 seconds, wakes on a new schedule, and never returns
   earlier than `floor` after the call. A plugin calls it after each fetch, so
   the floor counts from the end of the fetch. With no demand it blocks.
-- A plugin that uses the schedule requires Paperboy 9 or newer. It checks the
-  request `version` and refuses an older host; otherwise it would idle forever.
-  The reverse still works: Paperboy 9 accepts an older plugin, which ignores the
-  event.
+- A plugin that uses the schedule checks the request `version` and refuses an
+  older host; otherwise it would idle forever.
 
 ## Arguments
 
@@ -447,7 +447,7 @@ configuration changes; Paperboy itself restarts on every deployment. Everything
 a plugin keeps in memory is lost then, and Paperboy's widget cache is no help
 because it holds drawn results, not data.
 
-State is part of the protocol ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)). Paperboy keeps it, a protocol 5
+State is part of the protocol ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)). Paperboy keeps it, and a
 plugin never writes a file. Paperboy reads the stored state before `configure`,
 so an answer to `configure` cannot replace it. A plugin starts its background
 work after the `state` request and sees the restored state there.
@@ -507,6 +507,9 @@ Optional interfaces:
 A plugin calls `plugin.Serve(handler)` and draws with `sdk/render`, so its
 widgets use the same fonts, gray levels and scalings as Paperboy's own. It can
 add the shared type scale and components of `sdk/design` ([ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md)).
+`Request.TextPx(w)` returns `layout.body_px`, or 16 when no layout is set;
+`design.NewPen(layout.RulePx)` returns the `Hairline`, `Rule` and `Frame`
+tokens.
 
 A plugin with background work embeds `plugin.Demand` and calls `Wait` in its
 `Start` loop:
@@ -546,13 +549,13 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 8 | The text action is removed: `text`, `Texter`, `answer.widgets[].lines`, `widgets[].scroll` and the `text` widget kind ([ADR 0125](../adr/0125-remove-the-text-widget-path.md)) |
 | 9 | The inbound `schedule` event and `sdk/plugin.Demand` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)); the `enum` value type with `ValueSpec.enum` and `Value.enum`, and the removal of conditions ([ADR 0127](../adr/0127-plan-conditions-are-values.md)) |
 | 10 | The `action_options` request with `answer.options`, and `ActionOptioner` with `ActionOptions`, `ActionOptions` and `ActionOption`; `active` and `disabled` per option ([ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md)) |
+| 11 | The logical `layout` block with `cell`, `body_px`, `padding_px`, `rule_px` and `units` replaces `style`; `page.ppi`, `Request.PtPx` and `Request.MMPx` are gone; `design.Pen` provides the line tokens; version 11 becomes the minimum ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)) |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
-not equality: Paperboy requires at least version 5 and accepts newer ones.
-Version 8 removed the text action; version 9 adds the schedule event and the
-`enum` value type and removes conditions; version 10 adds the action options. A
-plugin below 8 that still has text widgets is accepted, because nothing asks it
-for text; a plugin below 9 never receives a schedule and cannot declare an enum
-value; a plugin below 10 keeps the `actions` fallback for its options. That
-version is the only thing a plugin has to announce; there is no separate
-capability list.
+not equality: Paperboy requires version 11 and accepts newer ones.
+Version 8 removed the text action. Version 9 adds the schedule event and the
+`enum` value type and removes conditions. Version 10 adds the action options.
+Version 11 replaces `style` with `layout`, so Paperboy rejects an older plugin
+at its first answer. Rebuild every plugin against the current SDK. That version
+is the only thing a plugin has to announce; there is no separate capability
+list.

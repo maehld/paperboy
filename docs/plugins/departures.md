@@ -28,7 +28,7 @@ S 5 Zentralstation +
 | `max` | Number of departures per stop, default 8 |
 | `refresh` | Default `60s`, at least `30s` |
 
-**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request.
 | `walk_minutes` | Hide departures you can no longer reach |
 | `base` | Another EFA installation, e.g. `https://efa.vrr.de/standard` |
 | `backend` | Only `efa` |
@@ -74,7 +74,7 @@ The arg `locality` decides whether a destination shows its town at all:
 
 `locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
-On image displays the rows fill the cell at the row role of the cell: Micro in a compact cell below 120 pt, Body in a taller one ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md), [0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md), [0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shrinks or shortens the destination. With `locality: never` the town stays; the destination shrinks and ends with an ellipsis. The line, the destination and the time always stay. All destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the row size; a name still too long ends with an ellipsis.
+On image displays the rows fill the cell at the row role of the cell. A compact cell below 120 logical pixels uses Micro, a taller one Body ([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shrinks or shortens the destination. With `locality: never` the town stays; the destination shrinks and ends with an ellipsis. The line, the destination and the time always stay. All destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the row size; a name still too long ends with an ellipsis.
 
 The arg `count` stays as an advanced override for an exact page. A positive count shows that many rows and shrinks their text until they fit; `count: 0` fills the cell like an absent argument. The configured `max` caps the rows.
 

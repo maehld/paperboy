@@ -139,7 +139,7 @@ func (d *dexcom) agpWidget(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 200 || b.Dy() < 110 {
 		return plugin.TooSmall(w)
 	}

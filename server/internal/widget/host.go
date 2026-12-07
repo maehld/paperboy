@@ -160,11 +160,11 @@ type job struct {
 
 func (j job) key(env Env) string {
 	args, _ := json.Marshal(j.widget.Args) // map keys are sorted
-	style, _ := json.Marshal(j.widget.Style)
+	layout, _ := json.Marshal(j.widget.Layout)
 	page, _ := json.Marshal(j.page)
 	device, _ := json.Marshal(j.device)
 	return fmt.Sprintf("%s|%s|%s|%d|%dx%d|%s|%s|%s|%s|%s|%s", j.plugin, j.widget.Widget, j.action, j.levels,
-		j.widget.Width, j.widget.Height, args, style, page, env.Language, env.Timezone, device)
+		j.widget.Layout.Cell.Width, j.widget.Layout.Cell.Height, args, layout, page, env.Language, env.Timezone, device)
 }
 
 // group is the batching key: the request header without the widgets. A
@@ -303,7 +303,7 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 		for _, i := range idx {
 			w := b.Widgets[i]
 			jobs = append(jobs, job{plugin: w.Plugin, action: action, levels: levels, page: b.Page,
-				widget: plugin.WidgetRequest{Widget: w.Widget, Width: w.Width, Height: w.Height, Args: w.Args, Style: w.Style}})
+				widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}})
 		}
 		if handler, ok := h.Builtin[name]; ok {
 			// Only the built-in plugin gets Paperboy's device status: its
@@ -588,15 +588,15 @@ func decode(j job, r plugin.Result) (page.Result, error) {
 	if err != nil {
 		return page.Result{}, err
 	}
-	if cfg.Width != j.widget.Width || cfg.Height != j.widget.Height {
-		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", cfg.Width, cfg.Height, j.widget.Width, j.widget.Height)
+	if cfg.Width != j.widget.Layout.Cell.Width || cfg.Height != j.widget.Layout.Cell.Height {
+		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", cfg.Width, cfg.Height, j.widget.Layout.Cell.Width, j.widget.Layout.Cell.Height)
 	}
 	img, err := png.Decode(bytes.NewReader(r.PNG))
 	if err != nil {
 		return page.Result{}, err
 	}
-	if b := img.Bounds(); b.Dx() != j.widget.Width || b.Dy() != j.widget.Height {
-		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", b.Dx(), b.Dy(), j.widget.Width, j.widget.Height)
+	if b := img.Bounds(); b.Dx() != j.widget.Layout.Cell.Width || b.Dy() != j.widget.Layout.Cell.Height {
+		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", b.Dx(), b.Dy(), j.widget.Layout.Cell.Width, j.widget.Layout.Cell.Height)
 	}
 	return page.Result{Image: img}, nil
 }

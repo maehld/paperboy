@@ -319,9 +319,8 @@ func TestRenderFeed(t *testing.T) {
 	p := testPlugin(t)
 	for _, levels := range []int{4, 16} {
 		img := renderWidget(t, p, plugin.WidgetRequest{
-			Widget: "feed", Width: 800, Height: 240,
-			Args:  map[string]any{"feed": "all", "summary": true},
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 20},
+			Widget: "feed", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 20},
+			Args: map[string]any{"feed": "all", "summary": true},
 		}, 800, 240, levels)
 		if ink(img) == 0 {
 			t.Fatalf("%d levels: drew nothing", levels)
@@ -332,9 +331,8 @@ func TestRenderFeed(t *testing.T) {
 	req := &plugin.Request{Version: plugin.Version, Now: time.Now(), Language: "en"}
 	mono := render.NewCanvas(400, 200, 2)
 	if err := p.Render(req, plugin.WidgetRequest{
-		Widget: "feed", Width: 400, Height: 200,
-		Args:  map[string]any{"feed": "A", "summary": true},
-		Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 18},
+		Widget: "feed", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 6, RulePx: 1, BodyPx: 18},
+		Args: map[string]any{"feed": "A", "summary": true},
 	}, mono); err != nil {
 		t.Fatal(err)
 	}
@@ -347,9 +345,8 @@ func TestRenderUnknownFeed(t *testing.T) {
 	p := testPlugin(t)
 	img := render.NewCanvas(400, 200, 4)
 	err := p.Render(&plugin.Request{Version: plugin.Version, Language: "de"}, plugin.WidgetRequest{
-		Widget: "feed", Width: 400, Height: 200,
-		Args:  map[string]any{"feed": "nope"},
-		Style: plugin.Style{Padding: 4, TextPx: 16},
+		Widget: "feed", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 4, BodyPx: 16},
+		Args: map[string]any{"feed": "nope"},
 	}, img)
 	if err == nil || !strings.Contains(err.Error(), "unknown feed") {
 		t.Fatalf("got %v", err)
@@ -359,9 +356,8 @@ func TestRenderUnknownFeed(t *testing.T) {
 func TestRenderHeadline(t *testing.T) {
 	p := testPlugin(t)
 	img := renderWidget(t, p, plugin.WidgetRequest{
-		Widget: "headline", Width: 800, Height: 320,
-		Args:  map[string]any{"feed": "A"},
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 20},
+		Widget: "headline", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 320}, PaddingPx: 8, RulePx: 1, BodyPx: 20},
+		Args: map[string]any{"feed": "A"},
 	}, 800, 320, 4)
 	if ink(img) == 0 {
 		t.Fatal("drew nothing")
@@ -369,8 +365,7 @@ func TestRenderHeadline(t *testing.T) {
 
 	// Too small for the summary, but the title still has to appear.
 	small := renderWidget(t, p, plugin.WidgetRequest{
-		Widget: "headline", Width: 200, Height: 60,
-		Style: plugin.Style{Padding: 4, TextPx: 16},
+		Widget: "headline", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 60}, PaddingPx: 4, BodyPx: 16},
 	}, 200, 60, 4)
 	if ink(small) == 0 {
 		t.Fatal("small headline drew nothing")
@@ -455,9 +450,9 @@ func TestTimeModeRejectsUnknown(t *testing.T) {
 func TestTooSmallCell(t *testing.T) {
 	p := testPlugin(t)
 	req := &plugin.Request{Version: plugin.Version, Now: time.Now(), Language: "de", Levels: 2}
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 20}
+	layout := plugin.Layout{PaddingPx: 8, RulePx: 1, BodyPx: 20, Cell: plugin.CellSize{Width: 10, Height: 10}}
 	for _, name := range []string{"feed", "headline"} {
-		err := p.Render(req, plugin.WidgetRequest{Widget: name, Width: 10, Height: 10, Style: style},
+		err := p.Render(req, plugin.WidgetRequest{Widget: name, Layout: layout},
 			render.NewCanvas(10, 10, 2))
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s in a 10x10 cell: error = %v, want ErrTooSmall", name, err)

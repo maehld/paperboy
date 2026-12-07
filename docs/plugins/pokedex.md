@@ -23,7 +23,7 @@ no sprite or artwork of a Pokémon.
 | `generations` | List of generations 1 to 9, e.g. `[1, 2, 3]`; limits the random pick |
 | `base` | Another PokéAPI address |
 
-**Demand:** Paperboy names the next moment a display needs the card and the plugin loads it then ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). `rotate` still decides when a random Pokémon changes; a page that no display shows costs no request. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the card and the plugin loads it then ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). `rotate` still decides when a random Pokémon changes; a page that no display shows costs no request.
 
 ## Widget `card`
 

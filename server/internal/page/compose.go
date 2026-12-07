@@ -20,12 +20,12 @@ import (
 type Display struct {
 	Width   int
 	Height  int
-	Levels  int     // gray tones of an image display: 2, 4 or 16 (0 = 2)
-	Text    bool    // character display
-	Charset string  // text displays only
-	PPI     float64 // pixels per inch of an image display (ADR 0050)
-	// TextScale multiplies the base text of the page (ADR 0202). It follows
-	// the view distance of the panel; zero means 1.
+	Levels  int    // gray tones of an image display: 2, 4 or 16 (0 = 2)
+	Text    bool   // character display
+	Charset string // text displays only
+	// TextScale multiplies the 16 px base text of the page (ADR 0208). The
+	// display type stores it as a percentage; zero means 1. ppi is not part
+	// of the rendering path.
 	TextScale float64
 	Language  string // "de" or "en"; empty means "de"
 	Timezone  *time.Location
@@ -40,15 +40,17 @@ type Display struct {
 	StatusBarForced bool
 }
 
-// Default page style in points (ADR 0050) and the text scale of a display
-// (ADR 0202).
+// The logical layout (ADR 0208): one logical pixel is one panel pixel. The
+// base text is 16 px; padding and rules follow it, and 0.12 of the height
+// caps the text on physically tiny displays.
 const (
-	DefaultTextPt    = 16.0
+	BaseTextPx       = 16.0
 	DefaultTextScale = 1.0
-	DefaultPaddingPt = 4.5
-	DefaultRulePt    = 0.6
-	// maxTextShare caps the base text on physically tiny displays.
-	maxTextShare = 0.12
+	paddingShare     = 0.28
+	ruleShare        = 0.04
+	minPaddingPx     = 2
+	minTextPx        = 8
+	maxTextShare     = 0.12
 )
 
 // textScale returns the factor of the base text; an absent value means 1.
@@ -59,22 +61,20 @@ func (d Display) textScale() float64 {
 	return DefaultTextScale
 }
 
-// textPx returns the display's base text in pixels, capped at 0.12 of the
-// height (ADR 0050, 0202).
+// textPx returns the display's base text in logical pixels, capped at 0.12
+// of the height and floored at the smallest drawn text (ADR 0208).
 func (d Display) textPx() float64 {
-	return min(d.px(DefaultTextPt*d.textScale()), maxTextShare*float64(d.Height))
+	return max(min(BaseTextPx*d.textScale(), maxTextShare*float64(d.Height)), minTextPx)
 }
 
-// px converts points to pixels for the display.
-func (d Display) px(pt float64) float64 { return pt * d.PPI / 72 }
+// paddingPx is the inner margin of a widget in logical pixels.
+func (d Display) paddingPx() int {
+	return max(int(math.Round(paddingShare*d.textPx())), minPaddingPx)
+}
 
-// pxAtLeast1 converts a positive width in points to whole pixels, at least
-// one; zero stays zero.
-func (d Display) pxAtLeast1(pt float64) int {
-	if pt <= 0 {
-		return 0
-	}
-	return max(int(math.Round(d.px(pt))), 1)
+// rulePx is the separator width in logical pixels.
+func (d Display) rulePx() int {
+	return max(int(math.Round(ruleShare*d.textPx())), 1)
 }
 
 func (d Display) language() string {
@@ -125,9 +125,7 @@ type WidgetRequest struct {
 	Plugin string
 	Widget string
 	Args   map[string]any
-	Width  int // pixels
-	Height int // pixels
-	Style  plugin.Style
+	Layout plugin.Layout
 }
 
 // Result is the answer for one WidgetRequest.
@@ -194,17 +192,18 @@ func (t *Template) Actionable() int {
 	return n
 }
 
-// statusBarHeight returns the height of the status bar in pixels. A display
-// without ppi, as in a test, uses 72.
+// statusBarHeight returns the height of the status bar in logical pixels.
+// The bar's height follows the text scale (ADR 0208); the display type's
+// height is in base pixels, 24 by default.
 func (t *Template) statusBarHeight(d Display) int {
 	if (!t.ShowStatusBar() && !d.StatusBarForced) || d.StatusBar == nil {
 		return 0
 	}
-	ppi := d.PPI
-	if ppi <= 0 {
-		ppi = 72
+	height := d.StatusBar.Height
+	if height <= 0 {
+		height = DefaultStatusBarBasePx
 	}
-	return max(int(math.Round(d.StatusBar.Height*ppi/72)), 1)
+	return max(int(math.Round(height*d.textScale())), 1)
 }
 
 // statusBarParts returns the status bar parts the page draws, or nil when
@@ -220,26 +219,17 @@ func (t *Template) statusBarParts(d Display) []StatusBarPart {
 // editor previews exactly this strip (ADR 0168).
 func (t *Template) StatusBarHeight(d Display) int { return t.statusBarHeight(d) }
 
-// rulePx is the page's rule in pixels. The status bar uses it for the line between its parts and the grid
-// between its parts and the grid.
-func (t *Template) rulePx(d Display) int {
-	rule := t.Style.Rule
-	if rule == 0 {
-		rule = DefaultRulePt
-	}
-	return d.pxAtLeast1(rule)
-}
+// rulePx is the page's rule in logical pixels. The status bar uses it for the
+// line between its parts and the grid.
+func (t *Template) rulePx(d Display) int { return d.rulePx() }
 
-// dividerPx is the width of the lines between cells. True derives it from the
-// page's base text; a number stays the old width in points (ADR 0202).
+// dividerPx is the width of the lines between cells. It follows the page's
+// text scale (ADR 0208); a page without divider draws none.
 func (t *Template) dividerPx(d Display) int {
 	if !t.Style.Divider.Enabled() {
 		return 0
 	}
-	if t.Style.Divider.On {
-		return max(int(math.Round(0.04*t.baseTextPx(d))), 1)
-	}
-	return d.pxAtLeast1(t.Style.Divider.Pt)
+	return d.rulePx()
 }
 
 // statusBarRects gives every fixed part its width and shares the remaining
@@ -251,10 +241,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 	if len(parts) == 0 {
 		return nil
 	}
-	ppi := d.PPI
-	if ppi <= 0 {
-		ppi = 72
-	}
+	scale := d.textScale()
 	fixed := 0
 	fills := 0
 	for _, p := range parts {
@@ -262,7 +249,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 			fills++
 			continue
 		}
-		fixed += max(int(math.Round(p.Width*ppi/72)), 1)
+		fixed += max(int(math.Round(p.Width*scale)), 1)
 	}
 	remaining := max(d.Width-fixed, 0)
 	fillWidth, extra := 0, 0
@@ -293,7 +280,7 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 			}
 			fillIndex++
 		} else {
-			w = max(int(math.Round(p.Width*ppi/72)), 1)
+			w = max(int(math.Round(p.Width*scale)), 1)
 		}
 		out[i] = image.Rect(x, top, x+w, top+h)
 		x += w
@@ -324,63 +311,38 @@ func (t *Template) cellRects(d Display) []image.Rectangle {
 }
 
 func (t *Template) pageInfo(d Display, c Context) plugin.PageInfo {
-	p := plugin.PageInfo{Title: t.Title, Number: max(c.Page, 1), Count: max(c.Pages, 1), Width: d.Width, Height: d.Height}
-	if !d.Text {
-		p.PPI = d.PPI
-	}
-	return p
+	return plugin.PageInfo{Title: t.Title, Number: max(c.Page, 1), Count: max(c.Pages, 1), Width: d.Width, Height: d.Height}
 }
 
-// pluginStyle resolves the style a widget gets: an unset field follows the
-// display's text scale, an explicit field keeps its points (ADR 0050, 0202).
-func (t *Template) pluginStyle(c Cell, d Display) plugin.Style {
-	s := t.Style.merged(c.Style)
-	text := styleTextPx(s, d)
-	padding := max(int(math.Round(0.28*text)), 2)
-	if s.Padding != nil {
-		padding = int(math.Round(d.px(*s.Padding)))
+// LayoutFor builds the logical layout of one cell (ADR 0208). The units are
+// the text budget inside the padding, in base-text cells.
+func LayoutFor(d Display, width, height int) plugin.Layout {
+	body := d.textPx()
+	padding := d.paddingPx()
+	innerW := max(width-2*padding, 0)
+	innerH := max(height-2*padding, 0)
+	return plugin.Layout{
+		Cell:      plugin.CellSize{Width: width, Height: height},
+		BodyPx:    body,
+		PaddingPx: padding,
+		RulePx:    d.rulePx(),
+		Units: plugin.Units{
+			Columns: int(float64(innerW) / body),
+			Rows:    int(float64(innerH) / body),
+		},
 	}
-	rule := max(int(math.Round(0.04*text)), 1)
-	if s.Rule != 0 {
-		rule = d.pxAtLeast1(s.Rule)
-	}
-	return plugin.Style{Padding: padding, Rule: rule, TextPx: text}
 }
 
-// styleTextPx resolves the base text of a page or cell style with the
-// display's text scale and the cap of 0.12 of the height.
-func styleTextPx(s Style, d Display) float64 {
-	if s.TextSize == 0 {
-		return d.textPx()
-	}
-	return min(d.px(s.TextSize), maxTextShare*float64(d.Height))
+// pluginLayout resolves the layout a widget gets. A page has one logical
+// layout; a cell only narrows it to its native size (ADR 0208).
+func (t *Template) pluginLayout(c Cell, d Display, width, height int) plugin.Layout {
+	return LayoutFor(d, width, height)
 }
 
-// baseTextPx is the page's base text without a cell override. The derived
-// dividers use it; the status bar has its own chrome style.
-func (t *Template) baseTextPx(d Display) float64 { return styleTextPx(t.Style, d) }
-
-// chromeStyle resolves the status bar's style. The bar is fixed chrome with
-// its own height in points, so text_scale does not shrink it (ADR 0202).
-func (t *Template) chromeStyle(d Display) plugin.Style {
-	s := t.Style
-	pad := DefaultPaddingPt
-	if s.Padding != nil {
-		pad = *s.Padding
-	}
-	rule := s.Rule
-	if rule == 0 {
-		rule = DefaultRulePt
-	}
-	size := s.TextSize
-	if size == 0 {
-		size = DefaultTextPt
-	}
-	return plugin.Style{
-		Padding: int(math.Round(d.px(pad))),
-		Rule:    d.pxAtLeast1(rule),
-		TextPx:  min(d.px(size), maxTextShare*float64(d.Height)),
-	}
+// chromeLayout resolves the status bar's layout. The bar is fixed chrome;
+// its text uses the base role and its height follows the scale.
+func (t *Template) chromeLayout(d Display, width, height int) plugin.Layout {
+	return LayoutFor(d, width, height)
 }
 
 // Rendered is one composed image and what the render learned about it.
@@ -438,12 +400,11 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 	for i, part := range lineParts {
 		args := statusBarArgs(part.Args, message, kind)
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: args,
-			Width: lineRects[i].Dx(), Height: lineRects[i].Dy(),
-			Style: t.chromeStyle(d)})
+			Layout: t.chromeLayout(d, lineRects[i].Dx(), lineRects[i].Dy())})
 	}
 	for i, cell := range t.Cells {
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: cell.Plugin(), Widget: cell.Name(), Args: cell.Args,
-			Width: rects[i].Dx(), Height: rects[i].Dy(), Style: t.pluginStyle(cell, d)})
+			Layout: t.pluginLayout(cell, d, rects[i].Dx(), rects[i].Dy())})
 	}
 	results := fetch(c.Widgets, batch)
 
@@ -675,12 +636,6 @@ func (t *Template) RenderText(d Display, c Context) (Text, error) {
 		out[0] = string(line)
 	}
 	return Text{Lines: out, Scrolls: scrolls}, nil
-}
-
-// DefaultStyle is the style a widget gets on a page of display d without a
-// style section.
-func DefaultStyle(d Display) plugin.Style {
-	return (&Template{}).pluginStyle(Cell{}, d)
 }
 
 // NoticeImage is the hatched notice Paperboy shows for a widget without a

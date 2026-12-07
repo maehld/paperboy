@@ -342,7 +342,7 @@ func validateProfile(name string, p *Profile) error {
 			p.TextScale = 1
 		}
 		if p.TextScale < minTextScale || p.TextScale > maxTextScale {
-			return fmt.Errorf("display type %s: text_scale %g: expected a factor between %g and %g, default 1 (ADR 0202)",
+			return fmt.Errorf("display type %s: text_scale %g: expected a factor between %g and %g, default 1 (ADR 0208)",
 				name, p.TextScale, minTextScale, maxTextScale)
 		}
 		if p.Levels == 0 {

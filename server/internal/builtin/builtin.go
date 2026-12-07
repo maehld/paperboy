@@ -163,7 +163,7 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
 	b := img.Rect
-	pad := w.Style.Padding
+	pad := w.Layout.PaddingPx
 	if b.Dy()-2*pad < 4 || b.Dx()-2*pad < 4 {
 		return plugin.TooSmall(w)
 	}
@@ -270,7 +270,7 @@ func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, base
 func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title string, items []string, battery *plugin.BatteryStatus, message string) error {
 	a := w.Arg()
 	b := img.Rect
-	pad := w.Style.Padding
+	pad := w.Layout.PaddingPx
 	left := b.Min.X + pad
 	right := b.Max.X - pad
 	available := right - left
@@ -374,7 +374,7 @@ func textLines(s string) []string {
 func (Plugin) text(w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
 	lines := textLines(a.String("text", ""))
-	pad := w.Style.Padding
+	pad := w.Layout.PaddingPx
 	b := img.Rect.Inset(pad)
 	if b.Empty() {
 		return plugin.TooSmall(w)
@@ -463,7 +463,7 @@ func clockText(req *plugin.Request, format string) string {
 
 func (Plugin) clock(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

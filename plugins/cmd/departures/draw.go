@@ -33,8 +33,8 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return err
 	}
 	b := img.Bounds()
-	pad := w.Style.Padding
-	rule := max(w.Style.Rule, 1)
+	pad := w.Layout.PaddingPx
+	rule := max(w.Layout.RulePx, 1)
 	scale := design.NewScale(req.TextPx(w), b.Dy()-2*pad)
 	// The rows fill the cell at the page's base text. The count argument stays
 	// as an advanced override and forces that many rows.
@@ -55,7 +55,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	if n := w.Arg().Int("count", 0); n > 0 {
 		want = min(n, p.max)
 	}
-	rows, size := rowLayout(avail, req.Page.PPI, scale, rule, want)
+	rows, size := rowLayout(avail, scale, rule, want)
 	deps := v.list
 	if len(deps) > rows {
 		deps = deps[:rows]
@@ -75,7 +75,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		// A forced count keeps its slots and centers the short block in them.
 		blockTop += (layoutRows - len(deps)) * rowH / 2
 	}
-	small := max(min(scale.Tiny, size), req.PtPx(5.8), render.MinSize)
+	small := max(min(scale.Tiny, size), req.TextPx(w)*0.35, render.MinSize)
 
 	// Column widths follow the content so that destinations get the rest.
 	lineW, timeW, delayW := 0, 0, 0
@@ -246,8 +246,8 @@ const (
 // rowLayout returns the rows and text size of a departures list of avail
 // pixels. Without count the list fills the cell at the row role of the cell;
 // count forces that many rows and shrinks the text until they fit.
-func rowLayout(avail int, ppi float64, scale design.Scale, rule, count int) (rows int, size float64) {
-	return design.FitRows(avail, count, design.RowSize(avail, ppi, scale), rule)
+func rowLayout(avail int, scale design.Scale, rule, count int) (rows int, size float64) {
+	return design.FitRows(avail, count, design.RowSize(avail, scale), rule)
 }
 
 // departuresFit is the destination text and the delay column of a list.

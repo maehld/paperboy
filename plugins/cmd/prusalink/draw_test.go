@@ -30,8 +30,8 @@ func TestRenderWidgets(t *testing.T) {
 		{"temperatures", 800, 120},
 	}
 	for _, c := range cases {
-		w := plugin.WidgetRequest{Widget: c.widget, Width: c.width, Height: c.height, Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 16}}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		w := plugin.WidgetRequest{Widget: c.widget, Layout: plugin.Layout{Cell: plugin.CellSize{Width: c.width, Height: c.height}, PaddingPx: 6, RulePx: 1, BodyPx: 16}}
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
 			t.Errorf("%s %dx%d: %v", c.widget, c.width, c.height, err)
 			continue
@@ -51,14 +51,14 @@ func TestRenderProgressFull(t *testing.T) {
 	}}
 	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
 	for _, size := range []image.Point{{266, 120}, {400, 180}} {
-		w := plugin.WidgetRequest{Widget: "progress", Width: size.X, Height: size.Y, Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 16}}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		w := plugin.WidgetRequest{Widget: "progress", Layout: plugin.Layout{Cell: plugin.CellSize{Width: size.X, Height: size.Y}, PaddingPx: 6, RulePx: 1, BodyPx: 16}}
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
-			t.Errorf("progress %dx%d: %v", w.Width, w.Height, err)
+			t.Errorf("progress %dx%d: %v", w.Layout.Cell.Width, w.Layout.Cell.Height, err)
 			continue
 		}
 		if !hasInk(img) {
-			t.Errorf("progress %dx%d: empty image", w.Width, w.Height)
+			t.Errorf("progress %dx%d: empty image", w.Layout.Cell.Width, w.Layout.Cell.Height)
 		}
 	}
 }
@@ -72,8 +72,8 @@ func TestRenderIdle(t *testing.T) {
 	p.snap = p.cur
 	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
 	for _, name := range []string{"printer", "progress", "temperatures"} {
-		w := plugin.WidgetRequest{Widget: name, Width: 400, Height: 160, Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 16}}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 6, RulePx: 1, BodyPx: 16}}
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -86,8 +86,8 @@ func TestRenderMonochrome(t *testing.T) {
 	p.snap = p.cur
 	req := &plugin.Request{Version: plugin.Version, Language: "en", Now: time.Now()}
 	for _, name := range []string{"printer", "progress", "temperatures"} {
-		w := plugin.WidgetRequest{Widget: name, Width: 300, Height: 120, Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16}}
-		if err := p.Render(req, w, render.NewCanvas(w.Width, w.Height, 1)); err != nil {
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 300, Height: 120}, PaddingPx: 4, RulePx: 1, BodyPx: 16}}
+		if err := p.Render(req, w, render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 1)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -99,13 +99,13 @@ func TestRenderTooSmall(t *testing.T) {
 	p.snap = p.cur
 	req := &plugin.Request{Version: plugin.Version, Now: time.Now()}
 	for _, name := range []string{"printer", "progress", "temperatures"} {
-		w := plugin.WidgetRequest{Widget: name, Width: 60, Height: 40, Style: plugin.Style{TextPx: 16}}
-		if err := p.Render(req, w, render.NewCanvas(w.Width, w.Height, 4)); !errors.Is(err, plugin.ErrTooSmall) {
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 60, Height: 40}, BodyPx: 16}}
+		if err := p.Render(req, w, render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)); !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s: err = %v, want ErrTooSmall", name, err)
 		}
 	}
-	w := plugin.WidgetRequest{Widget: "unknown", Width: 400, Height: 160, Style: plugin.Style{TextPx: 16}}
-	if err := p.Render(req, w, render.NewCanvas(w.Width, w.Height, 4)); !errors.Is(err, plugin.ErrUnknownWidget) {
+	w := plugin.WidgetRequest{Widget: "unknown", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, BodyPx: 16}}
+	if err := p.Render(req, w, render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)); !errors.Is(err, plugin.ErrUnknownWidget) {
 		t.Errorf("err = %v, want ErrUnknownWidget", err)
 	}
 }
@@ -115,8 +115,8 @@ func TestRenderOffline(t *testing.T) {
 	p.snap = snapshot{loaded: true, failures: 2}
 	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
 	for _, name := range []string{"printer", "progress", "temperatures"} {
-		w := plugin.WidgetRequest{Widget: name, Width: 400, Height: 160, Style: plugin.Style{Padding: 6, Rule: 1, TextPx: 16}}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 6, RulePx: 1, BodyPx: 16}}
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -130,8 +130,8 @@ func TestRenderOffline(t *testing.T) {
 func TestRenderWithoutData(t *testing.T) {
 	p := newPlugin()
 	for _, name := range []string{"printer", "progress", "temperatures"} {
-		w := plugin.WidgetRequest{Widget: name, Width: 400, Height: 160, Style: plugin.Style{TextPx: 16}}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, BodyPx: 16}}
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(&plugin.Request{}, w, img); err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -166,13 +166,13 @@ var prusalinkDisplays = []testDisplay{
 	{"e1003", 1872, 1404, 227, 1.59, 16},
 }
 
-// style is the page style Paperboy derives for the display.
-func (d testDisplay) style() plugin.Style {
+// layout is the page layout Paperboy derives for the display.
+func (d testDisplay) layout() plugin.Layout {
 	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
-	return plugin.Style{
-		Padding: max(int(math.Round(0.28*base)), 2),
-		Rule:    max(int(math.Round(0.04*base)), 1),
-		TextPx:  base,
+	return plugin.Layout{
+		BodyPx:    base,
+		PaddingPx: max(int(math.Round(0.28*base)), 2),
+		RulePx:    max(int(math.Round(0.04*base)), 1),
 	}
 }
 
@@ -206,11 +206,12 @@ func TestTemperaturesKeepTheLabelGap(t *testing.T) {
 	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
 	for _, d := range prusalinkDisplays {
 		t.Run(d.name, func(t *testing.T) {
-			style := d.style()
-			req.Page = plugin.PageInfo{Width: d.width, Height: d.height, PPI: d.ppi}
+			layout := d.layout()
+			req.Page = plugin.PageInfo{Width: d.width, Height: d.height}
 			w, h := d.pageCell(2, 4)
+			layout.Cell = plugin.CellSize{Width: w, Height: h}
 			img := render.NewCanvas(w, h, d.levels)
-			widget := plugin.WidgetRequest{Widget: "temperatures", Width: w, Height: h, Style: style}
+			widget := plugin.WidgetRequest{Widget: "temperatures", Layout: layout}
 			if err := p.Render(req, widget, img); err != nil {
 				t.Fatalf("%dx%d: %v", w, h, err)
 			}
@@ -224,8 +225,8 @@ func TestTemperaturesKeepTheLabelGap(t *testing.T) {
 				t.Errorf("%dx%d: the cell stayed empty", w, h)
 			}
 
-			innerW, innerH := w-2*style.Padding, h-2*style.Padding
-			scale := design.NewScale(style.TextPx, innerH)
+			innerW, innerH := w-2*layout.PaddingPx, h-2*layout.PaddingPx
+			scale := design.NewScale(layout.BodyPx, innerH)
 			rowH := innerH / 2
 			for _, row := range []struct{ label, value string }{
 				{"Düse", "215/215 °C"},

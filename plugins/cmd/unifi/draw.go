@@ -28,7 +28,7 @@ func (u *unifi) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 	snap, wan := u.snap, u.wanEnabled
 	u.mu.Unlock()
 
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -90,7 +90,7 @@ func drawStacked(img *image.Paletted, b image.Rectangle, label, value, status st
 		Columns: 1,
 		Align:   render.Center,
 		Gap:     0,
-		Rule:    max(w.Style.Rule, 1),
+		Rule:    max(w.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(w)
 	}
@@ -103,7 +103,7 @@ func drawRow(img *image.Paletted, b image.Rectangle, label, value, status string
 	if b.Dx() < 80 || b.Dy() < 24 {
 		return plugin.TooSmall(w)
 	}
-	gap := max(w.Style.Padding, 4)
+	gap := max(w.Layout.PaddingPx, 4)
 	labelSize := min(s.Detail, float64(b.Dy())*0.45)
 	statusSize := min(s.Detail, float64(b.Dy())*0.5)
 
@@ -204,7 +204,7 @@ func drawWAN(img *image.Paletted, b image.Rectangle, snap snapshot, wanEnabled b
 	}
 	hero := design.Hero{
 		Label: label, Value: value, Unit: unit, Caption: caption,
-		Details: details, Note: note, Align: render.Center, Rule: max(w.Style.Rule, 1),
+		Details: details, Note: note, Align: render.Center, Rule: max(w.Layout.RulePx, 1),
 	}
 	if !design.DrawHero(img, b, hero, s) {
 		return plugin.TooSmall(w)

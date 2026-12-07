@@ -16,8 +16,9 @@ import (
 func renderWidget(t *testing.T, m *myskoda, name string, width, height, levels int, args map[string]any) *image.Paletted {
 	t.Helper()
 	img := render.NewCanvas(width, height, levels)
-	w := plugin.WidgetRequest{Widget: name, Width: width, Height: height, Args: args,
-		Style: plugin.Style{Padding: 5, Rule: 2, TextPx: 16}}
+	w := plugin.WidgetRequest{Widget: name,
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: 5, RulePx: 2, BodyPx: 16},
+		Args:   args}
 	if err := m.Render(m.req, w, img); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -86,7 +87,8 @@ func TestRenderCardArgs(t *testing.T) {
 func TestRenderUnknownWidget(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
 	img := render.NewCanvas(200, 100, 2)
-	err := m.Render(m.req, plugin.WidgetRequest{Widget: "nope", Width: 200, Height: 100}, img)
+	err := m.Render(m.req, plugin.WidgetRequest{Widget: "nope",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 100}}}, img)
 	if err == nil {
 		t.Fatal("unknown widget accepted")
 	}
@@ -151,7 +153,8 @@ func TestTinyCellsReportTooSmall(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
 	for _, name := range []string{"battery", "charging", "profiles", "location", "climate", "card", "car"} {
 		img := render.NewCanvas(12, 8, 2)
-		w := plugin.WidgetRequest{Widget: name, Width: 12, Height: 8, Style: plugin.Style{Padding: 5, Rule: 2, TextPx: 16}}
+		w := plugin.WidgetRequest{Widget: name,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 12, Height: 8}, PaddingPx: 5, RulePx: 2, BodyPx: 16}}
 		err := m.Render(m.req, w, img)
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s in a tiny cell: error = %v, want ErrTooSmall", name, err)
@@ -191,34 +194,35 @@ func TestProfileListLimit(t *testing.T) {
 	}
 }
 
-// testDisplay is one example display type: its panel, the text scale of its
-// view distance and the derived page style (ADR 0202).
+// testDisplay is one example display type: its panel and the text scale of
+// its view distance (ADR 0208).
 type testDisplay struct {
 	name          string
 	width, height int
-	ppi, scale    float64
+	scale         float64
 	levels        int
 }
 
 var myskodaDisplays = []testDisplay{
-	{"e1001", 800, 480, 125, 1.41, 4},
-	{"e1003", 1872, 1404, 227, 1.59, 16},
+	{"e1001", 800, 480, 1.41, 4},
+	{"e1003", 1872, 1404, 1.59, 16},
 }
 
-// style is the page style Paperboy derives for the display.
-func (d testDisplay) style() plugin.Style {
-	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
-	return plugin.Style{
-		Padding: max(int(math.Round(0.28*base)), 2),
-		Rule:    max(int(math.Round(0.04*base)), 1),
-		TextPx:  base,
+// layout is the logical layout Paperboy derives for a cell of the display.
+func (d testDisplay) layout(width, height int) plugin.Layout {
+	body := max(min(16*d.scale, 0.12*float64(d.height)), 8)
+	return plugin.Layout{
+		Cell:      plugin.CellSize{Width: width, Height: height},
+		BodyPx:    body,
+		PaddingPx: max(int(math.Round(0.28*body)), 2),
+		RulePx:    max(int(math.Round(0.04*body)), 1),
 	}
 }
 
 // pageCell is the pixel rectangle of a widget that spans cols x rows of the
 // 6 x 8 reference grid below the status bar.
 func (d testDisplay) pageCell(cols, rows int) (int, int) {
-	status := int(math.Round(24 * d.ppi / 72))
+	status := int(math.Round(24 * d.scale))
 	return d.width * cols / 6, (d.height - status) * rows / 8
 }
 
@@ -231,9 +235,9 @@ func (d testDisplay) previewCell(cols, rows int) (int, int) {
 // renderAt draws one widget into a cell of the display.
 func renderAt(t *testing.T, m *myskoda, name string, d testDisplay, width, height int) *image.Paletted {
 	t.Helper()
-	m.req.Page = plugin.PageInfo{Width: d.width, Height: d.height, PPI: d.ppi}
+	m.req.Page = plugin.PageInfo{Width: d.width, Height: d.height}
 	img := render.NewCanvas(width, height, d.levels)
-	w := plugin.WidgetRequest{Widget: name, Width: width, Height: height, Style: d.style()}
+	w := plugin.WidgetRequest{Widget: name, Layout: d.layout(width, height)}
 	if err := m.Render(m.req, w, img); err != nil {
 		t.Fatalf("%s %dx%d: %v", name, width, height, err)
 	}
@@ -311,7 +315,7 @@ func TestLocationFitsTheCellAtTheViewDistance(t *testing.T) {
 // drops before it starts, the power after it.
 func TestFactKeepsItsTextBeforeTheAddition(t *testing.T) {
 	img := render.NewCanvas(126, 50, 2)
-	drawFacts(img, img.Rect, []fact{{text: "Lädt", size: 39.17, bold: true, right: "20,2 kW"}}, 4)
+	drawFacts(img, img.Rect, []fact{{text: "Lädt", size: 22.56, bold: true, right: "20,2 kW"}}, 4)
 	if !rectHasInk(img, image.Rect(0, 0, 20, 50)) {
 		t.Fatal("the fact text is missing")
 	}
@@ -320,23 +324,22 @@ func TestFactKeepsItsTextBeforeTheAddition(t *testing.T) {
 	}
 }
 
-// The flat e1001 page cell leaves 87 px inside. Two facts need exactly that
-// height, so the second row must draw: fitting, height and drawing share the
-// same rule.
+// The flat e1001 page cell leaves 99 px inside. The second fact row must draw
+// there: fitting, height and drawing share the same rule.
 func TestBatteryFactsFillTheFlatPageCell(t *testing.T) {
 	d := myskodaDisplays[0]
 	m := testPlugin(t, "enyaq.json")
 	w, h := d.pageCell(6, 2)
-	if w != 800 || h != 109 {
-		t.Fatalf("cell = %dx%d, want 800x109", w, h)
+	if w != 800 || h != 111 {
+		t.Fatalf("cell = %dx%d, want 800x111", w, h)
 	}
 	img := renderAt(t, m, "battery", d, w, h)
 
-	style := d.style()
-	b := image.Rect(style.Padding, style.Padding, w-style.Padding, h-style.Padding)
-	scale := design.NewScale(style.TextPx, b.Dy())
-	gap := max(int(m.req.MMPx(0.8)+0.5), 2)
-	widget := plugin.WidgetRequest{Widget: "battery", Width: w, Height: h, Style: style}
+	layout := d.layout(w, h)
+	b := image.Rect(layout.PaddingPx, layout.PaddingPx, w-layout.PaddingPx, h-layout.PaddingPx)
+	scale := design.NewScale(layout.BodyPx, b.Dy())
+	gap := max(int(math.Round(layout.BodyPx*0.1)), 2)
+	widget := plugin.WidgetRequest{Widget: "battery", Layout: layout}
 	facts := fitFacts(m.batteryFacts(widget, scale), b.Dy(), gap)
 	if len(facts) < 2 {
 		t.Fatalf("only %d facts fit %d px", len(facts), b.Dy())

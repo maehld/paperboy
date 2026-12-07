@@ -30,13 +30,13 @@ func readingRequest(lang string, taken time.Time, readings map[string]float64) *
 
 func renderReading(t *testing.T, req *plugin.Request, w, h int, args map[string]any) (*image.Paletted, image.Rectangle) {
 	t.Helper()
-	style := plugin.Style{Padding: 4, Rule: 1, TextPx: 16}
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h}, PaddingPx: 4, RulePx: 1, BodyPx: 16}
 	img := render.NewCanvas(w, h, 2)
-	wr := plugin.WidgetRequest{Widget: "reading", Width: w, Height: h, Args: args, Style: style}
+	wr := plugin.WidgetRequest{Widget: "reading", Layout: layout, Args: args}
 	if err := (Plugin{}).Render(req, wr, img); err != nil {
 		t.Fatalf("reading %dx%d: %v", w, h, err)
 	}
-	return img, image.Rect(0, 0, w, h).Inset(style.Padding)
+	return img, image.Rect(0, 0, w, h).Inset(layout.PaddingPx)
 }
 
 func TestReadingHeroFollowsLanguage(t *testing.T) {
@@ -124,8 +124,8 @@ func TestReadingWithoutValue(t *testing.T) {
 	}
 	// An unknown name is a page error, not a notice: the catalog has no unit
 	// and no precision for it.
-	w := plugin.WidgetRequest{Widget: "reading", Width: 200, Height: 60,
-		Args: map[string]any{"name": "pressure"}, Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16}}
+	w := plugin.WidgetRequest{Widget: "reading", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 60}, PaddingPx: 4, RulePx: 1, BodyPx: 16},
+		Args: map[string]any{"name": "pressure"}}
 	if err := (Plugin{}).Render(req, w, render.NewCanvas(200, 60, 2)); err == nil {
 		t.Error("an unknown reading name drew something")
 	}
@@ -193,8 +193,7 @@ func TestReadingDeclared(t *testing.T) {
 
 func TestReadingTooSmall(t *testing.T) {
 	req := readingRequest("de", testStatusTime, map[string]float64{"temperature": 21.5})
-	w := plugin.WidgetRequest{Widget: "reading", Width: 10, Height: 10,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 16}}
+	w := plugin.WidgetRequest{Widget: "reading", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}, PaddingPx: 8, RulePx: 1, BodyPx: 16}}
 	if err := (Plugin{}).Render(req, w, render.NewCanvas(10, 10, 2)); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("a 10x10 cell: error = %v, want ErrTooSmall", err)
 	}

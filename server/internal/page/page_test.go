@@ -21,10 +21,10 @@ const gridPage = `
 title: Test
 kind: image
 grid: [4, 2]
-style: { padding: 4, divider: 2 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [4, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], widget: cal/agenda, args: { lines: 4 }, style: { padding: 0 } }
+  - { at: [0, 1], widget: cal/agenda, args: { lines: 4 } }
   - { at: [1, 1], span: [3, 1], widget: solar/chart }
 `
 
@@ -127,7 +127,7 @@ func TestRenderImageSixteenLevels(t *testing.T) {
 	src := func(b Batch) []Result {
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			img := image.NewGray(image.Rect(0, 0, w.Width, w.Height))
+			img := image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
 			if w.Widget == "chart" {
 				for p := range img.Pix {
 					img.Pix[p] = 100 // rounds to 102 on 16 levels
@@ -137,7 +137,7 @@ func TestRenderImageSixteenLevels(t *testing.T) {
 		}
 		return out
 	}
-	img, err := tmpl.RenderImage(Display{Width: 400, Height: 200, Levels: 16, PPI: 72},
+	img, err := tmpl.RenderImage(Display{Width: 400, Height: 200, Levels: 16},
 		Context{Now: time.Now(), Page: 1, Pages: 1, Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -162,33 +162,33 @@ func TestRenderImageComposesCells(t *testing.T) {
 		for i, w := range b.Widgets {
 			switch w.Widget {
 			case "chart":
-				img := image.NewGray(image.Rect(0, 0, w.Width, w.Height))
+				img := image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
 				for p := range img.Pix {
 					img.Pix[p] = 100 // between dark and light gray
 				}
 				out[i] = Result{Image: img, Stale: true}
 			case "text":
-				out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height))} // black
+				out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))} // black
 			default:
 				out[i] = Result{Err: errors.New("boom")}
 			}
 		}
 		return out
 	}
-	img, err := tmpl.RenderImage(Display{Width: 400, Height: 200, Levels: 4, PPI: 72}, Context{Now: time.Now(), Page: 2, Pages: 3, Widgets: src})
+	img, err := tmpl.RenderImage(Display{Width: 400, Height: 200, Levels: 4}, Context{Now: time.Now(), Page: 2, Pages: 3, Widgets: src})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Levels != 4 || got.Page.Number != 2 || got.Page.Count != 3 || got.Page.Title != "Test" || got.Page.PPI != 72 {
+	if got.Levels != 4 || got.Page.Number != 2 || got.Page.Count != 3 || got.Page.Title != "Test" {
 		t.Fatalf("batch status bar: %+v", got)
 	}
 	w := got.Widgets
-	if len(w) != 3 || w[0].Width != 400 || w[0].Height != 100 || w[1].Width != 100 || w[2].Width != 300 ||
+	if len(w) != 3 || w[0].Layout.Cell.Width != 400 || w[0].Layout.Cell.Height != 100 || w[1].Layout.Cell.Width != 100 || w[2].Layout.Cell.Width != 300 ||
 		w[1].Plugin != "cal" || w[1].Widget != "agenda" || w[1].Args["lines"] != 4 {
 		t.Fatalf("widgets: %+v", w)
 	}
-	if w[0].Style.Padding != 4 || w[1].Style.Padding != 0 || w[0].Style.Rule != 1 {
-		t.Fatalf("styles: %+v %+v", w[0].Style, w[1].Style)
+	if w[0].Layout.PaddingPx != 4 || w[1].Layout.PaddingPx != 4 || w[0].Layout.RulePx != 1 {
+		t.Fatalf("layouts: %+v %+v", w[0].Layout, w[1].Layout)
 	}
 	if gray(img, 200, 50) != 0 {
 		t.Error("first cell not pasted")
@@ -258,7 +258,7 @@ func TestStatusBarValidate(t *testing.T) {
 	if err := h.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if h.Height != DefaultStatusBarPt || h.Clock != "time" || !h.Temperature || !h.Battery {
+	if h.Height != DefaultStatusBarBasePx || h.Clock != "time" || !h.Temperature || !h.Battery {
 		t.Fatalf("status bar: %+v", h)
 	}
 	if parts := h.Widgets(); len(parts) != 1 || parts[0].Widget != "paperboy/status-bar" || !parts[0].Fill {
@@ -298,11 +298,11 @@ func TestRenderImageStatusBar(t *testing.T) {
 		got = b
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height))}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))}
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar()}
 	img, err := tmpl.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -312,14 +312,14 @@ func TestRenderImageStatusBar(t *testing.T) {
 		t.Fatalf("widgets: %+v", w)
 	}
 	// One internal widget draws the whole line; the rule leaves 23 px for it.
-	if w[0].Widget != "status-bar" || w[0].Width != 600 || w[0].Height != 23 {
+	if w[0].Widget != "status-bar" || w[0].Layout.Cell.Width != 600 || w[0].Layout.Cell.Height != 23 {
 		t.Fatalf("status bar request: %+v", w[0])
 	}
 	if w[0].Args["temperature"] != true || w[0].Args["battery"] != true || w[0].Args["clock"] != "time" {
 		t.Fatalf("status bar args: %+v", w[0].Args)
 	}
 	// The grid divides the 276 px below the line.
-	if w[1].Width != 300 || w[1].Height != 138 || w[2].Width != 300 || w[2].Height != 138 {
+	if w[1].Layout.Cell.Width != 300 || w[1].Layout.Cell.Height != 138 || w[2].Layout.Cell.Width != 300 || w[2].Layout.Cell.Height != 138 {
 		t.Fatalf("cell requests: %+v", w[1:])
 	}
 	rects := tmpl.Rects(d)
@@ -339,7 +339,7 @@ func TestRenderImageStatusBar(t *testing.T) {
 	if _, err := hidden.RenderImage(d, Context{Widgets: src}); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Widgets) != 2 || got.Widgets[0].Width != 300 || got.Widgets[0].Height != 150 {
+	if len(got.Widgets) != 2 || got.Widgets[0].Layout.Cell.Width != 300 || got.Widgets[0].Layout.Cell.Height != 150 {
 		t.Fatalf("hidden status bar requests: %+v", got.Widgets)
 	}
 	// A status bar higher than the display does not fit.
@@ -361,11 +361,11 @@ func TestRenderImageStaleTurnsStatusBarIntoMessage(t *testing.T) {
 		batches = append(batches, b)
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: w.Widget != "status-bar"}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height)), Stale: w.Widget != "status-bar"}
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar()}
 	rendered, err := tmpl.RenderImageLayout(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -396,12 +396,12 @@ func TestRenderImageMessageForcesHiddenStatusBar(t *testing.T) {
 		batches = append(batches, b)
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)),
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height)),
 				Stale: w.Widget != "status-bar"}
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar()}
 	if _, err := tmpl.RenderImage(d, Context{Widgets: src}); err != nil {
 		t.Fatal(err)
 	}
@@ -411,8 +411,8 @@ func TestRenderImageMessageForcesHiddenStatusBar(t *testing.T) {
 	if batches[1].Widgets[0].Widget != "status-bar" || batches[1].Widgets[0].Args["message_kind"] != "stale" {
 		t.Fatalf("forced status bar: %+v", batches[1].Widgets[0])
 	}
-	if batches[1].Widgets[1].Height >= batches[0].Widgets[0].Height {
-		t.Fatalf("the grid did not shrink: %d >= %d", batches[1].Widgets[1].Height, batches[0].Widgets[0].Height)
+	if batches[1].Widgets[1].Layout.Cell.Height >= batches[0].Widgets[0].Layout.Cell.Height {
+		t.Fatalf("the grid did not shrink: %d >= %d", batches[1].Widgets[1].Layout.Cell.Height, batches[0].Widgets[0].Layout.Cell.Height)
 	}
 }
 
@@ -428,11 +428,11 @@ func TestRenderImageBatteryMessageShowsBarWhenHidden(t *testing.T) {
 		got = b
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: w.Widget != "status-bar"}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height)), Stale: w.Widget != "status-bar"}
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar()}
+	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar()}
 	rendered, err := tmpl.RenderImageLayout(d, Context{Message: "Akku schwach", MessageKind: "battery", Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -456,11 +456,11 @@ func TestRenderImageStaleFallsBackWhenForcedBarDoesNotFit(t *testing.T) {
 	src := func(b Batch) []Result {
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: true}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height)), Stale: true}
 		}
 		return out
 	}
-	d := Display{Width: 400, Height: 20, Levels: 4, PPI: 72, StatusBar: &StatusBar{Height: 24}}
+	d := Display{Width: 400, Height: 20, Levels: 4, StatusBar: &StatusBar{Height: 24}}
 	rendered, err := tmpl.RenderImageLayout(d, Context{Widgets: src})
 	if err != nil || rendered.Image == nil || rendered.StatusBarShown {
 		t.Fatalf("fallback render: %+v %v", rendered, err)
@@ -480,11 +480,11 @@ func TestRenderImageStaleWithoutBarLeavesTheMessageOut(t *testing.T) {
 	src := func(b Batch) []Result {
 		out := make([]Result, len(b.Widgets))
 		for i, w := range b.Widgets {
-			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Width, w.Height)), Stale: true}
+			out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height)), Stale: true}
 		}
 		return out
 	}
-	rendered, err := tmpl.RenderImageLayout(Display{Width: 400, Height: 200, Levels: 4, PPI: 72}, Context{Widgets: src})
+	rendered, err := tmpl.RenderImageLayout(Display{Width: 400, Height: 200, Levels: 4}, Context{Widgets: src})
 	if err != nil || rendered.Image == nil || rendered.StatusBarShown {
 		t.Fatalf("barless render: %+v %v", rendered, err)
 	}
@@ -510,7 +510,7 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 			if w.Widget == "status-bar" {
 				level = 0
 			}
-			g := image.NewGray(image.Rect(0, 0, w.Width, w.Height))
+			g := image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
 			for j := range g.Pix {
 				g.Pix[j] = level
 			}
@@ -518,8 +518,8 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 		}
 		return out
 	}
-	d := Display{Width: 600, Height: 300, Levels: 4, PPI: 72, StatusBar: testStatusBar(), StatusBarFooter: true}
-	tmpl.Style.Divider = Divider{Pt: 1} // the grid edge must not double the status bar rule
+	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar(), StatusBarFooter: true}
+	tmpl.Style.Divider = Divider{On: true} // the grid edge must not double the status bar rule
 	img, err := tmpl.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -1150,7 +1150,7 @@ func TestCellAction(t *testing.T) {
 	if err != nil || again.Cells[0].Action == nil || again.Cells[0].Action.Name != "mode" {
 		t.Fatalf("round trip: %v %+v", err, again)
 	}
-	if rects := tp.Rects(Display{Width: 200, Height: 100, PPI: 72}); len(rects) != 1 || rects[0] != image.Rect(0, 0, 200, 100) {
+	if rects := tp.Rects(Display{Width: 200, Height: 100}); len(rects) != 1 || rects[0] != image.Rect(0, 0, 200, 100) {
 		t.Fatalf("rects: %v", rects)
 	}
 
