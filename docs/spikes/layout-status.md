@@ -6,8 +6,9 @@
 - Status: implemented on the branch and ready for review. PR
   [#606](https://github.com/maehld/paperboy/pull/606) stays a draft until the
   operator reviews the branch. The operator merges it.
-- Source of truth: [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)
-  and the [display-scale spike](display-scale.md).
+- Source of truth: [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md),
+  [ADR 0209](../adr/0209-the-display-scale-calculator-uses-ppi.md) and the
+  [display-scale spike](display-scale.md).
 
 This page records the current decisions, the branch state and the next steps.
 One future agent can continue from here.

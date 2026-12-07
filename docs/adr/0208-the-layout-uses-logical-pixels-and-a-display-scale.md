@@ -1,6 +1,6 @@
 # 0208: The layout uses logical pixels and a display scale
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; the calculator and the example scales are amended by [ADR 0209](0209-the-display-scale-calculator-uses-ppi.md)
 - Date: 2026-12-07
 - Builds on: [ADR 0050](0050-physical-scaling-by-display-ppi.md) (ppi), [ADR 0151](0151-a-shared-design-language-for-plugin-widgets.md) (the design language), [ADR 0206](0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale)
 - Answers: issue #608

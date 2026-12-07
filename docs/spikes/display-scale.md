@@ -4,7 +4,7 @@
 - Date: 2026-12-07
 - Answers: issue #608
 - Builds on: [ADR 0202](../adr/0202-set-the-page-typography-from-the-display-text-scale.md) (the display text scale, superseded by [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)), [ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi)
-- Decision: [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)
+- Decision: [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), amended by [ADR 0209](../adr/0209-the-display-scale-calculator-uses-ppi.md)
 - Status: implemented in format 5 and protocol 11.
 
 ## Question
