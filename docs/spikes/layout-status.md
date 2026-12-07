@@ -65,8 +65,8 @@ One future agent can continue from here.
     editor calculator and the migration.
 - #605 is a separate, pre-existing `evcc/flow` panic without a home battery.
   It is not part of this branch.
-- The branch contains the #608 docs commits, ADR 0208, the display-scale spike
-  and this page.
+- The branch contains the #608 docs commits, ADR 0208, ADR 0209, the
+  display-scale spike and this page.
 
 ## Known findings and remaining work
 
@@ -108,4 +108,4 @@ NODE_PATH="$PWD/node_modules" node scripts/check-ui.mjs
 - `docs/spikes/display-scale.md` and `docs/images/spikes/display-scale/`.
 - Before/after sheets: `/tmp/opencode/before-after-all/` and
   `/tmp/opencode/before-after-all/gallery.html`. These are temporary.
-- The ADR index: `docs/adr/README.md`.
+- The ADR index: `docs/adr/README.md`, with ADR 0208 and ADR 0209.
