@@ -80,6 +80,8 @@ names the absolute values of the audit and their class.
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
 | Values tile minimum width (4.5 × `Body`) | scale-relative | 72 px at a body of 16 px and 144 px at 32 px. The `Detail × 3.2` part follows the type scale too. |
 | Values tile insets (2 and 1 px) | deliberate token | The inset otherwise follows the text. The floor keeps the label off the divider. |
+| Tile floor (80 × 32 px stacked, 80 × 24 px row) | deliberate token | The `unifi` status and wan widgets hold a label and a value at `render.MinSize` inside these page pixels. A larger `text_scale` does not raise the floor. |
+| `unifi` value column (`max(2 × render.MinSize, 0.75 × Body)`) | scale-relative | 12 px at a body of 16 px. Two glyphs at `render.MinSize` are the readability floor of the large value. |
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
 | `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
 | `heroShare` (0.42) | panel-relative | A cap by the cell height. |

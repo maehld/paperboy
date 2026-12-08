@@ -13,34 +13,28 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-// The minimum cell sizes follow the body text, so the same logical cell takes
-// the same branch at 100 % and 200 % (ADR 0208). The shares reproduce the
-// former fixed pixels at a body of 16 px.
+// The tile floors stay in page pixels. A tile and a row shrink their label and
+// their value to render.MinSize, so the room a glyph needs does not grow with
+// the display's text_scale (ADR 0208). Only the value column follows the type
+// scale, and two glyphs at render.MinSize remain its floor.
 const (
-	// minWidthShare is the narrowest cell that holds a label and a value, in
-	// body text heights. It is 80 px at a body of 16 px.
-	minWidthShare = 5
-	// minStackShare is the smallest stacked cell that can still hold a label
-	// and a value, in body text heights. It is 32 px at a body of 16 px, below
-	// the declared minimum of 120x60 after the page padding; Tiles drops lines
-	// and shrinks the value on its own.
-	minStackShare = 2
-	// minRowShare is the smallest row cell, in body text heights. It is 24 px
-	// at a body of 16 px.
-	minRowShare = 1.5
+	// minTileWidth is the narrowest cell that holds a label and a value, in
+	// page pixels. It is the former 80 px, or five body texts at a body of
+	// 16 px.
+	minTileWidth = 80
+	// minStackHeight is the smallest stacked cell that still holds a label and
+	// a value, in page pixels. It is the former 32 px, below the declared
+	// minimum of 120x60 after the page padding; Tiles drops lines and shrinks
+	// the value on its own.
+	minStackHeight = 32
+	// minRowHeight is the smallest row cell that holds a label and a value, in
+	// page pixels. It is the former 24 px, or 1.5 body texts at a body of
+	// 16 px.
+	minRowHeight = 24
 	// minValueShare is the narrowest value column, in body text heights. It is
 	// 12 px at a body of 16 px, two glyphs at render.MinSize.
 	minValueShare = 0.75
 )
-
-// minCellWidth is the narrowest cell for the stacked and the row layout.
-func minCellWidth(s design.Scale) float64 { return s.Body * minWidthShare }
-
-// minStackHeight is the smallest stacked cell height.
-func minStackHeight(s design.Scale) float64 { return s.Body * minStackShare }
-
-// minRowHeight is the smallest row cell height.
-func minRowHeight(s design.Scale) float64 { return s.Body * minRowShare }
 
 // minValueWidth is the narrowest column for the large value. Two glyphs at
 // render.MinSize stay the readability floor; larger text needs a wider column.
@@ -105,7 +99,7 @@ func drawStatus(img *image.Paletted, b image.Rectangle, snap snapshot, wan bool,
 // scale: the label keeps at most a quarter of the height, and the value stays
 // above the label while the status line still fits.
 func drawStacked(img *image.Paletted, b image.Rectangle, label, value, status string, s design.Scale, w plugin.WidgetRequest) error {
-	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minStackHeight(s) {
+	if b.Dx() < minTileWidth || b.Dy() < minStackHeight {
 		return plugin.TooSmall(w)
 	}
 	if maxLabel := float64(b.Dy()) * 0.24; s.Detail > maxLabel {
@@ -133,7 +127,7 @@ func drawStacked(img *image.Paletted, b image.Rectangle, label, value, status st
 // drawRow draws one row: the label and the large value on the left, the status
 // line on the right. A 6x1 cell has no room for the stacked layout.
 func drawRow(img *image.Paletted, b image.Rectangle, label, value, status string, s design.Scale, w plugin.WidgetRequest) error {
-	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minRowHeight(s) {
+	if b.Dx() < minTileWidth || b.Dy() < minRowHeight {
 		return plugin.TooSmall(w)
 	}
 	gap := max(w.Layout.PaddingPx, 4)
@@ -184,7 +178,7 @@ func drawWAN(img *image.Paletted, b image.Rectangle, snap snapshot, wanEnabled b
 	if !wanEnabled {
 		return fmt.Errorf("the wan widget needs wan: true in the plugin config")
 	}
-	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minRowHeight(s) {
+	if b.Dx() < minTileWidth || b.Dy() < minRowHeight {
 		return plugin.TooSmall(w)
 	}
 	label := t("Internet", "Internet")

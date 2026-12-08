@@ -123,8 +123,8 @@ func TestRenderFocusChangesValue(t *testing.T) {
 }
 
 // TestRenderMinimumCell draws the declared 120 x 60 minimum at 100 % and the
-// doubled 240 x 120 at 200 %. The drawing minimums follow the body text, so
-// both sizes draw.
+// doubled 240 x 120 at 200 %. The drawing floors stay in page pixels, so both
+// sizes draw.
 func TestRenderMinimumCell(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -148,27 +148,34 @@ func TestRenderMinimumCell(t *testing.T) {
 	}
 }
 
-// TestMinimumsFollowTheBody keeps the former pixels at a body of 16 px and
-// doubles every minimum at 200 %, so a proportional cell takes the same
-// branch at both scales.
-func TestMinimumsFollowTheBody(t *testing.T) {
-	base := design.NewScale(16, 0)
-	doubled := design.NewScale(32, 0)
+// TestTileFloorsStayInPagePixels pins the tile and row floors in page pixels.
+// A tile draws a label and a value at render.MinSize, so a larger body text
+// does not raise the floor. The value column keeps its body share with the
+// two-glyph readability floor.
+func TestTileFloorsStayInPagePixels(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		base, doubled float64
-		want, want2x  float64
+		name string
+		got  int
+		want int
 	}{
-		{"cell width", minCellWidth(base), minCellWidth(doubled), 80, 160},
-		{"stacked height", minStackHeight(base), minStackHeight(doubled), 32, 64},
-		{"row height", minRowHeight(base), minRowHeight(doubled), 24, 48},
-		{"value width", minValueWidth(base), minValueWidth(doubled), 12, 24},
+		{"tile width", minTileWidth, 80},
+		{"stacked height", minStackHeight, 32},
+		{"row height", minRowHeight, 24},
 	} {
-		if tc.base != tc.want {
-			t.Errorf("%s at 100 %%: %v px, want %v", tc.name, tc.base, tc.want)
+		if tc.got != tc.want {
+			t.Errorf("%s = %d px, want %d px", tc.name, tc.got, tc.want)
 		}
-		if tc.doubled != tc.want2x {
-			t.Errorf("%s at 200 %%: %v px, want %v", tc.name, tc.doubled, tc.want2x)
+	}
+	for _, tc := range []struct {
+		name string
+		body float64
+		want float64
+	}{
+		{"value width at 100 %", 16, 12},
+		{"value width at 200 %", 32, 24},
+	} {
+		if got := minValueWidth(design.NewScale(tc.body, 0)); got != tc.want {
+			t.Errorf("%s = %v px, want %v", tc.name, got, tc.want)
 		}
 	}
 	// render.MinSize stays the readability floor of the value column.
@@ -180,7 +187,7 @@ func TestMinimumsFollowTheBody(t *testing.T) {
 // TestRenderScalesWithTheBody draws the shapes of an 800 x 480 page at 100 %
 // and of a 1600 x 960 page at 200 %. Cell, body text and padding scale
 // together, so every shape takes the same branch and shows the same parts.
-// TestRenderMinimumBoundaries pins the gates themselves.
+// The tile floors stay in page pixels and both pages stay above them.
 func TestRenderScalesWithTheBody(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -215,57 +222,50 @@ func TestRenderScalesWithTheBody(t *testing.T) {
 	}
 }
 
-// TestRenderMinimumBoundaries draws cells at the minimum gates of the widget
-// path. The inner cell after the padding decides: 60 x 40 at a body of 16 px
-// and 120 x 80 at a body of 32 px are too narrow. The old fixed 80 and 32 px
-// gates would draw the 120 x 80 cell. The positive cells sit exactly on a
-// gate, so the comparison stays inclusive.
+// TestRenderMinimumBoundaries draws cells at the tile floors of the widget
+// path. The floors are page pixels, so the same cell decides the same way at
+// 100 % and 200 %. A tile needs 80 px width and 32 px stacked height; a row
+// needs 80 px width and 24 px height. The positive cells sit exactly on a
+// floor, so the comparison stays inclusive.
 func TestRenderMinimumBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		widget        string
-		branch        string // narrow, stacked or row
+		branch        string // stacked or row
 		width, height int
 		body          float64
 		padding       int
 		tooSmall      bool
 	}{
-		// The width gate is 5 x body: 80 px at 100 % and 160 px at 200 %.
-		{"status/narrow below 100 %", "status", "narrow", 68, 48, 16, 4, true},
-		{"wan/narrow below 100 %", "wan", "narrow", 68, 48, 16, 4, true},
-		{"status/narrow below 200 %", "status", "narrow", 136, 96, 32, 8, true},
-		{"wan/narrow below 200 %", "wan", "narrow", 136, 96, 32, 8, true},
+		// The width floor is 80 page pixels at every scale.
+		{"status/width below 100 %", "status", "stacked", 87, 68, 16, 4, true},
+		{"wan/width below 100 %", "wan", "stacked", 87, 68, 16, 4, true},
+		{"status/width below 200 %", "status", "stacked", 87, 68, 32, 4, true},
+		{"wan/width below 200 %", "wan", "stacked", 87, 68, 32, 4, true},
 		// The inner cell is exactly 80 x 60, so the cell is 88 x 68 after the
-		// padding. A cell of 80 x 60 keeps only 72 x 52 inside the padding and
-		// stays below the width gate.
-		{"status/narrow at 100 %", "status", "narrow", 88, 68, 16, 4, false},
-		{"wan/narrow at 100 %", "wan", "narrow", 88, 68, 16, 4, false},
-		{"status/narrow at 200 %", "status", "narrow", 176, 136, 32, 8, false},
-		{"wan/narrow at 200 %", "wan", "narrow", 176, 136, 32, 8, false},
-		// The stacked gate is 2 x body: 32 px at 100 % and 64 px at 200 %.
+		// padding.
+		{"status/width at 100 %", "status", "stacked", 88, 68, 16, 4, false},
+		{"wan/width at 100 %", "wan", "stacked", 88, 68, 16, 4, false},
+		{"status/width at 200 %", "status", "stacked", 88, 68, 32, 4, false},
+		{"wan/width at 200 %", "wan", "stacked", 88, 68, 32, 4, false},
+		// The stacked floor is 32 page pixels at every scale.
 		{"status/stacked below 100 %", "status", "stacked", 88, 39, 16, 4, true},
 		{"status/stacked at 100 %", "status", "stacked", 88, 40, 16, 4, false},
-		{"status/stacked below 200 %", "status", "stacked", 176, 78, 32, 8, true},
-		{"status/stacked at 200 %", "status", "stacked", 176, 80, 32, 8, false},
-		// The wan hero shares the row minimum of 1.5 x body: 24 px at
-		// 100 % and 48 px at 200 %.
-		{"wan/hero below 100 %", "wan", "stacked", 88, 31, 16, 4, true},
-		{"wan/hero at 100 %", "wan", "stacked", 88, 32, 16, 4, false},
-		{"wan/hero below 200 %", "wan", "stacked", 176, 62, 32, 8, true},
-		{"wan/hero at 200 %", "wan", "stacked", 176, 64, 32, 8, false},
-		// The row gate is 1.5 x body: 24 px at 100 % and 48 px at 200 %.
+		{"status/stacked below 200 %", "status", "stacked", 88, 39, 32, 4, true},
+		{"status/stacked at 200 %", "status", "stacked", 88, 40, 32, 4, false},
+		// The row floor is 24 page pixels at every scale.
 		{"status/row below 100 %", "status", "row", 400, 31, 16, 4, true},
 		{"wan/row below 100 %", "wan", "row", 400, 31, 16, 4, true},
 		{"status/row at 100 %", "status", "row", 400, 32, 16, 4, false},
 		{"wan/row at 100 %", "wan", "row", 400, 32, 16, 4, false},
-		{"status/row below 200 %", "status", "row", 800, 62, 32, 8, true},
-		{"wan/row below 200 %", "wan", "row", 800, 62, 32, 8, true},
-		{"status/row at 200 %", "status", "row", 800, 64, 32, 8, false},
-		{"wan/row at 200 %", "wan", "row", 800, 64, 32, 8, false},
+		{"status/row below 200 %", "status", "row", 400, 31, 32, 4, true},
+		{"wan/row below 200 %", "wan", "row", 400, 31, 32, 4, true},
+		{"status/row at 200 %", "status", "row", 400, 32, 32, 4, false},
+		{"wan/row at 200 %", "wan", "row", 400, 32, 32, 4, false},
 		// The value column gate is 0.75 x body: 12 px at 100 % and 24 px at
 		// 200 %. The provider name fills the status column of a narrow row,
 		// and the wide padding leaves no room between the label and the
-		// status. The old fixed 12 px gate would draw the 200 % cell.
+		// status.
 		{"wan/value below 100 %", "wan", "row", 165, 44, 16, 10, true},
 		{"wan/value below 200 %", "wan", "row", 314, 72, 32, 12, true},
 	} {
@@ -290,6 +290,46 @@ func TestRenderMinimumBoundaries(t *testing.T) {
 			}
 			if !tc.tooSmall && !hasInk(img, img.Rect) {
 				t.Errorf("inner %v: nothing drawn", inner)
+			}
+		})
+	}
+}
+
+// TestRenderHighTextScale draws the cells of a Sticky at text_scale 3.28. The
+// tiles shrink their text to render.MinSize while the floors stay in page
+// pixels, so both cells draw. A cell below the 80 px width floor still answers
+// ErrTooSmall at that scale.
+func TestRenderHighTextScale(t *testing.T) {
+	const body, padding = 16 * 3.28, 15
+	for _, tc := range []struct {
+		name          string
+		widget        string
+		width, height int
+		tooSmall      bool
+	}{
+		{"status in 266x100", "status", 266, 100, false},
+		{"wan in 400x100", "wan", 400, 100, false},
+		{"status below the tile floor", "status", 100, 100, true},
+		{"wan below the tile floor", "wan", 100, 100, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{
+				Widget: tc.widget,
+				Layout: plugin.Layout{
+					Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+					BodyPx:    body,
+					PaddingPx: padding,
+					RulePx:    2,
+				},
+			}
+			img := render.NewCanvas(tc.width, tc.height, 4)
+			err := renderedPlugin().Render(statusRequest("de"), w, img)
+			if got := errors.Is(err, plugin.ErrTooSmall); got != tc.tooSmall {
+				t.Fatalf("%dx%d: ErrTooSmall = %v, want %v (error %v)",
+					tc.width, tc.height, got, tc.tooSmall, err)
+			}
+			if !tc.tooSmall && !hasInk(img, img.Rect) {
+				t.Errorf("%dx%d: nothing drawn", tc.width, tc.height)
 			}
 		})
 	}
