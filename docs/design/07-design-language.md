@@ -78,6 +78,7 @@ names the absolute values of the audit and their class.
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
+| `prusalink` progress cell minimum (130 × 90 px) | deliberate token | The ring is a graphic, so the cell minimum stays fixed pixels; a larger text scale does not raise it. |
 | Values tile minimum width (4.5 × `Body`) | scale-relative | 72 px at a body of 16 px and 144 px at 32 px. The `Detail × 3.2` part follows the type scale too. |
 | Values tile insets (2 and 1 px) | deliberate token | The inset otherwise follows the text. The floor keeps the label off the divider. |
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |

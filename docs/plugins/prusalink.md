@@ -91,6 +91,12 @@ from the design language (`design.DrawProgressRing`). The state, the remaining
 time and the file name stand beside the ring. Without a running job the widget
 shows the state and the last file name, or *no job*.
 
+The widget needs 130 × 90 px inside the padding. The ring is a graphic, so a
+larger text scale does not raise that minimum. A cell too short for the state
+still answers `ErrTooSmall`, because the text beside the ring needs its room.
+The text beside the ring drops the file name first, then the remaining time,
+when the cell is too short.
+
 No arguments. Use it where the progress matters more than the temperatures.
 
 ## Widget `temperatures`
