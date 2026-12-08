@@ -121,6 +121,8 @@
     el('yaml').textContent = state.yaml || '(no file yet)';
     el('delete').hidden = state.isNew;
     el('rename').hidden = state.isNew || !state.rename;
+    el('ppi-calculator').disabled = state.readOnly;
+    el('text-scale-calculator').disabled = state.readOnly;
     updateKind();
     updateTextScale(true);
     updateWhere();
@@ -155,7 +157,6 @@
         ? 'Physical size: ' + (w / ppi * 25.4).toFixed(1) + ' × ' + (h / ppi * 25.4).toFixed(1) + ' mm, diagonal ' +
           (Math.hypot(w, h) / ppi).toFixed(2) + ' in. ppi = pixels × 25.4 / mm.'
         : 'Pixels per inch of the active area, 20–1000: ppi = pixels × 25.4 / mm.';
-    updatePanelHint();
     updateTextScale(false);
   }
 
@@ -215,10 +216,6 @@
     if (scale > maxTextScale) text += ' text_scale must be at most ' + maxTextScale + '.';
     note.className = 'hint image-only' + (inRange && (h <= 0 || base <= cap) ? '' : ' warn');
     note.textContent = text;
-    const out = el('suggested-scale');
-    if (out) out.textContent = suggestion > 0 ? Math.round(suggestion * 100) + ' %' : '—';
-    const use = el('use-text-scale');
-    if (use) use.disabled = state.readOnly || !(suggestion > 0);
   }
 
   function onTextScale() {
@@ -227,15 +224,6 @@
       const pct = Number(el('text-scale').value);
       if (!(pct > 0)) return;
       state.display.text_scale = pct / 100;
-      updateTextScale(false);
-      changed();
-    });
-    el('use-text-scale').addEventListener('click', () => {
-      if (state.readOnly) return;
-      const suggestion = suggestedScale();
-      if (!(suggestion > 0)) return;
-      state.display.text_scale = Math.max(minTextScale, Math.min(maxTextScale, suggestion));
-      el('text-scale').value = Math.round(state.display.text_scale * 100);
       updateTextScale(false);
       changed();
     });
@@ -298,9 +286,8 @@
   // ---- panel size → ppi ----
   //
   // A datasheet gives the diagonal in inches or one side of the active area in
-  // millimetres; the pixel size is already in the form. The helper only
-  // converts, and shows every computed value, so a rounded inch figure cannot
-  // silently win over the exact millimetre side.
+  // millimetres; the pixel size is already in the form. The dialog converts the
+  // figure and shows the result, and the form keeps its ppi until Apply.
 
   function ppiFromDiagonal(inches) {
     const w = Number(state.display.size[0]);
@@ -312,51 +299,111 @@
     return px > 0 && mm > 0 ? px * 25.4 / mm : 0;
   }
 
-  function updatePanelHint() {
-    const w = Number(state.display.size[0]);
-    const h = Number(state.display.size[1]);
-    const diagonal = Number(el('panel-diagonal').value);
-    const width = Number(el('panel-width').value);
-    const height = Number(el('panel-height').value);
-    const values = [];
-    const parts = [];
-    const add = (label, value) => {
-      if (!(value > 0)) return;
-      values.push(value);
-      parts.push(label + ' → ' + round1(value) + ' ppi');
-    };
-    if (w > 0 && h > 0) add('diagonal ' + diagonal + ' in', ppiFromDiagonal(diagonal));
-    add('width ' + width + ' mm', ppiFromMM(w, width));
-    add('height ' + height + ' mm', ppiFromMM(h, height));
-    let hint = parts.join(' · ');
-    if (values.length > 1) {
-      const min = Math.min(...values);
-      const max = Math.max(...values);
-      if (max / min > 1.02) {
-        hint += ' — they differ by ' + Math.round((max / min - 1) * 100) +
-          ' %: an inch diagonal is usually rounded, prefer the millimetre side.';
-      }
-    }
-    el('panel-hint').textContent = hint;
+  // measuredPPI reads the chosen measurement and answers the ppi it implies,
+  // or 0 while the figure is missing.
+  function measuredPPI() {
+    const value = Number(el('ppi-value').value);
+    if (!(value > 0)) return 0;
+    const measure = el('ppi-measure').value;
+    if (measure === 'diagonal') return ppiFromDiagonal(value);
+    if (measure === 'width') return ppiFromMM(Number(state.display.size[0]), value);
+    return ppiFromMM(Number(state.display.size[1]), value);
   }
 
-  // applyPPI takes over a value the helper computed. It stays a form value
-  // until Save writes the file.
-  function applyPPI(ppi, source) {
+  function showDialogError(id, message) {
+    const box = el(id);
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+
+  function updatePPIResult() {
+    const ppi = measuredPPI();
+    el('ppi-result').textContent = ppi > 0
+      ? 'ppi ' + round1(ppi) + (ppi >= 20 && ppi <= 1000 ? '.' : ', outside 20–1000.')
+      : 'Enter the measurement of the panel.';
+  }
+
+  function openPPI() {
     if (state.readOnly) return;
+    el('ppi-measure').value = 'diagonal';
+    el('ppi-value').value = '';
+    showDialogError('ppi-error', '');
+    updatePPIResult();
+    el('ppi-dialog').showModal();
+    el('ppi-value').focus();
+  }
+
+  // applyPPI takes the calculated value into the form. It stays a form value
+  // until Save writes the file; Cancel and Escape leave it untouched.
+  function applyPPI(event) {
+    event.preventDefault();
+    if (state.readOnly) return;
+    const ppi = measuredPPI();
     if (!(ppi > 0)) {
-      setStatus('enter ' + source + ' first', 'error');
+      showDialogError('ppi-error', 'Enter the measurement of the panel.');
       return;
     }
     if (ppi < 20 || ppi > 1000) {
-      setStatus('that is ' + round1(ppi) + ' ppi, outside 20–1000 — check the panel size', 'error');
+      showDialogError('ppi-error', 'That is ' + round1(ppi) + ' ppi, outside 20–1000. Check the panel size.');
       return;
     }
+    showDialogError('ppi-error', '');
     state.display.ppi = round1(ppi);
     el('ppi').value = state.display.ppi;
     updatePPI();
     changed();
-    setStatus('ppi ' + state.display.ppi + ' from ' + source, '');
+    setStatus('ppi ' + state.display.ppi + ' from the panel size', '');
+    el('ppi-dialog').close();
+  }
+
+  // ---- text scale dialog ----
+  //
+  // The dialog names the current ppi, the ppi / 72 suggestion, the base text
+  // and the status bar at the entered percentage. Apply writes text_scale.
+
+  function updateTextScaleFacts() {
+    const ppi = Number(state.display.ppi);
+    const pct = Number(el('text-scale-value').value);
+    const scale = pct > 0 ? pct / 100 : 0;
+    const suggestion = suggestedScale();
+    const parts = [
+      ppi >= 20 && ppi <= 1000 ? 'ppi ' + round1(ppi) : 'ppi not set',
+      'suggested ' + (suggestion > 0 ? Math.round(suggestion * 100) + ' %' : '—'),
+    ];
+    if (scale > 0) {
+      parts.push('base text ' + round1(16 * scale) + ' px');
+      const bar = Number(state.display.status_bar && state.display.status_bar.height) || 24;
+      parts.push('status bar ' + Math.round(bar * scale) + ' px');
+    }
+    el('text-scale-facts').textContent = parts.join(' · ');
+  }
+
+  function openTextScale() {
+    if (state.readOnly) return;
+    const suggestion = suggestedScale();
+    const pct = suggestion > 0 ? Math.round(suggestion * 100) : Math.round(textScaleOf() * 100);
+    el('text-scale-value').value = Math.max(minTextScale * 100, Math.min(maxTextScale * 100, pct));
+    showDialogError('text-scale-error', '');
+    updateTextScaleFacts();
+    el('text-scale-dialog').showModal();
+    el('text-scale-value').focus();
+    el('text-scale-value').select();
+  }
+
+  function applyTextScale(event) {
+    event.preventDefault();
+    if (state.readOnly) return;
+    const pct = Number(el('text-scale-value').value);
+    if (!(pct >= minTextScale * 100 && pct <= maxTextScale * 100)) {
+      showDialogError('text-scale-error', 'text_scale must be between ' + minTextScale * 100 + ' and ' + maxTextScale * 100 + ' %.');
+      return;
+    }
+    showDialogError('text-scale-error', '');
+    state.display.text_scale = pct / 100;
+    el('text-scale').value = pct;
+    updateTextScale(false);
+    changed();
+    el('text-scale-dialog').close();
   }
 
   // serialize builds the body of PUT /api/displays: only what is set, so the
@@ -744,21 +791,32 @@
     });
   }
 
-  // onPanel wires the panel size helper: the fields only preview the value,
-  // "use" puts it into the ppi field like a typed number.
-  function onPanel() {
-    for (const id of ['panel-diagonal', 'panel-width', 'panel-height']) {
-      el(id).addEventListener('input', updatePanelHint);
+  // onCalculators wires both dialogs: the result follows the input, Enter or
+  // Apply takes the value over, Cancel and Escape leave the form untouched.
+  function onCalculators() {
+    el('ppi-calculator').addEventListener('click', openPPI);
+    el('ppi-measure').addEventListener('change', updatePPIResult);
+    el('ppi-value').addEventListener('input', updatePPIResult);
+    el('ppi-form').addEventListener('submit', applyPPI);
+    el('text-scale-calculator').addEventListener('click', openTextScale);
+    el('text-scale-value').addEventListener('input', updateTextScaleFacts);
+    el('text-scale-form').addEventListener('submit', applyTextScale);
+    for (const d of document.querySelectorAll('dialog')) {
+      for (const b of d.querySelectorAll('button[data-close]')) {
+        b.addEventListener('click', () => d.close());
+      }
+      // A click beside the form closes the dialog.
+      d.addEventListener('click', (e) => {
+        if (e.target === d) d.close();
+      });
+      d.addEventListener('close', () => {
+        const box = d.querySelector('.error');
+        if (box) {
+          box.textContent = '';
+          box.hidden = true;
+        }
+      });
     }
-    el('use-diagonal').addEventListener('click', () => {
-      applyPPI(ppiFromDiagonal(Number(el('panel-diagonal').value)), 'the diagonal');
-    });
-    el('use-width').addEventListener('click', () => {
-      applyPPI(ppiFromMM(Number(state.display.size[0]), Number(el('panel-width').value)), 'the active width');
-    });
-    el('use-height').addEventListener('click', () => {
-      applyPPI(ppiFromMM(Number(state.display.size[1]), Number(el('panel-height').value)), 'the active height');
-    });
   }
 
   el('save').addEventListener('click', save);
@@ -831,7 +889,7 @@
   }
   onSize();
   onPPI();
-  onPanel();
+  onCalculators();
   onTextScale();
   onGrid();
   onStatusBar();

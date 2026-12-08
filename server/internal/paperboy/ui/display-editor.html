@@ -15,14 +15,16 @@ label.field > span:first-child { color: var(--pb-ink-muted); }
 input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%; }
 .size { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .size label { display: flex; flex-direction: column; gap: .15rem; font-size: .8rem; color: var(--pb-ink-muted); }
-.from-panel { margin: .1rem 0 .7rem; padding: .5rem .6rem .45rem; border: 1px solid var(--pb-hairline); border-radius: 6px; background: var(--pb-surface-sunken); }
-.from-panel h4 { margin: 0 0 .35rem; font-size: .8rem; font-weight: 600; color: var(--pb-ink-muted); }
-.from-panel .row { display: grid; grid-template-columns: 4.5rem 6rem 1.5rem 3rem; gap: .3rem; align-items: center; font-size: .8rem; margin-bottom: .25rem; }
-.from-panel .row span:first-child { color: var(--pb-ink-muted); }
-.from-panel .unit { color: var(--pb-ink-muted); }
-.from-panel button { font-size: .78rem; padding: .1rem .45rem; }
-.from-panel .hint { margin: .35rem 0 0; font-size: .78rem; }
+.calc { margin: .4rem 0 .8rem 8.5rem; }
+.calc button { font-size: .78rem; padding: .1rem .45rem; }
 .hint.warn { color: var(--pb-warn); border-left: 3px solid var(--pb-warn); padding-left: .5rem; }
+dialog { border: 1px solid var(--pb-hairline); border-radius: 8px; padding: 1rem 1.1rem; width: min(24rem, 92vw); box-shadow: var(--pb-shadow-dialog); }
+dialog::backdrop { background: var(--pb-backdrop); }
+dialog h3 { margin: 0 0 .7rem; font-size: 1rem; }
+dialog label { display: block; margin-bottom: .6rem; font-size: .9rem; }
+dialog label input, dialog label select { display: block; width: 100%; margin-top: .2rem; }
+dialog .hint { margin: .2rem 0 .6rem; }
+dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
 .grid-field { display: grid; grid-template-columns: 8.5rem 4rem 1rem 4rem auto; gap: .3rem; align-items: center; font-size: .85rem; margin-bottom: .4rem; }
 .grid-field span:first-child { color: var(--pb-ink-muted); }
 .grid-field button { font-size: .78rem; padding: .1rem .45rem; }
@@ -58,32 +60,10 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
       <label class="field image-only"><span>gray_levels</span><select id="gray"></select></label>
       <label class="field image-only"><span>ppi</span><input id="ppi" type="number" min="20" max="1000" step="0.1"></label>
       <p class="hint image-only" id="ppi-note"></p>
+      <div class="calc image-only"><button type="button" id="ppi-calculator">Calculate ppi…</button></div>
       <label class="field image-only"><span>text_scale (%)</span><input id="text-scale" type="number" min="50" max="1000" step="1"></label>
       <p class="hint image-only" id="text-scale-note"></p>
-      <div class="from-panel image-only">
-        <h4>Suggested scale from ppi</h4>
-        <div class="row">
-          <span id="suggested-scale">—</span><button type="button" id="use-text-scale">use</button>
-        </div>
-        <p class="hint">Keeps 16 pt physical: text_scale = ppi / 72. The default is 100 %. You may override it.</p>
-      </div>
-      <div class="from-panel image-only">
-        <h4>From the panel's physical size</h4>
-        <div class="row">
-          <span>diagonal</span><input id="panel-diagonal" type="number" min="0.1" step="0.01" placeholder="3.7">
-          <span class="unit">in</span><button type="button" id="use-diagonal">use</button>
-        </div>
-        <div class="row">
-          <span>width</span><input id="panel-width" type="number" min="1" step="0.1" placeholder="86">
-          <span class="unit">mm</span><button type="button" id="use-width">use</button>
-        </div>
-        <div class="row">
-          <span>height</span><input id="panel-height" type="number" min="1" step="0.1" placeholder="51.6">
-          <span class="unit">mm</span><button type="button" id="use-height">use</button>
-        </div>
-        <p class="hint" id="panel-hint"></p>
-        <p class="hint">ppi = √(width² + height²) / diagonal in inches, or ppi = pixels × 25.4 / mm of that side. The millimetre figure is exact; an inch diagonal is usually rounded.</p>
-      </div>
+      <div class="calc image-only"><button type="button" id="text-scale-calculator">Calculate text scale…</button></div>
       <label class="field text-only"><span>charset</span><select id="charset"></select></label>
       <label class="field"><span>min_refresh</span><input id="min_refresh" autocomplete="off" spellcheck="false" placeholder="e.g. 60s"></label>
       <p class="hint">The shortest interval the device is told to use; empty keeps the default of the power source (ADR 0051).</p>
@@ -141,6 +121,36 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
     </section>
   </div>
 </div>
+<dialog id="ppi-dialog">
+  <form id="ppi-form" novalidate>
+    <h3>Calculate ppi</h3>
+    <label>Measurement
+      <select id="ppi-measure">
+        <option value="diagonal">diagonal, in</option>
+        <option value="width">active width, mm</option>
+        <option value="height">active height, mm</option>
+      </select>
+    </label>
+    <label>Value
+      <input id="ppi-value" type="number" min="0" step="0.01" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint" id="ppi-result">Enter the measurement of the panel.</p>
+    <p class="hint">ppi = pixels × 25.4 / mm of that side, or √(width² + height²) / diagonal in inches.</p>
+    <p class="error" id="ppi-error" hidden></p>
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" id="ppi-apply" type="submit">Apply</button></div>
+  </form>
+</dialog>
+<dialog id="text-scale-dialog">
+  <form id="text-scale-form" novalidate>
+    <h3>Calculate text scale</h3>
+    <p class="hint" id="text-scale-facts"></p>
+    <label>text_scale (%)
+      <input id="text-scale-value" type="number" min="50" max="1000" step="1" autocomplete="off">
+    </label>
+    <p class="error" id="text-scale-error" hidden></p>
+    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" id="text-scale-apply" type="submit">Apply</button></div>
+  </form>
+</dialog>
 <script id="display-data" type="application/json">{{.Data}}</script>
 <script src="/ui/dialog.js"></script>
 <script src="/ui/display-editor.js"></script>
