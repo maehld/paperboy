@@ -56,7 +56,8 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 		return loadErr
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 30 {
+	body := req.TextPx(w)
+	if b.Dx() < bodyPx(body, minGlucoseWidthShare) || b.Dy() < bodyPx(body, minGlucoseHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	signStyle := w.Arg().String("sign", "none")
@@ -98,14 +99,14 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 
 	// The smiley follows the hero of the page, so it grows with the reading
 	// and the panel. Only a cell that is too small drops it.
-	scale := design.NewScale(req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	hero := min(scale.Hero, float64(b.Dy())*0.46)
 	content := b
 	signH, signW := 0, 0
 	if signStyle != "none" {
 		signH = int(math.Round(hero * signShare))
 		signW = signH
-		if signH < minSign || b.Dx() < signW*2 {
+		if signH < minSign(body) || b.Dx() < signW*2 {
 			signH, signW = 0, 0
 		} else {
 			content.Min.X += signW + max(4, signH/6)
@@ -115,7 +116,7 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 	if !ok {
 		if signH > 0 {
 			y := b.Min.Y + (b.Dy()-signH)/2
-			drawSign(img, image.Rect(b.Min.X, y, b.Min.X+signW, y+signH), state, solid, signColor)
+			drawSign(img, image.Rect(b.Min.X, y, b.Min.X+signW, y+signH), state, solid, signColor, body)
 		}
 		textFit(img, req.T("keine Daten", "no data"), content.Min.X+content.Dx()/2, b.Min.Y+b.Dy()/2,
 			req.TextPx(w), false, mid, render.Center, content.Dx())
@@ -149,7 +150,7 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 	if signH > 0 {
 		// Centre the face on the capitals of the number.
 		cy := baseline - int(math.Round(size*0.36))
-		drawSign(img, image.Rect(signX, cy-signH/2, signX+signW, cy+signH/2), state, solid, signColor)
+		drawSign(img, image.Rect(signX, cy-signH/2, signX+signW, cy+signH/2), state, solid, signColor, body)
 	}
 
 	fg := ink
@@ -206,7 +207,7 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 		fill(img, marker.Inset(-2), color.Gray{255})
 	}
 	fill(img, marker, barInk)
-	if b.Dy() >= 100 {
+	if b.Dy() >= bodyPx(body, glucoseBandLabelHeightShare) {
 		labels := float64(b.Dy()) * 0.06
 		render.TextAt(img, d.value(req, l, l.low), b.Min.X, barY-int(labels)-2, labels, false, mid, render.Left)
 		render.TextAt(img, d.value(req, l, l.high), b.Max.X, barY-int(labels)-2, labels, false, mid, render.Right)
@@ -264,7 +265,8 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 		return loadErr
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 60 || b.Dy() < 40 {
+	body := req.TextPx(w)
+	if b.Dx() < bodyPx(body, minGraphWidthShare) || b.Dy() < bodyPx(body, minGraphHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	period := w.Arg().String("period", "day")
@@ -279,7 +281,7 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 	// texts follow the base text of the page, but never take more room than the
 	// cell has: a short cell keeps enough height for the plot (a Sticky cell of
 	// 6x3 is 800x180 px while the base text is 52 px tall).
-	scale := design.NewScale(req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	titleSize := max(min(scale.Detail, float64(b.Dy())*0.16), render.MinSize)
 	labelSize := max(min(scale.Micro, titleSize*0.7), render.MinSize)
 	left := render.Measure(fmt.Sprintf("%.0f", l.max), labelSize, false) + 6
@@ -288,7 +290,7 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 		top += int(titleSize * 1.6)
 	}
 	plot := image.Rect(b.Min.X+left, top, b.Max.X, b.Max.Y-int(labelSize*1.9))
-	if plot.Dx() < 20 || plot.Dy() < 20 {
+	if plot.Dx() < bodyPx(body, minGraphPlotWidthShare) || plot.Dy() < bodyPx(body, minGraphPlotHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	xAt := func(t time.Time) int {

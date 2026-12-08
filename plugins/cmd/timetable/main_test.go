@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
+	"github.com/maehld/paperboy/sdk/render"
 )
 
 func berlin(t *testing.T) *time.Location {
@@ -444,6 +447,238 @@ func TestRenderTooSmall(t *testing.T) {
 			t.Errorf("widget %d: %+v", i, res)
 		}
 	}
+}
+
+// TestWeekThresholdsFollowTheBody pins the former pixel values at body 16.
+// The 80 × 40 px minimum, the two-pixel padding, the 24 px column and the
+// two-pixel row gap double at 32 px. The same page therefore takes the same
+// branch (ADR 0208).
+func TestWeekThresholdsFollowTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		body          float64
+		w, h          int
+		pad, col, gap int
+	}{
+		{"100 %", 16, 80, 40, 2, 24, 2},
+		{"200 %", 32, 160, 80, 4, 48, 4},
+	} {
+		if w, h := weekMinimum(tc.body); w != tc.w || h != tc.h {
+			t.Errorf("%s: minimum %d × %d, want %d × %d", tc.name, w, h, tc.w, tc.h)
+		}
+		if got := weekPadding(tc.body); got != tc.pad {
+			t.Errorf("%s: padding %d, want %d", tc.name, got, tc.pad)
+		}
+		if got := weekColumnMin(tc.body); got != tc.col {
+			t.Errorf("%s: column minimum %d, want %d", tc.name, got, tc.col)
+		}
+		if got := weekRowGap(tc.body); got != tc.gap {
+			t.Errorf("%s: row gap %d, want %d", tc.name, got, tc.gap)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		body float64
+		want float64
+	}{
+		{"100 %", 16, 6.4},
+		{"200 %", 32, 12.8},
+		{"below the shares", 4, float64(render.MinSize)},
+	} {
+		if got := weekTextFloor(tc.body); math.Abs(got-tc.want) > 1e-9 {
+			t.Errorf("%s: text floor %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// weekShot renders one week widget. It returns the widget error, or the
+// decoded image when the widget drew.
+func weekShot(t *testing.T, p *timetable, now time.Time, width, height int, body float64, pad int) (image.Image, string) {
+	t.Helper()
+	m := plugin.Handle(p, &plugin.Request{
+		Action: plugin.ActionRender, Levels: 4, Language: "de", Timezone: "Europe/Berlin", Now: now,
+		Page: plugin.PageInfo{Width: width, Height: height},
+		Widgets: []plugin.WidgetRequest{{
+			Widget: "week",
+			Layout: plugin.Layout{
+				Cell:      plugin.CellSize{Width: width, Height: height},
+				BodyPx:    body,
+				PaddingPx: pad,
+				RulePx:    1,
+			},
+			Args: map[string]any{"child": "anna"},
+		}},
+	})
+	if m.Error != "" || len(m.Widgets) != 1 {
+		t.Fatalf("%d × %d: %+v", width, height, m)
+	}
+	if m.Widgets[0].Error != "" {
+		return nil, m.Widgets[0].Error
+	}
+	img, err := png.Decode(bytes.NewReader(m.Widgets[0].PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img, ""
+}
+
+// TestWeekScalesWithTheBody renders the same week at 100 % on 800 × 480 and at
+// 200 % on 1600 × 960. Both take the grid branch and draw the same five day
+// columns and the footer, so the page stays proportional.
+func TestWeekScalesWithTheBody(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	small, err := weekShot(t, p, now, 800, 480, 16, 8)
+	if err != "" {
+		t.Fatal(err)
+	}
+	large, err := weekShot(t, p, now, 1600, 960, 32, 16)
+	if err != "" {
+		t.Fatal(err)
+	}
+
+	// Six vertical lines bound the five day columns. The large grid doubles
+	// every spacing, so it shows the same columns.
+	sc := gridColumns(small, 480*27/100, 480*93/100)
+	lc := gridColumns(large, 960*27/100, 960*93/100)
+	if len(sc) != 6 || len(lc) != 6 {
+		t.Fatalf("column boundaries: 100 %% %v, 200 %% %v", sc, lc)
+	}
+	for i := 1; i < len(sc); i++ {
+		want := 2 * (sc[i] - sc[i-1])
+		if got := lc[i] - lc[i-1]; got < want-2 || got > want+2 {
+			t.Errorf("column %d spans %d px at 200 %%, want %d", i, got, want)
+		}
+	}
+
+	// The top grid line and the two footer lines span the grid at both scales.
+	sr := gridRows(small, 800*5/100, 800*99/100)
+	lr := gridRows(large, 1600*5/100, 1600*99/100)
+	if len(sr) != 3 || len(lr) != 3 {
+		t.Fatalf("horizontal lines: 100 %% %v, 200 %% %v", sr, lr)
+	}
+	for i := 1; i < len(sr); i++ {
+		want := 2 * (sr[i] - sr[i-1])
+		if got := lr[i] - lr[i-1]; got < want-4 || got > want+4 {
+			t.Errorf("row %d spans %d px at 200 %%, want %d", i, got, want)
+		}
+	}
+
+	// Every day column carries its content (a subject or "Frei"), and the
+	// heading, the gutter and the footer keep their ink.
+	for _, shot := range []struct {
+		name string
+		img  image.Image
+		cols []int
+		w, h int
+	}{
+		{"100 %", small, sc, 800, 480},
+		{"200 %", large, lc, 1600, 960},
+	} {
+		for i := 0; i < len(shot.cols)-1; i++ {
+			day := image.Rect(shot.cols[i]+2, shot.h*30/100, shot.cols[i+1]-2, shot.h*90/100)
+			if !hasInk(shot.img, day) {
+				t.Errorf("%s: day column %d is blank", shot.name, i)
+			}
+		}
+		if !hasInk(shot.img, image.Rect(0, 0, shot.w, shot.h*6/100)) {
+			t.Errorf("%s: the heading is blank", shot.name)
+		}
+		if !hasInk(shot.img, image.Rect(0, shot.h*30/100, shot.cols[0], shot.h*80/100)) {
+			t.Errorf("%s: the gutter is blank", shot.name)
+		}
+		if !hasInk(shot.img, image.Rect(0, shot.h*94/100, shot.w, shot.h)) {
+			t.Errorf("%s: the footer is blank", shot.name)
+		}
+	}
+}
+
+// TestWeekBoundariesScaleWithTheBody keeps the column minimum at the
+// boundary. The 120 × 200 cell and its 240 × 400 double are too narrow at
+// both scales. The 150 × 200 cell and its 300 × 400 double draw at both
+// scales.
+func TestWeekBoundariesScaleWithTheBody(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	for _, tc := range []struct {
+		name string
+		w, h int
+		body float64
+		pad  int
+		draw bool
+	}{
+		{"100 % on 120 × 200", 120, 200, 16, 4, false},
+		{"200 % on 240 × 400", 240, 400, 32, 8, false},
+		{"100 % on 150 × 200", 150, 200, 16, 4, true},
+		{"200 % on 300 × 400", 300, 400, 32, 8, true},
+	} {
+		img, err := weekShot(t, p, now, tc.w, tc.h, tc.body, tc.pad)
+		if tc.draw {
+			if err != "" || img == nil {
+				t.Errorf("%s: %q, want a drawing", tc.name, err)
+			}
+			continue
+		}
+		if !strings.Contains(err, "cell too small") {
+			t.Errorf("%s: %q, want ErrTooSmall", tc.name, err)
+		}
+	}
+}
+
+// hasInk reports whether r holds a dark pixel.
+func hasInk(img image.Image, r image.Rectangle) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if inkAt(img, x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inkAt reports whether the pixel is darker than mid-gray.
+func inkAt(img image.Image, x, y int) bool {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return r+g+b < 3*0x8000
+}
+
+// gridColumns returns the x positions of vertical lines that cover at least
+// 80 % of the band from y0 to y1. Text stays below that share.
+func gridColumns(img image.Image, y0, y1 int) []int {
+	var cols []int
+	b := img.Bounds()
+	for x := b.Min.X; x < b.Max.X; x++ {
+		dark := 0
+		for y := y0; y < y1; y++ {
+			if inkAt(img, x, y) {
+				dark++
+			}
+		}
+		if dark >= (y1-y0)*8/10 {
+			cols = append(cols, x)
+		}
+	}
+	return cols
+}
+
+// gridRows returns the y positions of horizontal lines that cover at least
+// 90 % of the band from x0 to x1.
+func gridRows(img image.Image, x0, x1 int) []int {
+	var rows []int
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		dark := 0
+		for x := x0; x < x1; x++ {
+			if inkAt(img, x, y) {
+				dark++
+			}
+		}
+		if dark >= (x1-x0)*9/10 {
+			rows = append(rows, y)
+		}
+	}
+	return rows
 }
 
 func TestRenderArgs(t *testing.T) {

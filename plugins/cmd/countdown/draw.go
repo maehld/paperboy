@@ -11,6 +11,39 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The lengths and thresholds that decide a row follow the body text (ADR
+// 0208), so the same logical cell keeps its rows at 100 % and 200 %. The
+// shares give the former pixels at a body of 16 px. Two fixed tokens stay
+// deliberate: the one-pixel ink floor and render.MinSize, the smallest text
+// that the renderer draws.
+const (
+	minInkPx = 1
+
+	barShare        = 0.35        // 6 px at a body of 16 px
+	labelRoomShare  = 6.0 / 16.0  // 6 px at a body of 16 px
+	minTextShare    = 6.0 / 16.0  // 6 px at a body of 16 px
+	markHeightShare = 14.0 / 16.0 // 14 px at a body of 16 px
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
+
+// minText returns the smallest text size that ends the layout: the renderer's
+// readability floor, raised with the body text. It is 6 px at a body of 16 px
+// and 12 px at 32 px, so a short cell takes the same branch at both scales.
+func minText(s design.Scale) float64 {
+	return max(float64(render.MinSize), float64(bodyPx(s.Body, minTextShare)))
+}
+
+// barHeight is the height of the meter: 0.35 times the body text, at least
+// twice the rule and one ink pixel.
+func barHeight(body float64, rule int) int {
+	return max(bodyPx(body, barShare), rule*2)
+}
+
 // draw paints one countdown into the widget's cell: the label and the
 // percentage on top, the value, the tally marks, the ring or the passed tick in
 // the middle, the bar and the target date below. Rows are dropped in that order
@@ -45,7 +78,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	}
 	barH := 0
 	if st.bar && !ring {
-		barH = max(int(math.Round(base*0.35)), rule*2, 5)
+		barH = barHeight(base, rule)
 	}
 	dateH := 0
 	if date != "" {
@@ -70,7 +103,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	if ring {
 		// A ring needs a bigger main area than the number. Drop the target
 		// date and the header before the ring shrinks below its minimum.
-		minMain = max(minMain, minRingDiameter)
+		minMain = max(minMain, design.MinRingDiameter(s))
 	}
 	droppedHeader := false
 	for mainH() < minMain {
@@ -152,14 +185,10 @@ func drawInline(img *image.Paletted, r image.Rectangle, label, value string, s d
 	baseline := r.Min.Y + (r.Dy()+int(math.Round(size*0.72)))/2
 	vw := render.Measure(value, size, true)
 	render.Text(img, value, r.Max.X, baseline, render.Style{Size: size, Bold: true, Shrink: true}, r.Dx(), color.Black, render.Right)
-	if room := r.Dx() - vw - gap; room > render.MinSize {
+	if room := r.Dx() - vw - gap; room > bodyPx(s.Body, labelRoomShare) {
 		render.Text(img, label, r.Min.X, baseline, render.Style{Size: s.Detail, Shrink: true}, room, color.Black, render.Left)
 	}
 }
-
-// minRingDiameter is the smallest circle that design.DrawProgressRing draws.
-// A main area below it keeps the number.
-const minRingDiameter = 56
 
 // drawMain paints the middle row: the ring, the tally marks or the value. A
 // ring or a tally that does not fit falls back to the value, so the count
@@ -176,7 +205,7 @@ func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Reque
 			return
 		}
 	case styleMarks:
-		if marks := a.tallyMarks(st); marks > 0 && drawTally(img, r, marks, rule) {
+		if marks := a.tallyMarks(st); marks > 0 && drawTally(img, r, marks, rule, s) {
 			return
 		}
 	}
@@ -188,7 +217,7 @@ func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Reque
 func drawValue(img *image.Paletted, r image.Rectangle, text string, s design.Scale, rule, gap int, passed bool) {
 	size := math.Min(float64(r.Dy())*0.95, s.Hero)
 	if passed {
-		drawPassed(img, r, text, size, rule, gap)
+		drawPassed(img, r, text, size, s, rule, gap)
 		return
 	}
 	baseline := (r.Min.Y+r.Max.Y)/2 + int(math.Round(size*0.36))
@@ -217,8 +246,11 @@ func (a *args) ringValue(req *plugin.Request, st state) (string, string) {
 // days would not read as a countable set.
 const maxMarkDays = 30
 
-// minMarkHeight is the smallest stroke height that still reads as a mark.
-const minMarkHeight = 14
+// minMarkHeight is the smallest stroke height that still reads as a mark. It
+// follows the body text: 14 px at a body of 16 px.
+func minMarkHeight(s design.Scale) int {
+	return bodyPx(s.Body, markHeightShare)
+}
 
 // tallyMarks is the number of strokes for the state, or 0 when the widget
 // keeps the number: the style is not marks, the day has come, the last day of
@@ -244,11 +276,11 @@ type tallyPlan struct {
 
 // tallyLayout finds the tallest strokes that fit groups into r. A group holds
 // five marks: four uprights and a fifth across them.
-func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
+func tallyLayout(groups int, r image.Rectangle, rule int, s design.Scale) (tallyPlan, bool) {
 	if groups < 1 || r.Empty() {
 		return tallyPlan{}, false
 	}
-	for height := r.Dy(); height >= minMarkHeight; height-- {
+	for height := r.Dy(); height >= minMarkHeight(s); height-- {
 		p := tallyPlan{height: height}
 		p.stroke = max(rule, int(math.Round(float64(height)*0.10)))
 		p.step = max(int(math.Round(float64(height)*0.26)), p.stroke+2)
@@ -277,12 +309,12 @@ func tallyLayout(groups int, r image.Rectangle, rule int) (tallyPlan, bool) {
 
 // drawTally paints marks as groups of five in r and reports whether they fit.
 // A cell too small keeps the number, so the count never disappears.
-func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int) bool {
+func drawTally(img *image.Paletted, r image.Rectangle, marks, rule int, s design.Scale) bool {
 	if marks < 1 {
 		return false
 	}
 	groups := (marks + 4) / 5
-	p, ok := tallyLayout(groups, r, rule)
+	p, ok := tallyLayout(groups, r, rule, s)
 	if !ok {
 		return false
 	}
@@ -343,8 +375,8 @@ func drawHeader(img *image.Paletted, inner image.Rectangle, label, percent strin
 
 // drawPassed centers the passed text in r and puts a tick in front of it when
 // there is room.
-func drawPassed(img *image.Paletted, r image.Rectangle, text string, size float64, rule, gap int) {
-	if r.Empty() || size < render.MinSize {
+func drawPassed(img *image.Paletted, r image.Rectangle, text string, size float64, s design.Scale, rule, gap int) {
+	if r.Empty() || size < minText(s) {
 		return
 	}
 	baseline := (r.Min.Y+r.Max.Y)/2 + int(math.Round(size*0.36))

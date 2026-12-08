@@ -75,7 +75,7 @@ func breakHeight(gap, duration, row int) int {
 	if gap <= 0 || duration <= 0 || row <= 0 {
 		return 0
 	}
-	return max(2, int(math.Round(float64(gap)/float64(duration)*float64(row))))
+	return max(minBarPx, int(math.Round(float64(gap)/float64(duration)*float64(row))))
 }
 
 // free reports whether a slot means no lesson.
@@ -131,6 +131,60 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 	return out
 }
 
+// The week grid takes its thresholds from the body text, so the same page
+// chooses the same branch at 100 % and 200 % (ADR 0208). Each share
+// reproduces the former absolute value at a body of 16 px, so the 100 %
+// output is unchanged.
+const (
+	minGridWidthShare  = 5.0   // 80 px at body 16
+	minGridHeightShare = 2.5   // 40 px at body 16
+	textFloorShare     = 0.4   // the smallest text that still reads in a cell
+	padShare           = 0.1   // a tenth of the body text
+	minPadShare        = 0.125 // 2 px at body 16, the former padding floor
+	minColumnShare     = 1.5   // 24 px at body 16, the narrowest subject column
+	minRowGapShare     = 0.125 // 2 px at body 16 between a row's text and edge
+)
+
+// The bar and the line are deliberate ink tokens: a shorter bar or line would
+// vanish, so they do not follow the type scale.
+const (
+	minInkPx = 1
+	minBarPx = 2
+)
+
+// bodyPx returns a share of the body text in whole pixels, rounded and never
+// below one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
+
+// weekMinimum is the smallest inner area that holds the week grid.
+func weekMinimum(body float64) (width, height int) {
+	return bodyPx(body, minGridWidthShare), bodyPx(body, minGridHeightShare)
+}
+
+// weekTextFloor is the smallest text the grid shrinks to. render.MinSize is
+// the readability floor: below it the renderer draws no text.
+func weekTextFloor(body float64) float64 {
+	return max(body*textFloorShare, float64(render.MinSize))
+}
+
+// weekPadding is the inner padding of the grid from the body text: a tenth
+// of the body, and never less than the former two-pixel floor.
+func weekPadding(body float64) int {
+	return max(bodyPx(body, padShare), bodyPx(body, minPadShare))
+}
+
+// weekColumnMin is the narrowest subject column that still reads.
+func weekColumnMin(body float64) int {
+	return bodyPx(body, minColumnShare)
+}
+
+// weekRowGap is the gap between a row's text and its edge.
+func weekRowGap(body float64) int {
+	return bodyPx(body, minRowGapShare)
+}
+
 // week draws the selected days as a grid: the weekday and date as the heading,
 // the period times in the left gutter and the subjects in the cells. The first
 // column is the start day or today. A day without a lesson keeps its column and
@@ -140,7 +194,8 @@ func (p *timetable) dayLines(c *child, offset int, now time.Time) []string {
 // grid.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Layout.PaddingPx)
-	if area.Dx() < 80 || area.Dy() < 40 {
+	body := req.TextPx(w)
+	if minW, minH := weekMinimum(body); area.Dx() < minW || area.Dy() < minH {
 		return plugin.TooSmall(w)
 	}
 	c, err := p.childFor(w.Arg())
@@ -190,11 +245,12 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 
 	// Shrink the type until the grid fits, but never below the page's minimum.
 	showEnd := w.Arg().Bool("end", true)
-	body := req.TextPx(w)
-	floor := max(body*0.4, float64(render.MinSize))
+	floor := weekTextFloor(body)
 	scale := design.NewScale(body, area.Dy())
 	size := max(scale.Micro, floor)
-	pad := max(int(math.Round(body*0.1)), 2)
+	pad := weekPadding(body)
+	colMin := weekColumnMin(body)
+	rowGap := weekRowGap(body)
 	gutterSample := "00:00"
 	if ranges {
 		gutterSample = "00:00–00:00"
@@ -227,7 +283,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			}
 			total += breakPx[r]
 		}
-		if colW >= 24 && float64(rowH) >= lineRatio*float64(lineH) && rowH >= int(size)+2 && total <= area.Dy()-headH-footH {
+		if colW >= colMin && float64(rowH) >= lineRatio*float64(lineH) && rowH >= int(size)+rowGap && total <= area.Dy()-headH-footH {
 			break
 		}
 		if size <= floor {
@@ -307,7 +363,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 			render.Style{Size: emptySize, Bold: true, Shrink: true}, body.Dx()-2*pad, color.Black, render.Center)
 	}
 
-	bar := max(2, int(size/5))
+	bar := max(minBarPx, int(size/5))
 	for i := range n {
 		for _, r := range runs[i] {
 			cell := image.Rect(x0+i*colW+1, ys[r.first]+1, x0+(i+1)*colW-1, ys[r.last]+rowH-1)
@@ -353,7 +409,7 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 // emptyWeek draws the message of a week without any lesson.
 func (p *timetable) emptyWeek(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, area image.Rectangle) error {
 	body := req.TextPx(w)
-	size := max(design.NewScale(body, area.Dy()).Body, body*0.4, float64(render.MinSize))
+	size := max(design.NewScale(body, area.Dy()).Body, weekTextFloor(body))
 	render.Text(img, p.text("Kein Unterricht", "No school"), area.Min.X+area.Dx()/2, area.Min.Y+area.Dy()/2, render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
 	return nil
 }

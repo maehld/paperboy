@@ -130,7 +130,7 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	if err != nil {
 		return err
 	}
-	if img.Rect.Dx() < 240 || img.Rect.Dy() < 180 {
+	if img.Rect.Dx() < scaledLength(e.req.TextPx(w), flowCellWidthShare) || img.Rect.Dy() < scaledLength(e.req.TextPx(w), flowCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
@@ -279,6 +279,10 @@ const (
 	// form replaces it. A quarter of the role keeps "Battery 100 %" in the
 	// e1001 card.
 	flowLabelFloor = 0.75
+	// flowLabelMin is the readability floor of a card label: the smallest
+	// text that the renderer draws. It can end the shrink but does not follow
+	// the layout.
+	flowLabelMin = render.MinSize
 )
 
 // flowGeometry holds the scaled lengths of one diagram. The graphic scale
@@ -545,7 +549,7 @@ func flowCardLabel(n *flowNode, size float64, textW int) (string, float64) {
 	if n.short == "" {
 		return label, size
 	}
-	floor := max(size*flowLabelFloor, render.MinSize)
+	floor := max(size*flowLabelFloor, flowLabelMin)
 	for s := size; s >= floor; s-- {
 		if render.Measure(label, s, false) <= textW {
 			return label, s
@@ -562,7 +566,7 @@ func flowCardLabel(n *flowNode, size float64, textW int) (string, float64) {
 // below the smallest drawn text, until the two lines fit the inner height.
 func flowTextSizes(s design.Scale, innerH int) (label, value float64) {
 	if innerH <= 0 {
-		return render.MinSize, render.MinSize
+		return flowLabelMin, flowLabelMin
 	}
 	need := s.Body*flowLabelShare + s.Title*flowValueShare
 	if need > float64(innerH) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -20,6 +21,29 @@ import (
 
 // Name is the plugin name pages use, e.g. paperboy/text.
 const Name = "paperboy"
+
+// The status bar and the battery gauge take their minimum lengths from the
+// body text (ADR 0208). Each share reproduces the former absolute value at a
+// body of 16 px, so the 100 % output stays the same. Only the one-pixel floor
+// is a deliberate fixed token: a gap or an icon never vanishes.
+const (
+	minInkPx = 1
+
+	minBarInnerShare = 4.0 / 16.0  // 4 px at body 16
+	minGapShare      = 2.0 / 16.0  // 2 px at body 16
+	chipPaddingShare = 3.0 / 16.0  // 3 px at body 16
+	minTitleShare    = 24.0 / 16.0 // 24 px at body 16
+	chipInsetShare   = 2.0 / 16.0  // 2 px at body 16
+	iconWidthShare   = 4.0 / 16.0  // 4 px at body 16
+	iconHeightShare  = 3.0 / 16.0  // 3 px at body 16
+	statusRowShare   = 12.0 / 16.0 // 12 px at body 16
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
 
 // Plugin implements plugin.Handler and plugin.Valuer.
 type Plugin struct{}
@@ -164,33 +188,49 @@ func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	a := w.Arg()
 	b := img.Rect
 	pad := w.Layout.PaddingPx
-	if b.Dy()-2*pad < 4 || b.Dx()-2*pad < 4 {
+	body := req.TextPx(w)
+	innerH := b.Dy() - 2*pad
+	minInner := bodyPx(body, minBarInnerShare)
+	if innerH < minInner || b.Dx()-2*pad < minInner {
 		return plugin.TooSmall(w)
 	}
 	title, items, battery := statusBarContent(req, a)
 	if message := a.String("message", ""); message != "" {
-		return drawStatusBarMessage(w, img, title, items, battery, message)
+		return drawStatusBarMessage(w, img, title, items, battery, message, body)
 	}
 	left := b.Min.X + pad
 	right := b.Max.X - pad
 	available := right - left
-	size := float64(b.Dy()) * 0.5
-	// All text shares one size. A crowded status bar steps the size down, so the
-	// title and the right group stay equal and readable.
+	size := fitStatusBarSize(title, items, battery, available, b.Dy(), innerH, body)
+	gap := statusBarGap(body, size)
+	baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
+	drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, innerH, body)
+	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
+		max(right-left, 1), color.Black, render.Left)
+	return nil
+}
+
+// fitStatusBarSize returns the one text size of the bar. All text shares one
+// size; a crowded status bar steps it down, so the title and the right group
+// stay equal and readable. The gap follows the body text, so the bar keeps the
+// same branch at 100 % and 200 % (ADR 0208).
+func fitStatusBarSize(title string, items []string, battery *plugin.BatteryStatus, available, barHeight, innerHeight int, body float64) float64 {
+	size := float64(barHeight) * 0.5
 	for {
-		gap := max(2, int(size*0.5))
-		total := render.Measure(title, size, true) + statusBarRightWidth(items, battery, size, gap, b.Dy()-2*pad)
+		gap := statusBarGap(body, size)
+		total := render.Measure(title, size, true) + statusBarRightWidth(items, battery, size, gap, innerHeight)
 		if len(items) == 0 && battery == nil || total <= available || size <= render.MinSize {
 			break
 		}
 		size--
 	}
-	gap := max(2, int(size*0.5))
-	baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
-	drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad)
-	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
-		max(right-left, 1), color.Black, render.Left)
-	return nil
+	return size
+}
+
+// statusBarGap is the space between the parts of the bar: half the text size,
+// with a floor that follows the body text (2 px at body 16).
+func statusBarGap(body, size float64) int {
+	return max(bodyPx(body, minGapShare), int(size*0.5))
 }
 
 // statusBarContent builds the title, the right group and the battery reading.
@@ -246,11 +286,11 @@ func statusBarRightWidth(items []string, battery *plugin.BatteryStatus, size flo
 }
 
 // drawStatusBarRight draws the battery gauge and the right group.
-func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, baseline int, size float64, gap int, items []string, battery *plugin.BatteryStatus, warn bool, minX, innerHeight int) {
+func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, baseline int, size float64, gap int, items []string, battery *plugin.BatteryStatus, warn bool, minX, innerHeight int, body float64) {
 	if battery != nil {
 		iconH := min(capHeight(size), float64(innerHeight))
 		iconW := int(iconH * 2)
-		if iconW >= 4 && int(iconH) >= 3 && *right-iconW-gap > minX {
+		if iconW >= bodyPx(body, iconWidthShare) && int(iconH) >= bodyPx(body, iconHeightShare) && *right-iconW-gap > minX {
 			r := image.Rect(*right-iconW, baseline-int(iconH), *right, baseline)
 			gauge := batteryGauge(battery)
 			if warn {
@@ -267,7 +307,7 @@ func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, base
 
 // drawStatusBarMessage lays the message inline after the title when it fits.
 // Otherwise the whole bar turns into the message (ADR 0196).
-func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title string, items []string, battery *plugin.BatteryStatus, message string) error {
+func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title string, items []string, battery *plugin.BatteryStatus, message string, body float64) error {
 	a := w.Arg()
 	b := img.Rect
 	pad := w.Layout.PaddingPx
@@ -275,12 +315,12 @@ func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title str
 	right := b.Max.X - pad
 	available := right - left
 	size := float64(b.Dy()) * 0.5
-	gap := max(2, int(size*0.5))
-	chipPad := max(3, int(size*0.3))
+	gap := statusBarGap(body, size)
+	chipPad := max(bodyPx(body, chipPaddingShare), int(size*0.3))
 	messageWidth := render.Measure(message, size, false) + 2*chipPad
 	rightWidth := statusBarRightWidth(items, battery, size, gap, b.Dy()-2*pad)
 	titleWidth := render.Measure(title, size, true)
-	minTitle := min(titleWidth, max(24, render.Measure("…", size, true)))
+	minTitle := min(titleWidth, max(bodyPx(body, minTitleShare), render.Measure("…", size, true)))
 	// The message keeps its full text. It never shrinks or truncates to keep
 	// the title or the right group. When the full message does not fit, the
 	// whole bar becomes the message.
@@ -288,14 +328,14 @@ func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title str
 		baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
 		titleMax := available - messageWidth - rightWidth - 2*gap
 		chipX := left + min(titleWidth, titleMax) + gap
-		drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad)
+		drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad, body)
 		render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true}, titleMax, color.Black, render.Left)
-		inset := max(2, b.Dy()/10)
+		inset := max(bodyPx(body, chipInsetShare), b.Dy()/10)
 		chip := image.Rect(chipX, b.Min.Y+inset, chipX+messageWidth, b.Max.Y-inset)
 		if chip.Empty() {
 			chip = b
 		}
-		fillRoundedChip(img, chip, max(2, min(chip.Dy()/3, int(size*0.4))))
+		fillRoundedChip(img, chip, max(bodyPx(body, chipInsetShare), min(chip.Dy()/3, int(size*0.4))))
 		render.Text(img, message, chip.Min.X+chipPad, baseline, render.Style{Size: size, Bold: false}, chip.Dx()-2*chipPad, color.White, render.Left)
 		return nil
 	}

@@ -31,7 +31,7 @@ func TestMonthTitles(t *testing.T) {
 
 func TestMonthBlocks(t *testing.T) {
 	cell := image.Rect(10, 20, 50, 80)
-	blocks := monthBlocks(cell, 3, 8, 4, 2)
+	blocks := monthBlocks(cell, 3, 8, 4, 2, 3)
 	if len(blocks) != 3 {
 		t.Fatalf("three events = %v", blocks)
 	}
@@ -50,7 +50,7 @@ func TestMonthBlocks(t *testing.T) {
 		}
 	}
 	// At most four blocks, and the width stays inside the cell.
-	blocks = monthBlocks(cell, 6, 100, 4, 2)
+	blocks = monthBlocks(cell, 6, 100, 4, 2, 3)
 	if len(blocks) != 4 {
 		t.Errorf("six events = %v", blocks)
 	}
@@ -59,7 +59,7 @@ func TestMonthBlocks(t *testing.T) {
 			t.Errorf("block %v does not fit", b)
 		}
 	}
-	if got := monthBlocks(cell, 0, 8, 4, 2); len(got) != 0 {
+	if got := monthBlocks(cell, 0, 8, 4, 2, 3); len(got) != 0 {
 		t.Errorf("no events = %v", got)
 	}
 }

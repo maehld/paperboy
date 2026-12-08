@@ -13,11 +13,44 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-// minNarrowHeight is the smallest stacked cell that can still hold a label and
-// a value. A cell at the declared minimum of 120x60 has less room after the
-// page padding, so this stays below that; Tiles drops lines and shrinks the
-// value on its own.
-const minNarrowHeight = 32
+// The minimum cell sizes follow the body text, so the same logical cell takes
+// the same branch at 100 % and 200 % (ADR 0208). The shares reproduce the
+// former fixed pixels at a body of 16 px.
+const (
+	// minWidthShare is the narrowest cell that holds a label and a value, in
+	// body text heights. It is 80 px at a body of 16 px.
+	minWidthShare = 5
+	// minStackShare is the smallest stacked cell that can still hold a label
+	// and a value, in body text heights. It is 32 px at a body of 16 px, below
+	// the declared minimum of 120x60 after the page padding; Tiles drops lines
+	// and shrinks the value on its own.
+	minStackShare = 2
+	// minRowShare is the smallest row cell, in body text heights. It is 24 px
+	// at a body of 16 px.
+	minRowShare = 1.5
+	// minValueShare is the narrowest value column, in body text heights. It is
+	// 12 px at a body of 16 px, two glyphs at render.MinSize.
+	minValueShare = 0.75
+)
+
+// minCellWidth is the narrowest cell for the stacked and the row layout.
+func minCellWidth(s design.Scale) float64 { return s.Body * minWidthShare }
+
+// minStackHeight is the smallest stacked cell height.
+func minStackHeight(s design.Scale) float64 { return s.Body * minStackShare }
+
+// minRowHeight is the smallest row cell height.
+func minRowHeight(s design.Scale) float64 { return s.Body * minRowShare }
+
+// minValueWidth is the narrowest column for the large value. Two glyphs at
+// render.MinSize stay the readability floor; larger text needs a wider column.
+func minValueWidth(s design.Scale) float64 {
+	return max(2*render.MinSize, s.Body*minValueShare)
+}
+
+// wideRow reports whether a cell has the shape of the one-row layout: six
+// times wider than tall. The share belongs to the cell, so both scales agree.
+func wideRow(r image.Rectangle) bool { return r.Dx() > r.Dy()*6 }
 
 // Render draws the network status. The cell is either a stacked tile (2x2 and
 // 3x2) or one row with the value on the left and the status line on the right
@@ -61,7 +94,7 @@ func drawStatus(img *image.Paletted, b image.Rectangle, snap snapshot, wan bool,
 		status = snap.statusLine(wan, t)
 	}
 
-	if b.Dx() > b.Dy()*6 {
+	if wideRow(b) {
 		return drawRow(img, b, label, value, status, scale, w)
 	}
 	return drawStacked(img, b, label, value, status, scale, w)
@@ -72,7 +105,7 @@ func drawStatus(img *image.Paletted, b image.Rectangle, snap snapshot, wan bool,
 // scale: the label keeps at most a quarter of the height, and the value stays
 // above the label while the status line still fits.
 func drawStacked(img *image.Paletted, b image.Rectangle, label, value, status string, s design.Scale, w plugin.WidgetRequest) error {
-	if b.Dx() < 80 || b.Dy() < minNarrowHeight {
+	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minStackHeight(s) {
 		return plugin.TooSmall(w)
 	}
 	if maxLabel := float64(b.Dy()) * 0.24; s.Detail > maxLabel {
@@ -100,7 +133,7 @@ func drawStacked(img *image.Paletted, b image.Rectangle, label, value, status st
 // drawRow draws one row: the label and the large value on the left, the status
 // line on the right. A 6x1 cell has no room for the stacked layout.
 func drawRow(img *image.Paletted, b image.Rectangle, label, value, status string, s design.Scale, w plugin.WidgetRequest) error {
-	if b.Dx() < 80 || b.Dy() < 24 {
+	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minRowHeight(s) {
 		return plugin.TooSmall(w)
 	}
 	gap := max(w.Layout.PaddingPx, 4)
@@ -117,7 +150,7 @@ func drawRow(img *image.Paletted, b image.Rectangle, label, value, status string
 	if statusW > 0 {
 		valueMaxX = b.Max.X - statusW - gap
 	}
-	if valueMaxX-valueX < render.MinSize*2 {
+	if float64(valueMaxX-valueX) < minValueWidth(s) {
 		return plugin.TooSmall(w)
 	}
 
@@ -151,7 +184,7 @@ func drawWAN(img *image.Paletted, b image.Rectangle, snap snapshot, wanEnabled b
 	if !wanEnabled {
 		return fmt.Errorf("the wan widget needs wan: true in the plugin config")
 	}
-	if b.Dx() < 80 || b.Dy() < 24 {
+	if float64(b.Dx()) < minCellWidth(s) || float64(b.Dy()) < minRowHeight(s) {
 		return plugin.TooSmall(w)
 	}
 	label := t("Internet", "Internet")
@@ -188,7 +221,7 @@ func drawWAN(img *image.Paletted, b image.Rectangle, snap snapshot, wanEnabled b
 		details = append(details, snap.wan.WANIP)
 	}
 
-	if b.Dx() > b.Dy()*6 {
+	if wideRow(b) {
 		status := snap.wan.ISPName
 		if note != "" {
 			status = note

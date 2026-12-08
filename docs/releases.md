@@ -64,10 +64,12 @@ Format 5 uses logical pixels and a display text scale ([ADR 0208](adr/0208-the-l
 A format 4 instance snapshots `config/` under `state/migrations/v4-<stamp>/`; a v3 instance uses `v3-<stamp>/`. The migration writes `format: 5` and changes each image display type once:
 
 ```text
-text_scale_new = round((text_scale_old or 1) × ppi / 72, 2)
+text_scale_new = clamp(round((text_scale_old or 1) × ppi / 72, 2), 0.5, 10)
 ```
 
-The new factor keeps the old text pixels. The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page, turns a numeric `style.divider` into `true`, and removes every cell `style` block. The pages keep their content and their grid.
+The new factor keeps the old text pixels when it lies in 0.5 to 10.0. `ppi` accepts 20 to 1000, so the conversion clamps a factor outside that range: 20 ppi yields 0.5 and 800 ppi yields 10. The report names every clamp.
+
+The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page. A positive numeric `style.divider` becomes `true`; `divider: 0` and `divider: null` mean no divider and go. The migration removes every cell `style` block. The pages keep their content and their grid. `--dry-run` converts and loads a staged copy, so it reports the same errors as the real run.
 
 A new image type without `text_scale` uses 100 %. The editor suggests `ppi / 72` with a *use* action. A rollback is a copy of the snapshot back to `config/`, with the old server.
 

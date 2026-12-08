@@ -159,15 +159,15 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 		}
 		totals = t
 	}
-	if img.Rect.Dx() < 260 || img.Rect.Dy() < 120 {
+	base := e.req.TextPx(w)
+	if img.Rect.Dx() < scaledLength(base, balanceCellWidthShare) || img.Rect.Dy() < scaledLength(base, balanceCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 240 || b.Dy() < 100 {
+	if b.Dx() < scaledLength(base, balanceBoxWidthShare) || b.Dy() < scaledLength(base, balanceBoxHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	left, right := e.balanceRows(totals)
-	base := e.req.TextPx(w)
 	gray := render.Levels(img.Palette) > 2
 	H := float64(b.Dy())
 	W := float64(b.Dx())
@@ -177,7 +177,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 	rows := max(len(left), len(right))
 	totalH := headSz * 1.9
 	rowH := (H - headH - totalH - 2) / float64(rows)
-	if rowH < 18 {
+	if rowH < float64(scaledLength(base, balanceRowShare)) {
 		return plugin.TooSmall(w)
 	}
 	labelSz := math.Min(rowH*0.30, base*0.90)

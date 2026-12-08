@@ -9,6 +9,22 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The prices list keeps render.MinSize as the documented readability floor and
+// takes its column shares from the body text, so 100 % and 200 % choose the
+// same branch (ADR 0208).
+const (
+	// listFloor is the smallest list height that still holds one row.
+	listFloor = render.MinSize
+	// rowFloor is the smallest row: the text with a little air above and below.
+	rowFloor = render.MinSize * 1.3
+	// nameDistanceShare is the name column in body text above which the
+	// distance column stays: 2.5 × BodyPx, 40 px at a body of 16 px.
+	nameDistanceShare = 2.5
+	// nameShare is the smallest name column in body text: 1.25 × BodyPx,
+	// 20 px at a body of 16 px.
+	nameShare = 1.25
+)
+
 // prices lists the nearest stations: name and open state left, distance and
 // price right. The cheapest row is bold.
 func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
@@ -30,7 +46,7 @@ func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
 	base := f.req.TextPx(w)
 	head := min(base*0.9, float64(b.Dy())*0.16)
 	top := b.Min.Y + int(head*1.5)
-	if b.Max.Y-top < render.MinSize {
+	if b.Max.Y-top < listFloor {
 		return plugin.TooSmall(w)
 	}
 	rowH := float64(b.Max.Y-top) / float64(n)
@@ -39,7 +55,7 @@ func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
 		n = min(n, len(list))
 		rowH = float64(b.Max.Y-top) / float64(n)
 	}
-	if n < 1 || rowH < render.MinSize*1.3 {
+	if n < 1 || rowH < rowFloor {
 		return plugin.TooSmall(w)
 	}
 
@@ -51,11 +67,11 @@ func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
 	distW := render.Measure("99,9 km", nameSize, false)
 	nameW := b.Dx() - priceW - distW - 2*gap
 	showDist := true
-	if nameW < 40 {
+	if float64(nameW) < nameDistanceShare*base {
 		showDist = false
 		nameW = b.Dx() - priceW - gap
 	}
-	if nameW < 20 {
+	if float64(nameW) < nameShare*base {
 		return plugin.TooSmall(w)
 	}
 

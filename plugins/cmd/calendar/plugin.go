@@ -1059,6 +1059,40 @@ var monthNames = map[string][12]string{
 	"en": {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"},
 }
 
+// The month grid takes its minimum size, the width that keeps a title line
+// and its event bars from the page's body text, so the same logical cell picks
+// the same branch at 100 % and 200 % (ADR 0208). The shares reproduce the old
+// pixels at a body of 16 px.
+const (
+	monthMinWidthShare     = 4.375 // 70 px
+	monthMinHeightShare    = 3.75  // 60 px
+	monthTitleWidthShare   = 3.125 // 50 px
+	monthBarMinWidthShare  = 0.625 // 10 px
+	monthBarMaxWidthShare  = 1.25  // 20 px
+	monthBarMinHeightShare = 0.25  // 4 px
+	monthBarMaxHeightShare = 0.75  // 12 px
+	monthBarGapShare       = 0.125 // 2 px
+)
+
+// Deliberate pixels: a bar and the gap between two bars stay visible when a
+// narrow cell cannot hold the scaled sizes.
+const (
+	monthBarMinPx = 2
+	monthBarGapPx = 1
+)
+
+// The day cell inset and the gate below the day number follow the body text
+// like the bars. At a body of 16 px they are the former 3 and 2 px.
+const (
+	monthInsetShare = 3.0 / 16 // 3 px
+	monthAvailShare = 2.0 / 16 // 2 px
+)
+
+// bodyPx rounds a share of the page's base text to whole pixels.
+func bodyPx(body, share float64) int {
+	return int(math.Round(body * share))
+}
+
 // monthEvent is one event of a day cell: its title and whether it has ended.
 type monthEvent struct {
 	title string
@@ -1083,15 +1117,15 @@ func monthTitles(events []monthEvent, room int, more bool) (shown []monthEvent, 
 }
 
 // monthBlocks returns one block per event at the bottom left of a day cell, in
-// a row, at most four.
-func monthBlocks(cell image.Rectangle, count, w, h, gap int) []image.Rectangle {
+// a row, at most four. inset keeps the blocks off the cell border.
+func monthBlocks(cell image.Rectangle, count, w, h, gap, inset int) []image.Rectangle {
 	n := min(count, 4)
 	if n <= 0 {
 		return nil
 	}
-	w = max(min(w, (cell.Dx()-6-(n-1)*gap)/n), 2)
-	y := cell.Max.Y - 3 - h
-	x := cell.Min.X + 3
+	w = max(min(w, (cell.Dx()-2*inset-(n-1)*gap)/n), monthBarMinPx)
+	y := cell.Max.Y - inset - h
+	x := cell.Min.X + inset
 	out := make([]image.Rectangle, 0, n)
 	for range n {
 		out = append(out, image.Rect(x, y, x+w, y+h))
@@ -1100,13 +1134,24 @@ func monthBlocks(cell image.Rectangle, count, w, h, gap int) []image.Rectangle {
 	return out
 }
 
+// monthBars returns the width, height and gap of the event bars in a day cell.
+// The bars follow the body text, so a doubled page keeps the same bar count.
+// avail caps the height that is left under the day number.
+func monthBars(cell image.Rectangle, avail int, body float64) (w, h, gap int) {
+	w = min(max(cell.Dx()/4, bodyPx(body, monthBarMinWidthShare)), bodyPx(body, monthBarMaxWidthShare))
+	h = min(min(max(cell.Dy()/7, bodyPx(body, monthBarMinHeightShare)), bodyPx(body, monthBarMaxHeightShare)), avail)
+	gap = max(h/3, bodyPx(body, monthBarGapShare))
+	return w, h, gap
+}
+
 // month draws the current month as a grid from Monday to Sunday. Today is
 // inverted; days with events show their titles when the cell is tall enough,
 // otherwise one block per event at the bottom left, side by side.
 func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	pad := w.Layout.PaddingPx
 	area := img.Rect.Inset(pad)
-	if area.Dx() < 70 || area.Dy() < 60 {
+	body := req.TextPx(w)
+	if float64(area.Dx()) < body*monthMinWidthShare || float64(area.Dy()) < body*monthMinHeightShare {
 		return plugin.TooSmall(w)
 	}
 	now := p.now.In(p.loc)
@@ -1139,7 +1184,8 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 		render.Text(img, name, cx, headTop+headH*75/100, render.Style{Size: float64(headH) * 0.8, Bold: true, Shrink: true},
 			cellW-2, color.Black, render.Center)
 	}
-	render.HLine(img, x0, gridTop-1, x0+gridW, 2)
+	pen := design.NewPen(w.Layout.RulePx)
+	render.HLine(img, x0, gridTop-1, x0+gridW, pen.Frame)
 
 	evs, err := p.eventsFor(w)
 	if err != nil {
@@ -1147,8 +1193,10 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 	}
 	byDay := p.eventsByDay(evs, gridStart, weeks*7)
 	numSize := min(float64(cellH)*0.32, float64(cellW)*0.42)
-	scale := design.NewScale(req.TextPx(w), cellH)
-	lineSize := max(min(float64(cellH)*0.22, scale.Micro), req.TextPx(w)*0.4, render.MinSize)
+	scale := design.NewScale(body, cellH)
+	lineSize := max(min(float64(cellH)*0.22, scale.Micro), body*0.4, render.MinSize)
+	inset := bodyPx(body, monthInsetShare)
+	availGate := bodyPx(body, monthAvailShare)
 	for i := range weeks * 7 {
 		day := gridStart.AddDate(0, 0, i)
 		c, r := i%7, i/7
@@ -1159,7 +1207,7 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 		inMonth := day.Month() == now.Month()
 		num := fmt.Sprint(day.Day())
 		numX := cell.Min.X + 4
-		numBase := cell.Min.Y + int(numSize) + 3
+		numBase := cell.Min.Y + int(numSize) + inset
 		ink := color.Color(color.Black)
 		if day.Equal(today) {
 			box := image.Rect(cell.Min.X+1, cell.Min.Y+1, cell.Min.X+render.Measure(num, numSize, true)+8, cell.Min.Y+int(numSize)+7)
@@ -1175,35 +1223,33 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 		if len(evs) == 0 || !inMonth {
 			continue
 		}
-		top := numBase + 3
-		room := (cell.Max.Y - 2 - top) / int(lineSize*1.15)
-		if w.Arg().Bool("titles", true) && room >= 1 && cellW >= 50 {
+		top := numBase + inset
+		room := (cell.Max.Y - availGate - top) / int(lineSize*1.15)
+		if w.Arg().Bool("titles", true) && room >= 1 && cellW >= bodyPx(body, monthTitleWidthShare) {
 			shown, hidden := monthTitles(evs, room, w.Arg().Bool("more", true))
 			for j, t := range shown {
-				base := top + (j+1)*int(lineSize*1.15) - 2
-				render.TextAt(img, render.Ellipsize(t.title, lineSize, false, cell.Dx()-6), cell.Min.X+3, base, lineSize, false, color.Black, render.Left)
+				base := top + (j+1)*int(lineSize*1.15) - availGate
+				render.TextAt(img, render.Ellipsize(t.title, lineSize, false, cell.Dx()-2*inset), cell.Min.X+inset, base, lineSize, false, color.Black, render.Left)
 			}
 			if hidden > 0 {
-				base := top + (len(shown)+1)*int(lineSize*1.15) - 2
-				render.TextAt(img, fmt.Sprintf("+%d", hidden), cell.Min.X+3, base, lineSize, true, color.Black, render.Left)
+				base := top + (len(shown)+1)*int(lineSize*1.15) - availGate
+				render.TextAt(img, fmt.Sprintf("+%d", hidden), cell.Min.X+inset, base, lineSize, true, color.Black, render.Left)
 			}
 			continue
 		}
 		// Without room for titles: one block per event, side by side at the
 		// bottom. The number of blocks shows how many events the day has.
-		avail := cell.Max.Y - 3 - top
-		if avail < 2 {
+		avail := cell.Max.Y - inset - top
+		if avail < availGate {
 			continue
 		}
 		blocks := min(len(evs), 4)
-		bw := min(max(cell.Dx()/4, 10), 20)
-		bh := min(min(max(cell.Dy()/7, 4), 12), avail)
-		gap := max(bh/3, 2)
-		if blocks*bw+(blocks-1)*gap > cell.Dx()-6 {
-			gap = 1
-			bw = max((cell.Dx()-6-(blocks-1))/blocks, 2)
+		bw, bh, gap := monthBars(cell, avail, body)
+		if blocks*bw+(blocks-1)*gap > cell.Dx()-2*inset {
+			gap = monthBarGapPx
+			bw = max((cell.Dx()-2*inset-(blocks-1)*gap)/blocks, monthBarMinPx)
 		}
-		for j, block := range monthBlocks(cell, blocks, bw, bh, gap) {
+		for j, block := range monthBlocks(cell, blocks, bw, bh, gap, inset) {
 			if j < len(evs) && evs[j].past {
 				if levels > 2 {
 					render.FillColor(img, block, render.DarkGray)
@@ -1216,10 +1262,10 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 		}
 	}
 	for c := 0; c <= cols; c++ {
-		render.VLine(img, x0+c*cellW, gridTop, gridTop+weeks*cellH, 1)
+		render.VLine(img, x0+c*cellW, gridTop, gridTop+weeks*cellH, pen.Hairline)
 	}
 	for r := 1; r <= weeks; r++ {
-		render.HLine(img, x0, gridTop+r*cellH, x0+gridW, 1)
+		render.HLine(img, x0, gridTop+r*cellH, x0+gridW, pen.Hairline)
 	}
 	return nil
 }

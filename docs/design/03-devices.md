@@ -24,7 +24,7 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 
 The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `text_scale`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
 
-`text_scale` is the factor of the 16 logical-pixel base text. The default is 1.0 (100 %) and the range is 0.5 to 10.0. The file stores only the factor; there is no view distance field and no stored default scale. An image type without the key uses 100 % ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+`text_scale` is the factor of the 16 logical-pixel base text. The default is 1.0 (100 %) and the range is 0.5 to 10.0. The file stores only the factor; there is no view distance field and no stored default scale. An image type without the key uses 100 %. The format 5 migration clamps a converted factor to this range, and `ppi` accepts 20 to 1000 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 
 `ppi` is hardware only. It converts pixels to millimetres and suggests the scale. It is not in the widget rendering path ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 

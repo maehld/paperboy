@@ -77,6 +77,30 @@ func TestValuesFallsBackToAList(t *testing.T) {
 	}
 }
 
+// The tile minimum width follows the body text: 72 px at 100 % and 144 px at
+// 200 %. The same logical cell therefore takes the same branch.
+func TestValuesTileWidthFollowsTheBodyScale(t *testing.T) {
+	const height = 40
+	for _, tc := range []struct {
+		name     string
+		body     float64
+		minWidth int
+	}{
+		{"100 %", 16, 72},
+		{"200 %", 32, 144},
+	} {
+		s := NewScale(tc.body, height)
+		wide := image.Rect(0, 0, tc.minWidth*2, height)
+		if l, ok := tileLayout(wide, 4, s); !ok || !l.tiles {
+			t.Errorf("%s: a tile of %d px did not fit: %+v ok=%v", tc.name, tc.minWidth, l, ok)
+		}
+		narrow := image.Rect(0, 0, tc.minWidth*2-1, height)
+		if l, ok := tileLayout(narrow, 4, s); ok {
+			t.Errorf("%s: a tile below %d px still used tiles: %+v", tc.name, tc.minWidth, l)
+		}
+	}
+}
+
 func TestValuesDropsFromTheBottom(t *testing.T) {
 	s := NewScale(20, 200)
 	facts := valueFacts(6)
@@ -163,47 +187,66 @@ func TestValuesRule(t *testing.T) {
 	}
 }
 
-func TestValuesFitThePilotDisplays(t *testing.T) {
+func TestValuesFitThePilotCellsAtBothScales(t *testing.T) {
 	displays := []struct {
 		name string
-		base float64
 		cell image.Rectangle
 	}{
-		{"Sticky", 52, image.Rect(0, 0, 800, 151)},
-		{"e1001", 39, image.Rect(0, 0, 800, 164)},
-		{"e1003", 80, image.Rect(0, 0, 1872, 498)},
+		{"Sticky", image.Rect(0, 0, 800, 151)},
+		{"e1001", image.Rect(0, 0, 800, 164)},
+		{"e1003", image.Rect(0, 0, 1872, 498)},
 	}
 	columns := map[int]int{4: 2, 6: 3, 8: 4}
 	for _, d := range displays {
-		s := NewScale(d.base, d.cell.Dy())
-		for _, n := range []int{4, 6, 8} {
-			p, ok := fitValues(d.cell, valueFacts(n), s, ValuesOptions{})
-			if !ok {
-				t.Fatalf("%s: %d facts did not fit", d.name, n)
+		for _, body := range []float64{16, 32} {
+			cell := d.cell
+			if body > 16 {
+				cell = image.Rect(0, 0, cell.Dx()*2, cell.Dy()*2)
 			}
-			if len(p.facts) != n {
-				t.Fatalf("%s: %d of %d facts fit", d.name, len(p.facts), n)
-			}
-			if !p.layout.tiles || p.layout.cols != columns[n] || p.layout.rows != 2 {
-				t.Fatalf("%s: %d facts use %+v", d.name, n, p.layout)
-			}
-			cw, ch := d.cell.Dx()/p.layout.cols, d.cell.Dy()/p.layout.rows
-			insetX := max(gap(p.labelSize), 2)
-			insetY := max(gap(p.valueSize)/3, 1)
-			needH := lineHeight(p.labelSize) + gap(p.labelSize) + int(math.Round(p.valueSize*1.05))
-			if ch-2*insetY < needH {
-				t.Fatalf("%s: %d facts overlap vertically: %d < %d", d.name, n, ch-2*insetY, needH)
-			}
-			for _, f := range p.facts {
-				size := p.valueSize
-				if f.Text {
-					size = p.textSize
+			s := NewScale(body, cell.Dy())
+			for _, n := range []int{4, 6, 8} {
+				p, ok := fitValues(cell, valueFacts(n), s, ValuesOptions{})
+				if !ok {
+					t.Fatalf("%s at %v: %d facts did not fit", d.name, body, n)
 				}
-				if render.Measure(f.Value, size, true) > cw-2*insetX {
-					t.Fatalf("%s: %d facts overlap horizontally: %q", d.name, n, f.Value)
+				if len(p.facts) != n {
+					t.Fatalf("%s at %v: %d of %d facts fit", d.name, body, len(p.facts), n)
+				}
+				if !p.layout.tiles || p.layout.cols != columns[n] || p.layout.rows != 2 {
+					t.Fatalf("%s at %v: %d facts use %+v", d.name, body, n, p.layout)
+				}
+				cw, ch := cell.Dx()/p.layout.cols, cell.Dy()/p.layout.rows
+				insetX := max(gap(p.labelSize), 2)
+				insetY := max(gap(p.valueSize)/3, 1)
+				needH := lineHeight(p.labelSize) + gap(p.labelSize) + int(math.Round(p.valueSize*1.05))
+				if ch-2*insetY < needH {
+					t.Fatalf("%s at %v: %d facts overlap vertically: %d < %d", d.name, body, n, ch-2*insetY, needH)
+				}
+				for _, f := range p.facts {
+					size := p.valueSize
+					if f.Text {
+						size = p.textSize
+					}
+					if render.Measure(f.Value, size, true) > cw-2*insetX {
+						t.Fatalf("%s at %v: %d facts overlap horizontally: %q", d.name, body, n, f.Value)
+					}
 				}
 			}
 		}
+	}
+}
+
+// A migrated Sticky page has a body of 52.4 px. Its 800 x 151 cell drops the
+// last two of eight facts, because the tile minimum width no longer fits four
+// columns. At a body of 16 px the same cell keeps all eight.
+func TestValuesAtMigratedStickyBody(t *testing.T) {
+	s := NewScale(52.4, 151)
+	p, ok := fitValues(image.Rect(0, 0, 800, 151), valueFacts(8), s, ValuesOptions{})
+	if !ok {
+		t.Fatal("no fact fitted")
+	}
+	if len(p.facts) != 6 {
+		t.Fatalf("%d facts fit at a body of 52.4 px, want 6", len(p.facts))
 	}
 }
 

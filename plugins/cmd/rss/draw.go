@@ -11,6 +11,28 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// Shares of the base text for the widget layouts. They reproduce the former
+// integer pixels at a body of 16 px and keep their branch when the body and
+// the cell double (ADR 0208). The base text comes from the type scale, which
+// keeps render.MinSize as the readability floor.
+const (
+	titleRowShare  = 0.95 // the title line of a feed row
+	lineRowShare   = 0.75 // a meta or summary line of a feed row
+	headerGapShare = 0.2  // between the header rule and the first row
+	// headlineShare is the share of the room below the meta line that the
+	// headline title takes, up to the hero role. headlineLead is the pitch of
+	// one title line in its own size; the drawing and the line count use it
+	// together.
+	headlineShare = 0.32
+	headlineLead  = 1.02
+	// The headline caps its title at a count of lines: three with a summary,
+	// four without. A count does not follow the scale.
+	headlineLinesWithSummary = 3
+	headlineLines            = 4
+	// inkFloor is the least room that a share of the text keeps: one pixel.
+	inkFloor = 1
+)
+
 // Render draws the feed list or the headline.
 func (p *rss) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	switch w.Widget {
@@ -36,8 +58,8 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
-	base := max(req.TextPx(w), render.MinSize)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
+	base := scale.Body
 	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	now := p.now(req)
@@ -52,59 +74,35 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		render.Text(img, title, inner.Min.X, inner.Min.Y+int(size), render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		inner.Min.Y += int(size * 1.6)
 		render.HLine(img, inner.Min.X, inner.Min.Y, inner.Max.X, rule)
-		inner.Min.Y += rule + max(int(base*0.2), 2)
+		inner.Min.Y += rule + headerGap(base)
 	}
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
+	if len(list) == 0 {
+		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, inner.Min.Y+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		return nil
+	}
 
 	metaSize := scale.Tiny
-	metaStep := int(metaSize * 1.45)
 	sumSize := scale.Tiny
-	sumStep := int(sumSize * 1.45)
+	lineStep := int(base * lineRowShare)
 	summaries := w.Arg().Bool("summary", false)
 	metaOn := mode != "none" || source
 
-	row := int(base * 0.95)
-	if metaOn {
-		row += metaStep
-	}
-	if summaries {
-		row += sumStep
-	}
-	rows := inner.Dy() / row
-	if limit := w.Arg().Int("items", 0); limit > 0 {
-		rows = min(rows, limit)
-	}
-	rows = min(rows, len(list))
-	if rows < 1 {
-		if len(list) == 0 {
-			render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, inner.Min.Y+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
-			return nil
-		}
-		rows = 1
-	}
-
-	// All titles share one size: the largest that fits every visible title,
-	// down to 0.7 of the base text; longer ones get an ellipsis.
-	titleSize := scale.Body
-	for titleSize > scale.Micro && !titlesFit(list[:rows], titleSize, inner.Dx()) {
-		titleSize--
-	}
-	titleH := int(titleSize * 0.95)
-	row = inner.Dy() / rows
-	need := titleH + boolInt(metaOn)*metaStep
-	if summaries {
-		need += sumStep
-	}
-	withSummary := summaries && row >= need
+	fit := layoutFeed(inner, scale, list, metaOn, summaries, w.Arg().Int("items", 0))
+	rows := fit.rows
+	titleSize := fit.title
+	titleH := int(titleSize * titleRowShare)
+	row := inner.Dy() / rows
+	withSummary := fit.summary
 
 	y := inner.Min.Y
 	for i := 0; i < rows; i++ {
 		e := list[i]
-		contentH := titleH + boolInt(metaOn)*metaStep
+		contentH := titleH + boolInt(metaOn)*lineStep
 		if withSummary {
-			contentH += sumStep
+			contentH += lineStep
 		}
 		if i > 0 {
 			render.HLine(img, inner.Min.X, y, inner.Max.X, rule)
@@ -115,12 +113,12 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		if metaOn {
 			meta := p.entryMeta(e, now, mode, req, source)
 			if meta != "" {
-				baseline += metaStep
+				baseline += lineStep
 				render.Text(img, meta, inner.Min.X, baseline, render.Style{Size: metaSize}, inner.Dx(), muted, render.Left)
 			}
 		}
 		if withSummary && e.Summary != "" {
-			baseline += sumStep
+			baseline += lineStep
 			render.Text(img, render.Ellipsize(e.Summary, sumSize, false, inner.Dx()), inner.Min.X, baseline, render.Style{Size: sumSize}, inner.Dx(), muted, render.Left)
 		}
 		y += row
@@ -142,14 +140,13 @@ func (p *rss) renderHeadline(req *plugin.Request, w plugin.WidgetRequest, img *i
 	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
+	scale := design.NewScale(req.TextPx(w), inner.Dy())
+	base := scale.Body
 	if len(list) == 0 {
-		base := max(req.TextPx(w), render.MinSize)
 		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, inner.Min.Y+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 	e := list[0]
-	base := max(req.TextPx(w), render.MinSize)
-	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	muted := design.Muted(img)
 
 	meta := strings.ToUpper(e.Source)
@@ -165,33 +162,20 @@ func (p *rss) renderHeadline(req *plugin.Request, w plugin.WidgetRequest, img *i
 	}
 	room := inner.Dy() - int(metaSize*1.7)
 
-	// The title grows with the cell, up to four lines; with a summary it
-	// keeps one line of room free for it.
-	capLines := 4
-	if w.Arg().Bool("summary", true) && e.Summary != "" {
-		capLines = 3
-	}
-	size := min(scale.Hero, float64(room)*0.32)
-	size = max(size, scale.Body)
-	var lines []string
-	for {
-		maxLines := min(max(room/(int(size*1.05)+1), 1), capLines)
-		lines = wrapLines(e.Title, size, true, inner.Dx(), maxLines)
-		if len(lines) <= maxLines || size <= base {
-			break
-		}
-		size -= 2
-	}
-	for _, line := range lines {
-		next := y + int(size*1.02)
+	// The title grows with the cell, up to the hero role. With a summary it
+	// keeps a line of room free for it.
+	summary := w.Arg().Bool("summary", true) && e.Summary != ""
+	fit := fitHeadline(room, scale, summary)
+	for _, line := range wrapLines(e.Title, fit.size, true, inner.Dx(), fit.maxLines) {
+		next := y + int(fit.size*headlineLead)
 		if next > inner.Max.Y {
 			break
 		}
 		y = next
-		render.Text(img, line, inner.Min.X, y, render.Style{Size: size, Bold: true}, inner.Dx(), render.Black, render.Left)
+		render.Text(img, line, inner.Min.X, y, render.Style{Size: fit.size, Bold: true}, inner.Dx(), render.Black, render.Left)
 	}
 
-	if w.Arg().Bool("summary", true) && e.Summary != "" {
+	if summary {
 		ssize := scale.Tiny
 		step := int(ssize * 1.35)
 		y += int(base * 0.35)
@@ -328,6 +312,73 @@ func titlesFit(list []entry, size float64, width int) bool {
 		}
 	}
 	return true
+}
+
+// feedRowPitch is the natural pitch of a feed row: the title line plus one
+// line for the meta and the summary each. The shares reproduce the former
+// integer steps at a body of 16 px (15, 27 and 39 px) and double with the
+// body, so a doubled cell keeps its row count. design.RowPitch fits one line
+// of text, but a feed row stacks up to three, so the widget keeps its own
+// pitch.
+func feedRowPitch(base float64, lines int) int {
+	return max(int(base*(titleRowShare+lineRowShare*float64(lines))), inkFloor)
+}
+
+// feedLayout is the row layout of the feed widget.
+type feedLayout struct {
+	rows    int
+	title   float64
+	summary bool
+}
+
+// layoutFeed fits a non-empty feed list into inner. All titles share one
+// size: the largest that fits every visible title, down to the micro role.
+// The pitch and the title size follow the base text, so the same logical cell
+// keeps its rows, its titles and its summary at 100 % and 200 %.
+func layoutFeed(inner image.Rectangle, scale design.Scale, list []entry, meta, summaries bool, limit int) feedLayout {
+	lines := boolInt(meta) + boolInt(summaries)
+	rows := inner.Dy() / feedRowPitch(scale.Body, lines)
+	if limit > 0 {
+		rows = min(rows, limit)
+	}
+	rows = min(rows, len(list))
+	if rows < 1 {
+		rows = 1
+	}
+	title := scale.Body
+	for title > scale.Micro && !titlesFit(list[:rows], title, inner.Dx()) {
+		title--
+	}
+	need := int(title*titleRowShare) + lines*int(scale.Body*lineRowShare)
+	row := inner.Dy() / rows
+	return feedLayout{rows: rows, title: title, summary: summaries && row >= need}
+}
+
+// headerGap is the space between the header rule and the first row.
+func headerGap(base float64) int {
+	return max(int(base*headerGapShare), inkFloor)
+}
+
+// headlineFit is the title size and line count of the headline widget.
+type headlineFit struct {
+	size     float64
+	maxLines int
+}
+
+// fitHeadline returns the title size and the lines it may use in a cell with
+// room pixels below the meta line. The size follows the room and the type
+// scale; the line count uses the same pitch as the drawing, so it matches the
+// lines that fit. A doubled cell with a doubled body gets the same lines at
+// twice the pixel size.
+func fitHeadline(room int, scale design.Scale, summary bool) headlineFit {
+	capLines := headlineLines
+	if summary {
+		capLines = headlineLinesWithSummary
+	}
+	size := max(min(scale.Hero, float64(room)*headlineShare), scale.Body)
+	step := max(int(size*headlineLead), inkFloor)
+	maxLines := min(max(room/step, 1), capLines)
+	return headlineFit{size: size, maxLines: maxLines}
 }
 
 // timeMode validates the widget's time arg.

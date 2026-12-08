@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -382,4 +383,114 @@ func TestWidgets(t *testing.T) {
 	if err := f.Render(f.req, plugin.WidgetRequest{Widget: "missing"}, render.NewCanvas(10, 10, 2)); err == nil {
 		t.Error("unknown widget accepted")
 	}
+}
+
+// TestPricesScaleWithTheBody renders the same logical prices cell at 100 % and
+// 200 %. Both keep three rows and drop the distance column, because the name
+// column shares follow the body text: the 150 px cell at a body of 16 px and
+// the doubled 300 px cell at 32 px leave the name on the same side of
+// 2.5 × BodyPx (ADR 0208).
+func TestPricesScaleWithTheBody(t *testing.T) {
+	f := testFuel()
+	f.cur = []station{
+		{ID: "a", Name: "A", Dist: 0.8, Diesel: price{1.659, true}},
+		{ID: "b", Name: "B", Dist: 1.2, Open: true, Diesel: price{1.679, true}},
+		{ID: "c", Name: "C", Dist: 2.4, Open: true, Diesel: price{1.699, true}},
+	}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		padding, rule int
+	}{
+		{"100 %", 150, 200, 16, 4, 1},
+		{"200 %", 300, 400, 32, 8, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: "prices",
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.height},
+					BodyPx: tc.body, PaddingPx: tc.padding, RulePx: tc.rule},
+				Args: map[string]any{"fuel": "diesel"}}
+			img := render.NewCanvas(tc.width, tc.height, 2)
+			if err := f.Render(f.req, w, img); err != nil {
+				t.Fatal(err)
+			}
+			inner := image.Rect(tc.padding, tc.padding, tc.width-tc.padding, tc.height-tc.padding)
+			if rules := ruleRows(img, inner); rules != 2 {
+				t.Errorf("%d row rules, want 2 for three stations", rules)
+			}
+			// The short names stay left and the price stays right, so ink in
+			// the middle of the cell is the distance column.
+			middle := image.Rect(tc.width*2/5, 0, tc.width*3/5, tc.height)
+			if n := inkWithoutRules(img, middle, inner); n != 0 {
+				t.Errorf("distance column drawn: %d ink pixels in the middle", n)
+			}
+		})
+	}
+}
+
+// TestPricesThinNameColumnScalesWithTheBody drops a cell whose name column is
+// below 1.25 × BodyPx. The 70 px cell at 100 % leaves 17 px. The doubled
+// 140 px cell at 200 % leaves 31 px, below the 40 px floor, so both answer
+// TooSmall.
+func TestPricesThinNameColumnScalesWithTheBody(t *testing.T) {
+	f := testFuel()
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		padding, rule int
+	}{
+		{"100 %", 70, 200, 16, 4, 1},
+		{"200 %", 140, 400, 32, 8, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: "prices",
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.height},
+					BodyPx: tc.body, PaddingPx: tc.padding, RulePx: tc.rule},
+				Args: map[string]any{"fuel": "diesel"}}
+			if err := f.Render(f.req, w, render.NewCanvas(tc.width, tc.height, 2)); !errors.Is(err, plugin.ErrTooSmall) {
+				t.Errorf("err = %v, want ErrTooSmall", err)
+			}
+		})
+	}
+}
+
+// ruleRows counts the groups of full-width black rows in inner.
+func ruleRows(img *image.Paletted, inner image.Rectangle) int {
+	n, inRule := 0, false
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		full := fullRow(img, inner, y)
+		if full && !inRule {
+			n++
+		}
+		inRule = full
+	}
+	return n
+}
+
+// inkWithoutRules counts the black pixels in r, but skips the full-width rules.
+func inkWithoutRules(img *image.Paletted, r, inner image.Rectangle) int {
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		if fullRow(img, inner, y) {
+			continue
+		}
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == 0 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// fullRow reports whether every pixel of the inner width is black at y.
+func fullRow(img *image.Paletted, inner image.Rectangle, y int) bool {
+	for x := inner.Min.X; x < inner.Max.X; x++ {
+		if img.ColorIndexAt(x, y) != 0 {
+			return false
+		}
+	}
+	return true
 }

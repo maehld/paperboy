@@ -103,14 +103,15 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 		return loadErr
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 160 || b.Dy() < 36 {
+	body := req.TextPx(w)
+	if b.Dx() < bodyPx(body, minRangesWidthShare) || b.Dy() < bodyPx(body, minRangesHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	days := w.Arg().Int("days", 14)
 	if days < agpMinDays || days > agpMaxDays {
 		return fmt.Errorf("days: %d is outside %d..%d", days, agpMinDays, agpMaxDays)
 	}
-	scale := design.NewScale(req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	shares, covered := rangeShares(rs, req.Now, days, l, req.Lang())
 	if len(shares) == 0 {
 		design.Notice(img, b, req.T("keine Daten", "no data"), scale)
@@ -121,10 +122,10 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 	labelSize := max(min(scale.Micro, float64(b.Dy())*0.22), render.MinSize)
 
 	// A short cell keeps the bar and the legend; the page names the context.
-	body := b
-	if b.Dy() >= 78 {
+	area := b
+	if b.Dy() >= bodyPx(body, rangesTitleHeightShare) {
 		name := req.T("Zeit in Bereichen", "Time in ranges")
-		if b.Dx() < 400 {
+		if b.Dx() < bodyPx(body, rangesWideShare) {
 			name = req.T("Bereiche", "Ranges")
 		}
 		title := fmt.Sprintf("%s · %s", name, daysLabel(req, covered, days))
@@ -133,33 +134,34 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 			render.Left, b.Dx()-unitW-int(titleSize*0.6))
 		render.TextAt(img, l.unit, b.Max.X, b.Min.Y+int(titleSize), min(titleSize*0.8, fitted*0.8),
 			false, mid, render.Right)
-		body = image.Rect(b.Min.X, b.Min.Y+int(titleSize*1.7), b.Max.X, b.Max.Y)
+		area = image.Rect(b.Min.X, b.Min.Y+int(titleSize*1.7), b.Max.X, b.Max.Y)
 	}
 
 	// A wide cell lies the bar down, a tall one stands it up.
 	if b.Dx() >= b.Dy() {
-		rangesBar(img, body, shares, labelSize)
+		rangesBar(img, area, shares, labelSize, body)
 	} else {
-		rangesColumn(img, body, shares, labelSize)
+		rangesColumn(img, area, shares, labelSize, body)
 	}
 	return nil
 }
 
 // rangesBar draws the ranges as a bar with the legend below it. The legend
 // wraps when the cell is not wide enough for one row.
-func rangesBar(img *image.Paletted, body image.Rectangle, shares []rangeShare, size float64) {
-	cols := min(len(shares), max(body.Dx()/110, 1))
+func rangesBar(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) {
+	cols := min(len(shares), max(area.Dx()/bodyPx(body, rangesLegendColumnShare), 1))
 	rows := (len(shares) + cols - 1) / cols
-	size = legendSize(shares, cols, body.Dx(), size)
+	size = legendSize(shares, cols, area.Dx(), size)
 	legendH := int(float64(rows) * size * 1.8)
-	room := image.Rect(body.Min.X, body.Min.Y, body.Max.X, body.Max.Y-legendH)
-	if room.Dy() < 12 {
+	room := image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Max.Y-legendH)
+	if room.Dy() < bodyPx(body, minRangesRoomShare) {
 		return
 	}
-	barH := min(max(int(float64(body.Dy())*0.32), 14), 44)
+	barH := min(max(int(float64(area.Dy())*0.32), bodyPx(body, minRangesBarHeightShare)),
+		bodyPx(body, maxRangesBarHeightShare))
 	barH = min(barH, room.Dy())
 	top := room.Min.Y + (room.Dy()-barH)/2
-	bar := image.Rect(body.Min.X, top, body.Max.X, top+barH)
+	bar := image.Rect(area.Min.X, top, area.Max.X, top+barH)
 
 	cum := 0.0
 	x := bar.Min.X
@@ -180,8 +182,8 @@ func rangesBar(img *image.Paletted, body image.Rectangle, shares []rangeShare, s
 	rowH := float64(legendH) / float64(rows)
 	for row := 0; row < rows; row++ {
 		list := shares[row*cols : min((row+1)*cols, len(shares))]
-		x := body.Min.X + max((body.Dx()-legendRowWidth(list, size))/2, 0)
-		baseline := body.Max.Y - legendH + int(float64(row)*rowH+rowH*0.72)
+		x := area.Min.X + max((area.Dx()-legendRowWidth(list, size))/2, 0)
+		baseline := area.Max.Y - legendH + int(float64(row)*rowH+rowH*0.72)
 		for _, s := range list {
 			rangeLegend(img, x, baseline, s, size)
 			x += legendWidth(s, size) + legendEntryGap(size)
@@ -191,12 +193,14 @@ func rangesBar(img *image.Paletted, body image.Rectangle, shares []rangeShare, s
 
 // rangesColumn draws the ranges as a column with the legend beside it. The
 // high end sits on top, like a value axis.
-func rangesColumn(img *image.Paletted, body image.Rectangle, shares []rangeShare, size float64) {
-	barW := min(max(int(float64(body.Dx())*0.22), 16), 56)
-	gap := max(int(size*0.8), 8)
-	bar := image.Rect(body.Min.X, body.Min.Y, body.Min.X+barW, body.Max.Y)
-	legend := image.Rect(bar.Max.X+gap, body.Min.Y, body.Max.X, body.Max.Y)
-	if legend.Dx() < 40 || bar.Dy() < 5*len(shares) {
+func rangesColumn(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) {
+	barW := min(max(int(float64(area.Dx())*0.22), bodyPx(body, minRangesBarWidthShare)),
+		bodyPx(body, maxRangesBarWidthShare))
+	gap := max(int(size*0.8), bodyPx(body, rangesColumnGapShare))
+	bar := image.Rect(area.Min.X, area.Min.Y, area.Min.X+barW, area.Max.Y)
+	legend := image.Rect(bar.Max.X+gap, area.Min.Y, area.Max.X, area.Max.Y)
+	if legend.Dx() < bodyPx(body, minRangeLegendWidthShare) ||
+		bar.Dy() < bodyPx(body, rangeLegendRowShare)*len(shares) {
 		return
 	}
 

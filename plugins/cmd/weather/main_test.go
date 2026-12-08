@@ -442,6 +442,247 @@ func TestRenderWidgets(t *testing.T) {
 	}
 }
 
+// The sun and the moon keep their former minimums at a body of 16 px, so the
+// 100 % output stays the same, and double them at 32 px.
+func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body float64
+		mark int
+		arc  int
+		ink  int
+	}{
+		{"100 %", 16, 8, 4, 2},
+		{"200 %", 32, 16, 8, 4},
+	} {
+		for _, share := range []struct {
+			name  string
+			value float64
+		}{
+			{"moon glyph", moonGlyphShare},
+			{"moon text column", moonColumnShare},
+			{"sun glyph", sunGlyphShare},
+			{"sun arc span", sunSpanShare},
+		} {
+			if got := bodyPx(tc.body, share.value); got != tc.mark {
+				t.Errorf("%s at %s = %d, want %d", share.name, tc.name, got, tc.mark)
+			}
+		}
+		if got := bodyPx(tc.body, sunArcHeightShare); got != tc.arc {
+			t.Errorf("sun arc height at %s = %d, want %d", tc.name, got, tc.arc)
+		}
+		if got := bodyPx(tc.body, inkShare); got != tc.ink {
+			t.Errorf("ink token at %s = %d, want %d", tc.name, got, tc.ink)
+		}
+	}
+	// A gap follows the text size and never drops below the ink token. Both
+	// terms count at a body of 16 px, so the gap doubles exactly.
+	for _, tc := range []struct {
+		name       string
+		body, size float64
+		want       int
+	}{
+		{"gap at 100 %", 16, 16, 2},
+		{"gap at 200 %", 32, 32, 4},
+		{"floor at 100 %", 16, 8, 2},
+		{"floor at 200 %", 32, 16, 4},
+	} {
+		if got := gapPx(tc.body, tc.size); got != tc.want {
+			t.Errorf("%s = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The sun and the moon take the same branch for the same logical cell at
+// 100 % and 200 %. The sun rejects a cell whose arc is too narrow and too
+// flat; the old absolute eight and four pixels let the doubled cell draw. The
+// moon keeps a gap that doubles with the body, so both cells draw.
+func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+
+	for _, tc := range []struct {
+		name          string
+		widget        string
+		width, height int
+		pad, rule     int
+		body          float64
+	}{
+		{"sun at 100 %", "sun", 50, 42, 4, 1, 16},
+		{"sun at 200 %", "sun", 100, 84, 8, 2, 32},
+	} {
+		wr := plugin.WidgetRequest{Widget: tc.widget, Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+			BodyPx:    tc.body,
+			PaddingPx: tc.pad,
+			RulePx:    tc.rule,
+		}}
+		err := p.Render(req, wr, render.NewCanvas(tc.width, tc.height, 4))
+		if !errors.Is(err, plugin.ErrTooSmall) {
+			t.Errorf("%s: error = %v, want ErrTooSmall", tc.name, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name          string
+		widget        string
+		width, height int
+		pad, rule     int
+		body          float64
+	}{
+		{"moon at 100 %", "moon", 28, 20, 4, 1, 16},
+		{"moon at 200 %", "moon", 56, 40, 8, 2, 32},
+	} {
+		wr := plugin.WidgetRequest{Widget: tc.widget, Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+			BodyPx:    tc.body,
+			PaddingPx: tc.pad,
+			RulePx:    tc.rule,
+		}}
+		if err := p.Render(req, wr, render.NewCanvas(tc.width, tc.height, 4)); err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+// TestSunAndMoonFollowTheBodyScale renders the same page at 100 % on 800 × 480
+// and at 200 % on 1600 × 960. Both scales take the drawing branch, double every
+// edge of the ink and keep the same parts: the sun its arc with the label and
+// the times, the moon its glyph and the text column.
+func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+
+	scales := []struct {
+		name          string
+		width, height int
+		pad, rule     int
+		body          float64
+	}{
+		{"100 %", 800, 480, 8, 1, 16},
+		{"200 %", 1600, 960, 16, 2, 32},
+	}
+	for _, widget := range []string{"sun", "moon"} {
+		t.Run(widget, func(t *testing.T) {
+			var imgs []*image.Paletted
+			var boxes []image.Rectangle
+			var inks []int
+			for _, sc := range scales {
+				img := render.NewCanvas(sc.width, sc.height, 4)
+				wr := plugin.WidgetRequest{Widget: widget, Layout: plugin.Layout{
+					Cell:      plugin.CellSize{Width: sc.width, Height: sc.height},
+					BodyPx:    sc.body,
+					PaddingPx: sc.pad,
+					RulePx:    sc.rule,
+				}}
+				if err := p.Render(req, wr, img); err != nil {
+					t.Fatalf("%s at %s: %v", widget, sc.name, err)
+				}
+				box, ok := inkBox(img)
+				if !ok {
+					t.Fatalf("%s at %s drew nothing", widget, sc.name)
+				}
+				imgs = append(imgs, img)
+				boxes = append(boxes, box)
+				inks = append(inks, countInk(img))
+			}
+
+			// Every edge of the ink lands at twice the pixel offset.
+			for _, e := range []struct {
+				name         string
+				small, large int
+			}{
+				{"left", boxes[0].Min.X, boxes[1].Min.X},
+				{"top", boxes[0].Min.Y, boxes[1].Min.Y},
+				{"right", boxes[0].Max.X, boxes[1].Max.X},
+				{"bottom", boxes[0].Max.Y, boxes[1].Max.Y},
+			} {
+				if d := math.Abs(float64(2*e.small - e.large)); d > 4 {
+					t.Errorf("%s edge moved by %v px: %d at 100 %%, %d at 200 %%", e.name, d, e.small, e.large)
+				}
+			}
+			if ratio := float64(inks[1]) / float64(inks[0]); ratio < 3.4 || ratio > 4.6 {
+				t.Errorf("the ink grew by %.2f, want about 4", ratio)
+			}
+
+			for i, sc := range scales {
+				// The sun keeps the daylight label above the arc and the
+				// local times below it. A centred polar note would leave the
+				// top and the bottom quarter empty.
+				if widget == "sun" {
+					if inkIn(imgs[i], image.Rect(sc.pad, 0, sc.width-sc.pad, sc.height/4)) == 0 {
+						t.Errorf("%s at %s: the daylight label is missing", widget, sc.name)
+					}
+					if inkIn(imgs[i], image.Rect(sc.pad, sc.height*3/4, sc.width-sc.pad, sc.height)) == 0 {
+						t.Errorf("%s at %s: the times are missing", widget, sc.name)
+					}
+				}
+				// The moon keeps the phase glyph on the left and the name
+				// with the illuminated share on the right.
+				if widget == "moon" {
+					if inkIn(imgs[i], image.Rect(sc.pad, 0, sc.width/2, sc.height)) == 0 {
+						t.Errorf("%s at %s: the glyph is missing", widget, sc.name)
+					}
+					if inkIn(imgs[i], image.Rect(sc.width/2, 0, sc.width-sc.pad, sc.height)) == 0 {
+						t.Errorf("%s at %s: the phase text is missing", widget, sc.name)
+					}
+				}
+			}
+		})
+	}
+}
+
+// inkBox returns the bounding box of the ink on a canvas.
+func inkBox(img *image.Paletted) (image.Rectangle, bool) {
+	minX, minY, maxX, maxY := img.Rect.Max.X, img.Rect.Max.Y, img.Rect.Min.X, img.Rect.Min.Y
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if int(img.ColorIndexAt(x, y)) == len(img.Palette)-1 {
+				continue
+			}
+			minX, minY = min(minX, x), min(minY, y)
+			maxX, maxY = max(maxX, x), max(maxY, y)
+		}
+	}
+	if maxX < minX || maxY < minY {
+		return image.Rectangle{}, false
+	}
+	return image.Rect(minX, minY, maxX+1, maxY+1), true
+}
+
+// inkIn counts the ink inside r.
+func inkIn(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := max(r.Min.Y, img.Rect.Min.Y); y < min(r.Max.Y, img.Rect.Max.Y); y++ {
+		for x := max(r.Min.X, img.Rect.Min.X); x < min(r.Max.X, img.Rect.Max.X); x++ {
+			if int(img.ColorIndexAt(x, y)) != len(img.Palette)-1 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // The legend of the hours widget names the fill patterns; `legend: false`
 // drops it on a cell that needs the room.
 func TestHoursLegendCanBeSwitchedOff(t *testing.T) {

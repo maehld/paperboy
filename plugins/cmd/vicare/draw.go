@@ -11,13 +11,42 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// minCellWidthShare and minCellHeightShare are the smallest inner cell that a
+// widget draws in, as multiples of the body text. At a body of 16 px they are
+// the former 40 × 24 px, so the 100 % output is unchanged; at 200 % the same
+// logical cell is twice as large (ADR 0208).
+const (
+	minCellWidthShare  = 2.5 // 40 px at body 16
+	minCellHeightShare = 1.5 // 24 px at body 16
+)
+
+// minCell returns the smallest inner cell for the body text. It rounds up, so
+// a cell that meets the share at 100 % also meets it at 200 %.
+func minCell(body float64) (width, height int) {
+	return int(math.Ceil(body * minCellWidthShare)), int(math.Ceil(body * minCellHeightShare))
+}
+
+// wideWidthShare and factsWidthShare are the smallest widths for two columns,
+// as multiples of the body text: 500 and 560 px at a body of 16 px. A doubled
+// cell at 200 % therefore keeps the same two-column branch (ADR 0208).
+const (
+	wideWidthShare  = 500.0 / 16.0
+	factsWidthShare = 560.0 / 16.0
+)
+
+// wideWidth reports whether a cell is wide enough for two columns.
+func wideWidth(b image.Rectangle, s design.Scale) bool {
+	return float64(b.Dx()) >= s.Body*wideWidthShare
+}
+
 // Render draws one widget on an image display.
 func (v *vicare) Render(_ *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
+	body := v.req.TextPx(w)
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 24 {
+	if minW, minH := minCell(body); b.Dx() < minW || b.Dy() < minH {
 		return plugin.TooSmall(w)
 	}
-	s := design.NewScale(v.req.TextPx(w), b.Dy())
+	s := design.NewScale(body, b.Dy())
 	rule := max(w.Layout.RulePx, 1)
 	switch w.Widget {
 	case "heating":
@@ -73,7 +102,7 @@ func (v *vicare) drawHeating(w plugin.WidgetRequest, img *image.Paletted, b imag
 	}
 	facts = keepKnown(facts)
 
-	if wide(b) {
+	if wide(b, s) {
 		left := image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dx()*40/100, b.Max.Y)
 		if !design.DrawHero(img, left, hero, s) {
 			return plugin.TooSmall(w)
@@ -227,7 +256,7 @@ func (v *vicare) drawOverview(w plugin.WidgetRequest, img *image.Paletted, b ima
 	facts = keepKnown(facts)
 	hero := design.Hero{Label: v.t("Außen", "Outside"), Value: value, Unit: "°C"}
 
-	if wide(b) && len(facts) > 0 {
+	if wide(b, s) && len(facts) > 0 {
 		left := image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dx()*40/100, b.Max.Y)
 		if !design.DrawHero(img, left, hero, s) {
 			return plugin.TooSmall(w)
@@ -246,7 +275,7 @@ func (v *vicare) drawOverview(w plugin.WidgetRequest, img *image.Paletted, b ima
 // ---- helpers ----
 
 // wide reports whether a cell is better used in two columns.
-func wide(b image.Rectangle) bool { return b.Dx() >= 500 && b.Dx() >= b.Dy()*2 }
+func wide(b image.Rectangle, s design.Scale) bool { return wideWidth(b, s) && b.Dx() >= b.Dy()*2 }
 
 // factsSize draws facts at a given type size. A side column beside a hero uses
 // the detail role, so a label and its value share the column.
@@ -263,7 +292,7 @@ func (v *vicare) factsSize(img *image.Paletted, b image.Rectangle, facts []fact,
 	cols := 1
 	// Two columns need room beside each other: the longest label and its
 	// value have to fit in one column.
-	if b.Dx() >= 560 && len(facts) > 2 && fit >= 2 {
+	if float64(b.Dx()) >= s.Body*factsWidthShare && len(facts) > 2 && fit >= 2 {
 		need := 0
 		for _, f := range facts {
 			need = max(need, render.Measure(f.label, size, false)+gap+render.Measure(f.value, size, true))
@@ -467,7 +496,7 @@ func (v *vicare) drawCurve(w plugin.WidgetRequest, img *image.Paletted, b image.
 	head := int(s.Detail * 0.95)
 	y := b.Min.Y + head
 	gap := int(s.Detail * 0.8)
-	isWide := b.Dx() >= 500
+	isWide := wideWidth(b, s)
 	mid, right, rightBold := outsideText, soll, true
 	if isWide {
 		mid, right, rightBold = curveText, outsideText, false

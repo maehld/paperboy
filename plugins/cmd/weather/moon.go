@@ -76,20 +76,21 @@ func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
-	scale := design.NewScale(w.req.TextPx(wr), b.Dy())
+	body := w.req.TextPx(wr)
+	scale := design.NewScale(body, b.Dy())
 	phase, illumination := moonPhase(w.req.Now)
 
 	size := min(b.Dy(), b.Dx()/2)
-	gap := max(int(scale.Body*0.18), 2)
+	gap := gapPx(body, scale.Body)
 	right := image.Rect(b.Min.X+size+gap, b.Min.Y, b.Max.X, b.Max.Y)
-	if size < 8 || right.Dx() < 8 {
+	if size < bodyPx(body, moonGlyphShare) || right.Dx() < bodyPx(body, moonColumnShare) {
 		return plugin.TooSmall(wr)
 	}
 	glyph := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()-size)/2+size)
 	icon(moonGlyphName(moonGlyphIndex(phase))).Draw(img, glyph, size*85/100, render.Center)
 
 	nameSize, shareSize := max(scale.Title, render.MinSize), max(scale.Body, render.MinSize)
-	lineGap := max(int(shareSize*0.18), 2)
+	lineGap := gapPx(body, shareSize)
 	top := b.Min.Y + (b.Dy()-(int(nameSize+shareSize)+lineGap))/2
 	render.Text(img, w.moonName(phase), right.Min.X+right.Dx()/2, top+int(nameSize*0.8), render.Style{
 		Size: nameSize, Bold: true, Shrink: true,

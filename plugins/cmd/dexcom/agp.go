@@ -140,14 +140,15 @@ func (d *dexcom) agpWidget(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		return loadErr
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 200 || b.Dy() < 110 {
+	body := req.TextPx(w)
+	if b.Dx() < bodyPx(body, minAGPWidthShare) || b.Dy() < bodyPx(body, minAGPHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	days := w.Arg().Int("days", 14)
 	if days < agpMinDays || days > agpMaxDays {
 		return fmt.Errorf("days: %d is outside %d..%d", days, agpMinDays, agpMaxDays)
 	}
-	scale := design.NewScale(req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	p := buildAGP(rs, req.Now, days, req.Location(), l)
 	if p.readings == 0 {
 		design.Notice(img, b, req.T("keine Daten", "no data"), scale)
@@ -159,7 +160,7 @@ func (d *dexcom) agpWidget(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	left := render.Measure(fmt.Sprintf("%.0f", l.max), labelSize, false) + 6
 	plot := image.Rect(b.Min.X+left, b.Min.Y+int(titleSize*1.6),
 		b.Max.X, b.Max.Y-int(labelSize*1.9))
-	if plot.Dx() < 60 || plot.Dy() < 40 {
+	if plot.Dx() < bodyPx(body, minAGPPlotWidthShare) || plot.Dy() < bodyPx(body, minAGPPlotHeightShare) {
 		return plugin.TooSmall(w)
 	}
 

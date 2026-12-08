@@ -23,6 +23,16 @@ const (
 	// reaches above the plot. The label sits 0.35 above its grid line and
 	// its ascent reaches 0.95 above the baseline.
 	trendAxisOverhang = 0.6
+	// trendLabelShare is the smallest title column in body text heights. It
+	// keeps the label readable beside a current value or a legend.
+	trendLabelShare = 2.5
+	// trendAxisGutterShare is the space between the value labels and the
+	// plot, in body text heights.
+	trendAxisGutterShare = 0.375
+	// trendTickGapShare is the space below the plot for the time ticks,
+	// relative to the axis size. trendTickGapMin keeps it visible.
+	trendTickGapShare = 0.27
+	trendTickGapMin   = 3
 )
 
 // SeriesStyle is how a trend series is drawn.
@@ -320,8 +330,8 @@ func planTrend(t Trend, r image.Rectangle, s Scale, yValues []float64, format fu
 			}
 			if t.Current != "" || p.legend {
 				// The title needs room for the value or the legend.
-				if p.labelRight < r.Min.X+40 {
-					p.labelRight = r.Min.X + 40
+				if p.labelRight < r.Min.X+trendLabelMin(s) {
+					p.labelRight = r.Min.X + trendLabelMin(s)
 				}
 			}
 			p.labelRight = min(p.labelRight, r.Max.X)
@@ -333,14 +343,14 @@ func planTrend(t Trend, r image.Rectangle, s Scale, yValues []float64, format fu
 			for _, v := range yValues {
 				p.leftW = max(p.leftW, render.Measure(format(v), axisSize, false))
 			}
-			p.leftW += 6
+			p.leftW += trendAxisGutter(s)
 			p.overhang = int(math.Ceil(axisSize * trendAxisOverhang))
 		}
 		p.axis = c.axis
 		p.ticks = c.ticks
 		switch {
 		case c.ticks:
-			p.bottom = lineHeight(axisSize) + 3
+			p.bottom = lineHeight(axisSize) + trendTickGap(axisSize)
 		case c.axis:
 			// The bottom value label still needs its descent below the plot.
 			p.bottom = p.overhang
@@ -366,6 +376,22 @@ func trendSizes(title, axis float64, height int) (float64, float64) {
 		axis = min(axis, capped*trendAxisShare)
 	}
 	return capped, max(axis, render.MinSize)
+}
+
+// trendLabelMin returns the smallest title column in pixels.
+func trendLabelMin(s Scale) int {
+	return int(math.Round(s.Body * trendLabelShare))
+}
+
+// trendAxisGutter returns the space between the value labels and the plot.
+func trendAxisGutter(s Scale) int {
+	return int(math.Round(s.Body * trendAxisGutterShare))
+}
+
+// trendTickGap returns the space below the plot for the time ticks. It never
+// falls below a visible three pixels.
+func trendTickGap(axisSize float64) int {
+	return max(int(math.Round(axisSize*trendTickGapShare)), trendTickGapMin)
 }
 
 // Extrema returns the lowest and the highest point of a series. A series

@@ -151,7 +151,7 @@ func TestFlowPeriodImage(t *testing.T) {
 			}
 			img := render.NewCanvas(792, 232, levels)
 			w := plugin.WidgetRequest{Widget: "flow",
-				Layout: plugin.Layout{Cell: plugin.CellSize{Width: 792, Height: 232}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+				Layout: plugin.Layout{Cell: plugin.CellSize{Width: 792, Height: 232}, PaddingPx: 8, RulePx: 1, BodyPx: 20},
 				Args:   map[string]any{"period": "today"}}
 			if err := e.Render(e.req, w, img); err != nil {
 				t.Fatalf("%s: %v", name, err)

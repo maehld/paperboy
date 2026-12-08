@@ -267,6 +267,116 @@ func TestRender(t *testing.T) {
 	}
 }
 
+// inkBox returns the bounding box of the non-white pixels inside r.
+func inkBox(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
+	var box image.Rectangle
+	found := false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == uint8(len(img.Palette)-1) {
+				continue
+			}
+			p := image.Rect(x, y, x+1, y+1)
+			if !found {
+				box, found = p, true
+			} else {
+				box = box.Union(p)
+			}
+		}
+	}
+	return box, found
+}
+
+// inkCount counts the non-white pixels inside r.
+func inkCount(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != uint8(len(img.Palette)-1) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// layoutWidget builds the comic widget for a cell and a body text size.
+func layoutWidget(width, height, pad int, body float64, args map[string]any) plugin.WidgetRequest {
+	return plugin.WidgetRequest{Widget: "comic", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: width, Height: height}, PaddingPx: pad, RulePx: 1, BodyPx: body}, Args: args}
+}
+
+// TestRenderScalesWithTheBody draws the comic with title and alt text on
+// 800 × 480 at 100 % and on 1600 × 960 at 200 %. Both choose the drawing
+// branch and show the title, the comic and the alt text at twice the size.
+func TestRenderScalesWithTheBody(t *testing.T) {
+	srv, _ := server(t, "latest.json")
+	x, req := start(t, plugin.Values{"base": srv.URL}, func(...string) {})
+	args := map[string]any{"title": true, "alt": true}
+	boxes := map[string]image.Rectangle{}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		pad           int
+	}{
+		{"100 %", 800, 480, 16, 8},
+		{"200 %", 1600, 960, 32, 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := render.NewCanvas(tc.width, tc.height, 4)
+			if err := x.Render(req, layoutWidget(tc.width, tc.height, tc.pad, tc.body, args), img); err != nil {
+				t.Fatal(err)
+			}
+			box, ok := inkBox(img, img.Rect)
+			if !ok {
+				t.Fatal("nothing drawn")
+			}
+			boxes[tc.name] = box
+			// The title sits above the comic and the alt text below it.
+			titleBand := image.Rect(tc.pad, tc.pad, tc.width-tc.pad, tc.pad+int(tc.body*1.5))
+			if inkCount(img, titleBand) == 0 {
+				t.Error("the title is missing")
+			}
+			altBand := image.Rect(tc.pad, tc.height-tc.pad-int(tc.body*0.8), tc.width-tc.pad, tc.height-tc.pad)
+			if inkCount(img, altBand) == 0 {
+				t.Error("the alt text is missing")
+			}
+		})
+	}
+	small, large := boxes["100 %"], boxes["200 %"]
+	if large.Dx() < 2*small.Dx()-2 || large.Dx() > 2*small.Dx()+2 ||
+		large.Dy() < 2*small.Dy()-2 || large.Dy() > 2*small.Dy()+2 {
+		t.Errorf("ink %v at 200 %% is not twice the ink %v at 100 %%", large, small)
+	}
+}
+
+// TestRenderCellMinimumFollowsTheBody checks the smallest comic cell after the
+// padding: 4 px at 100 % and 8 px at 200 %. The larger scale never draws a
+// comic that the smaller one rejects.
+func TestRenderCellMinimumFollowsTheBody(t *testing.T) {
+	srv, _ := server(t, "latest.json")
+	x, req := start(t, plugin.Values{"base": srv.URL}, func(...string) {})
+	for _, tc := range []struct {
+		name     string
+		cell     int
+		body     float64
+		pad      int
+		tooSmall bool
+	}{
+		{"4 px at 100 %", 20, 16, 8, false},
+		{"3 px at 100 %", 19, 16, 8, true},
+		{"8 px at 200 %", 40, 32, 16, false},
+		{"7 px at 200 %", 39, 32, 16, true},
+	} {
+		img := render.NewCanvas(tc.cell, tc.cell, 4)
+		err := x.Render(req, layoutWidget(tc.cell, tc.cell, tc.pad, tc.body, nil), img)
+		if got := errors.Is(err, plugin.ErrTooSmall); got != tc.tooSmall {
+			t.Errorf("%s: ErrTooSmall = %v, want %v (error %v)", tc.name, got, tc.tooSmall, err)
+		}
+	}
+}
+
 func TestRenderViaProtocol(t *testing.T) {
 	srv, _ := server(t, "latest.json")
 	x, req := start(t, plugin.Values{"base": srv.URL}, func(...string) {})

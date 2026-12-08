@@ -14,11 +14,12 @@ const (
 	// signStale is the state of a missing or old reading. The other states are
 	// the level strings of level(): "", "low", "high" and "urgent".
 	signStale = "stale"
-
-	// minSign is the smallest smiley that stays readable. The glucose widget
-	// drops the sign below it and keeps the value.
-	minSign = 24
 )
+
+// minSign is the smallest smiley that stays readable. It follows the body text
+// (24 px at a body of 16 px). The glucose widget drops the sign below it and
+// keeps the value.
+func minSign(body float64) int { return bodyPx(body, minSignShare) }
 
 // signState maps the reading to the sign. A missing or stale reading wins over
 // the level, so the sign never shows a current value that the page no longer
@@ -138,8 +139,8 @@ func rasterSign(img *image.Paletted, r image.Rectangle, s signShape, c color.Col
 // drawSign draws one state. A happy face means the reading is in the range, a
 // sad face means it is above or below it, and the urgent low has an O-mouth.
 // The smiley is an outline or filled, as the page selected.
-func drawSign(img *image.Paletted, r image.Rectangle, state string, solid bool, c color.Color) {
-	if r.Dx() < minSign || r.Dy() < minSign {
+func drawSign(img *image.Paletted, r image.Rectangle, state string, solid bool, c color.Color, body float64) {
+	if min := minSign(body); r.Dx() < min || r.Dy() < min {
 		return
 	}
 	switch state {

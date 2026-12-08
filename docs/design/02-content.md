@@ -59,8 +59,9 @@ floored at 8 px. The padding and the rule follow the capped text.
 
 A page and a cell carry no text size, padding or rule. They cannot override the
 layout, because one page serves several display types. The format 5 migration
-removes the old point fields. `style.divider: true` draws the lines between
-cells at `rule_px`.
+removes the old point fields and clamps the converted `text_scale` to 0.5 to
+10.0. `style.divider: true` draws the lines between cells at `rule_px`; a
+numeric divider becomes `true` only when it is positive.
 
 A widget declares its sizes as spans of the 6 × 8 reference grid, so an author places cells without knowing the panel. That reference grid is a fraction vocabulary, not a density. A span of 3 × 4 means half the width and half the height, and the shipped plugins use halves and quarters.
 

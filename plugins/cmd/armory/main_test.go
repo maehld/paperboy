@@ -391,12 +391,231 @@ func TestRenderTooSmall(t *testing.T) {
 	}
 }
 
+// layoutScale is one text scale of the parity tests. The cell, the body text,
+// the padding and the rule grow together.
+type layoutScale struct {
+	name   string
+	factor int
+	body   float64
+	pad    int
+}
+
+var layoutScales = []layoutScale{
+	{"100 %", 1, 16, 8},
+	{"200 %", 2, 32, 16},
+}
+
+// TestLayoutParity renders every widget on its cell at 100 % and on the
+// doubled cell at 200 % and checks that both pick the same branch and show the
+// same sections.
+func TestLayoutParity(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	type section struct {
+		name           string
+		x0, y0, x1, y1 int
+	}
+	cases := []struct {
+		widget        string
+		width, height int
+		sections      []section
+	}{
+		{"character", 533, 480, []section{
+			{"render", 2, 10, 50, 90},
+			{"profile", 60, 2, 98, 40},
+			{"item level", 60, 60, 98, 98},
+		}},
+		{"portrait", 400, 480, []section{{"render", 20, 5, 80, 95}}},
+		{"stats", 480, 280, []section{
+			{"profile", 2, 2, 98, 45},
+			{"item level", 2, 55, 98, 98},
+		}},
+		{"mythic", 267, 240, []section{{"score", 10, 10, 90, 90}}},
+		{"raid", 267, 240, []section{{"rows", 2, 5, 98, 98}}},
+		{"gear", 800, 480, []section{
+			{"left column", 2, 2, 45, 98},
+			{"right column", 55, 2, 98, 98},
+		}},
+	}
+	for _, tc := range cases {
+		for _, sc := range layoutScales {
+			t.Run(tc.widget+"/"+sc.name, func(t *testing.T) {
+				w := plugin.WidgetRequest{
+					Widget: tc.widget,
+					Layout: plugin.Layout{
+						Cell:      plugin.CellSize{Width: tc.width * sc.factor, Height: tc.height * sc.factor},
+						PaddingPx: sc.pad, RulePx: sc.factor, BodyPx: sc.body,
+					},
+				}
+				req := request(w)
+				req.Page = plugin.PageInfo{Width: 800 * sc.factor, Height: 480 * sc.factor}
+				if err := a.Prepare(req); err != nil {
+					t.Fatal(err)
+				}
+				img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
+				if err := a.Render(req, w, img); err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range tc.sections {
+					if inkIn(img, part(img.Rect, s.x0, s.y0, s.x1, s.y1)) == 0 {
+						t.Errorf("the %s section did not draw", s.name)
+					}
+				}
+			})
+		}
+	}
+	// The content gates show the same details and gear columns at both scales.
+	t.Run("content gates", func(t *testing.T) {
+		c, err := a.character(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := request()
+		for _, tc := range []struct {
+			name    string
+			width   int // at body 16
+			details int
+			columns int
+		}{
+			{"achievements below the gate", 199, 0, 1},
+			{"achievements at the gate", 200, 1, 1},
+			{"last seen below the gate", 239, 1, 1},
+			{"last seen at the gate", 240, 2, 1},
+			{"gear below the second column", 399, 2, 1},
+			{"gear at the second column", 400, 2, 2},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for _, sc := range layoutScales {
+					width := tc.width * sc.factor
+					if got := len(characterDetails(c, req, width, sc.body)); got != tc.details {
+						t.Errorf("%s: %d details, want %d", sc.name, got, tc.details)
+					}
+					if got := gearColumns(width, sc.body); got != tc.columns {
+						t.Errorf("%s: %d columns, want %d", sc.name, got, tc.columns)
+					}
+				}
+			})
+		}
+
+		// A narrow gear cell keeps one column at both scales and fills the
+		// height. Two columns at 200 % would leave the bottom empty.
+		for _, sc := range layoutScales {
+			w := plugin.WidgetRequest{
+				Widget: "gear",
+				Layout: plugin.Layout{
+					Cell:      plugin.CellSize{Width: 266 * sc.factor, Height: 480 * sc.factor},
+					PaddingPx: sc.pad, RulePx: sc.factor, BodyPx: sc.body,
+				},
+			}
+			req := request(w)
+			if err := a.Prepare(req); err != nil {
+				t.Fatal(err)
+			}
+			img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
+			if err := a.Render(req, w, img); err != nil {
+				t.Fatal(err)
+			}
+			if inkIn(img, part(img.Rect, 2, 80, 98, 98)) == 0 {
+				t.Errorf("%s: the items leave the bottom empty, so the cell uses two columns", sc.name)
+			}
+		}
+	})
+}
+
+// part returns the rectangle that covers the given percentages of r.
+func part(r image.Rectangle, x0, y0, x1, y1 int) image.Rectangle {
+	return image.Rect(
+		r.Min.X+r.Dx()*x0/100, r.Min.Y+r.Dy()*y0/100,
+		r.Min.X+r.Dx()*x1/100, r.Min.Y+r.Dy()*y1/100)
+}
+
+// TestMinimumsFollowTheBody renders the smallest cell and one pixel below it
+// at 100 % and at 200 %: the same logical cell draws at twice the pixels and
+// is rejected at both scales when it drops below the minimum.
+func TestMinimumsFollowTheBody(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	cases := []struct {
+		widget        string
+		width, height int // the inner minimum at a body of 16 px
+	}{
+		{"character", 160, 120},
+		{"portrait", 80, 80},
+		{"stats", 160, 80},
+		{"mythic", 110, 80},
+		{"raid", 110, 80},
+		{"gear", 160, 90},
+	}
+	for _, tc := range cases {
+		for _, sc := range layoutScales {
+			render := func(t *testing.T, width, height int) error {
+				w := plugin.WidgetRequest{
+					Widget: tc.widget,
+					Layout: plugin.Layout{
+						Cell:      plugin.CellSize{Width: width + 2*sc.pad, Height: height + 2*sc.pad},
+						PaddingPx: sc.pad, RulePx: sc.factor, BodyPx: sc.body,
+					},
+				}
+				req := request(w)
+				if err := a.Prepare(req); err != nil {
+					t.Fatal(err)
+				}
+				img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
+				return a.Render(req, w, img)
+			}
+			t.Run(tc.widget+"/"+sc.name+"/minimum", func(t *testing.T) {
+				if err := render(t, tc.width*sc.factor, tc.height*sc.factor); err != nil {
+					t.Fatalf("the minimum cell was rejected: %v", err)
+				}
+			})
+			t.Run(tc.widget+"/"+sc.name+"/too small", func(t *testing.T) {
+				err := render(t, tc.width*sc.factor-1, tc.height*sc.factor)
+				if err == nil || !strings.Contains(err.Error(), "cell too small") {
+					t.Fatalf("want ErrTooSmall, got %v", err)
+				}
+			})
+		}
+	}
+}
+
+// TestMinimumsScaleWithTheBody keeps the former pixels at a body of 16 px and
+// doubles them at 32 px, so a doubled cell picks the same branch.
+func TestMinimumsScaleWithTheBody(t *testing.T) {
+	cases := []struct {
+		name  string
+		share float64
+		px    int
+	}{
+		{"card width", cardMinWidthShare, 160},
+		{"card height", cardMinHeightShare, 120},
+		{"card text column", cardTextMinShare, 60},
+		{"card side strip", cardSideMinShare, 24},
+		{"portrait side", portraitMinShare, 80},
+		{"stats width", statsMinWidthShare, 160},
+		{"stats height", statsMinHeightShare, 80},
+		{"hero width", heroMinWidthShare, 110},
+		{"hero height", heroMinHeightShare, 80},
+		{"gear width", gearMinWidthShare, 160},
+		{"gear height", gearMinHeightShare, 90},
+		{"achievements width", achievementsMinShare, 200},
+		{"last seen width", lastSeenMinShare, 240},
+		{"gear columns width", gearColumnsMinShare, 400},
+	}
+	for _, tc := range cases {
+		if got := bodyPx(16, tc.share); got != tc.px {
+			t.Errorf("%s at body 16: %d px, want %d", tc.name, got, tc.px)
+		}
+		if got := bodyPx(32, tc.share); got != 2*tc.px {
+			t.Errorf("%s at body 32: %d px, want %d", tc.name, got, 2*tc.px)
+		}
+	}
+}
+
 func TestCharacterCardLayout(t *testing.T) {
 	art := image.NewRGBA(image.Rect(0, 0, 200, 400))
 	padding := 8
+	minSide := bodyPx(16, cardSideMinShare)
 
 	tall := image.Rect(0, 0, 480, 750)
-	drawn, col := characterColumns(render.NewCanvas(480, 750, 4), tall, padding, art)
+	drawn, col := characterColumns(render.NewCanvas(480, 750, 4), tall, padding, minSide, art)
 	if drawn.Empty() || col.Empty() {
 		t.Fatalf("tall card: render %v, text %v", drawn, col)
 	}
@@ -408,7 +627,7 @@ func TestCharacterCardLayout(t *testing.T) {
 	}
 
 	landscape := image.Rect(0, 0, 800, 480)
-	drawn, col = characterColumns(render.NewCanvas(800, 480, 4), landscape, padding, art)
+	drawn, col = characterColumns(render.NewCanvas(800, 480, 4), landscape, padding, minSide, art)
 	if drawn.Empty() || col.Empty() {
 		t.Fatalf("landscape card: render %v, text %v", drawn, col)
 	}
@@ -500,6 +719,9 @@ func TestStatsDeclaredMinimum(t *testing.T) {
 		t.Fatal("stats has no declared minimum")
 	}
 	w := widget("stats", stats.MinWidth, stats.MinHeight, nil)
+	// The declared minimum is a pixel size at the 100 % body text; a larger
+	// body needs a larger cell.
+	w.Layout.BodyPx = 16
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}

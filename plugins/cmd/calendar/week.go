@@ -16,6 +16,14 @@ import (
 
 const maxWeekDays = 14
 
+// The week grid takes its minimum size from the page's body text, so the same
+// logical cell picks the same branch at 100 % and 200 % (ADR 0208). The shares
+// reproduce the old pixels at a body of 16 px.
+const (
+	weekDayWidthShare  = 1.5  // 24 px per day
+	weekMinHeightShare = 3.75 // 60 px
+)
+
 // weekStart returns the first day of the week that contains t: Monday for
 // German, Sunday for every other language.
 func weekStart(t time.Time, lang string) time.Time {
@@ -161,15 +169,16 @@ func weekTimedFit(count, hidden, avail int, costOf func(int) int, more bool) (sh
 func (p *calendarPlugin) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Layout.PaddingPx)
 	n := weekDays(w.Arg(), 7)
-	if area.Dx() < n*24 || area.Dy() < 60 {
+	body := req.TextPx(w)
+	if float64(area.Dx()) < float64(n)*body*weekDayWidthShare || float64(area.Dy()) < body*weekMinHeightShare {
 		return plugin.TooSmall(w)
 	}
-	body := req.TextPx(w)
 	size := max(design.NewScale(body, area.Dy()).Tiny, body*0.4, render.MinSize)
 	lineH := int(size*1.25 + 0.5)
 	colW := area.Dx() / n
 	x0 := area.Min.X + (area.Dx()-colW*n)/2
 	pad := max(int(math.Round(body*0.1)), 2)
+	pen := design.NewPen(w.Layout.RulePx)
 	today := midnight(p.now.In(p.loc))
 	first := p.weekFirst(w.Arg(), "week")
 
@@ -194,9 +203,9 @@ func (p *calendarPlugin) week(req *plugin.Request, w plugin.WidgetRequest, img *
 		render.Text(img, p.shortDate(day), cx, cell.Min.Y+2*lineH-int(size*0.22), render.Style{Size: size, Shrink: true}, colW-2, ink, render.Center)
 	}
 	top := area.Min.Y + headH
-	render.HLine(img, x0, top, x0+colW*n, 1)
+	render.HLine(img, x0, top, x0+colW*n, pen.Hairline)
 	for i := 1; i < n; i++ {
-		render.VLine(img, x0+i*colW, top, area.Max.Y, 1)
+		render.VLine(img, x0+i*colW, top, area.Max.Y, pen.Hairline)
 	}
 	top += pad
 

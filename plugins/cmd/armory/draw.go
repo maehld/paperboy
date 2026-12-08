@@ -16,20 +16,57 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
+// The widget minimums and content gates follow the body text (ADR 0208). Each
+// share reproduces the former absolute pixel value at a body of 16 px, so the
+// 100 % output stays the same. A doubled cell at twice the body text picks the
+// same branch and shows the same details. The one-pixel floor below and the
+// one-pixel rule minimum stay deliberate fixed tokens: neither a threshold nor
+// a line ever vanishes.
+const (
+	minPx = 1
+
+	cardMinWidthShare    = 160.0 / 16.0 // 160 px at body 16
+	cardMinHeightShare   = 120.0 / 16.0 // 120 px at body 16
+	cardTextMinShare     = 60.0 / 16.0  // 60 px at body 16
+	cardSideMinShare     = 24.0 / 16.0  // 24 px at body 16
+	portraitMinShare     = 80.0 / 16.0  // 80 px at body 16
+	statsMinWidthShare   = 160.0 / 16.0 // 160 px at body 16
+	statsMinHeightShare  = 80.0 / 16.0  // 80 px at body 16
+	heroMinWidthShare    = 110.0 / 16.0 // 110 px at body 16
+	heroMinHeightShare   = 80.0 / 16.0  // 80 px at body 16
+	gearMinWidthShare    = 160.0 / 16.0 // 160 px at body 16
+	gearMinHeightShare   = 90.0 / 16.0  // 90 px at body 16
+	achievementsMinShare = 200.0 / 16.0 // 200 px at body 16
+	lastSeenMinShare     = 240.0 / 16.0 // 240 px at body 16
+	gearColumnsMinShare  = 400.0 / 16.0 // 400 px at body 16
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minPx, int(math.Round(body*share)))
+}
+
+// fitsCell reports whether r reaches the minimum extents of a layout.
+func fitsCell(r image.Rectangle, body, widthShare, heightShare float64) bool {
+	return r.Dx() >= bodyPx(body, widthShare) && r.Dy() >= bodyPx(body, heightShare)
+}
+
 // drawCharacter draws the character card: the render above or beside the
 // profile, with the name, level, class and spec and the item level as the hero
 // value. A tall cell stacks the render above the text; a landscape cell puts it
 // on the left.
 func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 160 || r.Dy() < 120 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, cardMinWidthShare, cardMinHeightShare) {
 		return false
 	}
-	drawn, col := characterColumns(img, r, w.Layout.PaddingPx, c.portrait)
-	if col.Dx() < 60 {
+	drawn, col := characterColumns(img, r, w.Layout.PaddingPx, bodyPx(body, cardSideMinShare), c.portrait)
+	if col.Dx() < bodyPx(body, cardTextMinShare) {
 		// Only the render fits; the card stays a picture.
 		return !drawn.Empty()
 	}
-	s := design.NewScale(req.TextPx(w), col.Dy())
+	s := design.NewScale(body, col.Dy())
 	return drawCharacterText(img, col, req, w, c, s) || !drawn.Empty()
 }
 
@@ -37,7 +74,7 @@ func drawCharacter(img *image.Paletted, r image.Rectangle, req *plugin.Request, 
 // rectangle left for the text. A tall cell stacks the render above the text, so
 // the text keeps the full width. A landscape cell puts the render on the left
 // and the text starts after the drawn picture.
-func characterColumns(img *image.Paletted, r image.Rectangle, padding int, art image.Image) (drawn, col image.Rectangle) {
+func characterColumns(img *image.Paletted, r image.Rectangle, padding, minSide int, art image.Image) (drawn, col image.Rectangle) {
 	if art == nil {
 		return image.Rectangle{}, r
 	}
@@ -50,7 +87,7 @@ func characterColumns(img *image.Paletted, r image.Rectangle, padding int, art i
 		return drawn, image.Rect(r.Min.X, drawn.Max.Y+padding, r.Max.X, r.Max.Y)
 	}
 	side := min(int(float64(r.Dy())*portraitShare), r.Dx()*55/100)
-	if side < 24 {
+	if side < minSide {
 		return image.Rectangle{}, r
 	}
 	area := image.Rect(r.Min.X, r.Min.Y, r.Min.X+side, r.Max.Y)
@@ -92,14 +129,7 @@ func drawCharacterText(img *image.Paletted, r image.Rectangle, req *plugin.Reque
 	if y+int(s.Hero*0.6) > r.Max.Y {
 		return true
 	}
-	var details []string
-	if c.achievements > 0 && r.Dx() >= 200 {
-		details = append(details, fmt.Sprintf("%s %s", req.T("Erfolge", "Achievements"),
-			format.Number(float64(c.achievements), 0, req.Lang())))
-	}
-	if d := dateText(c.lastLogin, req); d != "" && r.Dx() >= 240 {
-		details = append(details, req.T("Zuletzt ", "Last seen ")+d)
-	}
+	details := characterDetails(c, req, r.Dx(), req.TextPx(w))
 
 	label := req.T("Gegenstandsstufe", "Item level")
 	value := "—"
@@ -117,6 +147,20 @@ func drawCharacterText(img *image.Paletted, r image.Rectangle, req *plugin.Reque
 	return true
 }
 
+// characterDetails lists the hero details that fit the width. The minimums
+// follow the body text, so a doubled cell keeps the same details.
+func characterDetails(c *character, req *plugin.Request, width int, body float64) []string {
+	var details []string
+	if c.achievements > 0 && width >= bodyPx(body, achievementsMinShare) {
+		details = append(details, fmt.Sprintf("%s %s", req.T("Erfolge", "Achievements"),
+			format.Number(float64(c.achievements), 0, req.Lang())))
+	}
+	if d := dateText(c.lastLogin, req); d != "" && width >= bodyPx(body, lastSeenMinShare) {
+		details = append(details, req.T("Zuletzt ", "Last seen ")+d)
+	}
+	return details
+}
+
 // portraitShare is the share of the cell height the render may take.
 const portraitShare = 0.8
 
@@ -127,11 +171,12 @@ const portraitStack = 0.55
 // drawPortrait draws only the character render, scaled into the cell. Without a
 // render it draws a notice instead of an empty cell.
 func drawPortrait(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 80 || r.Dy() < 80 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, portraitMinShare, portraitMinShare) {
 		return false
 	}
 	if c.portrait == nil {
-		s := design.NewScale(req.TextPx(w), r.Dy())
+		s := design.NewScale(body, r.Dy())
 		return design.Notice(img, r, req.T("Kein Bild", "No render"), s)
 	}
 	return !drawArt(img, r, c.portrait).Empty()
@@ -139,19 +184,21 @@ func drawPortrait(img *image.Paletted, r image.Rectangle, req *plugin.Request, w
 
 // drawStats draws only the text block of the character card.
 func drawStats(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 160 || r.Dy() < 80 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, statsMinWidthShare, statsMinHeightShare) {
 		return false
 	}
-	s := design.NewScale(req.TextPx(w), r.Dy())
+	s := design.NewScale(body, r.Dy())
 	return drawCharacterText(img, r, req, w, c, s)
 }
 
 // drawMythic draws the Mythic+ score as the hero value with the best run.
 func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 110 || r.Dy() < 80 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, heroMinWidthShare, heroMinHeightShare) {
 		return false
 	}
-	s := design.NewScale(req.TextPx(w), r.Dy())
+	s := design.NewScale(body, r.Dy())
 	hero := design.Hero{Label: "Mythic+", Value: "—", Rule: max(w.Layout.RulePx, 1)}
 	if c.score > 0 {
 		hero.Value = format.Number(c.score, 0, req.Lang())
@@ -165,10 +212,11 @@ func drawMythic(img *image.Paletted, r image.Rectangle, req *plugin.Request, w p
 // drawRaid lists every running raid with the highest difficulty that has
 // progress.
 func drawRaid(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 110 || r.Dy() < 80 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, heroMinWidthShare, heroMinHeightShare) {
 		return false
 	}
-	s := design.NewScale(req.TextPx(w), r.Dy())
+	s := design.NewScale(body, r.Dy())
 	if len(c.raids) == 0 {
 		return design.Notice(img, r, req.T("Kein Raid-Fortschritt", "No raid progress"), s)
 	}
@@ -202,18 +250,16 @@ func drawRaid(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 // drawGear lists the equipped items: the slot, rarity and origin above, the
 // item's name and item level below.
 func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plugin.WidgetRequest, c *character) bool {
-	if r.Dx() < 160 || r.Dy() < 90 {
+	body := req.TextPx(w)
+	if !fitsCell(r, body, gearMinWidthShare, gearMinHeightShare) {
 		return false
 	}
-	s := design.NewScale(req.TextPx(w), r.Dy())
+	s := design.NewScale(body, r.Dy())
 	if len(c.gear) == 0 {
 		return design.Notice(img, r, req.T("Ohne Blizzard-Zugang keine Ausrüstung", "No gear without Blizzard credentials"), s)
 	}
 
-	cols := 1
-	if r.Dx() >= 400 {
-		cols = 2
-	}
+	cols := gearColumns(r.Dx(), body)
 	rowH := int(math.Round(s.Tiny*1.15)) + int(math.Round(s.Detail*1.15)) + w.Layout.PaddingPx
 	rows := r.Dy() / max(rowH, 1)
 	if rows < 1 {
@@ -263,6 +309,15 @@ func drawGear(img *image.Paletted, r image.Rectangle, req *plugin.Request, w plu
 		}
 	}
 	return true
+}
+
+// gearColumns returns the number of gear columns for a cell. A wide cell takes
+// two columns; the minimum width follows the body text.
+func gearColumns(width int, body float64) int {
+	if width >= bodyPx(body, gearColumnsMinShare) {
+		return 2
+	}
+	return 1
 }
 
 // drawLine draws one ellipsized line of text, top-aligned at baseline.

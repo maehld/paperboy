@@ -2,6 +2,7 @@ package design
 
 import (
 	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -420,6 +421,77 @@ func TestTrendSizes(t *testing.T) {
 	}
 }
 
+func TestTrendFollowsTheBodyScale(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Axis:   true,
+		Label:  "Temperatur", Current: "12,4 °C",
+	}
+	yValues := []float64{5, 11, 17}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+	}{
+		{"tall", 400, 200},
+		{"short", 400, 80},
+	} {
+		small := planTrendForTest(t, trend, image.Rect(0, 0, tc.width, tc.height), NewScale(16, tc.height), yValues)
+		large := planTrendForTest(t, trend, image.Rect(0, 0, tc.width*2, tc.height*2), NewScale(32, tc.height*2), yValues)
+		if small.title != large.title || small.axis != large.axis ||
+			small.ticks != large.ticks || small.legend != large.legend {
+			t.Errorf("%s: chrome differs: 100 %% %+v, 200 %% %+v", tc.name, small, large)
+		}
+		if math.Abs(large.titleSize-2*small.titleSize) > 1e-9 ||
+			math.Abs(large.axisSize-2*small.axisSize) > 1e-9 {
+			t.Errorf("%s: type did not scale: 100 %% %v/%v, 200 %% %v/%v",
+				tc.name, small.titleSize, small.axisSize, large.titleSize, large.axisSize)
+		}
+	}
+	// The mark dot follows the plot height, not the text scale.
+	if got := markDot(image.Rect(0, 0, 100, 800)); got != 10 {
+		t.Errorf("mark dot in an 800 px plot = %d, want 10", got)
+	}
+}
+
+func planTrendForTest(t *testing.T, trend Trend, r image.Rectangle, s Scale, yValues []float64) trendPlan {
+	t.Helper()
+	p, ok := planTrend(trend, r, s, yValues, defaultFormat)
+	if !ok {
+		t.Fatalf("the trend did not plan in %v", r)
+	}
+	return p
+}
+
+func TestTrendMarginsFollowTheBodyScale(t *testing.T) {
+	small := NewScale(16, 200)
+	large := NewScale(32, 400)
+	if got := trendLabelMin(small); got != 40 {
+		t.Errorf("title column at a body of 16 px = %d, want 40", got)
+	}
+	if got := trendLabelMin(large); got != 80 {
+		t.Errorf("title column at a body of 32 px = %d, want 80", got)
+	}
+	if got := trendAxisGutter(small); got != 6 {
+		t.Errorf("axis gutter at a body of 16 px = %d, want 6", got)
+	}
+	if got := trendAxisGutter(large); got != 12 {
+		t.Errorf("axis gutter at a body of 32 px = %d, want 12", got)
+	}
+	_, axisSmall := trendSizes(small.Detail, small.Micro, 200)
+	_, axisLarge := trendSizes(large.Detail, large.Micro, 400)
+	if got := trendTickGap(axisSmall); got != 3 {
+		t.Errorf("tick gap at a body of 16 px = %d, want 3", got)
+	}
+	if got := trendTickGap(axisLarge); got != 6 {
+		t.Errorf("tick gap at a body of 32 px = %d, want 6", got)
+	}
+	if got := trendTickGap(render.MinSize); got != trendTickGapMin {
+		t.Errorf("tick gap at the smallest text = %d, want the %d px floor", got, trendTickGapMin)
+	}
+}
+
 func TestTrendTitleAndAxisDoNotOverlap(t *testing.T) {
 	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
 	trend := Trend{
@@ -614,6 +686,69 @@ func TestProgressRing(t *testing.T) {
 	if DrawProgressRing(render.NewCanvas(40, 40, 4), image.Rect(0, 0, 40, 40),
 		ProgressRing{Fraction: 0.5, Value: "50", Unit: "%"}, s) {
 		t.Fatal("a ring too small for its value drew")
+	}
+}
+
+func TestMinRingDiameter(t *testing.T) {
+	for _, tc := range []struct {
+		body float64
+		want int
+	}{
+		{16, 56},
+		{32, 112},
+		{39.1667, 138},
+	} {
+		if got := MinRingDiameter(NewScale(tc.body, 400)); got != tc.want {
+			t.Errorf("MinRingDiameter at body %v = %d, want %d", tc.body, got, tc.want)
+		}
+	}
+	// The helper and the check share one source: the 137.083 px minimum at a
+	// body of 39.1667 px must reject 137 px and accept 138 px.
+	s := NewScale(39.1667, 400)
+	for _, tc := range []struct {
+		diameter int
+		draw     bool
+	}{
+		{137, false},
+		{138, true},
+	} {
+		img := render.NewCanvas(tc.diameter, tc.diameter, 4)
+		if got := DrawProgressRing(img, img.Rect, ProgressRing{Fraction: 0.5, Value: "5", Unit: "%"}, s); got != tc.draw {
+			t.Errorf("a %d px ring at body 39.1667 drew = %v, want %v", tc.diameter, got, tc.draw)
+		}
+	}
+}
+
+func TestProgressRingFollowsTheBodyScale(t *testing.T) {
+	small := NewScale(16, 200)
+	large := NewScale(32, 400)
+	for _, tc := range []struct {
+		name  string
+		size  int
+		scale Scale
+		draw  bool
+	}{
+		{"56 px at 100 %", 56, small, true},
+		{"55 px at 100 %", 55, small, false},
+		{"112 px at 200 %", 112, large, true},
+		{"111 px at 200 %", 111, large, false},
+		{"56 px at 200 %", 56, large, false},
+	} {
+		img := render.NewCanvas(tc.size, tc.size, 4)
+		ok := DrawProgressRing(img, img.Rect, ProgressRing{Fraction: 0.42, Value: "42", Unit: "%"}, tc.scale)
+		if ok != tc.draw {
+			t.Errorf("%s: drew = %v, want %v", tc.name, ok, tc.draw)
+			continue
+		}
+		if ok && ink(img) == 0 {
+			t.Errorf("%s: the ring left the canvas empty", tc.name)
+		}
+	}
+	// The same logical ring carries the same value at both scales.
+	p := layoutRingValue(56, "42", "%", small)
+	q := layoutRingValue(112, "42", "%", large)
+	if q.valueSize < p.valueSize*1.9 || float64(q.width) < float64(p.width)*1.9 {
+		t.Errorf("the ring value did not scale: 100 %% %+v, 200 %% %+v", p, q)
 	}
 }
 
