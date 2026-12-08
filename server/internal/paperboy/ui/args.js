@@ -45,6 +45,53 @@
     (change || (() => {}))();
   }
 
+  // valueText shows a stored argument value as JSON, so a string stays
+  // distinct from a bool with the same text.
+  function valueText(value) {
+    const text = JSON.stringify(value);
+    return text === undefined ? String(value) : text;
+  }
+
+  // renderUnknown lists the stored arguments that the plugin does not offer.
+  // They stay in the file until the operator removes them, so a stopped or
+  // older plugin never loses a value (issue #633).
+  function renderUnknown(box, c, args, change, rerender) {
+    const names = Object.keys(c.args)
+      .filter((name) => !Object.prototype.hasOwnProperty.call(args, name)).sort();
+    if (!names.length) return;
+    const h = document.createElement('h4');
+    h.textContent = 'Not offered by the plugin';
+    box.appendChild(h);
+    for (const name of names) {
+      const wrap = document.createElement('div');
+      wrap.className = 'arg';
+      const label = document.createElement('span');
+      label.className = 'name';
+      label.textContent = name;
+      const value = document.createElement('span');
+      value.className = 'desc';
+      value.textContent = 'value: ' + valueText(c.args[name]);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.title = 'Remove ' + name;
+      remove.setAttribute('aria-label', 'Remove ' + name);
+      remove.addEventListener('click', () => {
+        delete c.args[name];
+        change();
+        rerender();
+      });
+      wrap.append(label, value, remove);
+      box.appendChild(wrap);
+    }
+    const hint = document.createElement('p');
+    hint.className = 'warn';
+    hint.textContent = names.length === 1
+      ? 'The plugin does not offer this argument; the cell may show an error until it is removed.'
+      : 'The plugin does not offer these arguments; the cell may show an error until they are removed.';
+    box.appendChild(hint);
+  }
+
   // render draws one field per declared argument. A bool is a checkbox, an
   // enum a select, a fixed list a row of checkboxes, everything else a text
   // field. change() records the edit; rerender() rebuilds the surrounding
@@ -221,6 +268,11 @@
       }
       box.appendChild(wrap);
     }
+    // Unknown action arguments stay out of the panel: the cell hint is about
+    // the widget, and the action has its own options and failure path. The
+    // description is the only source for the offered names, so an unknown
+    // description or widget shows no removal either.
+    if (!actionArg && opts && opts.known === true) renderUnknown(box, c, args, change, rerender);
   }
 
   window.pbArgs = { render: render, argValue: argValue, setArg: setArg, enumLabel: enumLabel, jsonOrString: jsonOrString };
