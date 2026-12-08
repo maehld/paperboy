@@ -442,18 +442,18 @@ func TestRenderWidgets(t *testing.T) {
 	}
 }
 
-// The sun and the moon keep their former minimums at a body of 16 px, so the
-// 100 % output stays the same, and double them at 32 px.
+// The moon keeps its former minimums at a body of 16 px, so the 100 % output
+// stays the same, and doubles them at 32 px. The sun takes its gate from the
+// arc, so its span, rise and glyph floor stay fixed.
 func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		body float64
 		mark int
-		arc  int
 		ink  int
 	}{
-		{"100 %", 16, 8, 4, 2},
-		{"200 %", 32, 16, 8, 4},
+		{"100 %", 16, 8, 2},
+		{"200 %", 32, 16, 4},
 	} {
 		for _, share := range []struct {
 			name  string
@@ -461,18 +461,26 @@ func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 		}{
 			{"moon glyph", moonGlyphShare},
 			{"moon text column", moonColumnShare},
-			{"sun glyph", sunGlyphShare},
-			{"sun arc span", sunSpanShare},
 		} {
 			if got := bodyPx(tc.body, share.value); got != tc.mark {
 				t.Errorf("%s at %s = %d, want %d", share.name, tc.name, got, tc.mark)
 			}
 		}
-		if got := bodyPx(tc.body, sunArcHeightShare); got != tc.arc {
-			t.Errorf("sun arc height at %s = %d, want %d", tc.name, got, tc.arc)
-		}
 		if got := bodyPx(tc.body, inkShare); got != tc.ink {
 			t.Errorf("ink token at %s = %d, want %d", tc.name, got, tc.ink)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		got  int
+		want int
+	}{
+		{"sun glyph floor", sunGlyphPx, 8},
+		{"sun arc span", sunArcSpanPx, 8},
+		{"sun arc rise", sunArcHeightPx, 4},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %d, want %d", tc.name, tc.got, tc.want)
 		}
 	}
 	// A gap follows the text size and never drops below the ink token. Both
@@ -493,10 +501,9 @@ func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 	}
 }
 
-// The sun and the moon take the same branch for the same logical cell at
-// 100 % and 200 %. The sun rejects a cell whose arc is too narrow and too
-// flat; the old absolute eight and four pixels let the doubled cell draw. The
-// moon keeps a gap that doubles with the body, so both cells draw.
+// The sun takes its gate from the arc, so a narrow or short cell answers
+// ErrTooSmall at both scales. The moon keeps a gap that doubles with the body,
+// so both cells draw.
 func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 	base := serve(t, testPayload(t), http.StatusOK)
 	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
@@ -518,8 +525,12 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 		pad, rule     int
 		body          float64
 	}{
-		{"sun at 100 %", "sun", 50, 42, 4, 1, 16},
-		{"sun at 200 %", "sun", 100, 84, 8, 2, 32},
+		// No drawable span: the glyphs and their times leave no arc width.
+		{"sun span at 100 %", "sun", 30, 60, 4, 1, 16},
+		{"sun span at 200 %", "sun", 60, 120, 8, 2, 32},
+		// No drawable rise: the label and the times leave no arc height.
+		{"sun rise at 100 %", "sun", 800, 16, 4, 1, 16},
+		{"sun rise at 200 %", "sun", 1600, 32, 8, 2, 32},
 	} {
 		wr := plugin.WidgetRequest{Widget: tc.widget, Layout: plugin.Layout{
 			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
@@ -530,6 +541,32 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 		err := p.Render(req, wr, render.NewCanvas(tc.width, tc.height, 4))
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s: error = %v, want ErrTooSmall", tc.name, err)
+		}
+	}
+
+	// The former body-share gate rejected these cells. The fixed arc limits
+	// let both draw, so they pin the drawing branch at 100 % and 200 %.
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		pad, rule     int
+		body          float64
+	}{
+		{"sun at 100 %", 50, 42, 4, 1, 16},
+		{"sun at 200 %", 100, 84, 8, 2, 32},
+	} {
+		img := render.NewCanvas(tc.width, tc.height, 4)
+		wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+			BodyPx:    tc.body,
+			PaddingPx: tc.pad,
+			RulePx:    tc.rule,
+		}}
+		if err := p.Render(req, wr, img); err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if inkIn(img, img.Rect) == 0 {
+			t.Errorf("%s drew no ink", tc.name)
 		}
 	}
 
@@ -551,6 +588,75 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 		}}
 		if err := p.Render(req, wr, render.NewCanvas(tc.width, tc.height, 4)); err != nil {
 			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+// The Sticky's 800 x 114 cell at text_scale 3.28 has a body of 52.48 px and an
+// inner height of 84 px. The label and the times yield to the arc instead of
+// the widget answering ErrTooSmall, and the arc keeps its drawable span.
+func TestSunDrawsOnTheStickyCell(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+
+	const width, height = 800, 114
+	wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: width, Height: height},
+		BodyPx:    16 * 3.28,
+		PaddingPx: 15,
+		RulePx:    2,
+	}}
+	img := render.NewCanvas(width, height, 4)
+	if err := p.Render(req, wr, img); err != nil {
+		t.Fatalf("sun at 800 x 114 with text_scale 3.28: %v", err)
+	}
+	// The label sits above the arc, the two glyphs over the arc ends and the
+	// two local times below the glyphs.
+	bands := []struct {
+		name string
+		rect image.Rectangle
+	}{
+		{"daylight label", image.Rect(0, 0, width, height/4)},
+		{"arc", image.Rect(width/4, height*2/5, width*3/4, height/2)},
+		{"left glyph", image.Rect(0, height/2, width/4, height*3/4)},
+		{"right glyph", image.Rect(width*3/4, height/2, width, height*3/4)},
+		{"left time", image.Rect(0, height*3/4, width/4, height)},
+		{"right time", image.Rect(width*3/4, height*3/4, width, height)},
+	}
+	for _, band := range bands {
+		if inkIn(img, band.rect) == 0 {
+			t.Errorf("the %s is missing", band.name)
+		}
+	}
+}
+
+// The arc needs a span and a rise that still draw. Both are structural limits:
+// one pixel less answers ErrTooSmall.
+func TestSunArcNeedsADrawableSpanAndRise(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		x0, x1, top, base int
+		want              bool
+	}{
+		{"exact span and rise", 0, 8, 0, 4, true},
+		{"wider", 0, 9, 0, 4, true},
+		{"higher", 0, 8, 0, 5, true},
+		{"one pixel too narrow", 0, 7, 0, 4, false},
+		{"one pixel too flat", 0, 8, 0, 3, false},
+		{"inverted", 8, 0, 4, 0, false},
+	} {
+		if got := sunArcFits(tc.x0, tc.x1, tc.top, tc.base); got != tc.want {
+			t.Errorf("%s: fits = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
