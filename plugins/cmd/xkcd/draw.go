@@ -13,6 +13,23 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The comic's minimum cell and the title gap follow the body text (ADR 0208).
+// The shares reproduce the former absolute pixels at a body of 16 px, so the
+// 100 % output stays the same. Only the floors are fixed tokens: the cell
+// never drops below one pixel and the gap keeps the two parts apart.
+const (
+	minInkPx      = 1
+	cellMinShare  = 4.0 / 16.0 // 4 px at body 16
+	titleGapShare = 0.12       // 2 px at body 16 with the floor
+	minGapPx      = 2
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
+
 func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	if w.Widget != "comic" {
 		return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
@@ -23,7 +40,7 @@ func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		return plugin.TooSmall(w)
 	}
 	base := req.TextPx(w)
-	gap := max(int(math.Round(base*0.12)), 2)
+	gap := max(bodyPx(base, titleGapShare), minGapPx)
 	args := w.Arg()
 
 	// Title above, alt text below; the comic gets the rest.
@@ -34,6 +51,8 @@ func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		b.Min.Y += int(size*1.25) + gap
 	}
 	if args.Bool("alt", false) && !b.Empty() {
+		// The alt text follows the body text; render.MinSize is its
+		// readability floor.
 		size := max(base*0.7, base*0.4, render.MinSize)
 		step := int(size * 1.2)
 		maxLines := min(max(b.Dy()/3/max(step, 1), 1), 8)
@@ -48,7 +67,7 @@ func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		}
 		b.Max.Y = top - gap
 	}
-	if b.Dx() < 4 || b.Dy() < 4 {
+	if minCell := bodyPx(base, cellMinShare); b.Dx() < minCell || b.Dy() < minCell {
 		return plugin.TooSmall(w)
 	}
 	fit := fitImage(x.cur.img, b.Dx(), b.Dy())
