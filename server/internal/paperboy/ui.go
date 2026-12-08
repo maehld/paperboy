@@ -312,46 +312,47 @@ func (s *Server) handleUIArgsJS(w http.ResponseWriter, r *http.Request) {
 // dashboardDevice is one card of the overview. It carries display-ready texts
 // so the template holds no formatting logic.
 type dashboardDevice struct {
-	ID            string
-	Full          bool   // the device editor shows the details and the actions (ADR 0189)
-	Status        string // ok, late, never or unregistered
-	Type          string // display type: the operator's label for the page layout
-	Hardware      string // hardware the device reports; empty until it registered
-	Plan          string // plan name, "no plan" when empty
-	PlanURL       string // the plan's editor, empty without a plan (ADR 0152)
-	Trigger       string // page the active trigger shows, empty when none
-	Content       string // page name, "notice", "battery warning" or empty
-	PageURL       string // the shown page's editor, empty for a notice
-	ImageURL      string // last served image, else the current page's preview; empty for a placeholder
-	Waiting       string // placeholder text when there is neither an image nor text
-	Power         string // charge state with the charge or voltage, e.g. "Charging · 50 %" (ADR 0051)
-	BatteryBadge  string // header badge of a weak battery: "battery low" or "battery critical"
-	BatteryLevel  string // "warn" or "critical", the badge's state colour; empty without a warning
-	Battery       string // raw fuel gauge reading for the details, e.g. "3.83 V · 50 % · +568 mA"
-	LastCharge    string // last finished charging episode, e.g. "2 h ago · 41 → 50 %" (issue #205)
-	Runtime       string // estimated battery runtime, e.g. "ca. 12 d" or "still collecting" (issue #207, #236)
-	RuntimeNote   string // "estimated" or "early estimate", empty while collecting
-	RuntimeHint   string // tooltip on the Runtime row: the data behind it
-	Readings      string // measured values of the room, e.g. "21.5 °C · 45 %" (ADR 0134)
-	ReadingsKeys  string // the catalog names behind them, as the tooltip
-	ReadingsSince string // age of the oldest shown value, empty while the last sync brought it
-	Width         int
-	Height        int
-	Text          []string // text displays: the last served lines
-	Refresh       string   // "every 10 min · next in 4 min", empty when unknown
-	SeenAgo       string   // last contact, "never" when unknown
-	Address       string   // source address of the last contact, empty when unknown (ADR 0083)
-	ServedAgo     string   // age of the last served page
-	Firmware      string   // running version, available version and update status
-	Actions       string   // "denied", empty when the device may use actions
-	Alert         string   // why a manual alert is not available, empty when it is (ADR 0142)
-	Signal        string   // a manual alert that waits for the next sync, empty when none
-	Alerted       bool     // this page load follows a queued request (?alert=<id>)
-	Refused       string   // why that request was refused, empty when it was not
-	Problem       string   // why the device cannot sync, empty when it can (ADR 0079)
-	Error         string   // last render or plan error
-	Stale         string   // stale widgets of the last page (ADR 0196)
-	VirtualURL    string   // the plan as a virtual display, empty without a plan (ADR 0091)
+	ID             string
+	Full           bool   // the device editor shows the details and the actions (ADR 0189)
+	Status         string // ok, late, never or unregistered
+	Type           string // display type: the operator's label for the page layout
+	Hardware       string // hardware the device reports; empty until it registered
+	Plan           string // plan name, "no plan" when empty
+	PlanURL        string // the plan's editor, empty without a plan (ADR 0152)
+	Trigger        string // page the active trigger shows, empty when none
+	Content        string // page name, "notice", "battery warning" or empty
+	PageURL        string // the shown page's editor, empty for a notice
+	ImageURL       string // last served image, else the current page's preview; empty for a placeholder
+	Waiting        string // placeholder text when there is neither an image nor text
+	Power          string // charge state with the charge or voltage, e.g. "Charging · 50 %" (ADR 0051)
+	BatteryBadge   string // header badge of a weak battery: "battery low" or "battery critical"
+	BatteryLevel   string // "warn" or "critical", the badge's state colour; empty without a warning
+	Battery        string // raw fuel gauge reading for the details, e.g. "3.83 V · 50 % · +568 mA"
+	LastCharge     string // last finished charge, e.g. "2 h ago · 41 → 50 %" (issue #205, #630)
+	LastChargeHint string // tooltip on the Last charge row, set when the series estimated it
+	Runtime        string // estimated battery runtime, e.g. "ca. 12 d" or "still collecting" (issue #207, #236)
+	RuntimeNote    string // "estimated" or "early estimate", empty while collecting
+	RuntimeHint    string // tooltip on the Runtime row: the data behind it
+	Readings       string // measured values of the room, e.g. "21.5 °C · 45 %" (ADR 0134)
+	ReadingsKeys   string // the catalog names behind them, as the tooltip
+	ReadingsSince  string // age of the oldest shown value, empty while the last sync brought it
+	Width          int
+	Height         int
+	Text           []string // text displays: the last served lines
+	Refresh        string   // "every 10 min · next in 4 min", empty when unknown
+	SeenAgo        string   // last contact, "never" when unknown
+	Address        string   // source address of the last contact, empty when unknown (ADR 0083)
+	ServedAgo      string   // age of the last served page
+	Firmware       string   // running version, available version and update status
+	Actions        string   // "denied", empty when the device may use actions
+	Alert          string   // why a manual alert is not available, empty when it is (ADR 0142)
+	Signal         string   // a manual alert that waits for the next sync, empty when none
+	Alerted        bool     // this page load follows a queued request (?alert=<id>)
+	Refused        string   // why that request was refused, empty when it was not
+	Problem        string   // why the device cannot sync, empty when it can (ADR 0079)
+	Error          string   // last render or plan error
+	Stale          string   // stale widgets of the last page (ADR 0196)
+	VirtualURL     string   // the plan as a virtual display, empty without a plan (ADR 0091)
 }
 
 type dashboardPage struct {
@@ -461,6 +462,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 	profile := cfg.Profiles[d.Profile]
 	image, waiting := imageText(d, profile.text())
 	runtimeValue, runtimeNote, runtimeHint := runtimeCard(d.Power, d.deviceState)
+	lastCharge, lastChargeHint := chargeText(d.deviceState, now)
 	readingsValue, readingsKeys, readingsSince := readingsText(d.deviceState, now)
 	statusBar := ""
 	if dev := devices[d.ID]; dev != nil {
@@ -468,43 +470,44 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 	}
 	batteryBadge, batteryLevel := batteryAlert(d.deviceState.BatteryLevel)
 	return dashboardDevice{
-		ID:            d.ID,
-		Status:        d.Status,
-		Type:          d.Profile,
-		Hardware:      d.Hardware,
-		Plan:          planText(d.Plan),
-		PlanURL:       planURLFor(d.Plan),
-		Trigger:       d.Trigger,
-		Content:       contentText(d.deviceState),
-		PageURL:       pageURLFor(d.deviceState),
-		ImageURL:      image,
-		Waiting:       waiting,
-		Power:         powerText(d.Power, d.deviceState),
-		BatteryBadge:  batteryBadge,
-		BatteryLevel:  batteryLevel,
-		Battery:       batteryText(d.deviceState),
-		LastCharge:    chargeText(d.deviceState, now),
-		Runtime:       runtimeValue,
-		RuntimeNote:   runtimeNote,
-		RuntimeHint:   runtimeHint,
-		Readings:      readingsValue,
-		ReadingsKeys:  readingsKeys,
-		ReadingsSince: readingsSince,
-		Width:         profile.Width,
-		Height:        profile.Height,
-		Text:          d.LastText,
-		Refresh:       refreshText(d.deviceState, now, profile.text()),
-		SeenAgo:       agoText(d.LastSeen, now),
-		Address:       d.ClientIP,
-		ServedAgo:     agoText(d.LastPageTime, now),
-		Firmware:      firmwareText(d),
-		Actions:       actionsText(devices[d.ID]),
-		Alert:         alertOffer(devices[d.ID], d),
-		Signal:        alertQueuedText(d.PendingAlert, now, loc),
-		Problem:       d.Problem,
-		Error:         d.LastError,
-		Stale:         d.LastStale,
-		VirtualURL:    virtualURL(d.Plan, d.Profile, statusBar),
+		ID:             d.ID,
+		Status:         d.Status,
+		Type:           d.Profile,
+		Hardware:       d.Hardware,
+		Plan:           planText(d.Plan),
+		PlanURL:        planURLFor(d.Plan),
+		Trigger:        d.Trigger,
+		Content:        contentText(d.deviceState),
+		PageURL:        pageURLFor(d.deviceState),
+		ImageURL:       image,
+		Waiting:        waiting,
+		Power:          powerText(d.Power, d.deviceState),
+		BatteryBadge:   batteryBadge,
+		BatteryLevel:   batteryLevel,
+		Battery:        batteryText(d.deviceState),
+		LastCharge:     lastCharge,
+		LastChargeHint: lastChargeHint,
+		Runtime:        runtimeValue,
+		RuntimeNote:    runtimeNote,
+		RuntimeHint:    runtimeHint,
+		Readings:       readingsValue,
+		ReadingsKeys:   readingsKeys,
+		ReadingsSince:  readingsSince,
+		Width:          profile.Width,
+		Height:         profile.Height,
+		Text:           d.LastText,
+		Refresh:        refreshText(d.deviceState, now, profile.text()),
+		SeenAgo:        agoText(d.LastSeen, now),
+		Address:        d.ClientIP,
+		ServedAgo:      agoText(d.LastPageTime, now),
+		Firmware:       firmwareText(d),
+		Actions:        actionsText(devices[d.ID]),
+		Alert:          alertOffer(devices[d.ID], d),
+		Signal:         alertQueuedText(d.PendingAlert, now, loc),
+		Problem:        d.Problem,
+		Error:          d.LastError,
+		Stale:          d.LastStale,
+		VirtualURL:     virtualURL(d.Plan, d.Profile, statusBar),
 	}
 }
 
@@ -895,16 +898,20 @@ func runtimeCard(power string, st deviceState) (value, note, hint string) {
 	return "still collecting", "", dataSpanText(e.Span) + " of data · no discharge yet"
 }
 
-// chargeText is the details line for the last finished charging episode: when
-// it ended and what it did (issue #205). Only what the hardware reported is
-// shown, so a gauge without a percentage shows the voltage instead.
-func chargeText(st deviceState, now time.Time) string {
-	episode := st.LastCharge
-	if episode == nil || episode.End.IsZero() {
-		return ""
+// chargeText is the details line for the last finished charge: when it ended
+// and what it did (issue #205, #630). Only what the hardware reported is shown,
+// so a gauge without a percentage shows the voltage instead. A charge the series
+// estimated has no ends; its tooltip names the source.
+func chargeText(st deviceState, now time.Time) (text, hint string) {
+	charge, ok := lastChargeOf(st)
+	if !ok {
+		return "", ""
 	}
-	text := agoText(episode.End, now)
-	if from, to := episode.From, episode.To; from != nil && to != nil {
+	text = agoText(charge.End, now)
+	if charge.Inferred {
+		return text, "Estimated from the hourly battery series: no charger or gauge reports this charge."
+	}
+	if from, to := charge.From, charge.To; from != nil && to != nil {
 		switch {
 		case from.Percent != nil && to.Percent != nil:
 			text += fmt.Sprintf(" · %.0f → %.0f %%", *from.Percent, *to.Percent)
@@ -912,5 +919,5 @@ func chargeText(st deviceState, now time.Time) string {
 			text += " · " + from.Volts + " → " + to.Volts + " V"
 		}
 	}
-	return text
+	return text, ""
 }

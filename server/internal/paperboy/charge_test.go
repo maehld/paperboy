@@ -70,27 +70,33 @@ func TestChargeEpisodeStartAndEnd(t *testing.T) {
 	if last.To == nil || last.To.Percent == nil || *last.To.Percent != 50 {
 		t.Fatalf("charge at the end: %+v", last.To)
 	}
-	if got, want := chargeText(*st, s.now()), "just now · 41 → 50 %"; got != want {
-		t.Fatalf("details line %q, want %q", got, want)
+	if got, hint := chargeText(*st, s.now()); got != "just now · 41 → 50 %" || hint != "" {
+		t.Fatalf("details line %q with hint %q", got, hint)
 	}
 }
 
-// TestChargeEpisodeNeedsGaugeCurrent checks that only the fuel gauge current
-// starts an episode: a charger state without a gauge tells nothing about how
-// far the cell got.
-func TestChargeEpisodeNeedsGaugeCurrent(t *testing.T) {
+// TestChargeEpisodeFromChargerState checks that the charger's own state opens
+// and closes an episode when the hardware reports one, and that a reading with
+// neither a charger state nor a gauge current opens none (issue #630).
+func TestChargeEpisodeFromChargerState(t *testing.T) {
 	now := time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)
-	yes := true
-	for _, b := range []*syncBattery{
-		nil,
-		{Volts: 3.9, Charging: &yes},
-		{Volts: 3.9, MA: new(float64)},
-	} {
-		st := &deviceState{}
-		trackCharge(st, b, now)
-		if st.Charge != nil || st.LastCharge != nil {
-			t.Fatalf("%+v must not open an episode", b)
-		}
+	yes, no := true, false
+	percent := 41.0
+	st := &deviceState{}
+	trackCharge(st, &syncBattery{Volts: 3.72, Percent: &percent, Charging: &yes}, now)
+	if st.Charge == nil || !st.Charge.Start.Equal(now) {
+		t.Fatalf("the charger state must open an episode: %+v", st.Charge)
+	}
+	percent = 50
+	trackCharge(st, &syncBattery{Volts: 4.02, Percent: &percent, Charging: &no}, now.Add(2*time.Hour))
+	if st.Charge != nil || st.LastCharge == nil || !st.LastCharge.End.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("the charger state must close the episode: %+v %+v", st.Charge, st.LastCharge)
+	}
+
+	plain := &deviceState{}
+	trackCharge(plain, &syncBattery{Volts: 3.9}, now)
+	if plain.Charge != nil || plain.LastCharge != nil {
+		t.Fatalf("a plain reading must not open an episode: %+v", plain)
 	}
 }
 
@@ -116,9 +122,43 @@ func TestChargeText(t *testing.T) {
 		{"no reading", deviceState{LastCharge: episode(nil, nil)}, "2 h ago"},
 		{"never charged", deviceState{}, ""},
 	} {
-		if got := chargeText(c.st, now); got != c.want {
+		if got, _ := chargeText(c.st, now); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestInferredCharge checks that hardware without a charger state or a gauge
+// shows the age of the newest rise of the hourly series, and that the tooltip
+// marks the value as estimated (issue #630).
+func TestInferredCharge(t *testing.T) {
+	now := runtimeStart.Add(4 * time.Hour)
+	// 40 % to 55 % in two hours, then flat: the charge ends at the top.
+	charge := deviceState{BatteryHistory: history(time.Hour, 40, 48, 55, 55)}
+	got, hint := chargeText(charge, now)
+	if got != "2 h ago" {
+		t.Fatalf("inferred charge %q, want %q", got, "2 h ago")
+	}
+	if !strings.Contains(hint, "Estimated from the hourly battery series") {
+		t.Fatalf("inferred charge needs a hint: %q", hint)
+	}
+	if !strings.Contains(hint, "no charger or gauge") {
+		t.Fatalf("hint must name the source: %q", hint)
+	}
+
+	// A reported episode wins over the series, even when the series shows a
+	// rise too.
+	reported := charge
+	end := runtimeStart.Add(2 * time.Hour)
+	reported.LastCharge = &chargeEpisode{End: end}
+	if got, hint := chargeText(reported, now); got != "2 h ago" || hint != "" {
+		t.Fatalf("a reported charge must win: %q %q", got, hint)
+	}
+
+	// A rise below the threshold is no charge.
+	small := deviceState{BatteryHistory: history(time.Hour, 40, 44, 45, 45)}
+	if got, hint := chargeText(small, now); got != "" || hint != "" {
+		t.Fatalf("a small rise is no charge: %q %q", got, hint)
 	}
 }
 
@@ -172,6 +212,32 @@ func TestDashboardLastCharge(t *testing.T) {
 	displayPage(t, s, dev)
 	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"<dt>Last charge</dt>", "just now · 41 → 50 %"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("device card misses %q: %s", want, body)
+		}
+	}
+}
+
+// TestDashboardInferredCharge checks that hardware without a charger state or a
+// gauge gets a Last charge line from the hourly series, with a tooltip that
+// marks it as estimated (issue #630).
+func TestDashboardInferredCharge(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	for i, percent := range []float64{40, 48, 56, 60, 60} {
+		if i > 0 {
+			*now = now.Add(time.Hour)
+		}
+		p := percent
+		dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &p}
+		displayPage(t, s, dev)
+	}
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
+	for _, want := range []string{
+		"<dt>Last charge</dt>",
+		`title="Estimated from the hourly battery series: no charger or gauge reports this charge."`,
+		"1 h ago",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("device card misses %q: %s", want, body)
 		}

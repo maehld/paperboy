@@ -33,7 +33,7 @@
     <dl>
       <dt>Type</dt><dd class="oneline">{{.Type}}{{if .Hardware}} <span class="muted">({{.Hardware}})</span>{{else}} <span class="muted">(hardware unknown)</span>{{end}}</dd>
       {{if .Battery}}<dt>Battery</dt><dd>{{.Battery}}</dd>{{end}}
-      {{if .LastCharge}}<dt>Last charge</dt><dd>{{.LastCharge}}</dd>{{end}}
+      {{if .LastCharge}}<dt>Last charge</dt><dd{{if .LastChargeHint}} title="{{.LastChargeHint}}"{{end}}>{{.LastCharge}}</dd>{{end}}
       {{if .Runtime}}<dt>Runtime</dt><dd title="{{.RuntimeHint}}">{{.Runtime}}{{if .RuntimeNote}} <span class="muted">{{.RuntimeNote}}</span>{{end}}</dd>{{end}}
       {{if .Readings}}<dt>Readings</dt><dd title="{{.ReadingsKeys}}">{{.Readings}}{{if .ReadingsSince}} <span class="muted">{{.ReadingsSince}}</span>{{end}}</dd>{{end}}
       {{if .Refresh}}<dt>Refresh</dt><dd>{{.Refresh}}</dd>{{end}}
