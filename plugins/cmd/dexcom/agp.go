@@ -141,7 +141,9 @@ func (d *dexcom) agpWidget(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	body := req.TextPx(w)
-	if b.Dx() < bodyPx(body, minAGPWidthShare) || b.Dy() < bodyPx(body, minAGPHeightShare) {
+	// The profile is a graphic: its minimum is fixed, not a share of the body
+	// text (ADR 0206).
+	if b.Dx() < minAGPWidthPx || b.Dy() < minAGPHeightPx {
 		return plugin.TooSmall(w)
 	}
 	days := w.Arg().Int("days", 14)
@@ -160,7 +162,7 @@ func (d *dexcom) agpWidget(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	left := render.Measure(fmt.Sprintf("%.0f", l.max), labelSize, false) + 6
 	plot := image.Rect(b.Min.X+left, b.Min.Y+int(titleSize*1.6),
 		b.Max.X, b.Max.Y-int(labelSize*1.9))
-	if plot.Dx() < bodyPx(body, minAGPPlotWidthShare) || plot.Dy() < bodyPx(body, minAGPPlotHeightShare) {
+	if plot.Dx() < minAGPPlotWidthPx || plot.Dy() < minAGPPlotHeightPx {
 		return plugin.TooSmall(w)
 	}
 

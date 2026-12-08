@@ -1,7 +1,7 @@
-// The minimum sizes of the dexcom widgets and their charts follow the body
-// text of the layout (ADR 0208). Each share reproduces the former absolute
-// value at a body of 16 px, so the 100 % output stays the same and a cell
-// doubled at 200 % keeps the same branch.
+// The minimum sizes of the dexcom widgets follow the body text of the layout
+// (ADR 0208). Each share reproduces the former absolute value at a body of
+// 16 px, so the 100 % output stays the same and a cell doubled at 200 % keeps
+// the same branch. The charts are graphics and keep fixed pixels (ADR 0206).
 
 package main
 
@@ -16,25 +16,6 @@ const (
 	minGlucoseWidthShare  = 40.0 / 16.0 // 2.5
 	minGlucoseHeightShare = 30.0 / 16.0 // 1.875
 
-	// graph needs 60 x 40 px for the cell at a body of 16 px.
-	minGraphWidthShare  = 60.0 / 16.0 // 3.75
-	minGraphHeightShare = 40.0 / 16.0 // 2.5
-	// The plot of the graph needs 20 x 20 px at a body of 16 px.
-	minGraphPlotWidthShare  = 20.0 / 16.0 // 1.25
-	minGraphPlotHeightShare = 20.0 / 16.0 // 1.25
-
-	// agp needs 200 x 110 px for the cell at a body of 16 px.
-	minAGPWidthShare  = 200.0 / 16.0 // 12.5
-	minAGPHeightShare = 110.0 / 16.0 // 6.875
-	// The plot of the AGP needs 60 x 40 px at a body of 16 px.
-	minAGPPlotWidthShare  = 60.0 / 16.0 // 3.75
-	minAGPPlotHeightShare = 40.0 / 16.0 // 2.5
-
-	// ranges needs 160 x 36 px for the cell at a body of 16 px.
-	minRangesWidthShare  = 160.0 / 16.0 // 10
-	minRangesHeightShare = 36.0 / 16.0  // 2.25
-	// The bar of the ranges keeps 12 px of room at a body of 16 px.
-	minRangesRoomShare = 12.0 / 16.0 // 0.75
 	// A ranges cell takes its title and unit from 78 px at a body of 16 px.
 	rangesTitleHeightShare = 78.0 / 16.0 // 4.875
 	// A ranges cell takes its long title from 400 px at a body of 16 px.
@@ -59,6 +40,35 @@ const (
 	// The glucose band bar takes its low and high labels from 100 px of cell
 	// height at a body of 16 px.
 	glucoseBandLabelHeightShare = 100.0 / 16.0 // 6.25
+)
+
+// The chart minimums are fixed pixels. The plot of the graph and of the AGP
+// and the bar of the ranges are graphics with their own pixel minimum
+// (ADR 0206), so they do not follow body_px. The values are the former
+// absolute minimums: a large text_scale never rejects a cell that still draws,
+// and the same inner cell picks the same branch at every scale.
+const (
+	// The graph draws from a 60 x 40 px inner cell.
+	minGraphWidthPx  = 60
+	minGraphHeightPx = 40
+	// The plot of the graph needs 20 x 20 px between the labels.
+	minGraphPlotPx = 20
+
+	// The AGP draws from a 200 x 110 px inner cell.
+	minAGPWidthPx  = 200
+	minAGPHeightPx = 110
+	// The plot of the AGP needs 60 x 40 px beside the scale labels.
+	minAGPPlotWidthPx  = 60
+	minAGPPlotHeightPx = 40
+
+	// The ranges draw from a 160 x 36 px inner cell.
+	minRangesWidthPx  = 160
+	minRangesHeightPx = 36
+	// The bar of the ranges keeps 12 px of room. Below it the legend shrinks
+	// to the smallest text and then drops, so the bar always keeps its room.
+	minRangesRoomPx = 12
+	// A bar keeps 3 px, so one row of fill stays between its two outlines.
+	minRangesBarPx = 3
 )
 
 // bodyPx returns a minimum length in pixels as a share of the body text,

@@ -137,6 +137,8 @@ The readings of 24 hours (`period: day`, the default) or of the last hour (`peri
 
 `header: false` drops the title (`24 Stunden`/`Letzte Stunde`) and the unit, so the chart itself gets the room. The title and the scale labels follow the base text of the page but never take more than a share of the cell, so the chart still draws in a short cell such as a Sticky's `span: [6,3]` (800 × 180 px).
 
+The chart is a graphic and its minimum is fixed, not a share of the text scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). It draws from an inner cell of 60 × 40 px, and its plot from 20 × 20 px. A Sticky cell of 534 × 130 px therefore draws at 328 %.
+
 `mark` (`none`, `min`, `max`, `both`) labels the lowest and the highest reading of the shown window; default `none`. The label is the reading in the configured unit, so a window that peaks at 210 says `210`.
 
 Image displays only.
@@ -161,6 +163,10 @@ The summary of the report over 24 hours — average, TIR, TITR, CV and GMI —
 comes from the values below, so a text page or the `values` widget shows it
 beside the chart. Those values do not follow the window of the profile.
 
+The profile is a graphic and its minimum is fixed, not a share of the text
+scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). It
+draws from an inner cell of 200 × 110 px, and its plot from 60 × 40 px.
+
 Image displays only.
 
 ## Widget `ranges`
@@ -176,6 +182,14 @@ title counts the days with readings the same way. The ranges follow the
 configuration: `urgent` is the top of the very low range,
 `low` and `high` are the target range and `very_high` the top of the high range.
 A `urgent` or `very_high` of 0 merges its range into the next one.
+
+The bar is a graphic and its minimum is fixed, not a share of the text scale
+([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). The widget
+draws from an inner cell of 160 × 36 px and keeps 12 px of room for the bar.
+The legend shrinks to the smallest text and then drops before the bar, so a
+Sticky cell of 800 × 105 px still draws the bar at 328 %. A tall cell whose
+legend does not fit beside the column falls back to the bar, so the cell never
+stays empty.
 
 Image displays only.
 
