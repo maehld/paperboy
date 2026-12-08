@@ -100,6 +100,8 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 ### Rail and title bar
 
 - The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
+- Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere.
+- The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.
 - The title line carries the breadcrumb, the object and the page actions ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)).
 - The title bar actions share one size. A page styles its content, not the bar.
 - The primary action sits in the title bar. The secondary actions move into a `⋯` menu below 40 rem.

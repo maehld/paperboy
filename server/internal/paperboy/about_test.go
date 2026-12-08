@@ -17,7 +17,6 @@ func TestAboutPage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`<a href="/ui/system/about" class="active" aria-current="page">About</a>`,
 		"Paperboy</h2>",
 		"Licence",
 		"MIT",
@@ -38,6 +37,9 @@ func TestAboutPage(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("about page misses %q:\n%s", want, body)
 		}
+	}
+	if label, active := railEntry(body, "/ui/system/about"); !active || label != "About" {
+		t.Fatalf("the rail does not mark About:\n%s", body)
 	}
 }
 

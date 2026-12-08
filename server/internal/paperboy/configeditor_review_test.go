@@ -254,7 +254,7 @@ func TestFailedManifestSaveKeepsTheSectionAndDraft(t *testing.T) {
 		t.Fatalf("bad form save: %d %s", rec.Code, rec.Body)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `<a href="/ui/config" class="active" aria-current="page">Manifest</a>`) {
+	if label, active := railEntry(body, "/ui/config"); !active || label != "Manifest" {
 		t.Fatalf("the failed manifest save highlights another section:\n%s", body)
 	}
 	if strings.Contains(body, `<a href="/ui/config/plugins" class="active"`) {
@@ -537,7 +537,7 @@ func TestNavigationMarksOnePluginsEntry(t *testing.T) {
 	if strings.Count(rail, `aria-current="page"`) != 1 {
 		t.Fatalf("the rail marks %d entries:\n%s", strings.Count(rail, `aria-current="page"`), rail)
 	}
-	if !strings.Contains(rail, `<a href="/ui/config/plugins" class="active" aria-current="page">Plugins</a>`) {
+	if label, active := railEntry(rail, "/ui/config/plugins"); !active || label != "Plugins" {
 		t.Fatalf("the config list does not mark Plugin config:\n%s", rail)
 	}
 	if strings.Contains(rail, `<a href="/ui/system/plugins" class="active"`) {
@@ -548,7 +548,7 @@ func TestNavigationMarksOnePluginsEntry(t *testing.T) {
 	}
 
 	rail = railOf(t, htmlRequest(t, s, "/ui/system/plugins").Body.String())
-	if !strings.Contains(rail, `<a href="/ui/system/plugins" class="active" aria-current="page">Plugin binaries</a>`) {
+	if label, active := railEntry(rail, "/ui/system/plugins"); !active || label != "Plugin binaries" {
 		t.Fatalf("the release train does not mark its own entry:\n%s", rail)
 	}
 	if strings.Contains(rail, `<a href="/ui/config/plugins" class="active"`) {

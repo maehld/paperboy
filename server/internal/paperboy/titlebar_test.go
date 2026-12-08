@@ -23,6 +23,38 @@ func railOf(t *testing.T, body string) string {
 	return body[start : start+end]
 }
 
+// railLink returns the rail anchor at href, from its opening tag to its end.
+func railLink(body, href string) (string, bool) {
+	at := strings.Index(body, `<a href="`+href+`"`)
+	if at < 0 {
+		return "", false
+	}
+	link := body[at:]
+	if end := strings.Index(link, "</a>"); end >= 0 {
+		return link[:end+len("</a>")], true
+	}
+	return link, true
+}
+
+// railEntry returns the label of the rail entry at href and whether the rail
+// marks it, which needs both the active class and aria-current. The type icon
+// sits between the tags (issue #656), so a test names the entry through this
+// helper instead of the raw markup.
+func railEntry(body, href string) (label string, active bool) {
+	link, ok := railLink(body, href)
+	if !ok {
+		return "", false
+	}
+	active = strings.Contains(link, `class="active"`) && strings.Contains(link, `aria-current="page"`)
+	if end := strings.Index(link, "</a>"); end >= 0 {
+		link = link[:end]
+	}
+	if tag := strings.Index(link, "</svg>"); tag >= 0 {
+		return link[tag+len("</svg>"):], active
+	}
+	return link[strings.Index(link, ">")+1:], active
+}
+
 // TestOperatorPagesShareTheShell keeps the brand, the rail and the section from
 // drifting apart between the pages (ADR 0152; issue 120 put the device into the
 // h1, issue 382 replaced the flat header).
@@ -31,25 +63,25 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 	writeDeviceFile(t, s.config().Dir, "test", "display_type: small\nmac: \"AA:BB:CC:DD:EE:01\"\nplan: zimmer\n")
 	writeDisplayFile(t, s.config().Dir, "small", "kind: image\nsize: [40, 20]\nppi: 125\n")
 
-	for _, page := range []struct{ path, active string }{
-		{"/ui", "Overview"},
-		{"/ui/devices", "Devices"},
-		{"/ui/devices/test", "Devices"},
-		{"/ui/devices/test/plan", "Devices"},
-		{"/ui/display-types", "Display types"},
-		{"/ui/display-types/small", "Display types"},
-		{"/ui/config", "Manifest"},
-		{"/ui/config/plugins", "Plugins"},
-		{"/ui/pages", "Pages"},
-		{"/ui/pages/eins?display=small", "Pages"},
-		{"/ui/plans", "Plans"},
-		{"/ui/plans/zimmer", "Plans"},
-		{"/ui/playground", "Playground"},
-		{"/ui/system/plugins", "Plugin binaries"},
-		{"/ui/system/firmware", "Firmware"},
-		{"/ui/system/maintenance", "Maintenance"},
-		{"/ui/system/stats", "Stats"},
-		{"/ui/system/about", "About"},
+	for _, page := range []struct{ path, href, active string }{
+		{"/ui", "/ui", "Overview"},
+		{"/ui/devices", "/ui/devices", "Devices"},
+		{"/ui/devices/test", "/ui/devices", "Devices"},
+		{"/ui/devices/test/plan", "/ui/devices", "Devices"},
+		{"/ui/display-types", "/ui/display-types", "Display types"},
+		{"/ui/display-types/small", "/ui/display-types", "Display types"},
+		{"/ui/config", "/ui/config", "Manifest"},
+		{"/ui/config/plugins", "/ui/config/plugins", "Plugins"},
+		{"/ui/pages", "/ui/pages", "Pages"},
+		{"/ui/pages/eins?display=small", "/ui/pages", "Pages"},
+		{"/ui/plans", "/ui/plans", "Plans"},
+		{"/ui/plans/zimmer", "/ui/plans", "Plans"},
+		{"/ui/playground", "/ui/playground", "Playground"},
+		{"/ui/system/plugins", "/ui/system/plugins", "Plugin binaries"},
+		{"/ui/system/firmware", "/ui/system/firmware", "Firmware"},
+		{"/ui/system/maintenance", "/ui/system/maintenance", "Maintenance"},
+		{"/ui/system/stats", "/ui/system/stats", "Stats"},
+		{"/ui/system/about", "/ui/system/about", "About"},
 	} {
 		rec := htmlRequest(t, s, page.path)
 		if rec.Code != http.StatusOK {
@@ -60,7 +92,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 			t.Fatalf("%s: the brand does not link to the dashboard", page.path)
 		}
 		rail := railOf(t, body)
-		if !strings.Contains(rail, `class="active" aria-current="page">`+page.active+`</a>`) {
+		if label, active := railEntry(rail, page.href); !active || label != page.active {
 			t.Fatalf("%s: the rail does not mark %s: %s", page.path, page.active, rail)
 		}
 		if n := strings.Count(rail, `aria-current="page"`); n != 1 {
@@ -99,6 +131,67 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("plan preview misses %q", want)
+		}
+	}
+}
+
+// TestRailEntriesCarryTheirTypeIcon keeps the icons of the rail whole: every
+// entry shows the symbol of its type, the layout defines it and the two group
+// heads carry none. The expected pair sits here, so a swap of two icons fails
+// (issue #656).
+func TestRailEntriesCarryTheirTypeIcon(t *testing.T) {
+	layout, err := os.ReadFile("ui/layout.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := planServer(t, testPlan)
+	rail := railOf(t, htmlRequest(t, s, "/ui").Body.String())
+
+	want := []struct{ href, icon string }{
+		{"/ui", "overview"},
+		{"/ui/pages", "pages"},
+		{"/ui/plans", "plans"},
+		{"/ui/config", "manifest"},
+		{"/ui/config/plugins", "plugins"},
+		{"/ui/devices", "devices"},
+		{"/ui/display-types", "display-types"},
+		{"/ui/playground", "playground"},
+		{"/ui/system/plugins", "binaries"},
+		{"/ui/system/firmware", "firmware"},
+		{"/ui/system/maintenance", "maintenance"},
+		{"/ui/system/stats", "stats"},
+		{"/ui/system/about", "about"},
+	}
+	for _, entry := range want {
+		if !strings.Contains(string(layout), `<symbol id="i-`+entry.icon+`"`) {
+			t.Fatalf("the layout defines no symbol %q", "i-"+entry.icon)
+		}
+		link, ok := railLink(rail, entry.href)
+		if !ok {
+			t.Fatalf("the rail has no entry %s: %s", entry.href, rail)
+		}
+		if !strings.Contains(link, `<use href="#i-`+entry.icon+`"/>`) {
+			t.Fatalf("the rail entry %s does not show %q: %s", entry.href, entry.icon, link)
+		}
+	}
+	if n := strings.Count(rail, `<a href="`); n != len(want) {
+		t.Fatalf("the rail carries %d links, expected %d", n, len(want))
+	}
+	if n := strings.Count(rail, `<svg class="rail-icon"`); n != len(want) {
+		t.Fatalf("the rail carries %d icons for %d links", n, len(want))
+	}
+	// The heads are labels without an entry and without an icon.
+	for _, head := range []string{"Configuration", "System"} {
+		if !strings.Contains(rail, `<span class="rail-head">`+head+`</span>`) {
+			t.Fatalf("the rail misses the group head %s: %s", head, rail)
+		}
+	}
+	for _, item := range navFor("Overview") {
+		if item.Head && item.Icon != "" {
+			t.Fatalf("the head %s carries the icon %q", item.Label, item.Icon)
+		}
+		if !item.Head && item.Icon == "" {
+			t.Fatalf("the rail entry %s names no icon", item.Label)
 		}
 	}
 }

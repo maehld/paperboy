@@ -35,12 +35,18 @@ func TestEditorOverview(t *testing.T) {
 		`<select name="kind" id="new-kind">`, `<option value="text">text</option>`,
 		`<label id="new-grid-label">Character grid <select name="display" id="new-grid">`,
 		`20×4 (lcd)`,
-		`<a href="/ui/pages" class="active" aria-current="page">Pages</a>`,
-		`<a href="/ui/plans">Plans</a>`,
-		`<a href="/ui/devices">Devices</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("overview lacks %q:\n%s", want, body)
+		}
+	}
+	if label, active := railEntry(body, "/ui/pages"); !active || label != "Pages" {
+		t.Fatalf("the rail does not mark Pages:\n%s", body)
+	}
+	// The rail keeps the other sections next to Pages.
+	for href, want := range map[string]string{"/ui/plans": "Plans", "/ui/devices": "Devices"} {
+		if label, _ := railEntry(body, href); label != want {
+			t.Fatalf("the rail names %s as %q:\n%s", want, label, body)
 		}
 	}
 	// The list has no display type switch, no shared label and no action of its

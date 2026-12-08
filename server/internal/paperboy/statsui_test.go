@@ -23,7 +23,6 @@ func TestStatsPage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`<a href="/ui/system/stats" class="active" aria-current="page">Stats</a>`,
 		"Paperboy <span",
 		"Resident memory",
 		"Plugins",
@@ -47,6 +46,9 @@ func TestStatsPage(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("stats page misses %q:\n%s", want, body)
 		}
+	}
+	if label, active := railEntry(body, "/ui/system/stats"); !active || label != "Stats" {
+		t.Fatalf("the rail does not mark Stats:\n%s", body)
 	}
 
 	// The sync was measured as a whole and per device.
