@@ -81,7 +81,7 @@ Paperboy v2 (ADR 0049) replaced the data document (ADR 0024), the region model (
 
 v4.0 (ADR 0183) replaced the flat instance root: `-instance`, `config/`, `state/history/`, `bin/`, `cache/`, one file per plugin and the battery code profiles. `paperboy migrate -instance <dir>` converts a v3 instance once; there is no automatic migration.
 
-Format 5 (ADR 0208) replaced points and `ppi` in the layout with logical pixels and the display's `text_scale`. `paperboy migrate -instance <dir>` converts a v3 or format 4 instance once. It keeps the text pixels of old display types, removes the point-based page style fields and sets `format: 5`. The protocol rises to 11; a plugin below 11 is rejected.
+Format 5 (ADR 0208) replaced points and `ppi` in the layout with logical pixels and the display's `text_scale`. `paperboy migrate -instance <dir>` converts a v3 or format 4 instance once. It keeps the text pixels of old display types, clamps the converted `text_scale` to 0.5–10, removes the point-based page style fields and sets `format: 5`. The protocol rises to 11; a plugin below 11 is rejected.
 
 Still in place from v1: the device API (ADR 0042) with text displays (ADR 0044, 0045), plans (ADR 0158), configuration reload (ADR 0047), device status and dashboard (ADR 0039, 0040), firmware distribution (ADR 0043) and the battery warning (ADR 0020). ADR 0041's firmware compiles for all four hardware types but is not yet flashed on every device; the rollback test with a deliberately broken image succeeded, so `firmware.update: auto` may be used on real devices. CalDAV against the real iCloud was tested on 2026-11-05 with the v1 provider; the plugin mode uses the same code but has not run against iCloud yet.
 

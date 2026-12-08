@@ -151,12 +151,19 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		report.Skipped = append(report.Skipped, "cache/releases/ already exists")
 	}
 	if opts.DryRun {
-		conv, err := convertFormat5Flat(dir)
+		// Build the same staged tree as the real run, without bin/, and load
+		// it, so the dry run rejects what the real run would reject.
+		stage, err := stageConfigTree(os.TempDir(), dir, manifest, data, deviceFiles)
 		if err != nil {
 			return nil, err
 		}
+		defer os.RemoveAll(stage)
+		conv, err := convertFormat5Stage(stage)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", dir, err)
+		}
 		report.Pages, report.Displays = conv.Pages, conv.Displays
-		report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
+		report.Notes = conv.notes()
 		return report, nil
 	}
 	// The snapshot comes first: a validation failure keeps it, and it is the
@@ -170,24 +177,15 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	stageLayout := layoutOf(stage)
 	// The v3 files still carry point-based styles. The same conversion that
-	// moves a v4 instance to format 5 runs on the staged tree (ADR 0208).
-	conv, err := convertFormat5Config(stageLayout.Config)
+	// moves a v4 instance to format 5 runs on the staged tree and validates it
+	// without the runtime secrets (ADR 0208).
+	conv, err := convertFormat5Stage(stage)
 	if err != nil {
 		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
-	if err := writeFormat5Conversion(stageLayout.Config, conv); err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
 	report.Pages, report.Displays = conv.Pages, conv.Displays
-	report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
-	// Validate without the runtime secrets: moving files must not need them.
-	// The staged tree is a complete format 5 instance, so the same loader that
-	// runs the server accepts it.
-	if _, err := loadConfigInstance(stage, false); err != nil {
-		return nil, fmt.Errorf("the staged configuration is not valid, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
+	report.Notes = conv.notes()
 	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -217,49 +215,28 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 // configuration.
 func migrateFormat5(l Layout, report *MigrationReport, opts MigrationOptions) (*MigrationReport, error) {
 	if opts.DryRun {
-		conv, err := convertFormat5Config(l.Config)
+		// Stage and load the converted configuration, so the dry run rejects
+		// what the real run would reject.
+		stage, conv, err := stageFormat4Config(os.TempDir(), l.Config)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s: %w", l.Dir, err)
 		}
-		if _, err := format5ManifestFile(l.ManifestPath()); err != nil {
-			return nil, err
-		}
+		defer os.RemoveAll(stage)
 		report.Pages, report.Displays = conv.Pages, conv.Displays
-		report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
+		report.Notes = conv.notes()
 		return report, nil
 	}
 	report.Snapshot = snapshotFormat4Dir(l, time.Now())
 	if err := snapshotFormat4(l, report.Snapshot); err != nil {
 		return nil, err
 	}
-	stage, err := os.MkdirTemp(l.Dir, ".migrate-")
+	stage, conv, err := stageFormat4Config(l.Dir, l.Config)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
 	defer os.RemoveAll(stage)
-	stageLayout := layoutOf(stage)
-	if err := copyTree(l.Config, stageLayout.Config, nil); err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
-	conv, err := convertFormat5Config(stageLayout.Config)
-	if err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
-	if err := writeFormat5Conversion(stageLayout.Config, conv); err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
-	manifest, err := format5ManifestFile(stageLayout.ManifestPath())
-	if err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
-	if err := writeStagedFile(stageLayout.ManifestPath(), manifest); err != nil {
-		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
 	report.Pages, report.Displays = conv.Pages, conv.Displays
-	report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
-	if _, err := loadConfigInstance(stage, false); err != nil {
-		return nil, fmt.Errorf("the staged configuration is not valid, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
-	}
+	report.Notes = conv.notes()
 	marker := filepath.Join(l.StateDir, migratingMarker)
 	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
 		return nil, err
@@ -293,8 +270,9 @@ func snapshotFormat4(l Layout, dest string) error {
 func migrationFormat5SnapshotNote() string {
 	return `This is the v4 configuration before the migration to format 5 (ADR 0208):
 the content of config/ with the manifest, display types, pages, plans, devices and plugin files.
-The migration keeps the text pixels of every image display type and removes the
-point-based page style fields. state/, bin/ and cache/ are not part of this copy.
+The migration keeps the text pixels of every image display type, clamps text_scale
+to 0.5 to 10, and removes the point-based page style fields. state/, bin/ and
+cache/ are not part of this copy.
 Rollback: stop Paperboy, remove config/, then copy the files of this directory
 back to config/.
 `
@@ -601,10 +579,64 @@ func withoutBattery(data []byte) ([]byte, bool, error) {
 	return out, true, nil
 }
 
+// stageFormat4Config copies the config tree of a format 4 instance below parent,
+// converts it to format 5 and validates it. A dry run keeps its stage outside
+// the instance; the real run keeps it on the same filesystem for the swap.
+func stageFormat4Config(parent, configDir string) (string, *format5Conversion, error) {
+	stage, err := os.MkdirTemp(parent, ".migrate-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func(err error) (string, *format5Conversion, error) {
+		os.RemoveAll(stage)
+		return "", nil, err
+	}
+	if err := copyTree(configDir, layoutOf(stage).Config, nil); err != nil {
+		return cleanup(err)
+	}
+	conv, err := convertFormat5Stage(stage)
+	if err != nil {
+		return cleanup(err)
+	}
+	return stage, conv, nil
+}
+
 // stageTree builds a complete v4 tree in a temporary directory below the
 // instance, so the swap stays on one filesystem.
 func stageTree(dir string, manifest, oldManifest []byte, deviceFiles map[string][]byte) (string, error) {
-	stage, err := os.MkdirTemp(dir, ".migrate-")
+	stage, err := stageConfigTree(dir, dir, manifest, oldManifest, deviceFiles)
+	if err != nil {
+		return "", err
+	}
+	stageLayout := layoutOf(stage)
+	cleanup := func(err error) (string, error) {
+		os.RemoveAll(stage)
+		return "", err
+	}
+	copies := []struct{ from, to string }{
+		{filepath.Join(dir, pluginsDirName), stageLayout.PluginsDir},
+		{filepath.Join(dir, firmwareDirName), stageLayout.FirmwareDir},
+	}
+	for _, c := range copies {
+		if err := copyTree(c.from, c.to, nil); err != nil {
+			return cleanup(err)
+		}
+	}
+	// An empty bin/ is still part of a complete v4 tree, and a rename needs the
+	// directory to exist.
+	for _, d := range []string{stageLayout.PluginsDir, stageLayout.FirmwareDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return cleanup(err)
+		}
+	}
+	return stage, nil
+}
+
+// stageConfigTree builds the config tree of a v4 stage below parent. It leaves
+// bin/ to the caller, so a dry run validates the config without copying
+// programs and images.
+func stageConfigTree(parent, dir string, manifest, oldManifest []byte, deviceFiles map[string][]byte) (string, error) {
+	stage, err := os.MkdirTemp(parent, ".migrate-")
 	if err != nil {
 		return "", err
 	}
@@ -630,8 +662,6 @@ func stageTree(dir string, manifest, oldManifest []byte, deviceFiles map[string]
 		{filepath.Join(dir, pagesDirName), stageLayout.Pages},
 		{filepath.Join(dir, plansDirName), stageLayout.Plans},
 		{filepath.Join(dir, devicesDirName), stageLayout.DevicesDir},
-		{filepath.Join(dir, pluginsDirName), stageLayout.PluginsDir},
-		{filepath.Join(dir, firmwareDirName), stageLayout.FirmwareDir},
 	}
 	for _, c := range copies {
 		if err := copyTree(c.from, c.to, nil); err != nil {
@@ -640,13 +670,6 @@ func stageTree(dir string, manifest, oldManifest []byte, deviceFiles map[string]
 	}
 	for name, data := range deviceFiles {
 		if err := writeStagedFile(filepath.Join(stageLayout.DevicesDir, name), data); err != nil {
-			return cleanup(err)
-		}
-	}
-	// An empty bin/ is still part of a complete v4 tree, and a rename needs the
-	// directory to exist.
-	for _, d := range []string{stageLayout.PluginsDir, stageLayout.FirmwareDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
 			return cleanup(err)
 		}
 	}

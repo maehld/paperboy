@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -298,6 +299,13 @@ func (c *Config) validateManifest() error {
 	return nil
 }
 
+// finiteNumber reports a value that is a real number. YAML reads .nan and .inf,
+// which no range check catches (both comparisons are false) and no plugin
+// request can carry as JSON.
+func finiteNumber(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
 // validateProfile checks one display type and fills its defaults; the loader
 // and the display type API both use it, so a written file is as valid as a
 // loaded one (ADR 0071).
@@ -335,14 +343,16 @@ func validateProfile(name string, p *Profile) error {
 		return fmt.Errorf("display type %s: charset only applies to kind text", name)
 	} else if p.ScrollStep != 0 {
 		return fmt.Errorf("display type %s: scroll only applies to kind text", name)
+	} else if !finiteNumber(p.PPI) {
+		return fmt.Errorf("display type %s: ppi %g: expected a finite number of pixels per inch between 20 and 1000 (ADR 0050)", name, p.PPI)
 	} else if p.PPI < 20 || p.PPI > 1000 {
 		return fmt.Errorf("display type %s: ppi is required for image displays: pixels per inch between 20 and 1000, e.g. 125 (ADR 0050)", name)
 	} else {
 		if p.TextScale == 0 {
 			p.TextScale = 1
 		}
-		if p.TextScale < minTextScale || p.TextScale > maxTextScale {
-			return fmt.Errorf("display type %s: text_scale %g: expected a factor between %g and %g, default 1 (ADR 0208)",
+		if !finiteNumber(p.TextScale) || p.TextScale < minTextScale || p.TextScale > maxTextScale {
+			return fmt.Errorf("display type %s: text_scale %g: expected a finite factor between %g and %g, default 1 (ADR 0208)",
 				name, p.TextScale, minTextScale, maxTextScale)
 		}
 		if p.Levels == 0 {

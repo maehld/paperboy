@@ -85,7 +85,7 @@ The file name is the stable name. A variant is named by the label that the page 
 
 `bin/` is optional. Paperboy finds a program in `bin/plugins/` first and on `PATH` second. A pin and the highest downloaded version decide between several programs ([ADR 0060](../adr/0060-download-from-releases.md), [0075](../adr/0075-plugin-versions.md)).
 
-A v3 instance has no `config/` and no `format`. A format 4 instance has `config/` and `format: 4`. The loader rejects both with a hint to run `paperboy migrate -instance <dir>`. The migration is manual and snapshots the config content under `state/migrations/` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). A v3 tree converts in one run to format 5; a format 4 tree also converts to 5. The operator steps are in [releases](../releases.md#upgrading-to-format-5).
+A v3 instance has no `config/` and no `format`. A format 4 instance has `config/` and `format: 4`. The loader rejects both with a hint to run `paperboy migrate -instance <dir>`. The migration is manual and snapshots the config content under `state/migrations/` ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). A v3 tree converts in one run to format 5; a format 4 tree also converts to 5. A dry run converts a staged copy and loads it, so it reports the errors of the real run. The operator steps are in [releases](../releases.md#upgrading-to-format-5).
 
 Old instances from version 1 still carry `providers/` and `icons/`. Nothing reads them, and they can be deleted by hand.
 
