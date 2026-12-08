@@ -2,7 +2,9 @@ package builtin
 
 import (
 	"bytes"
+	"errors"
 	"image"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -156,7 +158,7 @@ func inkBox(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
 func TestBatteryGaugeSegments(t *testing.T) {
 	const w, h = 240, 80
 	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center).icon
+	icon := layoutBattery(cell, "", render.Center, 16).icon
 	ink := func(percent float64) int {
 		img, _ := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "none"})
 		return inkCount(img, icon)
@@ -201,7 +203,7 @@ func TestBatteryKeepsValue(t *testing.T) {
 	percent := 84.0
 	const w, h = 103, 30
 	img, cell := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "volts"})
-	bl := layoutBattery(cell, "3,75 V", render.Center)
+	bl := layoutBattery(cell, "3,75 V", render.Center, 16)
 	if bl.icon.Empty() {
 		t.Fatal("no gauge in a narrow cell")
 	}
@@ -216,7 +218,7 @@ func TestBatteryKeepsValue(t *testing.T) {
 	}
 
 	// A cell that is too narrow for both keeps the value and drops the gauge.
-	if bl := layoutBattery(image.Rect(0, 0, 4, 60), "3,75 V", render.Center); !bl.icon.Empty() || bl.text == "" {
+	if bl := layoutBattery(image.Rect(0, 0, 4, 60), "3,75 V", render.Center, 16); !bl.icon.Empty() || bl.text == "" {
 		t.Errorf("narrow cell: gauge %v, value %q", bl.icon, bl.text)
 	}
 }
@@ -225,7 +227,7 @@ func TestBatteryChargingBolt(t *testing.T) {
 	percent := 62.0
 	const w, h = 240, 80
 	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center).icon
+	icon := layoutBattery(cell, "", render.Center, 16).icon
 	plain, _ := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "none"})
 	charging, _ := renderBattery(t, batteryRequest(&percent, "", true), w, h, map[string]any{"label": "none"})
 	if inkCount(charging, icon) == inkCount(plain, icon) {
@@ -258,7 +260,7 @@ func TestBatteryMissingReading(t *testing.T) {
 	zero := 0.0
 	const w, h = 240, 80
 	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center).icon
+	icon := layoutBattery(cell, "", render.Center, 16).icon
 	empty, _ := renderBattery(t, batteryRequest(&zero, "", false), w, h, map[string]any{"label": "none"})
 	missing, _ := renderBattery(t, batteryRequest(nil, "", false), w, h, map[string]any{"label": "none"})
 	if missingInk, emptyInk := inkCount(missing, icon), inkCount(empty, icon); missingInk <= emptyInk {
@@ -270,7 +272,7 @@ func TestBatteryLevelMark(t *testing.T) {
 	percent := 5.0
 	const w, h = 240, 80
 	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center).icon
+	icon := layoutBattery(cell, "", render.Center, 16).icon
 	y := icon.Min.Y + icon.Dy()/2
 	thickness := func(level string) int {
 		img, _ := renderBattery(t, batteryRequest(&percent, level, false), w, h, map[string]any{"label": "none"})
@@ -291,25 +293,34 @@ func TestBatteryLevelMark(t *testing.T) {
 
 func TestStatusBarBatteryIconOnly(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: testStatusTime, Page: plugin.PageInfo{Title: ""}, ServerStatus: testStatus()}
-	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 60}, RulePx: 1, BodyPx: 16},
-		Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
-	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 2)
-	if err := (Plugin{}).Render(req, w, img); err != nil {
-		t.Fatal(err)
-	}
-	// The status bar draws only the gauge; the rule comes from the page.
-	box, ok := inkBox(img, image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
-	if !ok {
-		t.Fatal("nothing drawn")
-	}
-	if box.Max.X != w.Layout.Cell.Width {
-		t.Errorf("the gauge does not reach the right edge: %v", box)
-	}
-	if want := w.Layout.Cell.Height/2 + int(float64(w.Layout.Cell.Height)*0.5*0.36); box.Max.Y != want {
-		t.Errorf("the gauge does not sit on the text baseline: %v, want bottom %d", box, want)
-	}
-	if box.Dx() > 2*box.Dy()+2 {
-		t.Errorf("the status bar draws a value beside the gauge: ink %v", box)
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+	}{
+		{"100 %", 400, 60, 16},
+		{"200 %", 800, 120, 32},
+	} {
+		w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.height}, RulePx: 1, BodyPx: tc.body},
+			Args: map[string]any{"page_indicator": false, "clock": "none", "battery": true}}
+		img := render.NewCanvas(tc.width, tc.height, 2)
+		if err := (Plugin{}).Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		// The status bar draws only the gauge; the rule comes from the page.
+		box, ok := inkBox(img, image.Rect(0, 0, tc.width, tc.height))
+		if !ok {
+			t.Fatalf("%s: nothing drawn", tc.name)
+		}
+		if box.Max.X != tc.width {
+			t.Errorf("%s: the gauge does not reach the right edge: %v", tc.name, box)
+		}
+		if want := tc.height/2 + int(float64(tc.height)*0.5*0.36); box.Max.Y != want {
+			t.Errorf("%s: the gauge does not sit on the text baseline: %v, want bottom %d", tc.name, box, want)
+		}
+		if box.Dx() > 2*box.Dy()+2 {
+			t.Errorf("%s: the status bar draws a value beside the gauge: ink %v", tc.name, box)
+		}
 	}
 }
 
@@ -337,6 +348,204 @@ func TestStatusBarBatteryMatchesTheText(t *testing.T) {
 	if box.Dy() > capH+1 {
 		t.Errorf("the gauge is %d px high, a capital letter is %d", box.Dy(), capH)
 	}
+}
+
+// TestStatusBarScalesWithTheBody renders the bar strip of a 800 × 480 page at
+// 100 % and of the same page at 1600 × 960 and 200 %. Both keep the full text
+// size, so the bar shows the same title and right group.
+func TestStatusBarScalesWithTheBody(t *testing.T) {
+	req := &plugin.Request{Language: "de", Now: testStatusTime,
+		Page:         plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3},
+		ServerStatus: testStatus()}
+	args := map[string]any{"page_indicator": true, "temperature": true, "humidity": true, "clock": "time", "battery": true}
+	title, items, battery := statusBarContent(req, args)
+	for _, tc := range []struct {
+		name       string
+		width, bar int
+		body       float64
+		pad        int
+	}{
+		{"100 % on 800 × 480", 800, 24, 16, 4},
+		{"200 % on 1600 × 960", 1600, 48, 32, 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout := plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.bar},
+				BodyPx: tc.body, PaddingPx: tc.pad, RulePx: 1}
+			w := plugin.WidgetRequest{Widget: "status-bar", Layout: layout, Args: args}
+			img := render.NewCanvas(tc.width, tc.bar, 2)
+			if err := (Plugin{}).Render(req, w, img); err != nil {
+				t.Fatal(err)
+			}
+			size := fitStatusBarSize(title, items, battery, tc.width-2*tc.pad, tc.bar, tc.bar-2*tc.pad, tc.body)
+			if want := tc.body * 0.75; math.Abs(size-want) > 1e-9 {
+				t.Errorf("text size %v, want the full size %v", size, want)
+			}
+			box, ok := inkBox(img, img.Rect)
+			if !ok {
+				t.Fatal("nothing drawn")
+			}
+			if box.Max.X != tc.width-tc.pad {
+				t.Errorf("ink %v does not end at the right padding %d", box, tc.width-tc.pad)
+			}
+			if inkCount(img, image.Rect(tc.pad, 0, tc.width/2, tc.bar)) == 0 {
+				t.Error("the title is missing")
+			}
+			if inkCount(img, image.Rect(tc.width/2, 0, tc.width-tc.pad, tc.bar)) == 0 {
+				t.Error("the right group is missing")
+			}
+		})
+	}
+}
+
+// TestStatusBarMinimumInnerFollowsTheBody keeps the old four-pixel minimum
+// inside the padding at 100 % and doubles it at 200 %.
+func TestStatusBarMinimumInnerFollowsTheBody(t *testing.T) {
+	req := &plugin.Request{Language: "de", Now: testStatusTime, Page: plugin.PageInfo{Title: "Übersicht"}}
+	for _, tc := range []struct {
+		name     string
+		width    int
+		body     float64
+		pad      int
+		inner    int
+		tooSmall bool
+	}{
+		{"4 px at 100 %", 800, 16, 4, 4, false},
+		{"3 px at 100 %", 800, 16, 4, 3, true},
+		{"8 px at 200 %", 1600, 32, 9, 8, false},
+		{"7 px at 200 %", 1600, 32, 9, 7, true},
+	} {
+		height := tc.inner + 2*tc.pad
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: height},
+			BodyPx: tc.body, PaddingPx: tc.pad}
+		w := plugin.WidgetRequest{Widget: "status-bar", Layout: layout}
+		err := (Plugin{}).Render(req, w, render.NewCanvas(tc.width, height, 2))
+		if got := errors.Is(err, plugin.ErrTooSmall); got != tc.tooSmall {
+			t.Errorf("%s: ErrTooSmall = %v, want %v (error %v)", tc.name, got, tc.tooSmall, err)
+		}
+	}
+}
+
+// TestStatusBarGapFollowsTheBody checks the gap between the parts: half the
+// text size, with a floor that doubles from 100 % to 200 %.
+func TestStatusBarGapFollowsTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body float64
+		size float64
+		want int
+	}{
+		{"text size at 100 %", 16, 12, 6},
+		{"text size at 200 %", 32, 24, 12},
+		{"floor at 100 %", 16, 1, 2},
+		{"floor at 200 %", 32, 1, 4},
+	} {
+		if got := statusBarGap(tc.body, tc.size); got != tc.want {
+			t.Errorf("%s: gap %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestBatteryIconMinimumFollowsTheBody keeps the old 4 × 3 pixel floor for the
+// gauge at 100 % and doubles it at 200 %.
+func TestBatteryIconMinimumFollowsTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body float64
+		w, h int
+		icon bool
+	}{
+		{"3 px high at 100 %", 16, 100, 3, true},
+		{"2 px high at 100 %", 16, 100, 2, false},
+		{"6 px high at 200 %", 32, 200, 6, true},
+		{"4 px high at 200 %", 32, 200, 4, false},
+	} {
+		if bl := layoutBattery(image.Rect(0, 0, tc.w, tc.h), "", render.Center, tc.body); !bl.icon.Empty() != tc.icon {
+			t.Errorf("%s: icon = %v, want %v", tc.name, !bl.icon.Empty(), tc.icon)
+		}
+	}
+	// A tall cell with a value drops the gauge below the same floor.
+	for _, tc := range []struct {
+		name string
+		body float64
+		w, h int
+		icon bool
+	}{
+		{"tall at 100 %", 16, 12, 8, true},
+		{"below at 100 %", 16, 12, 6, false},
+		{"tall at 200 %", 32, 24, 16, true},
+		{"below at 200 %", 32, 24, 12, false},
+	} {
+		if bl := layoutBattery(image.Rect(0, 0, tc.w, tc.h), "84 %", render.Center, tc.body); !bl.icon.Empty() != tc.icon {
+			t.Errorf("%s: icon = %v, want %v", tc.name, !bl.icon.Empty(), tc.icon)
+		}
+	}
+}
+
+// TestDeviceStatusRowCapFollowsTheBody keeps seven rows in a 100 px cell at
+// 100 % and in the same 200 px cell at 200 %.
+func TestDeviceStatusRowCapFollowsTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		body  float64
+		inner int
+		want  int
+	}{
+		{"100 %, 100 px cell", 16, 92, 7},
+		{"200 %, 200 px cell", 32, 182, 7},
+		{"100 %, 50 px cell", 16, 42, 3},
+		{"200 %, 100 px cell", 32, 82, 3},
+	} {
+		if got := statusRows(tc.body, tc.inner); got != tc.want {
+			t.Errorf("%s: %d rows, want %d", tc.name, got, tc.want)
+		}
+	}
+	// The same cell shows the same rows at both scales.
+	for _, tc := range []struct {
+		name string
+		w, h int
+		body float64
+		pad  int
+	}{
+		{"100 %", 200, 100, 16, 4},
+		{"200 %", 400, 200, 32, 9},
+	} {
+		ids := make([]any, 10)
+		for i := range ids {
+			ids[i] = string(rune('a' + i))
+		}
+		req := &plugin.Request{Language: "de", ServerStatus: testStatus()}
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: tc.w, Height: tc.h},
+			BodyPx: tc.body, PaddingPx: tc.pad, RulePx: 1}
+		w := plugin.WidgetRequest{Widget: "device-status", Layout: layout, Args: map[string]any{"devices": ids}}
+		img := render.NewCanvas(tc.w, tc.h, 2)
+		if err := (Plugin{}).Render(req, w, img); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if rows := inkRows(img, img.Rect); rows != 7 {
+			t.Errorf("%s: %d ink rows, want 7", tc.name, rows)
+		}
+	}
+}
+
+// inkRows counts the bands of pixel rows that contain ink. A text row leaves
+// a blank gap before the next one.
+func inkRows(img *image.Paletted, r image.Rectangle) int {
+	r = r.Intersect(img.Rect)
+	rows, inBand := 0, false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		ink := false
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == 0 {
+				ink = true
+				break
+			}
+		}
+		if ink && !inBand {
+			rows++
+		}
+		inBand = ink
+	}
+	return rows
 }
 
 func TestBatterySpans(t *testing.T) {

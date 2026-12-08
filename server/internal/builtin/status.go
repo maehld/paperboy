@@ -232,7 +232,7 @@ func (Plugin) battery(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		status = dev.Battery
 	}
 	bl := layoutBattery(b, batteryText(req, dev, a.String("label", "auto")),
-		align(a.String("align", "center"), render.Center))
+		align(a.String("align", "center"), render.Center), req.TextPx(w))
 	if bl.icon.Empty() && bl.text == "" {
 		return plugin.TooSmall(w)
 	}
@@ -262,12 +262,12 @@ type batteryBlock struct {
 // The gauge follows the cell height and never grows beyond it. The value takes
 // its size from the gauge, shrinks before the gauge is dropped, and wins the
 // cell when both do not fit (ADR 0121).
-func layoutBattery(b image.Rectangle, text string, al render.Align) batteryBlock {
+func layoutBattery(b image.Rectangle, text string, al render.Align, body float64) batteryBlock {
 	if b.Empty() {
 		return batteryBlock{}
 	}
 	w, h := b.Dx(), float64(b.Dy())
-	gap := max(2, int(h/10))
+	gap := max(bodyPx(body, minGapShare), int(h/10))
 	if text == "" {
 		// The gauge alone keeps its normal size and does not stretch to the
 		// cell width.
@@ -276,7 +276,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align) batteryBlock
 		if iconW > w {
 			iconW, iconH = w, float64(w)/2
 		}
-		if iconW < 4 || int(iconH) < 3 {
+		if iconW < bodyPx(body, iconWidthShare) || int(iconH) < bodyPx(body, iconHeightShare) {
 			return batteryBlock{}
 		}
 		return batteryBlock{icon: gaugeRect(b, iconW, int(iconH), offsetX(b, iconW, al), (b.Dy()-int(iconH))/2)}
@@ -288,7 +288,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align) batteryBlock
 		if iconW > w {
 			iconW, iconH = w, float64(w)/2
 		}
-		if iconW < 4 || int(iconH) < 3 {
+		if iconW < bodyPx(body, iconWidthShare) || int(iconH) < bodyPx(body, iconHeightShare) {
 			return valueOnly(b, text, al)
 		}
 		top := b.Min.Y + int(iconH) + gap
@@ -402,6 +402,7 @@ func (Plugin) deviceStatus(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
+	body := req.TextPx(w)
 	devices := statusDevices(req, a)
 	if len(devices) == 0 {
 		cellNotice(req, w, b, img, noDeviceText(req))
@@ -409,12 +410,12 @@ func (Plugin) deviceStatus(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	}
 	// Fewer rows than devices are possible in a short cell; the stalest rows
 	// stay at the top.
-	maxRows := max(1, b.Dy()/12)
+	maxRows := statusRows(body, b.Dy())
 	if len(devices) > maxRows {
 		devices = devices[:maxRows]
 	}
 	rowH := b.Dy() / len(devices)
-	size := min(req.TextPx(w), float64(rowH)*0.6)
+	size := min(body, float64(rowH)*0.6)
 	if size < render.MinSize {
 		size = render.MinSize
 	}
@@ -430,6 +431,13 @@ func (Plugin) deviceStatus(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		}
 	}
 	return nil
+}
+
+// statusRows caps the rows of device-status by the body text: 12 px per row at
+// body 16, so the same cell keeps the same number of rows at 100 % and 200 %
+// (ADR 0208).
+func statusRows(body float64, innerHeight int) int {
+	return max(1, innerHeight/bodyPx(body, statusRowShare))
 }
 
 // batteryValue translates the device status into the shared gauge data.
