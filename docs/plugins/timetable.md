@@ -88,6 +88,7 @@ Saturday. Two children side by side are two `week` widgets in two cells. The
 heading shows the weekday and the date; the heading of today is inverted.
 Adjacent lessons with the same subject and no break share one cell that spans
 the rows. The cell of the current lesson is bold and carries a bar on its left.
+The grid draws no closing line at its outer right edge or below the footer.
 
 The gutter shows the start time by default. `times: range` adds the end time of
 each lesson. With ranges the gaps are readable, so `breaks: false` removes the
