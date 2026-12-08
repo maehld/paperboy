@@ -235,6 +235,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   {
     const { editorDom, window, failures } = await open("http://localhost/ui/playground?display=e1001", playground, { ...start, widgets_page: true });
     check(window.document.querySelectorAll("#palette button.widget").length === 2, "the Playground palette does not list the widgets");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock at 0,0"), "the Playground did not select its cell on open");
     check(!window.document.querySelector("#palette button.widget.nofit"), "the Playground marks a widget as a misfit");
     entry(window, "chart").click();
     await sleep(10);
@@ -489,6 +490,195 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     check(title.value === "Solar", "a variant does not show the title of its page file: " + JSON.stringify(title.value));
     check(title.readOnly, "a variant lets its inherited title be edited");
     check(title.title.includes("pages/demo.yaml"), "the inherited title does not name its file: " + JSON.stringify(title.title));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A loaded page selects its first cell. Ctrl+C and Ctrl+V move a cell through
+  // the clipboard events, within a page and into another page file (issue #651).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
+      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: { marks: true } },
+      { at: [3, 0], span: [1, 1], widget: "demo/chart", args: {} },
+    ] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true }, { page });
+    const selected = () => window.document.querySelector("#board .cell.selected");
+    const inspector = () => window.document.getElementById("inspector").textContent;
+    check(!!selected() && selected().dataset.i === "0", "the page editor did not select the first cell on open");
+    check(inspector().includes("demo/clock at 0,0"), "the inspector did not follow the first cell");
+    check(window.document.getElementById("status").textContent === "", "the initial selection marked the page dirty");
+
+    // One clipboard object serves every window, like the system clipboard.
+    let text = "";
+    const clipboardEvent = (win, type) => {
+      const event = new win.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: {
+        setData: (kind, value) => { if (kind === "text/plain") text = value; },
+        getData: (kind) => (kind === "text/plain" ? text : ""),
+      } });
+      return event;
+    };
+
+    const copy = clipboardEvent(window, "copy");
+    window.document.dispatchEvent(copy);
+    check(copy.defaultPrevented, "the copy shortcut did not take the cell");
+    let payload = {};
+    try {
+      payload = JSON.parse(text);
+    } catch (e) {
+      payload = {};
+    }
+    check(payload["paperboy.cell"] === 1, "the copy payload has no marker");
+    check(payload.kind === "image", "the copy payload names no image kind");
+    check(payload.cell && payload.cell.widget === "demo/clock" && payload.cell.args.marks === true,
+      "the copy payload lost the cell: " + JSON.stringify(payload.cell));
+
+    let puts = 0;
+    const firstFetch = window.fetch;
+    window.fetch = async (target, options = {}) => {
+      if (options.method === "PUT") puts++;
+      return firstFetch(target, options);
+    };
+    const paste = clipboardEvent(window, "paste");
+    window.document.dispatchEvent(paste);
+    check(paste.defaultPrevented, "the paste shortcut did not take the cell");
+    check(window.document.querySelectorAll("#board .cell").length === 3, "the paste did not add a cell");
+    check(inspector().includes("demo/clock at 4,0"), "the paste did not use the first free area: " + inspector());
+    check(!!selected() && selected().dataset.i === "2", "the pasted cell is not the selection");
+    check(window.document.getElementById("status").textContent === "unsaved changes", "the paste did not mark the page dirty");
+    check(puts === 0, "the paste wrote the page file before Save");
+
+    // The clipboard crosses into another page file through its paste event.
+    const other = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
+      { at: [0, 0], span: [1, 1], widget: "demo/chart", args: {} },
+    ] } };
+    const next = await open("http://localhost/ui/pages/other?display=e1001", editor,
+      { ...start, name: "other", page_exists: true }, { page: other });
+    let nextPuts = 0;
+    const nextFetch = next.window.fetch;
+    next.window.fetch = async (target, options = {}) => {
+      if (options.method === "PUT") nextPuts++;
+      return nextFetch(target, options);
+    };
+    const pasteNext = clipboardEvent(next.window, "paste");
+    next.window.document.dispatchEvent(pasteNext);
+    check(pasteNext.defaultPrevented, "the second page ignored the paste event");
+    check(next.window.document.querySelectorAll("#board .cell").length === 2, "the second page did not take the pasted cell");
+    check(next.window.document.getElementById("inspector").textContent.includes("demo/clock at 1,0"),
+      "the second page placed the cell elsewhere: " + next.window.document.getElementById("inspector").textContent);
+    check(nextPuts === 0, "the second page wrote before Save");
+
+    // A cell from an image page is refused on a text page.
+    const textPage = { file: "", hash: "h", template: { kind: "text", overflow: "strip", style: {}, cells: [
+      { at: [0, 0], span: [6, 1], text: "Hello" },
+    ] } };
+    const textStart = { ...start, kind: "text", display: "lcd", width: 20, height: 4 };
+    const textOpen = await open("http://localhost/ui/pages/notes?display=lcd", editor, textStart, { page: textPage });
+    const textWindow = textOpen.window;
+    check(textWindow.document.querySelectorAll("#board .cell.text").length === 1, "the text page did not draw its cell");
+    check(!!textWindow.document.querySelector("#board .cell.text.selected"), "the text page did not select its first cell on open");
+    const mismatch = clipboardEvent(textWindow, "paste");
+    textWindow.document.dispatchEvent(mismatch);
+    check(mismatch.defaultPrevented, "the kind mismatch fell through to the browser");
+    check(textWindow.document.querySelectorAll("#board .cell.text").length === 1, "the text page took an image cell");
+    const mismatchStatus = textWindow.document.getElementById("status").textContent;
+    check(mismatchStatus.includes("image") && mismatchStatus.includes("text"),
+      "the kind mismatch does not name both kinds: " + mismatchStatus);
+
+    // A text page copies and pastes its own cells too.
+    const textCopy = clipboardEvent(textWindow, "copy");
+    textWindow.document.dispatchEvent(textCopy);
+    let textPayload = {};
+    try {
+      textPayload = JSON.parse(text);
+    } catch (e) {
+      textPayload = {};
+    }
+    check(textPayload.kind === "text" && textPayload.cell && textPayload.cell.text === "Hello",
+      "the text page copied no text cell: " + JSON.stringify(textPayload));
+    const textPaste = clipboardEvent(textWindow, "paste");
+    textWindow.document.dispatchEvent(textPaste);
+    check(textWindow.document.querySelectorAll("#board .cell.text").length === 2, "the text page did not paste its cell");
+    check(textWindow.document.getElementById("inspector").textContent.includes("text at 6,0"),
+      "the text paste did not use the first free area: " + textWindow.document.getElementById("inspector").textContent);
+
+    // A focused input keeps the browser's own copy and paste.
+    const input = window.document.getElementById("title");
+    input.focus();
+    const before = text;
+    const guardedCopy = clipboardEvent(window, "copy");
+    input.dispatchEvent(guardedCopy);
+    check(!guardedCopy.defaultPrevented, "the copy shortcut took a focus in an input");
+    check(text === before, "the copy shortcut changed the clipboard from an input");
+    const guardedPaste = clipboardEvent(window, "paste");
+    input.dispatchEvent(guardedPaste);
+    check(!guardedPaste.defaultPrevented, "the paste shortcut took a focus in an input");
+    check(window.document.querySelectorAll("#board .cell").length === 3, "a paste in an input changed the page");
+
+    // A page without cells keeps the empty inspector.
+    const emptyPage = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
+    const empty = await open("http://localhost/ui/pages/empty?display=e1001", editor,
+      { ...start, name: "empty", page_exists: true }, { page: emptyPage });
+    check(!empty.window.document.querySelector("#board .cell.selected"), "a page without cells selected one");
+    check(empty.window.document.getElementById("inspector").textContent.includes("Select a cell"),
+      "a page without cells lost its empty inspector");
+
+    for (const failure of failures.concat(next.failures, textOpen.failures, empty.failures)) problems.push(failure);
+    editorDom.window.close();
+    next.editorDom.window.close();
+    textOpen.editorDom.window.close();
+    empty.editorDom.window.close();
+  }
+
+  // A board click takes the focus from a page field, so Ctrl+C and Ctrl+V act
+  // on the selected cell and not on the field (issue #651).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
+      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: {} },
+    ] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true }, { page });
+    const board = window.document.getElementById("board");
+    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
+    board.getBoundingClientRect = rect;
+    const title = window.document.getElementById("title");
+    title.focus();
+    title.value = "Demo";
+    title.dispatchEvent(new window.Event("input"));
+    check(window.document.activeElement === title, "the title field did not take the focus");
+    // The input rebuilds the board, so the grid needs its layout afterwards.
+    const grid = window.document.getElementById("board-grid");
+    if (grid) grid.getBoundingClientRect = rect;
+    const cell = window.document.querySelector("#board .cell");
+    cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    check(window.document.activeElement !== title, "a board click kept the focus in the title field");
+
+    let text = "";
+    const clipboardEvent = (type) => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: {
+        setData: (kind, value) => { if (kind === "text/plain") text = value; },
+        getData: (kind) => (kind === "text/plain" ? text : ""),
+      } });
+      return event;
+    };
+    const copy = clipboardEvent("copy");
+    window.document.dispatchEvent(copy);
+    check(copy.defaultPrevented, "the title field blocked the copy shortcut after a board click");
+    let payload = {};
+    try {
+      payload = JSON.parse(text);
+    } catch (e) {
+      payload = {};
+    }
+    check(payload.cell && payload.cell.widget === "demo/clock", "the copy after a board click copied no cell");
+    const paste = clipboardEvent("paste");
+    window.document.dispatchEvent(paste);
+    check(paste.defaultPrevented, "the title field blocked the paste shortcut after a board click");
+    check(window.document.querySelectorAll("#board .cell").length === 2, "the paste after a board click inserted no cell");
+    check(title.value === "Demo", "the paste after a board click replaced the title text");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
