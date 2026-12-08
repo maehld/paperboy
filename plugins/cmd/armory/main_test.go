@@ -111,13 +111,14 @@ func fullConfig() plugin.Values {
 }
 
 func widget(name string, w, h int, args plugin.Values) plugin.WidgetRequest {
-	return plugin.WidgetRequest{Widget: name, Width: w, Height: h, Args: args,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}}
+	return plugin.WidgetRequest{Widget: name, Args: args,
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h},
+			PaddingPx: 8, RulePx: 1, BodyPx: 28}}
 }
 
 func request(widgets ...plugin.WidgetRequest) *plugin.Request {
 	return &plugin.Request{Version: 10, Language: "de", Now: time.Now(),
-		Widgets: widgets, Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125}}
+		Widgets: widgets, Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480}}
 }
 
 func TestParseName(t *testing.T) {
@@ -367,7 +368,7 @@ func TestRenderWidgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range widgets {
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := a.Render(request(w), w, img); err != nil {
 			t.Fatalf("%s: %v", w.Widget, err)
 		}
@@ -425,7 +426,7 @@ func TestPortraitWidget(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatalf("portrait: %v", err)
 	}
@@ -456,7 +457,7 @@ func TestPortraitWithoutRender(t *testing.T) {
 	if c.portrait != nil {
 		t.Fatal("the fixture must answer without a render")
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatalf("portrait without a render: %v", err)
 	}
@@ -471,7 +472,7 @@ func TestStatsWidget(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatalf("stats: %v", err)
 	}
@@ -479,10 +480,10 @@ func TestStatsWidget(t *testing.T) {
 		t.Fatalf("stats drew almost nothing (%d pixels)", ink(img))
 	}
 	// The name sits at the top, the item level hero below it.
-	if inkIn(img, image.Rect(0, 0, w.Width, w.Height/2)) == 0 {
+	if inkIn(img, image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height/2)) == 0 {
 		t.Fatal("the name did not draw")
 	}
-	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
+	if inkIn(img, image.Rect(0, w.Layout.Cell.Height/2, w.Layout.Cell.Width, w.Layout.Cell.Height)) == 0 {
 		t.Fatal("the item level did not draw")
 	}
 }
@@ -502,15 +503,15 @@ func TestStatsDeclaredMinimum(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
-		t.Fatalf("stats at its declared minimum %dx%d: %v", w.Width, w.Height, err)
+		t.Fatalf("stats at its declared minimum %dx%d: %v", w.Layout.Cell.Width, w.Layout.Cell.Height, err)
 	}
 	if ink(img) < 200 {
 		t.Fatalf("stats at its declared minimum drew almost nothing (%d pixels)", ink(img))
 	}
 	// The item level hero sits in the lower half of the canvas.
-	if inkIn(img, image.Rect(0, w.Height/2, w.Width, w.Height)) == 0 {
+	if inkIn(img, image.Rect(0, w.Layout.Cell.Height/2, w.Layout.Cell.Width, w.Layout.Cell.Height)) == 0 {
 		t.Fatal("the item level hero did not draw at the declared minimum")
 	}
 }
@@ -561,7 +562,7 @@ func TestRenderDithersPortrait(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 2)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 2)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatal(err)
 	}
@@ -585,7 +586,7 @@ func TestWithoutBlizzardCredentials(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatalf("gear without credentials: %v", err)
 	}
@@ -594,7 +595,7 @@ func TestWithoutBlizzardCredentials(t *testing.T) {
 	}
 	// The character card answers without a render and without a gear list.
 	w = widget("character", 533, 480, nil)
-	img = render.NewCanvas(w.Width, w.Height, 4)
+	img = render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +651,7 @@ func TestMissingCharacter(t *testing.T) {
 	if err := a.Prepare(request(w)); err != nil {
 		t.Fatal(err)
 	}
-	img := render.NewCanvas(w.Width, w.Height, 4)
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 	if err := a.Render(request(w), w, img); err == nil {
 		t.Fatal("a missing character must fail")
 	}

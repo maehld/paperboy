@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -126,13 +127,13 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	if img.Rect.Dx() < 240 || img.Rect.Dy() < 180 {
 		return plugin.TooSmall(w)
 	}
-	b := img.Rect.Inset(w.Style.Padding)
-	base := e.req.TextPx(w)
-	rule := max(w.Style.Rule, 1)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
+	if b.Empty() {
+		return plugin.TooSmall(w)
+	}
+	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
+	g := flowGeometryFor(img.Rect, b)
 	W, H := float64(b.Dx()), float64(b.Dy())
-	gap := math.Max(e.req.MMPx(1.5), 5)
-	hubD := math.Min(math.Min(H*0.24, W*0.10), 100)
-	sideW, midW, cardH := flowWidths(W, H)
 	cx := float64(b.Min.X) + W/2
 	cy := float64(b.Min.Y) + H/2
 
@@ -146,34 +147,32 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	lpn := nodes[len(nodes)-nlp:]
 
-	pv.rect = rectAt(cx-midW/2, float64(b.Min.Y), midW, cardH)
+	pv.rect = rectAt(cx-g.midW/2, float64(b.Min.Y), g.midW, g.cardH)
 	if bat != nil {
-		bat.rect = rectAt(cx-midW/2, float64(b.Max.Y)-cardH, midW, cardH)
+		bat.rect = rectAt(cx-g.midW/2, float64(b.Max.Y)-g.cardH, g.midW, g.cardH)
 	}
-	grid.rect = rectAt(float64(b.Min.X), cy-cardH/2, sideW, cardH)
+	grid.rect = rectAt(float64(b.Min.X), cy-g.cardH/2, g.sideW, g.cardH)
 
 	// The chargers are text lines, so they need far less height than cards. A
 	// group that does not fit shrinks its rows before the home card moves.
-	rowH := math.Min(cardH*0.40, 30)
-	groupH := cardH + float64(nlp)*rowH + float64(nlp)*gap
+	rowH := g.rowH
+	groupH := g.cardH + float64(nlp)*rowH + float64(nlp)*g.gap
 	if groupH > H && nlp > 0 {
-		rowH = math.Max((H-cardH-float64(nlp)*gap)/float64(nlp), 10)
+		rowH = math.Max((H-g.cardH-float64(nlp)*g.gap)/float64(nlp), 10)
 	}
-	homeTop, rowY := flowPlacement(b, cy, cardH, rowH, gap, nlp)
-	home.rect = rectAt(float64(b.Max.X)-sideW, homeTop, sideW, cardH)
+	homeTop, rowY := flowPlacement(b, cy, g.cardH, rowH, g.gap, nlp)
+	home.rect = rectAt(float64(b.Max.X)-g.sideW, homeTop, g.sideW, g.cardH)
 	for i, n := range lpn {
-		n.rect = rectAt(float64(b.Max.X)-sideW, rowY[i], sideW, rowH)
+		n.rect = rectAt(float64(b.Max.X)-g.sideW, rowY[i], g.sideW, rowH)
 	}
 
-	stroke := math.Max(e.req.PtPx(1.2), 1)
-	head := math.Max(e.req.PtPx(4.5), 7)
-	hubTop, hubBottom := cy-hubD/2, cy+hubD/2
-	hubLeft, hubRight := cx-hubD/2, cx+hubD/2
+	hubTop, hubBottom := cy-g.hubD/2, cy+g.hubD/2
+	hubLeft, hubRight := cx-g.hubD/2, cx+g.hubD/2
 
 	// Every link keeps the same clearance to the box it leaves and to the box
 	// or hub it reaches. The head lies inside that length, so the arrow counts
 	// into the line and never makes the gap smaller.
-	linkGap := gap
+	linkGap := g.gap
 	links := make([][]fpt, len(nodes))
 	links[flowPV] = []fpt{{cx, float64(pv.rect.Max.Y) + linkGap}, {cx, hubTop - linkGap}}
 	if bat != nil {
@@ -188,38 +187,118 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 		if p == nil {
 			continue
 		}
-		e.flowArrow(img, p, nodes[i].net, stroke, head, nodes[i].idle)
+		e.flowArrow(img, p, nodes[i].net, g.stroke, g.head, nodes[i].idle)
 	}
 
 	// Hub: a circle with the inverter bolt.
-	fillDisc(img, cx, cy, hubD/2, color.Black)
-	fillDisc(img, cx, cy, hubD/2-3, color.White)
-	drawFlowIcon(img, "hub", rectAt(cx-hubD*0.40, cy-hubD*0.40, hubD*0.80, hubD*0.80), color.Black)
+	fillDisc(img, cx, cy, g.hubD/2, color.Black)
+	fillDisc(img, cx, cy, g.hubD/2-g.ring, color.White)
+	drawFlowIcon(img, "hub", rectAt(cx-g.hubD*0.40, cy-g.hubD*0.40, g.hubD*0.80, g.hubD*0.80), color.Black)
 
 	for i, n := range nodes {
 		if n == nil || i >= len(nodes)-nlp {
 			continue
 		}
-		e.flowCard(img, n, base, rule)
+		e.flowCard(img, n, s, g)
 	}
 
 	// Active chargers are plain text lines below the home; no line joins them,
-	// so nothing runs into the vehicle names.
+	// so nothing runs into the vehicle names. A row starts under the home but
+	// keeps clear of a battery card below the hub.
+	x0, x1 := flowRowBounds(home, bat, lpn, g.gap)
 	for _, n := range lpn {
-		e.flowTextRow(img, n, home.rect.Min.X, home.rect.Max.X, base)
+		e.flowTextRow(img, n, x0, x1, s)
 	}
 	return nil
 }
 
-// flowWidths returns the width of the side cards, the width of the top and
-// bottom cards, and the card height. The top and bottom cards stay narrower in
-// a short cell. A tall cell gives them the width of the side cards, so their
-// values and the battery label keep their size.
-func flowWidths(W, H float64) (sideW, midW, cardH float64) {
-	sideW = math.Min(W*0.30, 300)
-	cardH = math.Min(H*0.26, 110)
-	midW = math.Min(math.Max(W*0.24, cardH*2.5), sideW)
-	return sideW, midW, cardH
+// flowRowBounds returns the horizontal range of the loadpoint rows. They
+// start under the home card. A block that reaches into the battery card
+// passes it on its right side, so the two never overlap.
+func flowRowBounds(home, battery *flowNode, rows []*flowNode, gap float64) (int, int) {
+	x0 := home.rect.Min.X
+	if battery == nil || x0 >= battery.rect.Max.X {
+		return x0, home.rect.Max.X
+	}
+	for _, n := range rows {
+		if n.rect.Overlaps(battery.rect) {
+			x0 = battery.rect.Max.X + int(math.Round(gap))
+			break
+		}
+	}
+	return x0, home.rect.Max.X
+}
+
+// flowCanvas is the design canvas of the diagram: a full-width, half-height
+// cell of the reference grid. Cards, gaps, padding, the hub, the arrows and
+// the border scale from this canvas; the page's text scale caps the type.
+var flowCanvas = design.Canvas{Width: 800, Height: 240}
+
+// Lengths on the flow canvas, in pixels.
+const (
+	flowSideW  = 300.0
+	flowCardH  = 110.0
+	flowHubD   = 100.0
+	flowRowH   = 30.0
+	flowGap    = 7.5
+	flowStroke = 2.0
+	flowHead   = 7.8
+	flowPad    = 11.0
+	flowRadius = 10.0
+	flowRing   = 3.0
+
+	// flowBorder is the design thickness of a card frame. It stays at least
+	// one pixel and gets visibly thicker on a large cell.
+	flowBorder = 1.5
+)
+
+// Shares of the text sizes that place the two lines of a card. The label uses
+// its line height, the value its line height and the gap between the lines.
+const (
+	flowLabelShare = 0.72
+	flowValueShare = 1.07
+	// flowLabelFloor is the smallest share of a card label before the short
+	// form replaces it. A quarter of the role keeps "Battery 100 %" in the
+	// e1001 card.
+	flowLabelFloor = 0.75
+)
+
+// flowGeometry holds the scaled lengths of one diagram. The graphic scale
+// sizes the boxes; the type scale caps the text separately.
+type flowGeometry struct {
+	sideW, midW, cardH, hubD, rowH float64
+	gap, stroke, head, radius      float64
+	ring                           float64
+	pad, border                    int
+}
+
+// flowGeometryFor scales the design canvas of cell into its padded content
+// area. The scale follows the cell, but the side cards clamp to the content
+// so a small padded cell never pushes them into the hub.
+func flowGeometryFor(cell, area image.Rectangle) flowGeometry {
+	g := design.NewGraphic(cell, flowCanvas)
+	W, H := float64(area.Dx()), float64(area.Dy())
+	gap := math.Max(g.Px(flowGap), 1)
+	cardH := math.Min(H*0.26, g.Px(flowCardH))
+	hubD := math.Min(math.Min(H*0.24, W*0.10), g.Px(flowHubD))
+	// Reserve one pixel after the two link gaps, so the horizontal links to
+	// the hub keep a drawable length in a small padded cell.
+	clamp := math.Floor((W-hubD)/2-2*gap) - 1
+	sideW := math.Min(g.Px(flowSideW), math.Max(clamp, 0))
+	return flowGeometry{
+		sideW:  sideW,
+		cardH:  cardH,
+		midW:   math.Min(math.Max(W*0.24, cardH*2.5), sideW),
+		hubD:   hubD,
+		rowH:   math.Min(cardH*0.40, g.Px(flowRowH)),
+		gap:    gap,
+		stroke: math.Max(g.Px(flowStroke), 1),
+		head:   math.Max(g.Px(flowHead), 2),
+		radius: g.Px(flowRadius),
+		ring:   math.Max(g.Px(flowRing), 1),
+		pad:    max(int(math.Round(g.Px(flowPad))), 2),
+		border: g.Border(flowBorder),
+	}
 }
 
 // flowPlacement keeps the home card at the vertical centre. The loadpoint rows
@@ -396,18 +475,22 @@ func (e *evcc) kwhShort(v float64) string {
 }
 
 // flowCard draws one node as a rounded card with an icon, label and value.
-func (e *evcc) flowCard(img *image.Paletted, n *flowNode, base float64, rule int) {
+// The label uses the Body role, the value the Title role; both shrink only
+// when the card cannot hold them.
+func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flowGeometry) {
 	r := n.rect
 	if r.Empty() {
 		return
 	}
-	pad := max(int(base*0.30), 5)
-	rad := math.Min(float64(r.Dy())*0.18, 10)
+	pad := g.pad
+	rad := math.Min(float64(r.Dy())*0.18, g.radius)
 	fillRoundRect(img, r, rad, color.White)
-	roundFrame(img, r, rad, max(rule, 1))
+	roundFrame(img, r, rad, g.border)
 	innerH := r.Dy() - 2*pad
-	labelSz := min(float64(innerH)*0.30, base*0.80)
-	valueSz := min(float64(innerH)*0.56, base*1.40)
+	if innerH <= 0 {
+		return
+	}
+	labelSz, valueSz := flowTextSizes(s, innerH)
 	iw := float64(innerH) * 0.60
 	if iw < 10 || float64(r.Dx()) < iw+3*float64(pad) {
 		iw = 0
@@ -426,22 +509,53 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, base float64, rule int
 		tx0 += int(iw) + pad/2
 	}
 	textW := r.Max.X - pad - tx0
-	label := n.label
-	if n.short != "" && render.Measure(label, labelSz, false) > textW && render.Measure(n.short, labelSz, false) <= textW {
-		label = n.short
-	}
+	label, labelSz := flowCardLabel(n, labelSz, textW)
 	tcx := tx0 + textW/2
-	th := labelSz*0.72 + valueSz*0.45 + valueSz*0.62
+	th := labelSz*flowLabelShare + valueSz*flowValueShare
 	top := float64(r.Min.Y+r.Max.Y)/2 - th/2
-	render.Text(img, label, tcx, int(math.Round(top+labelSz*0.72)), render.Style{Size: labelSz, Shrink: true}, textW, color.Black, render.Center)
+	render.Text(img, label, tcx, int(math.Round(top+labelSz*flowLabelShare)), render.Style{Size: labelSz, Shrink: true}, textW, color.Black, render.Center)
 	render.Text(img, n.value, tcx, int(math.Round(top+th)), render.Style{Size: valueSz, Bold: true, Shrink: true}, textW, color.Black, render.Center)
 }
 
+// flowCardLabel returns the label and its size for a card. A label shrinks by
+// one pixel at a time, up to a quarter, before the short form drops its
+// content, such as the battery's state of charge.
+func flowCardLabel(n *flowNode, size float64, textW int) (string, float64) {
+	label := n.label
+	if n.short == "" {
+		return label, size
+	}
+	floor := max(size*flowLabelFloor, render.MinSize)
+	for s := size; s >= floor; s-- {
+		if render.Measure(label, s, false) <= textW {
+			return label, s
+		}
+	}
+	if render.Measure(n.short, size, false) <= textW {
+		return n.short, size
+	}
+	return label, size
+}
+
+// flowTextSizes returns the label and value sizes of a card. The label uses
+// the Body role and the value the Title role. Both shrink together, never
+// below the smallest drawn text, until the two lines fit the inner height.
+func flowTextSizes(s design.Scale, innerH int) (label, value float64) {
+	if innerH <= 0 {
+		return render.MinSize, render.MinSize
+	}
+	need := s.Body*flowLabelShare + s.Title*flowValueShare
+	if need > float64(innerH) {
+		s = s.Scaled(float64(innerH) / need)
+	}
+	return s.Body, s.Title
+}
+
 // flowTextRow draws one charger below the home.
-func (e *evcc) flowTextRow(img *image.Paletted, n *flowNode, x0, x1 int, base float64) {
+func (e *evcc) flowTextRow(img *image.Paletted, n *flowNode, x0, x1 int, s design.Scale) {
 	r := n.rect
-	labelSz := math.Min(float64(r.Dy())*0.52, base*0.88)
-	valueSz := math.Min(float64(r.Dy())*0.62, base)
+	labelSz := math.Min(float64(r.Dy())*0.52, s.Body)
+	valueSz := math.Min(float64(r.Dy())*0.62, s.Title)
 	cy := float64(r.Min.Y+r.Max.Y) / 2
 	valueW := min(render.Measure(n.value, valueSz, true), int(float64(x1-x0)*0.60))
 	labelW := x1 - x0 - valueW - 6

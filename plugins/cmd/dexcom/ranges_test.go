@@ -94,7 +94,7 @@ func TestRangesWidget(t *testing.T) {
 		d.readings[i].value = 80 + math.Mod(float64(i), 180)
 	}
 	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: now,
-		Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 800, Height: 480}}
 	for _, size := range []image.Rectangle{
 		image.Rect(0, 0, 800, 120),
 		image.Rect(0, 0, 800, 60),
@@ -103,7 +103,7 @@ func TestRangesWidget(t *testing.T) {
 	} {
 		for _, levels := range []int{2, 4, 16} {
 			img := render.NewCanvas(size.Dx(), size.Dy(), levels)
-			w := plugin.WidgetRequest{Widget: "ranges", Width: size.Dx(), Height: size.Dy(), Style: style()}
+			w := plugin.WidgetRequest{Widget: "ranges", Layout: layout(size.Dx(), size.Dy())}
 			if err := d.Render(req, w, img); err != nil {
 				t.Fatalf("ranges at %v with %d levels: %v", size, levels, err)
 			}
@@ -114,12 +114,12 @@ func TestRangesWidget(t *testing.T) {
 	}
 
 	d.readings = nil
-	if err := d.Render(req, plugin.WidgetRequest{Widget: "ranges", Width: 800, Height: 120, Style: style()},
+	if err := d.Render(req, plugin.WidgetRequest{Widget: "ranges", Layout: layout(800, 120)},
 		render.NewCanvas(800, 120, 4)); err != nil {
 		t.Fatalf("no data: %v", err)
 	}
 	for _, days := range []int{0, 31} {
-		w := plugin.WidgetRequest{Widget: "ranges", Width: 800, Height: 120, Style: style(),
+		w := plugin.WidgetRequest{Widget: "ranges", Layout: layout(800, 120),
 			Args: map[string]any{"days": days}}
 		if err := d.Render(req, w, render.NewCanvas(800, 120, 4)); err == nil {
 			t.Errorf("days %d passed the check", days)

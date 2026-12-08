@@ -95,9 +95,9 @@ func TestProtocol(t *testing.T) {
 	next()
 
 	send(plugin.Request{ID: "4", Action: plugin.ActionRender, Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125},
-		Widgets: []plugin.WidgetRequest{{Widget: "heating", Width: 400, Height: 120,
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: textPx}}}})
+		Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480},
+		Widgets: []plugin.WidgetRequest{{Widget: "heating", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 120},
+			PaddingPx: 8, RulePx: 1, BodyPx: textPx}}}})
 	m = next()
 	if len(m.Widgets) != 1 || len(m.Widgets[0].PNG) == 0 || m.Widgets[0].Error != "" {
 		t.Fatalf("render = %+v", m.Widgets)
@@ -131,7 +131,7 @@ func TestProtocol(t *testing.T) {
 	}
 
 	send(plugin.Request{ID: "6", Action: plugin.ActionRender, Language: "de", Now: now, Levels: 4,
-		Widgets: []plugin.WidgetRequest{{Widget: "nope", Width: 400, Height: 120}}})
+		Widgets: []plugin.WidgetRequest{{Widget: "nope", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 120}}}}})
 	m = next()
 	if len(m.Widgets) != 1 || m.Widgets[0].Error == "" {
 		t.Fatalf("an unknown widget did not fail: %+v", m.Widgets)

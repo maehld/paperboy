@@ -42,7 +42,7 @@ The temperatures leave the degree sign out to fit both into twenty columns.
 **Demand:** Paperboy names the next moment a display needs the data and the
 plugin reads then, never more often than `refresh`
 ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no
-display shows costs no request. The plugin requires Paperboy protocol 9.
+display shows costs no request.
 
 ```yaml
 plugins:
@@ -97,7 +97,9 @@ No arguments. Use it where the progress matters more than the temperatures.
 
 The nozzle and the bed as a number each, with the target after a slash. A
 gauge below shows the current heat against the scale of the heater: 300 °C for
-the nozzle and 120 °C for the bed. A tick marks the target.
+the nozzle and 120 °C for the bed. A tick marks the target. The label keeps a
+gap to its value. The value falls back to a smaller role before the label is
+cut; a value that still does not fit shrinks, and the label ellipsizes.
 
 No arguments.
 

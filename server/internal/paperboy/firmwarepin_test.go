@@ -12,7 +12,7 @@ import (
 // pinManifest carries the instance-wide pin of ADR 0060, which ADR 0188 moved
 // to the device files.
 const pinManifest = `# the manifest
-format: 4
+format: 5
 timezone: UTC
 firmware:
   update: auto

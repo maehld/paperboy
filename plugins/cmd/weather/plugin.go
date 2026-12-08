@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -163,6 +164,101 @@ var legendArg = plugin.Arg{
 	Description: "show which fill means rain, snow or both",
 }
 
+// valueEntry is one value the values widget can show. Numeric marks a number,
+// so the widget draws it in the title role; a text value uses the detail role.
+type valueEntry struct {
+	key, de, en string
+	numeric     bool
+}
+
+// valueEntries are the values of the values widget, in editor order. The keys
+// are also the names of the text-page values.
+var valueEntries = []valueEntry{
+	{"temperature", "Temperatur", "Temperature", true},
+	{"apparent", "Gefühlt", "Feels like", true},
+	{"humidity", "Luftfeuchte", "Humidity", true},
+	{"precipitation", "Niederschlag", "Precipitation", true},
+	{"precipitation-probability", "Regenchance", "Chance of rain", true},
+	{"precipitation-today", "Niederschlag heute", "Precipitation today", true},
+	{"precipitation-next", "Nächster Niederschlag", "Next precipitation", false},
+	{"wind", "Wind", "Wind", true},
+	{"beaufort", "Windstärke", "Wind force", true},
+	{"condition", "Wetterlage", "Condition", false},
+	{"min-today", "Tiefstwert heute", "Lowest today", true},
+	{"max-today", "Höchstwert heute", "Highest today", true},
+	{"sunrise", "Sonnenaufgang", "Sunrise", false},
+	{"sunset", "Sonnenuntergang", "Sunset", false},
+	{"daylight", "Tageslicht", "Daylight", false},
+	{"moon-phase", "Mondphase", "Moon phase", false},
+	{"moon-illumination", "Mondhelligkeit", "Moon illumination", true},
+	{"updated", "Stand", "Forecast time", false},
+}
+
+// defaultValueKeys are the values of the widget without an explicit selection.
+var defaultValueKeys = []string{"temperature", "condition", "humidity", "precipitation-probability"}
+
+var valueByKey = func() map[string]valueEntry {
+	m := make(map[string]valueEntry, len(valueEntries))
+	for _, v := range valueEntries {
+		m[v.key] = v
+	}
+	return m
+}()
+
+// valueEnum lists the keys for the arg schema, so the editor offers one check
+// box per value.
+func valueEnum() []any {
+	out := make([]any, len(valueEntries))
+	for i, v := range valueEntries {
+		out[i] = v.key
+	}
+	return out
+}
+
+// valueLabels names the keys for the editor in the configured language. The
+// page keeps the keys, so the labels are only display text.
+func valueLabels(lang string) map[string]string {
+	out := make(map[string]string, len(valueEntries))
+	for _, v := range valueEntries {
+		if lang == "de" {
+			out[v.key] = v.de
+		} else {
+			out[v.key] = v.en
+		}
+	}
+	return out
+}
+
+// valuesArgs declares the shared arguments of the values widget.
+func valuesArgs(lang string) map[string]plugin.Arg {
+	return map[string]plugin.Arg{
+		"title": {Type: "string", Description: "heading, empty for none"},
+		"values": {
+			Type: "list", Default: valueDefaults(), Description: "the values to show, in order",
+			Enum: valueEnum(), EnumLabels: valueLabels(lang),
+		},
+	}
+}
+
+func valueDefaults() []any {
+	out := make([]any, len(defaultValueKeys))
+	for i, key := range defaultValueKeys {
+		out[i] = key
+	}
+	return out
+}
+
+// conditionKeys lists the stable enum keys of a weather condition.
+func conditionKeys() []string {
+	keys := make([]string, 0, len(conditions)+1)
+	for _, c := range conditions {
+		keys = append(keys, c.key)
+	}
+	keys = append(keys, "unknown")
+	sort.Strings(keys)
+	return keys
+}
+
 func (w *weather) Describe() plugin.Description {
 	image := []string{plugin.KindImage}
 	return plugin.Description{
@@ -181,6 +277,7 @@ func (w *weather) Describe() plugin.Description {
 			{Name: "wind", Title: "Wind", Type: plugin.ValueNumber, Unit: "km/h", Precision: 1},
 			{Name: "beaufort", Title: "Wind force", Type: plugin.ValueNumber, Unit: "Bft", Precision: 0},
 			{Name: "condition", Title: "Condition", Type: plugin.ValueText},
+			{Name: "condition-key", Title: "Condition key", Type: plugin.ValueEnum, Enum: conditionKeys()},
 			{Name: "min-today", Title: "Lowest today", Type: plugin.ValueNumber, Unit: "°C", Precision: 1},
 			{Name: "max-today", Title: "Highest today", Type: plugin.ValueNumber, Unit: "°C", Precision: 1},
 			{Name: "sunrise", Title: "Sunrise", Type: plugin.ValueTimestamp},
@@ -204,6 +301,10 @@ func (w *weather) Describe() plugin.Description {
 				Sizes: []plugin.Span{{Columns: 6, Rows: 2}, {Columns: 3, Rows: 2}}},
 			{Widget: "moon", Title: "Moon phase", Kinds: image, MinWidth: 160, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}}},
+			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2},
+					{Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
+				Args: valuesArgs(w.language)},
 		},
 	}
 }
@@ -325,31 +426,41 @@ func (w *weather) Render(req *plugin.Request, wr plugin.WidgetRequest, img *imag
 		return w.sun(wr, img)
 	case "moon":
 		return w.moon(wr, img)
+	case "values":
+		return w.valuesWidget(wr, img)
 	}
 	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, wr.Widget)
 }
 
 func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
-	c := w.cur.Current
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
-	text := b
-	detail := fmt.Sprintf("%s %s · %s %d · %s/%s", w.t("gefühlt", "feels"), w.temp(c.Apparent),
-		w.t("Wind", "wind"), c.Beaufort, w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min))
-	hero := design.Hero{
-		Value:   w.num(c.Temp, 1),
-		Unit:    "°C",
-		Caption: c.Text,
-		Details: []string{detail},
-		Note:    w.eventText(),
-		Icon:    icon(c.Symbol),
-	}
-	if !design.DrawHero(img, text, hero, design.NewScale(w.req.TextPx(wr), b.Dy())) {
+	if !design.DrawHero(img, b, w.currentHero(), design.NewScale(w.req.TextPx(wr), b.Dy())) {
 		return plugin.TooSmall(wr)
 	}
 	return nil
+}
+
+// currentHero builds the hero of the current widget. The details are ranks:
+// the hero drops the range before it shortens the apparent temperature and the
+// wind. The next precipitation stays the emphasized note.
+func (w *weather) currentHero() design.Hero {
+	c := w.cur.Current
+	return design.Hero{
+		Value:   w.num(c.Temp, 1),
+		Unit:    "°C",
+		Caption: c.Text,
+		Details: []string{
+			fmt.Sprintf("%s %s · %s %d", w.t("gefühlt", "feels"), w.temp(c.Apparent),
+				w.t("Wind", "wind"), c.Beaufort),
+			fmt.Sprintf("%s/%s", w.temp(w.cur.Today.Max), w.temp(w.cur.Today.Min)),
+		},
+		Note:        w.eventText(),
+		KeepCaption: true,
+		Icon:        icon(c.Symbol),
+	}
 }
 
 // nextEvent is the first event of today that is not over yet; the forecast may
@@ -401,7 +512,7 @@ func (w *weather) dayList(n int) []day {
 }
 
 func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -423,8 +534,8 @@ func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
 		iconH := h * 45 / 100
 		icon(symbol(d.Code, true)).Draw(img, image.Rect(col.Min.X, col.Min.Y+h*24/100, col.Max.X, col.Min.Y+h*24/100+iconH), iconH*85/100, render.Center)
 		render.Text(img, w.temp(d.Max)+" / "+w.temp(d.Min), cx, col.Max.Y-h*4/100, render.Style{Size: text, Shrink: true}, cw-4, color.Black, render.Center)
-		if i > 0 && wr.Style.Rule > 0 {
-			render.VLine(img, col.Min.X, col.Min.Y+h/10, col.Max.Y-h/10, wr.Style.Rule)
+		if i > 0 && wr.Layout.RulePx > 0 {
+			render.VLine(img, col.Min.X, col.Min.Y+h/10, col.Max.Y-h/10, wr.Layout.RulePx)
 		}
 	}
 	return nil
@@ -434,7 +545,7 @@ func (w *weather) days(wr plugin.WidgetRequest, img *image.Paletted) error {
 // precipitation probability as bars. The fill of a bar names the type: rain is
 // shaded, snow hatched and a mixed hour solid.
 func (w *weather) hours(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -520,6 +631,112 @@ func abs(v int) int {
 	return v
 }
 
+// valuesWidget draws the selected values with the shared values component.
+// The order of the list is the priority; the component drops the last values
+// when the cell runs out of room.
+func (w *weather) valuesWidget(wr plugin.WidgetRequest, img *image.Paletted) error {
+	keys := wr.Arg().Strings("values")
+	if len(keys) == 0 {
+		if _, set := wr.Arg()["values"]; set {
+			return nil
+		}
+		keys = defaultValueKeys
+	}
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
+	if b.Empty() {
+		return plugin.TooSmall(wr)
+	}
+	facts := make([]design.Fact, 0, len(keys))
+	for _, key := range keys {
+		f, ok := w.valueFact(key)
+		if !ok {
+			return fmt.Errorf("%w %q", plugin.ErrUnknownValue, key)
+		}
+		facts = append(facts, f)
+	}
+	if len(facts) == 0 {
+		return nil
+	}
+	s := design.NewScale(w.req.TextPx(wr), b.Dy())
+	if !design.Values(img, b, facts, s, design.ValuesOptions{
+		Title: wr.Arg().String("title", ""),
+		Rule:  max(wr.Layout.RulePx, 1),
+	}) {
+		return plugin.TooSmall(wr)
+	}
+	return nil
+}
+
+// valueFact formats one value of the values widget. A value with no data
+// becomes a dash, so a page keeps its rows.
+func (w *weather) valueFact(key string) (design.Fact, bool) {
+	entry, ok := valueByKey[key]
+	if !ok {
+		return design.Fact{}, false
+	}
+	label := entry.en
+	if w.lang == "de" {
+		label = entry.de
+	}
+	c, t := w.cur.Current, w.cur.Today
+	value := "–"
+	switch key {
+	case "temperature":
+		value = w.num(c.Temp, 1) + " °C"
+	case "apparent":
+		value = w.num(c.Apparent, 1) + " °C"
+	case "humidity":
+		value = w.num(c.Humidity, 0) + " %"
+	case "precipitation":
+		value = w.num(c.Precip, 1) + " mm"
+	case "precipitation-probability":
+		if c.PrecipProb != nil {
+			value = w.num(*c.PrecipProb, 0) + " %"
+		}
+	case "precipitation-today":
+		value = w.num(t.Precip, 1) + " mm"
+	case "precipitation-next":
+		value = w.eventText()
+	case "wind":
+		value = w.num(c.Wind, 1) + " km/h"
+	case "beaufort":
+		value = fmt.Sprintf("%d Bft", c.Beaufort)
+	case "condition":
+		value = c.Text
+	case "min-today":
+		value = w.num(t.Min, 1) + " °C"
+	case "max-today":
+		value = w.num(t.Max, 1) + " °C"
+	case "sunrise":
+		value = w.clock(t.Sunrise)
+	case "sunset":
+		value = w.clock(t.Sunset)
+	case "daylight":
+		value = w.daylightText(w.daylight())
+	case "moon-phase":
+		phase, _ := moonPhase(w.req.Now)
+		value = w.moonName(phase)
+	case "moon-illumination":
+		_, illumination := moonPhase(w.req.Now)
+		value = w.num(illumination*100, 0) + " %"
+	case "updated":
+		value = w.clock(w.cur.Updated)
+	}
+	return design.Fact{Label: label, Value: value, Text: !entry.numeric}, true
+}
+
+// clock formats one RFC 3339 timestamp as the local time of the forecast.
+func (w *weather) clock(s string) string {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return "–"
+	}
+	if w.loc != nil {
+		t = t.In(w.loc)
+	}
+	return t.Format("15:04")
+}
+
 // Values answers the declared values of a text page from the forecast the
 // plugin loaded (ADR 0111). forecast carries one line per day.
 func (w *weather) Values(req *plugin.Request) (map[string]plugin.Value, error) {
@@ -561,6 +778,8 @@ func (w *weather) Values(req *plugin.Request) (map[string]plugin.Value, error) {
 			out[name] = plugin.NumberValue(float64(c.Beaufort))
 		case "condition":
 			out[name] = plugin.TextValue(c.Text)
+		case "condition-key":
+			out[name] = plugin.EnumValue(conditionKey(c.Code))
 		case "min-today":
 			out[name] = plugin.NumberValue(t.Min)
 		case "max-today":

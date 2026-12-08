@@ -9,8 +9,9 @@ import (
 // and the root says what a loss means: config/ is a decision, state/ is
 // continuity, bin/ is function and cache/ is time.
 const (
-	// FormatVersion is the layout a v4 instance declares with "format: 4".
-	FormatVersion = 4
+	// FormatVersion is the instance format this server reads and writes:
+	// format 5, logical pixels and a display scale (ADR 0208).
+	FormatVersion = 5
 
 	configDirName   = "config"
 	configFileName  = "paperboy.yaml"

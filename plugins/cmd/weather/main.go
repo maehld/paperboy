@@ -475,36 +475,40 @@ func weekday(t time.Time, language string) string {
 	return names[int(t.Weekday())]
 }
 
-// conditionText names a WMO weather code.
-var conditions = map[int][2]string{ // [de, en]
-	0:  {"Klar", "Clear"},
-	1:  {"Überwiegend klar", "Mainly clear"},
-	2:  {"Teilweise bewölkt", "Partly cloudy"},
-	3:  {"Bedeckt", "Overcast"},
-	45: {"Nebel", "Fog"},
-	48: {"Reifnebel", "Depositing rime fog"},
-	51: {"Leichter Nieselregen", "Light drizzle"},
-	53: {"Nieselregen", "Moderate drizzle"},
-	55: {"Starker Nieselregen", "Dense drizzle"},
-	56: {"Leichter gefrierender Nieselregen", "Light freezing drizzle"},
-	57: {"Starker gefrierender Nieselregen", "Dense freezing drizzle"},
-	61: {"Leichter Regen", "Slight rain"},
-	63: {"Regen", "Moderate rain"},
-	65: {"Starker Regen", "Heavy rain"},
-	66: {"Leichter gefrierender Regen", "Light freezing rain"},
-	67: {"Starker gefrierender Regen", "Heavy freezing rain"},
-	71: {"Leichter Schneefall", "Slight snow"},
-	73: {"Schneefall", "Moderate snow"},
-	75: {"Starker Schneefall", "Heavy snow"},
-	77: {"Schneegriesel", "Snow grains"},
-	80: {"Leichte Regenschauer", "Slight rain showers"},
-	81: {"Regenschauer", "Moderate rain showers"},
-	82: {"Starke Regenschauer", "Violent rain showers"},
-	85: {"Leichte Schneeschauer", "Slight snow showers"},
-	86: {"Starke Schneeschauer", "Heavy snow showers"},
-	95: {"Gewitter", "Thunderstorm"},
-	96: {"Gewitter mit leichtem Hagel", "Thunderstorm with slight hail"},
-	99: {"Gewitter mit starkem Hagel", "Thunderstorm with heavy hail"},
+// conditionName names a WMO weather code: a stable key for plan conditions and
+// the text of the page in German and English.
+type conditionName struct{ key, de, en string }
+
+// conditions maps the WMO weather codes to their stable key and their text.
+var conditions = map[int]conditionName{
+	0:  {"clear", "Klar", "Clear"},
+	1:  {"mainly-clear", "Überwiegend klar", "Mainly clear"},
+	2:  {"partly-cloudy", "Teilweise bewölkt", "Partly cloudy"},
+	3:  {"overcast", "Bedeckt", "Overcast"},
+	45: {"fog", "Nebel", "Fog"},
+	48: {"rime-fog", "Reifnebel", "Depositing rime fog"},
+	51: {"light-drizzle", "Leichter Nieselregen", "Light drizzle"},
+	53: {"drizzle", "Nieselregen", "Moderate drizzle"},
+	55: {"dense-drizzle", "Starker Nieselregen", "Dense drizzle"},
+	56: {"light-freezing-drizzle", "Leichter gefrierender Nieselregen", "Light freezing drizzle"},
+	57: {"dense-freezing-drizzle", "Starker gefrierender Nieselregen", "Dense freezing drizzle"},
+	61: {"light-rain", "Leichter Regen", "Slight rain"},
+	63: {"rain", "Regen", "Moderate rain"},
+	65: {"heavy-rain", "Starker Regen", "Heavy rain"},
+	66: {"light-freezing-rain", "Leichter gefrierender Regen", "Light freezing rain"},
+	67: {"heavy-freezing-rain", "Starker gefrierender Regen", "Heavy freezing rain"},
+	71: {"light-snow", "Leichter Schneefall", "Slight snow"},
+	73: {"snow", "Schneefall", "Moderate snow"},
+	75: {"heavy-snow", "Starker Schneefall", "Heavy snow"},
+	77: {"snow-grains", "Schneegriesel", "Snow grains"},
+	80: {"light-rain-showers", "Leichte Regenschauer", "Slight rain showers"},
+	81: {"rain-showers", "Regenschauer", "Moderate rain showers"},
+	82: {"violent-rain-showers", "Starke Regenschauer", "Violent rain showers"},
+	85: {"light-snow-showers", "Leichte Schneeschauer", "Slight snow showers"},
+	86: {"heavy-snow-showers", "Starke Schneeschauer", "Heavy snow showers"},
+	95: {"thunderstorm", "Gewitter", "Thunderstorm"},
+	96: {"thunderstorm-light-hail", "Gewitter mit leichtem Hagel", "Thunderstorm with slight hail"},
+	99: {"thunderstorm-heavy-hail", "Gewitter mit starkem Hagel", "Thunderstorm with heavy hail"},
 }
 
 func conditionText(code int, language string) string {
@@ -516,7 +520,16 @@ func conditionText(code int, language string) string {
 		return "Unknown"
 	}
 	if language == "de" {
-		return entry[0]
+		return entry.de
 	}
-	return entry[1]
+	return entry.en
+}
+
+// conditionKey answers the stable key of a WMO weather code for a plan
+// condition. An unknown code is "unknown", so a plan can name it too.
+func conditionKey(code int) string {
+	if entry, ok := conditions[code]; ok {
+		return entry.key
+	}
+	return "unknown"
 }

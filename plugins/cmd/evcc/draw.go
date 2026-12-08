@@ -124,7 +124,7 @@ func (e *evcc) siteTiles() []design.Tile {
 }
 
 func (e *evcc) site(w plugin.WidgetRequest, img *image.Paletted) error {
-	if img.Rect.Inset(w.Style.Padding).Empty() {
+	if img.Rect.Inset(w.Layout.PaddingPx).Empty() {
 		return plugin.TooSmall(w)
 	}
 	tiles := e.siteTiles()
@@ -133,11 +133,13 @@ func (e *evcc) site(w plugin.WidgetRequest, img *image.Paletted) error {
 		cols = 4
 	}
 	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
+	// A 2x2 tile has little room: the page padding would leave no space for a
+	// label and a readable value, so the internal gap is a third of it.
 	if !design.Tiles(img, img.Rect, tiles, s, design.TileOptions{
 		Columns: cols,
 		Divider: true,
-		Gap:     w.Style.Padding,
-		Rule:    max(w.Style.Rule, 1),
+		Gap:     max(w.Layout.PaddingPx/3, 2),
+		Rule:    max(w.Layout.RulePx, 1),
 	}) {
 		return plugin.TooSmall(w)
 	}
@@ -171,7 +173,7 @@ func (e *evcc) status(lp *loadpoint) string {
 // drawLoadpoint shows the vehicle with a state-of-charge bar and a limit
 // marker, the mode and status, and charge power and session energy.
 func (e *evcc) drawLoadpoint(w plugin.WidgetRequest, lp *loadpoint, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -189,7 +191,7 @@ func (e *evcc) drawLoadpoint(w plugin.WidgetRequest, lp *loadpoint, img *image.P
 
 	// State of charge bar with the limit as a tick.
 	barTop := y + int(title*0.6)
-	barH := max(int(h*0.22), int(e.req.PtPx(4.6)), 4)
+	barH := max(int(h*0.22), int(e.req.TextPx(w)*0.3), 4)
 	bar := image.Rect(b.Min.X, barTop, b.Max.X, barTop+barH)
 	render.HLine(img, bar.Min.X, bar.Min.Y, bar.Max.X, 2)
 	render.HLine(img, bar.Min.X, bar.Max.Y-2, bar.Max.X, 2)
@@ -246,7 +248,7 @@ func (e *evcc) drawLoadpoint(w plugin.WidgetRequest, lp *loadpoint, img *image.P
 // forecast draws the solar forecast as an area and the grid price as steps,
 // from now to the configured number of hours ahead.
 func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -254,7 +256,7 @@ func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
 	loc := e.req.Location()
 	now := e.req.Now.In(loc)
 	start, end := now, now.Add(time.Duration(hours)*time.Hour)
-	label := max(min(e.req.TextPx(w)*0.6, float64(b.Dy())*0.12), e.req.PtPx(5.8), render.MinSize)
+	label := max(min(e.req.TextPx(w)*0.6, float64(b.Dy())*0.12), e.req.TextPx(w)*0.35, render.MinSize)
 
 	var solar [][2]float64
 	maxW := 0.0

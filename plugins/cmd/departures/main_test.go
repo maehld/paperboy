@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -93,7 +96,7 @@ func configured(t *testing.T, cfg plugin.Values, dm string) (*departures, *plugi
 		cfg["stops"] = []any{"Beispielstadt, Marktplatz"} // resolved through the stop finder fixture
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{Width: 400, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 400, Height: 480}}
 	if err := p.Configure(cfg, req); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +140,7 @@ func TestMultipleStops(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := &departures{client: srv.Client()}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin", Now: now,
-		Page: plugin.PageInfo{Width: 400, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 400, Height: 480}}
 	cfg := plugin.Values{"base": srv.URL, "stops": []any{
 		map[string]any{"name": "Markt", "stop": "Beispielstadt, Marktplatz"},
 		map[string]any{"name": "Hbf", "stop": "de:00000:2002"},
@@ -271,10 +274,11 @@ func TestRender(t *testing.T) {
 		levels int
 		w, h   int
 	}{{125, 4, 400, 300}, {236, 2, 400, 300}, {125, 2, 200, 120}, {227, 16, 936, 351}} {
-		req.Page.PPI = c.ppi
-		style := plugin.Style{Padding: int(4.5 * c.ppi / 72), Rule: 1, TextPx: 16 * c.ppi / 72}
+		body := 16 * c.ppi / 72
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: c.w, Height: c.h},
+			PaddingPx: int(4.5 * c.ppi / 72), RulePx: 1, BodyPx: body}
 		img := render.NewCanvas(c.w, c.h, c.levels)
-		w := plugin.WidgetRequest{Widget: "departures", Width: c.w, Height: c.h, Style: style, Args: map[string]any{"header": true}}
+		w := plugin.WidgetRequest{Widget: "departures", Layout: layout, Args: map[string]any{"header": true}}
 		if err := p.Render(req, w, img); err != nil {
 			t.Fatalf("%+v: %v", c, err)
 		}
@@ -282,16 +286,19 @@ func TestRender(t *testing.T) {
 			t.Errorf("%+v: empty widget", c)
 		}
 	}
-	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Width: 100, Height: 8, Style: plugin.Style{TextPx: 16}},
+	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 100, Height: 8}, BodyPx: 16}},
 		render.NewCanvas(100, 8, 2)); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("tiny cell: error = %v, want ErrTooSmall", err)
 	}
 	// The count argument fills the cell with that many rows.
-	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Width: 400, Height: 240, Args: map[string]any{"count": 2},
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}}, render.NewCanvas(400, 240, 2)); err != nil {
+	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"count": 2},
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240},
+			PaddingPx: 8, RulePx: 1, BodyPx: 28}}, render.NewCanvas(400, 240, 2)); err != nil {
 		t.Errorf("count: %v", err)
 	}
-	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Width: 100, Height: 100, Args: map[string]any{"time": "x"}},
+	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"time": "x"},
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 100, Height: 100}}},
 		render.NewCanvas(100, 100, 2)); err == nil {
 		t.Error("bad time mode accepted")
 	}
@@ -299,25 +306,44 @@ func TestRender(t *testing.T) {
 
 func TestRowLayout(t *testing.T) {
 	const base, rule = 52.4, 2
-	scale := design.NewScale(base, 390)
-	// Default: rows at Micro, as many as fit.
-	rows, rowH, size := rowLayout(390, scale, rule, 0)
-	if rows != 7 || rowH != 53 || size != scale.Micro {
-		t.Errorf("auto: %d rows of %d px, text %v", rows, rowH, size)
+	// Without a count the cell shows as many rows as fit at its row role.
+	rows, size := rowLayout(390, design.NewScale(base, 390), rule, 0)
+	if rows != 5 || size != base {
+		t.Errorf("auto: %d rows at %v, want 5 at %v", rows, size, base)
 	}
-	// Fewer rows make the text bigger, up to Body.
-	four, _, fourSize := rowLayout(390, scale, rule, 4)
-	if four != 4 || fourSize != scale.Body {
-		t.Errorf("count 4: %d rows, text %v, want the base text %v", four, fourSize, scale.Body)
+	// A wanted count keeps the base text while it fits.
+	four, fourSize := rowLayout(390, design.NewScale(base, 390), rule, 4)
+	if four != 4 || fourSize != base {
+		t.Errorf("count 4: %d rows at %v, want the base text %v", four, fourSize, base)
 	}
 	// More rows make it smaller than four rows.
-	if _, rowH, s := rowLayout(390, scale, rule, 8); s >= fourSize || rowH*8 > 390 {
-		t.Errorf("count 8: text %v of %d px rows, want smaller than %v", s, rowH, fourSize)
+	eight, eightSize := rowLayout(390, design.NewScale(base, 390), rule, 8)
+	if eight != 8 || eightSize >= fourSize || design.RowPitch(eightSize, rule)*eight > 390 {
+		t.Errorf("count 8: %d rows at %v, want all eight to fit", eight, eightSize)
 	}
 	// A crowded cell drops rows instead of shrinking below the smallest text.
-	rows, rowH, size = rowLayout(20, scale, rule, 8)
-	if rows != 2 || rowH != 10 || size != render.MinSize {
-		t.Errorf("crowded: %d rows of %d px, text %v", rows, rowH, size)
+	rows, size = rowLayout(20, design.NewScale(base, 390), rule, 8)
+	if rows != 2 || size != render.MinSize {
+		t.Errorf("crowded: %d rows at %v", rows, size)
+	}
+	// A 307 px Sticky cell is above the 120 px threshold, so its rows use the
+	// body role and the cell keeps fewer, larger rows.
+	sticky := design.NewScale(16*236.0/72, 307)
+	rows, size = rowLayout(307, sticky, 2, 0)
+	if rows != 4 || size != sticky.Body {
+		t.Errorf("sticky: %d rows at %v, want 4 at the body role %v", rows, size, sticky.Body)
+	}
+	// A tall e1001 cell keeps the base text.
+	e1001 := design.NewScale(16*1.40625*125.0/72, 368)
+	rows, size = rowLayout(368, e1001, 2, 0)
+	if rows != 6 || size != e1001.Body {
+		t.Errorf("e1001: %d rows at %v, want 6 at the body role %v", rows, size, e1001.Body)
+	}
+	// A full-height e1003 page cell also keeps the body role.
+	e1003 := design.NewScale(16*1.59375*227.0/72, 1183)
+	rows, size = rowLayout(1183, e1003, 3, 0)
+	if rows != 10 || size != e1003.Body {
+		t.Errorf("e1003: %d rows at %v, want 10 at the body role %v", rows, size, e1003.Body)
 	}
 }
 
@@ -415,8 +441,9 @@ func TestLocalityImage(t *testing.T) {
 	short, _, _ := configured(t, plugin.Values{"lines": []any{"1", "RE6"}}, "dm_locality.json")
 	for name, pp := range map[string]*departures{"DEPARTURES_PNG": p, "DEPARTURES_SHORT_PNG": short} {
 		img := render.NewCanvas(400, 240, 4)
-		if err := pp.Render(req, plugin.WidgetRequest{Widget: "departures", Width: 400, Height: 240,
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}}, img); err != nil || !hasInk(img) {
+		if err := pp.Render(req, plugin.WidgetRequest{Widget: "departures",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240},
+				PaddingPx: 8, RulePx: 1, BodyPx: 28}}, img); err != nil || !hasInk(img) {
 			t.Fatal(err)
 		}
 		if out := os.Getenv(name); out != "" {
@@ -425,6 +452,244 @@ func TestLocalityImage(t *testing.T) {
 			f.Close()
 		}
 	}
+}
+
+// testDisplay is one example display type: its page, the text scale of its
+// view distance and the derived page layout (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var departureDisplays = []testDisplay{
+	{"sticky", 800, 480, 236, 1.0, 4},
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+// layout is the page layout Paperboy derives for a widget cell of the display.
+func (d testDisplay) layout(w, h int) plugin.Layout {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Layout{
+		Cell:      plugin.CellSize{Width: w, Height: h},
+		BodyPx:    base,
+		PaddingPx: max(int(math.Round(0.28*base)), 2),
+		RulePx:    max(int(math.Round(0.04*base)), 1),
+	}
+}
+
+// cell is the pixel rectangle of a widget that spans cols x rows of the 6 x 8
+// reference grid below the status bar.
+func (d testDisplay) cell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	gridH := d.height - status
+	return d.width * cols / 6, gridH * rows / 8
+}
+
+// departureList writes n departures with a long destination and some delays.
+func departureList(now time.Time, n int) []departure {
+	out := make([]departure, 0, n)
+	for i := range n {
+		planned := now.Add(time.Duration(5+i*4) * time.Minute)
+		out = append(out, departure{
+			Line:        fmt.Sprintf("%d", i+1),
+			Destination: "Beispielstadt, Ziel mit einem langen Namen",
+			Planned:     planned,
+			Expected:    planned.Add(time.Duration(i%3) * time.Minute),
+		})
+	}
+	return out
+}
+
+// The departures fill their cell at the display's base text for 4, 8 and 20
+// entries on every example display type.
+func TestDeparturesFillTheCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	p.max = 20
+	v := first(t, p)
+	for _, d := range departureDisplays {
+		for _, n := range []int{4, 8, 20} {
+			t.Run(fmt.Sprintf("%s/%d", d.name, n), func(t *testing.T) {
+				v.list = departureList(req.Now, n)
+				w, h := d.cell(6, 8)
+				img := render.NewCanvas(w, h, d.levels)
+				widget := plugin.WidgetRequest{Widget: "departures", Layout: d.layout(w, h),
+					Args: map[string]any{"header": true}}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+				if !hasInk(img) {
+					t.Error("the cell stayed empty")
+				}
+			})
+		}
+	}
+}
+
+// The example cells of the departures do not answer ErrTooSmall on the example
+// display types.
+func TestDeparturesExampleCells(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	cells := []struct {
+		name string
+		rows int
+	}{
+		{"abfahrten", 8},
+		{"unterwegs", 5},
+	}
+	for _, d := range departureDisplays {
+		for _, c := range cells {
+			t.Run(d.name+"/"+c.name, func(t *testing.T) {
+				w, h := d.cell(6, c.rows)
+				img := render.NewCanvas(w, h, d.levels)
+				widget := plugin.WidgetRequest{Widget: "departures", Layout: d.layout(w, h),
+					Args: map[string]any{"header": true}}
+				if err := p.Render(req, widget, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
+				if !hasInk(img) {
+					t.Error("the cell stayed empty")
+				}
+			})
+		}
+	}
+}
+
+// A narrow cell drops the delay, then the locality, before it shrinks or
+// shortens the destination. Line and time keep their columns.
+func TestFitDeparturesDropsDetailFirst(t *testing.T) {
+	const size = 20.0
+	full := []string{"Bahnhof, Nachbarstadt"}
+	short := []string{"Bahnhof"}
+	fullW := render.Measure(full[0], size, false)
+	shortW := render.Measure(short[0], size, false)
+	if shortW >= fullW {
+		t.Fatalf("measures: short %d, full %d", shortW, fullW)
+	}
+
+	// The delay goes first: the full destination fits without it.
+	fit := fitDepartures(full, short, size, fullW-1, fullW, true, true)
+	if fit.delay || fit.size != size || fit.names[0] != full[0] {
+		t.Errorf("delay drop = %+v, want the full name without a delay", fit)
+	}
+	// Then the locality: the stop alone fits, so the name stays whole.
+	fit = fitDepartures(full, short, size, fullW-1, shortW, true, true)
+	if fit.delay || fit.size != size || fit.names[0] != short[0] {
+		t.Errorf("locality drop = %+v, want %q", fit, short[0])
+	}
+	// Only then the destination shrinks and ends in an ellipsis.
+	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, true)
+	if fit.delay || fit.size != size*minDestScale {
+		t.Errorf("shortened = %+v, want the floor size %v", fit, size*minDestScale)
+	}
+	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
+		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
+	}
+	// locality: never keeps the town. The destination shrinks and ends in an
+	// ellipsis instead.
+	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, false)
+	if fit.delay || fit.names[0] != full[0] || fit.size != size*minDestScale {
+		t.Errorf("locality never = %+v, want the full name at the floor size", fit)
+	}
+	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
+		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
+	}
+}
+
+// A count of zero is the default: it fills the cell like an absent argument.
+// Only a positive count forces rows.
+func TestDeparturesCountZeroFillsTheCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	draw := func(args map[string]any) *image.Paletted {
+		t.Helper()
+		img := render.NewCanvas(400, 300, 2)
+		w := plugin.WidgetRequest{Widget: "departures",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 300},
+				PaddingPx: 8, RulePx: 1, BodyPx: 28}, Args: args}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	absent := draw(nil)
+	zero := draw(map[string]any{"count": 0})
+	three := draw(map[string]any{"count": 3})
+	if !bytes.Equal(absent.Pix, zero.Pix) {
+		t.Error("count: 0 differs from an absent count")
+	}
+	if inkBottom(zero) <= inkBottom(three) {
+		t.Errorf("count 0 ends at %d, count 3 at %d; want the filled cell lower", inkBottom(zero), inkBottom(three))
+	}
+}
+
+// The empty message uses the same row fit, so it stays inside a short cell.
+func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	first(t, p).list = nil
+	w := plugin.WidgetRequest{Widget: "departures",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 20},
+			RulePx: 2, BodyPx: 52.4}}
+	img := render.NewCanvas(400, 20, 2)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	if top, bottom := inkBounds(img); top < 0 || bottom >= 20 {
+		t.Errorf("empty message spans %d..%d, want it inside the 20 px cell", top, bottom)
+	}
+	rows, size := rowLayout(20, design.NewScale(52.4, 20), 2, 0)
+	if rows != 1 || size >= 52.4 || design.RowPitch(size, 2) > 20 {
+		t.Errorf("short row = %d rows at %v, pitch %d", rows, size, design.RowPitch(size, 2))
+	}
+}
+
+// A forced count keeps its slots and centers a short block in them.
+func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	first(t, p).list = departureList(req.Now, 2)
+	w := plugin.WidgetRequest{Widget: "departures",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 600},
+			PaddingPx: 8, RulePx: 1, BodyPx: 28}, Args: map[string]any{"count": 6}}
+	img := render.NewCanvas(400, 600, 2)
+	if err := p.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	top, bottom := inkBounds(img)
+	if top < 0 || abs((top+bottom)/2-300) > 25 {
+		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// inkBottom is the last row with ink.
+func inkBottom(img *image.Paletted) int {
+	_, bottom := inkBounds(img)
+	return bottom
+}
+
+// inkBounds is the first and last row with ink; top is -1 for an empty image.
+func inkBounds(img *image.Paletted) (top, bottom int) {
+	top, bottom = -1, -1
+	white := uint8(len(img.Palette) - 1)
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				if top < 0 {
+					top = y
+				}
+				bottom = y
+				break
+			}
+		}
+	}
+	return top, bottom
 }
 
 func hasInk(img *image.Paletted) bool {

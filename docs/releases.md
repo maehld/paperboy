@@ -47,7 +47,31 @@ v4 changes the instance layout ([ADR 0183](adr/0183-a-role-based-instance-layout
 4. Run `paperboy migrate -instance <dir>`. Add `--with-state` to put `state/devices/` and `state/plugins/` into the snapshot as well.
 5. Start Paperboy with `-instance <dir>`.
 
-The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and writes `format: 4`. It keeps the old config content under `state/migrations/v3-<stamp>/`; with `--with-state` that snapshot also holds `state/devices/` and `state/plugins/`. It needs no plugin secrets, because it validates the staged tree without expanding `${VAR}`. It never copies `state/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
+The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and sets the current format, 5. It keeps the old config content under `state/migrations/v3-<stamp>/`; with `--with-state` that snapshot also holds `state/devices/` and `state/plugins/`. It needs no plugin secrets, because it validates the staged tree without expanding `${VAR}`. It never copies `state/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
+
+## Upgrading to format 5
+
+Format 5 uses logical pixels and a display text scale ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). It replaces the point-based page style and the `ppi`-based text size of format 4. A v3 instance goes directly to format 5 in one run.
+
+1. Stop Paperboy.
+2. Back up the instance directory.
+3. Install the plugin programs of the current release into `bin/plugins/`. Protocol 11 rejects older programs at the version check ([ADR 0058](adr/0058-plugin-protocol-version-check.md), [0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+4. Run `paperboy migrate -instance <dir> --dry-run` and read the report.
+5. Run `paperboy migrate -instance <dir>`. Add `--with-state` for a v3 snapshot with `state/devices/` and `state/plugins/`.
+6. Start Paperboy with `-instance <dir>`.
+7. Review the display types in the editor and adjust `text_scale` if needed.
+
+A format 4 instance snapshots `config/` under `state/migrations/v4-<stamp>/`; a v3 instance uses `v3-<stamp>/`. The migration writes `format: 5` and changes each image display type once:
+
+```text
+text_scale_new = round((text_scale_old or 1) × ppi / 72, 2)
+```
+
+The new factor keeps the old text pixels. The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page, turns a numeric `style.divider` into `true`, and removes every cell `style` block. The pages keep their content and their grid.
+
+A new image type without `text_scale` uses 100 %. The editor suggests `ppi / 72` with a *use* action. A rollback is a copy of the snapshot back to `config/`, with the old server.
+
+The v4 migration above moved the instance root. Both changes run in one command today, so a v3 instance ends at format 5.
 
 ## Downloads
 

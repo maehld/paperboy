@@ -81,7 +81,7 @@ func server(t *testing.T, latest string) (*httptest.Server, *atomic.Int32) {
 func start(t *testing.T, cfg plugin.Values, notify func(...string)) (*xkcd, *plugin.Request) {
 	x := &xkcd{}
 	req := &plugin.Request{Language: "en", Timezone: "UTC", Now: time.Unix(1794002400, 0), Levels: 4,
-		Page: plugin.PageInfo{Width: 800, Height: 480, PPI: 125}}
+		Page: plugin.PageInfo{Width: 800, Height: 480}}
 	if err := x.Configure(cfg, req); err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +95,8 @@ func start(t *testing.T, cfg plugin.Values, notify func(...string)) (*xkcd, *plu
 }
 
 func widget(w, h int, args map[string]any) plugin.WidgetRequest {
-	return plugin.WidgetRequest{Widget: "comic", Width: w, Height: h, Args: args,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28}}
+	return plugin.WidgetRequest{Widget: "comic", Layout: plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h}, PaddingPx: 8, RulePx: 1, BodyPx: 28},
+		Args: args}
 }
 
 func TestConfigure(t *testing.T) {

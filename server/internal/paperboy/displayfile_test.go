@@ -33,6 +33,7 @@ func TestDisplayFileRoundTrip(t *testing.T) {
 size: [800, 480]
 gray_levels: 4
 ppi: 125
+text_scale: 1.41
 min_refresh: 1m
 power: mains
 rotation: 90
@@ -52,6 +53,7 @@ status_bar:
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "min_refresh: 1m\n") || !strings.Contains(string(data), "size: [800, 480]\n") ||
+		!strings.Contains(string(data), "text_scale: 1.41\n") ||
 		!strings.Contains(string(data), "rotation: 90\n") || !strings.Contains(string(data), "grid: [10, 6]\n") ||
 		!strings.Contains(string(data), "temperature: true\n") || !strings.Contains(string(data), "clock: date\n") ||
 		!strings.Contains(string(data), "battery: true\n") {
@@ -90,7 +92,7 @@ func TestDisplayStatusBarAlways(t *testing.T) {
 	if err := f.check("e1001"); err != nil {
 		t.Fatal(err)
 	}
-	if f.StatusBar == nil || f.StatusBar.Height != page.DefaultStatusBarPt || f.StatusBar.Clock != "time" {
+	if f.StatusBar == nil || f.StatusBar.Height != page.DefaultStatusBarBasePx || f.StatusBar.Clock != "time" {
 		t.Fatalf("image without a status bar: %+v", f.StatusBar)
 	}
 	data, err := encodeDisplayFile(&f)
@@ -131,7 +133,7 @@ func TestDisplayFileValidation(t *testing.T) {
 	if err := validateProfile("e1001", &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Power != powerAuto || p.Kind != kindImage || p.Levels != 2 || p.Width != 800 {
+	if p.Power != powerAuto || p.Kind != kindImage || p.Levels != 2 || p.Width != 800 || p.TextScale != 1 {
 		t.Fatalf("image defaults: %+v", p)
 	}
 	// The grid of a new page: six by eight unless the display type names one
@@ -166,7 +168,7 @@ func TestDisplayFileValidation(t *testing.T) {
 		t.Fatalf("status bar: %v", err)
 	}
 	hp := withLine.profile()
-	if err := validateProfile("e1001", &hp); err != nil || hp.StatusBar == nil || hp.StatusBar.Height != page.DefaultStatusBarPt {
+	if err := validateProfile("e1001", &hp); err != nil || hp.StatusBar == nil || hp.StatusBar.Height != page.DefaultStatusBarBasePx {
 		t.Fatalf("status bar profile: %+v %v", hp.StatusBar, err)
 	}
 
@@ -186,6 +188,10 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"text too large", displayFile{Kind: kindText, Size: [2]int{81, 4}}, "at most [80, 24]"},
 		{"text charset", displayFile{Kind: kindText, Size: [2]int{20, 4}, Charset: "latin1"}, "expected utf8"},
 		{"ppi on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, PPI: 125}, "do not apply to kind text"},
+		{"text_scale on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, TextScale: 1.5}, "text_scale only applies"},
+		{"low text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.05}, "text_scale"},
+		{"below the range", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.4}, "text_scale"},
+		{"high text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 11}, "text_scale"},
 		{"gray on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, GrayLevels: 4}, "do not apply to kind text"},
 		{"gray levels", displayFile{Size: [2]int{800, 480}, PPI: 125, GrayLevels: 2}, "gray_levels must be 1, 4 or 16"},
 		{"min refresh", displayFile{Size: [2]int{800, 480}, PPI: 125, MinRefresh: Duration(500 * time.Millisecond)}, "at least 1s"},
@@ -229,14 +235,15 @@ func TestDisplayAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/displays/kueche", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing display type: %d", rec.Code)
 	}
-	model := &displayFile{Kind: kindImage, Size: [2]int{800, 480}, GrayLevels: 4, PPI: 125, MinRefresh: Duration(time.Minute),
+	model := &displayFile{Kind: kindImage, Size: [2]int{800, 480}, GrayLevels: 4, PPI: 125, TextScale: 1.41, MinRefresh: Duration(time.Minute),
 		Grid: &[2]int{10, 6}}
 	var created editorDisplayType
 	rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: model}, &created)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
-	if created.Hash == "" || created.Path != "config/displays/kueche.yaml" || created.Display == nil || created.Display.PPI != 125 {
+	if created.Hash == "" || created.Path != "config/displays/kueche.yaml" || created.Display == nil || created.Display.PPI != 125 ||
+		created.Display.TextScale != 1.41 {
 		t.Fatalf("created: %+v", created)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "kueche.yaml"))
@@ -244,13 +251,14 @@ func TestDisplayAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "size: [800, 480]") || !strings.Contains(string(data), "min_refresh: 1m") ||
-		!strings.Contains(string(data), "grid: [10, 6]") {
+		!strings.Contains(string(data), "text_scale: 1.41") || !strings.Contains(string(data), "grid: [10, 6]") {
 		t.Fatalf("file:\n%s", data)
 	}
 
 	var read editorDisplayType
 	if rec := request(t, s, http.MethodGet, "/api/displays/kueche", nil, &read); rec.Code != http.StatusOK ||
 		read.Hash != created.Hash || read.Display == nil || read.Display.GrayLevels != 4 ||
+		read.Display.TextScale != 1.41 ||
 		read.Display.Grid == nil || *read.Display.Grid != [2]int{10, 6} {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
@@ -297,6 +305,12 @@ func TestDisplayAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: &bad}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("ppi on a text display: %d %s", rec.Code, rec.Body)
 	}
+	bad = edited
+	bad.TextScale = 11
+	if rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: &bad}, nil); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "text_scale") {
+		t.Fatalf("text_scale: %d %s", rec.Code, rec.Body)
+	}
 	widthMM := 163
 	bad = edited
 	bad.WidthMM = &widthMM
@@ -313,7 +327,7 @@ func TestDisplayAPI(t *testing.T) {
 
 	var list struct{ Displays []editorDisplayFile }
 	if rec := request(t, s, http.MethodGet, "/api/displays", nil, &list); rec.Code != http.StatusOK || len(list.Displays) != 1 ||
-		list.Displays[0].Name != "kueche" || list.Displays[0].PPI != 125 {
+		list.Displays[0].Name != "kueche" || list.Displays[0].PPI != 125 || list.Displays[0].TextScale != 1.41 {
 		t.Fatalf("list: %d %+v %s", rec.Code, list, rec.Body)
 	}
 }

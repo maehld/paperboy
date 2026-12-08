@@ -33,10 +33,11 @@ func request(t *testing.T, now time.Time, args map[string]any) (*plugin.Request,
 	loc := berlin(t)
 	return &plugin.Request{
 		Language: "de", Timezone: "Europe/Berlin", Now: now.In(loc),
-		Page: plugin.PageInfo{PPI: 125, Width: 800, Height: 480},
+		Page: plugin.PageInfo{Width: 800, Height: 480},
 	}, plugin.WidgetRequest{
-		Widget: "countdown", Width: 400, Height: 120, Args: args,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28},
+		Widget: "countdown", Args: args,
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 120},
+			PaddingPx: 8, RulePx: 1, BodyPx: 28},
 	}
 }
 
@@ -226,7 +227,7 @@ func TestRenderViaProtocol(t *testing.T) {
 	req, w := request(t, now, map[string]any{"label": "Weihnachten", "date": "12-24", "since": "01-01"})
 	req.Action, req.Levels = plugin.ActionRender, 4
 	second := w
-	second.Width, second.Args = 800, map[string]any{"label": "Urlaub", "date": "2026-12-24T18:00", "since": "2026-12-01"}
+	second.Layout.Cell.Width, second.Args = 800, map[string]any{"label": "Urlaub", "date": "2026-12-24T18:00", "since": "2026-12-01"}
 	req.Widgets = []plugin.WidgetRequest{w, second}
 	m := plugin.Handle(countdown{}, req)
 	if m.Error != "" || len(m.Widgets) != 2 {
@@ -295,7 +296,8 @@ func TestRenderFails(t *testing.T) {
 	if m := plugin.Handle(countdown{}, req); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "unknown keys: marks") {
 		t.Fatalf("%+v", m)
 	}
-	if m := plugin.Handle(countdown{}, &plugin.Request{Action: plugin.ActionRender, Levels: 2, Widgets: []plugin.WidgetRequest{{Widget: "nope", Width: 20, Height: 2}}}); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "unknown widget") {
+	if m := plugin.Handle(countdown{}, &plugin.Request{Action: plugin.ActionRender, Levels: 2,
+		Widgets: []plugin.WidgetRequest{{Widget: "nope", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 20, Height: 2}}}}}); len(m.Widgets) != 1 || !strings.Contains(m.Widgets[0].Error, "unknown widget") {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -309,7 +311,7 @@ func TestRenderSizes(t *testing.T) {
 				req, w := request(t, at(2026, 11, 20, 12, 0, loc), map[string]any{
 					"label": "Weihnachten", "date": "12-24", "since": "01-01", "style": style,
 				})
-				req.Levels, w.Width, w.Height = levels, size[0], size[1]
+				req.Levels, w.Layout.Cell.Width, w.Layout.Cell.Height = levels, size[0], size[1]
 				if err := (countdown{}).Render(req, w, render.NewCanvas(size[0], size[1], levels)); err != nil {
 					t.Fatalf("%v levels %d style %s: %v", size, levels, style, err)
 				}
@@ -389,8 +391,8 @@ func TestRenderMarks(t *testing.T) {
 	now := at(2026, 12, 4, 12, 0, loc)
 	paint := func(style, date string) *image.Paletted {
 		req, w := request(t, now, map[string]any{"date": date, "style": style})
-		req.Levels, w.Width, w.Height = 4, 400, 240
-		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		req.Levels, w.Layout.Cell.Width, w.Layout.Cell.Height = 4, 400, 240
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, req.Levels)
 		if err := (countdown{}).Render(req, w, img); err != nil {
 			t.Fatal(err)
 		}
@@ -442,8 +444,8 @@ func TestRenderRing(t *testing.T) {
 		req, w := request(t, now, map[string]any{
 			"label": "Weihnachten", "date": "2026-12-31", "since": "2026-12-01", "style": style,
 		})
-		req.Levels, w.Width, w.Height = 4, width, height
-		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		req.Levels, w.Layout.Cell.Width, w.Layout.Cell.Height = 4, width, height
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, req.Levels)
 		if err := (countdown{}).Render(req, w, img); err != nil {
 			t.Fatal(err)
 		}
@@ -459,8 +461,8 @@ func TestRenderRing(t *testing.T) {
 		req, w := request(t, now, map[string]any{
 			"date": "2026-12-31", "since": "2026-12-01", "style": style,
 		})
-		req.Levels, w.Width, w.Height = 4, 100, 50
-		img := render.NewCanvas(w.Width, w.Height, req.Levels)
+		req.Levels, w.Layout.Cell.Width, w.Layout.Cell.Height = 4, 100, 50
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, req.Levels)
 		if err := (countdown{}).Render(req, w, img); err != nil {
 			t.Fatal(err)
 		}
@@ -498,8 +500,86 @@ func TestDrawMainRing(t *testing.T) {
 // empty cell.
 func TestTooSmallCell(t *testing.T) {
 	req, w := request(t, at(2026, 11, 20, 12, 0, berlin(t)), map[string]any{"date": "2026-12-24"})
-	req.Levels, w.Width, w.Height = 2, 10, 10
+	req.Levels, w.Layout.Cell.Width, w.Layout.Cell.Height = 2, 10, 10
 	if err := (countdown{}).Render(req, w, render.NewCanvas(10, 10, 2)); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("countdown in a 10x10 cell: error = %v, want ErrTooSmall", err)
+	}
+}
+
+// testDisplay is one example display type: its panel, the text scale of its
+// view distance and the derived page style (ADR 0202).
+type testDisplay struct {
+	name          string
+	width, height int
+	ppi, scale    float64
+	levels        int
+}
+
+var countdownDisplays = []testDisplay{
+	{"e1001", 800, 480, 125, 1.41, 4},
+	{"e1003", 1872, 1404, 227, 1.59, 16},
+}
+
+// layout is the page layout Paperboy derives for a widget cell of the display.
+func (d testDisplay) layout(w, h int) plugin.Layout {
+	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	return plugin.Layout{
+		Cell:      plugin.CellSize{Width: w, Height: h},
+		BodyPx:    base,
+		PaddingPx: max(int(math.Round(0.28*base)), 2),
+		RulePx:    max(int(math.Round(0.04*base)), 1),
+	}
+}
+
+// pageCell is the pixel rectangle of a widget that spans cols x rows of the
+// 6 x 8 reference grid below the status bar.
+func (d testDisplay) pageCell(cols, rows int) (int, int) {
+	status := int(math.Round(24 * d.ppi / 72))
+	return d.width * cols / 6, (d.height - status) * rows / 8
+}
+
+// rectHasInk reports whether a part of the canvas holds a non-white pixel.
+func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
+	white := uint8(len(img.Palette) - 1)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The ring stays inside its cell at the example view distances. The gap
+// between the value and its unit is pinned in the design package.
+func TestRingFitsTheCellAtTheViewDistance(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 6, 12, 0, loc)
+	for _, d := range countdownDisplays {
+		t.Run(d.name, func(t *testing.T) {
+			w, h := d.pageCell(3, 4)
+			req := &plugin.Request{
+				Language: "de", Timezone: "Europe/Berlin", Now: now,
+				Page: plugin.PageInfo{Width: d.width, Height: d.height},
+			}
+			img := render.NewCanvas(w, h, d.levels)
+			widget := plugin.WidgetRequest{Widget: "countdown", Layout: d.layout(w, h),
+				Args: map[string]any{
+					"label": "Silvester", "date": "12-31", "since": "01-01", "style": styleRing,
+				}}
+			if err := (countdown{}).Render(req, widget, img); err != nil {
+				t.Fatalf("%dx%d: %v", w, h, err)
+			}
+			if rectHasInk(img, image.Rect(0, 0, w, 1)) {
+				t.Errorf("%dx%d: the top row is clipped", w, h)
+			}
+			if rectHasInk(img, image.Rect(0, h-1, w, h)) {
+				t.Errorf("%dx%d: the bottom row is clipped", w, h)
+			}
+			if !rectHasInk(img, img.Rect) {
+				t.Errorf("%dx%d: the cell stayed empty", w, h)
+			}
+		})
 	}
 }

@@ -33,7 +33,7 @@ func TestHistoryListsEveryKind(t *testing.T) {
 	recordVersion(t, s, historyPages, "eins", versionOld, textPage("first"), now.Add(-2*time.Hour))
 	recordVersion(t, s, historyPages, "eins", versionNew, textPage("second"), now.Add(-time.Hour))
 	recordVersion(t, s, historyPlans, "zimmer", versionOld, testPlan, now.Add(-3*time.Hour))
-	recordVersion(t, s, historyConfig, manifestHistoryLabel, versionOld, "format: 4\n", now.Add(-4*time.Hour))
+	recordVersion(t, s, historyConfig, manifestHistoryLabel, versionOld, "format: 5\n", now.Add(-4*time.Hour))
 
 	rec := htmlRequest(t, s, "/ui/system/maintenance/history")
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
@@ -357,7 +357,7 @@ func TestHistoryRestoreDeviceAndPlan(t *testing.T) {
 func TestHistoryRestoreManifest(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	cfg := s.config()
-	manifest := "format: 4\ntimezone: UTC\n"
+	manifest := "format: 5\ntimezone: UTC\n"
 	recordVersion(t, s, historyConfig, manifestHistoryLabel, versionOld, manifest, now.Add(-time.Hour))
 
 	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/config/paperboy",

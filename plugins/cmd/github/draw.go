@@ -82,12 +82,12 @@ func (p *github) renderRepo(req *plugin.Request, w plugin.WidgetRequest, img *im
 	if err != nil {
 		return err
 	}
-	inner := img.Rect.Inset(w.Style.Padding)
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 100 || inner.Dy() < int(base*4) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	issues, issuesCapped, pulls, pullsCapped, failing := aggregate(list)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
@@ -280,12 +280,12 @@ type listItem struct {
 // renderList draws one title line and one meta line per item. The rows share
 // the cell, so a taller cell shows more items.
 func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, header, empty string, items []listItem) error {
-	inner := img.Rect.Inset(w.Style.Padding)
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 60 || inner.Dy() < int(base*1.5) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 

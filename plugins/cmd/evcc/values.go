@@ -3,11 +3,10 @@ package main
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
-	"github.com/maehld/paperboy/sdk/render"
 )
 
 // stateValue is one value of /api/state the values widget and a text page can
@@ -495,64 +494,33 @@ func chargeNumber(key string, st statistics, ok bool) (float64, bool) {
 	return st.ChargedKWh * 1000, true
 }
 
-// between the rows. "columns" puts several of them next to each other for a
-// wide, flat cell; entries that do not fit are left out.
-// valuesWidget lists the selected values: label left, value right, a thin rule
-// between the rows. "columns" puts several of them next to each other for a
-// wide, flat cell; entries that do not fit are left out.
+// valuesWidget draws the selected values with the shared values component.
+// The order of the list is the priority; a wide cell shows tiles and a narrow
+// cell a list. The component drops the last values when the cell runs out of
+// room.
 func (e *evcc) valuesWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	keys := e.valueKeys(w)
 	if len(keys) == 0 {
 		return nil
 	}
-	cols := w.Arg().Int("columns", 1)
-	if cols < 1 || cols > 4 {
-		cols = 1
-	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
-	base := e.req.TextPx(w)
-	n := len(keys)
-	rows := (n + cols - 1) / cols
-	// At least a readable line per row, otherwise the last values are left
-	// out.
-	for rows > 1 && float64(b.Dy())/float64(rows) < render.MinSize*1.8 {
-		rows--
-		n = min(n, rows*cols)
-	}
-	rowH := float64(b.Dy()) / float64(rows)
-	cellW := float64(b.Dx()) / float64(cols)
-	label := render.Style{Size: min(rowH*0.5, base*0.9), Shrink: true}
-	value := render.Style{Size: min(rowH*0.58, base*1.0), Bold: true, Shrink: true}
-	gap := max(w.Style.Padding, 4)
-	rule := max(w.Style.Rule, 1)
-	// Beside another column the text keeps its distance from the divider.
-	inset := 0
-	if cols > 1 {
-		inset = max(w.Style.Padding/2, 4)
-	}
-	for i := 0; i < n; i++ {
-		v, ok := stateValueByKey[keys[i]]
+	facts := make([]design.Fact, 0, len(keys))
+	for _, key := range keys {
+		v, ok := stateValueByKey[key]
 		if !ok {
-			return fmt.Errorf("unknown value %q", keys[i])
+			return fmt.Errorf("unknown value %q", key)
 		}
-		row, col := i/cols, i%cols
-		x := b.Min.X + int(float64(col)*cellW)
-		rowY := b.Min.Y + int(float64(row)*rowH)
-		baseline := rowY + int(rowH*0.72)
-		text := e.valueText(v.key)
-		valueW := render.Measure(text, value.Size, true)
-		width := int(cellW) - 2*inset
-		render.Text(img, e.valueLabel(v), x+inset, baseline, label, width-valueW-gap, color.Black, render.Left)
-		render.Text(img, text, x+inset+width-1, baseline, value, valueW, color.Black, render.Right)
-		if row > 0 && col == 0 {
-			render.HLine(img, b.Min.X, rowY, b.Max.X, rule)
-		}
-		if col > 0 {
-			render.VLine(img, x, rowY, rowY+int(rowH), rule)
-		}
+		facts = append(facts, design.Fact{Label: e.valueLabel(v), Value: e.valueText(v.key)})
+	}
+	s := design.NewScale(e.req.TextPx(w), b.Dy())
+	if !design.Values(img, b, facts, s, design.ValuesOptions{
+		Title: w.Arg().String("title", ""),
+		Rule:  max(w.Layout.RulePx, 1),
+	}) {
+		return plugin.TooSmall(w)
 	}
 	return nil
 }

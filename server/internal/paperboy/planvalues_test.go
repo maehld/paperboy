@@ -160,7 +160,7 @@ triggers:
 		t.Fatal(err)
 	}
 	installTestPlugin(t, dir, "test")
-	writeConfig(t, dir, "format: 4\nlanguage: de\n")
+	writeConfig(t, dir, "format: 5\nlanguage: de\n")
 	writePluginConfig(t, dir, "test", "env: { PAPERBOY_TEST_PLUGIN: \"1\" }\nconfig: { secret: \"s3cret\", state_file: '"+stateFile+"' }\n")
 	writeDisplayFile(t, dir, "e1001", reloadDisplay)
 	writeDeviceFile(t, dir, "flur", planDeviceFile)

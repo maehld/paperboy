@@ -227,12 +227,12 @@ func TestHistoryWithoutEndpoint(t *testing.T) {
 	e, req := newStateOnlyPlugin(t)
 	// An evcc without the history database leaves the other widgets alone.
 	img := render.NewCanvas(400, 200, 4)
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "site", Width: 400, Height: 200,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}}, img); err != nil || !hasInk(img) {
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "site", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}, img); err != nil || !hasInk(img) {
 		t.Fatalf("site: %v", err)
 	}
-	if img := render.NewCanvas(400, 240, 4); e.Render(req, plugin.WidgetRequest{Widget: "history", Width: 400, Height: 240,
-		Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}}, img) == nil {
+	if img := render.NewCanvas(400, 240, 4); e.Render(req, plugin.WidgetRequest{Widget: "history", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: 400, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}, img) == nil {
 		t.Fatal("history without endpoint drew a widget")
 	}
 }
@@ -240,8 +240,8 @@ func TestHistoryWithoutEndpoint(t *testing.T) {
 func TestHistoryImage(t *testing.T) {
 	e, req := newHistoryPlugin(t)
 	img := render.NewCanvas(400, 240, 4)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "history", Width: 400, Height: 240, Style: style}, img); err != nil {
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "history", Layout: layout}, img); err != nil {
 		t.Fatal(err)
 	}
 	if !hasInk(img) {
@@ -249,7 +249,8 @@ func TestHistoryImage(t *testing.T) {
 	}
 	// A cell that cannot hold a row stays empty but does not fail.
 	img = render.NewCanvas(10, 10, 2)
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "history", Width: 10, Height: 10}, img); err != nil {
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "history",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}}}, img); err != nil {
 		t.Fatal(err)
 	}
 }

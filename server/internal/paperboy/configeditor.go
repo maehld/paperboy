@@ -690,7 +690,7 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 			data = current.data
 		}
 	} else {
-		// A missing manifest is created from the form, with format: 4.
+		// A missing manifest is created from the form, with format: 5.
 		data, err = createManifestData(body.Form)
 		if err != nil {
 			return state, http.StatusBadRequest, err
@@ -713,7 +713,7 @@ func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestStat
 }
 
 // createManifestData writes a missing manifest from the form. A new instance
-// needs format: 4, because the loader rejects a tree without it (ADR 0183).
+// needs format: 5, because the loader rejects a tree without it (ADR 0183).
 func createManifestData(want *manifestForm) ([]byte, error) {
 	doc, root, err := yamlDocumentRoot(nil)
 	if err != nil {

@@ -4,7 +4,7 @@ title: Spritpreise
 kind: image
 variants: {lcd2004: lcd2004}
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 2], widget: fuel/cheapest, args: { fuel: diesel } }
   - { at: [0, 2], span: [6, 3], widget: fuel/prices, args: { fuel: diesel, stations: 5 } }

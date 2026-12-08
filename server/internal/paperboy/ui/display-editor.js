@@ -26,8 +26,8 @@
 
   function empty(kind) {
     return kind === 'text'
-      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
-      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
+      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, text_scale: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
+      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, text_scale: 1, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
   }
 
   // ---- status ----
@@ -122,6 +122,7 @@
     el('delete').hidden = state.isNew;
     el('rename').hidden = state.isNew || !state.rename;
     updateKind();
+    updateTextScale(true);
     updateWhere();
   }
 
@@ -155,6 +156,89 @@
           (Math.hypot(w, h) / ppi).toFixed(2) + ' in. ppi = pixels × 25.4 / mm.'
         : 'Pixels per inch of the active area, 20–1000: ppi = pixels × 25.4 / mm.';
     updatePanelHint();
+    updateTextScale(false);
+  }
+
+  // ---- text scale ----
+  //
+  // The display type stores text_scale; the default is 1 (100 %). The
+  // calculator suggests ppi / 72, which keeps 16 pt physical. The page derives
+  // padding and rules from the scale, and 0.12 of the height caps the base
+  // text (ADR 0208).
+
+  const minTextScale = 0.5;
+  const maxTextScale = 10;
+
+  function round1(v) {
+    return Math.round(v * 10) / 10;
+  }
+
+  function round2(v) {
+    return Math.round(v * 100) / 100;
+  }
+
+  function textScaleOf() {
+    const scale = Number(state.display.text_scale);
+    return scale > 0 ? scale : 1;
+  }
+
+  function suggestedScale() {
+    const ppi = Number(state.display.ppi);
+    return ppi >= 20 && ppi <= 1000 ? ppi / 72 : 0;
+  }
+
+  function updateTextScale(updateInput) {
+    const d = state.display;
+    const note = el('text-scale-note');
+    if (!note) return;
+    if (d.kind === 'text') {
+      note.textContent = '';
+      note.className = 'hint image-only';
+      return;
+    }
+    if (updateInput) el('text-scale').value = Math.round(textScaleOf() * 100);
+    const scale = textScaleOf();
+    const h = Number(d.size[1]);
+    const base = 16 * scale;
+    const cap = 0.12 * h;
+    const barBase = Number(d.status_bar && d.status_bar.height) || 24;
+    const inRange = scale >= minTextScale && scale <= maxTextScale;
+    let text = 'Base text ' + round1(base) + ' px; the status bar is ' + Math.round(barBase * scale) + ' px.';
+    if (h > 0 && base > cap) {
+      text += ' The 12 % cap limits the base text to ' + round1(cap) + ' px.';
+    }
+    const suggestion = suggestedScale();
+    if (suggestion > 0) {
+      text += ' ppi / 72 suggests ' + Math.round(suggestion * 100) + ' %.';
+    }
+    if (scale < minTextScale) text += ' text_scale must be at least ' + minTextScale + '.';
+    if (scale > maxTextScale) text += ' text_scale must be at most ' + maxTextScale + '.';
+    note.className = 'hint image-only' + (inRange && (h <= 0 || base <= cap) ? '' : ' warn');
+    note.textContent = text;
+    const out = el('suggested-scale');
+    if (out) out.textContent = suggestion > 0 ? Math.round(suggestion * 100) + ' %' : '—';
+    const use = el('use-text-scale');
+    if (use) use.disabled = state.readOnly || !(suggestion > 0);
+  }
+
+  function onTextScale() {
+    el('text-scale').addEventListener('input', () => {
+      if (state.readOnly) return;
+      const pct = Number(el('text-scale').value);
+      if (!(pct > 0)) return;
+      state.display.text_scale = pct / 100;
+      updateTextScale(false);
+      changed();
+    });
+    el('use-text-scale').addEventListener('click', () => {
+      if (state.readOnly) return;
+      const suggestion = suggestedScale();
+      if (!(suggestion > 0)) return;
+      state.display.text_scale = Math.max(minTextScale, Math.min(maxTextScale, suggestion));
+      el('text-scale').value = Math.round(state.display.text_scale * 100);
+      updateTextScale(false);
+      changed();
+    });
   }
 
   // ---- grid ----
@@ -217,10 +301,6 @@
   // millimetres; the pixel size is already in the form. The helper only
   // converts, and shows every computed value, so a rounded inch figure cannot
   // silently win over the exact millimetre side.
-
-  function round1(v) {
-    return Math.round(v * 10) / 10;
-  }
 
   function ppiFromDiagonal(inches) {
     const w = Number(state.display.size[0]);
@@ -292,6 +372,7 @@
     } else {
       if (d.gray_levels) out.gray_levels = Number(d.gray_levels);
       if (d.ppi) out.ppi = Number(d.ppi);
+      out.text_scale = textScaleOf();
       if (d.rotation) out.rotation = Number(d.rotation);
       if (d.grid && d.grid[0] > 0 && d.grid[1] > 0) out.grid = [Number(d.grid[0]), Number(d.grid[1])];
       out.status_bar = statusBarOut(d.status_bar || { height: 24, clock: 'time' });
@@ -308,6 +389,7 @@
     d.size = d.size && d.size.length === 2 ? d.size : [0, 0];
     d.gray_levels = d.gray_levels === 4 || d.gray_levels === 16 ? d.gray_levels : 1;
     d.ppi = Number(d.ppi) || 0;
+    d.text_scale = d.kind === 'text' ? 0 : Number(d.text_scale) || 1;
     d.charset = d.charset || '';
     d.min_refresh = d.min_refresh || '';
     d.power = d.power || '';
@@ -358,7 +440,7 @@
     el('status-bar-clock').value = h ? (h.clock || 'time') : 'time';
     el('status-bar-hint').textContent = text
       ? ''
-      : 'A page hides the bar with status_bar: false. The preview uses the saved size, ppi and gray levels.';
+      : 'A page hides the bar with status_bar: false. The preview uses the saved size, text scale and gray levels.';
     schedulePreview();
   }
 
@@ -419,7 +501,7 @@
       res = await fetch('/api/displays/' + encodeURIComponent(state.name) + '/status-bar-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status_bar: statusBarOut(h) }),
+        body: JSON.stringify({ status_bar: statusBarOut(h), text_scale: textScaleOf() }),
       });
     } catch (e) {
       if (seq === state.previewSeq) show('preview failed: ' + e);
@@ -622,6 +704,13 @@
       if (w > 4096 || h > 4096) return 'the size is too large';
       const ppi = Number(d.ppi);
       if (!(ppi >= 20 && ppi <= 1000)) return 'an image display needs a pixel density between 20 and 1000 ppi';
+      const scale = Number(d.text_scale) || 1;
+      if (scale > maxTextScale) {
+        return 'text_scale ' + round2(scale) + ' is above ' + maxTextScale;
+      }
+      if (scale < minTextScale) {
+        return 'text_scale ' + round2(scale) + ' is below ' + minTextScale;
+      }
       if (d.grid && d.grid[0] > 0 && (d.grid[0] > 80 || d.grid[1] > 80)) {
         return 'the grid is at most 80 × 80 cells';
       }
@@ -743,6 +832,7 @@
   onSize();
   onPPI();
   onPanel();
+  onTextScale();
   onGrid();
   onStatusBar();
   window.addEventListener('beforeunload', (e) => {

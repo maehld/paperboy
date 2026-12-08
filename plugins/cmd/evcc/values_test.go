@@ -81,8 +81,9 @@ func TestValueSpecProgression(t *testing.T) {
 func TestValuesExplicitEmpty(t *testing.T) {
 	e, req := newTestPlugin(t)
 	img := render.NewCanvas(300, 120, 2)
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "values", Width: 300, Height: 120,
-		Args: map[string]any{"values": []any{}}, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 20}}, img); err != nil {
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "values",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 300, Height: 120}, PaddingPx: 8, RulePx: 1, BodyPx: 20},
+		Args:   map[string]any{"values": []any{}}}, img); err != nil {
 		t.Fatal(err)
 	}
 	if hasInk(img) {
@@ -243,15 +244,16 @@ func TestDescribeValueLabels(t *testing.T) {
 
 func TestValuesWidget(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 20}
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "values", Width: 400, Height: 200,
-		Args: map[string]any{"values": []any{"pv", "grid", "battery"}}, Style: style},
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "values",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 8, RulePx: 1, BodyPx: 20},
+		Args:   map[string]any{"values": []any{"pv", "grid", "battery"}}},
 		render.NewCanvas(400, 200, 4)); err != nil {
 		t.Fatal(err)
 	}
 	// The default values fill a widget without args.
 	img := render.NewCanvas(300, 120, 2)
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "values", Width: 300, Height: 120, Style: style}, img); err != nil {
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "values",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 300, Height: 120}, PaddingPx: 8, RulePx: 1, BodyPx: 20}}, img); err != nil {
 		t.Fatal(err)
 	}
 	if !hasInk(img) {

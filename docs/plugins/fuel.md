@@ -42,7 +42,7 @@ plugins:
 **Demand:** Paperboy names the next moment a display needs the prices and the
 plugin fetches then, never more often than `refresh`
 ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no
-display shows costs no request. The plugin requires Paperboy protocol 9.
+display shows costs no request.
 
 **Terms of use:** the API allows one request per minute and a radius of at most
 25 km. The plugin stays well below that with its minimum `refresh`. The

@@ -182,7 +182,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <input id="title"><input id="cols" type="number"><input id="rows" type="number">
 <button id="grid-lock" type="button"></button>
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
-<input id="padding"><input id="rule"><input id="text-size"><input id="divider">
+<input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" checked>
 <div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="inspector"></section>`;
 
@@ -297,6 +297,40 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
+  // The page editor writes a single divider switch (ADR 0208).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: { divider: true }, cells: [
+      { at: [0, 0], span: [1, 1], widget: "demo/clock", args: {} },
+    ] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    const input = window.document.getElementById("divider");
+    check(input.checked, "the page editor does not show divider: true");
+    let put = null;
+    let saves = 0;
+    window.fetch = async (target, options = {}) => {
+      if (options.method === "PUT") {
+        saves++;
+        put = JSON.parse(options.body);
+        const doc = { hash: "h" + saves, file: "", template: put.template };
+        const text = JSON.stringify(doc);
+        return { ok: true, status: 200, text: async () => text, json: async () => doc };
+      }
+      return { ok: true, status: 200, text: async () => "", json: async () => ({}) };
+    };
+    input.checked = false;
+    input.dispatchEvent(new window.Event("change"));
+    window.document.getElementById("save").click();
+    await sleep(30);
+    check(put && put.template.style.divider === undefined, "clearing the divider still writes one: " + JSON.stringify(put));
+    input.checked = true;
+    input.dispatchEvent(new window.Event("change"));
+    window.document.getElementById("save").click();
+    await sleep(30);
+    check(put && put.template.style.divider === true, "divider: true does not save: " + JSON.stringify(put));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
   // A variant belongs to its page file and offers no copy (ADR 0185).
   {
     const page = { file: "lcd", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
@@ -376,11 +410,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/display-editor.js"), "utf8");
   const display = {
-    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4,
+    kind: "image", size: [800, 480], ppi: 125, gray_levels: 4, text_scale: 1.0,
     status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
+<input id="text-scale"><p id="text-scale-note"></p><span id="suggested-scale"></span><button id="use-text-scale" type="button"></button>
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
 <p id="ppi-note"></p><p id="size-note"></p><p id="grid-note"></p><p id="panel-hint"></p>
@@ -404,14 +439,25 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.URL.createObjectURL = () => "blob:status-bar";
   window.URL.revokeObjectURL = () => {};
   let previews = 0;
-  window.fetch = async (target) => {
+  let lastSave = null;
+  let saves = 0;
+  window.fetch = async (target, options = {}) => {
     const path = String(target);
     const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "", blob: async () => ({}) };
     if (path.includes("/status-bar-preview")) {
       previews++;
       return answer;
     }
-    if (path.startsWith("/api/displays/")) return { ...answer, json: async () => ({ hash: "h", yaml: "", display }) };
+    if (path.startsWith("/api/displays/")) {
+      if (options.method === "PUT") {
+        saves++;
+        lastSave = JSON.parse(options.body);
+        const doc = { hash: "h2", yaml: "", display: lastSave.display };
+        const text = JSON.stringify(doc);
+        return { ...answer, json: async () => doc, text: async () => text };
+      }
+      return { ...answer, json: async () => ({ hash: "h", yaml: "", display }) };
+    }
     return answer;
   };
   window.eval(script);
@@ -426,6 +472,38 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const img = window.document.getElementById("status-bar-preview-img");
   check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
   check(previews > 0, "the display editor never asks for a status bar preview");
+  const scaleInput = window.document.getElementById("text-scale");
+  const note = window.document.getElementById("text-scale-note");
+  check(scaleInput.value === "100", "the editor does not show the default text_scale: " + scaleInput.value);
+  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar is 24 px"),
+    "the text scale note does not name the base text and the bar: " + note.textContent);
+  check(window.document.getElementById("suggested-scale").textContent === "174 %",
+    "the ppi calculator does not suggest 174 %: " + window.document.getElementById("suggested-scale").textContent);
+  window.document.getElementById("use-text-scale").click();
+  check(scaleInput.value === "174", "the calculator does not write its suggestion: " + scaleInput.value);
+  check(note.textContent.includes("27.8 px") && note.textContent.includes("42 px"),
+    "the suggestion does not move the base text and the bar: " + note.textContent);
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(!!lastSave && Math.abs(lastSave.display.text_scale - 125 / 72) < 0.0001,
+    "Save does not write the suggested text_scale: " + JSON.stringify(lastSave));
+  const accepted = saves;
+  scaleInput.value = "1000";
+  scaleInput.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(saves === accepted + 1 && lastSave && Math.abs(lastSave.display.text_scale - 10) < 0.0001,
+    "10.0 is not accepted at the text_scale boundary: " + JSON.stringify(lastSave));
+  const rejected = saves;
+  scaleInput.value = "1001";
+  scaleInput.dispatchEvent(new window.Event("input"));
+  check(note.classList.contains("warn") && note.textContent.includes("at most 10"),
+    "a text_scale above 10 does not warn: " + note.textContent);
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(saves === rejected, "the display editor writes text_scale above 10");
+  check(window.document.getElementById("status").textContent.includes("text_scale"),
+    "the display editor does not name the rejected text_scale: " + window.document.getElementById("status").textContent);
   for (const failure of failures) problems.push(failure);
   if (problems.length === 0) console.log("display-editor.js switched the status bar parts and drew the preview");
   dom.window.close();

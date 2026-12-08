@@ -64,14 +64,54 @@ type Template struct {
 	Actions []any `yaml:"actions" json:"-"`
 }
 
-// Style is the page's look in points (1/72 inch, ADR 0050); Paperboy
-// converts it with the display's PPI. Text displays ignore it.
+// Style is the page's look. Since format 5 it carries one switch only: the
+// divider between cells. Padding, rules and text size follow the display's
+// text_scale (ADR 0208), so one page serves several densities.
 type Style struct {
-	Padding  *float64 `yaml:"padding" json:"padding,omitempty"`     // inner margin of a widget, pt; default 4.5 (1.6 mm)
-	Rule     float64  `yaml:"rule" json:"rule,omitempty"`           // separator width a widget draws, pt; default 0.6 (0.2 mm), at least 1 px
-	TextSize float64  `yaml:"text_size" json:"text_size,omitempty"` // base text height, pt; default 16, capped at 0.12 of the display height
-	Divider  float64  `yaml:"divider" json:"divider,omitempty"`     // lines Paperboy draws between cells, pt; default 0 (none), at least 1 px
+	Divider Divider `yaml:"divider" json:"divider,omitzero"` // true draws lines between cells
 }
+
+// Divider is the page's line between cells (ADR 0208). True draws the width
+// that follows the text scale; format 5 removed the old width in points.
+type Divider struct {
+	On bool
+}
+
+// IsZero keeps a divider without lines out of the editor API JSON.
+func (d Divider) IsZero() bool { return !d.On }
+
+// Enabled reports whether the page asks for lines between its cells.
+func (d Divider) Enabled() bool { return d.On }
+
+// UnmarshalYAML reads true or false; a number is the old width in points and
+// is rejected with the format-5 hint.
+func (d *Divider) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag != "!!bool" {
+		return fmt.Errorf("divider: expected true or false; format 5 removed the width in points (ADR 0208)")
+	}
+	var on bool
+	if err := n.Decode(&on); err != nil {
+		return fmt.Errorf("divider: %w", err)
+	}
+	*d = Divider{On: on}
+	return nil
+}
+
+// MarshalYAML writes the boolean.
+func (d Divider) MarshalYAML() (any, error) { return d.On, nil }
+
+// UnmarshalJSON reads the boolean from the editor API.
+func (d *Divider) UnmarshalJSON(data []byte) error {
+	var on bool
+	if err := json.Unmarshal(data, &on); err != nil {
+		return fmt.Errorf("divider: expected true or false; format 5 removed the width in points (ADR 0208)")
+	}
+	*d = Divider{On: on}
+	return nil
+}
+
+// MarshalJSON writes the boolean.
+func (d Divider) MarshalJSON() ([]byte, error) { return json.Marshal(d.On) }
 
 // Cell places one widget on an image page or one box of text on a text page.
 type Cell struct {
@@ -85,7 +125,6 @@ type Cell struct {
 	// of that action. The widget's args and the action's args are separate
 	// (ADR 0164).
 	Action *Action `yaml:"action,omitempty" json:"action,omitempty"`
-	Style  *Style  `yaml:"style,omitempty" json:"style,omitempty"`
 	// Text is literal text of a text page; Value is a declared value. Exactly
 	// one of them is set (ADR 0118). Multi-line text keeps its line breaks.
 	Text  string `yaml:"text,omitempty" json:"text,omitempty"`
@@ -114,9 +153,10 @@ type Cell struct {
 
 // StatusBar is the strip above or below the page grid. It belongs to the
 // display type, so every page of that type shares it (ADR 0168); the device
-// chooses whether it sits above or below the grid (ADR 0195). Its height is in
-// points like the page style; the grid divides only the remaining area. The
-// line is fixed chrome: title, readings, clock and battery, each a switch.
+// chooses whether it sits above or below the grid (ADR 0195). Its height is
+// in base pixels and follows the display's text_scale (ADR 0208); the grid
+// divides only the remaining area. The line is fixed chrome: title, readings,
+// clock and battery, each a switch.
 type StatusBar struct {
 	Height        float64 `yaml:"height,omitempty" json:"height,omitempty"`
 	PageIndicator *bool   `yaml:"page_indicator,omitempty" json:"page_indicator,omitempty"`
@@ -169,7 +209,8 @@ func (s *ShowStatusBar) UnmarshalJSON(data []byte) error {
 
 // StatusBarPart is one widget of the rendered bar. StatusBar.Widgets builds
 // the fixed row; the order is the visual order and a part either has a fixed
-// Width in points or fills the space that the fixed parts leave (ADR 0168).
+// Width in base pixels or fills the space that the fixed parts leave
+// (ADR 0168). The width follows the display's text_scale (ADR 0208).
 type StatusBarPart struct {
 	Widget string         `yaml:"widget" json:"widget"`
 	Args   map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
@@ -179,12 +220,14 @@ type StatusBarPart struct {
 	Weight int `yaml:"weight" json:"-"`
 }
 
-// DefaultStatusBarPt is the height of a status bar without a height key.
-const DefaultStatusBarPt = 24.0
+// DefaultStatusBarBasePx is the height of a status bar without a height key,
+// in base pixels. The rendered height is this value times the display's
+// text_scale (ADR 0208).
+const DefaultStatusBarBasePx = 24.0
 
-// maxStatusBarPt keeps the bar from taking a whole display before Fits sees
-// the real panel.
-const maxStatusBarPt = 144.0
+// maxStatusBarBasePx keeps the bar from taking a whole display before Fits
+// sees the real panel.
+const maxStatusBarBasePx = 144.0
 
 // ShowStatusBar reports whether the page shows its display type's status bar.
 func (t *Template) ShowStatusBar() bool {
@@ -212,10 +255,10 @@ func (h *StatusBar) Validate() error {
 		return fmt.Errorf(`status_bar clock: expected "time", "date", "datetime" or "none", got %q`, h.Clock)
 	}
 	if h.Height == 0 {
-		h.Height = DefaultStatusBarPt
+		h.Height = DefaultStatusBarBasePx
 	}
-	if h.Height < 1 || h.Height > maxStatusBarPt {
-		return fmt.Errorf("status_bar height %g: expected points between 1 and %g", h.Height, maxStatusBarPt)
+	if h.Height < 1 || h.Height > maxStatusBarBasePx {
+		return fmt.Errorf("status_bar height %g: expected base pixels between 1 and %g; the bar follows text_scale", h.Height, maxStatusBarBasePx)
 	}
 	return nil
 }
@@ -606,9 +649,6 @@ func (t *Template) validate() error {
 		t.StatusBar = old.value
 	}
 	t.LegacyHeader, t.LegacyStatusLine = nil, nil
-	if err := t.Style.validate(); err != nil {
-		return fmt.Errorf("style: %w", err)
-	}
 	if t.Kind == KindText {
 		if t.StatusBar != nil {
 			return fmt.Errorf("status_bar is for image pages (kind: image)")
@@ -659,11 +699,6 @@ func (t *Template) validateGrid() error {
 			c.At[0]+c.Span[0] > cols || c.At[1]+c.Span[1] > rows {
 			return fmt.Errorf("%s: at %v span %v leaves the %dx%d grid", where, c.At, c.Span, cols, rows)
 		}
-		if c.Style != nil {
-			if err := c.Style.validate(); err != nil {
-				return fmt.Errorf("%s: style: %w", where, err)
-			}
-		}
 		for y := c.At[1]; y < c.At[1]+c.Span[1]; y++ {
 			for x := c.At[0]; x < c.At[0]+c.Span[0]; x++ {
 				if other := taken[y*cols+x]; other != 0 {
@@ -705,8 +740,8 @@ func (t *Template) validateText() error {
 			c.Span = [2]int{1, 1}
 		}
 		where := fmt.Sprintf("cell %d", i+1)
-		if c.Widget != "" || c.Style != nil {
-			return fmt.Errorf("%s: widget and style are for image pages (kind: image)", where)
+		if c.Widget != "" {
+			return fmt.Errorf("%s: widget is for image pages (kind: image)", where)
 		}
 		if c.Action != nil {
 			return fmt.Errorf("%s: action is for image pages (kind: image)", where)
@@ -769,17 +804,13 @@ func (t *Template) Fits(d Display) error {
 			return fmt.Errorf("status bar of %d px leaves no room on a %d px display", h, d.Height)
 		}
 		if parts := t.statusBarParts(d); len(parts) > 0 {
-			ppi := d.PPI
-			if ppi <= 0 {
-				ppi = 72
-			}
 			fixed, fills := 0, 0
 			for _, p := range parts {
 				if p.Fill {
 					fills++
 					continue
 				}
-				fixed += max(int(math.Round(p.Width*ppi/72)), 1)
+				fixed += max(int(math.Round(p.Width*d.textScale())), 1)
 			}
 			if fixed > d.Width || (fills > 0 && fixed >= d.Width) {
 				return fmt.Errorf("status bar parts need %d px, display is %d px wide; turn a part off", fixed, d.Width)
@@ -806,43 +837,4 @@ func (t *Template) Fits(d Display) error {
 		}
 	}
 	return nil
-}
-
-func (s *Style) validate() error {
-	if s.Padding != nil && *s.Padding < 0 {
-		return fmt.Errorf("padding must not be negative")
-	}
-	if s.Rule < 0 || s.Divider < 0 {
-		return fmt.Errorf("rule and divider must not be negative")
-	}
-	if s.TextSize != 0 && s.TextSize < MinTextPt {
-		return fmt.Errorf("text_size %g: text_size is in points since ADR 0050 (e.g. 16), not a fraction of the height", s.TextSize)
-	}
-	if s.TextSize > MaxTextPt {
-		return fmt.Errorf("text_size %g: at most %g pt", s.TextSize, MaxTextPt)
-	}
-	return nil
-}
-
-// Limits of text_size in points.
-const (
-	MinTextPt = 4.0
-	MaxTextPt = 144.0
-)
-
-// merged returns the page style with a cell's overrides applied.
-func (s Style) merged(o *Style) Style {
-	if o == nil {
-		return s
-	}
-	if o.Padding != nil {
-		s.Padding = o.Padding
-	}
-	if o.Rule != 0 {
-		s.Rule = o.Rule
-	}
-	if o.TextSize != 0 {
-		s.TextSize = o.TextSize
-	}
-	return s
 }

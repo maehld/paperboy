@@ -10,7 +10,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
 - `uebersicht.yaml` - weather, energy flow from evcc, agenda and a three-day
   forecast. The display type adds the status bar with the page title and the
-  date (ADR 0168).
+  date (ADR 0168). The Sticky variant `uebersicht.sticky.yaml` pins seven
+  agenda rows in its compact cell.
 - `status.yaml` - the status of this device and of two devices from the device
   files, and two batteries as large gauges with the clock beside them. The
   display type adds the status bar with the page title, the room temperature,
@@ -42,6 +43,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   first loadpoint for today, yesterday, the week, the month and the year.
 - `werte.yaml` - evcc values: today's energy, meter readings and charging
   statistics as lists, without a graph.
+- `werte-kurz.yaml` - weather and evcc values as tiles: two wide cells of four
+  values each, with a heading per source.
 - `abfahrten.yaml` - real-time departures; `abfahrten.lcd2004.yaml` lists the
   stop and the departures with clock times on 20×4.
 - `glukose.yaml` - the glucose reading next to the day with the numbers of the
@@ -96,6 +99,13 @@ box must fit the character grid of the display.
 The image display types under `displays/` carry a status bar with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page
 without it writes `status_bar: false`. The text display type has no status bar.
+
+The example display types store no `text_scale`, so they use the default 100 %:
+a 16 px base text and a 24 px status bar. The bar and the text follow the
+scale ([ADR 0208](../docs/adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+The display editor suggests `ppi / 72` (174 % for 125 ppi) and shows the
+resulting base text and bar height. Copy a type into `config/displays/` and set
+its own scale there.
 
 The plugin names in the pages are the file names under `config/plugins/`;
 `server/cmd/paperboy/paperboy.example.yaml` declares all of them.

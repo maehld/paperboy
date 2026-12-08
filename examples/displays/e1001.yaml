@@ -5,6 +5,7 @@ kind: image
 size: [800, 480]
 gray_levels: 4
 ppi: 125          # pixels per inch: 800 px / 163 mm active width
+# text_scale defaults to 1.0 (100 %); the display editor suggests ppi / 72.
 status_bar:
   height: 24
   temperature: true

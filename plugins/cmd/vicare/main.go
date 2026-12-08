@@ -201,6 +201,7 @@ func (v *vicare) Describe() plugin.Description {
 				Sizes: []plugin.Span{{Columns: 2, Rows: 3}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3},
 					{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
+					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: defaultValueKeys, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(v.lang)},
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 				}},

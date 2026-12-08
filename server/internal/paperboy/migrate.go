@@ -23,19 +23,23 @@ import (
 type MigrationOptions struct {
 	Dir       string // instance directory
 	DryRun    bool   // print the plan and write nothing
-	WithState bool   // also snapshot state/devices/ and state/plugins/
+	WithState bool   // also snapshot state/devices/ and state/plugins/ of v3
 }
 
 // MigrationReport says what a run moved, split, skipped and removed.
 type MigrationReport struct {
-	AlreadyV4 bool
-	DryRun    bool
-	WithState bool
-	Snapshot  string
-	Moved     []string
-	Split     []string
-	Skipped   []string
-	Battery   []BatteryMigration
+	AlreadyCurrent bool
+	DryRun         bool
+	WithState      bool
+	FromFormat     int
+	Snapshot       string
+	Moved          []string
+	Split          []string
+	Skipped        []string
+	Battery        []BatteryMigration
+	Pages          []string
+	Displays       []string
+	Notes          []string
 }
 
 // BatteryMigration names one device whose battery block the migration removed.
@@ -46,8 +50,9 @@ type BatteryMigration struct {
 	Hardware string
 }
 
-// Migrate converts a v3 instance directory to the v4 layout (ADR 0183). The
-// command is idempotent: a second run says that the instance is already v4.
+// Migrate converts a v3 instance to the role-based layout and a v3 or v4
+// instance to format 5 (ADR 0183, ADR 0208). The command is idempotent: a run
+// on a format 5 instance says that there is nothing to do.
 func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	dir := opts.Dir
 	if dir == "" {
@@ -74,11 +79,16 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		if err != nil {
 			return nil, err
 		}
-		if format != FormatVersion {
-			return nil, fmt.Errorf("%s: %w: config/paperboy.yaml has format %d, not %d; this instance needs a newer Paperboy or a repair", dir, ErrLayout, format, FormatVersion)
+		report.FromFormat = format
+		switch {
+		case format > FormatVersion:
+			return nil, fmt.Errorf("%s: %w: config/paperboy.yaml has format %d; this instance needs a newer Paperboy (this one knows format %d)", dir, ErrLayout, format, FormatVersion)
+		case format == FormatVersion:
+			report.AlreadyCurrent = true
+			return report, nil
+		default:
+			return migrateFormat5(l, report, opts)
 		}
-		report.AlreadyV4 = true
-		return report, nil
 	}
 	if _, err := os.Stat(l.Config); err == nil {
 		return nil, fmt.Errorf("%s: config/ exists without config/paperboy.yaml; remove or restore it before a migration", dir)
@@ -91,6 +101,7 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	if err != nil {
 		return nil, err
 	}
+	report.FromFormat = 3
 	manifest, plugins, err := splitManifest(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", oldManifest, err)
@@ -140,6 +151,12 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		report.Skipped = append(report.Skipped, "cache/releases/ already exists")
 	}
 	if opts.DryRun {
+		conv, err := convertFormat5Flat(dir)
+		if err != nil {
+			return nil, err
+		}
+		report.Pages, report.Displays = conv.Pages, conv.Displays
+		report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
 		return report, nil
 	}
 	// The snapshot comes first: a validation failure keeps it, and it is the
@@ -153,9 +170,21 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
+	stageLayout := layoutOf(stage)
+	// The v3 files still carry point-based styles. The same conversion that
+	// moves a v4 instance to format 5 runs on the staged tree (ADR 0208).
+	conv, err := convertFormat5Config(stageLayout.Config)
+	if err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	if err := writeFormat5Conversion(stageLayout.Config, conv); err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	report.Pages, report.Displays = conv.Pages, conv.Displays
+	report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
 	// Validate without the runtime secrets: moving files must not need them.
-	// The staged tree is a complete v4 instance, so the same loader that runs
-	// the server accepts it.
+	// The staged tree is a complete format 5 instance, so the same loader that
+	// runs the server accepts it.
 	if _, err := loadConfigInstance(stage, false); err != nil {
 		return nil, fmt.Errorf("the staged configuration is not valid, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
@@ -182,12 +211,118 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	return report, nil
 }
 
+// migrateFormat5 converts an existing format 4 instance to format 5
+// (ADR 0208). It snapshots config/ first, converts a staged copy and swaps it
+// in only after the loader accepts it, so a failure never leaves a half-written
+// configuration.
+func migrateFormat5(l Layout, report *MigrationReport, opts MigrationOptions) (*MigrationReport, error) {
+	if opts.DryRun {
+		conv, err := convertFormat5Config(l.Config)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := format5ManifestFile(l.ManifestPath()); err != nil {
+			return nil, err
+		}
+		report.Pages, report.Displays = conv.Pages, conv.Displays
+		report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
+		return report, nil
+	}
+	report.Snapshot = snapshotFormat4Dir(l, time.Now())
+	if err := snapshotFormat4(l, report.Snapshot); err != nil {
+		return nil, err
+	}
+	stage, err := os.MkdirTemp(l.Dir, ".migrate-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	stageLayout := layoutOf(stage)
+	if err := copyTree(l.Config, stageLayout.Config, nil); err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	conv, err := convertFormat5Config(stageLayout.Config)
+	if err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	if err := writeFormat5Conversion(stageLayout.Config, conv); err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	manifest, err := format5ManifestFile(stageLayout.ManifestPath())
+	if err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	if err := writeStagedFile(stageLayout.ManifestPath(), manifest); err != nil {
+		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	report.Pages, report.Displays = conv.Pages, conv.Displays
+	report.Notes = format5Notes(len(conv.Displays), len(conv.Pages))
+	if _, err := loadConfigInstance(stage, false); err != nil {
+		return nil, fmt.Errorf("the staged configuration is not valid, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	marker := filepath.Join(l.StateDir, migratingMarker)
+	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := atomicfile.WriteFile(marker, []byte("migration in progress\n"), 0o644); err != nil {
+		return nil, err
+	}
+	if err := swapFormat5Config(l, stage); err != nil {
+		return nil, fmt.Errorf("%w; the snapshot is at %s, remove state/%s after a rollback", err, report.Snapshot, migratingMarker)
+	}
+	if err := os.Remove(marker); err != nil {
+		return nil, err
+	}
+	return report, nil
+}
+
+// snapshotFormat4Dir names the snapshot directory of a format 4 run.
+func snapshotFormat4Dir(l Layout, now time.Time) string {
+	return filepath.Join(l.MigrationsDir, "v4-"+now.Format("20060102-150405"))
+}
+
+// snapshotFormat4 copies the complete config tree before the first visible
+// change, so a validation failure keeps a full rollback copy.
+func snapshotFormat4(l Layout, dest string) error {
+	if err := copyTree(l.Config, dest, nil); err != nil {
+		return err
+	}
+	return atomicfile.WriteFileIn(filepath.Join(dest, "README.txt"), []byte(migrationFormat5SnapshotNote()), 0o755, 0o644)
+}
+
+func migrationFormat5SnapshotNote() string {
+	return `This is the v4 configuration before the migration to format 5 (ADR 0208):
+the content of config/ with the manifest, display types, pages, plans, devices and plugin files.
+The migration keeps the text pixels of every image display type and removes the
+point-based page style fields. state/, bin/ and cache/ are not part of this copy.
+Rollback: stop Paperboy, remove config/, then copy the files of this directory
+back to config/.
+`
+}
+
+// swapFormat5Config replaces config/ with the staged tree. The old tree moves
+// into the stage, so a failed second rename restores it.
+func swapFormat5Config(l Layout, stage string) error {
+	stageLayout := layoutOf(stage)
+	old := filepath.Join(stage, ".old-config")
+	if err := os.Rename(l.Config, old); err != nil {
+		return err
+	}
+	if err := os.Rename(stageLayout.Config, l.Config); err != nil {
+		if restoreErr := os.Rename(old, l.Config); restoreErr != nil {
+			return fmt.Errorf("%w; the old config could not be restored: %v", err, restoreErr)
+		}
+		return err
+	}
+	return nil
+}
+
 func migrationSnapshotNote(withState bool) string {
 	state := ""
 	if withState {
 		state = " and the state directories state/devices/ and state/plugins/"
 	}
-	return `This is the v3 instance content before the migration to format 4 (ADR 0183):
+	return `This is the v3 instance content before the migration to format 5 (ADR 0183, ADR 0208):
 the config content` + state + `.
 Rollback: stop Paperboy, remove config/, bin/, cache/ and state/history/, then
 copy the files of this directory back to the instance root.
@@ -237,7 +372,7 @@ func snapshot(l Layout, dir, dest string, manifest []byte, withState bool) error
 	return atomicfile.WriteFileIn(filepath.Join(dest, "README.txt"), []byte(migrationSnapshotNote(withState)), 0o755, 0o644)
 }
 
-// splitManifest builds config/paperboy.yaml with format 4 and one file per
+// splitManifest builds config/paperboy.yaml with format 5 and one file per
 // plugin, both as yaml.Node so comments and ${VAR} survive.
 func splitManifest(data []byte) ([]byte, []string, error) {
 	var doc yaml.Node
@@ -356,11 +491,16 @@ func removeMappingKey(m *yaml.Node, path ...string) bool {
 	return false
 }
 
-// setFormat puts "format: 4" into the manifest, at the top when it is new.
+// setFormat puts the format into the manifest, at the top when it is new. A
+// replaced value keeps its comment.
 func setFormat(root *yaml.Node, format int) {
 	value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprint(format)}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		if root.Content[i].Value == "format" {
+			old := root.Content[i+1]
+			value.HeadComment = old.HeadComment
+			value.LineComment = old.LineComment
+			value.FootComment = old.FootComment
 			root.Content[i+1] = value
 			return
 		}

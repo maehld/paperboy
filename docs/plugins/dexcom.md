@@ -20,7 +20,7 @@ numbers of 24 hours:
 | ![ranges as a bar](../images/plugins/dexcom/ranges.png) | ![ranges as a column](../images/plugins/dexcom/ranges-2x5.png) |
 
 The example page `glukose-kinder` shows the reading with the smiley and
-the numbers of the day in one column:
+the numbers of the day below:
 
 ![The child page](../images/plugins/dexcom/page-glukose-kinder.png)
 
@@ -51,7 +51,7 @@ Glukose
 | `tight_low`, `tight_high` | The tight range inside the target range, time in tight range. Without a value the lower edge follows `low` and the upper edge is 140 mg/dL or 7.8 mmol/L, at most `high` |
 | `min`, `max` | The scale of the chart, default 40 and 300 mg/dL or 2.2 and 16.7 mmol/L |
 
-**Demand:** Paperboy names the next moment a display needs the readings and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). The `state` value counts as demand while a plan condition names it, because Paperboy reads it before every sync. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the readings and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). The `state` value counts as demand while a plan condition names it, because Paperboy reads it before every sync.
 
 The defaults are the consensus ranges: time in range (TIR) covers 70 to 180 mg/dL (3.9 to 10.0 mmol/L), time in tight range (TITR) 70 to 140 mg/dL (3.9 to 7.8 mmol/L). Thresholds are read in the unit of the account, so a mmol/L account sets `low: 3.9` rather than `70`. A tight range that the configuration does not name follows the target range, so a moved range keeps its order.
 
@@ -178,7 +178,7 @@ Image displays only.
 
 ## Widget `values`
 
-Single values as rows, like the `values` widget of the evcc plugin. The list arg `values` has one check box per entry in the editor:
+Single values as tiles in a wide cell and as a list in a narrow or tall cell. They use `design.Values` ([ADR 0203](../adr/0203-a-shared-values-widget.md)). More than eight values draw a list. The list arg `values` has one check box per entry in the editor:
 
 | Key | Shows |
 |---|---|
@@ -188,12 +188,12 @@ Single values as rows, like the `values` widget of the evcc plugin. The list arg
 | `cv`, `gmi` | Variability (CV) and the glucose management indicator (GMI) |
 | `min`, `max` | The lowest and highest reading of 24 hours |
 | `delta` | The change over the last 15 minutes |
-| `trend` | The trend: the same arrow the `glucose` widget draws |
+| `trend` | The trend as a text arrow |
 | `age` | How old the newest reading is |
 | `count` | How many readings in 24 hours |
 | `band` | The configured target range |
 
-Without `values` all entries are shown; `columns` sets one or two columns. Rows that do not fit the cell are left out, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
+`title` names the heading; an empty title draws none. Without `values`, all entries are selected. `columns` stays accepted for older pages and is ignored for compatibility. Values that do not fit the cell are left out from the bottom, so the order of the list is the order of importance. The widget is for image displays; the values below carry the same data to a text page.
 
 ## Values
 

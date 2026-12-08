@@ -195,7 +195,7 @@ func (f *fuel) steps(name string, from, to time.Time) []step {
 // historyWidget draws the price of one fuel as a stair line. The left axis
 // names the lowest and the highest price, the lower edge the time.
 func (f *fuel) historyWidget(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

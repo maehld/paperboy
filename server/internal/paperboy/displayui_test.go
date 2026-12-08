@@ -53,6 +53,7 @@ func TestDisplayEditor(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`id="kind"`, `id="width"`, `id="height"`, `id="gray"`, `id="ppi"`, `id="charset"`,
+		`id="text-scale"`, `id="text-scale-note"`, `id="suggested-scale"`, `id="use-text-scale"`,
 		`id="panel-diagonal"`, `id="panel-width"`, `id="panel-height"`,
 		`id="use-diagonal"`, `id="use-width"`, `id="use-height"`, `id="panel-hint"`,
 		`id="min_refresh"`, `id="power"`, `id="yaml"`, `<script src="/ui/display-editor.js"></script>`,
@@ -90,7 +91,7 @@ func TestDisplayEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock"} {
+	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "use-text-scale"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}

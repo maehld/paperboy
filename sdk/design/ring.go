@@ -60,12 +60,32 @@ func DrawProgressRing(dst *image.Paletted, r image.Rectangle, p ProgressRing, s 
 // The group shrinks until it fits the opening, so 100% still reads on a small
 // ring.
 func drawRingValue(dst *image.Paletted, cx, cy, diameter float64, value, unit string, s Scale) {
+	p := layoutRingValue(diameter, value, unit, s)
+	if p.width == 0 {
+		return
+	}
+	baseline := int(cy) + int(p.valueSize*0.28)
+	x := int(cx) - p.width/2
+	render.TextAt(dst, value, x, baseline, p.valueSize, true, render.Black, render.Left)
+	if unit != "" {
+		x += render.Measure(value, p.valueSize, true) + p.space
+		render.TextAt(dst, unit, x, baseline, p.unitSize, true, render.Black, render.Left)
+	}
+}
+
+// ringValuePlan is the fitted value and unit of one ring.
+type ringValuePlan struct {
+	valueSize float64
+	unitSize  float64
+	space     int
+	width     int
+}
+
+// layoutRingValue fits the value and the unit into the ring's opening.
+func layoutRingValue(diameter float64, value, unit string, s Scale) ringValuePlan {
 	valueSize := max(min(s.Hero, diameter*0.28), render.MinSize)
 	unitSize := max(min(s.Detail, valueSize*0.5), render.MinSize)
-	space := 0
-	if unit != "" {
-		space = max(int(math.Round(valueSize*0.04)), 1)
-	}
+	space := ringGap(valueSize)
 	width := func() int {
 		w := render.Measure(value, valueSize, true)
 		if unit != "" {
@@ -77,17 +97,14 @@ func drawRingValue(dst *image.Paletted, cx, cy, diameter float64, value, unit st
 	for width() > available && valueSize > render.MinSize {
 		valueSize *= 0.94
 		unitSize = max(min(s.Detail, valueSize*0.5), render.MinSize)
-		if unit != "" {
-			space = max(int(math.Round(valueSize*0.04)), 1)
-		}
+		space = ringGap(valueSize)
 	}
-	baseline := int(cy) + int(valueSize*0.28)
-	x := int(cx) - width()/2
-	render.TextAt(dst, value, x, baseline, valueSize, true, render.Black, render.Left)
-	if unit != "" {
-		x += render.Measure(value, valueSize, true) + space
-		render.TextAt(dst, unit, x, baseline, unitSize, true, render.Black, render.Left)
-	}
+	return ringValuePlan{valueSize: valueSize, unitSize: unitSize, space: space, width: width()}
+}
+
+// ringGap keeps the unit clear of the digits at the ring's small text size.
+func ringGap(valueSize float64) int {
+	return max(int(math.Round(valueSize*0.12)), 2)
 }
 
 // fillRing fills the ring between two radii from one angle to another, in

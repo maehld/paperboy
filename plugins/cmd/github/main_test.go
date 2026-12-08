@@ -124,11 +124,11 @@ func TestPrepareAndRender(t *testing.T) {
 	}
 	for _, name := range []string{"repo", "issues", "pulls", "runs", "commits"} {
 		w := plugin.WidgetRequest{
-			Widget: name, Width: 400, Height: 160,
-			Style: plugin.Style{Padding: 4, Rule: 1, TextPx: 16},
-			Args:  map[string]any{"count": 2},
+			Widget: name,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 4, RulePx: 1, BodyPx: 16},
+			Args:   map[string]any{"count": 2},
 		}
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -147,12 +147,13 @@ func TestRenderTooSmall(t *testing.T) {
 	if err := p.Prepare(req); err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
-	w := plugin.WidgetRequest{Widget: "repo", Width: 40, Height: 20, Style: plugin.Style{TextPx: 16}}
-	if err := p.Render(req, w, render.NewCanvas(w.Width, w.Height, 4)); !errors.Is(err, plugin.ErrTooSmall) {
+	w := plugin.WidgetRequest{Widget: "repo",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 40, Height: 20}, BodyPx: 16}}
+	if err := p.Render(req, w, render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("err = %v, want ErrTooSmall", err)
 	}
 	w.Widget = "unknown"
-	if err := p.Render(req, w, render.NewCanvas(w.Width, w.Height, 4)); !errors.Is(err, plugin.ErrUnknownWidget) {
+	if err := p.Render(req, w, render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)); !errors.Is(err, plugin.ErrUnknownWidget) {
 		t.Errorf("err = %v, want ErrUnknownWidget", err)
 	}
 }

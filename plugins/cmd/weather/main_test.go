@@ -361,6 +361,31 @@ func TestSymbol(t *testing.T) {
 	}
 }
 
+func TestConditionKey(t *testing.T) {
+	cases := map[int]string{
+		0: "clear", 2: "partly-cloudy", 3: "overcast", 61: "light-rain",
+		71: "light-snow", 95: "thunderstorm", 99: "thunderstorm-heavy-hail",
+	}
+	for code, want := range cases {
+		if got := conditionKey(code); got != want {
+			t.Fatalf("conditionKey(%d) = %q, want %q", code, got, want)
+		}
+	}
+	if got := conditionKey(42); got != "unknown" {
+		t.Fatalf("an unknown code is %q", got)
+	}
+	seen := map[string]bool{}
+	for _, key := range conditionKeys() {
+		if seen[key] {
+			t.Fatalf("duplicate condition key %q", key)
+		}
+		seen[key] = true
+	}
+	if !seen["unknown"] || !seen["overcast"] {
+		t.Fatalf("condition keys = %v", conditionKeys())
+	}
+}
+
 // Every pictogram the widgets can name must exist in the embedded font, so a
 // wrong code point fails here instead of leaving a cell empty.
 func TestIcons(t *testing.T) {
@@ -401,13 +426,14 @@ func TestRenderWidgets(t *testing.T) {
 		w, h, ppi := size[0], size[1], size[2]
 		req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 			Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-			Page: plugin.PageInfo{Width: w, Height: h, PPI: float64(ppi)}}
+			Page: plugin.PageInfo{Width: w, Height: h}}
 		p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
-		style := plugin.Style{Padding: 8, Rule: 1, TextPx: 16 * float64(ppi) / 72}
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h},
+			PaddingPx: 8, RulePx: 1, BodyPx: 16 * float64(ppi) / 72}
 		for _, levels := range []int{2, 4, 16} {
-			for _, name := range []string{"current", "days", "hours", "sun", "moon"} {
+			for _, name := range []string{"current", "days", "hours", "sun", "moon", "values"} {
 				img := render.NewCanvas(w, h, levels)
-				wr := plugin.WidgetRequest{Widget: name, Width: w, Height: h, Style: style}
+				wr := plugin.WidgetRequest{Widget: name, Layout: layout}
 				if err := p.Render(req, wr, img); err != nil {
 					t.Fatalf("%s at %dx%d with %d levels: %v", name, w, h, levels, err)
 				}
@@ -430,12 +456,13 @@ func TestHoursLegendCanBeSwitchedOff(t *testing.T) {
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-		Page: plugin.PageInfo{Width: 800, Height: 120, PPI: 236}}
+		Page: plugin.PageInfo{Width: 800, Height: 120}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
 	draw := func(args map[string]any) *image.Paletted {
 		img := render.NewCanvas(800, 120, 4)
-		wr := plugin.WidgetRequest{Widget: "hours", Width: 800, Height: 120,
-			Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 52}, Args: args}
+		wr := plugin.WidgetRequest{Widget: "hours", Args: args,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 120},
+				PaddingPx: 8, RulePx: 1, BodyPx: 52}}
 		if err := p.Render(req, wr, img); err != nil {
 			t.Fatal(err)
 		}
@@ -461,6 +488,41 @@ func TestHoursLegendCanBeSwitchedOff(t *testing.T) {
 	}
 }
 
+// The hero of the current widget carries two ranked details: the apparent
+// temperature with the wind, then the range. The next precipitation is the
+// note, so it stays while a detail drops.
+func TestCurrentHeroSplitsDetails(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Width: 1872, Height: 498}}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	h := p.currentHero()
+	if len(h.Details) != 2 {
+		t.Fatalf("%d details, want 2: %q", len(h.Details), h.Details)
+	}
+	if !strings.Contains(h.Details[0], "gefühlt") || !strings.Contains(h.Details[0], "Wind") {
+		t.Fatalf("the first detail does not carry the apparent temperature and the wind: %q", h.Details[0])
+	}
+	if strings.Contains(h.Details[1], "Wind") || !strings.Contains(h.Details[1], "/") {
+		t.Fatalf("the second detail does not carry the range: %q", h.Details[1])
+	}
+	if h.Value == "" || h.Caption == "" || h.Note == "" {
+		t.Fatalf("the hero lost its value, condition or next precipitation: %+v", h)
+	}
+	if !h.KeepCaption {
+		t.Fatal("the hero does not keep the condition on a short cell")
+	}
+}
+
 // TestValues checks the declared values of a text page: the readings stay
 // numbers with their unit, and the forecast carries one line per day.
 func TestValues(t *testing.T) {
@@ -478,8 +540,8 @@ func TestValues(t *testing.T) {
 		Page: plugin.PageInfo{Width: 20, Height: 4}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
 	names := []string{"temperature", "apparent", "humidity", "precipitation", "precipitation-probability",
-		"precipitation-today", "precipitation-next", "wind", "beaufort", "condition", "min-today",
-		"max-today", "sunrise", "sunset", "daylight", "moon-phase", "moon-illumination",
+		"precipitation-today", "precipitation-next", "wind", "beaufort", "condition", "condition-key",
+		"min-today", "max-today", "sunrise", "sunset", "daylight", "moon-phase", "moon-illumination",
 		"updated", "forecast"}
 	values, err := p.Values(&plugin.Request{Values: names})
 	if err != nil {
@@ -495,6 +557,9 @@ func TestValues(t *testing.T) {
 	}
 	if v := values["condition"]; v.Text == nil || *v.Text != "Bedeckt" {
 		t.Fatalf("condition = %+v", v)
+	}
+	if v := values["condition-key"]; v.Enum == nil || *v.Enum != "overcast" {
+		t.Fatalf("condition-key = %+v", v)
 	}
 	if v := values["precipitation-today"]; v.Number == nil || *v.Number != 3.42 {
 		t.Fatalf("precipitation-today = %+v", v)
@@ -523,6 +588,101 @@ func TestValues(t *testing.T) {
 	}
 	if _, err := p.Values(&plugin.Request{Values: []string{"nope"}}); !errors.Is(err, plugin.ErrUnknownValue) {
 		t.Fatalf("unknown value: %v", err)
+	}
+}
+
+// The values widget keeps its default set, its configured order and its
+// localized labels. An explicit empty list draws nothing.
+func TestValuesWidget(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Width: 800, Height: 480}}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 800, Height: 200},
+		PaddingPx: 8, RulePx: 1, BodyPx: 30}
+	draw := func(args map[string]any) *image.Paletted {
+		img := render.NewCanvas(800, 200, 4)
+		wr := plugin.WidgetRequest{Widget: "values", Layout: layout, Args: args}
+		if err := p.Render(req, wr, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	img := draw(nil)
+	if ink := countInk(img); ink == 0 {
+		t.Fatal("the default values drew nothing")
+	}
+	if ink := countInk(draw(map[string]any{"title": "Wetter"})); ink == 0 {
+		t.Fatal("the titled values drew nothing")
+	}
+	if ink := countInk(draw(map[string]any{"values": []any{}})); ink != 0 {
+		t.Fatalf("an explicit empty list drew %d pixels", ink)
+	}
+	wr := plugin.WidgetRequest{Widget: "values", Layout: layout,
+		Args: map[string]any{"values": []any{"nope"}}}
+	if err := p.Render(req, wr, render.NewCanvas(800, 200, 4)); !errors.Is(err, plugin.ErrUnknownValue) {
+		t.Fatalf("unknown value: %v", err)
+	}
+}
+
+func countInk(img *image.Paletted) int {
+	n := 0
+	for _, p := range img.Pix {
+		if int(p) != len(img.Palette)-1 {
+			n++
+		}
+	}
+	return n
+}
+
+// The condition-key is an enum for plan conditions, while condition keeps the
+// localized text of a text page. The values arg names its keys in the
+// configured language.
+func TestDescribeConditionAndValueLabels(t *testing.T) {
+	w := &weather{language: "de"}
+	d := w.Describe()
+	var condition, conditionKey *plugin.ValueSpec
+	for i := range d.Values {
+		switch d.Values[i].Name {
+		case "condition":
+			condition = &d.Values[i]
+		case "condition-key":
+			conditionKey = &d.Values[i]
+		}
+	}
+	if condition == nil || condition.Type != plugin.ValueText {
+		t.Fatalf("condition = %+v", condition)
+	}
+	if conditionKey == nil || conditionKey.Type != plugin.ValueEnum || len(conditionKey.Enum) == 0 {
+		t.Fatalf("condition-key = %+v", conditionKey)
+	}
+	keys := map[string]bool{}
+	for _, key := range conditionKey.Enum {
+		keys[key] = true
+	}
+	if !keys["overcast"] || !keys["unknown"] {
+		t.Fatalf("condition keys = %v", conditionKey.Enum)
+	}
+	var values plugin.Arg
+	for _, w := range d.Widgets {
+		if w.Widget == "values" {
+			values = w.Args["values"]
+		}
+	}
+	if got := values.EnumLabels["humidity"]; got != "Luftfeuchte" {
+		t.Fatalf("humidity label = %q", got)
+	}
+	if got := values.EnumLabels["condition"]; got != "Wetterlage" {
+		t.Fatalf("condition label = %q", got)
 	}
 }
 
@@ -610,7 +770,8 @@ func TestMoonName(t *testing.T) {
 // of an empty cell.
 func TestTooSmallCell(t *testing.T) {
 	req := &plugin.Request{}
-	w := plugin.WidgetRequest{Width: 10, Height: 10, Style: plugin.Style{Padding: 8, Rule: 1, TextPx: 16}}
+	w := plugin.WidgetRequest{Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10},
+		PaddingPx: 8, RulePx: 1, BodyPx: 16}}
 	p := &weather{cur: &branch{}, req: req}
 	for _, name := range []string{"current", "days", "hours", "sun", "moon"} {
 		w.Widget = name

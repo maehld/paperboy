@@ -103,9 +103,9 @@ func configured(t *testing.T, cfg map[string]any) (*pokedex, *atomic.Int32) {
 
 func request(lang string, w, h, ppi int) (*plugin.Request, plugin.WidgetRequest) {
 	px := 16 * float64(ppi) / 72
-	return &plugin.Request{Language: lang, Timezone: "UTC", Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480, PPI: float64(ppi)}},
-		plugin.WidgetRequest{Widget: "card", Width: w, Height: h,
-			Style: plugin.Style{Padding: int(4.5*float64(ppi)/72 + 0.5), Rule: 1, TextPx: px}}
+	return &plugin.Request{Language: lang, Timezone: "UTC", Levels: 4, Page: plugin.PageInfo{Width: 800, Height: 480}},
+		plugin.WidgetRequest{Widget: "card", Layout: plugin.Layout{Cell: plugin.CellSize{Width: w, Height: h},
+			PaddingPx: int(4.5*float64(ppi)/72 + 0.5), RulePx: 1, BodyPx: px}}
 }
 
 func TestConfigure(t *testing.T) {
@@ -202,7 +202,7 @@ func TestSeedsRenderDifferentCards(t *testing.T) {
 	w1.Args = map[string]any{"seed": "kueche"}
 	w2.Args = map[string]any{"seed": "flur"}
 	req.Widgets = []plugin.WidgetRequest{w1, w2,
-		{Widget: "card", Width: 400, Height: 240, Style: w1.Style}}
+		{Widget: "card", Layout: w1.Layout}}
 	var m1, m2 *mon
 	for i := 0; i < 40; i++ {
 		now := time.Date(2026, 11, 7+i, 12, 0, 0, 0, time.UTC)
@@ -224,7 +224,7 @@ func TestSeedsRenderDifferentCards(t *testing.T) {
 		t.Fatalf("both seeds picked %d on 40 days", m1.id)
 	}
 	for _, w := range []plugin.WidgetRequest{w1, w2} {
-		img := render.NewCanvas(w.Width, w.Height, 4)
+		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {
 			t.Fatalf("seed %v: %v", w.Args["seed"], err)
 		}

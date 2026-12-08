@@ -22,7 +22,7 @@ repository ships no xkcd comic.
 | `rotate` | How often `random` picks a new comic, default `24h` |
 | `base` | Another xkcd address |
 
-**Demand:** Paperboy names the next moment a display needs the comic and the plugin fetches then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). Removing the page from every plan stops the checks. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the comic and the plugin fetches then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). Removing the page from every plan stops the checks.
 
 ## Widget `comic`
 

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -17,12 +18,12 @@ func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
 	}
 	levels := render.Levels(img.Palette)
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
 	base := req.TextPx(w)
-	gap := max(int(req.PtPx(2)), 2)
+	gap := max(int(math.Round(base*0.12)), 2)
 	args := w.Arg()
 
 	// Title above, alt text below; the comic gets the rest.
@@ -33,7 +34,7 @@ func (x *xkcd) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 		b.Min.Y += int(size*1.25) + gap
 	}
 	if args.Bool("alt", false) && !b.Empty() {
-		size := max(base*0.7, req.PtPx(6), render.MinSize)
+		size := max(base*0.7, base*0.4, render.MinSize)
 		step := int(size * 1.2)
 		maxLines := min(max(b.Dy()/3/max(step, 1), 1), 8)
 		lines := wrapFunc(x.cur.Alt, func(s string) bool { return render.Measure(s, size, false) <= b.Dx() }, 200)

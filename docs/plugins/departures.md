@@ -28,7 +28,7 @@ S 5 Zentralstation +
 | `max` | Number of departures per stop, default 8 |
 | `refresh` | Default `60s`, at least `30s` |
 
-**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request. The plugin requires Paperboy protocol 9.
+**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request.
 | `walk_minutes` | Hide departures you can no longer reach |
 | `base` | Another EFA installation, e.g. `https://efa.vrr.de/standard` |
 | `backend` | Only `efa` |
@@ -70,11 +70,13 @@ The arg `locality` decides whether a destination shows its town at all:
 |---|---|
 | `auto` (default) | Drop the town when it is the monitored stop's own town: „Sieker“ for „Bielefeld, Sieker“, but „Bahnhof, Herford“ for „Herford, Bahnhof“ (with `locality_order: before` both keep EFA's order) |
 | `always` | Always drop it: „Bielefeld, Sieker“ becomes „Sieker“ |
-| `never` | Always keep it; `locality_order` still decides where |
+| `never` | Always keep it; the destination shrinks and ends with an ellipsis instead |
 
-`locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town. On image displays all destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the base text. Destinations still too long at that size end with an ellipsis; line, delay and time keep their size.
+`locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
-On image displays the rows use a text of 0.6 of the page's base text, the share the calendar agenda uses ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)). The widget shows as many departures as fit. The arg `count` shows that many rows instead and sizes their text to the cell. Fewer rows make the text bigger, up to the base text; the configured `max` caps the rows.
+On image displays the rows fill the cell at the row role of the cell. A compact cell below 120 logical pixels uses Micro, a taller one Body ([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shrinks or shortens the destination. With `locality: never` the town stays; the destination shrinks and ends with an ellipsis. The line, the destination and the time always stay. All destinations of a widget share one font size: the smallest size any of them needs to fit, but not below 0.8 of the row size; a name still too long ends with an ellipsis.
+
+The arg `count` stays as an advanced override for an exact page. A positive count shows that many rows and shrinks their text until they fit; `count: 0` fills the cell like an absent argument. The configured `max` caps the rows.
 
 ## Values
 

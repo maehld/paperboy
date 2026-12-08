@@ -12,7 +12,7 @@ import (
 // prices lists the nearest stations: name and open state left, distance and
 // price right. The cheapest row is bold.
 func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
@@ -43,8 +43,8 @@ func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
 		return plugin.TooSmall(w)
 	}
 
-	gap := max(w.Style.Padding, 4)
-	rule := max(w.Style.Rule, 1)
+	gap := max(w.Layout.PaddingPx, 4)
+	rule := max(w.Layout.RulePx, 1)
 	nameSize := min(rowH*0.55, base*0.95)
 	priceSize := min(rowH*0.62, base*1.05)
 	priceW := render.Measure("1,699", priceSize, true)
@@ -102,7 +102,7 @@ func (f *fuel) prices(w plugin.WidgetRequest, img *image.Paletted) error {
 // cheapest shows one large price: the fuel, the station, the distance, the
 // open state and since when the price holds.
 func (f *fuel) cheapest(w plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}

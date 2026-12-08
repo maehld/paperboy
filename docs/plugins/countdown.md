@@ -65,10 +65,10 @@ normalized. `MM-DD` in `since` is the occurrence before `date`, so
 ## Layout
 
 The label and the passed percentage share the first line, the main area fills
-the middle, the bar and the target date follow. Sizes come from the page's text
-size (`Request.TextPx`, `MMPx`), so the widget scales with the cell. A cell
-too small for every row drops the target date first, then the label, then the
-bar. A one-row cell puts the label and the value side by side. The ring style
+the middle, the bar and the target date follow. Sizes come from the page's base
+text, so the widget scales with the cell. A cell too small for every row drops
+the target date first, then the label, then the bar. A one-row cell puts the
+label and the value side by side. The ring style
 has no inline layout. The target date shows no year when `date` repeats every
 year.
 
@@ -81,9 +81,9 @@ strokes. A target with less than a day left also keeps the number.
 With `style: ring` the middle holds a circle for the passed share and the
 remaining days inside it. The ring starts at the top and fills clockwise. The
 label and percentage stay above, and the target date stays below when there is
-room. The bar is omitted, because the ring shows the same share. A ring needs
-a main area of at least 56 pixels wide and high. A smaller cell falls back to
-the number.
+room. The value and the unit keep a gap, so `25 Tage` never touches. The bar is
+omitted, because the ring shows the same share. A ring needs a main area of at
+least 56 pixels wide and high. A smaller cell falls back to the number.
 
 ## Values
 

@@ -35,7 +35,12 @@ plugins:
 mac: "AA:BB:CC:DD:EE:01"
 battery: { warn_volts: 3.5 }
 `)
-	writePageFile(t, filepath.Join(dir, pagesDirName, "eins.yaml"), textPage("eins"))
+	writePageFile(t, filepath.Join(dir, pagesDirName, "eins.yaml"), `kind: image
+grid: [1, 1]
+style: { padding: 4.5, divider: 0.6 }
+cells:
+  - {widget: paperboy/text, args: {text: "eins"}}
+`)
 	writePageFile(t, filepath.Join(dir, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	writePageFile(t, filepath.Join(dir, pluginsDirName, "weather-v1.2.3"), "program")
 	writePageFile(t, filepath.Join(dir, firmwareDirName, "e1001-v1.0.0.bin"), "image")
@@ -55,7 +60,7 @@ func TestMigrateV3Instance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.AlreadyV4 || len(report.Split) != 1 || report.Split[0] != "weather" {
+	if report.AlreadyCurrent || report.FromFormat != 3 || len(report.Split) != 1 || report.Split[0] != "weather" {
 		t.Fatalf("report: %+v", report)
 	}
 	if len(report.Battery) != 1 || report.Battery[0].Device != "flur" || report.Battery[0].Hardware != "sticky" {
@@ -87,7 +92,7 @@ func TestMigrateV3Instance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(manifest), "format: 4") || strings.Contains(string(manifest), "battery") ||
+	if !strings.Contains(string(manifest), "format: 5") || strings.Contains(string(manifest), "battery") ||
 		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") ||
 		strings.Contains(string(manifest), "version") {
 		t.Fatalf("manifest:\n%s", manifest)
@@ -189,7 +194,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.AlreadyV4 {
+	if !report.AlreadyCurrent || report.FromFormat != 5 {
 		t.Fatalf("second run: %+v", report)
 	}
 }
@@ -208,15 +213,15 @@ func TestLoadConfigRejectsV3Layout(t *testing.T) {
 
 func TestLoadConfigRejectsNewerFormat(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")
-	_, _, err := loadInstance(t, strings.Replace(validConfig, "format: 4", "format: 5", 1), validDisplays, nil)
+	_, _, err := loadInstance(t, "format: 6\nlanguage: en\n", validDisplays, nil)
 	if err == nil || !strings.Contains(err.Error(), "needs a newer Paperboy") || !errors.Is(err, ErrLayout) {
-		t.Fatalf("format 5: %v", err)
+		t.Fatalf("format 6: %v", err)
 	}
 }
 
 func TestLoadConfigRejectsMigrationMarker(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")
-	_, dir, err := loadInstance(t, validConfig, validDisplays, nil)
+	_, dir, err := loadInstance(t, "format: 5\nlanguage: en\n", validDisplays, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

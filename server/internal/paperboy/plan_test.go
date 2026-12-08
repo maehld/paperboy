@@ -53,7 +53,7 @@ func planServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 
 // textPage is a one-cell page with a text of the built-in plugin.
 func textPage(text string) string {
-	return "kind: image\ngrid: [1, 1]\nstyle: {padding: 0}\ncells:\n  - {widget: paperboy/text, args: {text: \"" + text + "\"}}\n"
+	return "kind: image\ngrid: [1, 1]\ncells:\n  - {widget: paperboy/text, args: {text: \"" + text + "\"}}\n"
 }
 
 func writePageFile(t *testing.T, path, content string) {

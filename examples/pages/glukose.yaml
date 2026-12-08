@@ -4,8 +4,8 @@ title: Glukose
 kind: image
 variants: {lcd2004: lcd2004}
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [2, 3], widget: dexcom/glucose }
   - { at: [2, 0], span: [4, 3], widget: dexcom/graph, args: { period: day } }
-  - { at: [0, 3], span: [6, 5], widget: dexcom/values, args: { values: [avg, in-band, min, max, delta, count], columns: 2 } }
+  - { at: [0, 3], span: [6, 5], widget: dexcom/values, args: { values: [avg, in-band, min, max, delta, count] } }

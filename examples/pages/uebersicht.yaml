@@ -4,11 +4,11 @@
 # (ADR 0168).
 title: Übersicht
 kind: image
-variants: {lcd2004: lcd2004}
+variants: { sticky: sticky, lcd2004: lcd2004 }
 grid: [6, 7]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [3, 3], widget: weather/current }
   - { at: [3, 0], span: [3, 3], widget: evcc/site, args: { columns: 2 } }
-  - { at: [0, 3], span: [3, 4], widget: calendar/agenda, args: { lines: 7 } }
+  - { at: [0, 3], span: [3, 4], widget: calendar/agenda }
   - { at: [3, 3], span: [3, 4], widget: weather/days, args: { days: 3 } }

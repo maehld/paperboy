@@ -81,17 +81,18 @@ type tilePlan struct {
 	valueHeight                      int
 }
 
-// planTile resolves the sizes and the vertical placement of a tile. The
-// detail falls before the value does.
+// planTile resolves the sizes and the vertical placement of a tile. A tall
+// tile puts a Detail label above a Title value. A shorter tile shrinks the
+// label to Micro or Tiny before it drops it. The detail falls first. The
+// value never shrinks below 1.1 times its label.
 func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 	if inner.Empty() {
 		return tilePlan{}, false
 	}
-	p := tilePlan{labelSize: s.Detail, valueSize: max(min(s.Title, float64(inner.Dy())*0.40), render.MinSize), detailSize: s.Micro}
+	p := tilePlan{detailSize: s.Micro}
 	p.showLabel = t.Label != ""
 	p.showValue = t.Value != ""
 	p.showDetail = t.Detail != ""
-
 	if !p.showLabel && !p.showValue && !p.showDetail {
 		return tilePlan{}, false
 	}
@@ -110,36 +111,80 @@ func planTile(t Tile, inner image.Rectangle, s Scale) (tilePlan, bool) {
 			add(int(math.Round(p.valueSize*1.05)), gap(p.labelSize))
 		}
 		if p.showDetail {
-			add(lineHeight(p.detailSize), gap(p.valueSize))
+			space := gap(p.labelSize)
+			if p.showValue {
+				space = gap(p.valueSize)
+			}
+			add(lineHeight(p.detailSize), space)
 		}
 		return h
 	}
-	for p.showDetail && height(p) > inner.Dy() {
-		p.showDetail = false
+	// A tall tile uses the Detail label. A shorter tile tries Micro, then Tiny.
+	// The detail drops within each role before the label shrinks.
+	roles := []float64{s.Micro, s.Tiny}
+	if float64(inner.Dy()) >= float64(lineHeight(s.Detail)+gap(s.Detail))+s.Title*1.05 {
+		roles = []float64{s.Detail}
 	}
-	for p.showValue && p.valueSize > render.MinSize && height(p) > inner.Dy() {
-		p.valueSize *= 0.94
+	if !p.showLabel {
+		roles = []float64{s.Tiny}
 	}
-	if height(p) > inner.Dy() {
-		p.showLabel = false
+	type parts struct {
+		labelSize                        float64
+		showLabel, showValue, showDetail bool
 	}
-	if height(p) > inner.Dy() {
-		return tilePlan{}, false
+	var candidates []parts
+	for _, role := range roles {
+		if p.showValue {
+			if p.showDetail {
+				candidates = append(candidates, parts{role, p.showLabel, true, true})
+			}
+			candidates = append(candidates, parts{role, p.showLabel, true, false})
+		} else if p.showDetail {
+			candidates = append(candidates,
+				parts{role, p.showLabel, false, true},
+				parts{role, p.showLabel, false, false})
+		} else {
+			candidates = append(candidates, parts{role, p.showLabel, false, false})
+		}
 	}
-	p.valueHeight = int(math.Round(p.valueSize * 1.05))
-	top := inner.Min.Y
-	if !p.showLabel && !p.showDetail {
-		top += (inner.Dy() - height(p)) / 2
+	if p.showValue {
+		candidates = append(candidates, parts{0, false, true, false})
+	} else if p.showDetail {
+		candidates = append(candidates, parts{0, false, false, true})
 	}
-	p.labelTop = top
-	p.valueTop = top
-	if p.showLabel {
-		p.valueTop += lineHeight(p.labelSize) + gap(p.labelSize)
+	for _, c := range candidates {
+		if !c.showLabel && !c.showValue && !c.showDetail {
+			continue
+		}
+		q := p
+		q.labelSize = c.labelSize
+		q.showLabel, q.showValue, q.showDetail = c.showLabel, c.showValue, c.showDetail
+		q.valueSize = min(s.Title, float64(inner.Dy())/1.05)
+		for q.valueSize > render.MinSize && height(q) > inner.Dy() {
+			q.valueSize *= 0.94
+		}
+		if height(q) > inner.Dy() || (q.showValue && q.valueSize < render.MinSize) {
+			continue
+		}
+		if q.showValue && q.showLabel && q.valueSize < q.labelSize*1.1 {
+			continue
+		}
+		q.valueHeight = int(math.Round(q.valueSize * 1.05))
+		top := inner.Min.Y
+		if !q.showLabel && !q.showDetail {
+			top += (inner.Dy() - height(q)) / 2
+		}
+		q.labelTop = top
+		q.valueTop = top
+		if q.showLabel {
+			q.valueTop += lineHeight(q.labelSize) + gap(q.labelSize)
+		}
+		if q.showDetail {
+			q.detailTop = inner.Max.Y - lineHeight(q.detailSize)
+		}
+		return q, true
 	}
-	if p.showDetail {
-		p.detailTop = inner.Max.Y - lineHeight(p.detailSize)
-	}
-	return p, true
+	return tilePlan{}, false
 }
 
 // drawTile draws one tile into inner.

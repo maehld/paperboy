@@ -16,7 +16,7 @@ import (
 // sun glyphs at both ends, the local times below them and the day length above.
 // A dot marks now. Outside daylight the day length gives way to a short note.
 func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
@@ -50,7 +50,7 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 		f := float64(i) / float64(steps)
 		x := x0 + int(math.Round(float64(x1-x0)*f))
 		y := baseline - int(math.Round(float64(ry)*math.Sin(math.Pi*f)))
-		render.Segment(img, prevX, prevY, x, y, max(1, wr.Style.Rule), false)
+		render.Segment(img, prevX, prevY, x, y, max(1, wr.Layout.RulePx), false)
 		prevX, prevY = x, y
 	}
 

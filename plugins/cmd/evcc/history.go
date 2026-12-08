@@ -475,12 +475,12 @@ func (e *evcc) historyWidget(w plugin.WidgetRequest, img *image.Paletted) error 
 	if err != nil {
 		return err
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
 	base := e.req.TextPx(w)
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 
 	head := min(base*0.9, float64(b.Dy())*0.16)
 	y := b.Min.Y + int(head)
@@ -495,7 +495,7 @@ func (e *evcc) historyWidget(w plugin.WidgetRequest, img *image.Paletted) error 
 	rowH := float64(b.Max.Y-top) / float64(n)
 	label := render.Style{Size: min(rowH*0.55, base*0.95), Shrink: true}
 	value := render.Style{Size: min(rowH*0.62, base*1.05), Bold: true, Shrink: true}
-	gap := max(w.Style.Padding, 4)
+	gap := max(w.Layout.PaddingPx, 4)
 	for i := 0; i < n; i++ {
 		row := rows[i]
 		rowY := top + int(float64(i)*rowH)

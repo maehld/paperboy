@@ -102,7 +102,7 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 160 || b.Dy() < 36 {
 		return plugin.TooSmall(w)
 	}

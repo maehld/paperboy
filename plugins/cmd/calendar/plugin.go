@@ -127,7 +127,7 @@ func (p *calendarPlugin) Describe() plugin.Description {
 				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
-					"lines":      {Type: "int", Description: "number of text lines on image displays; default: as many as the page's text size allows (text displays use the cell height)"},
+					"lines":      {Type: "int", Description: "advanced override: number of text rows on image displays; default: as many as fit the cell at the page's base text (text displays use the cell height)"},
 					"location":   {Type: "bool", Default: false, Description: "append the location to the title"},
 					"headings":   {Type: "bool", Default: true, Description: "day headings"},
 					"days":       {Type: "int", Description: "days to show starting today, 1 to the configured days (clamped); default: the configured days"},
@@ -143,7 +143,7 @@ func (p *calendarPlugin) Describe() plugin.Description {
 				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
-					"lines":     {Type: "int", Description: "number of text lines on image displays; default: as many as the page's text size allows (text displays use the cell height)"},
+					"lines":     {Type: "int", Description: "advanced override: number of text rows on image displays; default: as many as fit the cell at the page's base text (text displays use the cell height)"},
 					"headings":  {Type: "bool", Default: true, Description: "day headings"},
 					"days":      {Type: "int", Description: "days to show starting today, 1 to the loaded window (the configured days, but at least the month grid's 42 days); default: the loaded window"},
 					"more":      {Type: "bool", Default: true, Description: "show \"+N more\" for birthdays that did not fit"},
@@ -331,7 +331,7 @@ func (p *calendarPlugin) Values(req *plugin.Request) (map[string]plugin.Value, e
 	if err := req.ValueArgs.Check(p.valueArgs(false)); err != nil {
 		return nil, err
 	}
-	w := plugin.WidgetRequest{Widget: "week", Width: 40, Height: 7, Args: req.ValueArgs}
+	w := plugin.WidgetRequest{Widget: "week", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 40, Height: 7}}, Args: req.ValueArgs}
 	out := make(map[string]plugin.Value, len(req.Values))
 	for _, name := range req.Values {
 		switch name {
@@ -412,6 +412,7 @@ type agendaLine struct {
 	event    bool
 	past     bool // an event of today that already ended
 	running  bool // a timed event that has started and not ended yet
+	summary  bool // the "+N more" line, without a time column
 	when     string
 	text     string // title, or the heading or the "no events" text
 	note     string // heading only: the past events the cell hides
@@ -434,6 +435,31 @@ func (p *calendarPlugin) lineText(l agendaLine, wide bool) string {
 		text += " · " + l.location
 	}
 	return text
+}
+
+// agendaTextFor fits the title and its detail into width. The title stays;
+// the location and the age drop before the title gets an ellipsis. It reports
+// whether the title had to be shortened.
+func (p *calendarPlugin) agendaTextFor(l agendaLine, size float64, bold bool, width int) (string, bool) {
+	text := p.lineText(l, true)
+	if render.Measure(text, size, bold) <= width {
+		return text, false
+	}
+	if l.location != "" {
+		l.location = ""
+		text = p.lineText(l, true)
+		if render.Measure(text, size, bold) <= width {
+			return text, false
+		}
+	}
+	if l.age > 0 {
+		l.age = 0
+		text = p.lineText(l, true)
+		if render.Measure(text, size, bold) <= width {
+			return text, false
+		}
+	}
+	return render.Ellipsize(l.text, size, bold, width), true
 }
 
 type parsedEvent struct {
@@ -504,30 +530,46 @@ func (p *calendarPlugin) birthdayAge(e parsedEvent) (int, bool) {
 }
 
 func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	a := w.Arg()
-	pad := w.Style.Padding
-	rule := w.Style.Rule
-	area := img.Rect.Inset(pad)
-	// Without a lines argument as many lines as the page's base text allows
-	// (ADR 0050), so the text has the same physical size on every display.
-	lines := max(a.Int("lines", area.Dy()*10/max(int(req.TextPx(w)*10), 1)), 1)
-	lineH := area.Dy() / lines
-	if area.Empty() || lineH < 1 {
-		return plugin.TooSmall(w)
+	rule := max(w.Layout.RulePx, 1)
+	area := img.Rect.Inset(w.Layout.PaddingPx)
+	// The rows fill the cell at the page's base text. The lines argument stays
+	// as an advanced override and forces that many rows.
+	want := 0
+	if _, ok := w.Arg()["lines"]; ok {
+		want = max(w.Arg().Int("lines", 1), 1)
 	}
 	scale := design.NewScale(req.TextPx(w), area.Dy())
-	size := max(min(scale.Detail, 0.6*float64(lineH)), render.MinSize)
-	baseline := func(i int) int { return area.Min.Y + i*lineH + lineH/2 + int(size*0.36) }
+	rows, size := design.FitRows(area.Dy(), want, design.RowSize(area.Dy(), scale), rule)
+	if area.Empty() || rows < 1 {
+		return plugin.TooSmall(w)
+	}
 
-	opts, err := p.widgetArgs(w, lines > 1)
+	opts, err := p.widgetArgs(w, rows > 1)
 	if err != nil {
 		return err
 	}
-	all, whenW, inline := p.agendaLayout(lines, opts, area, size)
+	all, whenW, inline := p.agendaLayout(rows, opts, area, size)
 	if len(all) == 0 {
-		render.Text(img, p.emptyText(opts), area.Min.X+area.Dx()/2, baseline(0),
+		// An empty cell centers its message, whatever a forced line count is.
+		rowH, top := design.PlaceRows(area.Dy(), 1, size, rule)
+		baseline := area.Min.Y + top + rowH/2 + int(size*0.36)
+		render.Text(img, p.emptyText(opts), area.Min.X+area.Dx()/2, baseline,
 			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
 		return nil
+	}
+	forced := want > 0
+	if len(all) < rows && !forced {
+		// A short list keeps the base text and centers its block.
+		rows = len(all)
+	}
+	rowH, top := design.PlaceRows(area.Dy(), max(rows, 1), size, rule)
+	if len(all) < rows {
+		// A forced row count keeps its slots and centers the short block in
+		// them.
+		top += (rows - len(all)) * rowH / 2
+	}
+	baseline := func(i int) int {
+		return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36)
 	}
 	gap := int(size * 0.6)
 	textX := area.Min.X
@@ -538,7 +580,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		y := baseline(i)
 		if l.heading {
 			if i > 0 && rule > 0 {
-				render.HLine(img, area.Min.X, area.Min.Y+i*lineH, area.Max.X, rule)
+				render.HLine(img, area.Min.X, area.Min.Y+top+i*rowH, area.Max.X, rule)
 			}
 			note := ""
 			if l.note != "" {
@@ -560,6 +602,11 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 			}
 			continue
 		}
+		if l.summary {
+			text := render.Ellipsize(l.text, size, false, area.Dx())
+			render.TextAt(img, text, area.Min.X, y, size, false, color.Black, render.Left)
+			continue
+		}
 		// A past event fades to the secondary ink. A one-bit panel has no
 		// gray, so it keeps the strike-through that marks the line there.
 		var ink color.Color = color.Black
@@ -576,7 +623,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		if last && inline != "" {
 			width -= render.Measure(inline, size, false) + gap
 		}
-		text := render.Ellipsize(p.lineText(l, true), size, l.running, width)
+		text, _ := p.agendaTextFor(l, size, l.running, width)
 		render.TextAt(img, text, textX, y, size, l.running, ink, render.Left)
 		if last && inline != "" {
 			// The summary stays black: it counts events, it is not one.
@@ -642,7 +689,7 @@ func (p *calendarPlugin) agendaLayout(lines int, o agendaOpts, area image.Rectan
 			all, hidden = p.agendaLines(lines-1, o)
 			whenW, textX = columns(all)
 			if hidden > 0 {
-				all = append(all, agendaLine{text: p.moreText(hidden)})
+				all = append(all, agendaLine{summary: true, text: p.moreText(hidden)})
 			}
 		}
 	}
@@ -666,9 +713,14 @@ func (p *calendarPlugin) pastText(n int) string {
 }
 
 // agendaMoreFits reports whether the summary fits behind the line without
-// cutting its title; day headings and free days do not take one.
+// cutting its title; day headings and free days do not take one. The detail
+// of the line drops first, as it does in the cell.
 func (p *calendarPlugin) agendaMoreFits(l agendaLine, more string, size float64, gap, width int) bool {
-	return l.event && render.Measure(p.lineText(l, true), size, l.running)+gap+render.Measure(more, size, false) <= width
+	if !l.event {
+		return false
+	}
+	_, cut := p.agendaTextFor(l, size, l.running, width-gap-render.Measure(more, size, false))
+	return !cut
 }
 
 // agendaOpts are the arguments of one agenda widget.
@@ -1052,7 +1104,7 @@ func monthBlocks(cell image.Rectangle, count, w, h, gap int) []image.Rectangle {
 // inverted; days with events show their titles when the cell is tall enough,
 // otherwise one block per event at the bottom left, side by side.
 func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	pad := w.Style.Padding
+	pad := w.Layout.PaddingPx
 	area := img.Rect.Inset(pad)
 	if area.Dx() < 70 || area.Dy() < 60 {
 		return plugin.TooSmall(w)
@@ -1096,7 +1148,7 @@ func (p *calendarPlugin) month(req *plugin.Request, w plugin.WidgetRequest, img 
 	byDay := p.eventsByDay(evs, gridStart, weeks*7)
 	numSize := min(float64(cellH)*0.32, float64(cellW)*0.42)
 	scale := design.NewScale(req.TextPx(w), cellH)
-	lineSize := max(min(float64(cellH)*0.22, scale.Micro), req.PtPx(6.3), render.MinSize)
+	lineSize := max(min(float64(cellH)*0.22, scale.Micro), req.TextPx(w)*0.4, render.MinSize)
 	for i := range weeks * 7 {
 		day := gridStart.AddDate(0, 0, i)
 		c, r := i%7, i/7

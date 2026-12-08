@@ -30,13 +30,14 @@ func main() {
 	}
 }
 
-// runMigrate converts a v3 instance once (ADR 0183). It never runs from the
-// server: the operator stops Paperboy first.
+// runMigrate converts a v3 instance to the role-based layout and an older
+// instance to format 5 (ADR 0183, ADR 0208). It never runs from the server: the
+// operator stops Paperboy first.
 func runMigrate(args []string) error {
 	fs := flag.NewFlagSet("paperboy migrate", flag.ExitOnError)
 	dir := fs.String("instance", "", "Instance directory to migrate")
 	dry := fs.Bool("dry-run", false, "Print the plan and write nothing")
-	withState := fs.Bool("with-state", false, "Also copy state/devices/ and state/plugins/ into the snapshot")
+	withState := fs.Bool("with-state", false, "Also copy state/devices/ and state/plugins/ into a v3 snapshot")
 	fs.Parse(args)
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", fs.Args())
@@ -49,9 +50,12 @@ func runMigrate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if report.AlreadyV4 {
-		fmt.Println("the instance is already format 4; nothing to do")
+	if report.AlreadyCurrent {
+		fmt.Println("the instance is already format 5; nothing to do")
 		return nil
+	}
+	if report.FromFormat > 0 {
+		fmt.Printf("format %d to %d\n", report.FromFormat, paperboy.FormatVersion)
 	}
 	prefix := "moved"
 	if report.DryRun {
@@ -62,6 +66,19 @@ func runMigrate(args []string) error {
 	}
 	for _, name := range report.Split {
 		fmt.Printf("%s plugin configuration: config/plugins/%s.yaml\n", prefix, name)
+	}
+	converted := "converted"
+	if report.DryRun {
+		converted = "would convert"
+	}
+	for _, name := range report.Displays {
+		fmt.Printf("%s display type: %s (text pixels preserved)\n", converted, name)
+	}
+	for _, name := range report.Pages {
+		fmt.Printf("%s page: %s (point style fields removed)\n", converted, name)
+	}
+	for _, note := range report.Notes {
+		fmt.Println(note)
 	}
 	for _, device := range report.Battery {
 		hardware := device.Hardware

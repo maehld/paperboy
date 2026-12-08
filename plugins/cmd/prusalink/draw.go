@@ -37,7 +37,7 @@ func (p *prusalink) Render(req *plugin.Request, w plugin.WidgetRequest, img *ima
 // drawOffline fills the cell with the offline notice, so a switched-off
 // printer looks the same in every widget.
 func drawOffline(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	size := min(design.NewScale(req.TextPx(w), inner.Dy()).Body, float64(inner.Dy())*0.5)
 	if inner.Dx() < 40 || size < render.MinSize {
 		return plugin.TooSmall(w)
@@ -104,12 +104,12 @@ func tempText(cur, target *float64) string {
 }
 
 func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 150 || inner.Dy() < int(base*3.2) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	d := p.snap
@@ -185,7 +185,7 @@ func tempRow(img *image.Paletted, r image.Rectangle, scale design.Scale, muted c
 }
 
 func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	if inner.Dx() < 130 || inner.Dy() < 90 {
 		return plugin.TooSmall(w)
 	}
@@ -256,12 +256,12 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 }
 
 func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	inner := img.Rect.Inset(max(w.Style.Padding, 0))
+	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
 	if inner.Dx() < 140 || inner.Dy() < int(base*2.6) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Style.Rule, 1)
+	rule := max(w.Layout.RulePx, 1)
 	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	d := p.snap
@@ -276,25 +276,54 @@ func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest
 	}
 	rowH := inner.Dy() / len(rows)
 	labelSize := scale.Detail
-	valueSize := max(min(scale.Title, float64(rowH)*0.35), render.MinSize)
 	barH := max(int(scale.Body*0.22), 5)
 	for i, row := range rows {
 		top := inner.Min.Y + i*rowH
+		value := tempText(row.cur, row.target)
+		valueSize := tempValueSize(scale, rowH, row.label, value, inner.Dx())
 		group := int(valueSize) + int(base*0.3) + barH
 		start := top + max((rowH-group)/2, 0)
-		render.Text(img, row.label, inner.Min.X, start+int(labelSize), render.Style{Size: labelSize}, inner.Dx(), muted, render.Left)
-		render.Text(img, tempText(row.cur, row.target), inner.Max.X, start+int(valueSize), render.Style{Size: valueSize, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Right)
+		baseline := start + int(valueSize)
+		valueW := render.Measure(value, valueSize, true)
+		room := inner.Dx() - valueW - tempGap(labelSize)
+		if label := render.Ellipsize(row.label, labelSize, false, room); label != "" {
+			render.TextAt(img, label, inner.Min.X, baseline, labelSize, false, muted, render.Left)
+		}
+		render.Text(img, value, inner.Max.X, baseline, render.Style{Size: valueSize, Bold: true, Shrink: true},
+			inner.Dx(), render.Black, render.Right)
 		barTop := start + int(valueSize) + int(base*0.3)
-		var value, tick float64
+		var valueTemp, tick float64
 		if row.cur != nil {
-			value = *row.cur
+			valueTemp = *row.cur
 		}
 		if row.target != nil {
 			tick = *row.target
 		}
-		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), value, tick, row.max, rule)
+		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), valueTemp, tick, row.max, rule)
 	}
 	return nil
+}
+
+// tempGap is the smallest distance between a temperature label and its value.
+func tempGap(labelSize float64) int {
+	return max(int(math.Round(labelSize*0.12)), 2)
+}
+
+// tempValueSize picks the largest value role that leaves the full label a gap.
+// The value never drops below Detail for a label; a value that still does not
+// fit shrinks to the rect, and the label takes what is left.
+func tempValueSize(scale design.Scale, rowH int, label, value string, width int) float64 {
+	cap := max(min(scale.Title, float64(rowH)*0.35), render.MinSize)
+	need := render.Measure(label, scale.Detail, false) + tempGap(scale.Detail)
+	for _, size := range []float64{cap, scale.Body, scale.Detail} {
+		if size > cap+0.5 || size < scale.Detail-0.5 {
+			continue
+		}
+		if render.Measure(value, size, true)+need <= width {
+			return size
+		}
+	}
+	return max(min(cap, scale.Detail), render.MinSize)
 }
 
 // drawBar draws an outlined bar with its filled part. A zero ratio shows the

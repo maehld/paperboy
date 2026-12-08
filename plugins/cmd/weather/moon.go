@@ -72,7 +72,7 @@ func (w *weather) moonName(phase float64) string {
 // moon draws the phase glyph beside the localised name and the illuminated
 // share.
 func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
-	b := img.Rect.Inset(wr.Style.Padding)
+	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}

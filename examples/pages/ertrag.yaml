@@ -3,7 +3,7 @@
 title: Erträge
 kind: image
 grid: [6, 8]
-style: { padding: 4.5, divider: 0.6 }
+style: { divider: true }
 cells:
   - { at: [0, 0], span: [2, 8], widget: evcc/history, args: { source: pv } }
   - { at: [2, 0], span: [2, 8], widget: evcc/history, args: { source: battery, metric: return } }

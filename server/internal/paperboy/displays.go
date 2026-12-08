@@ -31,6 +31,7 @@ type displayFile struct {
 	Size             [2]int          `yaml:"size" json:"size"`
 	GrayLevels       int             `yaml:"gray_levels" json:"gray_levels,omitempty"`
 	PPI              float64         `yaml:"ppi" json:"ppi,omitempty"`
+	TextScale        float64         `yaml:"text_scale,omitempty" json:"text_scale,omitempty"` // factor of the 16 px base text, default 1 (ADR 0208)
 	Charset          string          `yaml:"charset" json:"charset,omitempty"`
 	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
 	Power            string          `yaml:"power" json:"power,omitempty"`
@@ -42,6 +43,13 @@ type displayFile struct {
 	LegacyStatusLine *page.StatusBar `yaml:"status_line,omitempty" json:"-"`                   // old key, ADR 0195
 	WidthMM          *int            `yaml:"width_mm,omitempty" json:"width_mm,omitempty"`     // removed by ADR 0050, rejected with a hint
 }
+
+// Limits of text_scale (ADR 0208). One is 16 logical pixels; the range
+// keeps a typo from making a page unusable.
+const (
+	minTextScale = 0.5
+	maxTextScale = 10.0
+)
 
 // displayScroll is the marquee timing of a text display (ADR 0118).
 type displayScroll struct {
@@ -115,6 +123,9 @@ func (f *displayFile) check(name string) error {
 		if f.StatusBar != nil {
 			return fmt.Errorf("display type %s: status_bar only applies to kind image", name)
 		}
+		if f.TextScale != 0 {
+			return fmt.Errorf("display type %s: text_scale only applies to kind image", name)
+		}
 		return nil
 	}
 	// Every image display type has a status bar; an absent key gets the default.
@@ -147,6 +158,7 @@ func (f displayFile) profile() Profile {
 		Height:     f.Size[1],
 		Levels:     levels,
 		PPI:        f.PPI,
+		TextScale:  f.TextScale,
 		MinRefresh: f.MinRefresh,
 		Power:      f.Power,
 		Rotation:   f.Rotation,
@@ -242,6 +254,9 @@ func encodeDisplayFile(f *displayFile) ([]byte, error) {
 	if f.PPI != 0 {
 		set("ppi", floatScalar(f.PPI))
 	}
+	if f.TextScale != 0 {
+		set("text_scale", floatScalar(f.TextScale))
+	}
 	if f.Charset != "" {
 		set("charset", plainScalar(f.Charset))
 	}
@@ -284,16 +299,17 @@ func floatScalar(v float64) *yaml.Node {
 
 // editorDisplayFile is one display type file in the overview of the editor.
 type editorDisplayFile struct {
-	Name     string  `json:"name"`
-	Kind     string  `json:"kind,omitempty"`
-	Size     [2]int  `json:"size"`
-	Gray     int     `json:"gray_levels,omitempty"`
-	PPI      float64 `json:"ppi,omitempty"`
-	Charset  string  `json:"charset,omitempty"`
-	Power    string  `json:"power,omitempty"`
-	Rotation int     `json:"rotation,omitempty"`
-	Hash     string  `json:"hash"`
-	Error    string  `json:"error,omitempty"`
+	Name      string  `json:"name"`
+	Kind      string  `json:"kind,omitempty"`
+	Size      [2]int  `json:"size"`
+	Gray      int     `json:"gray_levels,omitempty"`
+	PPI       float64 `json:"ppi,omitempty"`
+	TextScale float64 `json:"text_scale,omitempty"`
+	Charset   string  `json:"charset,omitempty"`
+	Power     string  `json:"power,omitempty"`
+	Rotation  int     `json:"rotation,omitempty"`
+	Hash      string  `json:"hash"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // displayFileList reads the display type files of an instance directory for
@@ -318,14 +334,16 @@ func displayFileList(dir string) ([]editorDisplayFile, error) {
 			list = append(list, f)
 			continue
 		}
-		f.Kind, f.Size, f.Gray, f.PPI, f.Charset, f.Power, f.Rotation =
-			display.Kind, display.Size, display.GrayLevels, display.PPI, display.Charset, display.Power, display.Rotation
+		f.Kind, f.Size, f.Gray, f.PPI, f.TextScale, f.Charset, f.Power, f.Rotation =
+			display.Kind, display.Size, display.GrayLevels, display.PPI, display.TextScale, display.Charset, display.Power, display.Rotation
 		if err := display.check(name); err != nil {
 			f.Error = shortError(err)
 		} else {
 			p := display.profile()
 			if err := validateProfile(name, &p); err != nil {
 				f.Error = shortError(err)
+			} else {
+				f.TextScale = p.TextScale
 			}
 		}
 		list = append(list, f)

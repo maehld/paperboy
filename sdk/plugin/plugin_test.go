@@ -62,12 +62,12 @@ func TestServeIO(t *testing.T) {
 		t.Fatalf("configure: %+v", m)
 	}
 	notify := <-h.started
-	enc.Encode(Request{ID: "3", Action: ActionRender, Levels: 4, Widgets: []WidgetRequest{{Widget: "ok", Width: 3, Height: 2}, {Widget: "bad", Width: 3, Height: 2}}})
+	enc.Encode(Request{ID: "3", Action: ActionRender, Levels: 4, Widgets: []WidgetRequest{{Widget: "ok", Layout: Layout{Cell: CellSize{Width: 3, Height: 2}}}, {Widget: "bad", Layout: Layout{Cell: CellSize{Width: 3, Height: 2}}}}})
 	m := next()
 	if m.ID != "3" || len(m.Widgets) != 2 || len(m.Widgets[0].PNG) == 0 || m.Widgets[1].Error != "bad widget" || m.MaxAge != 60 {
 		t.Fatalf("render: %+v", m)
 	}
-	enc.Encode(Request{ID: "4", Action: "text", Widgets: []WidgetRequest{{Widget: "pv", Width: 6, Height: 1}}})
+	enc.Encode(Request{ID: "4", Action: "text", Widgets: []WidgetRequest{{Widget: "pv", Layout: Layout{Cell: CellSize{Width: 6, Height: 1}}}}})
 	if m := next(); m.Error == "" {
 		t.Fatalf("a removed text action was accepted: %+v", m)
 	}
@@ -116,13 +116,13 @@ func (enumHandler) Describe() Description {
 func TestRenderLevels(t *testing.T) {
 	h := &testHandler{}
 	for _, levels := range []int{1, 2, 3, 4, 16, 256} {
-		m := Handle(h, &Request{Action: ActionRender, Levels: levels, Widgets: []WidgetRequest{{Widget: "ok", Width: 3, Height: 2}}})
+		m := Handle(h, &Request{Action: ActionRender, Levels: levels, Widgets: []WidgetRequest{{Widget: "ok", Layout: Layout{Cell: CellSize{Width: 3, Height: 2}}}}})
 		if m.Error != "" || len(m.Widgets) != 1 || len(m.Widgets[0].PNG) == 0 {
 			t.Errorf("%d levels: %+v", levels, m)
 		}
 	}
 	for _, levels := range []int{0, -1, 257} {
-		if m := Handle(h, &Request{Action: ActionRender, Levels: levels, Widgets: []WidgetRequest{{Widget: "ok", Width: 3, Height: 2}}}); m.Error == "" {
+		if m := Handle(h, &Request{Action: ActionRender, Levels: levels, Widgets: []WidgetRequest{{Widget: "ok", Layout: Layout{Cell: CellSize{Width: 3, Height: 2}}}}}); m.Error == "" {
 			t.Errorf("%d levels were accepted", levels)
 		}
 	}
@@ -144,8 +144,8 @@ func TestEnums(t *testing.T) {
 		t.Errorf("check: %v", err)
 	}
 	m := Handle(&enumHandler{}, &Request{Action: ActionRender, Levels: 2, Widgets: []WidgetRequest{
-		{Widget: "w", Width: 2, Height: 2, Args: map[string]any{"align": "right"}},
-		{Widget: "w", Width: 2, Height: 2, Args: map[string]any{"columns": float64(3)}}}})
+		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"align": "right"}},
+		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"columns": float64(3)}}}})
 	if len(m.Widgets) != 2 || m.Widgets[0].Error != "" || m.Widgets[1].Error != "columns: 3 is not one of 2, 4" {
 		t.Fatalf("handle: %+v", m)
 	}
@@ -303,7 +303,7 @@ func (actionOptionsFewer) ActionOptions(*Request) ([]ActionOptions, error) {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 10 {
+	if Version != 11 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }

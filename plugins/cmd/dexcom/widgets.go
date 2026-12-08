@@ -55,7 +55,7 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 40 || b.Dy() < 30 {
 		return plugin.TooSmall(w)
 	}
@@ -263,7 +263,7 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 	if loadErr != nil {
 		return loadErr
 	}
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Dx() < 60 || b.Dy() < 40 {
 		return plugin.TooSmall(w)
 	}
@@ -528,6 +528,10 @@ func (d *dexcom) entryText(req *plugin.Request, l limits, rs []reading, key stri
 	return "–"
 }
 
+// textValueKeys are the values that name text rather than a number, so the
+// shared values widget draws them in the detail role.
+var textValueKeys = map[string]bool{"trend": true, "age": true, "band": true}
+
 func (d *dexcom) valueKeysFor(w plugin.WidgetRequest) []string {
 	keys := w.Arg().Strings("values")
 	if len(keys) == 0 {
@@ -538,6 +542,10 @@ func (d *dexcom) valueKeysFor(w plugin.WidgetRequest) []string {
 	return keys
 }
 
+// valuesWidget draws the selected values with the shared values component.
+// The order of the list is the priority; a wide cell shows tiles and a narrow
+// cell a list. The component drops the last values when the cell runs out of
+// room.
 func (d *dexcom) valuesWidget(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	l, err := d.limits()
 	if err != nil {
@@ -548,80 +556,33 @@ func (d *dexcom) valuesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 		return loadErr
 	}
 	keys := d.valueKeysFor(w)
-	day := dayReadings(rs, req.Now)
-	b := img.Rect.Inset(w.Style.Padding)
+	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
 	if len(keys) == 0 {
 		return nil
 	}
-	cols := w.Arg().Int("columns", 1)
-	if cols < 1 || cols > 2 {
-		cols = 1
+	day := dayReadings(rs, req.Now)
+	facts := make([]design.Fact, 0, len(keys))
+	for _, key := range keys {
+		v, ok := valueByKey[key]
+		if !ok {
+			return fmt.Errorf("unknown value %q", key)
+		}
+		facts = append(facts, design.Fact{
+			Label: d.entryLabel(req, v), Value: d.entryText(req, l, day, key),
+			Text: textValueKeys[key],
+		})
 	}
 	scale := design.NewScale(req.TextPx(w), b.Dy())
-	rows := (len(keys) + cols - 1) / cols
-	for rows > 1 && float64(b.Dy())/float64(rows) < render.MinSize*1.8 {
-		rows--
-	}
-	n := min(len(keys), rows*cols)
-	rowH := float64(b.Dy()) / float64(rows)
-	cellW := float64(b.Dx()) / float64(cols)
-	label := render.Style{Size: min(rowH*0.5, scale.Detail), Shrink: true}
-	value := render.Style{Size: min(rowH*0.58, scale.Body), Bold: true, Shrink: true}
-	gap := max(w.Style.Padding, 4)
-	rule := max(w.Style.Rule, 1)
-	for i := 0; i < n; i++ {
-		v, ok := valueByKey[keys[i]]
-		if !ok {
-			return fmt.Errorf("unknown value %q", keys[i])
-		}
-		row, col := i/cols, i%cols
-		x := b.Min.X + int(float64(col)*cellW)
-		rowY := b.Min.Y + int(float64(row)*rowH)
-		baseline := rowY + int(rowH*0.72)
-		// The gap keeps a value apart from the label of the next column.
-		width := int(cellW) - gap
-		if v.key == "trend" && d.trendGlyph(req, img, day, x, width, baseline, rowH) {
-			render.Text(img, d.entryLabel(req, v), x, baseline, label, width, ink, render.Left)
-			continue
-		}
-		text := d.entryText(req, l, day, v.key)
-		valueW := render.Measure(text, value.Size, true)
-		render.Text(img, d.entryLabel(req, v), x, baseline, label, width-valueW-gap, ink, render.Left)
-		render.Text(img, text, x+int(cellW)-gap, baseline, value, valueW, ink, render.Right)
-		if row > 0 && col == 0 {
-			hline(img, b.Min.X, b.Max.X, rowY, rule, light)
-		}
+	if !design.Values(img, b, facts, scale, design.ValuesOptions{
+		Title: w.Arg().String("title", ""),
+		Rule:  max(w.Layout.RulePx, 1),
+	}) {
+		return plugin.TooSmall(w)
 	}
 	return nil
-}
-
-// trendGlyph draws the trend arrow of the newest reading at the right edge of a
-// row. It reports false when there is no reading or the sensor names no trend,
-// so the row falls back to the ASCII arrow.
-func (d *dexcom) trendGlyph(req *plugin.Request, img *image.Paletted, rs []reading, x, width, baseline int, rowH float64) bool {
-	last, ok := current(rs, req.Now)
-	if !ok {
-		return false
-	}
-	angle, count, ok := trendAngle(last.trend)
-	if !ok {
-		return false
-	}
-	size := int(min(rowH*0.62, float64(width)*0.2))
-	if size < 6 {
-		return false
-	}
-	span := size
-	if count >= 2 {
-		span = size * 4 / 3
-	}
-	cx := x + width - 1 - span/2
-	cy := baseline - int(rowH*0.22)
-	drawTrend(img, cx, cy, size, angle, count, ink)
-	return true
 }
 
 // ---- values ----

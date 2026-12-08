@@ -60,6 +60,75 @@ func TestTileDropsDetailFirst(t *testing.T) {
 	}
 }
 
+// A short tile keeps the value primary: the label uses Micro and the value
+// stays above it. A tall tile puts the Detail label above the Title value.
+func TestTileHierarchyFollowsTheCell(t *testing.T) {
+	sticky := NewScale(16*236.0/72, 56)
+	stickyTile := Tile{Label: "PV", Value: "9,7", Unit: "kW"}
+	p, ok := planTile(stickyTile, image.Rect(0, 0, 170, 56), sticky)
+	if !ok || p.showLabel || p.valueSize < sticky.Detail {
+		t.Fatalf("sticky tile: %+v ok=%v, want a value at least the detail role", p, ok)
+	}
+
+	// The Sticky Übersicht tile is 190 x 75 after the reduced internal gap. It
+	// keeps a Tiny label above a larger value.
+	overview := NewScale(16*236.0/72, 75)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 190, 75), overview)
+	if !ok || !p.showLabel || p.labelSize != overview.Tiny || p.valueSize <= p.labelSize {
+		t.Fatalf("sticky overview tile: %+v ok=%v, want a tiny label below the value", p, ok)
+	}
+
+	e1001 := NewScale(16*1.40625*125.0/72, 71)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 170, 71), e1001)
+	if !ok || !p.showLabel || p.labelSize != e1001.Micro || p.valueSize <= p.labelSize {
+		t.Fatalf("e1001 tile: %+v ok=%v, want a micro label below the value", p, ok)
+	}
+
+	tall := NewScale(16*236.0/72, 200)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 170, 200), tall)
+	if !ok || !p.showLabel || p.labelSize != tall.Detail || p.valueSize != tall.Title {
+		t.Fatalf("tall tile: %+v ok=%v, want a detail label and the title value", p, ok)
+	}
+
+	// The e1003 site tile is tall: Detail label, Title value.
+	e1003 := NewScale(16*1.59375*227.0/72, 238)
+	p, ok = planTile(stickyTile, image.Rect(0, 0, 400, 238), e1003)
+	if !ok || !p.showLabel || p.labelSize != e1003.Detail || p.valueSize != e1003.Title {
+		t.Fatalf("e1003 tile: %+v ok=%v, want a detail label and the title value", p, ok)
+	}
+}
+
+// The label drops before the value shrinks below its floor. The detail drops
+// first, so a short tile never shows a huge label over a tiny value.
+func TestTileDropsTheLabelBeforeTheValueFloor(t *testing.T) {
+	s := NewScale(16*236.0/72, 72)
+	tile := Tile{Label: "PV", Value: "9,7", Unit: "kW", Detail: "solar"}
+	p, ok := planTile(tile, image.Rect(0, 0, 170, 72), s)
+	if !ok || p.showDetail {
+		t.Fatalf("short tile: %+v ok=%v, want no detail", p, ok)
+	}
+	if p.showLabel && p.valueSize < p.labelSize*1.1 {
+		t.Fatalf("label %v over a value of %v", p.labelSize, p.valueSize)
+	}
+	if p.valueSize < s.Detail {
+		t.Fatalf("value %v fell below the readable floor %v", p.valueSize, s.Detail)
+	}
+	// A 72 px tile at the Sticky scale has no room for a label and a value
+	// above 1.1 times it, so only the value stays.
+	if p.showLabel {
+		t.Fatalf("a 72 px Sticky tile kept a label: %+v", p)
+	}
+}
+
+// A tile without a value drops its detail before it gives up.
+func TestTileDropsDetailWithoutAValue(t *testing.T) {
+	s := NewScale(20, 35)
+	p, ok := planTile(Tile{Label: "Status", Detail: "offline"}, image.Rect(0, 0, 200, 35), s)
+	if !ok || !p.showLabel || p.showDetail {
+		t.Fatalf("label with detail: %+v ok=%v, want the label without the detail", p, ok)
+	}
+}
+
 func TestTilesDraw(t *testing.T) {
 	img := render.NewCanvas(400, 200, 4)
 	tiles := []Tile{
@@ -134,6 +203,108 @@ func TestHeroFitsOneDetailInAShortCell(t *testing.T) {
 	img := render.NewCanvas(400, 120, 4)
 	if !DrawHero(img, image.Rect(8, 8, 392, 112), h, s) {
 		t.Fatal("short fuel hero did not draw")
+	}
+}
+
+func TestHeroDropsWideDetailBeforeEllipsis(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"Wind 3", "ein sehr langer optionaler Detailtext der nicht passt"},
+		Note:    "Regen ab 18:00",
+	}
+	s := NewScale(20, 200)
+	r := image.Rect(0, 0, 200, 200)
+	if p, ok := planHero(h, r, s, 2, true, true); ok && p.details == 2 {
+		t.Fatalf("a detail wider than the cell fit: %+v", p)
+	}
+	p, ok := planHero(h, r, s, 1, true, true)
+	if !ok || p.details != 1 {
+		t.Fatalf("the first detail did not survive: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(200, 200, 4)
+	if !DrawHero(img, r, h, s) || ink(img) == 0 {
+		t.Fatal("a hero with a wide second detail left the canvas empty")
+	}
+}
+
+func TestHeroDropsATooWideFirstDetail(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"ein sehr langer erster Detailtext der nicht passt", "Wind 3"},
+		Note:    "Regen ab 18:00",
+	}
+	s := NewScale(20, 200)
+	r := image.Rect(0, 0, 200, 200)
+	if _, ok := planHero(h, r, s, 1, true, true); ok {
+		t.Fatal("a too-wide first detail fit")
+	}
+	p, ok := planHero(h, r, s, 0, true, true)
+	if !ok || p.details != 0 {
+		t.Fatalf("the hero did not drop the first detail: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(200, 200, 4)
+	if !DrawHero(img, r, h, s) || ink(img) == 0 {
+		t.Fatal("a hero with a too-wide first detail left the canvas empty")
+	}
+}
+
+func TestHeroShrinksForTheNote(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Note:    "Regen ab 18:00, ca. 3 h",
+	}
+	s := NewScale(40, 300)
+	r := image.Rect(0, 0, 300, 300)
+	p, ok := planHero(h, r, s, 0, true, true)
+	if !ok {
+		t.Fatal("the hero did not shrink for a wide note")
+	}
+	if w := render.Measure(h.Note, p.s.Detail, true); w > r.Dx() {
+		t.Fatalf("the note is %d px wide in a %d px cell", w, r.Dx())
+	}
+	if p.s.Hero > s.Hero {
+		t.Fatalf("the hero grew beyond the display scale: %v > %v", p.s.Hero, s.Hero)
+	}
+}
+
+// The Sticky Übersicht hero keeps its condition and the next event. Its text
+// area beside the 123 px icon is 238 x 142 px; the optional details drop first.
+func TestHeroKeepsConditionAndNoteOnTheStickyOverview(t *testing.T) {
+	h := Hero{
+		Value:       "12,4",
+		Unit:        "°C",
+		Caption:     "Teilweise bewölkt",
+		Details:     []string{"gefühlt 11° · Wind 3", "16°/7°"},
+		Note:        "Schnee ab 01:00, ca. 3 h",
+		KeepCaption: true,
+	}
+	s := NewScale(16*236.0/72, 142)
+	r := image.Rect(0, 0, 238, 142)
+	p, ok := planHeroFloor(h, r, s, 0, true, true, 0)
+	if !ok || !p.showCap || !p.showNote || p.details != 0 {
+		t.Fatalf("sticky hero: %+v ok=%v, want the condition and the note without details", p, ok)
+	}
+	img := render.NewCanvas(238, 142, 4)
+	if !DrawHero(img, img.Rect, h, s) || ink(img) == 0 {
+		t.Fatal("the sticky hero did not draw")
+	}
+}
+
+func TestValueSizesStayWithinTheScale(t *testing.T) {
+	s := NewScale(20, 400)
+	p, ok := planTile(Tile{Label: "PV", Value: "9,7", Unit: "kW"}, image.Rect(0, 0, 300, 300), s)
+	if !ok || p.valueSize > s.Title {
+		t.Fatalf("a tile value grew beyond the title role: %+v ok=%v", p, ok)
+	}
+	half := s.Scaled(0.5)
+	if half.Title > s.Title || half.Hero > s.Hero {
+		t.Fatalf("a scaled role grew: %+v above %+v", half, s)
 	}
 }
 
@@ -249,6 +420,129 @@ func TestTrendSizes(t *testing.T) {
 	}
 }
 
+func TestTrendTitleAndAxisDoNotOverlap(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Axis:   true,
+		Label:  "Temperatur (°C)",
+	}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		base          float64
+	}{
+		{"e1001", 800, 148, 39.2},
+		{"e1003", 1844, 470, 80.2},
+		{"wide", 600, 160, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := image.Rect(0, 0, tc.width, tc.height)
+			p, ok := planTrend(trend, r, NewScale(tc.base, tc.height),
+				[]float64{5, 11, 17}, defaultFormat)
+			if !ok || !p.title || !p.axis {
+				t.Fatalf("title and axis did not fit: %+v ok=%v", p, ok)
+			}
+			if p.plot.Min.Y-p.overhang < r.Min.Y+p.titleH+2 {
+				t.Fatalf("the top label reaches into the title: plot %d overhang %d title %d",
+					p.plot.Min.Y, p.overhang, p.titleH)
+			}
+		})
+	}
+}
+
+func TestTrendPlanDropsChromeInOrder(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Axis:   true,
+		Label:  "Temperatur",
+		Legend: []LegendItem{{Label: "Regen %"}, {Label: "Schnee %"}, {Label: "beides %"}},
+	}
+	s := NewScale(20, 200)
+	yValues := []float64{5, 11, 17}
+	p, ok := planTrend(trend, image.Rect(0, 0, 800, 200), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || !p.ticks || !p.legend {
+		t.Fatalf("a tall wide cell dropped chrome: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 300, 200), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || !p.ticks || p.legend {
+		t.Fatalf("the legend did not drop first: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 43), s, yValues, defaultFormat)
+	if !ok || !p.title || !p.axis || p.ticks || p.legend {
+		t.Fatalf("the ticks did not drop next: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 32), s, yValues, defaultFormat)
+	if !ok || !p.title || p.axis || p.ticks || p.legend {
+		t.Fatalf("the value labels did not drop before the title: %+v ok=%v", p, ok)
+	}
+	p, ok = planTrend(trend, image.Rect(0, 0, 400, 28), s, yValues, defaultFormat)
+	if !ok || p.title || p.axis || p.ticks || p.legend {
+		t.Fatalf("the title did not drop last: %+v ok=%v", p, ok)
+	}
+}
+
+func TestTrendPlotMinimum(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+	}
+	s := NewScale(20, 200)
+	yValues := []float64{5, 11, 17}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 19, 200), s, yValues, defaultFormat); ok {
+		t.Fatal("a plot 19 px wide drew")
+	}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 200, 19), s, yValues, defaultFormat); ok {
+		t.Fatal("a plot 19 px high drew")
+	}
+	if _, ok := planTrend(trend, image.Rect(0, 0, 20, 20), s, yValues, defaultFormat); !ok {
+		t.Fatal("a plot of 20 x 20 px did not draw")
+	}
+}
+
+func TestTrendTitleWithoutAxis(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Label:  "Temperatur",
+	}
+	r := image.Rect(0, 0, 400, 200)
+	p, ok := planTrend(trend, r, NewScale(20, 200), []float64{5, 11, 17}, defaultFormat)
+	if !ok || !p.title || p.axis || p.ticks || p.overhang != 0 {
+		t.Fatalf("a title without an axis: %+v ok=%v", p, ok)
+	}
+	if p.plot.Min.Y != r.Min.Y+p.titleH+2 {
+		t.Fatalf("the title without an axis left an overhang: plot %d title %d", p.plot.Min.Y, p.titleH)
+	}
+	img := render.NewCanvas(400, 200, 4)
+	if !DrawTrend(img, r, trend, NewScale(20, 200)) || ink(img) == 0 {
+		t.Fatal("a title without an axis left the canvas empty")
+	}
+}
+
+func TestTrendLegendWithoutTitleOrCurrent(t *testing.T) {
+	from := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	trend := Trend{
+		From: from, To: from.Add(24 * time.Hour),
+		Series: []Series{{Points: points(24, 5), Style: Line}},
+		Legend: []LegendItem{{Label: "Regen %"}, {Label: "Schnee %"}},
+	}
+	r := image.Rect(0, 0, 800, 200)
+	p, ok := planTrend(trend, r, NewScale(20, 200), []float64{5, 11, 17}, defaultFormat)
+	if !ok || !p.title || !p.legend || p.axis || p.ticks {
+		t.Fatalf("a legend without a title or current value: %+v ok=%v", p, ok)
+	}
+	img := render.NewCanvas(800, 200, 4)
+	if !DrawTrend(img, r, trend, NewScale(20, 200)) || ink(img) == 0 {
+		t.Fatal("a legend without a title or current value left the canvas empty")
+	}
+}
+
 func TestMarkSeeksAFreePlace(t *testing.T) {
 	img := render.NewCanvas(300, 120, 2)
 	render.FillSolid(img, image.Rect(0, 55, 300, 66))
@@ -320,6 +614,31 @@ func TestProgressRing(t *testing.T) {
 	if DrawProgressRing(render.NewCanvas(40, 40, 4), image.Rect(0, 0, 40, 40),
 		ProgressRing{Fraction: 0.5, Value: "50", Unit: "%"}, s) {
 		t.Fatal("a ring too small for its value drew")
+	}
+}
+
+func TestProgressRingUnitGap(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		diameter float64
+		scale    Scale
+		value    string
+		unit     string
+	}{
+		{"e1001", 118, NewScale(39.17, 197), "25", "Tage"},
+		{"e1003", 400, NewScale(80.17, 664), "25", "Tage"},
+		{"percent", 160, NewScale(16, 160), "100", "%"},
+	} {
+		p := layoutRingValue(c.diameter, c.value, c.unit, c.scale)
+		if p.space < 2 {
+			t.Errorf("%s: unit gap = %d, want at least 2", c.name, p.space)
+		}
+		if p.space < int(p.valueSize*0.1) {
+			t.Errorf("%s: unit gap = %d at value size %.1f, want a tenth of it", c.name, p.space, p.valueSize)
+		}
+		if p.width > int(c.diameter*0.7) {
+			t.Errorf("%s: group width = %d does not fit the opening", c.name, p.width)
+		}
 	}
 }
 

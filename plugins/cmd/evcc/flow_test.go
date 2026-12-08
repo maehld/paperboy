@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -10,9 +11,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
+
+// countInk counts the pixels that are not white.
+func countInk(img *image.Paletted) int {
+	n := 0
+	for _, p := range img.Pix {
+		if int(p) != len(img.Palette)-1 {
+			n++
+		}
+	}
+	return n
+}
 
 // TestFlowHomeKeepsItsCentre checks the placement: the home card stays in the
 // middle with one or three loadpoints, and moves up only when a row would
@@ -47,25 +60,263 @@ func TestFlowHomeKeepsItsCentre(t *testing.T) {
 	}
 }
 
-// TestFlowWidths checks that a tall cell gives PV and the battery the width of
-// the side cards, while a short cell keeps them narrower.
-func TestFlowWidths(t *testing.T) {
+// TestFlowGeometry checks the scaled cards, hub, gaps and border of the
+// design canvas. The geometry follows the padded content rect, so the boxes
+// also fit the minimal cell with the e1003 padding.
+func TestFlowGeometry(t *testing.T) {
 	tests := []struct {
-		name             string
-		W, H             float64
-		side, mid, cardH float64
+		name   string
+		cell   image.Rectangle
+		area   image.Rectangle
+		side   float64
+		mid    float64
+		cardH  float64
+		hub    float64
+		rowH   float64
+		gap    float64
+		stroke float64
+		head   float64
+		radius float64
+		pad    int
+		border int
 	}{
-		{"short cell", 800, 240, 240, 192, 62.4},
-		{"tall cell", 800, 480, 240, 240, 110},
-		{"large cell", 1843, 674, 300, 300, 110},
+		{"half cell, padding 11", image.Rect(0, 0, 800, 240), image.Rect(11, 11, 789, 229), 300, 186.72, 56.68, 52.32, 22.672, 7.5, 2, 7.8, 10, 11, 2},
+		{"e1001, padding 11", image.Rect(0, 0, 800, 480), image.Rect(11, 11, 789, 469), 300, 275, 110, 77.8, 30, 7.5, 2, 7.8, 10, 11, 2},
+		{"e1003, padding 23", image.Rect(0, 0, 1872, 1404), image.Rect(23, 23, 1849, 1381), 702, 643.5, 257.4, 182.6, 70.2, 17.55, 4.68, 18.252, 23.4, 26, 4},
+		{"minimal cell, padding 23", image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157), 81, 81, 33, 19.4, 9, 2.25, 1, 2.34, 3, 3, 1},
 	}
 	for _, tt := range tests {
-		side, mid, cardH := flowWidths(tt.W, tt.H)
-		if math.Abs(side-tt.side) > 1e-9 || math.Abs(mid-tt.mid) > 1e-9 || math.Abs(cardH-tt.cardH) > 1e-9 {
-			t.Errorf("%s: flowWidths(%v, %v) = %v, %v, %v; want %v, %v, %v",
-				tt.name, tt.W, tt.H, side, mid, cardH, tt.side, tt.mid, tt.cardH)
+		g := flowGeometryFor(tt.cell, tt.area)
+		if math.Abs(g.sideW-tt.side) > 1e-6 || math.Abs(g.midW-tt.mid) > 1e-6 ||
+			math.Abs(g.cardH-tt.cardH) > 1e-6 || math.Abs(g.hubD-tt.hub) > 1e-6 ||
+			math.Abs(g.rowH-tt.rowH) > 1e-6 || math.Abs(g.gap-tt.gap) > 1e-6 ||
+			math.Abs(g.stroke-tt.stroke) > 1e-6 || math.Abs(g.head-tt.head) > 1e-6 ||
+			math.Abs(g.radius-tt.radius) > 1e-6 || g.pad != tt.pad || g.border != tt.border {
+			t.Errorf("%s: %+v, want side %v mid %v cardH %v hub %v rowH %v gap %v stroke %v head %v radius %v pad %d border %d",
+				tt.name, g, tt.side, tt.mid, tt.cardH, tt.hub, tt.rowH, tt.gap, tt.stroke, tt.head, tt.radius, tt.pad, tt.border)
+		}
+		// Two side cards and the hub must fit the width, the top and bottom
+		// cards and the hub must fit the height.
+		if 2*g.sideW+g.hubD >= float64(tt.area.Dx()) || 2*g.cardH+g.hubD >= float64(tt.area.Dy()) {
+			t.Errorf("%s: the boxes fill the area and leave no room: %+v", tt.name, g)
 		}
 	}
+}
+
+// TestFlowRowBounds checks that the charger rows start under the home card
+// and pass a battery card on its right side only when their block reaches
+// into it.
+func TestFlowRowBounds(t *testing.T) {
+	home := &flowNode{rect: image.Rect(489, 185, 789, 295)}
+	battery := &flowNode{rect: image.Rect(262, 359, 537, 469)}
+	rows := []*flowNode{
+		{rect: image.Rect(489, 302, 789, 332)},
+		{rect: image.Rect(489, 334, 789, 364)},
+	}
+	if x0, x1 := flowRowBounds(home, battery, rows, 7.5); x0 != 545 || x1 != 789 {
+		t.Errorf("rows over the battery = %d..%d, want 545..789", x0, x1)
+	}
+	if x0, x1 := flowRowBounds(home, battery, rows[:1], 7.5); x0 != 489 || x1 != 789 {
+		t.Errorf("rows above the battery = %d..%d, want 489..789", x0, x1)
+	}
+	highBattery := &flowNode{rect: image.Rect(614, 1124, 1258, 1381)}
+	highHome := &flowNode{rect: image.Rect(1147, 573, 1849, 830)}
+	highRows := []*flowNode{
+		{rect: image.Rect(1147, 870, 1849, 940)},
+		{rect: image.Rect(1147, 950, 1849, 1020)},
+	}
+	if x0, _ := flowRowBounds(highHome, highBattery, highRows, 17.5); x0 != 1147 {
+		t.Errorf("rows above a wide battery = %d, want 1147", x0)
+	}
+	if x0, x1 := flowRowBounds(home, nil, rows, 7.5); x0 != 489 || x1 != 789 {
+		t.Errorf("rows without a battery = %d..%d, want 489..789", x0, x1)
+	}
+}
+
+// TestFlowBorder checks that the card frame keeps one pixel on a tiny cell
+// and gets visibly thicker on a large one.
+func TestFlowBorder(t *testing.T) {
+	for _, tc := range []struct {
+		cell, area image.Rectangle
+		want       int
+	}{
+		{image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157), 1},
+		{image.Rect(0, 0, 800, 240), image.Rect(11, 11, 789, 229), 2},
+		{image.Rect(0, 0, 800, 480), image.Rect(11, 11, 789, 469), 2},
+		{image.Rect(0, 0, 1872, 1404), image.Rect(23, 23, 1849, 1381), 4},
+	} {
+		if got := flowGeometryFor(tc.cell, tc.area).border; got != tc.want {
+			t.Errorf("border of %v = %d, want %d", tc.cell, got, tc.want)
+		}
+	}
+}
+
+// TestFlowTextSizes checks the text cap: a card uses the page's Body and Title
+// roles, and both shrink only when the card cannot hold the two lines.
+func TestFlowTextSizes(t *testing.T) {
+	e1001 := design.NewScale(39, 480)
+	label, value := flowTextSizes(e1001, 88)
+	if math.Abs(label-39) > 1e-9 || math.Abs(value-48.75) > 1e-9 {
+		t.Fatalf("e1001 card text = %v/%v, want 39/48.75", label, value)
+	}
+	e1003 := design.NewScale(80, 1404)
+	label, value = flowTextSizes(e1003, 205)
+	if math.Abs(label-80) > 1e-9 || math.Abs(value-100) > 1e-9 {
+		t.Fatalf("e1003 card text = %v/%v, want 80/100", label, value)
+	}
+
+	// A short card shrinks both lines until they fit, never below the
+	// smallest drawn text and never above the roles.
+	for _, innerH := range []int{13, 20, 40, 60, 80} {
+		label, value = flowTextSizes(e1001, innerH)
+		need := label*flowLabelShare + value*flowValueShare
+		if need > float64(innerH)+1e-9 {
+			t.Errorf("inner height %d: the text needs %v", innerH, need)
+		}
+		if label < render.MinSize || value < render.MinSize || value > e1001.Title {
+			t.Errorf("inner height %d: text sizes %v/%v", innerH, label, value)
+		}
+		if label > value {
+			t.Errorf("inner height %d: label %v above value %v", innerH, label, value)
+		}
+	}
+}
+
+// TestFlowCardLabel keeps the battery state of charge in both languages. The
+// English label shrinks by one pixel steps before the short form drops the
+// state of charge.
+func TestFlowCardLabel(t *testing.T) {
+	english := &flowNode{label: "Battery 40 %", short: "Battery"}
+	if label, size := flowCardLabel(english, 80, 455); label != "Battery 40 %" || size != 79 {
+		t.Errorf("e1003 English battery label = %q at %v, want the full label at 79", label, size)
+	}
+	if label, size := flowCardLabel(english, 39, 196); label != "Battery 40 %" || size != 34 {
+		t.Errorf("e1001 English battery label = %q at %v, want the full label at 34", label, size)
+	}
+	full := &flowNode{label: "Battery 100 %", short: "Battery"}
+	if label, size := flowCardLabel(full, 39, 196); label != "Battery 100 %" || size != 31 {
+		t.Errorf("e1001 English full battery = %q at %v, want the full label at 31", label, size)
+	}
+	german := &flowNode{label: "Akku 40 %", short: "Akku"}
+	if label, size := flowCardLabel(german, 80, 455); label != "Akku 40 %" || size != 80 {
+		t.Errorf("e1003 German battery label = %q at %v, want the full label at 80", label, size)
+	}
+	if label, size := flowCardLabel(german, 39, 196); label != "Akku 40 %" || size != 39 {
+		t.Errorf("e1001 German battery label = %q at %v, want the full label at 39", label, size)
+	}
+	fullGerman := &flowNode{label: "Akku 100 %", short: "Akku"}
+	if label, size := flowCardLabel(fullGerman, 39, 196); label != "Akku 100 %" || size != 36 {
+		t.Errorf("e1001 German full battery = %q at %v, want the full label at 36", label, size)
+	}
+	long := &flowNode{label: "A very long vehicle name", short: "Car"}
+	if label, size := flowCardLabel(long, 20, 60); label != "Car" || size != 20 {
+		t.Errorf("a too-wide label = %q at %v, want the short label at 20", label, size)
+	}
+}
+
+// TestFlowFullScreen renders the flow on the two large display profiles with
+// three loadpoints, as current power and as a period.
+func TestFlowFullScreen(t *testing.T) {
+	profiles := []struct {
+		name, file    string
+		width, height int
+		pad           int
+		textPx        float64
+	}{
+		{"e1001 at 1.5 m", "e1001-1.5m", 800, 480, 11, 39},
+		{"e1003 at 1.7 m", "e1003-1.7m", 1872, 1404, 23, 80},
+	}
+	for _, p := range profiles {
+		t.Run(p.name+"/now", func(t *testing.T) {
+			e := flowFixture(t, "flow_two_loadpoints")
+			e.cur.Loadpoints[2].Charging = true
+			e.cur.Loadpoints[2].ChargePower = 1500
+			if lps := len(e.cur.activeLoadpoints()); lps != 3 {
+				t.Fatalf("active loadpoints = %d, want 3", lps)
+			}
+			renderFlowImage(t, e, p.width, p.height, p.pad, p.textPx, nil, p.file+"-now")
+		})
+		t.Run(p.name+"/week", func(t *testing.T) {
+			e := periodFixture(t)
+			e.cur.Loadpoints[2].Charging = true
+			e.cur.Loadpoints[2].ChargePower = 1500
+			e.hist["loadpoint:Carport"] = []energyPoint{energyDay(2026, 11, 18, 2, 5)}
+			e.hist["loadpoint:Street"] = []energyPoint{energyDay(2026, 11, 18, 1, 5)}
+			m, err := e.flowModel(plugin.WidgetRequest{Args: map[string]any{"period": "week"}})
+			if err != nil || m.lps != 3 {
+				t.Fatalf("period loadpoints = %d, %v; want 3", m.lps, err)
+			}
+			renderFlowImage(t, e, p.width, p.height, p.pad, p.textPx, map[string]any{"period": "week"}, p.file+"-week")
+		})
+	}
+}
+
+// TestFlowMinimalCellWithPadding renders the smallest accepted cell with the
+// large e1003 padding. The padded geometry keeps the side cards and the hub
+// apart, and the horizontal links stay drawable.
+func TestFlowMinimalCellWithPadding(t *testing.T) {
+	e := flowFixture(t, "flow_two_loadpoints")
+	e.cur.Loadpoints[2].Charging = true
+	e.cur.Loadpoints[2].ChargePower = 1500
+	img := renderFlowImage(t, e, 240, 180, 23, 80, nil, "minimal")
+
+	g := flowGeometryFor(image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157))
+	cy := 90
+	gridRight := 23 + int(math.Round(g.sideW))
+	hubLeft := 120 - int(math.Round(g.hubD/2))
+	link := image.Rect(gridRight+1, cy-2, hubLeft, cy+3)
+	if link.Dx() < 1 || inkIn(img, link) == 0 {
+		t.Errorf("horizontal link %v has no ink: %d pixels", link, inkIn(img, link))
+	}
+}
+
+// TestFlowEmptyContent rejects a cell whose padding leaves no content.
+func TestFlowEmptyContent(t *testing.T) {
+	e := flowFixture(t, "flow_two_loadpoints")
+	img := render.NewCanvas(240, 180, 4)
+	w := plugin.WidgetRequest{Widget: "flow",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 180}, PaddingPx: 120, RulePx: 2, BodyPx: 80}}
+	if err := e.Render(e.req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
+		t.Fatalf("empty content: error = %v, want ErrTooSmall", err)
+	}
+}
+
+// inkIn counts the pixels that are not white in r.
+func inkIn(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != uint8(len(img.Palette)-1) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// renderFlowImage renders one flow and checks that it leaves ink.
+func renderFlowImage(t *testing.T, e *evcc, width, height, pad int, textPx float64, args map[string]any, file string) *image.Paletted {
+	t.Helper()
+	img := render.NewCanvas(width, height, 4)
+	w := plugin.WidgetRequest{Widget: "flow",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: width, Height: height},
+			PaddingPx: pad, RulePx: 2, BodyPx: textPx},
+		Args: args}
+	if err := e.Render(e.req, w, img); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	if !hasInk(img) {
+		t.Errorf("%s: empty", file)
+	}
+	if ink := countInk(img); ink < width*height/100 {
+		t.Errorf("%s: only %d pixels are drawn", file, ink)
+	}
+	if dir := os.Getenv("FLOW_PNG_DIR"); dir != "" {
+		f, _ := os.Create(filepath.Join(dir, file+".png"))
+		png.Encode(f, img)
+		f.Close()
+	}
+	return img
 }
 
 func flowFixture(t *testing.T, name string) *evcc {
@@ -77,7 +328,7 @@ func flowFixture(t *testing.T, name string) *evcc {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := &plugin.Request{Language: "en", Timezone: "UTC", Page: plugin.PageInfo{Height: 480, PPI: 125}}
+	req := &plugin.Request{Language: "en", Timezone: "UTC", Page: plugin.PageInfo{Height: 480}}
 	return &evcc{cur: s, req: req, lang: "en"}
 }
 
@@ -113,7 +364,8 @@ func TestFlowImage(t *testing.T) {
 			for _, size := range [][3]int{{400, 300, 20}, {400, 180, 20}, {700, 500, 20}, {792, 232, 28}, {260, 230, 16}} {
 				e := flowFixture(t, name)
 				img := render.NewCanvas(size[0], size[1], levels)
-				w := plugin.WidgetRequest{Widget: "flow", Width: size[0], Height: size[1], Style: plugin.Style{Padding: 8, Rule: 1, TextPx: float64(size[2])}}
+				w := plugin.WidgetRequest{Widget: "flow", Layout: plugin.Layout{
+					Cell: plugin.CellSize{Width: size[0], Height: size[1]}, PaddingPx: 8, RulePx: 1, BodyPx: float64(size[2])}}
 				if err := e.Render(e.req, w, img); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}

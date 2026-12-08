@@ -17,28 +17,67 @@ for the two-level panels:
 
 ## The type scale
 
-`design.NewScale(base, cellHeight)` builds the roles from the page's
-`text_px`. Only `Hero` follows the cell height.
+`design.NewScale(base, cellHeight)` builds the roles from the layout's
+`body_px` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+`NewScale` caps only `Hero` by the cell height.
 
 | Role | Factor | Use |
 |---|---|---|
-| `Tiny` | 0.55 | dense list metadata, "2 h ago" |
-| `Micro` | 0.70 | axis ticks, footnotes, "since 14:20" |
-| `Detail` | 0.85 | details, tile label |
+| `Tiny` | 0.55 | dense list metadata, "2 h ago", a very short tile label |
+| `Micro` | 0.70 | axis ticks, footnotes, "since 14:20", a short tile label |
+| `Detail` | 0.85 | details, a tall tile label |
 | `Body` | 1.00 | list rows, normal text |
 | `Title` | 1.25 | widget title, tile value |
 | `Hero` | 2.40–2.80 | the one large value |
 
-The roles do not follow the cell height. A label therefore has the same size
-in every tile of a page. A plugin that ignores the scale can still use
-`render.Text` directly. A chart is another exception: `DrawTrend` caps its
-title row at 0.16 of the cell height and its axis at 0.7 of that title. A
-short cell keeps room for the plot, a tall cell keeps the scale
+The roles mostly follow the page, not the cell height. Two helpers follow the
+cell: a tile label shrinks from `Detail` to `Micro` or `Tiny`, and `RowSize`
+selects the list row role. Hero and tile values never exceed their role in the
+display's text scale. A tile value stays above 1.1 times its label; the label
+shrinks before it drops. A page does not set a widget font size. A plugin that ignores the scale can still use `render.Text`
+directly. A chart is another exception: `DrawTrend` caps its title row at 0.16
+of the cell height and its axis at 0.7 of that title. A short cell keeps room
+for the plot, a tall cell keeps the scale
 ([ADR 0160](../adr/0160-a-trend-chart-reads-in-a-short-cell.md)).
 
+The plot reserves the ascent of the top value label above its top edge. The
+title and the axis therefore never overlap. A chart drops the legend, then the
+time ticks, then the value labels, then the title. Each drop gives the plot
+more room; below 20 × 20 px the chart gives up
+([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
+
 `Tiny` is the second line of a dense list, such as an age, an author or a feed
-name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It is not for a
-tile label or a chart annotation.
+name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
+a tile label on a very short tile, such as the Sticky site tiles. It is not for
+a chart annotation.
+
+`RowSize` selects the row role of a cell. A cell below 120 logical pixels uses
+`Micro`, a taller cell `Body` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+A compact cell therefore keeps the row count of the old point layout. `FitRows` fits a wanted number of text rows into a height at
+that role. A wanted count shrinks the text down to the smallest size; rows
+drop after that. `PlaceRows` distributes the rows. Many rows share the cell
+height. A block with fewer rows stretches a row to twice its natural pitch at
+most and then centers the block. The agenda, the birthdays and the departures
+use these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
+[ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
+row uses the row role of its cell, not one fixed role.
+
+## The graphic scale
+
+A diagram needs a geometric scale next to the type scale.
+`design.NewGraphic(cell, design.Canvas{Width: 800, Height: 240})` returns a
+factor `K = min(cell width / canvas width, cell height / canvas height)`.
+`Px` maps a length of the canvas into the cell. `Border` returns a border or
+stroke width in pixels: at least one, and it grows with the drawing. A large
+cell therefore gets thicker lines.
+
+Text and geometry stay separate. `text_scale` caps the type. The graphic
+scale sizes cards, gaps, padding, strokes and borders, and it chooses its own
+design canvas. `evcc/flow` uses a full-width, half-height cell (800 × 240) as
+its canvas. Its card label uses the `Body` role and the value the `Title`
+role. A label may shrink by up to a quarter before the short form drops its
+content. Both roles shrink when a card cannot hold the two lines
+([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)).
 
 ## Numbers
 
@@ -49,22 +88,35 @@ never gets two spellings. The package lives in
 
 ### When a component does not fit
 
-Components drop optional content before they shrink type. A tile drops its
-detail line, then shrinks the value, then drops the label. A hero drops its
-details from the bottom, then the caption, then the note. While optional
-content remains, text stays at 80 % of its role or larger. A component that
-cannot draw a value returns false, and the plugin answers
+Components drop optional content before they shrink type. A label and its
+value keep a gap; the label ellipsizes rather than collide with the value. A
+tile drops its detail line, then shrinks its label from `Detail` to `Micro`
+or `Tiny`. It drops the label only when no value above 1.1 times the label
+fits. A value without a label takes the free height up to `Title`
+([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A hero drops its
+details from the bottom. A hero treats the details as ranks: the first line
+has the highest priority. It shrinks the type to fit the value, the label, the
+caption and the note. A detail that still does not fit the width drops with the
+lower ranks instead of getting an ellipsis. While an optional detail remains, a
+hero never shrinks below 65 % of its roles. A hero with `KeepCaption` holds
+its condition and note: when only they and the value remain, it may shrink
+further to keep both
+([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
+A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
 Spacing follows the type size: `design` uses a gap of 0.18 × the text size,
-at least two pixels. The page's `padding` and `rule` still come from
-`plugin.Style`.
+at least two pixels. A widget takes its padding and rule from the layout block:
+`padding_px` and `rule_px` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+`design.NewPen(rule_px)` carries the three line tokens: hairline 1, rule
+`rule_px`, frame `max(1, 2 × rule_px)`.
 
 ## Components
 
 | Component | Shape |
 |---|---|
-| `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers |
+| `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile shrinks the label to Micro or Tiny, and to nothing only when no readable value fits below it |
+| `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero |
@@ -78,6 +130,18 @@ at least two pixels. The page's `padding` and `rule` still come from
 A component draws into an `image.Rectangle` and returns whether it drew. It
 does not import `sdk/plugin`, so it knows no widget request, no language and
 no unit. The plugin formats the strings and passes them in.
+
+`Values` takes an ordered list of values, each with a label, a formatted value
+and a text flag. A number uses the `Title` role and a text value the `Detail`
+role. The component takes the largest role that fits every selected value. A
+wide cell draws tiles; four values take 2 × 2, six take 3 × 2 and eight take
+4 × 2. A tile grid needs its minimum width; otherwise it falls back to a list.
+A narrow or tall cell and more than eight values draw a list. When even the
+smallest role does not fit, the last values drop first. An empty `title` draws
+no header; a set title draws one. `ValuesOptions` carries `Title` and `Rule`,
+the divider width. The shared component has no `density`, `columns` or
+font-size argument. Old plugin arguments such as `columns` remain valid and
+are ignored for compatibility ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 
 `DrawBattery` takes a `Battery` with the charge as a fraction, a missing
 reading, a charging mark and a level. A stroke of zero follows the height. The
@@ -97,6 +161,7 @@ segments return, also while the charger still reports charging
 `DrawProgressRing` takes a fraction from 0 to 1, a value and a unit. The ring
 starts at the top and fills clockwise. The value and the unit share one
 baseline, and the unit stays smaller, so `42%` and `100%` read as one value. A
+gap of at least two pixels, a tenth of the value size, separates them. A
 four-level panel shows a light track behind the progress; a one-bit panel draws
 a thin outline instead. The component uses the largest circle in its rectangle
 and returns false when the value no longer fits.
@@ -119,9 +184,10 @@ the same dot with `DrawMark`.
 
 ## Which plugins use it
 
-[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget.
+[`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget, `Values` for
+its value lists and the graphic scale for its flow diagram.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
-[`weather`](../plugins/weather.md) uses `DrawHero` and `DrawTrend`.
+[`weather`](../plugins/weather.md) uses `DrawHero`, `DrawTrend` and `Values`.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring
 style, `DrawProgressRing`.
 The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
@@ -133,10 +199,11 @@ header gauges on one side, the battery of the flow diagram on the other.
 lists. [`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
 secondary ink. [`prusalink`](../plugins/prusalink.md) uses the scale, the
 progress ring, the meter and the secondary ink.
+[`vicare`](../plugins/vicare.md) uses the scale and `Values`.
 [`calendar`](../plugins/calendar.md) uses the scale in the agenda and the week
 view; the month grid stays custom. [`timetable`](../plugins/timetable.md) uses
-the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the
-scale for its reading, graph and value rows. Its trend arrows, target band and
+the scale for its week grid. [`dexcom`](../plugins/dexcom.md) uses the scale,
+`Values` and its graph. Its trend arrows, target band and
 child-friendly smileys stay custom
 ([ADR 0176](../adr/0176-child-friendly-signs.md)).
 [`unifi`](../plugins/unifi.md) uses `Tiles` for its network status and
@@ -166,20 +233,25 @@ draws no selection, because the tap names the option.
 
 ## What the design language does not change
 
-- The protocol and its version stay unchanged. This is a Go SDK package.
+- The design language stays a Go SDK package. Protocol 11 passes the layout to it.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
-- A page keeps its `padding`, `rule` and `text_px` in points.
+- The display type's text scale supplies `body_px`, `padding_px` and `rule_px`. Neither a page nor a cell overrides them ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 
 ## Decisions
 
 [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md) (the
 design language, extended by [ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)
-with `Tiny`) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
-[0050](../adr/0050-physical-scaling-by-display-ppi.md) (points and ppi) ·
+with `Tiny`) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
+values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
+[0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) ·
 [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (the action view), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the selection), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (the active option) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·
 [0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) ·
 [0166](../adr/0166-a-shared-battery-gauge.md) (the shared battery gauge) ·
-[0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark).
+[0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark) ·
+[0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
+[0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
+[0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
+[0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).

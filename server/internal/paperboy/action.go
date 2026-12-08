@@ -318,7 +318,7 @@ func (s *Server) resolveWidgetActions(ctx context.Context, cfg *Config, d *Devic
 			}
 		}
 		req := plugin.Request{Version: plugin.Version, Language: cfg.Language, Timezone: cfg.timezoneName(),
-			Now: now, Page: plugin.PageInfo{Width: prof.Width, Height: prof.Height, PPI: prof.PPI},
+			Now: now, Page: plugin.PageInfo{Width: prof.Width, Height: prof.Height},
 			Device: &plugin.DeviceInfo{ID: d.ID, Hardware: s.hardwareOf(d)}, Actions: calls}
 		if modern {
 			got, err := s.widgets.ActionOptions(ctx, name, req)
@@ -457,7 +457,7 @@ func (x *syncSession) runWidgetAction() {
 	defer cancel()
 	prof := x.cfg.Profiles[x.d.Profile]
 	req := plugin.Request{Version: plugin.Version, Language: x.cfg.Language, Timezone: x.cfg.timezoneName(),
-		Now: x.now, Page: plugin.PageInfo{Width: prof.Width, Height: prof.Height, PPI: prof.PPI},
+		Now: x.now, Page: plugin.PageInfo{Width: prof.Width, Height: prof.Height},
 		Device:  &plugin.DeviceInfo{ID: x.d.ID, Hardware: x.s.hardwareOf(x.d)},
 		Actions: []plugin.ActionCall{{Action: x.invoke.Action, Args: x.invoke.Args}}}
 	out, err := x.s.widgets.Invoke(ctx, x.invoke.Plugin, req)

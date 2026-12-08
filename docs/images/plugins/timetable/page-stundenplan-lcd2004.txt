@@ -1,4 +1,4 @@
 Stundenplan         
-08:00 Englisch      
-08:45 Biologie      
-09:45 Chemie        
+08:00 Bio           
+08:45 Chemie        
+09:45 2x Mathe      

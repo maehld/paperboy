@@ -30,12 +30,12 @@
 // Plugins written in Go implement Handler, call Serve and draw with
 // pkg/render, so widgets share the fonts and gray levels of Paperboy.
 //
-// Physical sizes (ADR 0050): every render request carries the display's pixel
-// density in page.ppi, and each widget's style holds the page's padding, rule
-// and base text height already converted to pixels. Widgets size their texts
-// relative to Request.TextPx and convert other physical sizes with
-// Request.PtPx and Request.MMPx, so a widget looks the same on a small dense
-// panel and a large coarse one. Text displays get neither.
+// Layout (ADR 0208): every render request carries each widget's native cell
+// and a logical layout with the base text, padding and rule width. The
+// request carries no ppi. Widgets size their texts relative to
+// Request.TextPx(w) and draw their lines from Layout.RulePx, so two panels of
+// the same size and text scale draw the same widget. A text display sends no
+// layout.
 //
 // State (ADR 0081): a plugin keeps what it needs between restarts as JSON.
 // Right after configure Paperboy sends one "state" request with the stored
@@ -46,10 +46,11 @@
 //
 // Compatibility: the protocol changes only with a version and an ADR. Version
 // 8 removed the text action; version 9 adds the schedule event, the enum value
-// type and removes plan conditions. Otherwise it grows additively. Paperboy
-// accepts every plugin that speaks at least MinVersion, ignores fields it does
-// not know, and a new version may add fields and actions without changing the
-// meaning of the existing ones.
+// type and removes plan conditions; version 11 replaces the style block with
+// the logical layout. Otherwise it grows additively. Paperboy accepts every
+// plugin that speaks at least MinVersion, ignores fields it does not know, and
+// a new version may add fields and actions without changing the meaning of the
+// existing ones.
 //
 // Environment: a plugin process sees PAPERBOY_LANGUAGE and PAPERBOY_TIMEZONE,
 // and it runs in the plugins directory.
@@ -87,19 +88,21 @@ import (
 // ActionText, the Texter interface, Result.lines, WidgetRequest.scroll and the
 // text display kind of a widget are gone. Version 9 (ADR 0126, 0127) adds the
 // inbound schedule event, the enum value type and the labels a text cell may
-// carry, and removes the conditions request and describe.conditions. A plugin
-// below 8 is still accepted while it serves values, because nothing asks it
-// for text; Paperboy sends a schedule only to a plugin that reports version 9
-// or newer. The device status inside server_status grows without a version
-// change, because only the built-in plugin receives it (ADR 0115, 0163).
+// carry, and removes the conditions request and describe.conditions. Version
+// 10 (ADR 0165) adds the complete action options with an active flag. Version
+// 11 (ADR 0208) replaces the style block with the logical layout block and
+// removes page.ppi. The device status inside server_status grows without a
+// version change, because only the built-in plugin receives it (ADR 0115,
+// 0163).
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 10
+const Version = 11
 
-// MinVersion is the oldest protocol Paperboy accepts. Version 5 is the cut
-// that introduced state and blobs; from here on the protocol grows additively,
-// so a newer plugin is accepted too (ADR 0081).
-const MinVersion = 5
+// MinVersion is the oldest protocol Paperboy accepts. Version 11 is a cut, not
+// an addition: it removes the style block, so a plugin built for version 10 or
+// older cannot draw for the logical layout. Rebuild every plugin against this
+// SDK (ADR 0208).
+const MinVersion = 11
 
 // Actions of a request.
 const (
@@ -228,32 +231,46 @@ type BatteryStatus struct {
 	Level    string   `json:"level,omitempty"` // "", warn or critical
 }
 
-// Style carries the page's look so widgets match each other. Paperboy
-// configures it in points and sends it converted to pixels with the
-// display's PPI (ADR 0050); text displays get the zero value.
-type Style struct {
-	Padding int     `json:"padding"` // inner margin of a widget, px
-	Rule    int     `json:"rule"`    // width of separator lines, px, at least 1
-	TextPx  float64 `json:"text_px"` // base text height, px
+// CellSize is the native size of a widget cell in panel pixels.
+type CellSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// Units is the text budget of a cell in base-text cells. A widget that wants
+// to fill a cell with rows or columns reads this instead of a density.
+type Units struct {
+	Columns int `json:"columns"`
+	Rows    int `json:"rows"`
+}
+
+// Layout carries the page's logical layout so widgets match each other
+// (ADR 0208). One logical pixel is one panel pixel. The request carries no
+// ppi; a widget sizes its text from BodyPx and its lines from PaddingPx and
+// RulePx.
+type Layout struct {
+	Cell      CellSize `json:"cell"`
+	BodyPx    float64  `json:"body_px"`    // base text height, px
+	PaddingPx int      `json:"padding_px"` // inner margin of a widget, px
+	RulePx    int      `json:"rule_px"`    // separator line width, px, at least 1
+	Units     Units    `json:"units"`      // text budget in base-text cells
 }
 
 // PageInfo describes the page a widget is drawn for.
 type PageInfo struct {
-	Title  string  `json:"title,omitempty"`
-	Number int     `json:"number"` // 1-based position in the plan rule
-	Count  int     `json:"count"`
-	Width  int     `json:"width"`         // pixels or columns of the whole display
-	Height int     `json:"height"`        // pixels or rows of the whole display
-	PPI    float64 `json:"ppi,omitempty"` // pixels per inch; set for image displays, omitted for text displays
+	Title  string `json:"title,omitempty"`
+	Number int    `json:"number"` // 1-based position in the plan rule
+	Count  int    `json:"count"`
+	Width  int    `json:"width"`  // pixels or columns of the whole display
+	Height int    `json:"height"` // pixels or rows of the whole display
 }
 
-// WidgetRequest asks for one widget in an exact size in pixels.
+// WidgetRequest asks for one widget in an exact cell with the page's logical
+// layout. The cell's native size lives in Layout.Cell.
 type WidgetRequest struct {
 	Widget string         `json:"widget"`
-	Width  int            `json:"width"`
-	Height int            `json:"height"`
+	Layout Layout         `json:"layout"`
 	Args   map[string]any `json:"args,omitempty"`
-	Style  Style          `json:"style"`
 }
 
 // ActionCall is one concrete action: the plugin's action name without the
@@ -967,10 +984,10 @@ func renderOne(h Handler, req *Request, w WidgetRequest) (res Result) {
 			res = Result{Error: fmt.Sprintf("panic: %v", r)}
 		}
 	}()
-	if w.Width < 1 || w.Height < 1 || w.Width > 4096 || w.Height > 4096 {
+	if w.Layout.Cell.Width < 1 || w.Layout.Cell.Height < 1 || w.Layout.Cell.Width > 4096 || w.Layout.Cell.Height > 4096 {
 		return Result{Error: "invalid size"}
 	}
-	canvas := render.NewCanvas(w.Width, w.Height, req.Levels)
+	canvas := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, req.Levels)
 	if err := h.Render(req, w, canvas); err != nil {
 		return Result{Error: err.Error()}
 	}
@@ -991,7 +1008,7 @@ var ErrTooSmall = errors.New("cell too small")
 
 // TooSmall reports that w's cell is too small for the widget.
 func TooSmall(w WidgetRequest) error {
-	return fmt.Errorf("%w: %dx%d", ErrTooSmall, w.Width, w.Height)
+	return fmt.Errorf("%w: %dx%d", ErrTooSmall, w.Layout.Cell.Width, w.Layout.Cell.Height)
 }
 
 // Location returns the request's timezone, or the local one.
@@ -1004,23 +1021,15 @@ func (r *Request) Location() *time.Location {
 	return time.Local
 }
 
-// TextPx is the base text height in pixels for a widget, from the page style
-// (ADR 0050). Widgets size their texts relative to it so that neighbouring
-// widgets match; 16 when no style is set (text displays, tests).
+// TextPx is the base text height in pixels for a widget, from the logical
+// layout (ADR 0208). Widgets size their texts relative to it so that
+// neighbouring widgets match; 16 when no layout is set (tests).
 func (r *Request) TextPx(w WidgetRequest) float64 {
-	if w.Style.TextPx <= 0 {
+	if w.Layout.BodyPx <= 0 {
 		return 16
 	}
-	return w.Style.TextPx
+	return w.Layout.BodyPx
 }
-
-// PtPx converts points (1/72 inch) to pixels with the display's PPI. Without
-// a PPI (text displays) it returns 0.
-func (r *Request) PtPx(pt float64) float64 { return pt * r.Page.PPI / 72 }
-
-// MMPx converts millimetres to pixels with the display's PPI. Without a PPI
-// (text displays) it returns 0.
-func (r *Request) MMPx(mm float64) float64 { return mm * r.Page.PPI / 25.4 }
 
 // Lang returns "de" or "en".
 func (r *Request) Lang() string {

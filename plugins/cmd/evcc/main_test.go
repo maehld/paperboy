@@ -66,11 +66,12 @@ func newTestPlugin(t *testing.T) (*evcc, *plugin.Request) {
 
 func TestWidgets(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}
 	for _, levels := range []int{4, 16} {
 		for _, name := range []string{"site", "loadpoint", "forecast", "values"} {
 			img := render.NewCanvas(400, 200, levels)
-			if err := e.Render(req, plugin.WidgetRequest{Widget: name, Width: 400, Height: 200, Style: style}, img); err != nil {
+			w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+				Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}
+			if err := e.Render(req, w, img); err != nil {
 				t.Fatalf("%s with %d levels: %v", name, levels, err)
 			}
 			if !hasInk(img) {
@@ -78,7 +79,9 @@ func TestWidgets(t *testing.T) {
 			}
 		}
 	}
-	if err := e.Render(req, plugin.WidgetRequest{Widget: "loadpoint", Width: 10, Height: 10, Args: map[string]any{"index": 3.0}},
+	if err := e.Render(req, plugin.WidgetRequest{Widget: "loadpoint",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}},
+		Args:   map[string]any{"index": 3.0}},
 		render.NewCanvas(10, 10, 2)); err == nil {
 		t.Error("unknown loadpoint accepted")
 	}
@@ -104,6 +107,60 @@ func TestWidgets(t *testing.T) {
 	}
 }
 
+// inkBands returns the vertical runs of ink in r, so a test can tell a label
+// above a value from a single centered value.
+func inkBands(img *image.Paletted, r image.Rectangle) [][2]int {
+	var bands [][2]int
+	top := -1
+	white := uint8(len(img.Palette) - 1)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		row := false
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				row = true
+				break
+			}
+		}
+		if row && top < 0 {
+			top = y
+		}
+		if !row && top >= 0 {
+			bands = append(bands, [2]int{top, y})
+			top = -1
+		}
+	}
+	if top >= 0 {
+		bands = append(bands, [2]int{top, r.Max.Y})
+	}
+	return bands
+}
+
+// The Sticky Übersicht gives each site tile 190 x 75 px. The reduced internal
+// gap keeps a Tiny label above a larger value in every tile.
+func TestSiteStickyOverviewKeepsLabels(t *testing.T) {
+	e, req := newTestPlugin(t)
+	img := render.NewCanvas(400, 171, 4)
+	w := plugin.WidgetRequest{Widget: "site",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 171}, PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28},
+		Args:   map[string]any{"columns": 2}}
+	if err := e.Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	const cw, ch, gap = 200, 85, 5
+	for i := 0; i < 4; i++ {
+		cell := image.Rect(i%2*cw, i/2*ch, (i%2+1)*cw, (i/2+1)*ch).Inset(gap)
+		bands := inkBands(img, cell)
+		if len(bands) < 2 {
+			t.Fatalf("tile %d: %d ink bands, want a label and a value", i, len(bands))
+		}
+		label := bands[0][1] - bands[0][0]
+		value := bands[1][1] - bands[1][0]
+		if label >= value {
+			t.Errorf("tile %d: label band %d px, value band %d px; want a smaller label", i, label, value)
+		}
+	}
+}
+
 func TestConfigure(t *testing.T) {
 	e := &evcc{}
 	for _, bad := range []plugin.Values{{}, {"url": "evcc:7070"}, {"url": "http://evcc", "refresh": "1s"}, {"url": "http://evcc", "token": "x"}} {
@@ -125,10 +182,11 @@ func hasInk(img *image.Paletted) bool {
 // A cell without room is reported, so Paperboy draws its notice.
 func TestTooSmallCell(t *testing.T) {
 	e, req := newTestPlugin(t)
-	style := plugin.Style{Padding: 8, Rule: 1, TextPx: 28.8}
 	for _, name := range []string{"site", "flow", "balance", "loadpoint", "forecast", "history", "chart", "values"} {
 		img := render.NewCanvas(10, 10, 2)
-		err := e.Render(req, plugin.WidgetRequest{Widget: name, Width: 10, Height: 10, Style: style}, img)
+		w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 10, Height: 10}, PaddingPx: 8, RulePx: 1, BodyPx: 28.8}}
+		err := e.Render(req, w, img)
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s in a 10x10 cell: error = %v, want ErrTooSmall", name, err)
 		}

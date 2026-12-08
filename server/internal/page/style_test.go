@@ -8,68 +8,126 @@ import (
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 
-func TestStyleScalesWithPPI(t *testing.T) {
-	e1001 := Display{Width: 800, Height: 480, PPI: 125}
-	sticky := Display{Width: 800, Height: 480, PPI: 236}
-	a, b := DefaultStyle(e1001), DefaultStyle(sticky)
-	// 16 pt, 4.5 pt and 0.6 pt at 125 PPI: about the look before ADR 0050.
-	if !near(a.TextPx, 16*125.0/72) || a.Padding != 8 || a.Rule != 1 {
-		t.Fatalf("e1001: %+v", a)
-	}
-	if !near(b.TextPx, 16*236.0/72) || b.Padding != 15 || b.Rule != 2 {
-		t.Fatalf("sticky: %+v", b)
-	}
-	// Physically equal: the denser panel gets proportionally more pixels.
-	if !near(b.TextPx/a.TextPx, 236.0/125) {
-		t.Fatalf("text does not scale with the PPI: %v %v", a.TextPx, b.TextPx)
+// TestTextScaleDerivesLayout checks the logical layout of ADR 0208: a 16 px
+// base text, padding and rule from the scale, and no ppi.
+func TestTextScaleDerivesLayout(t *testing.T) {
+	for _, tc := range []struct {
+		scale               float64
+		text, padding, rule int
+		columns, rows       int
+	}{
+		{1, 16, 4, 1, 24, 14},  // 380 / 16, 460 / 16
+		{2.5, 40, 11, 2, 9, 5}, // 378 / 40, 218 / 40
+		{5, 80, 22, 3, 4, 2},   // 356 / 80, 196 / 80
+	} {
+		height := 480
+		if tc.scale == 5 {
+			height = 1404
+		}
+		d := Display{Width: 800, Height: height, TextScale: tc.scale}
+		if got := d.textPx(); got != float64(tc.text) {
+			t.Errorf("scale %g: text %v, want %d", tc.scale, got, tc.text)
+		}
+		if got := d.paddingPx(); got != tc.padding {
+			t.Errorf("scale %g: padding %d, want %d", tc.scale, got, tc.padding)
+		}
+		if got := d.rulePx(); got != tc.rule {
+			t.Errorf("scale %g: rule %d, want %d", tc.scale, got, tc.rule)
+		}
+		layout := LayoutFor(d, 400, 240)
+		if layout.Units.Columns != tc.columns || layout.Units.Rows != tc.rows {
+			t.Errorf("scale %g: units %dx%d, want %dx%d", tc.scale,
+				layout.Units.Columns, layout.Units.Rows, tc.columns, tc.rows)
+		}
 	}
 }
 
-func TestStyleCapsTextOnTinyDisplays(t *testing.T) {
-	// 16 pt at 300 PPI would be 66.7 px, more than 0.12 of 200 px.
-	s := DefaultStyle(Display{Width: 300, Height: 200, PPI: 300})
-	if !near(s.TextPx, 24) {
-		t.Fatalf("text_px %v, want the cap 24", s.TextPx)
+// TestLayoutUnitsMatchTheSpike uses the example of the display-scale spike:
+// a 400 × 240 cell at body 20 and padding 6 has 19 × 11 base-text cells.
+func TestLayoutUnitsMatchTheSpike(t *testing.T) {
+	layout := LayoutFor(Display{Height: 480, TextScale: 1.25}, 400, 240)
+	if !near(layout.BodyPx, 20) || layout.PaddingPx != 6 || layout.RulePx != 1 {
+		t.Fatalf("layout = %+v", layout)
+	}
+	if layout.Units.Columns != 19 || layout.Units.Rows != 11 {
+		t.Fatalf("units = %+v, want 19 × 11", layout.Units)
 	}
 }
 
-func TestStyleRuleAtLeastOnePixel(t *testing.T) {
-	if s := DefaultStyle(Display{Width: 100, Height: 100, PPI: 40}); s.Rule != 1 {
-		t.Fatalf("rule %d at 40 PPI", s.Rule)
+func TestTextScaleCapsTheBaseText(t *testing.T) {
+	// 16 × 5 = 80 px, more than 0.12 of 200 px.
+	d := Display{Width: 400, Height: 200, TextScale: 5}
+	if got := d.textPx(); got != 24 {
+		t.Fatalf("text %v, want the cap 24", got)
+	}
+	if got := d.paddingPx(); got != 7 {
+		t.Fatalf("padding %d, want 7", got)
+	}
+	if got := d.rulePx(); got != 1 {
+		t.Fatalf("rule %d, want 1", got)
 	}
 }
 
-func TestStyleInPointsFromPage(t *testing.T) {
+func TestMinimumTextAndRule(t *testing.T) {
+	d := Display{Width: 100, Height: 30, TextScale: 0.5}
+	if got := d.textPx(); got != 8 {
+		t.Fatalf("text %v, want the minimum 8", got)
+	}
+	if got := d.paddingPx(); got != 2 {
+		t.Fatalf("padding %d, want the minimum 2", got)
+	}
+	if got := d.rulePx(); got != 1 {
+		t.Fatalf("rule %d, want the minimum 1", got)
+	}
+}
+
+func TestStatusBarFollowsTheScale(t *testing.T) {
+	tmpl := &Template{}
+	d := Display{Width: 800, Height: 480, TextScale: 2,
+		StatusBar: &StatusBar{Height: 24}}
+	if got := tmpl.statusBarHeight(d); got != 48 {
+		t.Fatalf("status bar %d px, want 48", got)
+	}
+	layout := tmpl.chromeLayout(d, 800, 48)
+	if !near(layout.BodyPx, 32) || layout.PaddingPx != 9 || layout.RulePx != 1 {
+		t.Fatalf("chrome layout = %+v", layout)
+	}
+}
+
+func TestDividerTrueUsesTheRule(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(`
 kind: image
-grid: [1, 2]
-style: { padding: 9, rule: 1.5, text_size: 12 }
-cells:
-  - { widget: a/b }
-  - { at: [0, 1], widget: a/c, style: { text_size: 24, padding: 0 } }
+grid: [1, 1]
+style: { divider: true }
+cells: [{ widget: a/b }]
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Display{Width: 800, Height: 960, PPI: 144} // 2 px per pt
-	s0, s1 := tmpl.pluginStyle(tmpl.Cells[0], d), tmpl.pluginStyle(tmpl.Cells[1], d)
-	if s0.Padding != 18 || s0.Rule != 3 || !near(s0.TextPx, 24) {
-		t.Fatalf("page style: %+v", s0)
+	if !tmpl.Style.Divider.On {
+		t.Fatalf("divider: %+v", tmpl.Style.Divider)
 	}
-	if s1.Padding != 0 || s1.Rule != 3 || !near(s1.TextPx, 48) {
-		t.Fatalf("cell override: %+v", s1)
+	if got := tmpl.dividerPx(Display{Width: 800, Height: 480, TextScale: 2.5}); got != 2 {
+		t.Fatalf("divider %d px, want 2", got)
 	}
 }
 
-func TestParseRejectsFractionalTextSize(t *testing.T) {
-	for _, style := range []string{"{ text_size: 0.06 }", "{ text_size: 200 }", "{ padding: -1 }"} {
+func TestNumericDividerNeedsFormat5(t *testing.T) {
+	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\nstyle: { divider: 1.5 }\ncells: [{ widget: a/b }]\n"))
+	if err == nil || !strings.Contains(err.Error(), "format 5") {
+		t.Fatalf("numeric divider: %v", err)
+	}
+}
+
+func TestPointStyleFieldsNeedFormat5(t *testing.T) {
+	for _, style := range []string{"{ padding: 4.5 }", "{ rule: 0.6 }", "{ text_size: 16 }"} {
 		_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\nstyle: " + style + "\ncells: [{widget: a/b}]\n"))
 		if err == nil {
 			t.Errorf("%s accepted", style)
 		}
 	}
-	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\ncells: [{widget: a/b, style: { text_size: 0.06 }}]\n"))
-	if err == nil || !strings.Contains(err.Error(), "points") {
-		t.Fatalf("fraction in a cell: %v", err)
+	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\ncells: [{widget: a/b, style: { text_size: 12 }}]\n"))
+	if err == nil {
+		t.Fatal("a cell style was accepted in format 5")
 	}
 }

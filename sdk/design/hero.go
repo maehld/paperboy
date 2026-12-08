@@ -18,11 +18,14 @@ type Hero struct {
 	Details []string
 	// Note is one emphasized line below the details, for a warning or the
 	// next event.
-	Note  string
-	Icon  *render.Mask
-	Meter *Meter
-	Align render.Align
-	Rule  int
+	Note string
+	// KeepCaption keeps the caption and the note on a short cell. The hero
+	// shrinks below its usual floor instead of dropping either.
+	KeepCaption bool
+	Icon        *render.Mask
+	Meter       *Meter
+	Align       render.Align
+	Rule        int
 }
 
 // heroFitFloor is the smallest share of a role a hero may use while optional
@@ -73,6 +76,14 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 			return drawHero(dst, textR, h, p)
 		}
 	}
+	// A hero that keeps its caption holds the condition and the note. When
+	// only they and the value remain, it shrinks below its usual floor
+	// instead of dropping a line.
+	if h.KeepCaption && h.Caption != "" && h.Note != "" {
+		if p, ok := planHeroFloor(h, textR, s, 0, true, true, 0); ok {
+			return drawHero(dst, textR, h, p)
+		}
+	}
 	if h.Caption != "" {
 		if p, ok := planHero(h, textR, s, 0, false, h.Note != ""); ok {
 			return drawHero(dst, textR, h, p)
@@ -88,6 +99,13 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 
 // planHero resolves a hero with the given number of details.
 func planHero(h Hero, r image.Rectangle, s Scale, details int, caption, note bool) (heroPlan, bool) {
+	return planHeroFloor(h, r, s, details, caption, note, heroFitFloor)
+}
+
+// planHeroFloor is planHero with an explicit share below which the hero drops
+// an optional line. A floor of zero keeps the caption and the note and shrinks
+// the type instead.
+func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, note bool, floor float64) (heroPlan, bool) {
 	details = max(min(details, len(h.Details)), 0)
 	caption = caption && h.Caption != ""
 	note = note && h.Note != ""
@@ -144,11 +162,23 @@ func planHero(h Hero, r image.Rectangle, s Scale, details int, caption, note boo
 	}
 	p, total := layout(s)
 	cur := s
-	for i := 0; i < 3 && total > r.Dy(); i++ {
-		f := float64(r.Dy()) / float64(total)
+	for i := 0; i < 8; i++ {
+		f := 1.0
+		if total > r.Dy() {
+			f = float64(r.Dy()) / float64(total)
+		}
+		// A mandatory line that is wider than the cell shrinks the type
+		// too. The details are checked after the fit: an optional line
+		// drops before it gets an ellipsis.
+		if w := heroWidth(h, cur, caption, note); w > r.Dx() {
+			f = min(f, float64(r.Dx())/float64(w))
+		}
+		if f >= 1 {
+			break
+		}
 		// Drop content before the type falls below the floor. A shorter
 		// hero reads better than a page of tiny details.
-		if f < heroFitFloor && (details > 0 || caption || note) {
+		if f < floor && (details > 0 || caption || note) {
 			return heroPlan{}, false
 		}
 		cur = cur.Scaled(f)
@@ -157,8 +187,36 @@ func planHero(h Hero, r image.Rectangle, s Scale, details int, caption, note boo
 	if total <= 0 || total > r.Dy() || p.s.Hero < render.MinSize {
 		return heroPlan{}, false
 	}
+	if heroWidth(h, p.s, caption, note) > r.Dx() {
+		return heroPlan{}, false
+	}
+	for i := 0; i < details; i++ {
+		if render.Measure(h.Details[i], p.s.Detail, false) > r.Dx() {
+			return heroPlan{}, false
+		}
+	}
 	p.top = r.Min.Y + (r.Dy()-total)/2
 	return p, true
+}
+
+// heroWidth is the width of the longest line a hero must draw: the label, the
+// value with its unit, the caption and the note. The details are optional and
+// do not shrink the type.
+func heroWidth(h Hero, s Scale, caption, note bool) int {
+	w := 0
+	if h.Label != "" {
+		w = max(w, render.Measure(h.Label, s.Detail, true))
+	}
+	if h.Value != "" {
+		w = max(w, valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0))
+	}
+	if caption && h.Caption != "" {
+		w = max(w, render.Measure(h.Caption, s.Detail, false))
+	}
+	if note && h.Note != "" {
+		w = max(w, render.Measure(h.Note, s.Detail, true))
+	}
+	return w
 }
 
 // drawHero draws a resolved hero.
