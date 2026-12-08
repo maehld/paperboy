@@ -345,15 +345,16 @@ func TestTallyMarks(t *testing.T) {
 }
 
 func TestTallyLayout(t *testing.T) {
-	if p, ok := tallyLayout(6, image.Rect(0, 0, 400, 200), 1); !ok {
+	s := design.NewScale(16, 200)
+	if p, ok := tallyLayout(6, image.Rect(0, 0, 400, 200), 1, s); !ok {
 		t.Fatal("six groups do not fit a 400x200 cell")
-	} else if p.rows*p.cols < 6 || p.height < minMarkHeight {
+	} else if p.rows*p.cols < 6 || p.height < minMarkHeight(s) {
 		t.Errorf("plan %+v", p)
 	}
-	if _, ok := tallyLayout(6, image.Rect(0, 0, 20, 10), 1); ok {
+	if _, ok := tallyLayout(6, image.Rect(0, 0, 20, 10), 1, s); ok {
 		t.Error("six groups fit a 20x10 cell")
 	}
-	if _, ok := tallyLayout(0, image.Rect(0, 0, 100, 100), 1); ok {
+	if _, ok := tallyLayout(0, image.Rect(0, 0, 100, 100), 1, s); ok {
 		t.Error("no groups were laid out")
 	}
 }
@@ -408,7 +409,7 @@ func TestRenderMarks(t *testing.T) {
 	if !same(paint(styleMarks, "2026-12-04"), paint(styleText, "2026-12-04")) {
 		t.Error("the target day did not fall back to the number")
 	}
-	if drawTally(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), 12, 1) {
+	if drawTally(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), 12, 1, design.NewScale(16, 10)) {
 		t.Error("twelve marks fit a 20x10 cell")
 	}
 }
@@ -494,6 +495,214 @@ func TestRenderRingAtANonIntegerBody(t *testing.T) {
 	// The one-bit ring draws its outline at the top of the largest circle.
 	if img.ColorIndexAt(400, 12) != 0 {
 		t.Error("the ring was not drawn after the header made room for it")
+	}
+}
+
+// The branch thresholds follow the body text: each share reproduces the former
+// absolute pixel at a body of 16 px and keeps the same share at 32 px.
+func TestMinimumsFollowTheBody(t *testing.T) {
+	small := design.NewScale(16, 240)
+	large := design.NewScale(32, 480)
+	for _, c := range []struct {
+		name string
+		got  int
+		want int
+	}{
+		{"bar at 100 %", barHeight(16, 1), 6},
+		{"bar at 200 %", barHeight(32, 2), 11},
+		{"bar at a small body", barHeight(10, 1), 4},
+		{"bar at a body of 20", barHeight(20, 1), 7},
+		{"label room at 100 %", bodyPx(16, labelRoomShare), 6},
+		{"label room at 200 %", bodyPx(32, labelRoomShare), 12},
+		{"layout floor at 100 %", int(minText(small)), 6},
+		{"layout floor at 200 %", int(minText(large)), 12},
+		{"mark height at 100 %", minMarkHeight(small), 14},
+		{"mark height at 200 %", minMarkHeight(large), 28},
+		{"ring at 100 %", design.MinRingDiameter(small), 56},
+		{"ring at 200 %", design.MinRingDiameter(large), 112},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %d px, want %d", c.name, c.got, c.want)
+		}
+	}
+}
+
+// TestInlineLabelNeedsBodyRoom keeps the label out of a cell with only 10 px
+// beside the value at body 32. The former 6 px floor would have drawn it.
+func TestInlineLabelNeedsBodyRoom(t *testing.T) {
+	s := design.NewScale(32, 0)
+	value, gap := "34 Tage", 8
+	size := math.Min(s.Title, 32*0.9)
+	r := image.Rect(0, 0, render.Measure(value, size, true)+gap+10, 32)
+	painted := func(label string) *image.Paletted {
+		img := render.NewCanvas(r.Dx(), r.Dy(), 2)
+		drawInline(img, r, label, value, s, gap)
+		return img
+	}
+	if !bytes.Equal(painted("Weihnachten").Pix, painted("").Pix) {
+		t.Error("the inline label drew in 10 px of room at body 32")
+	}
+}
+
+// TestMarksFallBackInAShortCellAtBothScales keeps the number in a cell that
+// has no room for a row of its own. The strokes need 0.875 × Body, so a main
+// area of 20 px still keeps the number at 200 %; the former fixed 14 px floor
+// would have drawn the marks there.
+func TestMarksFallBackInAShortCellAtBothScales(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 16, 12, 0, loc)
+	scales := []struct {
+		name      string
+		w, h      int
+		body      float64
+		pad, rule int
+	}{
+		{"100 %", 120, 26, 16, 8, 1},
+		{"200 %", 240, 52, 32, 16, 2},
+	}
+	for _, sc := range scales {
+		t.Run(sc.name, func(t *testing.T) {
+			paint := func(style string) *image.Paletted {
+				req, w := request(t, now, map[string]any{
+					"date": "2026-12-31", "style": style,
+				})
+				req.Levels = 2
+				w.Layout = plugin.Layout{
+					Cell:      plugin.CellSize{Width: sc.w, Height: sc.h},
+					BodyPx:    sc.body,
+					PaddingPx: sc.pad,
+					RulePx:    sc.rule,
+				}
+				img := render.NewCanvas(sc.w, sc.h, req.Levels)
+				if err := (countdown{}).Render(req, w, img); err != nil {
+					t.Fatalf("%s: %v", style, err)
+				}
+				return img
+			}
+			if !bytes.Equal(paint(styleMarks).Pix, paint(styleText).Pix) {
+				t.Error("the marks did not fall back to the number")
+			}
+		})
+	}
+}
+
+// TestPassedTextKeepsTheSameBranchInAShortCell draws a passed countdown in a
+// 5 px main area at 100 % and a 10 px main area at 200 %. Both stay empty: the
+// layout floor follows the body text, so the 200 % cell does not draw the value
+// that the 100 % cell drops.
+func TestPassedTextKeepsTheSameBranchInAShortCell(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 16, 12, 0, loc)
+	scales := []struct {
+		name      string
+		w, h      int
+		body      float64
+		pad, rule int
+	}{
+		{"100 %", 400, 21, 16, 8, 1},
+		{"200 %", 800, 42, 32, 16, 2},
+	}
+	for _, sc := range scales {
+		t.Run(sc.name, func(t *testing.T) {
+			req, w := request(t, now, map[string]any{"date": "2026-12-01"})
+			req.Levels = 2
+			w.Layout = plugin.Layout{
+				Cell:      plugin.CellSize{Width: sc.w, Height: sc.h},
+				BodyPx:    sc.body,
+				PaddingPx: sc.pad,
+				RulePx:    sc.rule,
+			}
+			img := render.NewCanvas(sc.w, sc.h, req.Levels)
+			if err := (countdown{}).Render(req, w, img); err != nil {
+				t.Fatal(err)
+			}
+			if rectHasInk(img, img.Rect) {
+				t.Error("the passed text drew in a main area below the layout floor")
+			}
+		})
+	}
+}
+
+// meterInk reports whether a row below the middle has ink at both inner edges.
+// Only the full-width bar does that; the target date is right-aligned and the
+// ring and the marks stay centred.
+func meterInk(img *image.Paletted, inner image.Rectangle) bool {
+	white := uint8(len(img.Palette) - 1)
+	for y := inner.Min.Y + inner.Dy()/2; y < inner.Max.Y; y++ {
+		if img.ColorIndexAt(inner.Min.X, y) != white && img.ColorIndexAt(inner.Max.X-1, y) != white {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRenderScalesWithTheBody renders the same countdown on an 800 × 480 page
+// at 100 % and on a 1600 × 960 page at 200 %. The doubled cell keeps the
+// header, the bar, the marks, the ring and the target date, so no absolute
+// threshold changes a branch between the two scales.
+func TestRenderScalesWithTheBody(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 16, 12, 0, loc)
+	scales := []struct {
+		name         string
+		pageW, pageH int
+		w, h         int
+		body         float64
+		pad, rule    int
+	}{
+		{"100 % on 800 × 480", 800, 480, 400, 120, 16, 8, 1},
+		{"200 % on 1600 × 960", 1600, 960, 800, 240, 32, 16, 2},
+	}
+	for _, sc := range scales {
+		t.Run(sc.name, func(t *testing.T) {
+			paint := func(style string) *image.Paletted {
+				req, w := request(t, now, map[string]any{
+					"label": "Weihnachten", "date": "2026-12-31", "since": "2026-12-01", "style": style,
+				})
+				req.Levels = 2
+				req.Page = plugin.PageInfo{Width: sc.pageW, Height: sc.pageH}
+				w.Layout = plugin.Layout{
+					Cell:      plugin.CellSize{Width: sc.w, Height: sc.h},
+					BodyPx:    sc.body,
+					PaddingPx: sc.pad,
+					RulePx:    sc.rule,
+				}
+				img := render.NewCanvas(sc.w, sc.h, req.Levels)
+				if err := (countdown{}).Render(req, w, img); err != nil {
+					t.Fatalf("%s: %v", style, err)
+				}
+				return img
+			}
+			text, marks, ring := paint(styleText), paint(styleMarks), paint(styleRing)
+			if !rectHasInk(text, text.Rect) {
+				t.Fatal("the text style drew nothing")
+			}
+			// The ring and the marks keep their own drawing instead of the
+			// fallback to the number.
+			if bytes.Equal(marks.Pix, text.Pix) {
+				t.Error("the marks fell back to the number")
+			}
+			if bytes.Equal(ring.Pix, text.Pix) {
+				t.Error("the ring fell back to the number")
+			}
+			// The label sits at the top left and the target date at the bottom
+			// right of both cells.
+			if !rectHasInk(text, image.Rect(sc.pad, 0, sc.w/4, sc.h/8)) {
+				t.Error("the label is missing")
+			}
+			if !rectHasInk(ring, image.Rect(sc.w*3/4, sc.h-sc.h/8, sc.w-sc.pad, sc.h)) {
+				t.Error("the target date is missing")
+			}
+			// The bar spans the cell in the text and the marks style; the ring
+			// omits it.
+			inner := image.Rect(sc.pad, sc.pad, sc.w-sc.pad, sc.h-sc.pad)
+			if !meterInk(text, inner) || !meterInk(marks, inner) {
+				t.Error("the bar is missing")
+			}
+			if meterInk(ring, inner) {
+				t.Error("the ring kept the bar")
+			}
+		})
 	}
 }
 
