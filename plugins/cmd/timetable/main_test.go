@@ -537,11 +537,12 @@ func TestWeekScalesWithTheBody(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Six vertical lines bound the five day columns. The large grid doubles
-	// every spacing, so it shows the same columns.
+	// Five vertical lines bound the five day columns: the gutter boundary and
+	// the four inner day boundaries. The outer right edge stays open. The large
+	// grid doubles every spacing, so it shows the same columns.
 	sc := gridColumns(small, 480*27/100, 480*93/100)
 	lc := gridColumns(large, 960*27/100, 960*93/100)
-	if len(sc) != 6 || len(lc) != 6 {
+	if len(sc) != 5 || len(lc) != 5 {
 		t.Fatalf("column boundaries: 100 %% %v, 200 %% %v", sc, lc)
 	}
 	for i := 1; i < len(sc); i++ {
@@ -551,10 +552,11 @@ func TestWeekScalesWithTheBody(t *testing.T) {
 		}
 	}
 
-	// The top grid line and the two footer lines span the grid at both scales.
+	// The top grid line and the line above the footer span the grid at both
+	// scales. No line closes the footer.
 	sr := gridRows(small, 800*5/100, 800*99/100)
 	lr := gridRows(large, 1600*5/100, 1600*99/100)
-	if len(sr) != 3 || len(lr) != 3 {
+	if len(sr) != 2 || len(lr) != 2 {
 		t.Fatalf("horizontal lines: 100 %% %v, 200 %% %v", sr, lr)
 	}
 	for i := 1; i < len(sr); i++ {
@@ -590,6 +592,45 @@ func TestWeekScalesWithTheBody(t *testing.T) {
 		if !hasInk(shot.img, image.Rect(0, shot.h*94/100, shot.w, shot.h)) {
 			t.Errorf("%s: the footer is blank", shot.name)
 		}
+	}
+}
+
+// TestWeekOpenEdges guards the open outline: the grid draws no line at its
+// outer right edge and no line closes the footer at the bottom. The headings
+// above the first row line and the footer's vertical lines stay.
+func TestWeekOpenEdges(t *testing.T) {
+	p := configured(t)
+	now := at(t, 2026, 12, 7, 9, 0)
+	img, err := weekShot(t, p, now, 800, 420, 28, 8)
+	if err != "" {
+		t.Fatal(err)
+	}
+	b := img.Bounds()
+	cols := gridColumns(img, b.Dy()*30/100, b.Dy()*90/100)
+	if len(cols) != 5 {
+		t.Fatalf("column boundaries %v, want 5", cols)
+	}
+	// The boundaries are evenly spaced, so the last gap repeats once to the
+	// outer right edge that carries no line.
+	outer := cols[len(cols)-1] + (cols[len(cols)-1] - cols[len(cols)-2])
+	if outer >= b.Dx() {
+		t.Fatalf("outer edge %d outside the widget %v", outer, b)
+	}
+	if hasInk(img, image.Rect(outer, b.Dy()*30/100, outer+1, b.Dy())) {
+		t.Error("the outer right edge carries a line")
+	}
+	rows := gridRows(img, 8, outer)
+	if len(rows) == 0 {
+		t.Fatal("no horizontal lines")
+	}
+	bottom := b.Min.Y
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		if inkAt(img, cols[0], y) {
+			bottom = y
+		}
+	}
+	if last := rows[len(rows)-1]; bottom <= last {
+		t.Errorf("the footer ends on a line: bottom %d, last line %d", bottom, last)
 	}
 }
 
@@ -934,6 +975,11 @@ func TestRenderFreeColumn(t *testing.T) {
 	}
 	if ink == 0 {
 		t.Error("the free day column is blank")
+	}
+	// The free column is the last one, so it must not redraw the open right
+	// edge: the gutter boundary and the boundary between the two days stay.
+	if cols := gridColumns(img, b.Dy()*45/100, b.Dy()*85/100); len(cols) != 2 {
+		t.Errorf("column boundaries %v, want 2", cols)
 	}
 }
 

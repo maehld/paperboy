@@ -191,7 +191,8 @@ func weekRowGap(body float64) int {
 // shows "Frei" across the whole body. Today's heading is inverted, and the cell
 // of the current lesson is bold with a bar on its left. Adjacent equal subjects
 // span one cell when no break separates them; a break is a gray bar across the
-// grid.
+// grid. The outer right edge and the line below the footer stay open, like the
+// row lines that start left of the gutter.
 func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	area := img.Rect.Inset(w.Layout.PaddingPx)
 	body := req.TextPx(w)
@@ -322,10 +323,12 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		render.Text(img, p.shortDate(day), cx, top+2*lineH-int(size*0.25), render.Style{Size: size, Shrink: true}, colW-2, ink, render.Center)
 	}
 
-	// Grid lines, then the cells paint over the lines inside a merged run.
+	// Grid lines, then the cells paint over the lines inside a merged run. The
+	// outer right edge stays open, like the row lines that start left of the
+	// gutter.
 	render.HLine(img, area.Min.X, gridTop-1, x0+gridW, 1)
 	for r := 0; r < rows; r++ {
-		for i := 0; i <= n; i++ {
+		for i := 0; i < n; i++ {
 			render.VLine(img, x0+i*colW, ys[r], ys[r]+rowH, 1)
 		}
 	}
@@ -356,7 +359,9 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 		body := image.Rect(x0+i*colW+1, gridTop, x0+(i+1)*colW-1, ys[rows])
 		render.FillColor(img, body, color.White)
 		render.VLine(img, x0+i*colW, gridTop, ys[rows], 1)
-		render.VLine(img, x0+(i+1)*colW, gridTop, ys[rows], 1)
+		if i+1 < n {
+			render.VLine(img, x0+(i+1)*colW, gridTop, ys[rows], 1)
+		}
 		emptySize := max(min(scale.Hero, float64(body.Dy())*0.6), floor)
 		base := body.Min.Y + body.Dy()/2 + int(emptySize*0.36)
 		render.Text(img, p.text("Frei", "Free"), body.Min.X+body.Dx()/2, base,
@@ -391,11 +396,12 @@ func (p *timetable) week(req *plugin.Request, w plugin.WidgetRequest, img *image
 	}
 	if showEnd {
 		footTop := ys[rows]
+		// The footer hangs below the last row line, like the headings stand
+		// above the first one, so no line closes it at the bottom.
 		render.HLine(img, area.Min.X, footTop, x0+gridW, 1)
-		for i := 0; i <= n; i++ {
+		for i := 0; i < n; i++ {
 			render.VLine(img, x0+i*colW, footTop, footTop+footH, 1)
 		}
-		render.HLine(img, area.Min.X, footTop+footH, x0+gridW, 1)
 		base := footTop + footH/2 + int(size*0.36)
 		render.TextAt(img, p.text("Ende", "End"), x0-pad, base, size, true, color.Black, render.Right)
 		for i := 0; i < n; i++ {
