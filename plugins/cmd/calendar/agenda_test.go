@@ -848,10 +848,9 @@ func TestAgendaExampleCells(t *testing.T) {
 	}
 }
 
-// The row role follows the cell height in logical pixels: a cell under 120 px
-// uses the micro role, a taller one the body role. A 199 px Sticky cell thus
-// takes the body role like the larger panels, and its row count follows the
-// larger text.
+// The row role follows the cell height in body-text heights: a cell below 7.5
+// times the body text uses the micro role, a taller one the body role. The
+// thresholds are 120 px at a body of 16 px and 240 px at a body of 32 px.
 func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -860,9 +859,9 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 		wantRows int
 		wantSize float64
 	}{
-		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 2, 0},
-		{"sticky/page", 371, 16 * 236.0 / 72, 4, 0},
-		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 4, 0},
+		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 3, 0},
+		{"sticky/page", 371, 16 * 236.0 / 72, 7, 0},
+		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 5, 0},
 		{"e1003/uebersicht", 713, 16 * 1.59375 * 227.0 / 72, 6, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -877,10 +876,13 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 			}
 		})
 	}
-	// The Sticky cell is above the 120 px threshold, so it uses the body role.
+	// A 199 px Sticky cell is shorter than 7.5 times its 52.4 px body text, so
+	// it uses the micro role. The same logical cell is 61 px at a 16 px body
+	// and 122 px at a 32 px body, below 120 and 240 px, so every scale calls
+	// it compact.
 	sticky := design.NewScale(16*236.0/72, 199)
-	if size := design.RowSize(199, sticky); size != sticky.Body {
-		t.Errorf("sticky row size %v, want the body role %v", size, sticky.Body)
+	if size := design.RowSize(199, sticky); size != sticky.Micro {
+		t.Errorf("sticky row size %v, want the micro role %v", size, sticky.Micro)
 	}
 	// The Sticky variant pins seven rows in the same cell; the text shrinks.
 	rows, size := design.FitRows(199, 7, sticky.Micro, 2)

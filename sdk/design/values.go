@@ -27,6 +27,10 @@ type ValuesOptions struct {
 // facts always use a list, so one cell never becomes a wall of tiny tiles.
 const valuesTileLimit = 8
 
+// valuesTileWidthShare is the smallest tile width that still reads as a tile,
+// as a multiple of the body text. At a body of 16 px it is the former 72 px.
+const valuesTileWidthShare = 4.5
+
 // valuesLayout is the resolved shape of the facts.
 type valuesLayout struct {
 	tiles      bool
@@ -126,7 +130,7 @@ func tileLayout(r image.Rectangle, n int, s Scale) (valuesLayout, bool) {
 	if cols > n {
 		cols = n
 	}
-	minWidth := max(int(math.Round(s.Detail*3.2)), 72)
+	minWidth := max(int(math.Round(s.Detail*3.2)), int(math.Round(s.Body*valuesTileWidthShare)))
 	if r.Dx()/cols < minWidth {
 		return valuesLayout{}, false
 	}

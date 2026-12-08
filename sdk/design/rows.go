@@ -15,17 +15,17 @@ func RowPitch(size float64, rule int) int {
 	return int(RowLead*size) + max(rule, 0)
 }
 
-// compactRowPx is the height below which a cell is compact: its list rows use
-// the Micro role instead of the Body role of a normal cell. The threshold is
-// in logical pixels, so two panels of the same size and scale behave alike
-// (ADR 0208).
-const compactRowPx = 120
+// compactRowShare is the height below which a cell is compact: its list rows
+// use the Micro role instead of the Body role of a normal cell. The threshold
+// follows the body text, so two panels at 100 % and 200 % choose the same role
+// (ADR 0208). At a body of 16 px it is the former 120 px.
+const compactRowShare = 7.5
 
 // RowSize returns the default text size of a list row in a cell of height
-// logical pixels. A compact cell under 120 px uses Micro, so a short cell
-// keeps its rows; a taller cell uses Body.
+// logical pixels. A cell below 7.5 times the body text uses Micro, so a short
+// cell keeps its rows; a taller cell uses Body.
 func RowSize(height int, s Scale) float64 {
-	if height < compactRowPx {
+	if float64(height) < s.Body*compactRowShare {
 		return s.Micro
 	}
 	return s.Body

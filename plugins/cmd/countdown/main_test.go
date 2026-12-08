@@ -454,7 +454,7 @@ func TestRenderRing(t *testing.T) {
 	if bytes.Equal(paint(styleRing, 400, 240).Pix, paint(styleText, 400, 240).Pix) {
 		t.Error("the ring drew the same as the text")
 	}
-	if bytes.Equal(paint(styleRing, 400, 86).Pix, paint(styleText, 400, 86).Pix) {
+	if img := paint(styleRing, 400, 130); img.ColorIndexAt(200, 10) != 0 {
 		t.Error("the ring did not use the room from the dropped header")
 	}
 	plain := func(style string) *image.Paletted {
@@ -470,6 +470,30 @@ func TestRenderRing(t *testing.T) {
 	}
 	if !bytes.Equal(plain(styleRing).Pix, plain(styleText).Pix) {
 		t.Error("a cell too small for the ring did not fall back to the text")
+	}
+}
+
+// TestRenderRingAtANonIntegerBody pins the shared ring minimum. The old
+// rounded reservation was 137 px while the ring needs 137.083 px, so the ring
+// was rejected after the date and header had made room for it. The cell here
+// leaves a 180 px main area once the header drops.
+func TestRenderRingAtANonIntegerBody(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 12, 16, 12, 0, loc)
+	req, w := request(t, now, map[string]any{
+		"label": "Weihnachten", "date": "2026-12-31", "since": "2026-12-01", "style": styleRing,
+	})
+	req.Levels = 2
+	w.Layout.Cell.Width, w.Layout.Cell.Height = 800, 200
+	w.Layout.PaddingPx = 10
+	w.Layout.BodyPx = 39.1667
+	img := render.NewCanvas(800, 200, 2)
+	if err := (countdown{}).Render(req, w, img); err != nil {
+		t.Fatal(err)
+	}
+	// The one-bit ring draws its outline at the top of the largest circle.
+	if img.ColorIndexAt(400, 12) != 0 {
+		t.Error("the ring was not drawn after the header made room for it")
 	}
 }
 

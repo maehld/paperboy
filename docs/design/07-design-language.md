@@ -51,9 +51,10 @@ name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
 a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
-`RowSize` selects the row role of a cell. A cell below 120 logical pixels uses
+`RowSize` selects the row role of a cell. A cell below 7.5 times `Body` uses
 `Micro`, a taller cell `Body` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
-A compact cell therefore keeps the row count of the old point layout. `FitRows` fits a wanted number of text rows into a height at
+The threshold is 120 px at a body of 16 px and 240 px at 32 px. At a body of
+16 px a compact cell therefore keeps the row count of the old point layout. `FitRows` fits a wanted number of text rows into a height at
 that role. A wanted count shrinks the text down to the smallest size; rows
 drop after that. `PlaceRows` distributes the rows. Many rows share the cell
 height. A block with fewer rows stretches a row to twice its natural pitch at
@@ -61,6 +62,46 @@ most and then centers the block. The agenda, the birthdays and the departures
 use these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
 row uses the row role of its cell, not one fixed role.
+
+## Tokens and thresholds
+
+The layout is logical (ADR 0208). A threshold that scales with the type follows
+`Scale.Body`, so the same logical cell chooses the same branch at 100 % and
+200 %. A panel-relative value follows the cell size, and a count limit stays a
+count. A value that only keeps ink visible stays a deliberate token. The table
+names the absolute values of the audit and their class.
+
+| Value | Class | Why |
+|---|---|---|
+| `render.MinSize` (6 px) | readability floor | The smallest text that the renderer draws. It can end a layout when no role fits; it is not a scale-relative threshold. |
+| `RowSize` threshold (7.5 × `Body`) | scale-relative | 120 px at a body of 16 px and 240 px at 32 px. A cell picks the same row role at both scales. |
+| `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
+| Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
+| Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
+| Values tile minimum width (4.5 × `Body`) | scale-relative | 72 px at a body of 16 px and 144 px at 32 px. The `Detail × 3.2` part follows the type scale too. |
+| Values tile insets (2 and 1 px) | deliberate token | The inset otherwise follows the text. The floor keeps the label off the divider. |
+| `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
+| `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
+| `heroShare` (0.42) | panel-relative | A cap by the cell height. |
+| Hero meter minimum (4 px), detail gap (0.12 × `Detail`, at least 1 px) | deliberate token | A shorter meter would disappear under the hero text. The detail gap floor keeps one pixel. |
+| `trendTitleShare`, `trendAxisShare`, `trendAxisOverhang` | relative factors | Shares of the cell height and the role size. |
+| Trend title minimum (2.5 × `Body`, 40 px) | scale-relative | 40 px at a body of 16 px and 80 px at 32 px. The label keeps a readable column beside a value or a legend. |
+| Trend axis gutter (0.375 × `Body`, 6 px) | scale-relative | 6 px at a body of 16 px and 12 px at 32 px. It keeps the value labels off the plot. |
+| Trend tick gap (0.27 × axis, at least 3 px) | scale-relative | 3 px at a body of 16 px and 6 px at 32 px. The floor keeps the tick marks visible. |
+| Trend title-plot gap (2 px) | deliberate token | A fixed separation below the title row keeps the plot off the title. |
+| Trend minimum plot (20 × 20 px) | deliberate token | Below it the chart has no readable plot and returns false. |
+| Gap minimum (2 px) | deliberate token | The gap follows 0.18 × the text size. The floor keeps two parts apart at a tiny size. |
+| Battery line minimum (1 px), nub minimums (2 and 4 px) | deliberate token | The body, the line and the cap follow the cell height. The floors keep the line and the cap visible. |
+| Battery minimum gauge and bolt (4 × 3, 3 × 4 and 2 × 3 px) | deliberate token | A gauge below 4 × 3 px has no shape. The bolt draws from 3 × 4 px, its fill from 2 × 3 px. |
+| Battery short/tall branch (32 px) | panel-relative | Below 32 px of gauge height the gap would eat the fill, so the fill sits on the wall. The height of the gauge, not the text, sets the branch. |
+| Battery segment widths (20 and 8 px), gap threshold (3 px per segment), collapse (1 px per segment) | deliberate token | A narrow body drops from five to four and then one segment. The gaps drop below three pixels per segment; below one pixel per segment the gauge collapses to one filled body. |
+| Trend search steps (4 and 3 px), label padding minimum (1 px), mark dot minimum (2 px) | deliberate token | The steps and the dot follow the text size and the plot height. The floors keep them visible. |
+| Trend minimum line and bar (1 and 2 px) | deliberate token | A thinner line or bar would vanish. The bar keeps two pixels so a rise still reads. |
+| `plot.Dy()/80` mark dot | panel-relative | The dot grows with the plot height. |
+| Meter minimum (4 × 3 px), missing slash minimum (2 px) | deliberate token | A meter below 4 × 3 px has no wall. The slash keeps two pixels so it reads. |
+| Arrow stroke minimum (2 px) | deliberate token | A thinner stroke would vanish at a small arrow size. |
+| One-pixel cell and row floor (1 px) | deliberate token | A zero-width cell or row has no drawing. `FitRows` returns zero rows; the drawing components return false. |
+| `Graphic.Border` minimum (1 px) | deliberate token | The graphic scale sets the stroke width. A stroke never vanishes. |
 
 ## The graphic scale
 
@@ -135,7 +176,8 @@ no unit. The plugin formats the strings and passes them in.
 and a text flag. A number uses the `Title` role and a text value the `Detail`
 role. The component takes the largest role that fits every selected value. A
 wide cell draws tiles; four values take 2 × 2, six take 3 × 2 and eight take
-4 × 2. A tile grid needs its minimum width; otherwise it falls back to a list.
+4 × 2. A tile grid needs 4.5 times `Body` per tile; otherwise it falls back to
+a list.
 A narrow or tall cell and more than eight values draw a list. When even the
 smallest role does not fit, the last values drop first. An empty `title` draws
 no header; a set title draws one. `ValuesOptions` carries `Title` and `Rule`,
@@ -163,8 +205,9 @@ starts at the top and fills clockwise. The value and the unit share one
 baseline, and the unit stays smaller, so `42%` and `100%` read as one value. A
 gap of at least two pixels, a tenth of the value size, separates them. A
 four-level panel shows a light track behind the progress; a one-bit panel draws
-a thin outline instead. The component uses the largest circle in its rectangle
-and returns false when the value no longer fits.
+a thin outline instead. The component uses the largest circle in its rectangle.
+It returns false when the circle is below 3.5 times `Body` or the value no
+longer fits.
 
 `DrawTrend` supports series with their own `Range`. One chart can therefore
 show temperature on the value axis and precipitation probability as bars from

@@ -119,6 +119,67 @@ func TestDrawBatteryFirstFillFollowsTheWall(t *testing.T) {
 	}
 }
 
+// The gauge is panel-relative: a cell twice as large keeps the same branches
+// and the same visible share of ink. The shape floors stay deliberate tokens.
+func TestDrawBatteryFollowsTheCellScale(t *testing.T) {
+	small := image.Rect(0, 0, 200, 64)
+	large := image.Rect(0, 0, 400, 128)
+	smallFrame, ok := frameBattery(small, Battery{Fraction: 0.84}, 0)
+	if !ok {
+		t.Fatal("no small frame")
+	}
+	largeFrame, ok := frameBattery(large, Battery{Fraction: 0.84}, 0)
+	if !ok {
+		t.Fatal("no large frame")
+	}
+	if smallFrame.gap == 0 || largeFrame.gap == 0 {
+		t.Errorf("the tall-gauge branch differs: gaps %d and %d", smallFrame.gap, largeFrame.gap)
+	}
+	if largeFrame.line <= smallFrame.line || largeFrame.nub <= smallFrame.nub {
+		t.Errorf("the shape did not grow: lines %d/%d, nubs %d/%d",
+			smallFrame.line, largeFrame.line, smallFrame.nub, largeFrame.nub)
+	}
+	inkAt := func(r image.Rectangle) int {
+		img := render.NewCanvas(r.Dx(), r.Dy(), 2)
+		if !DrawBattery(img, r, Battery{Fraction: 0.84}, 0) {
+			t.Fatalf("the gauge did not draw in %v", r)
+		}
+		return batteryInk(img, r)
+	}
+	smallInk, largeInk := inkAt(small), inkAt(large)
+	if ratio := float64(largeInk) / float64(smallInk); ratio < 3.6 || ratio > 4.4 {
+		t.Errorf("the ink did not scale with the area: %d and %d pixels", smallInk, largeInk)
+	}
+	missing := render.NewCanvas(large.Dx(), large.Dy(), 2)
+	if !DrawBattery(missing, large, Battery{Missing: true}, 0) || batteryInk(missing, large) == 0 {
+		t.Error("a missing reading did not draw on the large gauge")
+	}
+}
+
+// The 32 px short/tall branch is a deliberate shape token: below it the gap
+// would eat the fill. It follows the gauge pixels, not the text size, so a
+// gauge doubled at 200 % is physically above the floor.
+func TestDrawBatteryGapBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int
+		tall bool
+	}{
+		{"31 px at a body of 16 px", 31, false},
+		{"32 px at a body of 16 px", 32, true},
+		{"62 px at a body of 32 px", 62, true},
+		{"64 px at a body of 32 px", 64, true},
+	} {
+		f, ok := frameBattery(image.Rect(0, 0, 200, tc.size), Battery{}, 0)
+		if !ok {
+			t.Fatalf("%s: no frame", tc.name)
+		}
+		if got := f.gap > 0; got != tc.tall {
+			t.Errorf("%s: tall branch = %v, want %v (gap %d)", tc.name, got, tc.tall, f.gap)
+		}
+	}
+}
+
 func TestDrawBatteryCap(t *testing.T) {
 	const w, h = 240, 80
 	r := image.Rect(4, 4, w-4, h-4)

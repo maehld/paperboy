@@ -15,6 +15,41 @@ func TestRowPitch(t *testing.T) {
 	}
 }
 
+func TestRowSizeFollowsTheBodyScale(t *testing.T) {
+	small := NewScale(16, 400)
+	large := NewScale(32, 800)
+	for _, tc := range []struct {
+		name   string
+		height int
+		scale  Scale
+		want   float64
+	}{
+		{"compact at 100 %", 119, small, small.Micro},
+		{"body at 100 %", 120, small, small.Body},
+		{"compact at 200 %", 239, large, large.Micro},
+		{"body at 200 %", 240, large, large.Body},
+		{"80 px at 100 %", 80, small, small.Micro},
+		{"80 px at 200 %", 160, large, large.Micro},
+	} {
+		if got := RowSize(tc.height, tc.scale); got != tc.want {
+			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
+		}
+	}
+}
+
+// A 160 px cell that used to sit above the absolute 120 px threshold keeps the
+// body role. At 200 % the same logical cell is 320 px and must take it too.
+func TestRowSizeParityAt160(t *testing.T) {
+	small := NewScale(16, 320)
+	large := NewScale(32, 640)
+	if got := RowSize(160, small); got != small.Body {
+		t.Errorf("160 px at 100 %% = %v, want the body role", got)
+	}
+	if got := RowSize(320, large); got != large.Body {
+		t.Errorf("160 px at 200 %% = %v, want the body role", got)
+	}
+}
+
 func TestFitRowsFillsAtTheBaseText(t *testing.T) {
 	rows, size := FitRows(390, 0, 52.4, 2)
 	if rows != 5 || size != 52.4 {

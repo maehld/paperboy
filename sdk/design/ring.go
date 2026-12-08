@@ -17,11 +17,21 @@ type ProgressRing struct {
 	Unit     string
 }
 
-// minRingDiameter is the smallest circle that holds a readable value.
-const minRingDiameter = 56
+// MinRingShare is the smallest ring diameter that holds a readable value, as
+// a multiple of the body text. At a body of 16 px it is the former 56 px. A
+// plugin that reserves room uses MinRingDiameter, which rounds this share up.
+const MinRingShare = 3.5
+
+// MinRingDiameter returns the smallest ring diameter in pixels. It rounds up,
+// so a caller that reserves this many pixels never reserves less than
+// DrawProgressRing needs.
+func MinRingDiameter(s Scale) int {
+	return int(math.Ceil(s.Body * MinRingShare))
+}
 
 // DrawProgressRing draws the gauge into r. It uses the largest circle that
-// fits and returns false when r has no room for the ring and the value.
+// fits and returns false when r has no room for the ring and the value. The
+// minimum diameter follows the body text, so both scales take the same branch.
 //
 // A panel with four or more levels shows a light track behind the progress. A
 // one-bit panel draws a thin outline instead, so the track stays visible
@@ -32,7 +42,7 @@ func DrawProgressRing(dst *image.Paletted, r image.Rectangle, p ProgressRing, s 
 		return false
 	}
 	diameter := float64(min(r.Dx(), r.Dy()))
-	if diameter < minRingDiameter {
+	if diameter < float64(MinRingDiameter(s)) {
 		return false
 	}
 	cx := float64(r.Min.X) + float64(r.Dx())/2

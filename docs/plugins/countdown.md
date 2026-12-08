@@ -84,7 +84,8 @@ remaining days inside it. The ring starts at the top and fills clockwise. The
 label and percentage stay above, and the target date stays below when there is
 room. The value and the unit keep a gap, so `25 Tage` never touches. The bar is
 omitted, because the ring shows the same share. A ring needs a main area of at
-least 56 pixels wide and high. A smaller cell falls back to the number.
+least 3.5 × `Body` wide and high (56 px at a body of 16 px). A smaller cell
+falls back to the number.
 
 ## Values
 

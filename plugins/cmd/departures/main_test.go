@@ -306,18 +306,20 @@ func TestRender(t *testing.T) {
 
 func TestRowLayout(t *testing.T) {
 	const base, rule = 52.4, 2
-	// Without a count the cell shows as many rows as fit at its row role.
-	rows, size := rowLayout(390, design.NewScale(base, 390), rule, 0)
-	if rows != 5 || size != base {
-		t.Errorf("auto: %d rows at %v, want 5 at %v", rows, size, base)
+	scale := design.NewScale(base, 390)
+	// Without a count the cell shows as many rows as fit at its row role. At
+	// 390 px the cell stays below 7.5 times its 52.4 px body, so it is compact.
+	rows, size := rowLayout(390, scale, rule, 0)
+	if rows != 7 || size != scale.Micro {
+		t.Errorf("auto: %d rows at %v, want 7 at %v", rows, size, scale.Micro)
 	}
-	// A wanted count keeps the base text while it fits.
-	four, fourSize := rowLayout(390, design.NewScale(base, 390), rule, 4)
-	if four != 4 || fourSize != base {
-		t.Errorf("count 4: %d rows at %v, want the base text %v", four, fourSize, base)
+	// A wanted count keeps the row role while it fits.
+	four, fourSize := rowLayout(390, scale, rule, 4)
+	if four != 4 || fourSize != scale.Micro {
+		t.Errorf("count 4: %d rows at %v, want the micro role %v", four, fourSize, scale.Micro)
 	}
 	// More rows make it smaller than four rows.
-	eight, eightSize := rowLayout(390, design.NewScale(base, 390), rule, 8)
+	eight, eightSize := rowLayout(390, scale, rule, 8)
 	if eight != 8 || eightSize >= fourSize || design.RowPitch(eightSize, rule)*eight > 390 {
 		t.Errorf("count 8: %d rows at %v, want all eight to fit", eight, eightSize)
 	}
@@ -326,12 +328,12 @@ func TestRowLayout(t *testing.T) {
 	if rows != 2 || size != render.MinSize {
 		t.Errorf("crowded: %d rows at %v", rows, size)
 	}
-	// A 307 px Sticky cell is above the 120 px threshold, so its rows use the
-	// body role and the cell keeps fewer, larger rows.
+	// A 307 px Sticky cell is below 7.5 times its 52.4 px body text, so its
+	// rows use the micro role and the cell keeps more, smaller rows.
 	sticky := design.NewScale(16*236.0/72, 307)
 	rows, size = rowLayout(307, sticky, 2, 0)
-	if rows != 4 || size != sticky.Body {
-		t.Errorf("sticky: %d rows at %v, want 4 at the body role %v", rows, size, sticky.Body)
+	if rows != 5 || size != sticky.Micro {
+		t.Errorf("sticky: %d rows at %v, want 5 at the micro role %v", rows, size, sticky.Micro)
 	}
 	// A tall e1001 cell keeps the base text.
 	e1001 := design.NewScale(16*1.40625*125.0/72, 368)

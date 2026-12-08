@@ -70,7 +70,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 	if ring {
 		// A ring needs a bigger main area than the number. Drop the target
 		// date and the header before the ring shrinks below its minimum.
-		minMain = max(minMain, minRingDiameter)
+		minMain = max(minMain, design.MinRingDiameter(s))
 	}
 	droppedHeader := false
 	for mainH() < minMain {
@@ -156,10 +156,6 @@ func drawInline(img *image.Paletted, r image.Rectangle, label, value string, s d
 		render.Text(img, label, r.Min.X, baseline, render.Style{Size: s.Detail, Shrink: true}, room, color.Black, render.Left)
 	}
 }
-
-// minRingDiameter is the smallest circle that design.DrawProgressRing draws.
-// A main area below it keeps the number.
-const minRingDiameter = 56
 
 // drawMain paints the middle row: the ring, the tally marks or the value. A
 // ring or a tally that does not fit falls back to the value, so the count
