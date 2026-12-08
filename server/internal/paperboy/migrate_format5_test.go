@@ -131,7 +131,7 @@ func TestMigrateV3ConvertsToFormat5(t *testing.T) {
 			t.Fatalf("report lacks %s: %+v", want, report)
 		}
 	}
-	if len(report.Notes) == 0 || !strings.Contains(strings.Join(report.Notes, " "), "text pixels preserved") {
+	if len(report.Notes) == 0 || !strings.Contains(strings.Join(report.Notes, " "), "text scale converted") {
 		t.Fatalf("notes: %+v", report.Notes)
 	}
 }

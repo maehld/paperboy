@@ -67,7 +67,7 @@ A format 4 instance snapshots `config/` under `state/migrations/v4-<stamp>/`; a 
 text_scale_new = clamp(round((text_scale_old or 1) × ppi / 72, 2), 0.5, 10)
 ```
 
-The new factor keeps the old text pixels. `ppi` accepts 20 to 1000, but `text_scale` accepts only 0.5 to 10.0. The conversion clamps a factor outside that range: 20 ppi yields 0.5 and 800 ppi yields 10. The report names every clamp.
+The new factor keeps the old text pixels when it lies in 0.5 to 10.0. `ppi` accepts 20 to 1000, so the conversion clamps a factor outside that range: 20 ppi yields 0.5 and 800 ppi yields 10. The report names every clamp.
 
 The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page. A positive numeric `style.divider` becomes `true`; `divider: 0` and `divider: null` mean no divider and go. The migration removes every cell `style` block. The pages keep their content and their grid. `--dry-run` converts and loads a staged copy, so it reports the same errors as the real run.
 

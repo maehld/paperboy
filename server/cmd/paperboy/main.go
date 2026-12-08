@@ -72,7 +72,7 @@ func runMigrate(args []string) error {
 		converted = "would convert"
 	}
 	for _, name := range report.Displays {
-		fmt.Printf("%s display type: %s (text pixels preserved)\n", converted, name)
+		fmt.Printf("%s display type: %s (text pixels preserved or clamped)\n", converted, name)
 	}
 	for _, name := range report.Pages {
 		fmt.Printf("%s page: %s (point style fields removed)\n", converted, name)

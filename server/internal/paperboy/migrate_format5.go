@@ -332,7 +332,7 @@ func (c *format5Conversion) notes() []string {
 func format5Notes(displays, pages int) []string {
 	var notes []string
 	if displays > 0 {
-		notes = append(notes, fmt.Sprintf("text pixels preserved in %d image display type(s): text_scale = (old or 1) × ppi / 72, clamped to %g to %g", displays, minTextScale, maxTextScale))
+		notes = append(notes, fmt.Sprintf("text scale converted in %d image display type(s): text_scale = (old or 1) × ppi / 72, accepted range %g to %g", displays, minTextScale, maxTextScale))
 	}
 	if pages > 0 {
 		notes = append(notes, fmt.Sprintf("point fields removed from %d page file(s): style.text_size, style.padding and style.rule; a positive numeric divider became divider: true; a zero or null divider was removed; cell style blocks were removed", pages))
