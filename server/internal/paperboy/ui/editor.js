@@ -1660,7 +1660,7 @@
 
     // arguments from the plugin's schema (ADR 0055)
     const info = widgetInfo(c.widget.split('/')[0], c.widget.split('/')[1]);
-    renderArgFields(box, c, (info && info.args) || {});
+    renderArgFields(box, c, (info && info.args) || {}, { known: !!info });
 
     // The cell may name one action of its plugin, with the action's own args
     // (ADR 0164). The playground has no page, so it hides the action.
@@ -2059,7 +2059,7 @@
         box.appendChild(field('Out / in', wordWrap));
       }
 
-      renderArgFields(box, c, (info && info.args) || {});
+      renderArgFields(box, c, (info && info.args) || {}, { known: !!info });
     }
 
     const align = document.createElement('select');

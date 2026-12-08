@@ -346,7 +346,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   // the action on the device.
   {
     const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: {}, action: { name: "mode", args: {} } },
+      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: {}, action: { name: "mode", args: { stale: true } } },
     ] } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, start, { page });
     const board = window.document.getElementById("board");
@@ -386,6 +386,95 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     fixed.value = "pv";
     fixed.dispatchEvent(new window.Event("change"));
     check(inspector.textContent.includes("A short home shows this action here."), "a fixed action still counts choices");
+    // Unknown action arguments belong to the action, not to the cell hint.
+    check(!argOf("stale"), "the inspector listed an unknown action argument");
+    check(!inspector.textContent.includes("Not offered by the plugin"), "an unknown action argument got the cell hint");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // The inspector lists cell arguments the plugin does not offer and removes
+  // them only on request; Save keeps them until then (issue #633).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
+      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: { marks: true, legacy: "yes" } },
+    ] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, page_exists: true }, { page });
+    const board = window.document.getElementById("board");
+    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
+    board.getBoundingClientRect = rect;
+    const grid = window.document.getElementById("board-grid");
+    if (grid) grid.getBoundingClientRect = rect;
+    const cell = window.document.querySelector("#board .cell");
+    check(!!cell, "the board did not draw the cell with the stale arguments");
+    if (cell) {
+      cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    }
+    const inspector = window.document.getElementById("inspector");
+    const argOf = (name) => Array.from(inspector.querySelectorAll(".arg"))
+      .find((arg) => arg.querySelector(".name").textContent.replace(/\s*\*$/, "") === name);
+    const marks = argOf("marks");
+    const legacy = argOf("legacy");
+    check(!!marks, "the inspector hid the argument the plugin does not offer");
+    check(!!marks && marks.textContent.includes("value: true"), "the stale argument lost its stored value");
+    check(!!legacy && legacy.textContent.includes('value: "yes"'), "the inspector lost the string value");
+    check(inspector.textContent.includes("Not offered by the plugin"), "the inspector did not name the stale arguments");
+    check(inspector.textContent.includes("these arguments"), "the inspector did not count the stale arguments");
+    const warn = inspector.querySelector(".warn");
+    check(!!warn && warn.textContent.includes("may show an error"), "the inspector did not warn about the stale arguments");
+    let puts = [];
+    window.fetch = async (target, options = {}) => {
+      if (String(target).startsWith("/api/pages/") && options.method === "PUT") {
+        puts.push(JSON.parse(options.body));
+        return { ok: true, status: 200, text: async () => JSON.stringify({ hash: "h2" }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
+    };
+    // A save before the removal keeps both keys: the editor never deletes a
+    // key that the current description does not explain.
+    window.document.getElementById("save").click();
+    await sleep(30);
+    const kept = puts.length === 1 ? JSON.stringify(puts[0].template.cells[0].args) : "";
+    check(kept.includes('"marks":true') && kept.includes('"legacy":"yes"'), "Save dropped a stale argument: " + kept);
+    const stale = argOf("marks");
+    const remove = stale && Array.from(stale.querySelectorAll("button")).find((button) => button.textContent === "Remove");
+    check(!!remove, "the stale argument has no Remove button");
+    check(!!remove && remove.getAttribute("aria-label") === "Remove marks", "the Remove button does not name its argument");
+    if (remove) remove.click();
+    check(!argOf("marks") && !!argOf("legacy"), "Remove did not keep the other stale argument");
+    check(inspector.textContent.includes("may show an error until it is removed"), "the single stale argument did not get the singular hint");
+    check(window.document.getElementById("status").textContent === "unsaved changes", "Remove did not mark the page dirty");
+    window.document.getElementById("save").click();
+    await sleep(30);
+    const saved = puts.length === 2 ? JSON.stringify(puts[1].template.cells[0].args) : "";
+    check(!saved.includes("marks") && saved.includes('"legacy":"yes"'), "Save kept the removed argument: " + saved);
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Without a description of the plugin or the widget the inspector cannot
+  // tell an old key from a newer one, so it offers no removal.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
+      { at: [0, 0], span: [2, 1], widget: "demo/unknown", args: { marks: true } },
+    ] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, page_exists: true }, { page });
+    const board = window.document.getElementById("board");
+    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
+    board.getBoundingClientRect = rect;
+    const grid = window.document.getElementById("board-grid");
+    if (grid) grid.getBoundingClientRect = rect;
+    const cell = window.document.querySelector("#board .cell");
+    check(!!cell, "the board did not draw the cell with the unknown widget");
+    if (cell) {
+      cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    }
+    const inspector = window.document.getElementById("inspector");
+    check(inspector.textContent.includes("demo/unknown at 0,0"), "the inspector did not open the cell without a description");
+    check(!inspector.textContent.includes("Not offered by the plugin"), "the inspector listed an argument without a widget description");
+    check(!Array.from(inspector.querySelectorAll(".arg .name")).some((name) => name.textContent === "marks"), "the inspector offered a removal without a widget description");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

@@ -48,7 +48,8 @@ cells:
 ```
 
 A `style: ring` without `since` is an error, because a ring has no fraction to
-show.
+show. Countdown 1.2 used `marks: true`; 1.3 replaces it with `style: marks`. A
+cell with the old key reports `unknown keys: marks`.
 
 Days are calendar days in the configured `timezone`, not 24-hour spans, so a
 DST change does not shift a count. On the target day the widget shows *heute* /
