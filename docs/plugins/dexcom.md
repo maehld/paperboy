@@ -117,9 +117,12 @@ uses the sad face like a high one. `ranges`, `agp` and `values.tight` carry the
 clinical detail.
 
 A stale or missing reading draws the value and the smiley in gray. The face is
-about as high as the capitals of the number and at least 24 px, so it grows with
-the value ([ADR 0177](../adr/0177-the-smiley-is-as-high-as-the-number.md)). When
-the cell is too small, the smiley drops and the value always stays. High and low share the face; the word and the band show the direction.
+about as high as the capitals of the number and at least 1.5 times the body
+text. It grows with the value
+([ADR 0177](../adr/0177-the-smiley-is-as-high-as-the-number.md)). At a body of
+16 px the face is 24 px high. When the cell is too small, the smiley drops and
+the value always stays. High and low share the face; the word and the band show
+the direction.
 
 The text page needs no smiley. Its labels can carry the CGRAM glyphs of
 [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md):
