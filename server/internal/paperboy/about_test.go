@@ -32,6 +32,10 @@ func TestAboutPage(t *testing.T) {
 		"htmx",
 		"0BSD",
 		"DotGothic16",
+		"Weather Icons",
+		"SIL OFL 1.1",
+		`<a href="https://erikflowers.github.io/weather-icons/" rel="noreferrer">Weather Icons</a>`,
+		"the pictograms of the weather plugin",
 		"golang.org/x/image",
 		"docs/plugins",
 	} {

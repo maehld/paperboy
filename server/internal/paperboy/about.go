@@ -75,10 +75,12 @@ var pluginSources = map[string]aboutPlugin{
 }
 
 // aboutCodeList is the third-party code the software carries: the two files of
-// the UI and the two Go modules (ADR 0013, 0024).
+// the UI, the font of the weather plugin and the two Go modules
+// (ADR 0013, 0024, 0179).
 var aboutCodeList = []aboutCode{
 	{Name: "htmx", License: "0BSD", URL: "https://htmx.org", Note: "in the operator UI"},
 	{Name: "DotGothic16", License: "SIL Open Font License 1.1", URL: "https://fonts.google.com/specimen/DotGothic16", Note: "the pixel font of the text previews"},
+	{Name: "Weather Icons", License: "SIL OFL 1.1", URL: "https://erikflowers.github.io/weather-icons/", Note: "the pictograms of the weather plugin"},
 	{Name: "golang.org/x/image", License: "BSD-3-Clause", URL: "https://pkg.go.dev/golang.org/x/image"},
 	{Name: "go.yaml.in/yaml/v3", License: "Apache-2.0 and MIT", URL: "https://pkg.go.dev/go.yaml.in/yaml/v3"},
 }
