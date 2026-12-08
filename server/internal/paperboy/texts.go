@@ -39,7 +39,7 @@ func (t texts) pageError(name string) string {
 // lowBattery is the message in the status bar. The remaining runtime is the estimate
 // of the battery history (ADR 0184); the message leaves it out while there is none.
 func (t texts) lowBattery(rest string) string {
-	text := t.variant("Akku schwach – bitte laden", "Battery low – please charge")
+	text := t.variant("Akku schwach", "Battery low")
 	if rest == "" {
 		return text
 	}

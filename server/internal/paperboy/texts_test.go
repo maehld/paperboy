@@ -32,16 +32,16 @@ func TestDetectLanguagePrefersEnvironment(t *testing.T) {
 func TestTexts(t *testing.T) {
 	deCfg, enCfg := &Config{Language: "de"}, &Config{Language: "en"}
 	de, en := deCfg.texts(), enCfg.texts()
-	if got := de.lowBattery(""); got != "Akku schwach – bitte laden" {
+	if got := de.lowBattery(""); got != "Akku schwach" {
 		t.Fatalf("german low battery without runtime: %q", got)
 	}
-	if got := de.lowBattery("~12 Tage"); got != "Akku schwach – bitte laden – noch ~12 Tage" {
+	if got := de.lowBattery("ca. 12 Tage"); got != "Akku schwach – noch ca. 12 Tage" {
 		t.Fatalf("german low battery with runtime: %q", got)
 	}
-	if got := en.lowBattery(""); got != "Battery low – please charge" {
+	if got := en.lowBattery(""); got != "Battery low" {
 		t.Fatalf("english low battery without runtime: %q", got)
 	}
-	if got := en.lowBattery("~12 d"); got != "Battery low – please charge – ~12 d left" {
+	if got := en.lowBattery("about 12 d"); got != "Battery low – about 12 d left" {
 		t.Fatalf("english low battery with runtime: %q", got)
 	}
 	if title, line := de.criticalBattery(); title != "Akku fast leer" || line != "Bitte jetzt laden" {

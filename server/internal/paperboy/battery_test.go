@@ -93,7 +93,7 @@ func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, false)
 	s.mu.Unlock()
 	if choice.messageKind != "battery" ||
-		!(strings.Contains(choice.message, "~4 d") || strings.Contains(choice.message, "~4 Tage")) {
+		!(strings.Contains(choice.message, "about 4 d") || strings.Contains(choice.message, "ca. 4 Tage")) {
 		t.Fatalf("battery message: %q (%s)", choice.message, choice.messageKind)
 	}
 }

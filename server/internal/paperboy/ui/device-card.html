@@ -3,8 +3,8 @@
      full: the details block, the readings and the actions. One template keeps
      the two in step; the view sets Full. */}}
 {{define "device-card"}}
-<section class="device-card" id="device-{{.ID}}">
-  <h2><a href="/ui/devices/{{.ID}}" title="Edit the device file">{{.ID}}</a> <span class="badge {{.Status}}">{{.Status}}</span></h2>
+<section class="device-card{{if eq .BatteryLevel "critical"}} battery-critical{{end}}" id="device-{{.ID}}">
+  <h2><a href="/ui/devices/{{.ID}}" title="Edit the device file">{{.ID}}</a> <span class="badges"><span class="badge {{.Status}}">{{.Status}}</span>{{if .BatteryBadge}} <span class="badge {{.BatteryLevel}}">{{.BatteryBadge}}</span>{{end}}</span></h2>
   <div class="screen">
   {{if .ImageURL}}
   <button class="zoom" type="button" data-zoom data-kind="image" data-device="{{.ID}}" data-page="{{.Content}}"{{if .PageURL}} data-page-url="{{.PageURL}}"{{end}}{{if .ServedAgo}} data-served="{{.ServedAgo}}"{{end}} aria-label="Enlarge the page {{.Content}} of {{.ID}}">

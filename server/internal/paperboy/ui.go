@@ -325,9 +325,11 @@ type dashboardDevice struct {
 	ImageURL      string // last served image, else the current page's preview; empty for a placeholder
 	Waiting       string // placeholder text when there is neither an image nor text
 	Power         string // charge state with the charge or voltage, e.g. "Charging · 50 %" (ADR 0051)
+	BatteryBadge  string // header badge of a weak battery: "battery low" or "battery critical"
+	BatteryLevel  string // "warn" or "critical", the badge's state colour; empty without a warning
 	Battery       string // raw fuel gauge reading for the details, e.g. "3.83 V · 50 % · +568 mA"
 	LastCharge    string // last finished charging episode, e.g. "2 h ago · 41 → 50 %" (issue #205)
-	Runtime       string // estimated battery runtime, e.g. "~12 d" or "still collecting" (issue #207, #236)
+	Runtime       string // estimated battery runtime, e.g. "ca. 12 d" or "still collecting" (issue #207, #236)
 	RuntimeNote   string // "estimated" or "early estimate", empty while collecting
 	RuntimeHint   string // tooltip on the Runtime row: the data behind it
 	Readings      string // measured values of the room, e.g. "21.5 °C · 45 %" (ADR 0134)
@@ -464,6 +466,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 	if dev := devices[d.ID]; dev != nil {
 		statusBar = dev.StatusBar
 	}
+	batteryBadge, batteryLevel := batteryAlert(d.deviceState.BatteryLevel)
 	return dashboardDevice{
 		ID:            d.ID,
 		Status:        d.Status,
@@ -477,6 +480,8 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		ImageURL:      image,
 		Waiting:       waiting,
 		Power:         powerText(d.Power, d.deviceState),
+		BatteryBadge:  batteryBadge,
+		BatteryLevel:  batteryLevel,
 		Battery:       batteryText(d.deviceState),
 		LastCharge:    chargeText(d.deviceState, now),
 		Runtime:       runtimeValue,
@@ -644,6 +649,19 @@ func powerText(power string, st deviceState) string {
 		text += " · critical"
 	}
 	return text
+}
+
+// batteryAlert names the header badge of a weak battery (ADR 0202). The power
+// row keeps its own "low" or "critical" suffix, so the same state reads in two
+// places.
+func batteryAlert(level string) (text, state string) {
+	switch level {
+	case batteryWarn:
+		return "battery low", "warn"
+	case batteryCritical:
+		return "battery critical", "critical"
+	}
+	return "", ""
 }
 
 // currentText prints a gauge current with its sign; an idle gauge reads 0 mA

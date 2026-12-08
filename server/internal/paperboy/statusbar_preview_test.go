@@ -40,7 +40,7 @@ func TestWriteStatusBarPreviews(t *testing.T) {
 	ctx := func() page.Context { return page.Context{Now: now, Page: 2, Pages: 3, ServerStatus: status} }
 	stale := ctx()
 	battery := ctx()
-	battery.Message, battery.MessageKind = "Akku schwach – bitte laden – noch 12 h", "battery"
+	battery.Message, battery.MessageKind = "Akku schwach – noch ca. 12 Stunden", "battery"
 	action := ctx()
 	action.Message, action.MessageKind = "Aktion fehlgeschlagen: calendar", "action"
 	for _, tc := range []struct {
