@@ -50,7 +50,7 @@ Every answer carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-an
 
 A card names the device as a link to its device file and shows the essentials ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)):
 
-- the status badge and the last page as an image, taken from `GET /api/devices/{id}/image` ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md))
+- the status badge, the battery badge of a weak battery ([ADR 0202](../adr/0202-the-weak-battery-carries-a-badge.md)) and the last page as an image, taken from `GET /api/devices/{id}/image` ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md))
 - the plan with its active trigger and the shown page as links to their editors
 - the last contact and a *Power* row with the charge state (charging, connected, discharging), the charge or the voltage
 - a stale line that names the widgets of the last page ([ADR 0196](../adr/0196-the-status-bar-carries-the-messages.md))

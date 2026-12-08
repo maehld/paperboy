@@ -300,8 +300,8 @@ func waitForDrop(missing, rate float64) time.Duration {
 	return ((wait + time.Hour - 1) / time.Hour) * time.Hour
 }
 
-// runtimeText formats the estimate as "~12 d" or, below two days, "~18 h". A
-// German page reads "~12 Tage" and "~18 Stunden".
+// runtimeText formats the estimate as "about 12 d" or, below two days,
+// "about 18 h". A German page reads "ca. 12 Tage" and "ca. 18 Stunden".
 func runtimeText(d time.Duration, lang string) string { return format.Runtime(d, lang) }
 
 // spanText names the data behind the estimate: "under an hour", "6 h" or "3 d".

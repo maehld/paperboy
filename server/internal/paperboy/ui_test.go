@@ -214,6 +214,53 @@ func TestDashboardPower(t *testing.T) {
 	}
 }
 
+// TestDashboardBatteryBadge checks the header badge of a weak battery and the
+// error border of a critical card (ADR 0202). The power row keeps its own
+// suffix.
+func TestDashboardBatteryBadge(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	percent := 12.0
+	s.mu.Lock()
+	st := s.state["AABBCCDDEE01"]
+	st.BatteryVoltage = "3.40"
+	st.BatteryPercent = &percent
+	st.BatteryLevel = batteryWarn
+	s.mu.Unlock()
+
+	body := htmlRequest(t, s, "/ui").Body.String()
+	for _, want := range []string{
+		`<span class="badges">`,
+		`<span class="badge ok">ok</span>`,
+		`<span class="badge warn">battery low</span>`,
+		`Discharging · 12 % · low`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the low battery card misses %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "battery-critical") || strings.Contains(body, "battery critical") {
+		t.Fatalf("a warning must not read as critical: %s", body)
+	}
+
+	s.mu.Lock()
+	percent = 8
+	st.BatteryPercent = &percent
+	st.BatteryLevel = batteryCritical
+	s.mu.Unlock()
+	body = htmlRequest(t, s, "/ui").Body.String()
+	for _, want := range []string{
+		`<section class="device-card battery-critical" id="device-test">`,
+		`<span class="badge critical">battery critical</span>`,
+		`Discharging · 8 % · critical`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the critical card misses %q: %s", want, body)
+		}
+	}
+}
+
 // TestRefreshText keeps the interval and the sleep apart (ADR 0129): the
 // dashboard names the plan's interval but the next sync from the reported
 // sleep, which is the rest of the clock grid.

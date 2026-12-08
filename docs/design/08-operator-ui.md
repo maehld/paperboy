@@ -31,8 +31,8 @@ This document describes the look. [`04-operator-ui.md`](04-operator-ui.md) descr
 | Accent hover | `--pb-accent-hover` | A pressed primary action |
 | Accent background | `--pb-accent-bg` | The active rail entry |
 | Ok | `--pb-ok`, `--pb-ok-bg` | A device or a save succeeded |
-| Warn | `--pb-warn`, `--pb-warn-bg` | A device is late |
-| Error | `--pb-error`, `--pb-error-bg` | A device or a file failed |
+| Warn | `--pb-warn`, `--pb-warn-bg` | A device is late or its battery is low |
+| Error | `--pb-error`, `--pb-error-bg` | A device or a file failed, or its battery is critical |
 | Text preview | `--pb-lcd-panel`, `--pb-lcd-pixel` | The LCD preview keeps its own palette ([ADR 0116](../adr/0116-a-pixel-font-for-text-previews.md)) |
 
 Colour means state and nothing else. A green border means ok, never decoration. `tokens.css` holds every value. A new page uses the roles, not a hex value.
@@ -76,7 +76,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 ### States
 
-- A badge says `ok`, `late` or `never`, and colour follows the state.
+- A badge says `ok`, `late`, `never`, `battery low` or `battery critical`, and colour follows the state.
 - A status line under the title reports the last action.
 - A hint explains a field or a consequence. It is not an error.
 - An empty state says what to do next, for example which file to create.
@@ -94,6 +94,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - One template renders the card on the overview and in the device editor ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)).
 - The overview shows the simple form: header, preview, plan, last contact and power.
 - The editor adds the details block and the *Plan preview*, *Virtual display* and *Signal* actions.
+- A weak battery carries a badge in the header ([ADR 0202](../adr/0202-the-weak-battery-carries-a-badge.md)). `battery critical` also gives the card an error-coloured left border.
 - A click on the preview opens the zoom dialog. The dialog sits outside the polled region.
 
 ### Rail and title bar

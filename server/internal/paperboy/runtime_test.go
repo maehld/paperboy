@@ -194,13 +194,13 @@ func TestRuntimeText(t *testing.T) {
 	}{
 		{0, "en", ""},
 		{-time.Hour, "en", ""},
-		{18 * time.Hour, "en", "~18 h"},
-		{18 * time.Hour, "de", "~18 Stunden"},
-		{47 * time.Hour, "de", "~47 Stunden"},
-		{48 * time.Hour, "en", "~2 d"},
-		{48 * time.Hour, "de", "~2 Tage"},
-		{12*24*time.Hour + 11*time.Hour, "en", "~12 d"},
-		{12*24*time.Hour + 11*time.Hour, "de", "~12 Tage"},
+		{18 * time.Hour, "en", "about 18 h"},
+		{18 * time.Hour, "de", "ca. 18 Stunden"},
+		{47 * time.Hour, "de", "ca. 47 Stunden"},
+		{48 * time.Hour, "en", "about 2 d"},
+		{48 * time.Hour, "de", "ca. 2 Tage"},
+		{12*24*time.Hour + 11*time.Hour, "en", "about 12 d"},
+		{12*24*time.Hour + 11*time.Hour, "de", "ca. 12 Tage"},
 	} {
 		if got := runtimeText(c.d, c.lang); got != c.want {
 			t.Errorf("%v in %s: %q, want %q", c.d, c.lang, got, c.want)
@@ -336,7 +336,7 @@ func TestRuntimeCard(t *testing.T) {
 	// Five hours with two points: that is not a day of data.
 	st := battery
 	st.BatteryHistory = history(hour, 60, 59.6, 59.2, 58.8, 58.4, 58)
-	if value, note, hint := with(st); value != "~6 d" || note != "early estimate" || hint != "5 h of data" {
+	if value, note, hint := with(st); value != "about 6 d" || note != "early estimate" || hint != "5 h of data" {
 		t.Fatalf("early estimate: %q %q %q", value, note, hint)
 	}
 
@@ -348,7 +348,7 @@ func TestRuntimeCard(t *testing.T) {
 	}
 	st = battery
 	st.BatteryHistory = history(hour, percents...)
-	if value, note, hint := with(st); value != "~29 d" || note != "estimated" || hint != "24 h of data" {
+	if value, note, hint := with(st); value != "about 29 d" || note != "estimated" || hint != "24 h of data" {
 		t.Fatalf("settled estimate: %q %q %q", value, note, hint)
 	}
 
@@ -397,7 +397,7 @@ func TestDeviceCardRuntime(t *testing.T) {
 		percent -= 1.0 / 24
 	}
 	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
-	for _, want := range []string{"<dt>Runtime</dt>", "~58 d", "estimated", "2 d of data"} {
+	for _, want := range []string{"<dt>Runtime</dt>", "about 58 d", "estimated", "2 d of data"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("device card misses %q after two days: %s", want, body)
 		}
