@@ -258,7 +258,7 @@ func TestFlowMinimalCellWithPadding(t *testing.T) {
 	e := flowFixture(t, "flow_two_loadpoints")
 	e.cur.Loadpoints[2].Charging = true
 	e.cur.Loadpoints[2].ChargePower = 1500
-	img := renderFlowImage(t, e, 240, 180, 23, 80, nil, "minimal")
+	img := renderFlowImage(t, e, 240, 180, 23, 16, nil, "minimal")
 
 	g := flowGeometryFor(image.Rect(0, 0, 240, 180), image.Rect(23, 23, 217, 157))
 	cy := 90
@@ -275,7 +275,7 @@ func TestFlowEmptyContent(t *testing.T) {
 	e := flowFixture(t, "flow_two_loadpoints")
 	img := render.NewCanvas(240, 180, 4)
 	w := plugin.WidgetRequest{Widget: "flow",
-		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 180}, PaddingPx: 120, RulePx: 2, BodyPx: 80}}
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 180}, PaddingPx: 120, RulePx: 2, BodyPx: 16}}
 	if err := e.Render(e.req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Fatalf("empty content: error = %v, want ErrTooSmall", err)
 	}
@@ -455,7 +455,7 @@ func placeFlowNodes(m *flowModel) {
 func TestFlowImage(t *testing.T) {
 	for _, name := range []string{"flow_export", "flow_import", "flow_battery_charging", "flow_battery_discharging", "flow_no_battery", "flow_no_loadpoint", "flow_two_loadpoints", "flow_discharge_export"} {
 		for _, levels := range []int{2, 4, 16} {
-			for _, size := range [][3]int{{400, 300, 20}, {400, 180, 20}, {700, 500, 20}, {792, 232, 28}, {260, 230, 16}} {
+			for _, size := range [][3]int{{400, 300, 20}, {400, 180, 16}, {700, 500, 20}, {792, 232, 20}, {260, 230, 16}} {
 				e := flowFixture(t, name)
 				img := render.NewCanvas(size[0], size[1], levels)
 				w := plugin.WidgetRequest{Widget: "flow", Layout: plugin.Layout{

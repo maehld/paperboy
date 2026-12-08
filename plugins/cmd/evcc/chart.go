@@ -188,7 +188,7 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	left, right := b.Min.X, b.Max.X-axisW
 	plotTop, bottom := b.Min.Y+int(head*1.9), b.Max.Y-xH
-	if right-left < 40 || bottom-plotTop < 30 {
+	if right-left < scaledLength(base, chartPlotWidthShare) || bottom-plotTop < scaledLength(base, chartPlotHeightShare) {
 		return nil
 	}
 

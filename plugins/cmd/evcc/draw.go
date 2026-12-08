@@ -193,11 +193,12 @@ func (e *evcc) drawLoadpoint(w plugin.WidgetRequest, lp *loadpoint, img *image.P
 	barTop := y + int(title*0.6)
 	barH := max(int(h*0.22), int(e.req.TextPx(w)*0.3), 4)
 	bar := image.Rect(b.Min.X, barTop, b.Max.X, barTop+barH)
-	render.HLine(img, bar.Min.X, bar.Min.Y, bar.Max.X, 2)
-	render.HLine(img, bar.Min.X, bar.Max.Y-2, bar.Max.X, 2)
-	render.VLine(img, bar.Min.X, bar.Min.Y, bar.Max.Y, 2)
-	render.VLine(img, bar.Max.X-2, bar.Min.Y, bar.Max.Y, 2)
-	inner := bar.Inset(4)
+	wall := loadpointWall(w.Layout.RulePx)
+	render.HLine(img, bar.Min.X, bar.Min.Y, bar.Max.X, wall)
+	render.HLine(img, bar.Min.X, bar.Max.Y-wall, bar.Max.X, wall)
+	render.VLine(img, bar.Min.X, bar.Min.Y, bar.Max.Y, wall)
+	render.VLine(img, bar.Max.X-wall, bar.Min.Y, bar.Max.Y, wall)
+	inner := bar.Inset(2 * wall)
 	soc := math.Max(0, math.Min(100, lp.VehicleSoC))
 	fill := inner
 	fill.Max.X = inner.Min.X + int(float64(inner.Dx())*soc/100)
@@ -252,11 +253,12 @@ func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
+	base := e.req.TextPx(w)
 	hours := min(max(w.Arg().Int("hours", 24), 6), 48)
 	loc := e.req.Location()
 	now := e.req.Now.In(loc)
 	start, end := now, now.Add(time.Duration(hours)*time.Hour)
-	label := max(min(e.req.TextPx(w)*0.6, float64(b.Dy())*0.12), e.req.TextPx(w)*0.35, render.MinSize)
+	label := max(min(base*0.6, float64(b.Dy())*0.12), base*0.35, render.MinSize)
 
 	var solar [][2]float64
 	maxW := 0.0
@@ -295,7 +297,7 @@ func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
 	solarW := render.Measure("10 kW", label, false) + 6
 	left, right := b.Min.X+solarW, b.Max.X-priceW
 	top, bottom := b.Min.Y+int(label*1.8), b.Max.Y-int(label*1.5)
-	if right-left < 40 || bottom-top < 20 {
+	if right-left < scaledLength(base, forecastPlotWidthShare) || bottom-top < scaledLength(base, forecastPlotHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	span := end.Sub(start).Seconds()
