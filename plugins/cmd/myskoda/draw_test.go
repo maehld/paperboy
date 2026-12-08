@@ -244,6 +244,18 @@ func renderAt(t *testing.T, m *myskoda, name string, d testDisplay, width, heigh
 	return img
 }
 
+// renderInner draws one widget into a cell that is already its inner
+// rectangle: no padding, so a test names the gate after the padding.
+func renderInner(t *testing.T, m *myskoda, name string, body float64, width, height int) (*image.Paletted, error) {
+	t.Helper()
+	img := render.NewCanvas(width, height, 4)
+	w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+		Cell:   plugin.CellSize{Width: width, Height: height},
+		RulePx: 1, BodyPx: body,
+	}}
+	return img, m.Render(m.req, w, img)
+}
+
 // rectHasInk reports whether a part of the canvas holds a non-white pixel.
 func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
 	white := uint8(len(img.Palette) - 1)
@@ -255,6 +267,253 @@ func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
 		}
 	}
 	return false
+}
+
+// inkBox is the bounding box of the non-white pixels.
+func inkBox(img *image.Paletted) image.Rectangle {
+	white := uint8(len(img.Palette) - 1)
+	var box image.Rectangle
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == white {
+				continue
+			}
+			if box.Empty() {
+				box = image.Rect(x, y, x+1, y+1)
+			} else {
+				box = box.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return box
+}
+
+// inkBand is one contiguous run of rows that holds ink. Bands separate the
+// text lines of a widget.
+type inkBand struct {
+	top, bottom int
+}
+
+// inkBands returns the ink bands of the canvas, top to bottom.
+func inkBands(img *image.Paletted) []inkBand {
+	white := uint8(len(img.Palette) - 1)
+	var bands []inkBand
+	top := -1
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		row := false
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				row = true
+				break
+			}
+		}
+		if row && top < 0 {
+			top = y
+		}
+		if !row && top >= 0 {
+			bands = append(bands, inkBand{top: top, bottom: y})
+			top = -1
+		}
+	}
+	if top >= 0 {
+		bands = append(bands, inkBand{top: top, bottom: img.Rect.Max.Y})
+	}
+	return bands
+}
+
+// The widget minimums follow the body text: the former 40 px width and 20, 24
+// and 30 px heights reproduce at a body of 16 px and double with the body.
+func TestCellMinimumsFollowTheBodyText(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		share        float64
+		small, large int
+	}{
+		{"width", minCellWidthShare, 40, 80},
+		{"height", minCellHeightShare, 20, 40},
+		{"charging height", minChargingHeightShare, 24, 48},
+		{"tall height", minTallCellHeightShare, 30, 60},
+		{"gap", minGapShare, 2, 4},
+		{"tight gap", minTightGapShare, 1, 2},
+	} {
+		if got := bodyPx(16, tc.share); got != tc.small {
+			t.Errorf("%s at a body of 16 px = %d, want %d", tc.name, got, tc.small)
+		}
+		if got := bodyPx(32, tc.share); got != tc.large {
+			t.Errorf("%s at a body of 32 px = %d, want %d", tc.name, got, tc.large)
+		}
+	}
+	if got := lineGap(16, 0.05, minTightGapShare); got != 1 {
+		t.Errorf("tight gap at a body of 16 px = %d, want 1", got)
+	}
+	if got := lineGap(32, 0.05, minTightGapShare); got != 2 {
+		t.Errorf("tight gap at a body of 32 px = %d, want 2", got)
+	}
+	// A cell exactly at the old floor keeps its widget; one pixel less does
+	// not, at either scale.
+	for _, tc := range []struct {
+		name           string
+		share          float64
+		smallW, smallH int
+	}{
+		{"20 px height", minCellHeightShare, 40, 20},
+		{"24 px height", minChargingHeightShare, 40, 24},
+		{"30 px height", minTallCellHeightShare, 40, 30},
+	} {
+		for _, cell := range []struct {
+			name          string
+			body          float64
+			width, height int
+		}{
+			{"100 %", 16, tc.smallW, tc.smallH},
+			{"200 %", 32, tc.smallW * 2, tc.smallH * 2},
+		} {
+			if !cellFits(image.Rect(0, 0, cell.width, cell.height), cell.body, tc.share) {
+				t.Errorf("%s at %s: a cell at the minimum does not fit", tc.name, cell.name)
+			}
+			if cellFits(image.Rect(0, 0, cell.width-1, cell.height), cell.body, tc.share) {
+				t.Errorf("%s at %s: a cell below the minimum fits", tc.name, cell.name)
+			}
+			if cellFits(image.Rect(0, 0, cell.width, cell.height-1), cell.body, tc.share) {
+				t.Errorf("%s at %s: a cell below the minimum fits", tc.name, cell.name)
+			}
+		}
+	}
+}
+
+// The old absolute 40 px width and 20 to 30 px height gates would draw a
+// 79 x 39 inner cell at a body of 32 px, because both sides pass 40 x 30. The
+// body-relative gates reject it and keep the doubled 80 x 60 cell. Every
+// widget renders at both positive boundaries and answers ErrTooSmall one
+// pixel below each gate.
+func TestWidgetGatesKeepTheBodyScale(t *testing.T) {
+	gates := []struct {
+		widget string
+		height int // at a body of 16 px, doubled at 32 px
+	}{
+		{"battery", 30},
+		{"charging", 24},
+		{"profiles", 20},
+		{"location", 20},
+		{"climate", 20},
+		{"card", 30},
+		{"car", 20},
+	}
+	src := image.NewGray(image.Rect(0, 0, 120, 60))
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 120; x++ {
+			src.SetGray(x, y, color.Gray{Y: uint8(x * 2)})
+		}
+	}
+	for _, gate := range gates {
+		m := testPlugin(t, "enyaq.json")
+		m.img = &supplement{img: src}
+		for _, tc := range []struct {
+			name          string
+			body          float64
+			width, height int
+			draws         bool
+		}{
+			{"40 x 30 at 100 %", 16, 40, 30, true},
+			{"80 x 60 at 200 %", 32, 80, 60, true},
+			{"79 x 39 at 200 %", 32, 79, 39, false},
+			{"39 x 29 at 100 %", 16, 39, 29, false},
+			{"one pixel below the height at 100 %", 16, 40, gate.height - 1, false},
+			{"one pixel below the height at 200 %", 32, 80, gate.height*2 - 1, false},
+		} {
+			img, err := renderInner(t, m, gate.widget, tc.body, tc.width, tc.height)
+			if tc.draws {
+				if err != nil {
+					t.Errorf("%s %s: %v", gate.widget, tc.name, err)
+					continue
+				}
+				if ink(img) == 0 {
+					t.Errorf("%s %s: the cell stayed empty", gate.widget, tc.name)
+				}
+				continue
+			}
+			if !errors.Is(err, plugin.ErrTooSmall) {
+				t.Errorf("%s %s: error = %v, want ErrTooSmall", gate.widget, tc.name, err)
+			}
+			if ink(img) != 0 {
+				t.Errorf("%s %s: the rejected cell drew something", gate.widget, tc.name)
+			}
+		}
+	}
+}
+
+// The two Detail lines of the climate widget have the same top ink edge, so
+// their distance is one line pitch: 31 px at a body of 32 px plus the 4 px
+// gap. The old 3 px gap would put the second line one pixel higher.
+func TestClimateLineGapAtTwiceTheBody(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	m.req.Page = plugin.PageInfo{Width: 800, Height: 480}
+	img, err := renderInner(t, m, "climate", 32, 300, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bands := inkBands(img)
+	if len(bands) < 3 {
+		t.Fatalf("only %d ink bands, want the Body, Detail and Detail lines", len(bands))
+	}
+	detail := fact{size: design.NewScale(32, 300).Detail}
+	want := factLine(detail) + 4
+	if got := bands[2].top - bands[1].top; got != want {
+		t.Errorf("the Detail lines are %d px apart, want %d: %d px line plus the 4 px gap",
+			got, want, factLine(detail))
+	}
+}
+
+// The same page keeps every widget's branch and content at twice the panel
+// resolution and twice the body text: 800 x 480 at 100 % and 1600 x 960 at
+// 200 %. The ink keeps the same edge shares of the cell and the same density.
+func TestWidgetsKeepTheirContentAtTwiceTheScale(t *testing.T) {
+	small := testDisplay{"100 %", 800, 480, 1, 4}
+	large := testDisplay{"200 %", 1600, 960, 2, 4}
+	for _, fixture := range []string{"enyaq.json", "partial.json", "motion.json"} {
+		for _, name := range []string{"battery", "charging", "profiles", "location", "climate", "card", "car"} {
+			for _, span := range []struct {
+				name       string
+				cols, rows int
+			}{
+				{"2 x 2", 2, 2},
+				{"2 x 3", 2, 3},
+				{"3 x 3", 3, 3},
+			} {
+				m := testPlugin(t, fixture)
+				sw, sh := small.pageCell(span.cols, span.rows)
+				lw, lh := large.pageCell(span.cols, span.rows)
+				si := renderAt(t, m, name, small, sw, sh)
+				li := renderAt(t, m, name, large, lw, lh)
+				sBox, lBox := inkBox(si), inkBox(li)
+				if sBox.Empty() || lBox.Empty() {
+					t.Errorf("%s %s %s: nothing drawn", fixture, name, span.name)
+					continue
+				}
+				for _, edge := range []struct {
+					name                               string
+					small, large, smallSize, largeSize int
+				}{
+					{"left", sBox.Min.X, lBox.Min.X, sw, lw},
+					{"top", sBox.Min.Y, lBox.Min.Y, sh, lh},
+					{"right", sBox.Max.X, lBox.Max.X, sw, lw},
+					{"bottom", sBox.Max.Y, lBox.Max.Y, sh, lh},
+				} {
+					s := float64(edge.small) / float64(edge.smallSize)
+					l := float64(edge.large) / float64(edge.largeSize)
+					if math.Abs(s-l) > 0.05 {
+						t.Errorf("%s %s %s: the %s edge sits at %.2f at 100 %% and %.2f at 200 %%",
+							fixture, name, span.name, edge.name, s, l)
+					}
+				}
+				if sInk := ink(si); sInk > 0 {
+					if ratio := ink(li) / sInk; ratio < 0.6 || ratio > 1.4 {
+						t.Errorf("%s %s %s: the ink share changed by %.2f", fixture, name, span.name, ratio)
+					}
+				}
+			}
+		}
+	}
 }
 
 // The battery stays inside its cell at the example view distances: the facts

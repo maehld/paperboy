@@ -16,6 +16,41 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The widget minimums follow the page's body text (ADR 0208). Each share
+// reproduces the former absolute value at a body of 16 px, so the 100 % output
+// stays the same and a doubled display keeps every branch. Only the one-pixel
+// floor is a deliberate ink token: a smaller cell cannot draw.
+const (
+	minInkPx = 1
+
+	minCellWidthShare      = 2.5   // 40 px at a body of 16 px
+	minCellHeightShare     = 1.25  // 20 px at a body of 16 px
+	minChargingHeightShare = 1.5   // 24 px at a body of 16 px
+	minTallCellHeightShare = 1.875 // 30 px at a body of 16 px
+	minGapShare            = 2.0 / 16.0
+	minTightGapShare       = 1.0 / 16.0
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
+
+// cellFits reports whether the inner rectangle of a cell keeps the room a
+// widget needs. heightShare is the minimum height as a multiple of the body
+// text, so a cell and its text scale together (ADR 0208).
+func cellFits(b image.Rectangle, body, heightShare float64) bool {
+	return b.Dx() >= bodyPx(body, minCellWidthShare) && b.Dy() >= bodyPx(body, heightShare)
+}
+
+// lineGap is the space between the parts of a widget: a share of the body
+// text, with a floor that keeps them apart. The floor follows the body text,
+// so a doubled cell keeps the same gap.
+func lineGap(body, share, floorShare float64) int {
+	return max(int(math.Round(body*share)), bodyPx(body, floorShare))
+}
+
 // Render draws one widget on an image display.
 func (m *myskoda) Render(_ *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	switch w.Widget {
@@ -86,12 +121,13 @@ func factLine(f fact) int {
 // drawBattery draws the state of charge with a bar and the facts around it.
 func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 30 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minTallCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	rule := max(w.Layout.RulePx, 1)
-	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
+	gap := lineGap(body, 0.1, minGapShare)
 	soc, hasSoC := m.soc()
 
 	facts := m.batteryFacts(w, scale)
@@ -220,11 +256,12 @@ func (m *myskoda) batteryFacts(w plugin.WidgetRequest, scale design.Scale) []fac
 // drawCharging draws the charging state with power, target, plug and profile.
 func (m *myskoda) drawCharging(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 24 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minChargingHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
+	scale := design.NewScale(body, b.Dy())
+	gap := lineGap(body, 0.1, minGapShare)
 	facts := []fact{{text: m.chargeState(), size: scale.Body, bold: true}}
 	if p, ok := m.power(); ok {
 		facts[0].right = m.num(p, 1) + " kW"
@@ -260,17 +297,18 @@ func (m *myskoda) drawCharging(w plugin.WidgetRequest, img *image.Paletted) erro
 // drawProfiles lists the saved charging profiles with their target and times.
 func (m *myskoda) drawProfiles(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 20 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
+	scale := design.NewScale(body, b.Dy())
 	list := m.profileList(w.Arg().Int("max", 2))
 	if len(list) == 0 {
 		render.Text(img, m.t("Keine Ladepläne", "No charging plans"), b.Min.X, b.Min.Y+int(scale.Body),
 			render.Style{Size: scale.Body, Shrink: true}, b.Dx(), color.Black, render.Left)
 		return nil
 	}
-	gap := max(int(math.Round(m.req.TextPx(w)*0.05)), 1)
+	gap := lineGap(body, 0.05, minTightGapShare)
 	rule := max(w.Layout.RulePx, 1)
 	y := b.Min.Y
 	nameSize := scale.Detail
@@ -371,11 +409,12 @@ func dayShort(days []string, lang string) string {
 // drawLocation draws the parking position with its address.
 func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 20 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(math.Round(m.req.TextPx(w)*0.075)), 2)
+	scale := design.NewScale(body, b.Dy())
+	gap := lineGap(body, 0.075, minGapShare)
 	p := m.cur.ParkingPosition
 	if p == nil {
 		render.Text(img, m.t("Keine Position", "No position"), b.Min.X, b.Min.Y+int(scale.Body),
@@ -436,11 +475,12 @@ func (m *myskoda) drawLocation(w plugin.WidgetRequest, img *image.Paletted) erro
 // drawClimate draws the air conditioning with its target and auxiliary states.
 func (m *myskoda) drawClimate(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 20 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
+	scale := design.NewScale(body, b.Dy())
+	gap := lineGap(body, 0.1, minGapShare)
 	if m.cur.AirConditioning == nil {
 		render.Text(img, m.t("Keine Klimadaten", "No climate data"), b.Min.X, b.Min.Y+int(scale.Body),
 			render.Style{Size: scale.Body, Shrink: true}, b.Dx(), color.Black, render.Left)
@@ -520,11 +560,12 @@ func (m *myskoda) climateToken(s string) string {
 // drawCard draws the vehicle render image with its name and state.
 func (m *myskoda) drawCard(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 30 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minTallCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(math.Round(m.req.TextPx(w)*0.1)), 2)
+	scale := design.NewScale(body, b.Dy())
+	gap := lineGap(body, 0.1, minGapShare)
 	args := w.Arg()
 
 	// Text below the image: name and one state line.
@@ -566,11 +607,12 @@ func (m *myskoda) drawCard(w plugin.WidgetRequest, img *image.Paletted) error {
 // drawCar draws a compact overview for small cells.
 func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < 40 || b.Dy() < 20 {
+	body := m.req.TextPx(w)
+	if !cellFits(b, body, minCellHeightShare) {
 		return plugin.TooSmall(w)
 	}
-	scale := design.NewScale(m.req.TextPx(w), b.Dy())
-	gap := max(int(math.Round(m.req.TextPx(w)*0.075)), 2)
+	scale := design.NewScale(body, b.Dy())
+	gap := lineGap(body, 0.075, minGapShare)
 	args := w.Arg()
 	name := m.cur.Name
 	if name == "" {
