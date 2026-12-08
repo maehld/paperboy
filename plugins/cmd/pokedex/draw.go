@@ -68,17 +68,43 @@ func (m *mon) sizeText(lang string) string {
 
 func (m *mon) number() string { return fmt.Sprintf("#%04d", m.id) }
 
-// drawCard draws the card. All sizes derive from the request's base text
-// height, stroke width and padding (physical since ADR 0050), the gaps from
-// millimetres.
+// The card takes its minimum lengths from the body text (ADR 0208), so the
+// same logical cell keeps the same layout at 100 % and 200 %. Each share
+// reproduces the former absolute value at a body of 16 px, so the 100 %
+// output stays the same. Only one pixel is a deliberate fixed token: a rule
+// and the bar's inner gap never vanish.
+const (
+	minInkPx = 1
+
+	minCardShare = 1.25  // 20 px at a body of 16 px
+	minBarShare  = 0.25  // 4 px at a body of 16 px
+	minGapShare  = 0.125 // 2 px at a body of 16 px, also the bar padding
+	minArtShare  = 1.5   // 24 px at a body of 16 px
+)
+
+// bodyPx returns a length as a share of the body text, rounded and at least
+// one pixel.
+func bodyPx(base, share float64) int {
+	return max(minInkPx, int(math.Round(base*share)))
+}
+
+// flavorSize is the size of the flavor text for a card text size s. It
+// follows the card text; render.MinSize stays the deliberate readability
+// floor for a tiny card (ADR 0208).
+func flavorSize(s float64) float64 {
+	return max(s*0.62, render.MinSize)
+}
+
+// drawCard draws the card. All sizes derive from the layout's body text,
+// stroke width and padding (ADR 0208).
 func drawCard(m *mon, req *plugin.Request, lang string, w plugin.WidgetRequest, img *image.Paletted) error {
 	pad := w.Layout.PaddingPx
-	rule := max(w.Layout.RulePx, 1)
+	rule := max(w.Layout.RulePx, minInkPx)
 	base := req.TextPx(w)
-	gap := max(int(math.Round(base*0.1)), 2)
+	gap := max(int(math.Round(base*0.1)), bodyPx(base, minGapShare))
 	b := img.Rect
 	inner := image.Rect(b.Min.X+pad, b.Min.Y+pad, b.Max.X-pad, b.Max.Y-pad)
-	if inner.Dx() < 20 || inner.Dy() < 20 {
+	if minCard := bodyPx(base, minCardShare); inner.Dx() < minCard || inner.Dy() < minCard {
 		return plugin.TooSmall(w)
 	}
 
@@ -112,7 +138,7 @@ func drawCard(m *mon, req *plugin.Request, lang string, w plugin.WidgetRequest, 
 	}
 	// The flavor text goes below the artwork when there is room for two
 	// lines, else below the stats.
-	fs := max(s*0.62, render.MinSize)
+	fs := flavorSize(s)
 	rect := image.Rect(col.Min.X, bottom+gap, col.Max.X, inner.Max.Y)
 	if below := image.Rect(inner.Min.X, art.Max.Y+gap, art.Max.X, inner.Max.Y); col.Min.X > art.Min.X && below.Dy() >= int(fs*1.2)*2 {
 		rect = below
@@ -131,23 +157,23 @@ func drawStacked(m *mon, lang string, img *image.Paletted, inner image.Rectangle
 	if flavor {
 		// The flavor text keeps room at the bottom, but the artwork stays the
 		// main thing: on a short cell it gives back a line.
-		fs := max(s*0.62, render.MinSize)
+		fs := flavorSize(s)
 		lineH := int(fs * 1.2)
 		room := min(2, (free.Dy()-gap)/lineH)
 		if room > 1 && free.Dy()-room*lineH-gap < inner.Dy()*2/5 {
 			room = 1
 		}
-		if room > 0 && free.Dy()-room*lineH-gap >= 24 {
+		if room > 0 && free.Dy()-room*lineH-gap >= bodyPx(base, minArtShare) {
 			free.Max.Y -= room*lineH + gap
 		}
 	}
 	side := min(free.Dx(), free.Dy())
-	if side >= 24 && m.art != nil {
+	if side >= bodyPx(base, minArtShare) && m.art != nil {
 		x := free.Min.X + (free.Dx()-side)/2
 		drawArt(img, image.Rect(x, free.Min.Y, x+side, free.Min.Y+side), m.art)
 	}
 	if flavor {
-		fs := max(s*0.62, render.MinSize)
+		fs := flavorSize(s)
 		drawFlavor(img, image.Rect(inner.Min.X, free.Max.Y+gap, inner.Max.X, inner.Max.Y), m.flavorText(lang), fs)
 	}
 	return nil
@@ -162,7 +188,7 @@ func besideFits(inner image.Rectangle, m *mon, lang string, base float64, gap in
 		return false
 	}
 	col := inner.Dx() - inner.Dy() - gap*2
-	if col < 1 {
+	if col < minInkPx {
 		return false
 	}
 	s := textSize(inner.Dy(), base, gap, 0, 1)
@@ -184,7 +210,7 @@ func drawBeside(m *mon, lang string, img *image.Paletted, inner image.Rectangle,
 	_, rows := infoRows(col.Dx(), m, lang, s, gap)
 	head := headerHeight(s, gap, rows == 2)
 	block, lines := head, 0
-	fs := max(s*0.62, render.MinSize)
+	fs := flavorSize(s)
 	if flavor {
 		lineH := int(fs * 1.2)
 		lines = min(len(wrap(m.flavorText(lang), fs, col.Dx())), max((col.Dy()-head-gap)/lineH, 0))
@@ -324,23 +350,25 @@ func drawText(img *image.Paletted, col image.Rectangle, m *mon, lang string, bas
 	}
 	barX0 := col.Min.X + labelW + gap
 	barX1 := col.Max.X - valueW - gap
-	barH := max(row*55/100, 2*rule+2)
+	barH := max(row*55/100, 2*rule+bodyPx(base, minGapShare))
+	minBar := bodyPx(base, minBarShare)
 	for i, l := range labels {
-		base := y + row*(i+1) - (row-int(ls))/2 - 1
+		base := y + row*(i+1) - (row-int(ls))/2 - minInkPx
 		render.TextAt(img, l, col.Min.X, base, ls, false, color.Black, render.Left)
 		render.TextAt(img, strconv.Itoa(m.stats[i]), col.Max.X, base, ls, false, color.Black, render.Right)
 		top := y + row*i + (row-barH)/2
 		bar := image.Rect(barX0, top, barX1, top+barH)
-		drawBar(img, bar, float64(m.stats[i])/255, rule)
+		drawBar(img, bar, float64(m.stats[i])/255, rule, minBar)
 	}
 	y += row * 6
 
 	return y, s
 }
 
-// drawBar draws an outlined bar filled to frac.
-func drawBar(img *image.Paletted, r image.Rectangle, frac float64, rule int) {
-	if r.Dx() < 4 {
+// drawBar draws an outlined bar filled to frac. A bar narrower than minWidth
+// has no shape, so it is left out.
+func drawBar(img *image.Paletted, r image.Rectangle, frac float64, rule, minWidth int) {
+	if r.Dx() < minWidth {
 		return
 	}
 	t := min(rule, r.Dy()/3)
@@ -349,7 +377,7 @@ func drawBar(img *image.Paletted, r image.Rectangle, frac float64, rule int) {
 	render.VLine(img, r.Min.X, r.Min.Y, r.Max.Y, t)
 	render.VLine(img, r.Max.X-t, r.Min.Y, r.Max.Y, t)
 	frac = min(max(frac, 0), 1)
-	inner := r.Inset(t + 1)
+	inner := r.Inset(t + minInkPx)
 	inner.Max.X = inner.Min.X + int(float64(inner.Dx())*frac+0.5)
 	if !inner.Empty() {
 		render.FillSolid(img, inner)

@@ -569,3 +569,255 @@ func TestTooSmallCell(t *testing.T) {
 		t.Errorf("card in a 12x8 cell: error = %v, want ErrTooSmall", err)
 	}
 }
+
+// isInk reports whether the pixel is darker than the canvas background.
+func isInk(img *image.Paletted, x, y int) bool {
+	return img.Pix[y*img.Stride+x] != uint8(len(img.Palette)-1)
+}
+
+// inkBox returns the bounding box of the ink inside r.
+func inkBox(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
+	box, found := image.Rectangle{}, false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if !isInk(img, x, y) {
+				continue
+			}
+			box = box.Union(image.Rect(x, y, x+1, y+1))
+			found = true
+		}
+	}
+	return box, found
+}
+
+// inkRowBands counts the runs of rows that contain ink in r.
+func inkRowBands(img *image.Paletted, r image.Rectangle) int {
+	bands, inside := 0, false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		row := false
+		for x := r.Min.X; x < r.Max.X && !row; x++ {
+			row = isInk(img, x, y)
+		}
+		if row && !inside {
+			bands++
+		}
+		inside = row
+	}
+	return bands
+}
+
+// ruleBands counts the runs of rows that hold a dark line across at least half
+// of r: the header rule and the edges of the stat bars.
+func ruleBands(img *image.Paletted, r image.Rectangle) int {
+	bands, inside := 0, false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		run, longest := 0, 0
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if isInk(img, x, y) {
+				run++
+				longest = max(longest, run)
+				continue
+			}
+			run = 0
+		}
+		long := longest*2 >= r.Dx()
+		if long && !inside {
+			bands++
+		}
+		inside = long
+	}
+	return bands
+}
+
+// TestCardScalesWithTheBody draws the card at 100 % on 800 × 480 and at 200 %
+// on the doubled cell 1600 × 960. The card takes its minimums from the body
+// text, so both scales choose the wide branch and show the same content: the
+// artwork beside the text, six stat bars with their header rule and the flavor
+// text below the artwork.
+func TestCardScalesWithTheBody(t *testing.T) {
+	p, _ := configured(t, map[string]any{"pokemon": "25"})
+	for _, variant := range []struct {
+		name  string
+		stats bool
+		rules int // long rules in the text column: the header and both bar edges
+	}{
+		{"with stats", true, 13},
+		{"without stats", false, 1},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			var art, colBands, flavorBands []int
+			for _, tc := range []struct {
+				name string
+				w, h int
+				ppi  int
+				gap  int
+			}{
+				{"100 % on 800 × 480", 800, 480, 72, 2},
+				{"200 % on 1600 × 960", 1600, 960, 144, 4},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					req, w := request("en", tc.w, tc.h, tc.ppi)
+					w.Args = plugin.Values{"stats": variant.stats}
+					req.Levels = 2
+					req.Widgets = []plugin.WidgetRequest{w}
+					if err := p.Prepare(req); err != nil {
+						t.Fatal(err)
+					}
+					img := render.NewCanvas(tc.w, tc.h, 2)
+					if err := p.Render(req, w, img); err != nil {
+						t.Fatalf("render: %v", err)
+					}
+
+					// Both scales take the wide branch: the artwork sits left
+					// of the text, at 42 % of the width with the stats and at
+					// the full height without them.
+					inner := img.Rect.Inset(w.Layout.PaddingPx)
+					if inner.Dx() < inner.Dy()*11/10 {
+						t.Fatalf("inner %v is not on the wide branch", inner)
+					}
+					side := min(inner.Dy(), inner.Dx()*42/100)
+					if !variant.stats {
+						side = inner.Dy()
+					}
+					artRect := image.Rect(inner.Min.X, inner.Min.Y, inner.Min.X+side, inner.Min.Y+side)
+					col := image.Rect(artRect.Max.X+tc.gap*2, inner.Min.Y, inner.Max.X, inner.Max.Y)
+
+					box, ok := inkBox(img, artRect)
+					if !ok || box.Dx() < artRect.Dx()*7/10 || box.Dy() < artRect.Dy()*7/10 {
+						t.Errorf("artwork ink %v does not fill %v", box, artRect)
+					}
+					text, ok := inkBox(img, col)
+					if !ok {
+						t.Fatal("no text beside the artwork")
+					}
+					if d := text.Min.X - col.Min.X; d < -1 || d > 1 {
+						t.Errorf("text starts at %d, want %d", text.Min.X, col.Min.X)
+					}
+					if got := ruleBands(img, col); got != variant.rules {
+						t.Errorf("%d long rules in the text column, want %d", got, variant.rules)
+					}
+					colBands = append(colBands, inkRowBands(img, col))
+					if variant.stats {
+						// The flavor text goes below the artwork.
+						below := image.Rect(inner.Min.X, artRect.Max.Y+tc.gap, artRect.Max.X, inner.Max.Y)
+						n := inkRowBands(img, below)
+						if n == 0 {
+							t.Error("no flavor text below the artwork")
+						}
+						flavorBands = append(flavorBands, n)
+					}
+					art = append(art, box.Dx(), box.Dy())
+				})
+			}
+
+			// The doubled cell shows the same content at twice the size.
+			if len(colBands) == 2 && colBands[0] != colBands[1] {
+				t.Errorf("text bands %d at 100 %%, %d at 200 %%", colBands[0], colBands[1])
+			}
+			if len(flavorBands) == 2 && flavorBands[0] != flavorBands[1] {
+				t.Errorf("flavor bands %d at 100 %%, %d at 200 %%", flavorBands[0], flavorBands[1])
+			}
+			if len(art) == 4 {
+				for _, d := range []struct {
+					name string
+					one  int
+					two  int
+				}{
+					{"width", art[0], art[2]}, {"height", art[1], art[3]},
+				} {
+					// The padding rounds to 9 px at 200 %, so allow a few
+					// pixels around the exact double.
+					if diff := d.two - 2*d.one; diff < -4 || diff > 4 {
+						t.Errorf("artwork %s %d at 200 %%, want twice the %d at 100 %%", d.name, d.two, d.one)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestCardSharesFollowTheBody pins the former pixels at a body of 16 px and
+// their doubles at 32 px.
+func TestCardSharesFollowTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		body                float64
+		card, bar, gap, art int
+	}{
+		{"body 16", 16, 20, 4, 2, 24},
+		{"body 32", 32, 40, 8, 4, 48},
+	} {
+		if got := bodyPx(tc.body, minCardShare); got != tc.card {
+			t.Errorf("%s: card %d, want %d", tc.name, got, tc.card)
+		}
+		if got := bodyPx(tc.body, minBarShare); got != tc.bar {
+			t.Errorf("%s: bar %d, want %d", tc.name, got, tc.bar)
+		}
+		if got := bodyPx(tc.body, minGapShare); got != tc.gap {
+			t.Errorf("%s: gap %d, want %d", tc.name, got, tc.gap)
+		}
+		if got := bodyPx(tc.body, minArtShare); got != tc.art {
+			t.Errorf("%s: artwork %d, want %d", tc.name, got, tc.art)
+		}
+	}
+}
+
+// TestCardMinimumFollowsTheBody keeps the former 20-pixel inner card at 100 %
+// and doubles it at 200 %, so the same logical cell does not drop its content.
+func TestCardMinimumFollowsTheBody(t *testing.T) {
+	p, _ := configured(t, map[string]any{"pokemon": "25"})
+	for _, tc := range []struct {
+		name      string
+		body      float64
+		pad, side int
+		tooSmall  bool
+	}{
+		{"19 px at 100 %", 16, 5, 19, true},
+		{"20 px at 100 %", 16, 5, 20, false},
+		{"39 px at 200 %", 32, 10, 39, true},
+		{"40 px at 200 %", 32, 10, 40, false},
+	} {
+		cell := tc.side + 2*tc.pad
+		req, w := request("en", cell, cell, 125)
+		w.Layout.BodyPx = tc.body
+		w.Layout.PaddingPx = tc.pad
+		req.Levels = 2
+		req.Widgets = []plugin.WidgetRequest{w}
+		if err := p.Prepare(req); err != nil {
+			t.Fatal(err)
+		}
+		img := render.NewCanvas(cell, cell, 2)
+		err := p.Render(req, w, img)
+		if got := errors.Is(err, plugin.ErrTooSmall); got != tc.tooSmall {
+			t.Errorf("%s: ErrTooSmall = %v, want %v (error %v)", tc.name, got, tc.tooSmall, err)
+		}
+		if !tc.tooSmall {
+			if _, ok := inkBox(img, img.Rect); !ok {
+				t.Errorf("%s: the card drew nothing", tc.name)
+			}
+		}
+	}
+}
+
+// TestBarMinimumFollowsTheBody keeps the former four-pixel stat bar at 100 %
+// and doubles it at 200 %. A narrower bar has no shape and stays empty.
+func TestBarMinimumFollowsTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		body  float64
+		width int
+		ink   bool
+	}{
+		{"3 px at 100 %", 16, 3, false},
+		{"4 px at 100 %", 16, 4, true},
+		{"7 px at 200 %", 32, 7, false},
+		{"8 px at 200 %", 32, 8, true},
+	} {
+		img := render.NewCanvas(tc.width, 10, 2)
+		drawBar(img, img.Rect, 0.5, 1, bodyPx(tc.body, minBarShare))
+		_, drawn := inkBox(img, img.Rect)
+		if drawn != tc.ink {
+			t.Errorf("%s: drawn = %v, want %v", tc.name, drawn, tc.ink)
+		}
+	}
+}
