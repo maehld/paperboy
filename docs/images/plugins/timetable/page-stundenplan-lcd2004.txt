@@ -1,4 +1,4 @@
 Stundenplan         
-08:00 2x Mathe      
-09:45 Deutsch       
-10:30 Englisch      
+08:00 Bio           
+08:45 Chemie        
+09:45 2x Mathe      
