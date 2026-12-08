@@ -71,7 +71,7 @@ The new factor keeps the old text pixels when it lies in 0.5 to 10.0. `ppi` acce
 
 The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page. A positive numeric `style.divider` becomes `true`; `divider: 0` and `divider: null` mean no divider and go. The migration removes every cell `style` block. The pages keep their content and their grid. `--dry-run` converts and loads a staged copy, so it reports the same errors as the real run.
 
-A new image type without `text_scale` uses 100 %. The editor suggests `ppi / 72` with a *use* action. A rollback is a copy of the snapshot back to `config/`, with the old server.
+A new image type without `text_scale` uses 100 %. The editor suggests `ppi / 72` in a dialog calculator, and *Apply* writes it. A rollback is a copy of the snapshot back to `config/`, with the old server.
 
 The v4 migration above moved the instance root. Both changes run in one command today, so a v3 instance ends at format 5.
 

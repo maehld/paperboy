@@ -504,13 +504,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
-<input id="text-scale"><p id="text-scale-note"></p><span id="suggested-scale"></span><button id="use-text-scale" type="button"></button>
+<p id="ppi-note"></p><button id="ppi-calculator" type="button"></button>
+<input id="text-scale"><p id="text-scale-note"></p><button id="text-scale-calculator" type="button"></button>
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
-<p id="ppi-note"></p><p id="size-note"></p><p id="grid-note"></p><p id="panel-hint"></p>
+<p id="size-note"></p><p id="grid-note"></p>
 <label id="width-label">width <input readonly></label><label id="height-label">height <input readonly></label>
-<input id="panel-diagonal"><input id="panel-width"><input id="panel-height">
-<button id="use-diagonal" type="button"></button><button id="use-width" type="button"></button><button id="use-height" type="button"></button>
 <input id="status-bar-height">
 <div id="status-bar-preview"><img id="status-bar-preview-img" hidden><p id="status-bar-preview-note"></p></div>
 <input id="status-bar-page-indicator" type="checkbox"><input id="status-bar-temperature" type="checkbox"><input id="status-bar-humidity" type="checkbox">
@@ -518,6 +517,15 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <input id="status-bar-battery" type="checkbox">
 <p id="status-bar-hint"></p><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button><button id="rename" type="button"></button><button id="reload" type="button"></button>
+<dialog id="ppi-dialog"><form id="ppi-form" novalidate>
+<select id="ppi-measure"><option value="diagonal"></option><option value="width"></option><option value="height"></option></select>
+<input id="ppi-value"><p id="ppi-result"></p><p id="ppi-error" hidden></p>
+<button type="button" data-close></button><button id="ppi-apply" type="submit"></button>
+</form></dialog>
+<dialog id="text-scale-dialog"><form id="text-scale-form" novalidate>
+<p id="text-scale-facts"></p><input id="text-scale-value"><p id="text-scale-error" hidden></p>
+<button type="button" data-close></button><button id="text-scale-apply" type="submit"></button>
+</form></dialog>
 <script id="display-data" type="application/json">${JSON.stringify({ name: "e1001", new: false })}</script>`;
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`,
     { url: "http://localhost/ui/display-types/e1001", runScripts: "outside-only", pretendToBeVisual: true });
@@ -527,6 +535,16 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
   window.URL.createObjectURL = () => "blob:status-bar";
   window.URL.revokeObjectURL = () => {};
+  // jsdom has no modal dialog, so the check provides the two methods the
+  // editor calls and closes the element itself (issue #632).
+  window.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  window.HTMLDialogElement.prototype.close = function (value) {
+    this.returnValue = value;
+    this.open = false;
+    this.dispatchEvent(new window.Event("close"));
+  };
   let previews = 0;
   let lastSave = null;
   let saves = 0;
@@ -566,16 +584,88 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(scaleInput.value === "100", "the editor does not show the default text_scale: " + scaleInput.value);
   check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar is 24 px"),
     "the text scale note does not name the base text and the bar: " + note.textContent);
-  check(window.document.getElementById("suggested-scale").textContent === "174 %",
-    "the ppi calculator does not suggest 174 %: " + window.document.getElementById("suggested-scale").textContent);
-  window.document.getElementById("use-text-scale").click();
-  check(scaleInput.value === "174", "the calculator does not write its suggestion: " + scaleInput.value);
+  const textDialog = window.document.getElementById("text-scale-dialog");
+  const textValue = window.document.getElementById("text-scale-value");
+  const textFacts = window.document.getElementById("text-scale-facts");
+  const textError = window.document.getElementById("text-scale-error");
+  const textApply = window.document.getElementById("text-scale-apply");
+  const textCancel = textDialog.querySelector("button[data-close]");
+  window.document.getElementById("text-scale-calculator").click();
+  check(textDialog.open, "the text scale calculator does not open its dialog");
+  check(textValue.value === "174", "the text scale dialog does not offer the ppi / 72 suggestion: " + textValue.value);
+  check(textFacts.textContent.includes("ppi 125") && textFacts.textContent.includes("suggested 174 %") &&
+    textFacts.textContent.includes("base text 27.8 px") && textFacts.textContent.includes("status bar 42 px"),
+    "the text scale facts are incomplete: " + textFacts.textContent);
+  // Invalid input stays in the dialog and leaves the form alone.
+  textValue.value = "1001";
+  textValue.dispatchEvent(new window.Event("input"));
+  textApply.click();
+  check(textDialog.open, "an invalid text_scale closes the dialog");
+  check(scaleInput.value === "100", "an invalid text_scale changes the form");
+  check(!textError.hidden && textError.textContent.includes("50") && textError.textContent.includes("1000"),
+    "an invalid text_scale has no message: " + textError.textContent);
+  // Cancel discards the entered value.
+  textCancel.click();
+  check(!textDialog.open && scaleInput.value === "100", "Cancel does not leave text_scale alone");
+  // Escape closes the native dialog; the form keeps its value.
+  window.document.getElementById("text-scale-calculator").click();
+  textDialog.close();
+  check(scaleInput.value === "100", "Escape does not leave text_scale alone");
+  // Enter submits the form and takes the suggestion over.
+  window.document.getElementById("text-scale-calculator").click();
+  window.document.getElementById("text-scale-form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  check(!textDialog.open && scaleInput.value === "174", "Enter does not apply the text scale: " + scaleInput.value);
   check(note.textContent.includes("27.8 px") && note.textContent.includes("42 px"),
     "the suggestion does not move the base text and the bar: " + note.textContent);
   window.document.getElementById("save").click();
   await sleep(30);
-  check(!!lastSave && Math.abs(lastSave.display.text_scale - 125 / 72) < 0.0001,
+  check(!!lastSave && Math.abs(lastSave.display.text_scale - 1.74) < 0.0001,
     "Save does not write the suggested text_scale: " + JSON.stringify(lastSave));
+  // The ppi dialog previews the chosen measurement and writes it only on Apply.
+  const ppiDialog = window.document.getElementById("ppi-dialog");
+  const ppiInput = window.document.getElementById("ppi");
+  const ppiMeasure = window.document.getElementById("ppi-measure");
+  const ppiValue = window.document.getElementById("ppi-value");
+  const ppiResult = window.document.getElementById("ppi-result");
+  const ppiError = window.document.getElementById("ppi-error");
+  const ppiApply = window.document.getElementById("ppi-apply");
+  const ppiCancel = ppiDialog.querySelector("button[data-close]");
+  window.document.getElementById("ppi-calculator").click();
+  check(ppiDialog.open, "the ppi calculator does not open its dialog");
+  ppiMeasure.value = "width";
+  ppiMeasure.dispatchEvent(new window.Event("change"));
+  ppiValue.value = "163";
+  ppiValue.dispatchEvent(new window.Event("input"));
+  check(ppiResult.textContent.includes("124.7"), "the ppi dialog does not show the calculated ppi: " + ppiResult.textContent);
+  ppiCancel.click();
+  check(!ppiDialog.open && ppiInput.value === "125", "Cancel does not leave ppi alone");
+  // Invalid input stays in the dialog.
+  window.document.getElementById("ppi-calculator").click();
+  ppiMeasure.value = "width";
+  ppiMeasure.dispatchEvent(new window.Event("change"));
+  ppiValue.value = "1";
+  ppiValue.dispatchEvent(new window.Event("input"));
+  ppiApply.click();
+  check(ppiDialog.open, "an impossible ppi closes the dialog");
+  check(ppiInput.value === "125", "an impossible ppi changes the form");
+  check(!ppiError.hidden && ppiError.textContent.includes("20–1000"),
+    "an impossible ppi has no message: " + ppiError.textContent);
+  // Escape closes without a change.
+  ppiDialog.close();
+  check(ppiInput.value === "125", "Escape does not leave ppi alone");
+  // Enter applies the diagonal.
+  window.document.getElementById("ppi-calculator").click();
+  ppiMeasure.value = "diagonal";
+  ppiMeasure.dispatchEvent(new window.Event("change"));
+  ppiValue.value = "3.7";
+  ppiValue.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("ppi-form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  check(!ppiDialog.open && ppiInput.value === "252.1", "Enter does not apply the ppi: " + ppiInput.value);
+  check(note.textContent.includes("Base text 27.8 px"), "the ppi change does not update the text note: " + note.textContent);
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(!!lastSave && lastSave.display.ppi === 252.1,
+    "Save does not write the calculated ppi: " + JSON.stringify(lastSave));
   const accepted = saves;
   scaleInput.value = "1000";
   scaleInput.dispatchEvent(new window.Event("input"));
@@ -593,6 +683,13 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(saves === rejected, "the display editor writes text_scale above 10");
   check(window.document.getElementById("status").textContent.includes("text_scale"),
     "the display editor does not name the rejected text_scale: " + window.document.getElementById("status").textContent);
+  // A ppi that suggests a scale outside 50–1000 clamps the prefill, so Apply works.
+  ppiInput.value = "800";
+  ppiInput.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("text-scale-calculator").click();
+  check(textValue.value === "1000", "the text scale dialog does not clamp the suggestion: " + textValue.value);
+  textCancel.click();
+  check(scaleInput.value === "1001", "Cancel does not leave the text_scale alone");
   for (const failure of failures) problems.push(failure);
   if (problems.length === 0) console.log("display-editor.js switched the status bar parts and drew the preview");
   dom.window.close();

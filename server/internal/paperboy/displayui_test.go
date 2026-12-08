@@ -53,9 +53,9 @@ func TestDisplayEditor(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`id="kind"`, `id="width"`, `id="height"`, `id="gray"`, `id="ppi"`, `id="charset"`,
-		`id="text-scale"`, `id="text-scale-note"`, `id="suggested-scale"`, `id="use-text-scale"`,
-		`id="panel-diagonal"`, `id="panel-width"`, `id="panel-height"`,
-		`id="use-diagonal"`, `id="use-width"`, `id="use-height"`, `id="panel-hint"`,
+		`id="text-scale"`, `id="text-scale-note"`, `id="text-scale-calculator"`, `id="text-scale-dialog"`,
+		`id="text-scale-form"`, `id="text-scale-facts"`, `id="text-scale-value"`, `id="text-scale-error"`, `id="text-scale-apply"`,
+		`id="ppi-calculator"`, `id="ppi-dialog"`, `id="ppi-form"`, `id="ppi-measure"`, `id="ppi-value"`, `id="ppi-result"`, `id="ppi-error"`, `id="ppi-apply"`,
 		`id="min_refresh"`, `id="power"`, `id="yaml"`, `<script src="/ui/display-editor.js"></script>`,
 		`id="status-bar-height"`, `id="status-bar-page-indicator"`, `id="status-bar-temperature"`, `id="status-bar-humidity"`, `id="status-bar-clock"`, `id="status-bar-battery"`, `id="status-bar-preview-img"`,
 		// The page names this display type: the editor links the variant.
@@ -65,6 +65,12 @@ func TestDisplayEditor(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("display editor lacks %q:\n%s", want, body)
+		}
+	}
+	// The inline calculators are gone: a button opens each dialog (issue #632).
+	for _, old := range []string{`id="use-text-scale"`, `id="use-diagonal"`, `id="use-width"`, `id="use-height"`, `class="from-panel`} {
+		if strings.Contains(body, old) {
+			t.Fatalf("display editor still carries the inline calculator %q", old)
 		}
 	}
 
@@ -91,7 +97,7 @@ func TestDisplayEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "use-text-scale"} {
+	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "ppi-dialog", "text-scale-dialog", "ppi-measure", "text-scale-value"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}
