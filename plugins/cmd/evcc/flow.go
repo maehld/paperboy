@@ -41,13 +41,15 @@ func lpName(lp *loadpoint) string {
 // hasBattery reports whether evcc knows a home battery.
 func (s *state) hasBattery() bool { return s.Battery != nil && s.Battery.Capacity > 0 }
 
-// Node indices of the flow model; loadpoint i is flowLP+i.
+// Indices of the sources and sinks in splitFlows; loadpoint i is splitLP+i.
+// They are not node indices, because a flow model leaves out the battery and
+// the loadpoints when evcc reports none.
 const (
-	flowPV = iota
-	flowGrid
-	flowBattery
-	flowHome
-	flowLP
+	splitPV = iota
+	splitGrid
+	splitBattery
+	splitHome
+	splitLP
 )
 
 // flowShare is the power flowing from one node to another.
@@ -70,14 +72,14 @@ type flowShare struct {
 // what is left, and a deficit is covered by the battery before the grid.
 // Measurements rarely balance exactly; a remainder on either side is dropped.
 func splitFlows(pv, grid, battery, home float64, lps []float64) []flowShare {
-	need := make([]float64, flowLP+len(lps))
-	need[flowHome] = max(home, 0)
-	need[flowBattery] = max(-battery, 0)
-	need[flowGrid] = max(-grid, 0)
-	consumers := []int{flowHome}
+	need := make([]float64, splitLP+len(lps))
+	need[splitHome] = max(home, 0)
+	need[splitBattery] = max(-battery, 0)
+	need[splitGrid] = max(-grid, 0)
+	consumers := []int{splitHome}
 	for i, p := range lps {
-		need[flowLP+i] = max(p, 0)
-		consumers = append(consumers, flowLP+i)
+		need[splitLP+i] = max(p, 0)
+		consumers = append(consumers, splitLP+i)
 	}
 	var out []flowShare
 	spend := func(from int, have float64, extra ...int) {
@@ -90,9 +92,9 @@ func splitFlows(pv, grid, battery, home float64, lps []float64) []flowShare {
 			}
 		}
 	}
-	spend(flowPV, max(pv, 0), flowBattery, flowGrid)
-	spend(flowBattery, max(battery, 0), flowGrid)
-	spend(flowGrid, max(grid, 0), flowBattery)
+	spend(splitPV, max(pv, 0), splitBattery, splitGrid)
+	spend(splitBattery, max(battery, 0), splitGrid)
+	spend(splitGrid, max(grid, 0), splitBattery)
 	return out
 }
 
@@ -107,10 +109,14 @@ type flowNode struct {
 }
 
 // flowModel is the topology and the values of one flow: current power or the
-// energy of a period.
+// energy of a period. The role indices map the optional battery and the
+// loadpoints to their places in the variable nodes slice.
 type flowModel struct {
 	nodes   []*flowNode
+	pv      int // index of the PV node
+	grid    int // index of the grid node
 	battery int // index of the battery, or -1
+	home    int // index of the home node
 	lps     int // number of loadpoints at the end of nodes
 	energy  bool
 }
@@ -139,13 +145,12 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 
 	nlp := m.lps
 	nodes := m.nodes
-	pv, grid := nodes[0], nodes[1]
-	home := nodes[len(nodes)-nlp-1]
+	pv, grid, home := nodes[m.pv], nodes[m.grid], nodes[m.home]
 	var bat *flowNode
 	if m.battery >= 0 {
 		bat = nodes[m.battery]
 	}
-	lpn := nodes[len(nodes)-nlp:]
+	lpn := nodes[m.home+1:]
 
 	pv.rect = rectAt(cx-g.midW/2, float64(b.Min.Y), g.midW, g.cardH)
 	if bat != nil {
@@ -172,22 +177,8 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	// Every link keeps the same clearance to the box it leaves and to the box
 	// or hub it reaches. The head lies inside that length, so the arrow counts
 	// into the line and never makes the gap smaller.
-	linkGap := g.gap
-	links := make([][]fpt, len(nodes))
-	links[flowPV] = []fpt{{cx, float64(pv.rect.Max.Y) + linkGap}, {cx, hubTop - linkGap}}
-	if bat != nil {
-		links[m.battery] = []fpt{{cx, float64(bat.rect.Min.Y) - linkGap}, {cx, hubBottom + linkGap}}
-	}
-	links[flowGrid] = []fpt{{float64(grid.rect.Max.X) + linkGap, cy}, {hubLeft - linkGap, cy}}
-	homeY := float64(home.rect.Min.Y+home.rect.Max.Y) / 2
-	laneX := (hubRight + float64(home.rect.Min.X)) / 2
-	links[flowHome] = []fpt{{float64(home.rect.Min.X) - linkGap, homeY}, {laneX, homeY}, {laneX, cy}, {hubRight + linkGap, cy}}
-
-	for i, p := range links {
-		if p == nil {
-			continue
-		}
-		e.flowArrow(img, p, nodes[i].net, g.stroke, g.head, nodes[i].idle)
+	for _, l := range flowLinks(m, cx, cy, hubTop, hubBottom, hubLeft, hubRight, g.gap) {
+		e.flowArrow(img, l.path, l.node.net, g.stroke, g.head, l.node.idle)
 	}
 
 	// Hub: a circle with the inverter bolt.
@@ -196,7 +187,7 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	drawFlowIcon(img, "hub", rectAt(cx-g.hubD*0.40, cy-g.hubD*0.40, g.hubD*0.80, g.hubD*0.80), color.Black)
 
 	for i, n := range nodes {
-		if n == nil || i >= len(nodes)-nlp {
+		if n == nil || i > m.home {
 			continue
 		}
 		e.flowCard(img, n, s, g)
@@ -210,6 +201,33 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 		e.flowTextRow(img, n, x0, x1, s)
 	}
 	return nil
+}
+
+// flowLink is one link of the diagram: the node it belongs to and the path
+// from that node to the hub.
+type flowLink struct {
+	node *flowNode
+	path []fpt
+}
+
+// flowLinks builds the links between the placed cards and the hub. Every link
+// belongs to the node it leaves, so the arrow uses that node's own power and
+// idle state.
+func flowLinks(m *flowModel, cx, cy, hubTop, hubBottom, hubLeft, hubRight, linkGap float64) []flowLink {
+	nodes := m.nodes
+	pv, grid, home := nodes[m.pv], nodes[m.grid], nodes[m.home]
+	links := []flowLink{
+		{pv, []fpt{{cx, float64(pv.rect.Max.Y) + linkGap}, {cx, hubTop - linkGap}}},
+	}
+	if m.battery >= 0 {
+		bat := nodes[m.battery]
+		links = append(links, flowLink{bat, []fpt{{cx, float64(bat.rect.Min.Y) - linkGap}, {cx, hubBottom + linkGap}}})
+	}
+	links = append(links, flowLink{grid, []fpt{{float64(grid.rect.Max.X) + linkGap, cy}, {hubLeft - linkGap, cy}}})
+	homeY := float64(home.rect.Min.Y+home.rect.Max.Y) / 2
+	laneX := (hubRight + float64(home.rect.Min.X)) / 2
+	links = append(links, flowLink{home, []fpt{{float64(home.rect.Min.X) - linkGap, homeY}, {laneX, homeY}, {laneX, cy}, {hubRight + linkGap, cy}}})
+	return links
 }
 
 // flowRowBounds returns the horizontal range of the loadpoint rows. They
@@ -371,10 +389,10 @@ func (e *evcc) flowNow() *flowModel {
 		lps = lps[:3]
 	}
 	m := &flowModel{battery: -1, lps: len(lps)}
-	m.nodes = append(m.nodes,
-		&flowNode{icon: "sun", label: "PV", short: "PV", value: e.power(s.PVPower), net: s.PVPower},
-		&flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.power(grid), net: grid},
-	)
+	m.pv = len(m.nodes)
+	m.nodes = append(m.nodes, &flowNode{icon: "sun", label: "PV", short: "PV", value: e.power(s.PVPower), net: s.PVPower})
+	m.grid = len(m.nodes)
+	m.nodes = append(m.nodes, &flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.power(grid), net: grid})
 	if s.hasBattery() {
 		m.battery = len(m.nodes)
 		m.nodes = append(m.nodes, &flowNode{icon: "battery",
@@ -383,6 +401,7 @@ func (e *evcc) flowNow() *flowModel {
 			value: e.power(s.Battery.Power), net: s.Battery.Power,
 			soc: s.Battery.SoC, hasSOC: true})
 	}
+	m.home = len(m.nodes)
 	m.nodes = append(m.nodes, &flowNode{icon: "home", label: e.t("Haus", "Home"), short: e.t("Haus", "Home"), value: e.power(s.HomePower), net: -s.HomePower})
 	for _, lp := range lps {
 		n := &flowNode{icon: "car", label: lpName(lp), short: lpName(lp), value: e.power(lp.ChargePower), net: -lp.ChargePower}
@@ -445,15 +464,16 @@ func (e *evcc) flowPeriod(period string) (*flowModel, error) {
 	case grid <= -flowIdleEnergy:
 		gridLabel = e.t("Einspeisung", "Grid export")
 	}
-	m.nodes = append(m.nodes,
-		&flowNode{icon: "sun", label: "PV", short: "PV", value: e.kwhShort(pv), net: pv},
-		&flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.kwhShort(math.Abs(grid)), net: grid},
-	)
+	m.pv = len(m.nodes)
+	m.nodes = append(m.nodes, &flowNode{icon: "sun", label: "PV", short: "PV", value: e.kwhShort(pv), net: pv})
+	m.grid = len(m.nodes)
+	m.nodes = append(m.nodes, &flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.kwhShort(math.Abs(grid)), net: grid})
 	if s.hasBattery() {
 		m.battery = len(m.nodes)
 		m.nodes = append(m.nodes, &flowNode{icon: "battery", label: e.t("Akku", "Battery"), short: e.t("Akku", "Battery"),
 			value: e.kwhShort(math.Abs(battery)), net: battery})
 	}
+	m.home = len(m.nodes)
 	m.nodes = append(m.nodes, &flowNode{icon: "home", label: e.t("Haus", "Home"), short: e.t("Haus", "Home"), value: e.kwhShort(math.Abs(home)), net: -home})
 	for _, lp := range lps {
 		energy := sum(loadpointKey(lp.Title), "energy")

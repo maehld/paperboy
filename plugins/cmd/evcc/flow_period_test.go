@@ -64,6 +64,32 @@ func TestFlowPeriodValues(t *testing.T) {
 	}
 }
 
+// TestFlowPeriodWithoutBattery checks a period flow without a home battery and
+// without an active loadpoint. The home card exists and gets its own link
+// from the three nodes.
+func TestFlowPeriodWithoutBattery(t *testing.T) {
+	e := flowFixture(t, "flow_no_battery")
+	e.cur.Loadpoints = nil
+	e.req.Now = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+	e.hist = map[string][]energyPoint{
+		"pv":   {energyDay(2026, 11, 18, 12, 0)},
+		"grid": {energyDay(2026, 11, 18, 3, 0)},
+		"home": {energyDay(2026, 11, 18, 6, 0)},
+	}
+	m, err := e.flowModel(plugin.WidgetRequest{Args: map[string]any{"period": "today"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.battery != -1 || m.home != 2 || m.lps != 0 || len(m.nodes) != 3 {
+		t.Fatalf("model = battery %d, home %d, %d lps, %d nodes", m.battery, m.home, m.lps, len(m.nodes))
+	}
+	home := m.nodes[m.home]
+	if home.icon != "home" || home.net != -6 || home.idle {
+		t.Errorf("home = %+v, want net -6", home)
+	}
+	renderFlowImage(t, e, 400, 300, 8, 20, map[string]any{"period": "today"}, "period-no-battery")
+}
+
 func TestFlowPeriodExport(t *testing.T) {
 	e := periodFixture(t)
 	e.hist["grid"] = []energyPoint{energyDay(2026, 11, 18, 1, 9)}
@@ -71,7 +97,7 @@ func TestFlowPeriodExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grid := m.nodes[flowGrid]
+	grid := m.nodes[m.grid]
 	if grid.label != "Einspeisung" || grid.value != "8,0 kWh" || grid.net != -8 || grid.idle {
 		t.Fatalf("grid = %+v", grid)
 	}
