@@ -301,6 +301,72 @@ func TestBatteryEstimateAfterCharge(t *testing.T) {
 	}
 }
 
+// TestLastRise finds the newest charge of a gaugeless series: the newest rise
+// wins, a small rise is no charge and a rise that reaches the newest sample may
+// still run (issue #630).
+func TestLastRise(t *testing.T) {
+	hour := time.Hour
+	// 40 → 60, then flat: the charge ends at the 60 sample.
+	rise := history(hour, 40, 48, 56, 60, 60)
+	if got, ok := lastRise(rise); !ok || !got.End.Equal(runtimeStart.Add(3*hour)) {
+		t.Fatalf("rise: %+v %v", got, ok)
+	}
+	// A second charge replaces the first.
+	two := history(hour, 40, 48, 56, 60, 52, 50, 58, 66, 66)
+	if got, ok := lastRise(two); !ok || !got.End.Equal(runtimeStart.Add(7*hour)) {
+		t.Fatalf("newest rise: %+v %v", got, ok)
+	}
+	// A rise up to the newest sample may still run.
+	if _, ok := lastRise(history(hour, 40, 48, 56)); ok {
+		t.Fatal("an unfinished rise must give no charge")
+	}
+	// A rise below the threshold is no charge.
+	if _, ok := lastRise(history(hour, 40, 44, 46)); ok {
+		t.Fatal("a small rise is no charge")
+	}
+	// A long rest at the trough does not hide the charge that follows.
+	rest := make([]float64, 30, 33)
+	for i := range rest {
+		rest[i] = 40
+	}
+	rest = append(rest, 48, 56, 56)
+	if got, ok := lastRise(history(hour, rest...)); !ok || !got.End.Equal(runtimeStart.Add(31*hour)) {
+		t.Fatalf("rest then rise: %+v %v", got, ok)
+	}
+	// Without a percentage the voltage leads.
+	volts := voltage(hour, "3.60", "3.70", "3.80", "3.80")
+	if got, ok := lastRise(volts); !ok || !got.End.Equal(runtimeStart.Add(2*hour)) {
+		t.Fatalf("voltage rise: %+v %v", got, ok)
+	}
+	// A top-up at the flat top of the E1001 curve moves only the voltage.
+	percent := 90.0
+	flat := []batterySample{
+		{Time: runtimeStart, Percent: &percent, Volts: "3.96"},
+		{Time: runtimeStart.Add(hour), Percent: &percent, Volts: "4.04"},
+		{Time: runtimeStart.Add(2 * hour), Percent: &percent, Volts: "4.10"},
+		{Time: runtimeStart.Add(3 * hour), Percent: &percent, Volts: "4.10"},
+	}
+	if got, ok := lastRise(flat); !ok || !got.End.Equal(runtimeStart.Add(2*hour)) {
+		t.Fatalf("voltage top-up: %+v %v", got, ok)
+	}
+}
+
+// TestBatteryEstimateFollowsInferredCharge checks that the runtime estimate
+// drops the samples before a charge the series shows, like it does for a
+// reported episode (issue #630).
+func TestBatteryEstimateFollowsInferredCharge(t *testing.T) {
+	hour := time.Hour
+	// A steep discharge, a charge to 95, then a slow discharge.
+	whole := history(hour, 90, 85, 80, 88, 95, 94, 93, 92, 91, 90, 89)
+	post := whole[4:]
+	got := estimateBattery(deviceState{BatteryHistory: whole})
+	want := estimateBattery(deviceState{BatteryHistory: post})
+	if got.Runtime == 0 || got.Runtime != want.Runtime {
+		t.Fatalf("the estimate must follow the charge: %v, want %v", got.Runtime, want.Runtime)
+	}
+	closeTo(t, "inferred charge", got.Runtime, 89*hour)
+}
+
 // TestBatteryDayIncludesBothSidesOfCharge keeps the daily average whole when a
 // charge splits the day.
 func TestBatteryDayIncludesBothSidesOfCharge(t *testing.T) {

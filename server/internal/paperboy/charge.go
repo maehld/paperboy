@@ -27,8 +27,9 @@ type chargeReading struct {
 }
 
 // chargeEpisode is one stretch of charging (issue #205): Start is the sync that
-// saw the gauge current above the idle threshold, End the first one below it.
-// A running episode has no End yet; the last finished one stays in the state.
+// saw the charger charging or the gauge current above the idle threshold, End
+// the first one that saw neither. A running episode has no End yet; the last
+// finished one stays in the state.
 type chargeEpisode struct {
 	Start time.Time      `json:"start"`
 	From  *chargeReading `json:"from,omitempty"`
@@ -36,11 +37,41 @@ type chargeEpisode struct {
 	To    *chargeReading `json:"to,omitempty"`
 }
 
+// chargeSource is one charge the card names: the episode the hardware reported
+// or the rise the hourly series shows (issue #630).
+type chargeSource struct {
+	End      time.Time
+	From, To *chargeReading
+	Inferred bool // the series shows the charge, not a charger state or a gauge
+}
+
+// lastChargeOf answers the last finished charge of a device. The charger or
+// fuel gauge reports it exactly. Hardware with neither (the E1001) shows a
+// charge only as a rise of the hourly battery series, so its newest rise stands
+// in without the ends.
+func lastChargeOf(st deviceState) (chargeSource, bool) {
+	if st.LastCharge != nil && !st.LastCharge.End.IsZero() {
+		return chargeSource{End: st.LastCharge.End, From: st.LastCharge.From, To: st.LastCharge.To}, true
+	}
+	if rise, ok := lastRise(st.BatteryHistory); ok {
+		return chargeSource{End: rise.End, Inferred: true}, true
+	}
+	return chargeSource{}, false
+}
+
 // charging reports whether a sync's battery reading shows the cell taking
-// charge: the fuel gauge current above the idle threshold, the same rule the
-// card's power row uses. Hardware without a gauge reports no episodes.
+// charge: the charger's own state when the hardware reports one, else the fuel
+// gauge current above the idle threshold. The charger state wins because a
+// gauge without a percentage says nothing about how far the cell got. Hardware
+// with neither shows a charge only as a rise of the series (lastRise).
 func charging(b *syncBattery) bool {
-	return b != nil && b.MA != nil && *b.MA > idleMA
+	if b == nil {
+		return false
+	}
+	if b.Charging != nil {
+		return *b.Charging
+	}
+	return b.MA != nil && *b.MA > idleMA
 }
 
 // trackCharge folds one sync's battery reading into the state: it opens an

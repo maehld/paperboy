@@ -49,6 +49,15 @@ const (
 	// maxWait hides an expected estimate beyond it: two days of collecting is
 	// no promise worth naming.
 	maxWait = 48 * time.Hour
+	// chargeRisePercent and chargeRiseVolts are the rise that counts as a charge
+	// on hardware without a charger state or a fuel gauge (issue #630). The
+	// thresholds sit well above the discharge noise, so a wandering reading does
+	// not read as a charge.
+	chargeRisePercent = 8.0
+	chargeRiseVolts   = 0.08
+	// chargeWindow bounds how fast a charge lifts the series. A charge takes
+	// hours, a discharge falls slowly.
+	chargeWindow = 24 * time.Hour
 )
 
 // batterySample is one hourly reading for the runtime estimate.
@@ -92,6 +101,81 @@ func recentHistory(samples []batterySample, window time.Duration) []batterySampl
 	return samples[first:]
 }
 
+// seriesCharge is a charge the hourly series shows as a rise.
+type seriesCharge struct {
+	End time.Time
+}
+
+// lastRise finds the newest charge of the hourly series. Hardware without a
+// charger state or a fuel gauge reports no current, so a charge stays visible
+// only as a rise of the percentage or of the voltage (issue #630). It answers
+// the newest rise of either scale, so a top-up at the flat top of the E1001
+// curve still counts.
+func lastRise(samples []batterySample) (seriesCharge, bool) {
+	percent, pok := lastRiseOn(samples, func(s batterySample) (float64, bool) {
+		return floatOr(s.Percent)
+	}, chargeRisePercent, minDropPercent)
+	volts, vok := lastRiseOn(samples, func(s batterySample) (float64, bool) {
+		if s.Volts == "" {
+			return 0, false
+		}
+		return parseVoltage(s.Volts)
+	}, chargeRiseVolts, minDropVolts)
+	switch {
+	case pok && (!vok || !volts.End.After(percent.End)):
+		return percent, true
+	case vok:
+		return volts, true
+	}
+	return seriesCharge{}, false
+}
+
+// lastRiseOn follows one scale of the series and answers its newest rise. The
+// end is the sample that first reached the top of the rise. A plateau keeps
+// that time, so the age grows while the cell holds its level.
+func lastRiseOn(samples []batterySample, pick func(batterySample) (float64, bool), rise, tolerance float64) (seriesCharge, bool) {
+	var charge seriesCharge
+	var rising bool
+	var low, peak float64
+	var lowAt, newest time.Time
+	for _, sample := range samples {
+		value, ok := pick(sample)
+		if !ok {
+			continue
+		}
+		newest = sample.Time
+		if !rising {
+			switch {
+			case lowAt.IsZero() || value < low:
+				low, lowAt = value, sample.Time
+			case value <= low+tolerance:
+				// The value rests at the trough: the rise starts from here.
+				lowAt = sample.Time
+			}
+			if value-low >= rise && sample.Time.Sub(lowAt) <= chargeWindow {
+				rising, peak = true, value
+				charge = seriesCharge{End: sample.Time}
+			}
+			continue
+		}
+		switch {
+		case value > peak+tolerance:
+			peak = value
+			charge.End = sample.Time
+		case value < peak-tolerance:
+			// The rise is over. The decline sets the trough of the next charge.
+			rising = false
+			low, lowAt = value, sample.Time
+		}
+	}
+	// A rise up to the newest sample may still run: it counts once a later
+	// sample shows the top.
+	if charge.End.IsZero() || charge.End.Equal(newest) {
+		return seriesCharge{}, false
+	}
+	return charge, true
+}
+
 // batteryEstimate is the state of the runtime estimate for one device: the
 // projection, the data behind it and, while there is none, how long until the
 // series can give one.
@@ -130,13 +214,13 @@ func (s sampleSeries) measurable() bool {
 // It answers no estimate while every series is flat or rising, and it marks a
 // projection beyond maxRuntime as over a year.
 func estimateBattery(st deviceState) batteryEstimate {
-	if st.Charge != nil {
+	if st.Charge != nil || (st.BatteryCharging != nil && *st.BatteryCharging) {
 		return batteryEstimate{Samples: len(st.BatteryHistory), Charging: true}
 	}
 	samples := st.BatteryHistory
-	if st.LastCharge != nil && !st.LastCharge.End.IsZero() {
+	if charge, ok := lastChargeOf(st); ok {
 		first := 0
-		for first < len(samples) && samples[first].Time.Before(st.LastCharge.End) {
+		for first < len(samples) && samples[first].Time.Before(charge.End) {
 			first++
 		}
 		samples = samples[first:]
