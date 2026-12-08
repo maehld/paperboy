@@ -14,6 +14,37 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The minimum sizes follow the body text, so a cell doubled at 200 % takes the
+// same branch (ADR 0208). At a body of 16 px each share reproduces the former
+// pixel value.
+const (
+	offlineMinWidthShare        = 2.5   // 40 px: room for a word
+	printerMinWidthShare        = 9.375 // 150 px: state and message above the temperatures
+	printerMinHeightShare       = 3.2   // 51 px: header, message and two temperature rows
+	temperatureRowMinWidthShare = 2.5   // 40 px: a label and its value
+	temperaturesMinWidthShare   = 8.75  // 140 px: label and value on one line
+	temperaturesMinHeightShare  = 2.6   // 41 px: two rows with their gauges
+	progressMinWidthShare       = 8.125 // 130 px: the ring and its text
+	progressMinHeightShare      = 5.625 // 90 px: the ring with its value
+	progressTextMinWidthShare   = 3.125 // 50 px: state and remaining time beside the ring
+	barMinShare                 = 0.125 // 2 px: the frame and the fill stay visible
+	gaugeMinWidthShare          = 0.25  // 4 px: the gauge shows a wall and a fill
+	gaugeMinHeightShare         = 0.125 // 2 px: the gauge keeps its wall
+)
+
+// Fixed tokens keep ink visible at any scale. They do not follow the type.
+const (
+	barHeightFloorPx = 5 // a shallower bar has no frame and no fill
+	gapFloorPx       = 2 // a label stays off its value
+	tickFloorPx      = 2 // a target tick stays visible
+)
+
+// sharePx returns a share of the body text in whole pixels. A threshold that
+// follows the type keeps the same branch at 100 % and 200 % (ADR 0208).
+func sharePx(body, share float64) int {
+	return int(max(body, 0) * share)
+}
+
 // Render draws one widget. A printer that does not answer fills the cell with
 // a short notice instead of an error.
 func (p *prusalink) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
@@ -38,8 +69,9 @@ func (p *prusalink) Render(req *plugin.Request, w plugin.WidgetRequest, img *ima
 // printer looks the same in every widget.
 func drawOffline(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
-	size := min(design.NewScale(req.TextPx(w), inner.Dy()).Body, float64(inner.Dy())*0.5)
-	if inner.Dx() < 40 || size < render.MinSize {
+	base := max(req.TextPx(w), render.MinSize)
+	size := min(base, float64(inner.Dy())*0.5)
+	if inner.Dx() < sharePx(base, offlineMinWidthShare) || size < render.MinSize {
 		return plugin.TooSmall(w)
 	}
 	baseline := inner.Min.Y + (inner.Dy()+int(size*0.72))/2
@@ -106,7 +138,7 @@ func tempText(cur, target *float64) string {
 func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
-	if inner.Dx() < 150 || inner.Dy() < int(base*3.2) {
+	if inner.Dx() < sharePx(base, printerMinWidthShare) || inner.Dy() < sharePx(base, printerMinHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	rule := max(w.Layout.RulePx, 1)
@@ -153,10 +185,10 @@ func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img
 		return nil
 	}
 	if pct, ok := d.progress(); ok && running {
-		barH := max(int(base*0.22), 5)
+		barH := max(int(base*0.22), barHeightFloorPx)
 		top := y + (bottom-y-barH)/2
 		if top >= y {
-			drawBar(img, image.Rect(inner.Min.X, top, inner.Max.X, top+barH), pct/100, rule)
+			drawBar(img, image.Rect(inner.Min.X, top, inner.Max.X, top+barH), pct/100, rule, base)
 		}
 	}
 	tempRow(img, image.Rect(inner.Min.X, bottom, inner.Min.X+inner.Dx()/2, inner.Max.Y), scale, muted,
@@ -169,7 +201,7 @@ func (p *prusalink) drawPrinter(req *plugin.Request, w plugin.WidgetRequest, img
 // tempRow draws one label with its temperature, either label above value or on
 // one line when the widget is flat.
 func tempRow(img *image.Paletted, r image.Rectangle, scale design.Scale, muted color.Color, label string, cur, target *float64) {
-	if r.Dx() < 40 || r.Dy() < int(scale.Body) {
+	if r.Dx() < sharePx(scale.Body, temperatureRowMinWidthShare) || r.Dy() < int(scale.Body) {
 		return
 	}
 	labelSize := scale.Tiny
@@ -186,7 +218,8 @@ func tempRow(img *image.Paletted, r image.Rectangle, scale design.Scale, muted c
 
 func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
-	if inner.Dx() < 130 || inner.Dy() < 90 {
+	base := max(req.TextPx(w), render.MinSize)
+	if inner.Dx() < sharePx(base, progressMinWidthShare) || inner.Dy() < sharePx(base, progressMinHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	d := p.snap
@@ -226,7 +259,7 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 
 	x := inner.Min.X + size + int(float64(size)*0.12)
 	width := inner.Max.X - x
-	if width < 50 {
+	if width < sharePx(base, progressTextMinWidthShare) {
 		return nil
 	}
 	type line struct {
@@ -258,7 +291,7 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
-	if inner.Dx() < 140 || inner.Dy() < int(base*2.6) {
+	if inner.Dx() < sharePx(base, temperaturesMinWidthShare) || inner.Dy() < sharePx(base, temperaturesMinHeightShare) {
 		return plugin.TooSmall(w)
 	}
 	rule := max(w.Layout.RulePx, 1)
@@ -276,7 +309,7 @@ func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest
 	}
 	rowH := inner.Dy() / len(rows)
 	labelSize := scale.Detail
-	barH := max(int(scale.Body*0.22), 5)
+	barH := max(int(scale.Body*0.22), barHeightFloorPx)
 	for i, row := range rows {
 		top := inner.Min.Y + i*rowH
 		value := tempText(row.cur, row.target)
@@ -299,14 +332,14 @@ func (p *prusalink) drawTemperatures(req *plugin.Request, w plugin.WidgetRequest
 		if row.target != nil {
 			tick = *row.target
 		}
-		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), valueTemp, tick, row.max, rule)
+		drawGauge(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH), valueTemp, tick, row.max, rule, base)
 	}
 	return nil
 }
 
 // tempGap is the smallest distance between a temperature label and its value.
 func tempGap(labelSize float64) int {
-	return max(int(math.Round(labelSize*0.12)), 2)
+	return max(int(math.Round(labelSize*0.12)), gapFloorPx)
 }
 
 // tempValueSize picks the largest value role that leaves the full label a gap.
@@ -328,8 +361,8 @@ func tempValueSize(scale design.Scale, rowH int, label, value string, width int)
 
 // drawBar draws an outlined bar with its filled part. A zero ratio shows the
 // empty track.
-func drawBar(img *image.Paletted, r image.Rectangle, ratio float64, rule int) {
-	if r.Dx() <= 2 || r.Dy() <= 2 {
+func drawBar(img *image.Paletted, r image.Rectangle, ratio float64, rule int, body float64) {
+	if r.Dx() <= sharePx(body, barMinShare) || r.Dy() <= sharePx(body, barMinShare) {
 		return
 	}
 	drawFrame(img, r, rule)
@@ -344,8 +377,8 @@ func drawBar(img *image.Paletted, r image.Rectangle, ratio float64, rule int) {
 // drawGauge draws a scale from zero to max: the value fills the bar and the
 // target is a tick, so a heating nozzle is visible before it reaches the
 // target.
-func drawGauge(img *image.Paletted, r image.Rectangle, value, target, full float64, rule int) {
-	if r.Dx() <= 4 || r.Dy() <= 2 || full <= 0 {
+func drawGauge(img *image.Paletted, r image.Rectangle, value, target, full float64, rule int, body float64) {
+	if r.Dx() <= sharePx(body, gaugeMinWidthShare) || r.Dy() <= sharePx(body, gaugeMinHeightShare) || full <= 0 {
 		return
 	}
 	drawFrame(img, r, rule)
@@ -358,8 +391,8 @@ func drawGauge(img *image.Paletted, r image.Rectangle, value, target, full float
 	}
 	if target > 0 {
 		x := inner.Min.X + int(float64(inner.Dx())*min(max(target/full, 0), 1))
-		x = min(max(x, inner.Min.X), inner.Max.X-max(rule, 2))
-		render.FillColor(img, image.Rect(x, r.Min.Y, x+max(rule, 2), r.Max.Y), render.Black)
+		x = min(max(x, inner.Min.X), inner.Max.X-max(rule, tickFloorPx))
+		render.FillColor(img, image.Rect(x, r.Min.Y, x+max(rule, tickFloorPx), r.Max.Y), render.Black)
 	}
 }
 
