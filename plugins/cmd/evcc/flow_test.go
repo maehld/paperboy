@@ -358,6 +358,100 @@ func TestFlowValues(t *testing.T) {
 	}
 }
 
+// TestFlowLinksWithoutBattery checks the node and link mapping when evcc knows
+// no home battery. The home card always exists and gets its own link with the
+// home power and idle state, with or without active loadpoints.
+func TestFlowLinksWithoutBattery(t *testing.T) {
+	tests := []struct {
+		name, fixture string
+		prepare       func(*state)
+		lps           int
+	}{
+		{"without loadpoint", "flow_no_battery", func(s *state) { s.Loadpoints = nil }, 0},
+		{"with one loadpoint", "flow_no_battery", nil, 1},
+		{"with an idle home", "flow_no_battery", func(s *state) { s.HomePower = 5 }, 1},
+		{"with two loadpoints", "flow_two_loadpoints", func(s *state) { s.Battery = nil }, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := flowFixture(t, tt.fixture)
+			if tt.prepare != nil {
+				tt.prepare(e.cur)
+			}
+			m := e.flowNow()
+			if m.battery != -1 {
+				t.Fatalf("battery index = %d, want -1", m.battery)
+			}
+			if m.lps != tt.lps {
+				t.Fatalf("loadpoints = %d, want %d", m.lps, tt.lps)
+			}
+			if want := m.home + 1 + m.lps; len(m.nodes) != want {
+				t.Fatalf("nodes = %d, want %d", len(m.nodes), want)
+			}
+			home := m.nodes[m.home]
+			homeNet := -e.cur.HomePower
+			homeIdle := math.Abs(homeNet) < flowIdle
+			if home.icon != "home" || home.net != homeNet || home.idle != homeIdle {
+				t.Fatalf("home node = %+v, want net %v, idle %v", home, homeNet, homeIdle)
+			}
+			for i, lp := range e.cur.activeLoadpoints() {
+				n := m.nodes[m.home+1+i]
+				net := -lp.ChargePower
+				if n.icon != "car" || n.net != net || n.idle != (math.Abs(net) < flowIdle) {
+					t.Errorf("loadpoint %d = %+v, want net %v, idle %v", i, n, net, math.Abs(net) < flowIdle)
+				}
+			}
+
+			placeFlowNodes(m)
+			const (
+				cx, cy            = 200.0, 150.0
+				hubTop, hubBottom = 100.0, 200.0
+				hubLeft, hubRight = 150.0, 250.0
+				linkGap           = 7.5
+			)
+			links := flowLinks(m, cx, cy, hubTop, hubBottom, hubLeft, hubRight, linkGap)
+			byNode := make(map[*flowNode]*flowLink, len(links))
+			for i := range links {
+				byNode[links[i].node] = &links[i]
+			}
+			homeLink := byNode[home]
+			if homeLink == nil {
+				t.Fatal("the home card has no link")
+			}
+			start := homeLink.path[0]
+			wantStart := fpt{float64(home.rect.Min.X) - linkGap, float64(home.rect.Min.Y+home.rect.Max.Y) / 2}
+			if start != wantStart {
+				t.Errorf("home link starts at %v, want %v at the home card", start, wantStart)
+			}
+			if end := homeLink.path[len(homeLink.path)-1]; end != (fpt{hubRight + linkGap, cy}) {
+				t.Errorf("home link ends at %v, want the hub at %v", end, fpt{hubRight + linkGap, cy})
+			}
+			// Loadpoints are text rows below the home, so only the PV, grid,
+			// battery and home cards have links.
+			for i := range e.cur.activeLoadpoints() {
+				if l := byNode[m.nodes[m.home+1+i]]; l != nil {
+					t.Errorf("loadpoint %d has a link", i)
+				}
+			}
+			renderFlowImage(t, e, 400, 300, 8, 20, nil, "no-battery-"+strings.ReplaceAll(tt.name, " ", "-"))
+		})
+	}
+}
+
+// placeFlowNodes puts the cards of a model into a fixed 400 x 300 cell, so a
+// link test can check the paths without the full render.
+func placeFlowNodes(m *flowModel) {
+	m.nodes[m.pv].rect = image.Rect(140, 0, 260, 90)
+	m.nodes[m.grid].rect = image.Rect(0, 100, 130, 200)
+	if m.battery >= 0 {
+		m.nodes[m.battery].rect = image.Rect(140, 210, 260, 300)
+	}
+	m.nodes[m.home].rect = image.Rect(270, 100, 400, 200)
+	for i, n := range m.nodes[m.home+1:] {
+		n.rect = image.Rect(270, 200+i*30, 400, 220+i*30)
+	}
+}
+
 func TestFlowImage(t *testing.T) {
 	for _, name := range []string{"flow_export", "flow_import", "flow_battery_charging", "flow_battery_discharging", "flow_no_battery", "flow_no_loadpoint", "flow_two_loadpoints", "flow_discharge_export"} {
 		for _, levels := range []int{2, 4, 16} {
@@ -383,7 +477,7 @@ func TestFlowImage(t *testing.T) {
 }
 
 func TestSplitFlows(t *testing.T) {
-	names := map[int]string{flowPV: "pv", flowGrid: "grid", flowBattery: "battery", flowHome: "home"}
+	names := map[int]string{splitPV: "pv", splitGrid: "grid", splitBattery: "battery", splitHome: "home"}
 	want := map[string]string{
 		"flow_export":              "pv>home 400|pv>lp0 3700|pv>grid 2100",
 		"flow_import":              "grid>home 1500|grid>lp0 3700",
@@ -398,7 +492,7 @@ func TestSplitFlows(t *testing.T) {
 		if n, ok := names[i]; ok {
 			return n
 		}
-		return fmt.Sprintf("lp%d", i-flowLP)
+		return fmt.Sprintf("lp%d", i-splitLP)
 	}
 	for fixture, exp := range want {
 		s := flowFixture(t, fixture).cur
