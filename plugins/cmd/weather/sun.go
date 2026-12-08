@@ -20,7 +20,8 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 	if b.Empty() {
 		return plugin.TooSmall(wr)
 	}
-	scale := design.NewScale(w.req.TextPx(wr), b.Dy())
+	body := w.req.TextPx(wr)
+	scale := design.NewScale(body, b.Dy())
 	rise, set, ok := w.sunTimes()
 	if !ok || !set.After(rise) {
 		// A polar day or night has no window to draw.
@@ -32,13 +33,13 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 	}
 
 	timeSize := max(scale.Detail, render.MinSize)
-	glyphH := max(int(min(float64(b.Dy())*0.30, scale.Hero*0.55)), 8)
+	glyphH := max(int(min(float64(b.Dy())*0.30, scale.Hero*0.55)), bodyPx(body, sunGlyphShare))
 	timeW := render.Measure("00:00", timeSize, false)
-	inset := max(glyphH/2, timeW/2+2)
+	inset := max(glyphH/2, timeW/2+gapPx(body, timeSize))
 	x0, x1 := b.Min.X+inset, b.Max.X-inset
 	baseline := b.Max.Y - int(timeSize*1.1)
 	top := b.Min.Y + int(max(scale.Detail, render.MinSize)) + glyphH/3
-	if x1-x0 < 8 || baseline-top < 4 {
+	if x1-x0 < bodyPx(body, sunSpanShare) || baseline-top < bodyPx(body, sunArcHeightShare) {
 		return plugin.TooSmall(wr)
 	}
 	ry := baseline - top
@@ -73,7 +74,7 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 		f := float64(w.req.Now.Sub(rise)) / float64(span)
 		x := x0 + int(math.Round(float64(x1-x0)*f))
 		y := baseline - int(math.Round(float64(ry)*math.Sin(math.Pi*f)))
-		fillDot(img, x, y, max(2, glyphH/8))
+		fillDot(img, x, y, max(bodyPx(body, inkShare), glyphH/8))
 	}
 	render.Text(img, label, b.Min.X+b.Dx()/2, b.Min.Y+int(scale.Detail), render.Style{
 		Size: max(scale.Detail, render.MinSize), Bold: true, Shrink: true,

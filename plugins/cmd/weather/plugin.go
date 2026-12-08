@@ -32,6 +32,39 @@ var iconFont []byte
 // iconPx is the size the glyphs are drawn at before render.NewMask trims them.
 const iconPx = 128
 
+// The sky widgets take their minimum glyphs, text columns, dot radius and gaps
+// from the body text (ADR 0208). Each share reproduces the former absolute
+// value at a body of 16 px, so the 100 % output stays the same. render.MinSize
+// remains the readability floor of every text role; minInkPx is the only fixed
+// token, so a mark or a gap never vanishes.
+const (
+	minInkPx = 1
+	inkPx    = 2 // the dot radius and a gap at a body of 16 px
+
+	moonGlyphShare    = 8.0 / 16.0 // 8 px at body 16
+	moonColumnShare   = 8.0 / 16.0 // 8 px at body 16
+	sunGlyphShare     = 8.0 / 16.0 // 8 px at body 16
+	sunSpanShare      = 8.0 / 16.0 // 8 px at body 16
+	sunArcHeightShare = 4.0 / 16.0 // 4 px at body 16
+	inkShare          = inkPx / 16.0
+)
+
+// bodyPx returns a minimum length as a share of the body text, rounded and at
+// least one pixel.
+func bodyPx(body, share float64) int {
+	return max(minInkPx, int(math.Round(body*share)))
+}
+
+// gapPx returns the space between two parts of a widget. The text size and
+// the 0.18 term count in logical pixels at a body of 16 px; the ink token is
+// the floor there. The result scales with the body text, so the same logical
+// cell keeps the same gap at 100 % and 200 %.
+func gapPx(body, size float64) int {
+	logicalSize := size * 16 / body
+	logical := max(math.Floor(logicalSize*0.18), inkPx)
+	return bodyPx(body, logical/16)
+}
+
 // iconRunes maps the pictogram names of the widgets to their code points in the
 // Weather Icons font. The names and the points follow css/weather-icons.css in
 // https://github.com/erikflowers/weather-icons.
