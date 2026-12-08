@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -457,5 +458,261 @@ func TestTooSmallCell(t *testing.T) {
 		if !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("%s in a 10x10 cell: error = %v, want ErrTooSmall", name, err)
 		}
+	}
+}
+
+// feedRules counts the horizontal rules that span the inner width. One rule
+// separates two feed rows.
+func feedRules(img *image.Paletted, inner image.Rectangle) int {
+	white := uint8(len(img.Palette) - 1)
+	rules, band := 0, false
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		dark := 0
+		for x := inner.Min.X; x < inner.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				dark++
+			}
+		}
+		full := dark >= inner.Dx()-1
+		if full && !band {
+			rules++
+		}
+		band = full
+	}
+	return rules
+}
+
+// inkBands returns the first row and the height of every band of ink rows
+// inside inner.
+func inkBands(img *image.Paletted, inner image.Rectangle) [][2]int {
+	white := uint8(len(img.Palette) - 1)
+	var bands [][2]int
+	start := -1
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		dark := false
+		for x := inner.Min.X; x < inner.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				dark = true
+				break
+			}
+		}
+		if dark && start < 0 {
+			start = y
+		}
+		if !dark && start >= 0 {
+			bands = append(bands, [2]int{start, y - start})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		bands = append(bands, [2]int{start, inner.Max.Y - start})
+	}
+	return bands
+}
+
+// lineInk reports whether a title line leaves ink in the band above its
+// baseline. The band sits below the descenders of the line above, so a line
+// that is not drawn leaves it empty.
+func lineInk(img *image.Paletted, x0, x1, baseline int, size float64) bool {
+	white := uint8(len(img.Palette) - 1)
+	top := max(baseline-int(size*0.6), 0)
+	for y := top; y < baseline && y < img.Rect.Max.Y; y++ {
+		for x := x0; x < x1; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestFeedMetaLineFollowsTheBody pins the meta line's ink position in one
+// feed row at 100 % and 200 %. The meta line sits one line step below the
+// title: its top ink is 18 px below the title's top ink at 100 % and 36 px at
+// 200 %. The former 25 px step put it at 37 px, so the old pitch fails here.
+func TestFeedMetaLineFollowsTheBody(t *testing.T) {
+	p := testPlugin(t)
+	var drops []int
+	for _, pn := range []struct {
+		name          string
+		width, height int
+		body          float64
+		pad           int
+	}{
+		{"100 %", 800, 480, 16, 8},
+		{"200 %", 1600, 960, 32, 16},
+	} {
+		inner := image.Rect(0, 0, pn.width, pn.height).Inset(pn.pad)
+		img := renderWidget(t, p, plugin.WidgetRequest{
+			Widget: "feed",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: pn.width, Height: pn.height}, PaddingPx: pn.pad, RulePx: 1, BodyPx: pn.body},
+			Args:   map[string]any{"feed": "all", "items": 1, "time": "none"},
+		}, pn.width, pn.height, 4)
+		bands := inkBands(img, inner)
+		if len(bands) != 2 {
+			t.Fatalf("%s: %d ink bands, want the title and the meta line: %v", pn.name, len(bands), bands)
+		}
+		drops = append(drops, bands[1][0]-bands[0][0])
+	}
+	if drops[0] != 18 || drops[1] != 36 {
+		t.Errorf("meta line below the title at %v px, want [18 36]", drops)
+	}
+}
+
+// TestHeadlineFourLinesAt189 renders a real headline cell at 100 % and 200 %.
+// The 100 % cell is 197 px high with 4 px padding, so 189 px remain; at 200 %
+// it is 394 px with 9 px padding, so 376 px remain. The meta line leaves 175
+// and 347 px for a long title. The title must take four lines at both scales;
+// the old 1.05 pitch dropped the fourth line at 200 %.
+func TestHeadlineFourLinesAt189(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	title := strings.Repeat("Bundestag beschließt Reform des Klimageldes ", 3)
+	e := entry{Source: "A", Title: title, ID: "1", Time: now.Add(-12 * time.Minute)}
+	p := &rss{
+		feeds: []feedSpec{{Name: "A"}},
+		snap: snapshot{
+			merged: []entry{e},
+			byFeed: map[string][]entry{"A": {e}},
+			errs:   map[string]error{},
+		},
+	}
+	cases := []struct {
+		name          string
+		width, height int
+		pad           int
+		body          float64
+		room          int
+	}{
+		{"100 % on 800 × 197", 800, 197, 4, 16, 175},
+		{"200 % on 1600 × 394", 1600, 394, 9, 32, 347},
+	}
+	var drawn []int
+	var wrapped [][]string
+	for _, tc := range cases {
+		inner := image.Rect(0, 0, tc.width, tc.height).Inset(tc.pad)
+		scale := design.NewScale(tc.body, inner.Dy())
+		room := inner.Dy() - int(scale.Tiny*1.7)
+		if room != tc.room {
+			t.Fatalf("%s: room %d, want %d", tc.name, room, tc.room)
+		}
+		fit := fitHeadline(room, scale, false)
+		if fit.maxLines != 4 {
+			t.Errorf("%s: %d allowed lines, want 4", tc.name, fit.maxLines)
+		}
+		lines := wrapLines(title, fit.size, true, inner.Dx(), fit.maxLines)
+		if len(lines) != 4 {
+			t.Fatalf("%s: %d wrapped lines, want 4", tc.name, len(lines))
+		}
+		wrapped = append(wrapped, lines)
+
+		img := renderWidget(t, p, plugin.WidgetRequest{
+			Widget: "headline",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.height}, PaddingPx: tc.pad, RulePx: 1, BodyPx: tc.body},
+			Args:   map[string]any{"feed": "A", "summary": false},
+		}, tc.width, tc.height, 2)
+		top := inner.Min.Y + int(scale.Tiny*1.7)
+		step := int(fit.size * headlineLead)
+		n := 0
+		for i := 1; i <= fit.maxLines; i++ {
+			if lineInk(img, inner.Min.X, inner.Max.X, top+i*step, fit.size) {
+				n++
+			}
+		}
+		drawn = append(drawn, n)
+	}
+	if drawn[0] != 4 || drawn[1] != 4 {
+		t.Errorf("drawn title lines %v, want [4 4]", drawn)
+	}
+	if strings.Join(wrapped[0], "\n") != strings.Join(wrapped[1], "\n") {
+		t.Errorf("title lines at 100 %% %q and 200 %% %q", wrapped[0], wrapped[1])
+	}
+}
+
+// TestLayoutParityAt100And200 renders the feed and the headline on 800 × 480
+// at 100 % and on 1600 × 960 at 200 %. Both panels show every entry with its
+// summary and the headline title in the same lines at twice the size.
+func TestLayoutParityAt100And200(t *testing.T) {
+	p := testPlugin(t)
+	panels := []struct {
+		name          string
+		width, height int
+		body          float64
+		pad           int
+	}{
+		{"100 % on 800 × 480", 800, 480, 16, 8},
+		{"200 % on 1600 × 960", 1600, 960, 32, 16},
+	}
+	for _, lines := range []int{0, 1, 2} {
+		if got, want := feedRowPitch(32, lines), 2*feedRowPitch(16, lines); got != want {
+			t.Errorf("%d extra lines: pitch at 200 %% = %d, want %d", lines, got, want)
+		}
+	}
+	if got, want := headerGap(32), 2*headerGap(16); got != want {
+		t.Errorf("header gap at 200 %% = %d, want %d", got, want)
+	}
+
+	type parity struct {
+		rows    int
+		body    float64
+		title   float64
+		summary bool
+		rules   int
+		size    float64
+		max     int
+		lines   []string
+	}
+	var got []parity
+	for _, pn := range panels {
+		inner := image.Rect(0, 0, pn.width, pn.height).Inset(pn.pad)
+		scale := design.NewScale(pn.body, inner.Dy())
+		layout := plugin.Layout{Cell: plugin.CellSize{Width: pn.width, Height: pn.height}, PaddingPx: pn.pad, RulePx: 1, BodyPx: pn.body}
+
+		fit := layoutFeed(inner, scale, p.snap.merged, true, true, 0)
+		feed := renderWidget(t, p, plugin.WidgetRequest{Widget: "feed", Layout: layout,
+			Args: map[string]any{"feed": "all", "summary": true}}, pn.width, pn.height, 2)
+		if ink(feed) == 0 {
+			t.Fatalf("%s: the feed drew nothing", pn.name)
+		}
+
+		room := inner.Dy() - int(scale.Tiny*1.7)
+		headline := fitHeadline(room, scale, true)
+		head := renderWidget(t, p, plugin.WidgetRequest{Widget: "headline", Layout: layout,
+			Args: map[string]any{"feed": "A"}}, pn.width, pn.height, 2)
+		if ink(head) == 0 {
+			t.Fatalf("%s: the headline drew nothing", pn.name)
+		}
+		got = append(got, parity{
+			rows:    fit.rows,
+			body:    scale.Body,
+			title:   fit.title,
+			summary: fit.summary,
+			rules:   feedRules(feed, inner),
+			size:    headline.size,
+			max:     headline.maxLines,
+			lines:   wrapLines(p.snap.merged[0].Title, headline.size, true, inner.Dx(), headline.maxLines),
+		})
+	}
+
+	small, large := got[0], got[1]
+	if small.rows != len(p.snap.merged) || large.rows != small.rows {
+		t.Errorf("feed rows %d at 100 %%, %d at 200 %%, want %d", small.rows, large.rows, len(p.snap.merged))
+	}
+	if !small.summary || small.summary != large.summary {
+		t.Errorf("summary at 100 %% = %v, at 200 %% = %v, want true", small.summary, large.summary)
+	}
+	if small.title != small.body || large.title != large.body {
+		t.Errorf("feed titles %v at body %v and %v at body %v, want the full text", small.title, small.body, large.title, large.body)
+	}
+	if small.rules != small.rows-1 || large.rules != small.rules {
+		t.Errorf("feed rules %d and %d for %d rows, want %d", small.rules, large.rules, small.rows, small.rows-1)
+	}
+	if large.size != 2*small.size {
+		t.Errorf("headline size %v at 100 %% and %v at 200 %%, want twice", small.size, large.size)
+	}
+	if small.max != 3 || large.max != small.max {
+		t.Errorf("headline lines %d at 100 %% and %d at 200 %%, want 3", small.max, large.max)
+	}
+	if strings.Join(small.lines, "\n") != strings.Join(large.lines, "\n") {
+		t.Errorf("headline title %q at 100 %% and %q at 200 %%", small.lines, large.lines)
 	}
 }
