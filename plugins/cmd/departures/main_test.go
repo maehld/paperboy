@@ -423,17 +423,17 @@ func TestLocalityImage(t *testing.T) {
 		t.Fatalf("locality %q", v.locality)
 	}
 	const size = 20.0
-	if s := destinationSize([]string{"Depot", "Bahnhof"}, size, 200); s != size {
+	if s := destinationSize([]string{"Depot", "Bahnhof"}, size, 16, 200); s != size {
 		t.Errorf("short names shrunk to %v", s)
 	}
 	long := first(t, p).destination(first(t, p).list[3], "auto", "after")
 	medium := "Universität Westf"
 	w := render.Measure(medium, size*0.9, false)
 	// One size for all rows: the medium name decides, the short one follows.
-	if s := destinationSize([]string{"Depot", medium}, size, w); s >= size || s < size*0.9-0.5 {
+	if s := destinationSize([]string{"Depot", medium}, size, 16, w); s >= size || s < size*0.9-0.5 {
 		t.Errorf("medium name: %v", s)
 	}
-	s := destinationSize([]string{"Depot", medium, long}, size, w)
+	s := destinationSize([]string{"Depot", medium, long}, size, 16, w)
 	if s != size*minDestScale {
 		t.Errorf("long name shrank to %v, want the floor %v", s, size*minDestScale)
 	}
@@ -559,6 +559,136 @@ func TestDeparturesExampleCells(t *testing.T) {
 	}
 }
 
+// The same eight departures fill an 800 × 480 cell at 100 % and a 1600 × 960
+// cell at 200 % with the same row role. The row floor follows the body text,
+// so both pages keep the list (ADR 0208, issue #612).
+func TestDeparturesScaleWithTheBody(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	v := first(t, p)
+	v.list = departureList(req.Now, 8)
+
+	var rowSizes []float64
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		pad, rule     int
+	}{
+		{"100 % on 800 × 480", 800, 480, 16, 4, 1},
+		{"200 % on 1600 × 960", 1600, 960, 32, 9, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+				Cell:   plugin.CellSize{Width: tc.width, Height: tc.height},
+				BodyPx: tc.body, PaddingPx: tc.pad, RulePx: tc.rule,
+			}, Args: map[string]any{"header": true}}
+			img := render.NewCanvas(tc.width, tc.height, 4)
+			if err := p.Render(req, w, img); err != nil {
+				t.Fatalf("%dx%d: %v", tc.width, tc.height, err)
+			}
+			if !hasInk(img) {
+				t.Error("the cell stayed empty")
+			}
+			// The header leaves the list area; the same branch as Render.
+			scale := design.NewScale(tc.body, tc.height-2*tc.pad)
+			avail := tc.height - 2*tc.pad - design.RowPitch(scale.Detail, tc.rule)
+			rows, size := rowLayout(avail, scale, tc.rule, 0)
+			if size != scale.Body {
+				t.Errorf("the row role is %v, want the body role %v", size, scale.Body)
+			}
+			if rows < len(v.list) {
+				t.Errorf("%d rows fit, want all %d departures", rows, len(v.list))
+			}
+			rowSizes = append(rowSizes, size)
+		})
+	}
+	if len(rowSizes) == 2 && rowSizes[1] != 2*rowSizes[0] {
+		t.Errorf("the row text did not scale: 100 %% %v, 200 %% %v", rowSizes[0], rowSizes[1])
+	}
+}
+
+// A cell needs room for one row at the smallest text. The row floor follows the
+// body, so a 200 % cell no longer draws a row where a 100 % cell answers
+// ErrTooSmall (ADR 0208, issue #612).
+func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	if got := minRowSize(16); got != render.MinSize {
+		t.Errorf("the smallest row at a body of 16 px = %v, want %v", got, render.MinSize)
+	}
+	if got := minRowSize(32); got != 2*render.MinSize {
+		t.Errorf("the smallest row at a body of 32 px = %v, want %v", got, 2*render.MinSize)
+	}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		pad           int
+		tooSmall      bool
+	}{
+		{"16 px at 100 %", 800, 16, 16, 4, true},   // 8 px of room, 9 px needed
+		{"17 px at 100 %", 800, 17, 16, 4, false},  // 9 px
+		{"32 px at 200 %", 1600, 32, 32, 9, true},  // 14 px of room, 17 px needed
+		{"33 px at 200 %", 1600, 33, 32, 9, true},  // 15 px, the old 9 px floor drew here
+		{"36 px at 200 %", 1600, 36, 32, 9, false}, // 18 px
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+				Cell:   plugin.CellSize{Width: tc.width, Height: tc.height},
+				BodyPx: tc.body, PaddingPx: tc.pad, RulePx: 1}}
+			err := p.Render(req, w, render.NewCanvas(tc.width, tc.height, 2))
+			if got := errors.Is(err, plugin.ErrTooSmall); got != tc.tooSmall {
+				t.Errorf("Render = %v, want a too small cell = %v", err, tc.tooSmall)
+			}
+		})
+	}
+}
+
+// The delay text follows the body below the row text. A row shrunk to the
+// smallest text keeps the readability floor at 100 % and twice it at 200 %
+// (ADR 0208, issue #612).
+func TestDepartureDelayFollowsTheBody(t *testing.T) {
+	small := design.NewScale(16, 200)
+	large := design.NewScale(32, 400)
+	if got := delaySize(16, small, render.MinSize); got != render.MinSize {
+		t.Errorf("delay at a body of 16 px = %v, want %v", got, render.MinSize)
+	}
+	if got := delaySize(32, large, 2*render.MinSize); got != 2*render.MinSize {
+		t.Errorf("delay at a body of 32 px = %v, want %v", got, 2*render.MinSize)
+	}
+	// The 0.35 share holds when the row text is far below the body.
+	if got := delaySize(32, large, render.MinSize); got != 32*delayShare {
+		t.Errorf("delay in a small 200 %% row = %v, want %v", got, 32*delayShare)
+	}
+}
+
+// The destination shrinks to 0.8 of its row, but never below the smallest row
+// of the body text. A row shrunk to that floor keeps its share at 200 %
+// (ADR 0208, issue #612).
+func TestDepartureDestinationFloorFollowsTheBody(t *testing.T) {
+	const name = "Universität Westfriedhof Lohmannshof Wendeschleife"
+	for _, tc := range []struct {
+		name string
+		size float64
+		body float64
+		want float64
+	}{
+		{"0.8 of the row at 100 %", 16, 16, 16 * minDestScale},
+		{"0.8 of the row at 200 %", 32, 32, 32 * minDestScale},
+		{"the smallest row at 100 %", render.MinSize, 16, render.MinSize},
+		{"the smallest row at 200 %", 2 * render.MinSize, 32, 2 * render.MinSize},
+	} {
+		if got := destinationSize([]string{name}, tc.size, tc.body, 1); got != tc.want {
+			t.Errorf("%s: the destination floor = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// The whole fit takes the same branch at both scales.
+	small := fitDepartures([]string{name}, []string{name}, 16, 16, 1, 1, true, true)
+	large := fitDepartures([]string{name}, []string{name}, 32, 32, 1, 1, true, true)
+	if small.size != 16*minDestScale || large.size != 2*small.size {
+		t.Errorf("the fit floors differ: 100 %% %v, 200 %% %v", small.size, large.size)
+	}
+}
+
 // A narrow cell drops the delay, then the locality, before it shrinks or
 // shortens the destination. Line and time keep their columns.
 func TestFitDeparturesDropsDetailFirst(t *testing.T) {
@@ -572,17 +702,17 @@ func TestFitDeparturesDropsDetailFirst(t *testing.T) {
 	}
 
 	// The delay goes first: the full destination fits without it.
-	fit := fitDepartures(full, short, size, fullW-1, fullW, true, true)
+	fit := fitDepartures(full, short, size, 16, fullW-1, fullW, true, true)
 	if fit.delay || fit.size != size || fit.names[0] != full[0] {
 		t.Errorf("delay drop = %+v, want the full name without a delay", fit)
 	}
 	// Then the locality: the stop alone fits, so the name stays whole.
-	fit = fitDepartures(full, short, size, fullW-1, shortW, true, true)
+	fit = fitDepartures(full, short, size, 16, fullW-1, shortW, true, true)
 	if fit.delay || fit.size != size || fit.names[0] != short[0] {
 		t.Errorf("locality drop = %+v, want %q", fit, short[0])
 	}
 	// Only then the destination shrinks and ends in an ellipsis.
-	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, true)
+	fit = fitDepartures(full, short, size, 16, shortW/2, shortW/2, true, true)
 	if fit.delay || fit.size != size*minDestScale {
 		t.Errorf("shortened = %+v, want the floor size %v", fit, size*minDestScale)
 	}
@@ -591,7 +721,7 @@ func TestFitDeparturesDropsDetailFirst(t *testing.T) {
 	}
 	// locality: never keeps the town. The destination shrinks and ends in an
 	// ellipsis instead.
-	fit = fitDepartures(full, short, size, shortW/2, shortW/2, true, false)
+	fit = fitDepartures(full, short, size, 16, shortW/2, shortW/2, true, false)
 	if fit.delay || fit.names[0] != full[0] || fit.size != size*minDestScale {
 		t.Errorf("locality never = %+v, want the full name at the floor size", fit)
 	}
