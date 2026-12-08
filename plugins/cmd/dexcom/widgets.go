@@ -82,71 +82,33 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 	if stale {
 		lvl = ""
 	}
-	// The box of a high, low or urgent value starts left of the number. The
-	// urgent style adds a ring outside that box, so the sign gap grows by the
-	// ring to keep the visible gap the same.
-	pad := 0
-	if lvl != "" {
-		pad = b.Dy() / 28
-		if lvl == "urgent" {
-			pad *= 2
-		}
-	}
 	signColor := color.Color(ink)
 	if stale {
 		signColor = mid
 	}
 
-	// The smiley follows the hero of the page, so it grows with the reading
-	// and the panel. Only a cell that is too small drops it.
-	scale := design.NewScale(body, b.Dy())
-	hero := min(scale.Hero, float64(b.Dy())*0.46)
-	content := b
-	signH, signW := 0, 0
-	if signStyle != "none" {
-		signH = int(math.Round(hero * signShare))
-		signW = signH
-		if signH < minSign(body) || b.Dx() < signW*2 {
-			signH, signW = 0, 0
-		} else {
-			content.Min.X += signW + max(4, signH/6)
-		}
-	}
-
+	// The hero rule is the starting size of the reading, not its cap. The
+	// reading grows into the cell while the arrow, the age, the change and the
+	// band stay complete at their role sizes (ADR 0208).
+	fit := d.glucoseFitFor(req, w, b, l, rs, last, lvl)
 	if !ok {
-		if signH > 0 {
-			y := b.Min.Y + (b.Dy()-signH)/2
-			drawSign(img, image.Rect(b.Min.X, y, b.Min.X+signW, y+signH), state, solid, signColor, body)
+		heroFrame := fit.heroFrame()
+		if heroFrame.showSign {
+			y := b.Min.Y + (b.Dy()-heroFrame.signH)/2
+			drawSign(img, image.Rect(b.Min.X, y, b.Min.X+heroFrame.signW, y+heroFrame.signH), state, solid, signColor, body)
 		}
-		textFit(img, req.T("keine Daten", "no data"), content.Min.X+content.Dx()/2, b.Min.Y+b.Dy()/2,
-			req.TextPx(w), false, mid, render.Center, content.Dx())
+		textFit(img, req.T("keine Daten", "no data"), heroFrame.content.Min.X+heroFrame.content.Dx()/2, b.Min.Y+b.Dy()/2,
+			body, false, mid, render.Center, heroFrame.content.Dx())
 		return nil
 	}
 
-	val := d.value(req, l, last.value)
-	size := hero
-	arrowSize := int(size * 0.6)
-	maxW := float64(content.Dx() - arrowSize - b.Dy()/8 - 2*pad)
-	for size > render.MinSize && float64(render.Measure(val, size, true)) > maxW {
-		size *= 0.94
-	}
-	arrowSize = int(size * 0.6)
-	tw := render.Measure(val, size, true)
-	total := tw + arrowSize + b.Dy()/16
-	x := content.Min.X + (content.Dx()-total)/2
-	signX := b.Min.X
-	if signH > 0 {
-		// Keep the sign next to the value and centre the pair including the
-		// box, so a wide cell does not leave a gap between them.
-		gap := max(4, signH/6)
-		group := signW + gap + total + 2*pad
-		signX = b.Min.X + (b.Dx()-group)/2
-		x = signX + signW + gap + pad
-	}
-	baseline := b.Min.Y + int(float64(b.Dy())*0.56)
-	if lvl == "urgent" {
-		baseline = b.Min.Y + int(float64(b.Dy())*0.50)
-	}
+	size := fit.valueSize()
+	frame := fit.valueFrame(size)
+	signH, signW := frame.signH, frame.signW
+	content := frame.content
+	tw, total := frame.tw, frame.total
+	x, signX := frame.x, frame.signX
+	baseline := frame.baseline
 	if signH > 0 {
 		// Centre the face on the capitals of the number.
 		cy := baseline - int(math.Round(size*0.36))
@@ -167,31 +129,22 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 		}
 		fill(img, box, ink)
 	}
-	render.TextAt(img, val, x, baseline, size, true, fg, render.Left)
+	render.TextAt(img, fit.value, x, baseline, size, true, fg, render.Left)
 	if angle, count, ok := trendAngle(last.trend); ok && !stale {
-		drawTrend(img, x+tw+b.Dy()/16+arrowSize/2, baseline-int(size*0.34), arrowSize, angle, count, fg)
+		drawTrend(img, x+tw+b.Dy()/16+frame.arrowSize/2, baseline-int(size*0.34), frame.arrowSize, angle, count, fg)
 	}
 
-	small := min(scale.Tiny, float64(b.Dy())*0.1)
-	render.TextAt(img, ageLabel(req, age), b.Max.X, b.Min.Y+int(small), small, false, mid, render.Right)
+	render.TextAt(img, ageLabel(req, age), b.Max.X, b.Min.Y+int(fit.small), fit.small, false, mid, render.Right)
 
-	sub := baseline + int(float64(b.Dy())*0.22)
-	switch lvl {
-	case "urgent":
-		textFit(img, req.T("Dringend!", "Urgent!"), content.Min.X+content.Dx()/2, sub, small*1.2, true, ink, render.Center, content.Dx())
-	case "":
-		if prev, ok := earlier(rs, 15); ok {
-			delta := last.value - prev.value
-			text := fmt.Sprintf("%s %s", d.signed(req, l, delta), l.unit)
-			textFit(img, text, x, sub, small, false, mid, render.Left, b.Dx()-(x-b.Min.X))
-		}
-	default:
-		textFit(img, l.unit, x, sub, small, false, mid, render.Left, b.Dx()-(x-b.Min.X))
+	switch {
+	case lvl == "urgent":
+		textFit(img, fit.subText, content.Min.X+content.Dx()/2, fit.subBaseline, fit.subSize, true, ink, render.Center, content.Dx())
+	case fit.subText != "":
+		textFit(img, fit.subText, x, fit.subBaseline, fit.subSize, false, mid, render.Left, b.Dx()-(x-b.Min.X))
 	}
 
 	// The band bar: the target range, the urgent threshold and the value.
-	barH := max(3, b.Dy()/55)
-	barY := b.Max.Y - barH/2 - 1
+	barH, barY := fit.barH, fit.barY
 	span := l.max - l.min
 	at := func(v float64) int { return b.Min.X + int((v-l.min)/span*float64(b.Dx()-1)) }
 	hline(img, b.Min.X, b.Max.X, barY, 1, light)
@@ -207,12 +160,246 @@ func (d *dexcom) glucoseWidget(req *plugin.Request, w plugin.WidgetRequest, img 
 		fill(img, marker.Inset(-2), color.Gray{255})
 	}
 	fill(img, marker, barInk)
-	if b.Dy() >= bodyPx(body, glucoseBandLabelHeightShare) {
-		labels := float64(b.Dy()) * 0.06
-		render.TextAt(img, d.value(req, l, l.low), b.Min.X, barY-int(labels)-2, labels, false, mid, render.Left)
-		render.TextAt(img, d.value(req, l, l.high), b.Max.X, barY-int(labels)-2, labels, false, mid, render.Right)
+	if fit.showLabels {
+		render.TextAt(img, d.value(req, l, l.low), b.Min.X, barY-int(fit.labels)-2, fit.labels, false, mid, render.Left)
+		render.TextAt(img, d.value(req, l, l.high), b.Max.X, barY-int(fit.labels)-2, fit.labels, false, mid, render.Right)
 	}
 	return nil
+}
+
+// glucoseFit carries the sizes that decide how large the reading may grow. The
+// hero is the starting size; the cap is the hero's share of the widget cell.
+type glucoseFit struct {
+	b           image.Rectangle
+	value       string
+	hero, cap   float64
+	sign        bool
+	body        float64
+	pad         int
+	ring        int
+	lvl         string
+	baseline    int
+	small       float64
+	subBaseline int
+	subText     string
+	subSize     float64
+	subBold     bool
+	barH, barY  int
+	labels      float64
+	showLabels  bool
+	bandTop     int
+}
+
+// glucoseFrame is the resolved place of one reading at a size.
+type glucoseFrame struct {
+	size         float64
+	showSign     bool
+	signH, signW int
+	signGap      int
+	arrowSize    int
+	tw, total    int
+	x, signX     int
+	content      image.Rectangle
+	baseline     int
+}
+
+// glucoseFitFor collects the sizes that do not change while the reading grows.
+func (d *dexcom) glucoseFitFor(req *plugin.Request, w plugin.WidgetRequest, b image.Rectangle, l limits, rs []reading, last reading, lvl string) glucoseFit {
+	body := req.TextPx(w)
+	scale := design.NewScale(body, b.Dy())
+	hero := min(scale.Hero, float64(b.Dy())*0.46)
+	small := min(scale.Tiny, float64(b.Dy())*0.1)
+	baseline := b.Min.Y + int(float64(b.Dy())*0.56)
+	if lvl == "urgent" {
+		baseline = b.Min.Y + int(float64(b.Dy())*0.50)
+	}
+	// The box of a high, low or urgent value starts left of the number. The
+	// urgent style adds a ring outside that box, so the sign gap grows by the
+	// ring to keep the visible gap the same.
+	ring := 0
+	if lvl == "urgent" {
+		ring = b.Dy() / 28
+	}
+	pad := 0
+	if lvl != "" {
+		pad = b.Dy() / 28
+		if lvl == "urgent" {
+			pad *= 2
+		}
+	}
+	barH := max(3, b.Dy()/55)
+	barY := b.Max.Y - barH/2 - 1
+	labels := float64(b.Dy()) * 0.06
+	showLabels := b.Dy() >= bodyPx(body, glucoseBandLabelHeightShare)
+	bandTop := barY - barH/2 - 4
+	if showLabels {
+		bandTop = barY - int(labels) - 2 - int(math.Round(labels*0.72))
+	}
+	cellH := w.Layout.Cell.Height
+	if cellH <= 0 {
+		cellH = b.Dy()
+	}
+	subText, subSize, subBold := d.glucoseSubText(req, l, rs, last, lvl, small)
+	return glucoseFit{
+		b: b, value: d.value(req, l, last.value), hero: hero,
+		cap:  glucoseHeroCellShare * float64(cellH),
+		sign: w.Arg().String("sign", "none") != "none",
+		body: body, pad: pad, ring: ring, lvl: lvl,
+		baseline: baseline, small: small,
+		subBaseline: baseline + int(float64(b.Dy())*0.22),
+		subText:     subText, subSize: subSize, subBold: subBold,
+		barH: barH, barY: barY, labels: labels, showLabels: showLabels,
+		bandTop: bandTop,
+	}
+}
+
+// glucoseSubText is the line below the reading, at its role size.
+func (d *dexcom) glucoseSubText(req *plugin.Request, l limits, rs []reading, last reading, lvl string, small float64) (string, float64, bool) {
+	switch lvl {
+	case "urgent":
+		return req.T("Dringend!", "Urgent!"), small * 1.2, true
+	case "":
+		if prev, ok := earlier(rs, 15); ok {
+			return fmt.Sprintf("%s %s", d.signed(req, l, last.value-prev.value), l.unit), small, false
+		}
+	default:
+		return l.unit, small, false
+	}
+	return "", small, false
+}
+
+// arrow returns the trend arrow size at a reading size.
+func (f glucoseFit) arrow(size float64) float64 {
+	return float64(int(size * 0.6))
+}
+
+// heroFrame is the unchanged hero layout, used when the reading has no data.
+func (f glucoseFit) heroFrame() glucoseFrame {
+	return f.frameAt(f.hero, f.hero, f.arrow(f.hero))
+}
+
+// valueFrame is the layout of the final reading. A grown reading grows its
+// smiley and arrow with it, so the face stays as high as the number. A smaller
+// reading keeps the smiley at the hero role and shrinks only the arrow.
+func (f glucoseFit) valueFrame(size float64) glucoseFrame {
+	signSize := f.hero
+	if size > f.hero {
+		signSize = size
+	}
+	return f.frameAt(size, signSize, f.arrow(size))
+}
+
+// frameAt places one reading at a size. signSize sets the smiley, arrow the
+// trend arrow width.
+func (f glucoseFit) frameAt(valueSize, signSize, arrow float64) glucoseFrame {
+	fr := glucoseFrame{size: valueSize, baseline: f.baseline}
+	if f.sign {
+		signH := int(math.Round(signSize * signShare))
+		if signH >= minSign(f.body) && f.b.Dx() >= signH*2 {
+			fr.showSign = true
+			fr.signH, fr.signW = signH, signH
+			fr.signGap = max(4, signH/6)
+		}
+	}
+	fr.content = f.b
+	if fr.showSign {
+		fr.content.Min.X += fr.signW + fr.signGap
+	}
+	fr.arrowSize = int(arrow)
+	fr.tw = render.Measure(f.value, valueSize, true)
+	fr.total = fr.tw + fr.arrowSize + f.b.Dy()/16
+	fr.x = fr.content.Min.X + (fr.content.Dx()-fr.total)/2
+	fr.signX = f.b.Min.X
+	if fr.showSign {
+		// Keep the sign next to the value and centre the pair including the
+		// box, so a wide cell does not leave a gap between them.
+		group := fr.signW + fr.signGap + fr.total + 2*f.pad
+		fr.signX = f.b.Min.X + (f.b.Dx()-group)/2
+		fr.x = fr.signX + fr.signW + fr.signGap + f.pad
+	}
+	return fr
+}
+
+// valueSize starts at the hero and grows the reading while every other element
+// stays complete. If the chrome does not fit the hero, the old shrink keeps the
+// hero and only makes room at the width.
+func (f glucoseFit) valueSize() float64 {
+	heroSize := float64(max(int(math.Round(f.hero)), render.MinSize))
+	heroArrow := f.arrow(f.hero)
+	if !f.fits(f.frameAt(heroSize, f.hero, heroArrow)) {
+		size := heroSize
+		maxW := f.maxWidth(heroArrow)
+		for size > render.MinSize && float64(render.Measure(f.value, size, true)) > maxW {
+			size *= 0.94
+		}
+		return size
+	}
+	limit := math.Floor(f.cap)
+	if limit < heroSize {
+		limit = heroSize
+	}
+	size := heroSize
+	for s := int(heroSize); float64(s) < limit; s++ {
+		next := float64(s + 1)
+		if !f.fits(f.frameAt(next, next, f.arrow(next))) {
+			break
+		}
+		size = next
+	}
+	return size
+}
+
+// maxWidth is the room of the reading at the hero smiley and arrow, as the old
+// width shrink measured it.
+func (f glucoseFit) maxWidth(arrow float64) float64 {
+	fr := f.frameAt(f.hero, f.hero, arrow)
+	slot := 0
+	if fr.showSign {
+		slot = fr.signW + fr.signGap
+	}
+	return float64(f.b.Dx() - slot - int(arrow) - f.b.Dy()/8 - 2*f.pad)
+}
+
+// fits reports whether the reading at fr leaves every other element complete.
+func (f glucoseFit) fits(fr glucoseFrame) bool {
+	if f.sign && !fr.showSign {
+		return false
+	}
+	slot := 0
+	if fr.showSign {
+		slot = fr.signW + fr.signGap
+	}
+	maxW := float64(f.b.Dx() - slot - fr.arrowSize - f.b.Dy()/8 - 2*f.pad)
+	if maxW <= 0 || float64(fr.tw) > maxW {
+		return false
+	}
+	gap := max(2, int(math.Round(f.small*0.2)))
+	ageBottom := f.b.Min.Y + int(math.Round(f.small*1.22))
+	ring := 0
+	if f.lvl == "urgent" {
+		ring = f.ring
+	}
+	if fr.baseline-int(math.Round(fr.size*0.80))-ring < ageBottom+gap {
+		return false
+	}
+	valueBottom := fr.baseline + int(math.Round(fr.size*0.18)) + ring
+	if f.subText != "" {
+		subTop := f.subBaseline - int(math.Round(f.subSize*0.72))
+		if valueBottom+gap > subTop {
+			return false
+		}
+		if f.subBold {
+			if render.Measure(f.subText, f.subSize, true) > fr.content.Dx() {
+				return false
+			}
+		} else if render.Measure(f.subText, f.subSize, false) > f.b.Dx()-(fr.x-f.b.Min.X) {
+			return false
+		}
+	}
+	if valueBottom+gap > f.bandTop {
+		return false
+	}
+	return true
 }
 
 // signed formats a change with its sign.

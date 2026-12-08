@@ -40,6 +40,10 @@ const (
 	// The glucose band bar takes its low and high labels from 100 px of cell
 	// height at a body of 16 px.
 	glucoseBandLabelHeightShare = 100.0 / 16.0 // 6.25
+
+	// The glucose reading starts at its hero size and grows up to the hero's
+	// share of the widget cell height (ADR 0208).
+	glucoseHeroCellShare = 0.42
 )
 
 // The chart minimums are fixed pixels. The plot of the graph and of the AGP

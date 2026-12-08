@@ -69,6 +69,8 @@ plugins:
 
 The widget is for image displays. It shows the reading large, its trend as an arrow, how it moved over the last 15 minutes, its age, and a bar that shows the target band, the urgent threshold and where the value sits in the scale.
 
+The reading starts at the hero size of the display. It grows into the cell while the trend arrow, the change, the age, the smiley and the band stay complete. The delta, the age and the band keep their role size; the smiley and the arrow grow with the reading. A narrow cell stops the reading at the width. A short cell keeps the hero size and drops the optional chrome as before. The reading may exceed the display text scale; the page and the cell still carry no typography ([ADR 0210](../adr/0210-a-prominent-value-grows-with-its-cell.md), [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+
 Outside the range the value is drawn inverted (light on dark), below `urgent` it gets a ring and the word „Dringend!"/“Urgent!”. A reading older than 15 minutes is drawn gray, loses the inverted box and the urgent word, and its smiley is gray too.
 
 The arrow beside the value is the trend the sensor reports with every reading: the direction and the speed of the change. Dexcom derives it from the last readings and names seven states, from `DoubleUp` (rising faster than 3 mg/dL per minute) over `SingleUp`, `FortyFiveUp` and `Flat` (inside ±1 mg/dL per minute) down to `DoubleDown`. The plugin does not compute it itself; it draws the reported state at 0, ±45 or ±90 degrees and as two arrows for the `Double` states.
@@ -118,7 +120,8 @@ clinical detail.
 
 A stale or missing reading draws the value and the smiley in gray. The face is
 about as high as the capitals of the number and at least 1.5 times the body
-text. It grows with the value
+text. It grows with a reading that grows beyond the hero. A narrow cell that
+shrinks the reading keeps the face at the hero size
 ([ADR 0177](../adr/0177-the-smiley-is-as-high-as-the-number.md)). At a body of
 16 px the face is 24 px high. When the cell is too small, the smiley drops and
 the value always stays. High and low share the face; the word and the band show

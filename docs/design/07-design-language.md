@@ -32,12 +32,17 @@ for the two-level panels:
 
 The roles mostly follow the page, not the cell height. Two helpers follow the
 cell: a tile label shrinks from `Detail` to `Micro` or `Tiny`, and `RowSize`
-selects the list row role. Hero and tile values never exceed their role in the
-display's text scale. A tile value stays above 1.1 times its label; the label
-shrinks before it drops. A page does not set a widget font size. A plugin that ignores the scale can still use `render.Text`
-directly. A chart is another exception: `DrawTrend` caps its title row at 0.16
-of the cell height and its axis at 0.7 of that title. A short cell keeps room
-for the plot, a tall cell keeps the scale
+selects the list row role. A tile value never exceeds its role in the display's
+text scale. It stays above 1.1 times its label; the label shrinks before it
+drops. The hero rule is the starting size of a prominent value. The value may
+grow while every other element stays complete. The delta, the age and the band
+keep their role size; the smiley and the arrow follow the value. The value
+never exceeds the hero's share of the cell
+([ADR 0210](../adr/0210-a-prominent-value-grows-with-its-cell.md)). A page does
+not set a widget font size. A plugin that ignores the scale can still use
+`render.Text` directly. A chart is another exception: `DrawTrend` caps its
+title row at 0.16 of the cell height and its axis at 0.7 of that title. A short
+cell keeps room for the plot, a tall cell keeps the scale
 ([ADR 0160](../adr/0160-a-trend-chart-reads-in-a-short-cell.md)).
 
 The plot reserves the ascent of the top value label above its top edge. The
@@ -86,7 +91,7 @@ names the absolute values of the audit and their class.
 | `unifi` value column (`max(2 × render.MinSize, 0.75 × Body)`) | scale-relative | 12 px at a body of 16 px. Two glyphs at `render.MinSize` are the readability floor of the large value. |
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
 | `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
-| `heroShare` (0.42) | panel-relative | A cap by the cell height. |
+| `heroShare` (0.42) | panel-relative | The cap of a grown prominent value by the cell height. |
 | Hero meter minimum (4 px), detail gap (0.12 × `Detail`, at least 1 px) | deliberate token | A shorter meter would disappear under the hero text. The detail gap floor keeps one pixel. |
 | `trendTitleShare`, `trendAxisShare`, `trendAxisOverhang` | relative factors | Shares of the cell height and the role size. |
 | Trend title minimum (2.5 × `Body`, 40 px) | scale-relative | 40 px at a body of 16 px and 80 px at 32 px. The label keeps a readable column beside a value or a legend. |
@@ -306,4 +311,5 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
+[0210](../adr/0210-a-prominent-value-grows-with-its-cell.md) (a prominent value grows with its cell) ·
 [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).
