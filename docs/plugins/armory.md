@@ -95,7 +95,12 @@ starts after the drawn picture. The render keeps its proportions and is reduced
 to the gray levels of the display with error diffusion. Without Blizzard
 credentials the card shows the text without a picture.
 
-A cell that is too small for the card answers `ErrTooSmall`.
+The card needs an inner drawing area of at least 160 × 120 px after the
+padding. Below that the render is no longer a picture, whatever the text scale:
+a cell at 3.28 needs about 190 × 150 px. A smaller inner area answers
+`ErrTooSmall`. The text keeps a body-relative column of its own: a narrow inner
+area shows the render alone and drops the text without shrinking it. Without a
+render the card draws the text block, so the inner area must still hold it.
 
 ## Widget `portrait`
 
@@ -104,7 +109,9 @@ The plugin uses the same trimmed full-body picture as the `character` card.
 Without a render the widget shows "Kein Bild" or "No render" instead of an
 empty cell.
 
-A cell that is too small for the picture answers `ErrTooSmall`.
+The portrait needs an inner drawing area of at least 80 × 80 px after the
+padding. Below that the render is no longer a picture, whatever the text scale.
+A smaller inner area answers `ErrTooSmall`.
 
 ## Widget `stats`
 
@@ -114,7 +121,9 @@ achievement points and the last login follow when the cell has room. The cell
 needs room below the name and meta lines for the item level. Use it below a
 `portrait` widget to give the picture and the text a cell each.
 
-A cell that is too small for the text answers `ErrTooSmall`.
+The text shrinks to the smallest drawn text instead of rejecting a cell because
+the text scale is large. A cell that cannot show even the name answers
+`ErrTooSmall`.
 
 ## Widget `mythic`
 
