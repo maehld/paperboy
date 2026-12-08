@@ -256,6 +256,179 @@ func TestConfigure(t *testing.T) {
 	}
 }
 
+// TestMinimumCellsFollowTheBody pins the former absolute minimums as shares of
+// the body text: 100 × 64 px, a 24 px column and a 60 × 24 px list at a body
+// of 16 px, and twice each at a body of 32 px (ADR 0208).
+func TestMinimumCellsFollowTheBody(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		body         float64
+		repoW, repoH int
+		columnW      int
+		listW, listH int
+	}{
+		{"100 %", 16, 100, 64, 24, 60, 24},
+		{"200 %", 32, 200, 128, 48, 120, 48},
+	} {
+		if !repoFits(image.Rect(0, 0, tc.repoW, tc.repoH), tc.body) {
+			t.Errorf("%s: the overview does not fit %d × %d", tc.name, tc.repoW, tc.repoH)
+		}
+		if repoFits(image.Rect(0, 0, tc.repoW-1, tc.repoH), tc.body) {
+			t.Errorf("%s: the overview accepted %d px width", tc.name, tc.repoW-1)
+		}
+		if repoFits(image.Rect(0, 0, tc.repoW, tc.repoH-1), tc.body) {
+			t.Errorf("%s: the overview accepted %d px height", tc.name, tc.repoH-1)
+		}
+		if !columnFits(tc.columnW, tc.body) {
+			t.Errorf("%s: a %d px column does not fit", tc.name, tc.columnW)
+		}
+		if columnFits(tc.columnW-1, tc.body) {
+			t.Errorf("%s: a %d px column fits", tc.name, tc.columnW-1)
+		}
+		if !listFits(image.Rect(0, 0, tc.listW, tc.listH), tc.body) {
+			t.Errorf("%s: the list does not fit %d × %d", tc.name, tc.listW, tc.listH)
+		}
+		if listFits(image.Rect(0, 0, tc.listW-1, tc.listH), tc.body) {
+			t.Errorf("%s: the list accepted %d px width", tc.name, tc.listW-1)
+		}
+		if listFits(image.Rect(0, 0, tc.listW, tc.listH-1), tc.body) {
+			t.Errorf("%s: the list accepted %d px height", tc.name, tc.listH-1)
+		}
+	}
+}
+
+// TestLayoutBoundaryRenders renders the minimum cells through the widget
+// path. At 200 % the relative gate must reject a 150 px wide overview and a
+// 90 px wide list, while the old absolute 100 and 60 px gates drew them. The
+// 100 % counterparts reject under either gate.
+func TestLayoutBoundaryRenders(t *testing.T) {
+	now := time.Now()
+	srv, _ := newFixture(t, now)
+	p := configured(t, srv.URL, now)
+	req := &plugin.Request{Version: plugin.Version, Now: now, Language: "en"}
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	for _, tc := range []struct {
+		name          string
+		widget        string
+		body          float64
+		padding       int
+		width, height int // the cell, not the inner rectangle
+		tooSmall      bool
+	}{
+		// 6.25 × body is 200 px at 200 % and 100 px at 100 %. The cell leaves
+		// 150 × 128 px inside the padding at 200 % and 76 × 65 px at 100 %.
+		{"repo 200 %, below the gate", "repo", 32, 9, 168, 146, true},
+		{"repo 100 %, below the gate", "repo", 16, 4, 84, 73, true},
+		{"repo 200 %, at the gate", "repo", 32, 9, 218, 146, false},
+		{"repo 100 %, at the gate", "repo", 16, 4, 108, 72, false},
+		// 3.75 × body is 120 px at 200 % and 60 px at 100 %. The cell leaves
+		// 90 × 48 px inside the padding at 200 % and 45 × 24 px at 100 %.
+		{"issues 200 %, below the gate", "issues", 32, 9, 108, 66, true},
+		{"issues 100 %, below the gate", "issues", 16, 4, 53, 32, true},
+		{"issues 200 %, at the gate", "issues", 32, 9, 138, 66, false},
+		{"issues 100 %, at the gate", "issues", 16, 4, 68, 32, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := plugin.WidgetRequest{
+				Widget: tc.widget,
+				Layout: plugin.Layout{
+					Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+					BodyPx:    tc.body,
+					PaddingPx: tc.padding,
+					RulePx:    1,
+				},
+			}
+			img := render.NewCanvas(tc.width, tc.height, 4)
+			err := p.Render(req, w, img)
+			if tc.tooSmall {
+				if !errors.Is(err, plugin.ErrTooSmall) {
+					t.Fatalf("error = %v, want ErrTooSmall", err)
+				}
+				if hasInk(img) {
+					t.Error("the rejected cell drew ink")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			if !hasInk(img) {
+				t.Error("the boundary cell is empty")
+			}
+		})
+	}
+}
+
+// TestLayoutParity draws the overview and a list in a 800 × 480 cell at 100 %
+// and in the same logical cell at 200 % on 1600 × 960. Both scales take the
+// same branch and show the same content (ADR 0208).
+func TestLayoutParity(t *testing.T) {
+	now := time.Now()
+	srv, _ := newFixture(t, now)
+	p := configured(t, srv.URL, now)
+	req := &plugin.Request{Version: plugin.Version, Now: now, Language: "en"}
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		body          float64
+		padding, rule int
+	}{
+		{"100 %", 800, 480, 16, 4, 1},
+		{"200 %", 1600, 960, 32, 9, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout := plugin.Layout{
+				Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+				BodyPx:    tc.body,
+				PaddingPx: tc.padding,
+				RulePx:    tc.rule,
+			}
+			inner := image.Rect(0, 0, tc.width, tc.height).Inset(tc.padding)
+			base := max(tc.body, render.MinSize)
+
+			if !repoFits(inner, base) || !columnFits(inner.Dx()/3, base) {
+				t.Fatalf("the overview branch closed in %v", inner)
+			}
+			repo := render.NewCanvas(tc.width, tc.height, 4)
+			if err := p.Render(req, plugin.WidgetRequest{Widget: "repo", Layout: layout}, repo); err != nil {
+				t.Fatalf("repo: %v", err)
+			}
+			if !hasInkIn(repo, image.Rect(0, 0, tc.width/2, tc.height/4)) {
+				t.Error("repo: the title is missing")
+			}
+			for i := 0; i < 3; i++ {
+				r := image.Rect(i*tc.width/3, 0, (i+1)*tc.width/3, tc.height/2)
+				if !hasInkIn(repo, r) {
+					t.Errorf("repo: count column %d is missing", i)
+				}
+			}
+			if !hasInkIn(repo, image.Rect(0, tc.height*3/4, tc.width, tc.height)) {
+				t.Error("repo: the commit footer is missing")
+			}
+
+			if !listFits(inner, base) {
+				t.Fatalf("the list branch closed in %v", inner)
+			}
+			list := render.NewCanvas(tc.width, tc.height, 4)
+			if err := p.Render(req, plugin.WidgetRequest{Widget: "issues", Layout: layout}, list); err != nil {
+				t.Fatalf("issues: %v", err)
+			}
+			// The fixture has two open issues; both rows share the cell.
+			for i := 0; i < 2; i++ {
+				r := image.Rect(0, i*tc.height/2, tc.width, (i+1)*tc.height/2)
+				if !hasInkIn(list, r) {
+					t.Errorf("issues: row %d is missing", i)
+				}
+			}
+		})
+	}
+}
+
 func TestFailedWorkflows(t *testing.T) {
 	runs := []run{
 		{WorkflowID: 6, Branch: "main", Status: "in_progress"},
@@ -291,10 +464,18 @@ func TestAPIRateLimitError(t *testing.T) {
 }
 
 func hasInk(img *image.Paletted) bool {
+	return hasInkIn(img, img.Rect)
+}
+
+// hasInkIn reports whether r holds a pixel that is not the white index.
+func hasInkIn(img *image.Paletted, r image.Rectangle) bool {
 	white := uint8(len(img.Palette) - 1)
-	for _, px := range img.Pix {
-		if px != white {
-			return true
+	r = r.Intersect(img.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				return true
+			}
 		}
 	}
 	return false

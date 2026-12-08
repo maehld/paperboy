@@ -14,6 +14,36 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// The overview and the list take their minimum cell and column from the body
+// text, so the same logical cell chooses the same branch at 100 % and 200 %
+// (ADR 0208). The shares reproduce the former absolute pixels at a body of
+// 16 px. render.MinSize floors the body as the readability floor.
+const (
+	repoMinWidthShare   = 6.25 // 100 px at a body of 16 px
+	repoMinHeightShare  = 4    // 64 px at a body of 16 px
+	columnMinWidthShare = 1.5  // 24 px at a body of 16 px
+	listMinWidthShare   = 3.75 // 60 px at a body of 16 px
+	listMinHeightShare  = 1.5  // 24 px at a body of 16 px
+)
+
+// repoFits reports whether the cell holds the overview: the title, the three
+// count columns and the commit footer.
+func repoFits(inner image.Rectangle, base float64) bool {
+	return inner.Dx() >= int(base*repoMinWidthShare) && inner.Dy() >= int(base*repoMinHeightShare)
+}
+
+// columnFits reports whether a count column is wide enough for its value and
+// label.
+func columnFits(width int, base float64) bool {
+	return width >= int(base*columnMinWidthShare)
+}
+
+// listFits reports whether the cell holds the title and meta lines of its
+// rows.
+func listFits(inner image.Rectangle, base float64) bool {
+	return inner.Dx() >= int(base*listMinWidthShare) && inner.Dy() >= int(base*listMinHeightShare)
+}
+
 // snapshot is what one request draws from. The repository entries are
 // immutable once they are published, so the request can keep the pointers.
 type snapshot struct {
@@ -84,7 +114,7 @@ func (p *github) renderRepo(req *plugin.Request, w plugin.WidgetRequest, img *im
 	}
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	base := max(req.TextPx(w), render.MinSize)
-	if inner.Dx() < 100 || inner.Dy() < int(base*4) {
+	if !repoFits(inner, base) {
 		return plugin.TooSmall(w)
 	}
 	rule := max(w.Layout.RulePx, 1)
@@ -113,7 +143,7 @@ func (p *github) renderRepo(req *plugin.Request, w plugin.WidgetRequest, img *im
 	values := []string{countText(issues, issuesCapped), countText(pulls, pullsCapped), strconv.Itoa(failing)}
 	labels := []string{req.T("Issues", "Issues"), req.T("PRs", "PRs"), req.T("Fehler", "Failed")}
 	for i := range values {
-		if colW < 24 {
+		if !columnFits(colW, base) {
 			break
 		}
 		x := inner.Min.X + i*colW + colW/2
@@ -282,7 +312,7 @@ type listItem struct {
 func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, header, empty string, items []listItem) error {
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	base := max(req.TextPx(w), render.MinSize)
-	if inner.Dx() < 60 || inner.Dy() < int(base*1.5) {
+	if !listFits(inner, base) {
 		return plugin.TooSmall(w)
 	}
 	rule := max(w.Layout.RulePx, 1)
