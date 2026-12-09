@@ -1,4 +1,36 @@
 {{define "title-actions"}}<button id="pair" type="button" hidden>Pair</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}
+{{/* The page picker of the card (ADR 0214). It sits outside #live, so a poll
+     does not close an open dialog, like the zoom dialog. */}}
+{{define "queue-dialog"}}
+{{if .Queue}}
+<dialog id="queue" class="queue">
+  <form method="post" action="{{.Queue.Action}}">
+    <header>
+      <h2>Show a page at the next sync</h2>
+      <p class="lead">{{.ID}} shows this page once, then returns to its plan.</p>
+    </header>
+    <ul class="queue-list" aria-label="Pages in the rotation">
+      {{range .Queue.Pages}}
+      <li><label class="pick">
+        <input type="radio" name="page" value="{{.Name}}"{{if eq .Name $.Queue.Default}} checked{{end}}>
+        {{if .Preview}}<img src="{{.Preview}}" alt="" loading="lazy">{{end}}
+        <span class="name">{{.Name}}</span>
+        {{if eq .Name $.Queue.Current}}<span class="now">showing</span>{{end}}
+      </label></li>
+      {{end}}
+    </ul>
+    <p class="hint">Only pages in the current rotation that fit the display type are listed. A queued page expires after one hour.</p>
+    <footer>
+      <span class="queue-actions">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Queue page</button>
+      </span>
+      {{if .Queue.Queued}}<button type="submit" class="link" formaction="{{.Queue.ClearURL}}" formnovalidate>Clear queued page</button>{{end}}
+    </footer>
+  </form>
+</dialog>
+{{end}}
+{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -42,6 +74,26 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
 .history .year { margin-top: .5rem; }
 .history .activity-details { margin-top: .2rem; }
 .history .year summary, .history .activity-details summary { cursor: pointer; font-size: .82rem; color: var(--pb-ink-muted); }
+
+/* The page picker (ADR 0214). */
+dialog.queue { width: min(34rem, 94vw); margin: 8vh auto auto; padding: 0; border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-lg); background: var(--pb-surface); color: var(--pb-ink); box-shadow: var(--pb-shadow-dialog); }
+dialog.queue::backdrop { background: var(--pb-backdrop); }
+dialog.queue header { padding: .9rem 1rem .5rem; }
+dialog.queue h2 { margin: 0; font-size: 1.05rem; }
+dialog.queue .lead { margin: .3rem 0 0; font-size: var(--pb-text-sm); color: var(--pb-ink-muted); }
+dialog.queue .queue-list { list-style: none; margin: 0; padding: .2rem .6rem; display: flex; flex-direction: column; gap: .15rem; max-height: 50vh; overflow-y: auto; }
+dialog.queue .pick { display: flex; align-items: center; gap: .7rem; padding: .3rem .4rem; border: 1px solid transparent; border-radius: var(--pb-radius-md); cursor: pointer; }
+dialog.queue .pick:hover { background: var(--pb-surface-hover); }
+dialog.queue .pick:has(input:checked) { border-color: var(--pb-accent); background: var(--pb-accent-bg); }
+dialog.queue .pick input { width: auto; margin: 0; }
+dialog.queue .pick img { width: 80px; height: 48px; object-fit: cover; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); image-rendering: pixelated; background: var(--pb-surface); }
+dialog.queue .pick .name { font-weight: 600; font-size: var(--pb-text-sm); font-family: var(--pb-font-mono); }
+dialog.queue .pick .now { margin-left: auto; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); }
+dialog.queue .hint { margin: 0; padding: .5rem 1rem 0; }
+dialog.queue footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .8rem 1rem; }
+dialog.queue .queue-actions { display: flex; gap: .5rem; margin-left: auto; }
+dialog.queue .link { order: -1; border: 0; background: none; padding: 0; font: inherit; color: var(--pb-accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
 </style>
 </head>
 <body>
@@ -105,8 +157,9 @@ input, select { font: inherit; padding: .15rem .3rem; min-width: 0; width: 100%;
     </section>
   </div>
 </div>
-{{/* The dialog lives outside #live, so the poll does not close it (issue #398). */}}
+{{/* The dialogs live outside #live, so the poll does not close them. */}}
 {{template "zoom-dialog" .}}
+{{template "queue-dialog" .}}
 <script id="device-data" type="application/json">{{.Data}}</script>
 <script src="/ui/dialog.js"></script>
 <script src="/ui/device-editor.js"></script>

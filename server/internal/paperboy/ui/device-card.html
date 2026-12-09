@@ -1,7 +1,7 @@
 {{/* The device card (ADR 0189). The overview shows it simple: the header, the
      preview, the plan and the state. The device editor shows the same card in
-     full: the details block, the readings and the actions. One template keeps
-     the two in step; the view sets Full. */}}
+     full: the details block, the readings, the commands and the page picker
+     (ADR 0214). One template keeps the two in step; the view sets Full. */}}
 {{define "device-card"}}
 <section class="device-card{{if eq .BatteryLevel "critical"}} battery-critical{{end}}" id="device-{{.ID}}">
   <h2><a href="/ui/devices/{{.ID}}" title="Edit the device file">{{.ID}}</a> <span class="badges"><span class="badge {{.Status}}">{{.Status}}</span>{{if .BatteryBadge}} <span class="badge {{.BatteryLevel}}">{{.BatteryBadge}}</span>{{end}}</span></h2>
@@ -23,6 +23,7 @@
     <dt>Plan</dt>
     <dd>{{if .PlanURL}}<a href="{{.PlanURL}}">{{.Plan}}</a>{{else}}{{.Plan}}{{end}}{{if .Trigger}} · {{.Trigger}}{{end}}</dd>
     {{if .Content}}<dt>Showing</dt><dd>{{if .PageURL}}<a href="{{.PageURL}}">{{.Content}}</a>{{else}}{{.Content}}{{end}}{{if .ServedAgo}} · {{.ServedAgo}}{{end}}</dd>{{end}}
+    {{if .PendingPage}}<dt>Next page</dt><dd>{{.PendingPage}} <span class="muted">· next sync</span></dd>{{end}}
     <dt>Last seen</dt>
     <dd>{{.SeenAgo}}</dd>
     <dt>Power</dt><dd class="oneline">{{.Power}}</dd>
@@ -44,10 +45,14 @@
     </dl>
   </details>
   <div class="actions">
+    <form method="post" action="/api/devices/{{.ID}}/alert"{{if .Alert}} title="Signal unavailable: {{.Alert}}"{{end}}><button type="submit"{{if .Alert}} disabled{{end}}>Signal</button></form>
+    {{if .CanQueue}}<button type="button" data-queue>Next page…</button>{{end}}
+  </div>
+  <div class="card-links">
     <a href="/ui/devices/{{.ID}}/plan">Plan preview</a>
     {{if .VirtualURL}}<a href="{{.VirtualURL}}">Virtual display</a>{{end}}
-    <form method="post" action="/api/devices/{{.ID}}/alert"{{if .Alert}} title="Signal unavailable: {{.Alert}}"{{end}}><button type="submit"{{if .Alert}} disabled{{end}}>Signal</button></form>
   </div>
+  {{if .QueueRefused}}<p class="error">No page queued: {{.QueueRefused}}</p>{{end}}
   {{if .Alerted}}<p class="queued">Signal queued · the device signals at its next sync</p>{{end}}
   {{if .Refused}}<p class="error">No signal: {{.Refused}}</p>{{end}}
   {{end}}

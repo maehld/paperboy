@@ -906,10 +906,14 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <div id="links"></div><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button>
 <button id="rename" type="button"></button><button id="reload" type="button"></button><button id="pair" type="button"></button>
+<button type="button" data-queue>Next page…</button>
+<dialog id="queue"><button type="button" data-close>Cancel</button></dialog>
 <script id="device-data" type="application/json">${JSON.stringify({ id: "a", new: false, displays: ["small", "lcd"], display_kinds: { small: "image", lcd: "text" }, plans: ["zimmer"], refresh: "5m" })}</script>`;
   const dom = new JSDOM(`<!doctype html><html><body>${body}</body></html>`,
     { url: "http://localhost/ui/devices/a", runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
+  window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  window.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   const problems = [];
   const check = (condition, message) => { if (!condition) problems.push(message); };
   const failures = [];
@@ -948,8 +952,14 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(!!pin && pin.textContent.includes("no image on disk"), "a stored pin without an image has no note");
   const missing = Array.from(select.options).find((o) => o.value === "v1.0.0");
   check(!!missing && missing.textContent.includes("no image for this hardware"), "a version for another hardware has no note");
+  // The page picker opens from the card and closes without a reload (ADR 0214).
+  const queue = window.document.getElementById("queue");
+  window.document.querySelector("button[data-queue]").click();
+  check(queue.hasAttribute("open"), "the page picker did not open");
+  queue.querySelector("[data-close]").click();
+  check(!queue.hasAttribute("open"), "the page picker did not close");
   for (const failure of failures) problems.push(failure);
-  if (problems.length === 0) console.log("device-editor.js offered the firmware images and kept the stored pin");
+  if (problems.length === 0) console.log("device-editor.js offered the firmware images, kept the stored pin and opened the page picker");
   dom.window.close();
 }
 

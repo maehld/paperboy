@@ -117,6 +117,10 @@ type deviceState struct {
 	// consumes it.
 	PendingAlert *pendingAlert `json:"pending_alert,omitempty"`
 
+	// A page the operator queued for the next sync (ADR 0214). It is not the
+	// cursor: the plan resolves it at consume time and may overrule it.
+	PendingPage *queuedPage `json:"pending_page,omitempty"`
+
 	// Firmware updates (ADR 0043): the last offered version and its image
 	// checksum, whether the offer is still unanswered, and failed attempts for
 	// that version. Clearing firmware_failures lets Paperboy offer it again.

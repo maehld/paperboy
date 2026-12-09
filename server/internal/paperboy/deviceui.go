@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/maehld/paperboy/server/internal/page"
@@ -40,9 +42,29 @@ type deviceEditorView struct {
 	New        bool
 	Error      string
 	Device     *dashboardDevice // the device card with its details and actions (ADR 0189)
+	Queue      *queuePicker     // the page picker of the card (ADR 0214)
 	History    *deviceHistory   // the battery curve and the wake activity (issue #558)
 	Data       template.JS
 	Log        []deviceLogRow // the device's recent log, newest first (ADR 0171)
+}
+
+// queuePicker is the page picker of the device editor (ADR 0214). It offers
+// only the pages of the effective rotation that fit the display type.
+type queuePicker struct {
+	Action   string
+	ClearURL string
+	Pages    []queuePageOption
+	Default  string // preselected page
+	Current  string // page the cursor holds
+	Queued   string // page queued for the next sync
+	Text     bool   // the display type has no page image
+}
+
+// queuePageOption is one page of the picker, with its preview for an image
+// page or none for a text page.
+type queuePageOption struct {
+	Name    string
+	Preview string
 }
 
 // deviceLogRow is one line of the device editor's recent log.
@@ -117,7 +139,11 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 	if !missing {
 		st.Rename = &renameAction{URL: "/api/devices/" + url.PathEscape(id) + "/rename"}
 		v.Log = s.deviceLogRows(cfg, id)
+		v.Queue = s.queuePickerOf(r.Context(), cfg, id)
 		v.Device = s.deviceCardOf(cfg, id, q)
+		if v.Device != nil {
+			v.Device.CanQueue = v.Queue != nil
+		}
 		v.History = s.deviceHistoryOf(cfg, id, s.now())
 	}
 	plans, err := planFiles(cfg.Plans, cfg.Timezone)
@@ -157,6 +183,7 @@ func (s *Server) deviceCardOf(cfg *Config, id string, q url.Values) *dashboardDe
 		card := s.dashboardCard(cfg, d, now, devices, loc)
 		card.Full = true
 		card.applyAlertQuery(q)
+		card.applyQueueQuery(q)
 		return &card
 	}
 	// A device file that the running configuration does not carry yet (written
@@ -171,10 +198,71 @@ func (s *Server) deviceCardOf(cfg *Config, id string, q url.Values) *dashboardDe
 			card := s.dashboardCard(cfg, d, now, map[string]*Device{f.ID: &dev}, loc)
 			card.Full = true
 			card.applyAlertQuery(q)
+			card.applyQueueQuery(q)
 			return &card
 		}
 	}
 	return nil
+}
+
+// queuePickerOf builds the page picker of one device: the pages of the
+// effective rotation at this moment that fit the display type, the page the
+// cursor holds and a queued page. It answers nil when the device has no plan
+// or no page to offer (ADR 0214).
+func (s *Server) queuePickerOf(ctx context.Context, cfg *Config, id string) *queuePicker {
+	d := devicesByID(cfg)[id]
+	if d == nil || d.Plan == "" || d.Problem != "" {
+		return nil
+	}
+	now := s.now()
+	res := s.resolvePlan(cfg, d, now, s.planValues(ctx, cfg, d.Plan, d.Profile, d))
+	if res.plan == nil {
+		return nil
+	}
+	pages := res.effective("", now)
+	if len(pages) == 0 {
+		return nil
+	}
+	p := &queuePicker{
+		Action:   "/api/devices/" + url.PathEscape(d.ID) + "/queue",
+		ClearURL: "/api/devices/" + url.PathEscape(d.ID) + "/queue/clear",
+		Text:     cfg.Profiles[d.Profile].text(),
+	}
+	for _, name := range pages {
+		opt := queuePageOption{Name: name}
+		if !p.Text {
+			opt.Preview = "/api/preview/" + url.PathEscape(d.Profile) + "/" + url.PathEscape(name) +
+				"?device=" + url.QueryEscape(d.ID)
+		}
+		p.Pages = append(p.Pages, opt)
+	}
+	s.mu.Lock()
+	if st := s.state[d.stateKey()]; st != nil {
+		p.Queued = queuedPageText(st.PendingPage, now)
+		p.Current = st.PageName
+		// The card shows the page last served. After a queued overlay that is
+		// not the cursor, so the picker marks the page the operator sees.
+		if st.LastPageKind == "page" && slices.Contains(pages, st.LastPage) {
+			p.Current = st.LastPage
+		}
+	}
+	s.mu.Unlock()
+	p.Default = ""
+	if p.Queued != "" && slices.Contains(pages, p.Queued) {
+		p.Default = p.Queued
+	}
+	if p.Default == "" {
+		for _, opt := range p.Pages {
+			if opt.Name != p.Current {
+				p.Default = opt.Name
+				break
+			}
+		}
+	}
+	if p.Default == "" {
+		p.Default = p.Pages[0].Name
+	}
+	return p
 }
 
 // deviceLogRows renders the stored log of one device, newest first, for the

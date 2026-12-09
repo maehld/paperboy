@@ -165,6 +165,10 @@ label.field > .hint { grid-column: 2; }
 .device-card .actions button:disabled { color: var(--pb-ink-faint); cursor: default; background: var(--pb-surface-sunken); }
 .device-card .actions form { display: flex; flex: 1 1 0; }
 .device-card .actions form button { width: 100%; }
+/* The views of the card sit below the two commands (ADR 0214). */
+.device-card .card-links { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .45rem; font-size: var(--pb-text-sm); }
+.device-card .card-links a { color: var(--pb-accent); text-decoration: none; }
+.device-card .card-links a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .device-card .queued { margin: .7rem 0 0; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: .85rem; }
 
 /* The zoom dialog of a card preview (issue #398). */
