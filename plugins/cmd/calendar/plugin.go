@@ -548,7 +548,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	if err != nil {
 		return err
 	}
-	all, whenW, inline := p.agendaLayout(rows, opts, area, size)
+	all, _, inline := p.agendaLayout(rows, opts, area, size)
 	if len(all) == 0 {
 		// An empty cell centers its message, whatever a forced line count is.
 		rowH, top := design.PlaceRows(area.Dy(), 1, size, rule)
@@ -568,83 +568,48 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 		// them.
 		top += (rows - len(all)) * rowH / 2
 	}
-	baseline := func(i int) int {
-		return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36)
+
+	// The shared row owns the columns, the day heading and the secondary ink.
+	// The titles are fitted here, so the style keeps the size that FitRows
+	// chose.
+	styleRows := make([]design.Row, len(all))
+	for i, l := range all {
+		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when}
 	}
-	gap := int(size * 0.6)
-	textX := area.Min.X
-	if whenW > 0 {
-		textX += whenW + gap
+	st, ok := design.MeasureRows(area, styleRows, scale, design.RowOptions{Role: size, Rule: rule, Fixed: true})
+	if !ok {
+		return plugin.TooSmall(w)
+	}
+	note, noteWidth := "", 0
+	if inline != "" {
+		note = strings.TrimPrefix(inline, "· ")
+		noteWidth = render.Measure(inline, st.Meta, false) + int(size*0.6)
 	}
 	for i, l := range all {
-		y := baseline(i)
-		if l.heading {
-			if i > 0 && rule > 0 {
-				render.HLine(img, area.Min.X, area.Min.Y+top+i*rowH, area.Max.X, rule)
+		box := image.Rect(area.Min.X, area.Min.Y+top+i*rowH, area.Max.X, area.Min.Y+top+(i+1)*rowH)
+		switch {
+		case l.heading:
+			design.DrawRow(img, box, design.Row{Heading: true, Title: l.text, Note: l.note},
+				st, i > 0 && rule > 0)
+		case l.summary:
+			baseline := box.Min.Y + box.Dy()/2 + int(st.Meta*0.36)
+			text := render.Ellipsize(l.text, st.Meta, false, area.Dx())
+			render.TextAt(img, text, area.Min.X, baseline, st.Meta, false, color.Black, render.Left)
+		default:
+			width := st.TitleWidth(area.Dx())
+			lineNote := ""
+			if i == len(all)-1 && note != "" {
+				width -= noteWidth
+				lineNote = note
 			}
-			note := ""
-			if l.note != "" {
-				note = "· " + l.note
-				if render.Measure(note, size, false)+gap >= area.Dx() {
-					note = ""
-				}
-			}
-			width := area.Dx()
-			if note != "" {
-				width -= render.Measure(note, size, false) + gap
-			}
-			head := render.Ellipsize(l.text, size, true, width)
-			render.TextAt(img, head, area.Min.X, y, size, true, color.Black, render.Left)
-			if note != "" {
-				x := area.Min.X + render.Measure(head, size, true) + gap
-				note = render.Ellipsize(note, size, false, area.Max.X-x)
-				render.TextAt(img, note, x, y, size, false, design.Muted(img), render.Left)
-			}
-			continue
-		}
-		if l.summary {
-			text := render.Ellipsize(l.text, size, false, area.Dx())
-			render.TextAt(img, text, area.Min.X, y, size, false, color.Black, render.Left)
-			continue
-		}
-		// A past event fades to the secondary ink. A one-bit panel has no
-		// gray, so it keeps the strike-through that marks the line there.
-		var ink color.Color = color.Black
-		strike := false
-		if l.past {
-			ink = design.Muted(img)
-			strike = render.Levels(img.Palette) < 4
-		}
-		if l.when != "" {
-			render.Text(img, l.when, area.Min.X, y, render.Style{Size: size, Bold: l.running, Shrink: true}, whenW, ink, render.Left)
-		}
-		width := area.Max.X - textX
-		last := i == len(all)-1
-		if last && inline != "" {
-			width -= render.Measure(inline, size, false) + gap
-		}
-		text, _ := p.agendaTextFor(l, size, l.running, width)
-		render.TextAt(img, text, textX, y, size, l.running, ink, render.Left)
-		if last && inline != "" {
-			// The summary stays black: it counts events, it is not one.
-			render.TextAt(img, inline, textX+render.Measure(text, size, l.running)+gap, y, size, false, color.Black, render.Left)
-		}
-		if strike {
-			strikeLine(img, area.Min.X, textX+render.Measure(text, size, l.running)+2, y, size)
+			text, _ := p.agendaTextFor(l, size, l.running, width)
+			design.DrawRow(img, box, design.Row{
+				Lead: l.when, Title: text, LeadBold: l.running, TitleBold: l.running,
+				Muted: l.past, Note: lineNote,
+			}, st, false)
 		}
 	}
 	return nil
-}
-
-// strikeLine marks a past event: a line through the lower-case letters from x0
-// to x1 at the baseline. The thickness follows the text size, so the mark looks
-// the same on a panel with a high and a low ppi.
-func strikeLine(img *image.Paletted, x0, x1, baseline int, size float64) {
-	if x1 <= x0 || size < render.MinSize {
-		return
-	}
-	y := baseline - int(math.Round(size*0.28))
-	render.HLine(img, x0, y, x1, max(1, int(math.Round(size/16))))
 }
 
 // agendaLayout fits the agenda into a cell of lines lines: it returns the lines

@@ -52,8 +52,8 @@ seventh role would repeat `Detail` at 0.85 and contradict the closed scale of
 
 ## Consequences
 
-- `rss/feed` and `github/list` use the component first. The departures and the
-  agenda follow in issue #675.
+- `rss/feed`, `github/list`, the departures and the agenda use the component.
+  The departures and the agenda moved onto it in issue #675.
 - All lists share one hierarchy and one rule rhythm. The agenda loses its
   special `Body` row and matches `rss`.
 - The component carries fields for the lead, the right columns and a heading

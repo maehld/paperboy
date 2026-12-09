@@ -56,6 +56,10 @@ type RowOptions struct {
 	Role   float64
 	Limit  int
 	Mode   RuleMode
+	// Fixed keeps the row role and shortens a long title. A list that drops
+	// optional columns first sets it; a list that shrinks the title leaves it
+	// false.
+	Fixed bool
 }
 
 // RowStyle is the resolved presentation of one list. A plugin that owns the
@@ -65,7 +69,7 @@ type RowOptions struct {
 type RowStyle struct {
 	Role        float64 // the primary line and the columns
 	Detail      float64 // a group heading
-	Meta        float64 // the mutable second and third line
+	Meta        float64 // the muted second and third line
 	Rule        int
 	Lead        int // the lead column
 	Right       int // the right column
@@ -133,8 +137,9 @@ func RowHeader(dst *image.Paletted, r image.Rectangle, header string, s Scale, r
 }
 
 // MeasureRows resolves the row style for the rows in r. It shrinks the row
-// role until the widest title fits, and drops the meta lines and then the role
-// until one row fits. It returns false when no row has room.
+// role until the widest title fits, unless Fixed is set, and drops the meta
+// lines and then the role until one row fits. It returns false when no row has
+// room.
 func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle, bool) {
 	if r.Empty() || len(rows) == 0 {
 		return RowStyle{}, false
@@ -144,12 +149,12 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	if role <= 0 {
 		role = RowSize(r.Dy(), s)
 	}
-	st := newRowStyle(r, rows, s, role, rule)
+	st := newRowStyle(r, rows, s, role, rule, !o.Fixed)
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {
 		st.MetaLines--
 	}
 	for st.pitch() > r.Dy() && st.Role > s.Micro {
-		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Micro), rule)
+		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Micro), rule, !o.Fixed)
 	}
 	if st.pitch() > r.Dy() {
 		return RowStyle{}, false
@@ -281,7 +286,7 @@ func drawRowHeading(dst *image.Paletted, box image.Rectangle, row Row, st RowSty
 // newRowStyle resolves the role, the columns and the meta lines of a list. It
 // shrinks the role until the widest title fits the primary column, down to
 // Micro.
-func newRowStyle(r image.Rectangle, rows []Row, s Scale, role float64, rule int) RowStyle {
+func newRowStyle(r image.Rectangle, rows []Row, s Scale, role float64, rule int, shrink bool) RowStyle {
 	st := RowStyle{
 		Role:      role,
 		Detail:    s.Detail,
@@ -289,6 +294,10 @@ func newRowStyle(r image.Rectangle, rows []Row, s Scale, role float64, rule int)
 		Rule:      rule,
 		MetaLines: rowMetaLines(rows),
 		gap:       max(int(role*0.5), 2),
+	}
+	if !shrink {
+		st.Lead, st.Right, st.RightDetail = rowColumns(rows, r.Dx(), st)
+		return st
 	}
 	for {
 		st.Lead, st.Right, st.RightDetail = rowColumns(rows, r.Dx(), st)

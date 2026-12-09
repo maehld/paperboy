@@ -117,9 +117,26 @@ func TestRowsShrinksLongTitles(t *testing.T) {
 	}
 }
 
+// TestRowsFixedRole keeps the row role and shortens a long title, for a list
+// that drops optional columns before it shrinks the text.
+func TestRowsFixedRole(t *testing.T) {
+	s := NewScale(20, 400)
+	rows := []Row{{Title: strings.Repeat("Bundestag ", 12)}}
+	st, ok := MeasureRows(image.Rect(0, 0, 200, 400), rows, s, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if st.Role != s.Body {
+		t.Errorf("role %v, want the body role %v", st.Role, s.Body)
+	}
+	if _, cut := primary(rows[0], st, st.TitleWidth(200)); !cut {
+		t.Error("a title that wide must be shortened at the fixed role")
+	}
+}
+
 func TestRowsDropsDetailBeforeTheTitle(t *testing.T) {
 	s := NewScale(20, 400)
-	st := newRowStyle(image.Rect(0, 0, 400, 400), nil, s, s.Body, 1)
+	st := newRowStyle(image.Rect(0, 0, 400, 400), nil, s, s.Body, 1, true)
 	row := Row{Title: "Zahnarzt", Detail: "Praxis Dr. Meyer"}
 	full := render.Measure("Zahnarzt · Praxis Dr. Meyer", st.Role, false)
 	title := render.Measure("Zahnarzt", st.Role, false)
@@ -138,7 +155,7 @@ func TestRowsDropsDetailBeforeTheTitle(t *testing.T) {
 
 func TestRowsNoteDropsWhenItDoesNotFit(t *testing.T) {
 	s := NewScale(20, 400)
-	st := newRowStyle(image.Rect(0, 0, 400, 400), nil, s, s.Body, 1)
+	st := newRowStyle(image.Rect(0, 0, 400, 400), nil, s, s.Body, 1, true)
 	row := Row{Title: "Standup", Note: "+12 more"}
 	if !st.noteFits(row.Note, 100, 200) {
 		t.Error("a short note must fit 100 px")
