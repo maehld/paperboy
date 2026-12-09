@@ -42,7 +42,10 @@ seventh role would repeat `Detail` at 0.85 and contradict the closed scale of
    column when its own policy asks for it. The component drops the detail
    suffix and the note, then shortens the title.
 5. The divider sits between rows, above group headings or nowhere, as an
-   option. `RuleBetween`, `RuleHeadings` and `RuleNone` select the mode.
+   option. `RuleBetween`, `RuleHeadings` and `RuleNone` select the mode. A
+   header uses `Detail` bold. A muted row uses the secondary ink; on a one-bit
+   panel it strikes its title, also on a group heading. A rule of zero draws
+   one pixel.
 6. The row role shrinks to `Micro` when a title does not fit. The meta lines
    drop before the role drops. A block with few rows stretches to twice its
    natural pitch at most and is centered.

@@ -158,6 +158,26 @@ func TestRenderTooSmall(t *testing.T) {
 	}
 }
 
+// TestListStatusSitsAtTheRight keeps the status column at the right edge and
+// the title in its own column.
+func TestListStatusSitsAtTheRight(t *testing.T) {
+	req := &plugin.Request{Now: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), Language: "de", Timezone: "Europe/Berlin"}
+	w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 4, RulePx: 1, BodyPx: 16}}
+	img := render.NewCanvas(400, 200, 4)
+	items := []listItem{
+		{Title: "Fix the header", Meta: "#1 · alice", Status: "3", Alarm: true},
+		{Title: "A second row", Meta: "#2 · bob", Status: "1"},
+	}
+	if err := renderList(req, w, img, "", "", items); err != nil {
+		t.Fatal(err)
+	}
+	inner := img.Rect.Inset(4)
+	if !hasInkIn(img, image.Rect(inner.Max.X-30, inner.Min.Y, inner.Max.X, inner.Max.Y)) {
+		t.Error("no status ink at the right edge")
+	}
+}
+
 func TestValues(t *testing.T) {
 	now := time.Now()
 	srv, _ := newFixture(t, now)

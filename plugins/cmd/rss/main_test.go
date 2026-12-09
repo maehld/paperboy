@@ -527,9 +527,9 @@ func lineInk(img *image.Paletted, x0, x1, baseline int, size float64) bool {
 }
 
 // TestFeedMetaLineFollowsTheBody pins the meta line's ink position in one
-// feed row at 100 % and 200 %. The meta line sits one line step below the
-// title: its top ink is 18 px below the title's top ink at 100 % and 36 px at
-// 200 %. The former 25 px step put it at 37 px, so the old pitch fails here.
+// feed row at 100 % and 200 %. The meta line sits one Tiny step below the
+// title: its top ink is 19 px below the title's top ink at 100 % and 38 px at
+// 200 %. The former 25 px step failed the doubling.
 func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 	p := testPlugin(t)
 	var drops []int
@@ -554,10 +554,8 @@ func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 		}
 		drops = append(drops, bands[1][0]-bands[0][0])
 	}
-	// The meta line sits one Tiny step below the title and the step doubles
-	// with the body. Glyph and centering rounding cost a pixel.
-	if drops[0] < 18 || drops[0] > 20 || drops[1] < 36 || drops[1] > 40 || drops[1]-2*drops[0] < -2 || drops[1]-2*drops[0] > 2 {
-		t.Errorf("meta line below the title at %v px, want about [19 38]", drops)
+	if drops[0] != 19 || drops[1] != 38 {
+		t.Errorf("meta line below the title at %v px, want [19 38]", drops)
 	}
 }
 
@@ -648,11 +646,15 @@ func TestLayoutParityAt100And200(t *testing.T) {
 
 	type parity struct {
 		rules int
+		role  float64
+		meta  int
 		size  float64
 		max   int
 		lines []string
 	}
 	var got []parity
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	req := &plugin.Request{Now: now, Language: "de", Timezone: "Europe/Berlin"}
 	for _, pn := range panels {
 		inner := image.Rect(0, 0, pn.width, pn.height).Inset(pn.pad)
 		scale := design.NewScale(pn.body, inner.Dy())
@@ -662,6 +664,15 @@ func TestLayoutParityAt100And200(t *testing.T) {
 			Args: map[string]any{"feed": "all", "summary": true}}, pn.width, pn.height, 2)
 		if ink(feed) == 0 {
 			t.Fatalf("%s: the feed drew nothing", pn.name)
+		}
+		rows := make([]design.Row, len(p.snap.merged))
+		for i, e := range p.snap.merged {
+			rows[i] = design.Row{Title: e.Title, TitleBold: true, Sub: e.Summary,
+				Meta: p.entryMeta(e, now, "relative", req, true)}
+		}
+		st, ok := design.MeasureRows(inner, rows, scale, design.RowOptions{Rule: 1})
+		if !ok {
+			t.Fatalf("%s: the feed rows do not fit", pn.name)
 		}
 
 		room := inner.Dy() - int(scale.Tiny*1.7)
@@ -673,6 +684,8 @@ func TestLayoutParityAt100And200(t *testing.T) {
 		}
 		got = append(got, parity{
 			rules: feedRules(feed, inner),
+			role:  st.Role,
+			meta:  st.MetaLines,
 			size:  headline.size,
 			max:   headline.maxLines,
 			lines: wrapLines(p.snap.merged[0].Title, headline.size, true, inner.Dx(), headline.maxLines),
@@ -681,9 +694,13 @@ func TestLayoutParityAt100And200(t *testing.T) {
 
 	small, large := got[0], got[1]
 	// Three entries fill the cell at both scales, so two dividers separate
-	// them.
+	// them. Every entry keeps its summary, and no title shrinks below the row
+	// role.
 	if small.rules != 2 || large.rules != small.rules {
 		t.Errorf("feed rules %d at 100 %% and %d at 200 %%, want 2", small.rules, large.rules)
+	}
+	if small.role != 16 || large.role != 32 || small.meta != 2 || large.meta != 2 {
+		t.Errorf("feed rows at %v/%d and %v/%d, want the body role and both meta lines", small.role, small.meta, large.role, large.meta)
 	}
 	if large.size != 2*small.size {
 		t.Errorf("headline size %v at 100 %% and %v at 200 %%, want twice", small.size, large.size)

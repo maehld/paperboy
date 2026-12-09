@@ -319,6 +319,9 @@ func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	if len(items) == 0 {
 		top := design.RowHeader(img, inner, header, scale, rule)
+		if top+int(base) > inner.Max.Y {
+			return plugin.TooSmall(w)
+		}
 		render.Text(img, empty, inner.Min.X, top+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}

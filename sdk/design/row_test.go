@@ -67,7 +67,7 @@ func TestRowsDrawsHeaderAndDivider(t *testing.T) {
 	if got := Rows(img, img.Rect, rows, s, RowOptions{Header: "Feed", Rule: 1}); got != 3 {
 		t.Fatalf("Rows = %d, want 3", got)
 	}
-	// The header rule and one divider between the three rows.
+	// The header rule and two dividers between the three rows.
 	if got := rowRules(img, img.Rect); got != 3 {
 		t.Errorf("%d rules, want the header rule and two dividers", got)
 	}
@@ -95,10 +95,10 @@ func TestRowsMetaFollowsTheBody(t *testing.T) {
 		}
 		drops = append(drops, bands[1][0]-bands[0][0])
 	}
-	// The meta line sits one Tiny step below the title and the step doubles
-	// with the body. Glyph and centering rounding cost a pixel.
-	if drops[0] < 18 || drops[0] > 20 || drops[1] < 36 || drops[1] > 40 || drops[1]-2*drops[0] < -2 || drops[1]-2*drops[0] > 2 {
-		t.Errorf("meta line below the title at %v px, want about [19 38]", drops)
+	// The meta line sits one Tiny step below the title: 19 px at 100 % and
+	// 37 px at 200 %. Glyph rounding costs the last pixel.
+	if drops[0] != 19 || drops[1] != 37 {
+		t.Errorf("meta line below the title at %v px, want [19 37]", drops)
 	}
 }
 
@@ -206,6 +206,107 @@ func TestRowsMutedStrikesOnOneBit(t *testing.T) {
 	if got := mono.ColorIndexAt(measure+1, y); got != 0 {
 		t.Errorf("one-bit strike at (%d,%d) = %v, want black", measure+1, y, got)
 	}
+
+	// A muted group heading follows the same rule.
+	heading := render.NewCanvas(300, 120, 2)
+	headingRows := []Row{{Heading: true, Title: "Today", Muted: true}}
+	if got := Rows(heading, heading.Rect, headingRows, s, RowOptions{Limit: 1}); got != 1 {
+		t.Fatalf("heading: Rows = %d", got)
+	}
+	hst, ok := MeasureRows(heading.Rect, headingRows, s, RowOptions{})
+	if !ok {
+		t.Fatal("heading: no style")
+	}
+	hsize := min(hst.Detail, hst.Role)
+	hbase := heading.Rect.Min.Y + max((heading.Rect.Dy()-int(hsize*0.95))/2, 0) + int(hsize*0.95)
+	hmeasure := render.Measure("Today", hsize, true)
+	if got := heading.ColorIndexAt(hmeasure+1, hbase-int(math.Round(hsize*0.28))); got != 0 {
+		t.Errorf("muted heading strike at (%d,%d) = %v, want black", hmeasure+1, hbase-int(math.Round(hsize*0.28)), got)
+	}
+}
+
+// TestRowsMeasuresOnlyVisibleRows keeps a long title below the limit from
+// shrinking the visible rows.
+func TestRowsMeasuresOnlyVisibleRows(t *testing.T) {
+	s := NewScale(20, 200)
+	short := Row{Title: "Standup"}
+	long := Row{Title: strings.Repeat("Bundestag ", 12)}
+	ref := render.NewCanvas(300, 200, 4)
+	if got := Rows(ref, ref.Rect, []Row{short}, s, RowOptions{}); got != 1 {
+		t.Fatalf("reference: Rows = %d", got)
+	}
+	got := render.NewCanvas(300, 200, 4)
+	if n := Rows(got, got.Rect, []Row{short, long}, s, RowOptions{Limit: 1}); n != 1 {
+		t.Fatalf("limit: Rows = %d", n)
+	}
+	rb, gb := rowBands(ref, ref.Rect), rowBands(got, got.Rect)
+	if len(rb) != 1 || len(gb) != 1 {
+		t.Fatalf("bands: reference %v, limited %v", rb, gb)
+	}
+	if rb[0][1] != gb[0][1] {
+		t.Errorf("title ink %d px alone and %d px next to a hidden long title, want the same", rb[0][1], gb[0][1])
+	}
+}
+
+// TestRowsReservesColumnsForEveryRow starts every title at the same left edge,
+// even when a row has no lead.
+func TestRowsReservesColumnsForEveryRow(t *testing.T) {
+	s := NewScale(20, 200)
+	rows := []Row{{Lead: "12:00", Title: "A"}, {Title: "B"}}
+	img := render.NewCanvas(300, 200, 4)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{Mode: RuleNone}); got != 2 {
+		t.Fatalf("Rows = %d, want 2", got)
+	}
+	bands := rowBands(img, img.Rect)
+	if len(bands) != 2 {
+		t.Fatalf("%d bands, want two rows: %v", len(bands), bands)
+	}
+	st, ok := MeasureRows(img.Rect, rows, s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if x := firstInkX(img, image.Rect(0, bands[1][0], 300, bands[1][0]+bands[1][1])); x < st.Lead {
+		t.Errorf("a row without a lead starts at %d, want after the lead column %d", x, st.Lead)
+	}
+}
+
+// TestRowsNarrowColumnsLeaveRoom keeps the columns and their gaps inside a
+// narrow cell instead of taking the whole width.
+func TestRowsNarrowColumnsLeaveRoom(t *testing.T) {
+	s := NewScale(20, 200)
+	rows := []Row{{Lead: "12:00", Title: "Standup", RightDetail: "+2", Right: "10 min"}}
+	const width = 60
+	st, ok := MeasureRows(image.Rect(0, 0, width, 200), rows, s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	taken := st.Lead + st.Right + st.RightDetail + 3*st.gap
+	if taken > width {
+		t.Errorf("columns and gaps take %d of %d px", taken, width)
+	}
+	if st.TitleWidth(width) <= 0 {
+		t.Errorf("title column %d, want room left", st.TitleWidth(width))
+	}
+}
+
+// TestRowsBelowTheRowFloor reports no style when not even the Micro role fits.
+func TestRowsBelowTheRowFloor(t *testing.T) {
+	s := NewScale(16, 10)
+	if _, ok := MeasureRows(image.Rect(0, 0, 300, 10), []Row{{Title: "A"}}, s, RowOptions{}); ok {
+		t.Error("a ten-pixel cell holds a row below the Micro role")
+	}
+}
+
+// firstInkX is the leftmost dark pixel inside r, or -1.
+func firstInkX(img *image.Paletted, r image.Rectangle) int {
+	for x := r.Min.X; x < r.Max.X; x++ {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			if img.ColorIndexAt(x, y) != uint8(len(img.Palette)-1) {
+				return x
+			}
+		}
+	}
+	return -1
 }
 
 // hasTone reports whether r holds a pixel of the given tone.

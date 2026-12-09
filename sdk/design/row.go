@@ -48,7 +48,8 @@ type Row struct {
 
 // RowOptions configures one list. Header draws a header at Detail with a rule.
 // Role overrides the row role; zero takes RowSize from the cell. Limit caps the
-// rows; zero fills the cell. Mode selects where the dividers sit.
+// rows; zero fills the cell. Mode selects where the dividers sit. Rule is the
+// width of a divider; zero uses one pixel, and RuleNone removes the dividers.
 type RowOptions struct {
 	Header string
 	Rule   int
@@ -59,7 +60,8 @@ type RowOptions struct {
 
 // RowStyle is the resolved presentation of one list. A plugin that owns the
 // layout of its rows, such as a day group, builds it with MeasureRows and draws
-// each row with DrawRow.
+// each row with DrawRow. Do not build a literal: MeasureRows sets the gap and
+// the columns.
 type RowStyle struct {
 	Role        float64 // the primary line and the columns
 	Detail      float64 // a group heading
@@ -79,21 +81,32 @@ func Rows(dst *image.Paletted, r image.Rectangle, rows []Row, s Scale, o RowOpti
 	if r.Empty() || len(rows) == 0 {
 		return 0
 	}
+	if o.Limit > 0 && len(rows) > o.Limit {
+		rows = rows[:o.Limit]
+	}
 	top := RowHeader(dst, r, o.Header, s, o.Rule)
 	area := image.Rect(r.Min.X, top, r.Max.X, r.Max.Y)
 	if area.Empty() {
 		return 0
 	}
-	st, ok := MeasureRows(area, rows, s, RowOptions{Rule: o.Rule, Role: o.Role})
-	if !ok {
-		return 0
-	}
-	n := min(area.Dy()/st.pitch(), len(rows))
-	if o.Limit > 0 {
-		n = min(n, o.Limit)
-	}
-	if n < 1 {
-		return 0
+	// Measure only the rows that fit: a long title below the fold must not
+	// shrink the visible rows. Each pass can drop rows, so it ends.
+	n := len(rows)
+	var st RowStyle
+	for {
+		var ok bool
+		st, ok = MeasureRows(area, rows[:n], s, o)
+		if !ok {
+			return 0
+		}
+		if fit := area.Dy() / st.pitch(); fit < n {
+			if fit < 1 {
+				return 0
+			}
+			n = fit
+			continue
+		}
+		break
 	}
 	rowH, blockTop := placeRows(area.Dy(), n, st)
 	for i := range n {
@@ -135,8 +148,8 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {
 		st.MetaLines--
 	}
-	for st.pitch() > r.Dy() && st.Role > render.MinSize {
-		st = newRowStyle(r, rows, s, max(st.Role-0.5, render.MinSize), rule)
+	for st.pitch() > r.Dy() && st.Role > s.Micro {
+		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Micro), rule)
 	}
 	if st.pitch() > r.Dy() {
 		return RowStyle{}, false
@@ -167,7 +180,13 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 
 	titleH := int(st.Role * 0.95)
 	metaStep := int(st.Meta * 1.5)
-	contentH := titleH + st.MetaLines*metaStep
+	metaLines := st.MetaLines
+	if metaStep > 0 && box.Dy() > titleH {
+		metaLines = min(metaLines, (box.Dy()-titleH)/metaStep)
+	} else {
+		metaLines = 0
+	}
+	contentH := titleH + metaLines*metaStep
 	top := box.Min.Y + max((box.Dy()-contentH)/2, 0)
 	baseline := top + titleH
 
@@ -175,28 +194,22 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 		render.Text(dst, row.Lead, box.Min.X, baseline,
 			render.Style{Size: st.Role, Bold: row.LeadBold, Shrink: true}, st.Lead, ink, render.Left)
 	}
-	rightEdge := box.Max.X
 	if row.RightDetail != "" && st.RightDetail > 0 {
 		x := box.Max.X
-		if row.Right != "" && st.Right > 0 {
+		if st.Right > 0 {
 			x -= st.Right + st.gap
 		}
 		size := min(st.Meta, st.Role)
 		render.Text(dst, row.RightDetail, x, baseline,
 			render.Style{Size: size, Bold: row.Alarm, Shrink: true}, st.RightDetail, ink, render.Right)
-		rightEdge = x - st.RightDetail - st.gap
-	} else if row.Right != "" && st.Right > 0 {
-		rightEdge = box.Max.X - st.Right - st.gap
 	}
 	if row.Right != "" && st.Right > 0 {
 		render.Text(dst, row.Right, box.Max.X, baseline,
 			render.Style{Size: st.Role, Bold: row.RightBold, Shrink: true}, st.Right, ink, render.Right)
 	}
 
-	textX := box.Min.X
-	if row.Lead != "" && st.Lead > 0 {
-		textX += st.Lead + st.gap
-	}
+	textX := box.Min.X + st.titleOffset()
+	rightEdge := box.Max.X - st.rightOffset()
 	width := max(rightEdge-textX, 0)
 	text, _ := primary(row, st, width)
 	render.TextAt(dst, text, textX, baseline, st.Role, row.TitleBold, ink, render.Left)
@@ -210,7 +223,7 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 	}
 
 	lines := [2]string{row.Meta, row.Sub}
-	for i := 0; i < st.MetaLines && i < len(lines); i++ {
+	for i := 0; i < metaLines && i < len(lines); i++ {
 		if lines[i] == "" {
 			continue
 		}
@@ -219,10 +232,8 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 			render.Style{Size: st.Meta}, box.Max.X-textX, Muted(dst), render.Left)
 	}
 
-	if strike && text != "" {
-		y := baseline - int(math.Round(st.Role*0.28))
-		w := min(render.Measure(text, st.Role, row.TitleBold), width)
-		render.HLine(dst, textX, y, textX+w+2, max(1, int(math.Round(st.Role/16))))
+	if strike {
+		strikeTitle(dst, textX, baseline, text, st.Role, row.TitleBold, width)
 	}
 	return true
 }
@@ -248,12 +259,16 @@ func drawRowHeading(dst *image.Paletted, box image.Rectangle, row Row, st RowSty
 	size := min(st.Detail, st.Role)
 	titleH := int(size * 0.95)
 	baseline := box.Min.Y + max((box.Dy()-titleH)/2, 0) + titleH
+	levels := render.Levels(dst.Palette)
 	var ink color.Color = color.Black
-	if row.Muted {
+	if row.Muted && levels >= 4 {
 		ink = Muted(dst)
 	}
 	title := render.Ellipsize(row.Title, size, true, box.Dx())
 	render.TextAt(dst, title, box.Min.X, baseline, size, true, ink, render.Left)
+	if row.Strike || (row.Muted && levels < 4) {
+		strikeTitle(dst, box.Min.X, baseline, title, size, true, box.Dx())
+	}
 	if row.Note == "" {
 		return
 	}
@@ -312,7 +327,14 @@ func rowColumns(rows []Row, width int, st RowStyle) (lead, right, rightDetail in
 		right = max(right, render.Measure(row.Right, st.Role, row.RightBold))
 		rightDetail = max(rightDetail, render.Measure(row.RightDetail, min(st.Meta, st.Role), row.Alarm))
 	}
-	return min(lead, width/3), min(right, width/3), min(rightDetail, width/4)
+	gaps := 0
+	for _, w := range [3]int{lead, right, rightDetail} {
+		if w > 0 {
+			gaps++
+		}
+	}
+	room := max(width-gaps*st.gap, 0)
+	return min(lead, room/3), min(right, room/3), min(rightDetail, room/4)
 }
 
 // rowTitlesFit reports whether every title fits the primary column.
@@ -329,6 +351,36 @@ func rowTitlesFit(rows []Row, width int, st RowStyle) bool {
 	return true
 }
 
+// strikeTitle draws a line through the lower-case letters of a title.
+func strikeTitle(dst *image.Paletted, x, baseline int, text string, size float64, bold bool, width int) {
+	if text == "" {
+		return
+	}
+	y := baseline - int(math.Round(size*0.28))
+	w := min(render.Measure(text, size, bold), width)
+	render.HLine(dst, x, y, x+w+2, max(1, int(math.Round(size/16))))
+}
+
+// titleOffset is the left inset of the primary line.
+func (st RowStyle) titleOffset() int {
+	if st.Lead > 0 {
+		return st.Lead + st.gap
+	}
+	return 0
+}
+
+// rightOffset is the room that the right columns take.
+func (st RowStyle) rightOffset() int {
+	w := 0
+	if st.RightDetail > 0 {
+		w += st.RightDetail + st.gap
+	}
+	if st.Right > 0 {
+		w += st.Right + st.gap
+	}
+	return w
+}
+
 // noteFits reports whether the note fits after the primary line that ends at x.
 func (st RowStyle) noteFits(note string, x, rightEdge int) bool {
 	return render.Measure("· "+note, min(st.Meta, st.Role), false) <= rightEdge-x
@@ -336,20 +388,15 @@ func (st RowStyle) noteFits(note string, x, rightEdge int) bool {
 
 // TitleWidth returns the room for the primary line in a row of width pixels.
 func (st RowStyle) TitleWidth(width int) int {
-	if st.Lead > 0 {
-		width -= st.Lead + st.gap
-	}
-	if st.RightDetail > 0 {
-		width -= st.RightDetail + st.gap
-	}
-	if st.Right > 0 {
-		width -= st.Right + st.gap
-	}
-	return max(width, 0)
+	return max(width-st.titleOffset()-st.rightOffset(), 0)
 }
 
-// pitch is the natural height of one row: the primary line, the meta lines and
-// a divider.
+// Pitch is the natural height of one row: the primary line, the meta lines
+// and a divider. A plugin that owns its layout gives every row box at least
+// this height.
+func (st RowStyle) Pitch() int { return st.pitch() }
+
+// pitch is the natural height of one row.
 func (st RowStyle) pitch() int {
 	titleH := int(st.Role * 0.95)
 	metaStep := int(st.Meta * 1.5)

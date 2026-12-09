@@ -77,8 +77,10 @@ the note drop before the title is shortened. `RowOptions` carries the header,
 the rule, an optional role, a row limit and the rule mode. `Rows` returns the
 number of rows drawn; the plugin reports the rest as `+N more`. A plugin that
 owns its layout, such as the day groups of the agenda, draws one row with
-`DrawRow` and one measured `RowStyle`
-([ADR 0213](../adr/0213-one-shared-list-row.md)).
+`DrawRow` and one measured `RowStyle` ([ADR 0213](../adr/0213-one-shared-list-row.md)).
+A header uses `Detail` bold. A muted row uses the secondary ink; on a one-bit
+panel it strikes the title, also on a group heading. A rule of zero draws one
+pixel; `RuleNone` removes the dividers.
 
 ## Tokens and thresholds
 
