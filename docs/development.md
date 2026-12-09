@@ -80,7 +80,7 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 
 `./scripts/check-docs.sh` checks the part that needs no dictionary: sentence length and filler words. It covers the design documents, the glossary and this page by default, and takes other files as arguments.
 
-`./scripts/design-preview.sh` renders the gallery of the shared design language into `docs/images/design/`. It shows the type scale, tiles, a hero, meters, arrows and trend charts in four gray levels and in one bit. The design document embeds `components.png` ([Design language](design/07-design-language.md)).
+`./scripts/design-preview.sh` renders the gallery of the shared design language into `docs/images/design/`. It shows the type scale, tiles, a hero, a list row, meters, arrows and trend charts in four gray levels and in one bit. The design document embeds `components.png` ([Design language](design/07-design-language.md)).
 
 `./scripts/status-bar-shots.sh` renders the stale, low battery and action-failure messages into `docs/images/status-bar/` with the real renderer. `./scripts/screenshots.sh` renders the pictures of the plugin pages into `docs/images/plugins/`. It builds Paperboy and the plugins, and copies the examples into a temporary instance. It starts a mock of every upstream service, so it needs no network and no credentials. `-only <plugin>` renders one plugin, `-keep` keeps the temporary instance and its log, and `-bin <dir>` reuses built programs. The xkcd page and the Pokémon card show drawn placeholder art, because the repository ships neither the comic nor the sprites.
 

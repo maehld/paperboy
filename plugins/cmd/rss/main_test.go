@@ -527,9 +527,9 @@ func lineInk(img *image.Paletted, x0, x1, baseline int, size float64) bool {
 }
 
 // TestFeedMetaLineFollowsTheBody pins the meta line's ink position in one
-// feed row at 100 % and 200 %. The meta line sits one line step below the
-// title: its top ink is 18 px below the title's top ink at 100 % and 36 px at
-// 200 %. The former 25 px step put it at 37 px, so the old pitch fails here.
+// feed row at 100 % and 200 %. The meta line sits one Tiny step below the
+// title: its top ink is 19 px below the title's top ink at 100 % and 38 px at
+// 200 %. The former 25 px step failed the doubling.
 func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 	p := testPlugin(t)
 	var drops []int
@@ -554,8 +554,8 @@ func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 		}
 		drops = append(drops, bands[1][0]-bands[0][0])
 	}
-	if drops[0] != 18 || drops[1] != 36 {
-		t.Errorf("meta line below the title at %v px, want [18 36]", drops)
+	if drops[0] != 19 || drops[1] != 38 {
+		t.Errorf("meta line below the title at %v px, want [19 38]", drops)
 	}
 }
 
@@ -629,8 +629,9 @@ func TestHeadlineFourLinesAt189(t *testing.T) {
 }
 
 // TestLayoutParityAt100And200 renders the feed and the headline on 800 × 480
-// at 100 % and on 1600 × 960 at 200 %. Both panels show every entry with its
-// summary and the headline title in the same lines at twice the size.
+// at 100 % and on 1600 × 960 at 200 %. The feed shows every entry with its
+// summary in both panels, and the headline title takes the same lines at twice
+// the size.
 func TestLayoutParityAt100And200(t *testing.T) {
 	p := testPlugin(t)
 	panels := []struct {
@@ -642,36 +643,36 @@ func TestLayoutParityAt100And200(t *testing.T) {
 		{"100 % on 800 × 480", 800, 480, 16, 8},
 		{"200 % on 1600 × 960", 1600, 960, 32, 16},
 	}
-	for _, lines := range []int{0, 1, 2} {
-		if got, want := feedRowPitch(32, lines), 2*feedRowPitch(16, lines); got != want {
-			t.Errorf("%d extra lines: pitch at 200 %% = %d, want %d", lines, got, want)
-		}
-	}
-	if got, want := headerGap(32), 2*headerGap(16); got != want {
-		t.Errorf("header gap at 200 %% = %d, want %d", got, want)
-	}
 
 	type parity struct {
-		rows    int
-		body    float64
-		title   float64
-		summary bool
-		rules   int
-		size    float64
-		max     int
-		lines   []string
+		rules int
+		role  float64
+		meta  int
+		size  float64
+		max   int
+		lines []string
 	}
 	var got []parity
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	req := &plugin.Request{Now: now, Language: "de", Timezone: "Europe/Berlin"}
 	for _, pn := range panels {
 		inner := image.Rect(0, 0, pn.width, pn.height).Inset(pn.pad)
 		scale := design.NewScale(pn.body, inner.Dy())
 		layout := plugin.Layout{Cell: plugin.CellSize{Width: pn.width, Height: pn.height}, PaddingPx: pn.pad, RulePx: 1, BodyPx: pn.body}
 
-		fit := layoutFeed(inner, scale, p.snap.merged, true, true, 0)
 		feed := renderWidget(t, p, plugin.WidgetRequest{Widget: "feed", Layout: layout,
 			Args: map[string]any{"feed": "all", "summary": true}}, pn.width, pn.height, 2)
 		if ink(feed) == 0 {
 			t.Fatalf("%s: the feed drew nothing", pn.name)
+		}
+		rows := make([]design.Row, len(p.snap.merged))
+		for i, e := range p.snap.merged {
+			rows[i] = design.Row{Title: e.Title, TitleBold: true, Sub: e.Summary,
+				Meta: p.entryMeta(e, now, "relative", req, true)}
+		}
+		st, ok := design.MeasureRows(inner, rows, scale, design.RowOptions{Rule: 1})
+		if !ok {
+			t.Fatalf("%s: the feed rows do not fit", pn.name)
 		}
 
 		room := inner.Dy() - int(scale.Tiny*1.7)
@@ -682,29 +683,24 @@ func TestLayoutParityAt100And200(t *testing.T) {
 			t.Fatalf("%s: the headline drew nothing", pn.name)
 		}
 		got = append(got, parity{
-			rows:    fit.rows,
-			body:    scale.Body,
-			title:   fit.title,
-			summary: fit.summary,
-			rules:   feedRules(feed, inner),
-			size:    headline.size,
-			max:     headline.maxLines,
-			lines:   wrapLines(p.snap.merged[0].Title, headline.size, true, inner.Dx(), headline.maxLines),
+			rules: feedRules(feed, inner),
+			role:  st.Role,
+			meta:  st.MetaLines,
+			size:  headline.size,
+			max:   headline.maxLines,
+			lines: wrapLines(p.snap.merged[0].Title, headline.size, true, inner.Dx(), headline.maxLines),
 		})
 	}
 
 	small, large := got[0], got[1]
-	if small.rows != len(p.snap.merged) || large.rows != small.rows {
-		t.Errorf("feed rows %d at 100 %%, %d at 200 %%, want %d", small.rows, large.rows, len(p.snap.merged))
+	// Three entries fill the cell at both scales, so two dividers separate
+	// them. Every entry keeps its summary, and no title shrinks below the row
+	// role.
+	if small.rules != 2 || large.rules != small.rules {
+		t.Errorf("feed rules %d at 100 %% and %d at 200 %%, want 2", small.rules, large.rules)
 	}
-	if !small.summary || small.summary != large.summary {
-		t.Errorf("summary at 100 %% = %v, at 200 %% = %v, want true", small.summary, large.summary)
-	}
-	if small.title != small.body || large.title != large.body {
-		t.Errorf("feed titles %v at body %v and %v at body %v, want the full text", small.title, small.body, large.title, large.body)
-	}
-	if small.rules != small.rows-1 || large.rules != small.rules {
-		t.Errorf("feed rules %d and %d for %d rows, want %d", small.rules, large.rules, small.rows, small.rows-1)
+	if small.role != 16 || large.role != 32 || small.meta != 2 || large.meta != 2 {
+		t.Errorf("feed rows at %v/%d and %v/%d, want the body role and both meta lines", small.role, small.meta, large.role, large.meta)
 	}
 	if large.size != 2*small.size {
 		t.Errorf("headline size %v at 100 %% and %v at 200 %%, want twice", small.size, large.size)

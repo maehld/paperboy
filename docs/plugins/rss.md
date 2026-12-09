@@ -51,7 +51,7 @@ A list of one feed, or of all feeds mixed.
 | `source` | The feed's name on every entry; on by default for `all` when more than one feed is configured, `source: false` hides it |
 | `time` | `relative` (default), `clock` or `none` |
 
-All titles of a cell share one size: the largest that fits every visible title down to 0.7 of the page's base text; longer ones end with an ellipsis. The list fills the cell, so a taller cell shows more entries (or the same entries with their summaries).
+The list uses the shared list row ([ADR 0213](../adr/0213-one-shared-list-row.md)). All titles of a cell share the row role of the cell. A title that does not fit shrinks to 0.7 of the page's base text; a longer one ends with an ellipsis. The age, the source and the summary use the `Tiny` role. The list fills the cell, so a taller cell shows more entries or the same entries with their summaries.
 
 The widget is for image displays; the value `entries` gives a text page the same list.
 

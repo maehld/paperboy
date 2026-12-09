@@ -68,6 +68,20 @@ use these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-ce
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
 row uses the row role of its cell, not one fixed role.
 
+`Rows` draws a whole list from `Row` values. It owns the header, the row
+fitting, the columns, the dividers and the truncation. The hierarchy is fixed:
+a group heading uses `Detail` bold, the primary line the row role, and the
+meta, summary, note and right detail `Tiny`. The lead and the right column use
+the row role. A title shrinks to `Micro` when it does not fit; the detail and
+the note drop before the title is shortened. `RowOptions` carries the header,
+the rule, an optional role, a row limit and the rule mode. `Rows` returns the
+number of rows drawn; the plugin reports the rest as `+N more`. A plugin that
+owns its layout, such as the day groups of the agenda, draws one row with
+`DrawRow` and one measured `RowStyle` ([ADR 0213](../adr/0213-one-shared-list-row.md)).
+A header uses `Detail` bold. A muted row uses the secondary ink; on a one-bit
+panel it strikes the title, also on a group heading. A rule of zero draws one
+pixel; `RuleNone` removes the dividers.
+
 ## Tokens and thresholds
 
 The layout is logical (ADR 0208). A threshold that scales with the type follows
@@ -175,6 +189,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 |---|---|
 | `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile shrinks the label to Micro or Tiny, and to nothing only when no readable value fits below it |
 | `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
+| `Rows` | A list of rows with an optional header, a fixed hierarchy, a lead and two right columns, and dividers between rows, above group headings or nowhere |
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |
