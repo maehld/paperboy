@@ -649,6 +649,25 @@ func TestSparkline(t *testing.T) {
 	}
 }
 
+func TestSparklineSingleValue(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		style SeriesStyle
+	}{
+		{"line", Line},
+		{"area", Area},
+		{"bars", Bars},
+	} {
+		img := render.NewCanvas(100, 30, 2)
+		if !Sparkline(img, img.Rect, []float64{5}, tc.style, "") {
+			t.Fatalf("%s: one value did not draw", tc.name)
+		}
+		if ink(img) == 0 {
+			t.Fatalf("%s: one value left the canvas empty", tc.name)
+		}
+	}
+}
+
 func TestMeter(t *testing.T) {
 	img := render.NewCanvas(100, 20, 4)
 	if !DrawMeter(img, img.Rect, Meter{Fraction: 0.5}, 1) {

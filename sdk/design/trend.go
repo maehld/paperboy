@@ -791,6 +791,17 @@ func Sparkline(dst *image.Paletted, r image.Rectangle, values []float64, style S
 		}
 		return r.Min.X + i*(r.Dx()-1)/(len(values)-1)
 	}
+	if len(values) == 1 {
+		// One reading is a valid sparkline. A dot at the center keeps the
+		// promise that a true return left ink in the rectangle.
+		x, y := xAt(0), yAt(values[0])
+		dot := image.Rect(x-1, y-1, x+2, y+2).Intersect(r)
+		if dot.Empty() || dot.Intersect(dst.Rect).Empty() {
+			return false
+		}
+		fillRect(dst, dot, "solid")
+		return true
+	}
 	for i := 1; i < len(values); i++ {
 		render.Segment(dst, xAt(i-1), yAt(values[i-1]), xAt(i), yAt(values[i]), 2, false)
 	}
