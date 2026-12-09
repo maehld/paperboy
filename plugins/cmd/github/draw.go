@@ -316,64 +316,26 @@ func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted
 		return plugin.TooSmall(w)
 	}
 	rule := max(w.Layout.RulePx, 1)
-	muted := design.Muted(img)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
-
-	if header != "" {
-		size := scale.Detail
-		render.Text(img, header, inner.Min.X, inner.Min.Y+int(size), render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Left)
-		inner.Min.Y += int(size * 1.6)
-		render.HLine(img, inner.Min.X, inner.Min.Y, inner.Max.X, rule)
-		inner.Min.Y += rule + int(base*0.2)
-	}
 	if len(items) == 0 {
-		render.Text(img, empty, inner.Min.X, inner.Min.Y+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		top := design.RowHeader(img, inner, header, scale, rule)
+		render.Text(img, empty, inner.Min.X, top+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 
-	metaSize := scale.Tiny
-	metaStep := int(metaSize * 1.45)
-	titleH := int(base * 0.95)
-	showMeta := true
-	row := titleH + metaStep
-	rows := inner.Dy() / row
-	if rows < 1 {
-		showMeta = false
-		row = titleH
-		rows = inner.Dy() / row
-	}
-	if limit := w.Arg().Int("count", 0); limit > 0 {
-		rows = min(rows, limit)
-	}
-	rows = min(rows, len(items))
-	if rows < 1 {
-		return plugin.TooSmall(w)
-	}
-	row = inner.Dy() / rows
-
-	y := inner.Min.Y
-	for i := 0; i < rows; i++ {
-		item := items[i]
-		if i > 0 {
-			render.HLine(img, inner.Min.X, y, inner.Max.X, rule)
-		}
-		content := titleH
-		if showMeta {
-			content += metaStep
-		}
-		baseline := y + max((row-content)/2, 0) + titleH
-		statusW := 0
+	rows := make([]design.Row, 0, len(items))
+	for _, item := range items {
+		row := design.Row{Title: item.Title, TitleBold: true, Meta: item.Meta}
 		if item.Status != "" {
-			statusW = render.Measure(item.Status, metaSize, true) + int(base*0.5)
-			render.Text(img, item.Status, inner.Max.X, baseline, render.Style{Size: metaSize, Bold: item.Alarm}, statusW, render.Black, render.Right)
+			row.RightDetail = item.Status
+			row.Alarm = item.Alarm
 		}
-		width := inner.Dx() - statusW
-		render.Text(img, render.Ellipsize(item.Title, base, true, width), inner.Min.X, baseline, render.Style{Size: base, Bold: true}, width, render.Black, render.Left)
-		if showMeta && item.Meta != "" {
-			baseline += metaStep
-			render.Text(img, render.Ellipsize(item.Meta, metaSize, false, inner.Dx()), inner.Min.X, baseline, render.Style{Size: metaSize}, inner.Dx(), muted, render.Left)
-		}
-		y += row
+		rows = append(rows, row)
+	}
+	if design.Rows(img, inner, rows, scale, design.RowOptions{
+		Header: header, Rule: rule, Limit: w.Arg().Int("count", 0),
+	}) == 0 {
+		return plugin.TooSmall(w)
 	}
 	return nil
 }

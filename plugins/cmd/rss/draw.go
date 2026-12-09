@@ -16,9 +16,6 @@ import (
 // the cell double (ADR 0208). The base text comes from the type scale, which
 // keeps render.MinSize as the readability floor.
 const (
-	titleRowShare  = 0.95 // the title line of a feed row
-	lineRowShare   = 0.75 // a meta or summary line of a feed row
-	headerGapShare = 0.2  // between the header rule and the first row
 	// headlineShare is the share of the room below the meta line that the
 	// headline title takes, up to the hero role. headlineLead is the pitch of
 	// one title line in its own size; the drawing and the line count use it
@@ -59,69 +56,40 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
-	base := scale.Body
 	rule := max(w.Layout.RulePx, 1)
-	muted := design.Muted(img)
 	now := p.now(req)
 	source := p.sourcesOn(w, name)
 
+	header := ""
 	if w.Arg().Bool("header", false) {
-		title := name
+		header = name
 		if name == "" || name == "all" {
-			title = req.T("Alle Quellen", "All feeds")
+			header = req.T("Alle Quellen", "All feeds")
 		}
-		size := scale.Detail
-		render.Text(img, title, inner.Min.X, inner.Min.Y+int(size), render.Style{Size: size, Bold: true, Shrink: true}, inner.Dx(), render.Black, render.Left)
-		inner.Min.Y += int(size * 1.6)
-		render.HLine(img, inner.Min.X, inner.Min.Y, inner.Max.X, rule)
-		inner.Min.Y += rule + headerGap(base)
-	}
-	if inner.Empty() {
-		return plugin.TooSmall(w)
 	}
 	if len(list) == 0 {
-		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, inner.Min.Y+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		top := design.RowHeader(img, inner, header, scale, rule)
+		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, top+int(scale.Body),
+			render.Style{Size: scale.Body, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
-
-	metaSize := scale.Tiny
-	sumSize := scale.Tiny
-	lineStep := int(base * lineRowShare)
 	summaries := w.Arg().Bool("summary", false)
-	metaOn := mode != "none" || source
-
-	fit := layoutFeed(inner, scale, list, metaOn, summaries, w.Arg().Int("items", 0))
-	rows := fit.rows
-	titleSize := fit.title
-	titleH := int(titleSize * titleRowShare)
-	row := inner.Dy() / rows
-	withSummary := fit.summary
-
-	y := inner.Min.Y
-	for i := 0; i < rows; i++ {
-		e := list[i]
-		contentH := titleH + boolInt(metaOn)*lineStep
-		if withSummary {
-			contentH += lineStep
+	rows := make([]design.Row, 0, len(list))
+	for _, e := range list {
+		row := design.Row{
+			Title:     e.Title,
+			TitleBold: true,
+			Meta:      p.entryMeta(e, now, mode, req, source),
 		}
-		if i > 0 {
-			render.HLine(img, inner.Min.X, y, inner.Max.X, rule)
+		if summaries {
+			row.Sub = e.Summary
 		}
-		baseline := y + max((row-contentH)/2, 0) + titleH
-		title := render.Ellipsize(e.Title, titleSize, true, inner.Dx())
-		render.Text(img, title, inner.Min.X, baseline, render.Style{Size: titleSize, Bold: true}, inner.Dx(), render.Black, render.Left)
-		if metaOn {
-			meta := p.entryMeta(e, now, mode, req, source)
-			if meta != "" {
-				baseline += lineStep
-				render.Text(img, meta, inner.Min.X, baseline, render.Style{Size: metaSize}, inner.Dx(), muted, render.Left)
-			}
-		}
-		if withSummary && e.Summary != "" {
-			baseline += lineStep
-			render.Text(img, render.Ellipsize(e.Summary, sumSize, false, inner.Dx()), inner.Min.X, baseline, render.Style{Size: sumSize}, inner.Dx(), muted, render.Left)
-		}
-		y += row
+		rows = append(rows, row)
+	}
+	if design.Rows(img, inner, rows, scale, design.RowOptions{
+		Header: header, Rule: rule, Limit: w.Arg().Int("items", 0),
+	}) == 0 {
+		return plugin.TooSmall(w)
 	}
 	return nil
 }
@@ -304,61 +272,6 @@ func dateText(t, now time.Time, lang string) string {
 	return t.Format("Jan 2, 2006")
 }
 
-// titlesFit reports whether every title fits the width at this size.
-func titlesFit(list []entry, size float64, width int) bool {
-	for _, e := range list {
-		if render.Measure(e.Title, size, true) > width {
-			return false
-		}
-	}
-	return true
-}
-
-// feedRowPitch is the natural pitch of a feed row: the title line plus one
-// line for the meta and the summary each. The shares reproduce the former
-// integer steps at a body of 16 px (15, 27 and 39 px) and double with the
-// body, so a doubled cell keeps its row count. design.RowPitch fits one line
-// of text, but a feed row stacks up to three, so the widget keeps its own
-// pitch.
-func feedRowPitch(base float64, lines int) int {
-	return max(int(base*(titleRowShare+lineRowShare*float64(lines))), inkFloor)
-}
-
-// feedLayout is the row layout of the feed widget.
-type feedLayout struct {
-	rows    int
-	title   float64
-	summary bool
-}
-
-// layoutFeed fits a non-empty feed list into inner. All titles share one
-// size: the largest that fits every visible title, down to the micro role.
-// The pitch and the title size follow the base text, so the same logical cell
-// keeps its rows, its titles and its summary at 100 % and 200 %.
-func layoutFeed(inner image.Rectangle, scale design.Scale, list []entry, meta, summaries bool, limit int) feedLayout {
-	lines := boolInt(meta) + boolInt(summaries)
-	rows := inner.Dy() / feedRowPitch(scale.Body, lines)
-	if limit > 0 {
-		rows = min(rows, limit)
-	}
-	rows = min(rows, len(list))
-	if rows < 1 {
-		rows = 1
-	}
-	title := scale.Body
-	for title > scale.Micro && !titlesFit(list[:rows], title, inner.Dx()) {
-		title--
-	}
-	need := int(title*titleRowShare) + lines*int(scale.Body*lineRowShare)
-	row := inner.Dy() / rows
-	return feedLayout{rows: rows, title: title, summary: summaries && row >= need}
-}
-
-// headerGap is the space between the header rule and the first row.
-func headerGap(base float64) int {
-	return max(int(base*headerGapShare), inkFloor)
-}
-
 // headlineFit is the title size and line count of the headline widget.
 type headlineFit struct {
 	size     float64
@@ -390,13 +303,6 @@ func timeMode(w plugin.WidgetRequest) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("time: %q is not relative, clock or none", mode)
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // wrapLines breaks s at spaces into at most maxLines lines of width pixels.

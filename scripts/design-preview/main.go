@@ -37,7 +37,7 @@ func run(out string) error {
 		return err
 	}
 	for _, levels := range []int{4, 2} {
-		img := render.NewCanvas(1200, 1020, levels)
+		img := render.NewCanvas(1200, 1260, levels)
 		drawGallery(img)
 		name := "components.png"
 		if levels == 2 {
@@ -101,6 +101,22 @@ func drawGallery(img *image.Paletted) {
 	drawMisc(img, image.Rect(620, 440, 1168, 720), s)
 	drawPriceTrend(img, image.Rect(m, 770, 588, 990), s)
 	drawWeatherTrend(img, image.Rect(620, 770, 1168, 990), s)
+	drawRows(img, image.Rect(m, 1020, 1168, 1240), s)
+}
+
+// drawRows shows the shared list row: a group heading, a lead column, a bold
+// title with a note, the detail and the secondary ink of a past entry.
+func drawRows(img *image.Paletted, r image.Rectangle, s design.Scale) {
+	render.TextAt(img, "Rows", r.Min.X, r.Min.Y+int(s.Body*0.95), s.Body, true, render.Black, render.Left)
+	rows := []design.Row{
+		{Heading: true, Title: "Today"},
+		{Lead: "09:00", Title: "Standup", Meta: "Room 2.14"},
+		{Title: "Bundestag beschließt Reform des Klimageldes", TitleBold: true, Meta: "12 min ago", Note: "+3 more"},
+		{Heading: true, Title: "Tomorrow"},
+		{Lead: "15:00", Title: "Zahnarzt", Detail: "Praxis Dr. Meyer", Muted: true},
+	}
+	design.Rows(img, image.Rect(r.Min.X, r.Min.Y+40, r.Max.X, r.Max.Y), rows, s,
+		design.RowOptions{Rule: 1, Mode: design.RuleHeadings})
 }
 
 func drawTiles(img *image.Paletted, r image.Rectangle, s design.Scale) {
