@@ -41,8 +41,10 @@ type Server struct {
 	state map[string]*deviceState // device key (MAC) → state
 	// deviceLocks serializes the requests of one device state by its MAC key,
 	// so a sync, a text poll, a register and a pairing cannot interleave
-	// (ADR 0211). It holds one mutex per known device, not per token.
-	deviceLocks sync.Map
+	// (ADR 0211). The map holds one entry per active state and drops it with
+	// the last request, so a forgotten MAC leaves nothing behind.
+	deviceLocks   map[string]*stateLock
+	deviceLocksMu sync.Mutex
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
 	virtual map[string]*deviceState
@@ -668,6 +670,13 @@ func (s *Server) lockDevice(cfg *Config, r *http.Request) (func(), uint64) {
 	return s.lockState(d.stateKey()), st.Generation
 }
 
+// stateLock is the mutex of one device state and the number of requests that
+// hold or wait for it. The count keeps an entry until its last user leaves.
+type stateLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // lockState serializes the requests of one device state by its MAC key. A
 // request never holds it while it waits for the state lock in the opposite
 // order: device lock first, state lock second.
@@ -675,10 +684,27 @@ func (s *Server) lockState(key string) func() {
 	if key == "" {
 		return func() {}
 	}
-	mu, _ := s.deviceLocks.LoadOrStore(key, &sync.Mutex{})
-	lock := mu.(*sync.Mutex)
-	lock.Lock()
-	return lock.Unlock
+	s.deviceLocksMu.Lock()
+	if s.deviceLocks == nil {
+		s.deviceLocks = map[string]*stateLock{}
+	}
+	lock := s.deviceLocks[key]
+	if lock == nil {
+		lock = &stateLock{}
+		s.deviceLocks[key] = lock
+	}
+	lock.refs++
+	s.deviceLocksMu.Unlock()
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		s.deviceLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(s.deviceLocks, key)
+		}
+		s.deviceLocksMu.Unlock()
+	}
 }
 
 // saveState persists the state of one device; call it without the lock.

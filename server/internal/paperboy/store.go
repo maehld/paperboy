@@ -83,6 +83,7 @@ type deviceState struct {
 	LastPage     string    `json:"last_page,omitempty"`      // page template; empty for a notice or the battery warning
 	LastPageKind string    `json:"last_page_kind,omitempty"` // "page", "notice" or "battery"
 	LastPageHash string    `json:"last_page_hash,omitempty"` // content hash, the same as the sync response's image hash
+	LastPagePath string    `json:"last_page_path,omitempty"` // image path of the last page, for a stale answer
 	LastPages    int       `json:"last_pages,omitempty"`     // pages in the active rule, 0 when unknown
 	ScrollHash   string    `json:"scroll_hash,omitempty"`    // hash of the current scroll text (ADR 0118)
 	LastPageTime time.Time `json:"last_page_time,omitzero"`
@@ -96,9 +97,16 @@ type deviceState struct {
 	// late request that must not reset the counter or move the cursor
 	// (ADR 0211).
 	EventSession uint32 `json:"event_session,omitempty"`
-	// Generation changes when a pairing rotates the key and starts the runs
-	// over. A sync that started before it is stale (ADR 0211). It lives only
-	// in memory, because a request does not survive a server restart.
+	// SessionFloor keeps the session before a pairing reset. A reflashed
+	// display starts below it; a late request from the old run stays above it
+	// and is stale (ADR 0211).
+	SessionFloor uint32 `json:"session_floor,omitempty"`
+	// SessionLost notes that the device had to fall back to the event IDs, so
+	// the warning appears once per fallback (ADR 0211).
+	SessionLost bool `json:"-"`
+	// Generation changes when a pairing starts the runs over. A sync that
+	// started before it is stale (ADR 0211). It lives only in memory, because
+	// a request does not survive a server restart.
 	Generation uint64 `json:"-"`
 
 	// Action is the open widget action mode (ADR 0162).

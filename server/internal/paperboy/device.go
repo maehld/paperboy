@@ -33,8 +33,9 @@ type registerRequest struct {
 	MAC      string `json:"mac"`
 	Hardware string `json:"hardware"`
 	Firmware string `json:"firmware"`
-	Power    string `json:"power"` // battery or mains, if the hardware knows (ADR 0051)
-	Touch    *bool  `json:"touch"` // the hardware has a digitiser (ADR 0082)
+	Session  uint32 `json:"session"` // the run counter of the RTC block (ADR 0211)
+	Power    string `json:"power"`   // battery or mains, if the hardware knows (ADR 0051)
+	Touch    *bool  `json:"touch"`   // the hardware has a digitiser (ADR 0082)
 }
 
 type syncEvent struct {
@@ -298,16 +299,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	device := cfg.device(req.MAC)
 	now := s.now()
-	// A known device shares its sync lock, so a pairing cannot interleave with
-	// a running sync. An unknown MAC creates its state under the state lock and
-	// must not grow the lock map (ADR 0211).
-	s.mu.Lock()
-	known := s.state[key] != nil
-	s.mu.Unlock()
-	if known {
-		unlock := s.lockState(key)
-		defer unlock()
-	}
+	// A register shares the sync lock of its MAC, so a pairing cannot interleave
+	// with a running sync. The lock entry disappears with the last request, so
+	// an unknown MAC does not grow the map (ADR 0211).
+	unlock := s.lockState(key)
+	defer unlock()
 	s.mu.Lock()
 	st := s.state[key]
 	if device == nil && (st == nil || st.FirstSeen.IsZero()) && s.unclaimedCountLocked(cfg) >= maxUnclaimed {
@@ -368,11 +364,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if st.PairAuthorized {
 		usePairingLocked(st, now)
 		// A paired display may have lost its NVS run counter with a reflash.
-		// Start the event runs over. The generation keeps a sync that started
-		// before the pairing from applying afterwards (ADR 0211). The key stays
-		// the same, so a reflashed display keeps its state.
-		st.EventSession, st.LastEventID = 0, 0
-		st.Generation++
+		// Keep the old run as the floor: a lower session starts the new run,
+		// while a late request from the old run stays above it and is stale.
+		// The generation keeps a sync that started before the pairing from
+		// applying afterwards (ADR 0211). The key stays the same, so a
+		// reflashed display keeps its state.
+		if st.EventSession != 0 && (req.Session == 0 || req.Session < st.EventSession) {
+			st.SessionFloor = st.EventSession
+			st.EventSession, st.LastEventID = 0, 0
+			st.Generation++
+		}
 	}
 	if st.APIKey == "" {
 		newKey, err := newAPIKey()
@@ -476,6 +477,13 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		s.saveState(d.stateKey(), stateData)
 		slog.Warn("device cannot sync: its device file needs attention", "device", d.ID, "problem", d.Problem)
 		http.Error(w, d.Problem, http.StatusServiceUnavailable)
+		return
+	}
+	if staleRequest(st, &req, generation) {
+		// Answer before plan values and pages are resolved (ADR 0211).
+		resp := staleSyncResponse(cfg, d, st, now)
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	s.mu.Unlock()

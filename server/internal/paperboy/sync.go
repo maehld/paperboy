@@ -73,7 +73,7 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 	if x.stale {
 		// The response belongs to a connection the device left with its old
 		// run. Keep it minimal and render no plugins for it (ADR 0211).
-		return syncResponse{RefreshS: 60, Sleep: x.power == powerBattery, Time: now.Unix(), Rotation: cfg.rotation(d)}
+		return staleSyncResponse(cfg, d, x.st, now)
 	}
 	x.persist()
 	x.runWidgetAction()
@@ -108,8 +108,9 @@ func applyEventSession(st *deviceState, req *syncRequest, device string) (stale,
 		// one is no retry of the applied request (ADR 0064, 0211). A recovered
 		// lower counter stays stale; the operator forgets the state or pairs
 		// again.
-		if st.EventSession != 0 {
+		if st.EventSession != 0 && !st.SessionLost {
 			slog.Warn("device session unavailable; using event IDs", "device", device)
+			st.SessionLost = true
 		}
 		if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
 			st.LastEventID = 0
@@ -120,15 +121,30 @@ func applyEventSession(st *deviceState, req *syncRequest, device string) (stale,
 			st.LastEventID = 0
 		}
 		return false, false
+	case st.EventSession == 0 && st.SessionFloor != 0:
+		// A pairing reset kept the old run as the floor. A lower session is
+		// the reflashed display; an equal or higher one belongs to the old run.
+		if req.Session < st.SessionFloor {
+			slog.Info("device session reset", "device", device, "session", req.Session, "floor", st.SessionFloor)
+			st.EventSession = req.Session
+			st.SessionFloor = 0
+			st.SessionLost = false
+			st.LastEventID = 0
+			return false, true
+		}
+		slog.Info("stale device session", "device", device, "session", req.Session, "floor", st.SessionFloor)
+		return true, false
 	case st.EventSession == 0:
 		// The first sync with a session. The RTC block may be new with this
 		// firmware, so start the event IDs over.
 		slog.Info("device session known", "device", device, "session", req.Session)
 		st.EventSession = req.Session
+		st.SessionLost = false
 		st.LastEventID = 0
 		return false, true
 	case req.Session == st.EventSession:
 		// The same run: the event IDs deduplicate as usual.
+		st.SessionLost = false
 		return false, false
 	case req.Session < st.EventSession:
 		// A run before the current one. The counter only grows, so this is a
@@ -139,9 +155,40 @@ func applyEventSession(st *deviceState, req *syncRequest, device string) (stale,
 		// The RTC block and with it the event counter started again.
 		slog.Info("device session changed", "device", device, "session", req.Session, "last_event", st.LastEventID)
 		st.EventSession = req.Session
+		st.SessionLost = false
 		st.LastEventID = 0
 		return false, true
 	}
+}
+
+// staleRequest reports whether a sync already belongs to an old run, so the
+// handler can answer it before it resolves plan values or pages (ADR 0211).
+func staleRequest(st *deviceState, req *syncRequest, generation uint64) bool {
+	if st.Generation != generation {
+		return true
+	}
+	if req.Session == 0 {
+		return false
+	}
+	if st.EventSession == 0 {
+		return st.SessionFloor != 0 && req.Session >= st.SessionFloor
+	}
+	return req.Session < st.EventSession
+}
+
+// staleSyncResponse answers a request from an old run with the last page, so
+// the firmware sees no change and does not download or repaint (ADR 0211).
+func staleSyncResponse(cfg *Config, d *Device, st *deviceState, now time.Time) syncResponse {
+	resp := syncResponse{
+		RefreshS: 60,
+		Sleep:    cfg.power(d, st.ReportedPower) == powerBattery,
+		Time:     now.Unix(),
+		Rotation: cfg.rotation(d),
+	}
+	if st.LastPagePath != "" && st.LastPageHash != "" {
+		resp.Image = &syncImage{Path: st.LastPagePath, Hash: st.LastPageHash}
+	}
+	return resp
 }
 
 // apply folds the request into the state, chooses the page and takes the one
@@ -395,6 +442,7 @@ func (x *syncSession) finish() syncResponse {
 	s.lock("sync.lock")
 	if st := x.st; st != nil {
 		st.LastPage, st.LastPageKind, st.LastPageHash = x.shownPage, x.shownKind, x.served.hash
+		st.LastPagePath = x.served.path
 		st.LastPages = x.served.pages
 		st.LastPageTime, st.LastRefresh, st.LastInterval = now, int(x.refresh.Seconds()), int(x.served.interval.Seconds())
 		st.LastText = x.served.lines

@@ -250,8 +250,8 @@ func TestSyncStaleGenerationLeavesTheStateAlone(t *testing.T) {
 	req := syncRequest{Reason: "button", Hardware: "sticky", Firmware: "0.4.0",
 		Events: []syncEvent{{ID: 1, Type: "button", Button: buttonNext}}}
 	resp := s.serveSync(cfg, d, st, &req, *now, syncOptions{generation: 0, clientIP: "127.0.0.1"})
-	if resp.Image != nil {
-		t.Fatalf("a stale generation rendered an image: %+v", resp.Image)
+	if resp.Image == nil || resp.Image.Hash != st.LastPageHash {
+		t.Fatalf("a stale generation did not answer with the last page: %+v", resp.Image)
 	}
 	if st.Page != 0 || st.LastEventID != 0 || st.EventSession != 0 {
 		t.Fatalf("a stale generation changed the state: %+v", st)
@@ -274,8 +274,20 @@ func TestRegisterAfterPairingResetsTheEventSession(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("register after pairing: %d %s", rec.Code, rec.Body)
 	}
-	if st := s.state["AABBCCDDEE01"]; st.EventSession != 0 || st.LastEventID != 0 {
+	if st := s.state["AABBCCDDEE01"]; st.EventSession != 0 || st.LastEventID != 0 || st.SessionFloor != 111 {
 		t.Fatalf("after the pairing: %+v", st)
+	}
+	// A late request from the old run stays at the floor and is stale.
+	dev.req.Session = 111
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 1 || st.LastEventID != 0 || st.SessionFloor != 111 {
+		t.Fatalf("a late old run after the pairing: %+v", st)
+	}
+	// The reflashed display starts below the floor and begins a new run.
+	dev.req.Session = 1
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 1 || st.EventSession != 1 || st.SessionFloor != 0 {
+		t.Fatalf("the reflashed run: %+v", st)
 	}
 }
 
@@ -290,8 +302,8 @@ func TestLockDeviceSerializesOneState(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		u, _ := s.lockDevice(s.config(), req)
-		close(done)
 		u()
+		close(done)
 	}()
 	select {
 	case <-done:
@@ -303,6 +315,9 @@ func TestLockDeviceSerializesOneState(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("the second request did not continue")
+	}
+	if len(s.deviceLocks) != 0 {
+		t.Fatalf("the lock entry stayed: %d", len(s.deviceLocks))
 	}
 }
 
