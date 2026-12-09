@@ -24,7 +24,7 @@
 
 substitutions:
   hardware: e1003
-  fw_version: "1.9.1"
+  fw_version: "1.9.0"
   # Buzzer of the reTerminal E series on LEDC PWM (ADR 0131). GPIO48 is the
   # touch reset here, so the buzzer keeps its own pin.
   buzzer_pin: GPIO45
@@ -376,7 +376,7 @@ script:
                 ESP_LOGI("paperboy", "touch %d,%d (display %dx%d, rotation %d)", x, y,
                          id(epaper_display)->get_width(), id(epaper_display)->get_height(), pb_rotation);
                 pb_touch(x, y, 1872, 1404);
-                pb_input_reason(id(wake_reason), "touch");
+                if (id(wake_reason) != "button") id(wake_reason) = "touch";
             - script.execute: awake_limit
             - if:
                 condition:

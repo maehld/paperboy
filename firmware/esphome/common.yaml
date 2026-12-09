@@ -425,7 +425,7 @@ script:
                 if (ms > 60000) ms = 60000;
                 pb_button(role, ms);
                 pb_time("button");
-                pb_input_reason(id(wake_reason), "button");
+                id(wake_reason) = "button";
             - script.execute: awake_limit
             # A button wake runs before on_boot's cycle reaches the radio: the
             # first request then fails as "Not connected to network" and leaves

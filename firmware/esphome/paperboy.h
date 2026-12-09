@@ -297,17 +297,6 @@ template<typename D> inline void pb_rotate_display(D &it, int built_deg) {
   }
 }
 
-// pb_input_reason names the wake after a button press or a tap. A power cycle
-// and a button wake keep their reason: the server resets the device's event
-// counter on a power cycle (ADR 0064), and a reason that an input overwrote
-// would make the server drop every later event (ADR 0211).
-inline void pb_input_reason(std::string &reason, const char *input) {
-  if (reason == "powercycle" || reason == "button") {
-    return;
-  }
-  reason = input;
-}
-
 // One contact is one event. The panel reports a position continuously while a
 // finger rests on it, so a tap is the first report of a contact and every
 // further report is dropped until the finger lifts (on_release). The old
