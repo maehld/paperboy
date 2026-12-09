@@ -28,12 +28,15 @@ jobs:
 
       - name: Check formatting
         run: |
-          files=$(gofmt -l server plugins sdk)
+          files=$(gofmt -l server plugins sdk scripts/shopicons)
           if [ -n "$files" ]; then
             echo "gofmt needed for:"
             echo "$files"
             exit 1
           fi
+
+      - name: Build the icon generator
+        run: go build -o /dev/null ./scripts/shopicons/main.go
 
       - name: Vet
         run: go vet ./server/... ./plugins/... ./sdk/...

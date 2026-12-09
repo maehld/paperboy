@@ -225,9 +225,24 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	labelSz := math.Max(math.Min(rowH*0.30, base*0.90), render.MinSize)
 	valueSz := math.Max(math.Min(rowH*0.50, base*1.50), render.MinSize)
-	iconW := math.Min(rowH*0.50, labelSz*1.7)
-	divX := float64(b.Min.X) + W/2
 	pad, cpad := balanceInsets(base)
+	iconW := math.Min(rowH*0.66, labelSz*2.1)
+	// Keep the icon from eating the label's minimum width. The label and the
+	// value may shrink to the readability floor, so the cap uses that width.
+	minLabel, minValue := 0, 0
+	for _, list := range [][]balanceRow{left, right} {
+		for _, rt := range list {
+			minLabel = max(minLabel, render.Measure(rt.label, render.MinSize, false))
+			minValue = max(minValue, render.Measure(rt.value, render.MinSize, true))
+		}
+	}
+	if avail := W/2 - cpad - 2.6*pad - float64(minLabel+minValue); iconW > avail {
+		iconW = math.Max(avail, 0)
+	}
+	if iconW < balanceMinIconW {
+		iconW = 0
+	}
+	divX := float64(b.Min.X) + W/2
 
 	render.Text(img, e.t("Erzeugung", "Sources"), b.Min.X, b.Min.Y+int(headSz), render.Style{Size: headSz, Bold: true}, int(W/2-pad), color.Black, render.Left)
 	render.Text(img, e.t("Verbrauch", "Consumers"), b.Max.X, b.Min.Y+int(headSz), render.Style{Size: headSz, Bold: true}, int(W/2-pad), color.Black, render.Right)

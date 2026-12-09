@@ -88,7 +88,7 @@ The overview, the device editor, the stats page and the two release trains poll 
 
 One table lists every configured plugin with its version and its data source. A source the operator runs ("the operator's evcc") carries no link; a third-party service links its provider. A paragraph points to `docs/plugins` for the terms of each source. The built-in plugin has its own row, because it is never configured.
 
-A second table names the third-party code with its licence. It lists htmx (0BSD), DotGothic16 (SIL Open Font License 1.1), Weather Icons (SIL OFL 1.1) and the two Go modules `golang.org/x/image` and `go.yaml.in/yaml/v3`. The Weather Icons row notes the pictograms of the weather plugin ([ADR 0179](../adr/0179-pictograms-from-weather-icons.md)). The page reads the configuration and the build stamp, so it needs no request to a plugin or a data source.
+A second table names the third-party code with its licence. It lists htmx (0BSD), DotGothic16 (SIL Open Font License 1.1), Weather Icons (SIL OFL 1.1), Shopicons (Apache-2.0) and the two Go modules `golang.org/x/image` and `go.yaml.in/yaml/v3`. The Weather Icons row notes the pictograms of the weather plugin ([ADR 0179](../adr/0179-pictograms-from-weather-icons.md)), the Shopicons row the icons of the evcc plugin ([ADR 0213](../adr/0213-the-evcc-icons-are-traced-shopicons-paths.md)). The page reads the configuration and the build stamp, so it needs no request to a plugin or a data source.
 
 ## Release trains
 
