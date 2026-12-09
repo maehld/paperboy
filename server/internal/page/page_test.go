@@ -24,7 +24,7 @@ grid: [4, 2]
 style: { divider: true }
 cells:
   - { at: [0, 0], span: [4, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], widget: cal/agenda, args: { lines: 4 } }
+  - { at: [0, 1], widget: cal/agenda, args: { days: 2 } }
   - { at: [1, 1], span: [3, 1], widget: solar/chart }
 `
 
@@ -184,7 +184,7 @@ func TestRenderImageComposesCells(t *testing.T) {
 	}
 	w := got.Widgets
 	if len(w) != 3 || w[0].Layout.Cell.Width != 400 || w[0].Layout.Cell.Height != 100 || w[1].Layout.Cell.Width != 100 || w[2].Layout.Cell.Width != 300 ||
-		w[1].Plugin != "cal" || w[1].Widget != "agenda" || w[1].Args["lines"] != 4 {
+		w[1].Plugin != "cal" || w[1].Widget != "agenda" || w[1].Args["days"] != 2 {
 		t.Fatalf("widgets: %+v", w)
 	}
 	if w[0].Layout.PaddingPx != 4 || w[1].Layout.PaddingPx != 4 || w[0].Layout.RulePx != 1 {

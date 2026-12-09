@@ -11,7 +11,7 @@
 //
 //	pages/github.yaml:
 //	  cells:
-//	    - { at: [0, 0], span: [3, 3], widget: github/issues, args: { count: 8 } }
+//	    - { at: [0, 0], span: [3, 3], widget: github/issues, args: { limit: 8 } }
 package main
 
 import (
@@ -115,23 +115,23 @@ func (p *github) valueArgs() map[string]plugin.Arg {
 func (p *github) Describe() plugin.Description {
 	valueArgs := p.valueArgs()
 	image := []string{plugin.KindImage}
-	countArg := plugin.Arg{Type: "int", Default: 0, Description: "most entries to show; 0 fills the cell"}
+	limitArg := plugin.Arg{Type: "int", Default: 0, Description: "most entries to show; 0 shows all that fit"}
 	branchArg := plugin.Arg{
 		Type: "string", Default: "default",
 		Description: "the repository's default branch, all branches, or a branch name",
 	}
 	issueArgs := p.valueArgs()
-	issueArgs["count"] = countArg
+	issueArgs["limit"] = limitArg
 	issueArgs["header"] = plugin.Arg{Type: "bool", Default: false, Description: "the repository's name above the list"}
 	issueArgs["labels"] = plugin.Arg{Type: "list", Description: "only issues with one of these labels"}
 	pullArgs := p.valueArgs()
-	pullArgs["count"] = countArg
+	pullArgs["limit"] = limitArg
 	pullArgs["header"] = plugin.Arg{Type: "bool", Default: false, Description: "the repository's name above the list"}
 	runArgs := p.valueArgs()
-	runArgs["count"] = countArg
+	runArgs["limit"] = limitArg
 	runArgs["branch"] = branchArg
 	commitArgs := p.valueArgs()
-	commitArgs["count"] = countArg
+	commitArgs["limit"] = limitArg
 	return plugin.Description{
 		Title:   "GitHub repositories",
 		Version: version(),

@@ -100,9 +100,9 @@ func (p *rss) Describe() plugin.Description {
 			Type: "string", Default: "all", Enum: names,
 			Description: "one configured feed by name, or all for the newest entries of every feed",
 		},
-		"items": {
+		"limit": {
 			Type: "int", Default: 0,
-			Description: "most entries to show; 0 fills the cell",
+			Description: "most entries to show; 0 shows all that fit",
 		},
 		"summary": {
 			Type: "bool", Default: false,

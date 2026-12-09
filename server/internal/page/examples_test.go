@@ -93,8 +93,8 @@ func TestStickyOverviewVariantRenders(t *testing.T) {
 			continue
 		}
 		found = true
-		if w.Args["lines"] != 7 {
-			t.Errorf("agenda lines = %v, want 7", w.Args["lines"])
+		if _, ok := w.Args["lines"]; ok {
+			t.Errorf("agenda still forces lines: %v", w.Args)
 		}
 		if w.Layout.Cell.Width != 400 || w.Layout.Cell.Height != 261 {
 			t.Errorf("agenda cell = %dx%d, want 400x261", w.Layout.Cell.Width, w.Layout.Cell.Height)

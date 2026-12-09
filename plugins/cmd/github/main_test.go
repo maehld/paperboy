@@ -126,7 +126,7 @@ func TestPrepareAndRender(t *testing.T) {
 		w := plugin.WidgetRequest{
 			Widget: name,
 			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 4, RulePx: 1, BodyPx: 16},
-			Args:   map[string]any{"count": 2},
+			Args:   map[string]any{"limit": 2},
 		}
 		img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
 		if err := p.Render(req, w, img); err != nil {

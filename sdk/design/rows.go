@@ -6,8 +6,8 @@ import "github.com/maehld/paperboy/sdk/render"
 // air for descenders and the rule between rows.
 const RowLead = 1.4
 
-// RowStretch caps a row on a tall cell: the pitch never exceeds this multiple
-// of its natural pitch. A block with fewer rows is centered below the cap.
+// RowStretch caps a row on a tall cell. The shipped list rows keep the natural
+// pitch; a later "larger" policy may use the cap.
 const RowStretch = 2.0
 
 // RowPitch returns the natural pitch of a row with this text size.
@@ -15,20 +15,34 @@ func RowPitch(size float64, rule int) int {
 	return int(RowLead*size) + max(rule, 0)
 }
 
-// compactRowShare is the height below which a cell is compact: its list rows
-// use the Micro role instead of the Body role of a normal cell. The threshold
-// follows the body text, so two panels at 100 % and 200 % choose the same role
-// (ADR 0208). At a body of 16 px it is the former 120 px.
-const compactRowShare = 7.5
+// RowMinRows is the smallest number of rows a list keeps when it picks its
+// role. A compact cell drops from Body to Micro or Tiny before it shows fewer
+// rows (ADR 0216).
+const RowMinRows = 4
 
 // RowSize returns the default text size of a list row in a cell of height
-// logical pixels. A cell below 7.5 times the body text uses Micro, so a short
-// cell keeps its rows; a taller cell uses Body.
-func RowSize(height int, s Scale) float64 {
-	if float64(height) < s.Body*compactRowShare {
-		return s.Micro
+// logical pixels. It takes the largest role that fits RowMinRows rows: Body,
+// then Micro, then Tiny. It counts the meta lines, so four rows keep their
+// meta. A taller cell never grows the role beyond Body; it shows more rows. A
+// short cell drops one role to keep the row count. A cell too short for four
+// rows at Tiny shows fewer.
+func RowSize(height int, s Scale, rule, metaLines int) float64 {
+	rule = max(rule, 1)
+	for _, role := range [...]float64{s.Body, s.Micro, s.Tiny} {
+		if height >= RowMinRows*rowPitch(role, s.Tiny, rule, metaLines) {
+			return role
+		}
 	}
-	return s.Body
+	return s.Tiny
+}
+
+// rowPitch returns the pitch of a row with this role and its meta lines. It
+// matches RowStyle.pitch.
+func rowPitch(role, meta float64, rule, metaLines int) int {
+	titleH := int(role * 0.95)
+	metaStep := int(meta * 1.5)
+	content := titleH + metaLines*metaStep + max(rule, 0)
+	return max(RowPitch(role, rule), content)
 }
 
 // FitRows fits rows of text into height. A positive want asks for exactly
@@ -79,15 +93,14 @@ func shrinkRow(height int, size float64, rule int) float64 {
 }
 
 // PlaceRows distributes rows over height. It returns the row pitch and the
-// top of the block. Many rows share the height; a block of fewer rows keeps
-// its natural pitch up to RowStretch and is centered.
+// top of the block. Rows keep their natural pitch when they fit; a block with
+// fewer rows is centered. More height adds rows, never a taller row.
 func PlaceRows(height, rows int, size float64, rule int) (rowH, top int) {
 	natural := RowPitch(size, rule)
 	if rows < 1 {
 		return natural, 0
 	}
-	rowH = min(height/rows, int(float64(natural)*RowStretch))
-	rowH = max(rowH, 1)
+	rowH = max(min(height/rows, natural), 1)
 	top = max((height-rows*rowH)/2, 0)
 	return rowH, top
 }

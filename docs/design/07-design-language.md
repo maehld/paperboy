@@ -31,8 +31,8 @@ for the two-level panels:
 | `Hero` | 2.40–2.80 | the one large value |
 
 The roles mostly follow the page, not the cell height. Two helpers follow the
-cell: a tile label shrinks from `Detail` to `Micro` or `Tiny`, and `RowSize`
-selects the list row role. A tile value never exceeds its role in the display's
+cell. A tile label shrinks from `Detail` to `Micro` or `Tiny`. `RowSize`
+selects the list row role to keep four rows. A tile value never exceeds its role in the display's
 text scale. It stays above 1.1 times its label; the label shrinks before it
 drops. The hero rule is the starting size of a prominent value. The value may
 grow while every other element stays complete. The delta, the age and the band
@@ -56,25 +56,29 @@ name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
 a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
-`RowSize` selects the row role of a cell. A cell below 7.5 times `Body` uses
-`Micro`, a taller cell `Body` ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
-The threshold is 120 px at a body of 16 px and 240 px at 32 px. At a body of
-16 px a compact cell therefore keeps the row count of the old point layout. `FitRows` fits a wanted number of text rows into a height at
-that role. A wanted count shrinks the text down to the smallest size; rows
-drop after that. `PlaceRows` distributes the rows. Many rows share the cell
-height. A block with fewer rows stretches a row to twice its natural pitch at
-most and then centers the block. The agenda, the birthdays and the departures
-use these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
+`RowSize` selects the row role of a cell. It takes the largest role that fits
+four rows with their meta lines: `Body`, then `Micro`, then `Tiny`
+([ADR 0216](../adr/0216-list-rows-use-space-for-more-rows.md)). A taller cell
+keeps `Body` and shows more rows. A short cell drops one role before it shows
+fewer than four. A cell too short for four rows at Tiny shows fewer. `FitRows`
+fits rows into a height at that role. The shipped lists ask for the rows that
+fit, not for a count. `PlaceRows` distributes the rows. Many rows share the
+cell height. A block with fewer rows keeps its natural pitch and centers. The
+agenda, the birthdays and the departures use these helpers
+([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
 row uses the row role of its cell, not one fixed role.
 
 `Rows` draws a whole list from `Row` values. It owns the header, the row
-fitting, the columns, the dividers and the truncation. The hierarchy is fixed:
-a group heading uses `Detail` bold, the primary line the row role, and the
-meta, summary, note and right detail `Tiny`. The lead and the right column use
-the row role. A title shrinks to `Micro` when it does not fit; the detail and
-the note drop before the title is shortened. `RowOptions` carries the header,
-the rule, an optional role, a row limit and the rule mode. `Rows` returns the
+fitting, the columns, the dividers and the truncation. The hierarchy is fixed.
+A group heading uses `Detail`, capped at the row role, and is bold. The primary
+line uses the row role. The meta, summary, note and right detail use `Tiny`.
+The lead and the right column use the row role. A title shrinks to `Micro` when it does not fit;
+the detail and the note drop before the title is shortened. `RowOptions`
+carries the header, the rule, an optional role, a row limit and the rule mode.
+The limit caps the entries. The list lays out the entries it shows. A hidden
+row does not force a size. The limit adds no row count and no text size.
+`Rows` returns the
 number of rows drawn; the plugin reports the rest as `+N more`. A plugin that
 owns its layout, such as the day groups of the agenda, draws one row with
 `DrawRow` and one measured `RowStyle` ([ADR 0214](../adr/0214-one-shared-list-row.md)).
@@ -101,7 +105,7 @@ absolute values of the audit and their class.
 | Raster pixel floor (armory 160 × 120 and 80 × 80 px of inner area) | deliberate pixel floor | A raster image needs a fixed size where it still reads. The text scale does not change it; the floor applies after the padding. |
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
-| `RowSize` threshold (7.5 × `Body`) | scale-relative | 120 px at a body of 16 px and 240 px at 32 px. A cell picks the same row role at both scales. |
+| `RowMinRows` (4) | count limit | The smallest row count a list keeps, with the meta lines. A short cell drops the role before it shows fewer rows. |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
@@ -333,5 +337,6 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
+[0216](../adr/0216-list-rows-use-space-for-more-rows.md) (rows use space for more rows) ·
 [0210](../adr/0210-a-prominent-value-grows-with-its-cell.md) (a prominent value grows with its cell) ·
 [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).

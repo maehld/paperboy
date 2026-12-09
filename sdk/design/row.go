@@ -24,10 +24,10 @@ const (
 // language; the component owns the hierarchy, the columns, the truncation and
 // the dividers.
 //
-// The primary line uses the row role of the cell. A group heading uses Detail
-// and the meta lines use Tiny. A lead column and up to two right columns frame
-// the primary line. The detail of the primary line and the note drop before the
-// title is shortened.
+// The primary line uses the row role of the cell. A group heading uses Detail,
+// capped at the row role, and the meta lines use Tiny. A lead column and up to
+// two right columns frame the primary line. The detail of the primary line and
+// the note drop before the title is shortened.
 type Row struct {
 	Heading     bool   // a group heading: Detail, bold, with an optional note
 	Lead        string // a left column: a time, a line or a number
@@ -48,8 +48,10 @@ type Row struct {
 
 // RowOptions configures one list. Header draws a header at Detail with a rule.
 // Role overrides the row role; zero takes RowSize from the cell. Limit caps the
-// rows; zero fills the cell. Mode selects where the dividers sit. Rule is the
-// width of a divider; zero uses one pixel, and RuleNone removes the dividers.
+// entries; zero shows all that fit. The list lays out the entries it shows, so
+// a hidden row does not force a size and the limit adds no row count. Mode
+// selects where the dividers sit. Rule is the width of a divider; zero uses
+// one pixel, and RuleNone removes the dividers.
 type RowOptions struct {
 	Header string
 	Rule   int
@@ -79,8 +81,8 @@ type RowStyle struct {
 }
 
 // Rows draws a list into r. It draws the header, fits as many rows as the cell
-// holds and returns that count; the plugin reports the rest as "+N more". It
-// returns zero when not even one row fits.
+// holds at the natural pitch and returns that count; the plugin reports the
+// rest as "+N more". It returns zero when not even one row fits.
 func Rows(dst *image.Paletted, r image.Rectangle, rows []Row, s Scale, o RowOptions) int {
 	if r.Empty() || len(rows) == 0 {
 		return 0
@@ -93,24 +95,25 @@ func Rows(dst *image.Paletted, r image.Rectangle, rows []Row, s Scale, o RowOpti
 	if area.Empty() {
 		return 0
 	}
-	// Measure only the rows that fit: a long title below the fold must not
-	// shrink the visible rows. Each pass can drop rows, so it ends.
+	// Choose the longest prefix that fits. A row below the fold must not
+	// shrink the visible rows, and a row with a meta line may reduce the
+	// count. Measure each prefix from the smallest possible count down, so the
+	// style follows the rows that are drawn. The smallest role bounds the
+	// prefixes that can fit.
 	n := len(rows)
+	if maxRows := area.Dy() / max(RowPitch(s.Tiny, max(o.Rule, 1)), 1); maxRows < n {
+		n = maxRows
+	}
 	var st RowStyle
-	for {
-		var ok bool
-		st, ok = MeasureRows(area, rows[:n], s, o)
-		if !ok {
-			return 0
+	for ; n >= 1; n-- {
+		candidate, ok := MeasureRows(area, rows[:n], s, o)
+		if ok && n <= area.Dy()/candidate.pitch() {
+			st = candidate
+			break
 		}
-		if fit := area.Dy() / st.pitch(); fit < n {
-			if fit < 1 {
-				return 0
-			}
-			n = fit
-			continue
-		}
-		break
+	}
+	if n == 0 {
+		return 0
 	}
 	rowH, blockTop := placeRows(area.Dy(), n, st)
 	for i := range n {
@@ -147,14 +150,14 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	rule := max(o.Rule, 1)
 	role := o.Role
 	if role <= 0 {
-		role = RowSize(r.Dy(), s)
+		role = RowSize(r.Dy(), s, rule, rowMetaLines(rows))
 	}
 	st := newRowStyle(r, rows, s, role, rule, !o.Fixed)
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {
 		st.MetaLines--
 	}
-	for st.pitch() > r.Dy() && st.Role > s.Micro {
-		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Micro), rule, !o.Fixed)
+	for st.pitch() > r.Dy() && st.Role > s.Tiny {
+		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Tiny), rule, !o.Fixed)
 	}
 	if st.pitch() > r.Dy() {
 		return RowStyle{}, false
@@ -291,7 +294,7 @@ func drawRowHeading(dst *image.Paletted, box image.Rectangle, row Row, st RowSty
 func newRowStyle(r image.Rectangle, rows []Row, s Scale, role float64, rule int, shrink bool) RowStyle {
 	st := RowStyle{
 		Role:      role,
-		Detail:    s.Detail,
+		Detail:    min(s.Detail, role),
 		Meta:      s.Tiny,
 		Rule:      rule,
 		MetaLines: rowMetaLines(rows),
@@ -420,17 +423,13 @@ func (st RowStyle) Pitch() int { return st.pitch() }
 
 // pitch is the natural height of one row.
 func (st RowStyle) pitch() int {
-	titleH := int(st.Role * 0.95)
-	metaStep := int(st.Meta * 1.5)
-	content := titleH + st.MetaLines*metaStep + max(st.Rule, 0)
-	return max(RowPitch(st.Role, st.Rule), content)
+	return rowPitch(st.Role, st.Meta, st.Rule, st.MetaLines)
 }
 
 // placeRows distributes n rows over height and centers a short block. A row
-// never grows beyond twice its natural pitch.
+// keeps its natural pitch; more height adds rows.
 func placeRows(height, n int, st RowStyle) (rowH, top int) {
-	rowH = min(height/n, int(float64(st.pitch())*RowStretch))
-	rowH = max(rowH, 1)
+	rowH = max(min(height/n, st.pitch()), 1)
 	top = max((height-n*rowH)/2, 0)
 	return rowH, top
 }

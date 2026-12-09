@@ -48,25 +48,21 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 
-	// The count argument stays an advanced override: it forces the row size for
-	// up to that many rows and caps the list.
-	limit := 0
-	if n := w.Arg().Int("count", 0); n > 0 {
-		limit = min(n, p.max)
-	}
-	visible, size := rowLayout(area.Dy(), scale, rule, limit)
+	// limit caps the entries; the cell decides the row role and the count.
+	limit := max(w.Arg().Int("limit", 0), 0)
+	role := design.RowSize(area.Dy(), scale, rule, 0)
+	visible, size := design.FitRows(area.Dy(), 0, role, rule)
 	if visible < 1 {
 		return plugin.TooSmall(w)
-	}
-	role := 0.0
-	if limit > 0 {
-		role = size
 	}
 	// Only the rows that fit take part: a long name below the fold must not
 	// drop the delay or the locality of the visible rows.
 	deps := v.list
 	if len(deps) > visible {
 		deps = deps[:visible]
+	}
+	if limit > 0 && len(deps) > limit {
+		deps = deps[:limit]
 	}
 	if len(deps) == 0 {
 		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
@@ -109,7 +105,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		}
 		return out
 	}
-	opts := design.RowOptions{Rule: rule, Role: role, Limit: limit, Fixed: true}
+	opts := design.RowOptions{Rule: rule, Role: size, Limit: limit, Fixed: true}
 	withDelay, ok := design.MeasureRows(area, rows(full, true), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
@@ -221,13 +217,6 @@ func (v *stopView) destination(d departure, mode, order string) string {
 		return city + ", " + stop
 	}
 	return stop + ", " + city
-}
-
-// rowLayout returns the rows and text size of a departures list of avail
-// pixels. Without count the list fills the cell at the row role of the cell;
-// count forces that many rows and shrinks the text until they fit.
-func rowLayout(avail int, scale design.Scale, rule, count int) (rows int, size float64) {
-	return design.FitRows(avail, count, design.RowSize(avail, scale), rule)
 }
 
 // chooseDepartures picks the delay and the destination names. The delay drops

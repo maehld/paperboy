@@ -75,7 +75,7 @@ The open issues, newest first.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) |
-| `count` | Most issues, `0` (default) fills the cell |
+| `limit` | Most issues, `0` (default) shows all that fit; the former `count` is now `limit` |
 | `header` | The repository's name above the list |
 | `labels` | Only issues with one of these labels |
 
@@ -90,7 +90,7 @@ row.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) |
-| `count` | Most pull requests, `0` (default) fills the cell |
+| `limit` | Most pull requests, `0` (default) shows all that fit |
 | `header` | The repository's name above the list |
 
 ## Widget `runs`
@@ -100,7 +100,7 @@ The latest workflow runs. A failure shows in bold.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) |
-| `count` | Most runs, `0` (default) fills the cell |
+| `limit` | Most runs, `0` (default) shows all that fit |
 | `branch` | `default` (default) for the repository's default branch, `all`, or a branch name |
 
 The plugin keeps the latest 50 runs of all branches. A widget that names a
@@ -113,7 +113,7 @@ The commit history of the default branch.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) |
-| `count` | Most commits, `0` (default) fills the cell |
+| `limit` | Most commits, `0` (default) shows all that fit |
 
 Every row shows the subject, the short SHA, the author and the age.
 

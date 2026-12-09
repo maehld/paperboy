@@ -1,6 +1,7 @@
 package design
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"math"
@@ -303,7 +304,8 @@ func TestRowsMutedStrikesOnOneBit(t *testing.T) {
 		t.Fatal("heading: no style")
 	}
 	hsize := min(hst.Detail, hst.Role)
-	hbase := heading.Rect.Min.Y + max((heading.Rect.Dy()-int(hsize*0.95))/2, 0) + int(hsize*0.95)
+	hrowH, htop := placeRows(heading.Rect.Dy(), 1, hst)
+	hbase := heading.Rect.Min.Y + htop + max((hrowH-int(hsize*0.95))/2, 0) + int(hsize*0.95)
 	hmeasure := render.Measure("Today", hsize, true)
 	if got := heading.ColorIndexAt(hmeasure+1, hbase-int(math.Round(hsize*0.28))); got != 0 {
 		t.Errorf("muted heading strike at (%d,%d) = %v, want black", hmeasure+1, hbase-int(math.Round(hsize*0.28)), got)
@@ -430,6 +432,87 @@ func TestRowsLimitAndTooSmall(t *testing.T) {
 	tiny := render.NewCanvas(300, 3, 4)
 	if got := Rows(tiny, tiny.Rect, rows, s, RowOptions{}); got != 0 {
 		t.Errorf("a three-pixel cell = %d rows, want 0", got)
+	}
+}
+
+// TestRowsLimitKeepsThePitch caps the entries without changing the row role
+// or the row pitch.
+func TestRowsLimitKeepsThePitch(t *testing.T) {
+	s := NewScale(16, 400)
+	rows := []Row{{Title: "One"}, {Title: "Two"}, {Title: "Three"}, {Title: "Four"}}
+	draw := func(limit int) *image.Paletted {
+		img := render.NewCanvas(300, 400, 4)
+		if got := Rows(img, img.Rect, rows, s, RowOptions{Limit: limit, Mode: RuleNone}); got == 0 {
+			t.Fatalf("limit %d drew nothing", limit)
+		}
+		return img
+	}
+	full, limited := draw(0), draw(2)
+	fb, lb := rowBands(full, full.Rect), rowBands(limited, limited.Rect)
+	if len(fb) < 2 || len(lb) < 2 {
+		t.Fatalf("bands: full %v, limited %v", fb, lb)
+	}
+	if fb[0][1] != lb[0][1] {
+		t.Errorf("title ink %d px in the full list and %d px in the limited list", fb[0][1], lb[0][1])
+	}
+	if fb[1][0]-fb[0][0] != lb[1][0]-lb[0][0] {
+		t.Errorf("row pitch %d px in the full list and %d px in the limited list",
+			fb[1][0]-fb[0][0], lb[1][0]-lb[0][0])
+	}
+}
+
+// TestRowsKeepsTheRowsThatFit hides a later row with a meta line instead of
+// shrinking the whole list to that row's pitch.
+func TestRowsKeepsTheRowsThatFit(t *testing.T) {
+	s := NewScale(16, 100)
+	rows := []Row{
+		{Title: "One"}, {Title: "Two"}, {Title: "Three"},
+		{Title: "Four"}, {Title: "Five"}, {Title: "Six", Sub: "summary"},
+	}
+	img := render.NewCanvas(300, 100, 4)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{}); got != 4 {
+		t.Fatalf("Rows = %d, want the four rows that fit", got)
+	}
+	st, ok := MeasureRows(image.Rect(0, 0, 300, 100), rows[:4], s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if st.Role != s.Body {
+		t.Errorf("role %v, want the body role %v", st.Role, s.Body)
+	}
+}
+
+// TestRowsLimitLaysOutTheShownRows caps the entries without letting a hidden
+// row change the layout of the shown rows.
+func TestRowsLimitLaysOutTheShownRows(t *testing.T) {
+	s := NewScale(16, 400)
+	rows := []Row{{Title: "One"}, {Title: "Two"}, {Title: "Three", Sub: "summary"}}
+	limited := render.NewCanvas(300, 400, 4)
+	if got := Rows(limited, limited.Rect, rows, s, RowOptions{Limit: 2}); got != 2 {
+		t.Fatalf("limit 2 = %d rows", got)
+	}
+	subset := render.NewCanvas(300, 400, 4)
+	if got := Rows(subset, subset.Rect, rows[:2], s, RowOptions{}); got != 2 {
+		t.Fatalf("two rows = %d rows", got)
+	}
+	if !bytes.Equal(limited.Pix, subset.Pix) {
+		t.Error("a hidden row changed the layout of the shown rows")
+	}
+}
+
+// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the compact row
+// role instead of hiding its rows behind a Detail heading.
+func TestRowsHeadingNeverExceedsTheRowRole(t *testing.T) {
+	s := NewScale(52, 240)
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if st.Role != s.Micro {
+		t.Fatalf("row role %v, want the micro role %v", st.Role, s.Micro)
+	}
+	if st.Detail != st.Role {
+		t.Errorf("heading role %v, want the row role %v", st.Detail, st.Role)
 	}
 }
 

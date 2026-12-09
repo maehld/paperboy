@@ -336,7 +336,7 @@ func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted
 		rows = append(rows, row)
 	}
 	if design.Rows(img, inner, rows, scale, design.RowOptions{
-		Header: header, Rule: rule, Limit: w.Arg().Int("count", 0),
+		Header: header, Rule: rule, Limit: w.Arg().Int("limit", 0),
 	}) == 0 {
 		return plugin.TooSmall(w)
 	}

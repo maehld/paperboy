@@ -291,11 +291,11 @@ func TestRender(t *testing.T) {
 		render.NewCanvas(100, 8, 2)); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("tiny cell: error = %v, want ErrTooSmall", err)
 	}
-	// The count argument fills the cell with that many rows.
-	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"count": 2},
+	// The limit argument caps the entries without changing the row role.
+	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"limit": 2},
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 240},
 			PaddingPx: 8, RulePx: 1, BodyPx: 28}}, render.NewCanvas(400, 240, 2)); err != nil {
-		t.Errorf("count: %v", err)
+		t.Errorf("limit: %v", err)
 	}
 	if err := p.Render(req, plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"time": "x"},
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 100, Height: 100}}},
@@ -304,46 +304,52 @@ func TestRender(t *testing.T) {
 	}
 }
 
+// rowLayout returns the rows and text size of a departures list at the shared
+// row role. The cell height adds rows; it does not grow the role beyond Body.
+func rowLayout(avail int, scale design.Scale, rule int) (rows int, size float64) {
+	return design.FitRows(avail, 0, design.RowSize(avail, scale, rule, 0), rule)
+}
+
 func TestRowLayout(t *testing.T) {
 	const base, rule = 52.4, 2
 	scale := design.NewScale(base, 390)
-	// Without a count the cell shows as many rows as fit at its row role. At
-	// 390 px the cell stays below 7.5 times its 52.4 px body, so it is compact.
-	rows, size := rowLayout(390, scale, rule, 0)
-	if rows != 7 || size != scale.Micro {
-		t.Errorf("auto: %d rows at %v, want 7 at %v", rows, size, scale.Micro)
+	// 390 px fits four Body rows, so the list uses Body and adds rows.
+	rows, size := rowLayout(390, scale, rule)
+	if rows != 5 || size != scale.Body {
+		t.Errorf("390 px: %d rows at %v, want 5 at the body role %v", rows, size, scale.Body)
 	}
-	// A wanted count keeps the row role while it fits.
-	four, fourSize := rowLayout(390, scale, rule, 4)
-	if four != 4 || fourSize != scale.Micro {
-		t.Errorf("count 4: %d rows at %v, want the micro role %v", four, fourSize, scale.Micro)
+	// A 3x4 cell drops to Micro to keep four rows.
+	compact := design.NewScale(base, 240)
+	rows, size = rowLayout(240, compact, rule)
+	if rows != 4 || size != compact.Micro {
+		t.Errorf("240 px: %d rows at %v, want 4 at the micro role %v", rows, size, compact.Micro)
 	}
-	// More rows make it smaller than four rows.
-	eight, eightSize := rowLayout(390, scale, rule, 8)
-	if eight != 8 || eightSize >= fourSize || design.RowPitch(eightSize, rule)*eight > 390 {
-		t.Errorf("count 8: %d rows at %v, want all eight to fit", eight, eightSize)
+	// A 3x3 cell drops to Tiny.
+	tiny := design.NewScale(base, 180)
+	rows, size = rowLayout(180, tiny, rule)
+	if rows != 4 || size != tiny.Tiny {
+		t.Errorf("180 px: %d rows at %v, want 4 at the tiny role %v", rows, size, tiny.Tiny)
 	}
-	// A crowded cell drops rows instead of shrinking below the smallest text.
-	rows, size = rowLayout(20, design.NewScale(base, 390), rule, 8)
-	if rows != 2 || size != render.MinSize {
-		t.Errorf("crowded: %d rows at %v", rows, size)
+	// A crowded cell shrinks one row instead of showing nothing.
+	rows, size = rowLayout(20, design.NewScale(base, 20), rule)
+	if rows != 1 || design.RowPitch(size, rule) > 20 {
+		t.Errorf("20 px: %d rows at %v, pitch %d", rows, size, design.RowPitch(size, rule))
 	}
-	// A 307 px Sticky cell is below 7.5 times its 52.4 px body text, so its
-	// rows use the micro role and the cell keeps more, smaller rows.
+	// A 307 px Sticky cell fits four Body rows.
 	sticky := design.NewScale(16*236.0/72, 307)
-	rows, size = rowLayout(307, sticky, 2, 0)
-	if rows != 5 || size != sticky.Micro {
-		t.Errorf("sticky: %d rows at %v, want 5 at the micro role %v", rows, size, sticky.Micro)
+	rows, size = rowLayout(307, sticky, 2)
+	if rows != 4 || size != sticky.Body {
+		t.Errorf("sticky: %d rows at %v, want 4 at the body role %v", rows, size, sticky.Body)
 	}
 	// A tall e1001 cell keeps the base text.
 	e1001 := design.NewScale(16*1.40625*125.0/72, 368)
-	rows, size = rowLayout(368, e1001, 2, 0)
+	rows, size = rowLayout(368, e1001, 2)
 	if rows != 6 || size != e1001.Body {
 		t.Errorf("e1001: %d rows at %v, want 6 at the body role %v", rows, size, e1001.Body)
 	}
 	// A full-height e1003 page cell also keeps the body role.
 	e1003 := design.NewScale(16*1.59375*227.0/72, 1183)
-	rows, size = rowLayout(1183, e1003, 3, 0)
+	rows, size = rowLayout(1183, e1003, 3)
 	if rows != 10 || size != e1003.Body {
 		t.Errorf("e1003: %d rows at %v, want 10 at the body role %v", rows, size, e1003.Body)
 	}
@@ -373,8 +379,11 @@ func TestConfigure(t *testing.T) {
 	if arg.Default != "X" || len(arg.Enum) != 2 || arg.Enum[1] != "Hbf" {
 		t.Errorf("stop arg: %+v", arg)
 	}
-	if _, ok := d.Widgets[0].Args["count"]; !ok {
-		t.Error("count arg not declared")
+	if _, ok := d.Widgets[0].Args["limit"]; !ok {
+		t.Error("limit arg not declared")
+	}
+	if _, ok := d.Widgets[0].Args["count"]; ok {
+		t.Error("count arg is still declared")
 	}
 }
 
@@ -576,7 +585,7 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 			probe := render.NewCanvas(tc.width, tc.height, 2)
 			inner := probe.Rect.Inset(tc.pad)
 			top := design.RowHeader(probe, inner, "Stop", scale, tc.rule)
-			rows, size := rowLayout(inner.Max.Y-top, scale, tc.rule, 0)
+			rows, size := rowLayout(inner.Max.Y-top, scale, tc.rule)
 			if size != scale.Body {
 				t.Errorf("the row role is %v, want the body role %v", size, scale.Body)
 			}
@@ -591,9 +600,9 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 	}
 }
 
-// A row needs one Micro row of room, so the same logical cell takes the same
+// A row needs one Tiny row of room, so the same logical cell takes the same
 // branch at 100 % and 200 % (ADR 0208).
-func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
+func TestDeparturesTinyRowFits(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	for _, tc := range []struct {
 		name          string
@@ -603,9 +612,11 @@ func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
 		tooSmall      bool
 	}{
 		{"16 px at 100 %", 800, 24, 16, 4, false}, // 16 px of room
-		{"15 px at 100 %", 800, 23, 16, 4, true},  // 15 px
+		{"15 px at 100 %", 800, 23, 16, 4, false}, // a Tiny row still fits
+		{"8 px at 100 %", 800, 16, 16, 4, true},   // below the Tiny pitch
 		{"32 px at 200 %", 800, 50, 32, 9, false}, // 32 px
-		{"31 px at 200 %", 800, 49, 32, 9, true},  // 31 px
+		{"31 px at 200 %", 800, 49, 32, 9, false}, // a Tiny row still fits
+		{"8 px at 200 %", 800, 17, 32, 9, true},   // an empty inner cell
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
@@ -692,9 +703,9 @@ func TestChooseDeparturesDropsDetailFirst(t *testing.T) {
 	}
 }
 
-// A count of zero is the default: it fills the cell like an absent argument.
-// Only a positive count forces rows.
-func TestDeparturesCountZeroFillsTheCell(t *testing.T) {
+// A limit of zero is the default: it shows the same entries as an absent
+// limit. A positive limit shows fewer entries at the same row role.
+func TestDeparturesLimitIsAMaximum(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	draw := func(args map[string]any) *image.Paletted {
 		t.Helper()
@@ -708,13 +719,13 @@ func TestDeparturesCountZeroFillsTheCell(t *testing.T) {
 		return img
 	}
 	absent := draw(nil)
-	zero := draw(map[string]any{"count": 0})
-	three := draw(map[string]any{"count": 3})
+	zero := draw(map[string]any{"limit": 0})
+	one := draw(map[string]any{"limit": 1})
 	if !bytes.Equal(absent.Pix, zero.Pix) {
-		t.Error("count: 0 differs from an absent count")
+		t.Error("limit: 0 differs from an absent limit")
 	}
-	if inkBottom(zero) <= inkBottom(three) {
-		t.Errorf("count 0 ends at %d, count 3 at %d; want the filled cell lower", inkBottom(zero), inkBottom(three))
+	if inkBottom(one) >= inkBottom(absent) {
+		t.Errorf("limit 1 ends at %d, the full cell at %d; want fewer rows", inkBottom(one), inkBottom(absent))
 	}
 }
 
@@ -732,19 +743,19 @@ func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
 	if top, bottom := inkBounds(img); top < 0 || bottom >= 20 {
 		t.Errorf("empty message spans %d..%d, want it inside the 20 px cell", top, bottom)
 	}
-	rows, size := rowLayout(20, design.NewScale(52.4, 20), 2, 0)
+	rows, size := rowLayout(20, design.NewScale(52.4, 20), 2)
 	if rows != 1 || size >= 52.4 || design.RowPitch(size, 2) > 20 {
 		t.Errorf("short row = %d rows at %v, pitch %d", rows, size, design.RowPitch(size, 2))
 	}
 }
 
-// A forced count sizes the rows for that many and centers a short block.
-func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
+// A short list keeps its natural pitch and centers its block.
+func TestDeparturesShortBlockCenters(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = departureList(req.Now, 2)
 	w := plugin.WidgetRequest{Widget: "departures",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 600},
-			PaddingPx: 8, RulePx: 1, BodyPx: 28}, Args: map[string]any{"count": 6}}
+			PaddingPx: 8, RulePx: 1, BodyPx: 28}}
 	img := render.NewCanvas(400, 600, 2)
 	if err := p.Render(req, w, img); err != nil {
 		t.Fatal(err)
@@ -752,6 +763,9 @@ func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
 	top, bottom := inkBounds(img)
 	if top < 0 || abs((top+bottom)/2-300) > 25 {
 		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+	if bottom-top > 4*design.RowPitch(28, 1) {
+		t.Errorf("short block spans %d px, want the natural pitch", bottom-top)
 	}
 }
 
