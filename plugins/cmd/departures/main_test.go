@@ -573,8 +573,10 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 			}
 			// The header leaves the list area; the same branch as Render.
 			scale := design.NewScale(tc.body, tc.height-2*tc.pad)
-			avail := tc.height - 2*tc.pad - design.RowPitch(scale.Detail, tc.rule)
-			rows, size := rowLayout(avail, scale, tc.rule, 0)
+			probe := render.NewCanvas(tc.width, tc.height, 2)
+			inner := probe.Rect.Inset(tc.pad)
+			top := design.RowHeader(probe, inner, "Stop", scale, tc.rule)
+			rows, size := rowLayout(inner.Max.Y-top, scale, tc.rule, 0)
 			if size != scale.Body {
 				t.Errorf("the row role is %v, want the body role %v", size, scale.Body)
 			}
@@ -690,7 +692,7 @@ func TestChooseDeparturesDropsDetailFirst(t *testing.T) {
 	}
 }
 
-// A count of zero is the default// A count of zero is the default: it fills the cell like an absent argument.
+// A count of zero is the default: it fills the cell like an absent argument.
 // Only a positive count forces rows.
 func TestDeparturesCountZeroFillsTheCell(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
@@ -736,7 +738,7 @@ func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
 	}
 }
 
-// A forced count keeps its slots and centers a short block in them.
+// A forced count sizes the rows for that many and centers a short block.
 func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = departureList(req.Now, 2)
@@ -750,6 +752,55 @@ func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
 	top, bottom := inkBounds(img)
 	if top < 0 || abs((top+bottom)/2-300) > 25 {
 		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+// A long name below the fold does not change the visible rows.
+func TestHiddenDeparturesDoNotChangeTheVisibleRows(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm_locality.json")
+	v := first(t, p)
+	visible := departureList(req.Now, 6)
+	for i := range visible {
+		visible[i].Destination = "Beispielstadt, Ziel"
+	}
+	hidden := append([]departure{}, visible...)
+	hidden = append(hidden,
+		departure{Line: "7", Destination: "Nachbarstadt, Ein sehr langer Zielname", Planned: req.Now.Add(40 * time.Minute)},
+		departure{Line: "8", Destination: "Nachbarstadt, Ein sehr langer Zielname", Planned: req.Now.Add(44 * time.Minute)})
+	draw := func(list []departure) *image.Paletted {
+		t.Helper()
+		v.list = list
+		img := render.NewCanvas(400, 160, 4)
+		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 8, RulePx: 1, BodyPx: 16}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	six, eight := draw(visible), draw(hidden)
+	if !bytes.Equal(six.Pix, eight.Pix) {
+		t.Error("a departure below the fold changed the visible rows")
+	}
+}
+
+// A long destination in a narrow cell is shortened, not dropped.
+func TestDeparturesNarrowDestination(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm_locality.json")
+	v := first(t, p)
+	v.list = []departure{{Line: "1", Destination: "Nachbarstadt, Universität Westfriedhof Lohmannshof Wendeschleife",
+		Planned: req.Now.Add(5 * time.Minute)}}
+	for _, locality := range []string{"auto", "never"} {
+		img := render.NewCanvas(200, 240, 4)
+		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 200, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 16},
+			Args: map[string]any{"locality": locality}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatalf("%s: %v", locality, err)
+		}
+		if !hasInk(img) {
+			t.Errorf("%s: drew nothing", locality)
+		}
 	}
 }
 

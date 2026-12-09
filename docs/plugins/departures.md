@@ -74,9 +74,9 @@ The arg `locality` decides whether a destination shows its town at all:
 
 `locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
-On image displays the list uses the shared list row ([ADR 0213](../adr/0213-one-shared-list-row.md)). The rows fill the cell at the row role of the cell: a compact cell below 7.5 × `Body` uses Micro, a taller one Body – 120 px at a body of 16 px ([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
+On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-shared-list-row.md)). The rows fill the cell at the row role of the cell: a compact cell below 7.5 × `Body` uses Micro, a taller one Body – 120 px at a body of 16 px ([ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The widget shows as many departures as fit; a block with few rows is centered and a row never grows beyond twice its natural height. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
 
-The arg `count` stays as an advanced override for an exact page. A positive count shows that many rows and shrinks their text until they fit; `count: 0` fills the cell like an absent argument. The configured `max` caps the rows.
+The arg `count` stays as an advanced override for an exact page. A positive count forces the row size for up to that many rows and caps the list; `count: 0` fills the cell like an absent argument. The configured `max` caps the rows.
 
 ## Values
 

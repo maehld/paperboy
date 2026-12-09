@@ -57,8 +57,8 @@ type RowOptions struct {
 	Limit  int
 	Mode   RuleMode
 	// Fixed keeps the row role and shortens a long title. A list that drops
-	// optional columns first sets it; a list that shrinks the title leaves it
-	// false.
+	// optional content first sets it; a list that shrinks the title leaves it
+	// false. The role still drops to fit the cell height.
 	Fixed bool
 }
 
@@ -278,14 +278,16 @@ func drawRowHeading(dst *image.Paletted, box image.Rectangle, row Row, st RowSty
 		return
 	}
 	noteSize := min(st.Meta, size)
+	note := "· " + row.Note
 	x := box.Min.X + render.Measure(title, size, true) + max(int(size*0.6), 2)
-	note := render.Ellipsize("· "+row.Note, noteSize, false, box.Max.X-x)
-	render.TextAt(dst, note, x, baseline, noteSize, false, Muted(dst), render.Left)
+	if render.Measure(note, noteSize, false) <= box.Max.X-x {
+		render.TextAt(dst, note, x, baseline, noteSize, false, Muted(dst), render.Left)
+	}
 }
 
-// newRowStyle resolves the role, the columns and the meta lines of a list. It
-// shrinks the role until the widest title fits the primary column, down to
-// Micro.
+// newRowStyle resolves the role, the columns and the meta lines of a list.
+// Unless shrink is false, it shrinks the role until the widest title fits the
+// primary column, down to Micro.
 func newRowStyle(r image.Rectangle, rows []Row, s Scale, role float64, rule int, shrink bool) RowStyle {
 	st := RowStyle{
 		Role:      role,
@@ -342,8 +344,19 @@ func rowColumns(rows []Row, width int, st RowStyle) (lead, right, rightDetail in
 			gaps++
 		}
 	}
-	room := max(width-gaps*st.gap, 0)
-	return min(lead, room/3), min(right, room/3), min(rightDetail, room/4)
+	// The primary line keeps three row heights. While the measured columns
+	// fit, they keep their width; otherwise the right detail drops first and
+	// the lead and the right column share the rest.
+	minTitle := min(width, max(int(st.Role*3), 1))
+	room := max(width-gaps*st.gap-minTitle, 0)
+	if lead+right+rightDetail > room {
+		rightDetail = max(room-lead-right, 0)
+		if lead+right > room {
+			lead = min(lead, room/2)
+			right = min(right, room-lead)
+		}
+	}
+	return lead, right, rightDetail
 }
 
 // rowTitlesFit reports whether every title fits the primary column.

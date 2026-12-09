@@ -48,22 +48,27 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 
-	// The count argument stays an advanced override: it forces that many rows
-	// and shrinks the text until they fit.
-	limit, role := 0, 0.0
+	// The count argument stays an advanced override: it forces the row size for
+	// up to that many rows and caps the list.
+	limit := 0
 	if n := w.Arg().Int("count", 0); n > 0 {
 		limit = min(n, p.max)
-		_, role = rowLayout(area.Dy(), scale, rule, limit)
 	}
+	visible, size := rowLayout(area.Dy(), scale, rule, limit)
+	if visible < 1 {
+		return plugin.TooSmall(w)
+	}
+	role := 0.0
+	if limit > 0 {
+		role = size
+	}
+	// Only the rows that fit take part: a long name below the fold must not
+	// drop the delay or the locality of the visible rows.
 	deps := v.list
-	if limit > 0 && len(deps) > limit {
-		deps = deps[:limit]
+	if len(deps) > visible {
+		deps = deps[:visible]
 	}
 	if len(deps) == 0 {
-		size := role
-		if size <= 0 {
-			_, size = design.FitRows(area.Dy(), 1, design.RowSize(area.Dy(), scale), rule)
-		}
 		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
 		base := area.Min.Y + blockTop + rowH/2 + int(size*0.36)
 		render.Text(img, p.t("Keine Abfahrten", "No departures"), area.Min.X, base,

@@ -574,16 +574,17 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	// chose.
 	styleRows := make([]design.Row, len(all))
 	for i, l := range all {
-		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when}
+		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when, LeadBold: l.running}
 	}
 	st, ok := design.MeasureRows(area, styleRows, scale, design.RowOptions{Role: size, Rule: rule, Fixed: true})
 	if !ok {
 		return plugin.TooSmall(w)
 	}
+	noteSize := min(st.Meta, size)
 	note, noteWidth := "", 0
 	if inline != "" {
 		note = strings.TrimPrefix(inline, "· ")
-		noteWidth = render.Measure(inline, st.Meta, false) + int(size*0.6)
+		noteWidth = render.Measure(inline, noteSize, false) + int(size*0.6)
 	}
 	for i, l := range all {
 		box := image.Rect(area.Min.X, area.Min.Y+top+i*rowH, area.Max.X, area.Min.Y+top+(i+1)*rowH)
@@ -592,9 +593,9 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 			design.DrawRow(img, box, design.Row{Heading: true, Title: l.text, Note: l.note},
 				st, i > 0 && rule > 0)
 		case l.summary:
-			baseline := box.Min.Y + box.Dy()/2 + int(st.Meta*0.36)
-			text := render.Ellipsize(l.text, st.Meta, false, area.Dx())
-			render.TextAt(img, text, area.Min.X, baseline, st.Meta, false, color.Black, render.Left)
+			baseline := box.Min.Y + box.Dy()/2 + int(noteSize*0.36)
+			text := render.Ellipsize(l.text, noteSize, false, area.Dx())
+			render.TextAt(img, text, area.Min.X, baseline, noteSize, false, color.Black, render.Left)
 		default:
 			width := st.TitleWidth(area.Dx())
 			lineNote := ""

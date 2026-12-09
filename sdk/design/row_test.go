@@ -117,6 +117,70 @@ func TestRowsShrinksLongTitles(t *testing.T) {
 	}
 }
 
+// TestRowsKeepTheColumnsWhenTheTitleKeepsRoom keeps a measured lead column
+// while the primary line keeps three row heights, and shrinks it in a narrower
+// cell.
+func TestRowsKeepTheColumnsWhenTheTitleKeepsRoom(t *testing.T) {
+	s := NewScale(16, 200)
+	rows := []Row{{Lead: "ganztägig", Title: "Müll rausbringen"}}
+	wide, ok := MeasureRows(image.Rect(0, 0, 160, 200), rows, s, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("160 px: no style")
+	}
+	want := render.Measure("ganztägig", wide.Role, false)
+	if wide.Lead != want {
+		t.Errorf("lead column %d at 160 px, want its width %d", wide.Lead, want)
+	}
+	narrow, ok := MeasureRows(image.Rect(0, 0, 100, 200), rows, s, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("100 px: no style")
+	}
+	if narrow.Lead == 0 || narrow.Lead >= want {
+		t.Errorf("lead column %d at 100 px, want a narrower column than %d", narrow.Lead, want)
+	}
+	if narrow.TitleWidth(100) <= 0 {
+		t.Error("the narrow cell kept no room for the title")
+	}
+}
+
+// TestRowsHeadingNoteDropsInsteadOfCutting keeps the heading whole and drops
+// its note when the note no longer fits.
+func TestRowsHeadingNoteDropsInsteadOfCutting(t *testing.T) {
+	s := NewScale(16, 400)
+	rows := []Row{{Heading: true, Title: "Heute", Note: "+1 vergangener"}}
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 400), rows, s, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("no style")
+	}
+	size := min(st.Detail, st.Role)
+	title := render.Ellipsize("Heute", size, true, 400)
+	x := render.Measure(title, size, true) + max(int(size*0.6), 2)
+
+	wide := render.NewCanvas(400, 40, 4)
+	DrawRow(wide, image.Rect(0, 0, 400, 40), rows[0], st, false)
+	if rowInk(wide, image.Rect(x, 0, 400, 40)) == 0 {
+		t.Error("the note is missing in a wide row")
+	}
+	narrow := render.NewCanvas(70, 40, 4)
+	DrawRow(narrow, image.Rect(0, 0, 70, 40), rows[0], st, false)
+	if rowInk(narrow, image.Rect(x, 0, 70, 40)) > 0 {
+		t.Error("a narrow row cut the note instead of dropping it")
+	}
+}
+
+// rowInk counts the pixels that are not white inside r.
+func rowInk(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != uint8(len(img.Palette)-1) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // TestRowsFixedRole keeps the row role and shortens a long title, for a list
 // that drops optional columns before it shrinks the text.
 func TestRowsFixedRole(t *testing.T) {
@@ -131,6 +195,10 @@ func TestRowsFixedRole(t *testing.T) {
 	}
 	if _, cut := primary(rows[0], st, st.TitleWidth(200)); !cut {
 		t.Error("a title that wide must be shortened at the fixed role")
+	}
+	img := render.NewCanvas(200, 200, 2)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{Fixed: true}); got != 1 {
+		t.Errorf("Rows = %d, want the fixed row", got)
 	}
 }
 

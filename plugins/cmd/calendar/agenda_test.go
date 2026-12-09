@@ -551,7 +551,7 @@ func TestAgendaPastNoteInk(t *testing.T) {
 		{"four levels", 400, 4, false},
 		{"sixteen levels", 400, 16, false},
 		{"one bit", 400, 2, false},
-		{"narrow cell", 10, 4, true},
+		{"narrow cell", 70, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plugin.WidgetRequest{Widget: "agenda",
@@ -689,16 +689,25 @@ func TestAgendaRunningBold(t *testing.T) {
 	base := design.RowSize(area.Dy(), design.NewScale(w.Layout.BodyPx, area.Dy()))
 	rows, size := design.FitRows(area.Dy(), 2, base, max(w.Layout.RulePx, 1))
 	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Layout.RulePx, 1))
-	all, whenW, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
+	all, _, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) != 2 || !all[0].running || all[1].running {
 		t.Fatalf("running flags = %+v", all)
 	}
+	styleRows := make([]design.Row, len(all))
+	for i, l := range all {
+		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when, LeadBold: l.running}
+	}
+	st, ok := design.MeasureRows(area, styleRows, design.NewScale(w.Layout.BodyPx, area.Dy()),
+		design.RowOptions{Role: size, Rule: max(w.Layout.RulePx, 1), Fixed: true})
+	if !ok {
+		t.Fatal("no row style")
+	}
 	// The time column is measured with the bold face of the running line.
-	if !all[0].event || whenW != render.Measure(all[0].when, size, true) || whenW <= render.Measure(all[0].when, size, false) {
-		t.Errorf("time column = %d, running %q bold %d regular %d", whenW, all[0].when,
+	if !all[0].event || st.Lead != render.Measure(all[0].when, size, true) || st.Lead <= render.Measure(all[0].when, size, false) {
+		t.Errorf("time column = %d, running %q bold %d regular %d", st.Lead, all[0].when,
 			render.Measure(all[0].when, size, true), render.Measure(all[0].when, size, false))
 	}
-	textX := area.Min.X + whenW + int(size*0.6)
+	textX := area.Min.X + st.Lead
 	inkRight := func(i int) int {
 		for x := area.Max.X - 1; x >= textX; x-- {
 			for y := area.Min.Y + top + i*rowH; y < area.Min.Y+top+(i+1)*rowH; y++ {
