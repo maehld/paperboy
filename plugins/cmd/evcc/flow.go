@@ -526,6 +526,15 @@ func (e *evcc) kwhShort(v float64) string {
 	return e.num(v, 1) + " kWh"
 }
 
+// flowInk returns the ink of a node. An idle node dims to dark gray on a panel
+// with more than two gray levels; a 1-bit panel keeps it black.
+func flowInk(img *image.Paletted, n *flowNode) color.Color {
+	if n.idle && render.Levels(img.Palette) > 2 {
+		return render.DarkGray
+	}
+	return color.Black
+}
+
 // flowCard draws one node as a rounded card with an icon, label and value.
 // The label uses the Body role, the value the Title role; both shrink only
 // when the card cannot hold them.
@@ -534,16 +543,17 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 	if r.Empty() {
 		return
 	}
+	ink := flowInk(img, n)
 	pad := g.pad
 	rad := math.Min(float64(r.Dy())*0.18, g.radius)
 	fillRoundRect(img, r, rad, color.White)
-	roundFrame(img, r, rad, g.border)
+	roundFrameInk(img, r, rad, g.border, ink)
 	innerH := r.Dy() - 2*pad
 	if innerH <= 0 {
 		return
 	}
 	labelSz, valueSz := flowTextSizes(s, innerH)
-	iw := float64(innerH) * 0.60
+	iw := float64(innerH) * 0.72
 	if iw < 10 || float64(r.Dx()) < iw+3*float64(pad) {
 		iw = 0
 	}
@@ -554,9 +564,9 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 		iconY := float64(r.Min.Y+pad) + (float64(innerH)-iw)/2
 		iconRect := rectAt(float64(r.Min.X+pad), iconY, iw, iw)
 		if n.hasSOC && n.icon == "battery" {
-			drawFlowBattery(img, iconRect, n.soc)
+			drawFlowBattery(img, iconRect, n.soc, ink)
 		} else {
-			drawFlowIcon(img, n.icon, iconRect, color.Black)
+			drawFlowIcon(img, n.icon, iconRect, ink)
 		}
 		tx0 += int(iw) + pad/2
 	}
@@ -565,8 +575,8 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 	tcx := tx0 + textW/2
 	th := labelSz*flowLabelShare + valueSz*flowValueShare
 	top := float64(r.Min.Y+r.Max.Y)/2 - th/2
-	render.Text(img, label, tcx, int(math.Round(top+labelSz*flowLabelShare)), render.Style{Size: labelSz, Shrink: true}, textW, color.Black, render.Center)
-	render.Text(img, n.value, tcx, int(math.Round(top+th)), render.Style{Size: valueSz, Bold: true, Shrink: true}, textW, color.Black, render.Center)
+	render.Text(img, label, tcx, int(math.Round(top+labelSz*flowLabelShare)), render.Style{Size: labelSz, Shrink: true}, textW, ink, render.Center)
+	render.Text(img, n.value, tcx, int(math.Round(top+th)), render.Style{Size: valueSz, Bold: true, Shrink: true}, textW, ink, render.Center)
 }
 
 // flowCardLabel returns the label and its size for a card. A label shrinks by
@@ -615,8 +625,9 @@ func (e *evcc) flowTextRow(img *image.Paletted, n *flowNode, x0, x1 int, s desig
 	if n.short != "" && render.Measure(label, labelSz, false) > labelW && render.Measure(n.short, labelSz, false) <= labelW {
 		label = n.short
 	}
-	render.Text(img, label, x0, int(math.Round(cy+labelSz*0.36)), render.Style{Size: labelSz, Shrink: true}, labelW, color.Black, render.Left)
-	render.Text(img, n.value, x1, int(math.Round(cy+valueSz*0.36)), render.Style{Size: valueSz, Bold: true, Shrink: true}, valueW, color.Black, render.Right)
+	ink := flowInk(img, n)
+	render.Text(img, label, x0, int(math.Round(cy+labelSz*0.36)), render.Style{Size: labelSz, Shrink: true}, labelW, ink, render.Left)
+	render.Text(img, n.value, x1, int(math.Round(cy+valueSz*0.36)), render.Style{Size: valueSz, Bold: true, Shrink: true}, valueW, ink, render.Right)
 }
 
 // fpt is a point with sub-pixel precision.

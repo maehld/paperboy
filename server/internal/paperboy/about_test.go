@@ -35,6 +35,9 @@ func TestAboutPage(t *testing.T) {
 		"SIL OFL 1.1",
 		`<a href="https://erikflowers.github.io/weather-icons/" rel="noreferrer">Weather Icons</a>`,
 		"the pictograms of the weather plugin",
+		"Shopicons",
+		`<a href="https://www.npmjs.com/package/@h2d2/shopicons" rel="noreferrer">Shopicons</a>`,
+		"the icons of the evcc plugin",
 		"golang.org/x/image",
 		"docs/plugins",
 	} {

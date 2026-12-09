@@ -3,14 +3,32 @@ package main
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
+
+	"golang.org/x/image/vector"
 
 	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-// The flow and balance widgets draw their own icons with one stroke width, so
-// the pictograms of a diagram look alike. They are vector shapes, not images.
+// The flow and balance widgets draw the same pictograms. The paths come from
+// the Shopicons set (Apache-2.0) and are filled at the target size, so an icon
+// stays sharp from 20 to 60 pixels and its edges take the gray levels of the
+// panel. icons_gen.go holds the paths; scripts/shopicons regenerates them.
+
+// iconPath is one pictogram in the 48 × 48 space of the Shopicons source.
+type iconPath struct {
+	bounds [4]float32 // min x, min y, max x, max y
+	cmds   []iconCmd
+}
+
+// iconCmd is one absolute path command: M and L use two values, Q four and C
+// six. Z closes the path.
+type iconCmd struct {
+	op byte
+	p  [6]float32
+}
 
 // fillDisc fills a circle.
 func fillDisc(img *image.Paletted, cx, cy, r float64, c color.Color) {
@@ -25,47 +43,6 @@ func fillDisc(img *image.Paletted, cx, cy, r float64, c color.Color) {
 	fillPolygon(img, c, pts...)
 }
 
-// thickLine draws a line of the given thickness between a and b.
-func thickLine(img *image.Paletted, a, b fpt, t float64, c color.Color) {
-	d := unit(sub(b, a))
-	n := fpt{-d.y * t / 2, d.x * t / 2}
-	fillPolygon(img, c, fpt{a.x + n.x, a.y + n.y}, fpt{b.x + n.x, b.y + n.y}, fpt{b.x - n.x, b.y - n.y}, fpt{a.x - n.x, a.y - n.y})
-	fillDisc(img, a.x, a.y, t/2, c)
-	fillDisc(img, b.x, b.y, t/2, c)
-}
-
-// polyline draws connected thick lines.
-func polyline(img *image.Paletted, pts []fpt, t float64, c color.Color) {
-	for i := 0; i+1 < len(pts); i++ {
-		thickLine(img, pts[i], pts[i+1], t, c)
-	}
-}
-
-// ring draws a circle outline.
-func ring(img *image.Paletted, cx, cy, r, t float64, c color.Color) {
-	fillDisc(img, cx, cy, r, c)
-	fillDisc(img, cx, cy, r-t, color.White)
-}
-
-// roundRectPoints walks the outline of a rounded rectangle clockwise.
-func roundRectPoints(r image.Rectangle, rad float64) []fpt {
-	x0, y0 := float64(r.Min.X), float64(r.Min.Y)
-	x1, y1 := float64(r.Max.X), float64(r.Max.Y)
-	rad = math.Min(rad, math.Min((x1-x0)/2, (y1-y0)/2))
-	out := make([]fpt, 0, 36)
-	arc := func(cx, cy, a0 float64) {
-		for i := 0; i <= 8; i++ {
-			a := a0 + float64(i)*math.Pi/2/8
-			out = append(out, fpt{cx + rad*math.Cos(a), cy + rad*math.Sin(a)})
-		}
-	}
-	arc(x1-rad, y0+rad, -math.Pi/2)
-	arc(x1-rad, y1-rad, 0)
-	arc(x0+rad, y1-rad, math.Pi/2)
-	arc(x0+rad, y0+rad, math.Pi)
-	return out
-}
-
 // fillRoundRect fills a rectangle with rounded corners.
 func fillRoundRect(img *image.Paletted, r image.Rectangle, rad float64, c color.Color) {
 	rad = math.Min(rad, math.Min(float64(r.Dx()), float64(r.Dy()))/2)
@@ -77,68 +54,113 @@ func fillRoundRect(img *image.Paletted, r image.Rectangle, rad float64, c color.
 	fillDisc(img, float64(r.Max.X)-rad, float64(r.Max.Y)-rad, rad, c)
 }
 
-// roundFrame draws the outline of a rounded rectangle with thickness t.
-func roundFrame(img *image.Paletted, r image.Rectangle, rad float64, t int) {
-	fillRoundRect(img, r, rad, color.Black)
+// roundFrameInk draws the outline of a rounded rectangle in c. The interior
+// stays white, so a dimmed frame keeps the card's white inside.
+func roundFrameInk(img *image.Paletted, r image.Rectangle, rad float64, t int, c color.Color) {
+	fillRoundRect(img, r, rad, c)
 	inner := image.Rect(r.Min.X+t, r.Min.Y+t, r.Max.X-t, r.Max.Y-t)
 	fillRoundRect(img, inner, math.Max(rad-float64(t), 0), color.White)
 }
 
-// drawFlowBattery draws the state of charge with the shared gauge. The flow
-// shows charging and discharging with its arrows and the power value, so the
-// icon carries no bolt and no level.
-func drawFlowBattery(img *image.Paletted, r image.Rectangle, soc float64) {
+// recolorBlack replaces black ink in r with c. The white gaps of a gauge stay
+// white, so its shape survives on a dimmed card.
+func recolorBlack(img *image.Paletted, r image.Rectangle, c color.Color) {
+	if g := color.GrayModel.Convert(c).(color.Gray); g.Y == 0 {
+		return
+	}
+	r = r.Intersect(img.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if g := color.GrayModel.Convert(img.At(x, y)).(color.Gray); g.Y == 0 {
+				img.Set(x, y, c)
+			}
+		}
+	}
+}
+
+// drawFlowBattery draws the state of charge with the shared gauge in the card's
+// ink. The flow shows charging and discharging with its arrows and the power
+// value, so the icon carries no bolt and no level.
+func drawFlowBattery(img *image.Paletted, r image.Rectangle, soc float64, c color.Color) {
 	s := math.Min(float64(r.Dx()), float64(r.Dy()))
 	if s < 10 {
 		return
 	}
 	body := rectAt(float64(r.Min.X)+s*0.16, float64(r.Min.Y)+s*0.32, s*0.72, s*0.36)
 	design.DrawBattery(img, body, design.Battery{Fraction: soc / 100}, max(1, int(math.Round(s*0.075))))
+	recolorBlack(img, r, c)
 }
 
-// drawFlowIcon draws one pictogram of the diagram. The caller gives the box the
-// icon must fill; the stroke width follows the box, so all icons look alike.
+// drawFlowIcon fills one pictogram into r. The path is scaled into the box,
+// filled with the vector rasterizer and mapped to the palette: a pixel with
+// partial coverage becomes a gray tone on a 4- or 16-level panel and black or
+// white on a 1-bit panel. c is the darkest tone, so an idle card dims the icon.
 func drawFlowIcon(img *image.Paletted, name string, r image.Rectangle, c color.Color) {
-	s := math.Min(float64(r.Dx()), float64(r.Dy()))
-	if s < 10 {
+	p, ok := iconPaths[name]
+	if !ok || r.Empty() {
 		return
 	}
-	x0, y0 := float64(r.Min.X), float64(r.Min.Y)
-	at := func(x, y float64) fpt { return fpt{x0 + x*s, y0 + y*s} }
-	t := math.Max(s*0.075, 1)
-	switch name {
-	case "sun":
-		ring(img, x0+s/2, y0+s/2, s*0.16, t, c)
-		for i := 0; i < 8; i++ {
-			a := float64(i) * math.Pi / 4
-			thickLine(img, at(0.5+0.27*math.Cos(a), 0.5+0.27*math.Sin(a)), at(0.5+0.43*math.Cos(a), 0.5+0.43*math.Sin(a)), t, c)
+	size := min(r.Dx(), r.Dy())
+	if size < 8 {
+		return
+	}
+	bw := float64(p.bounds[2] - p.bounds[0])
+	bh := float64(p.bounds[3] - p.bounds[1])
+	if bw <= 0 || bh <= 0 {
+		return
+	}
+	margin := float64(size) * 0.04
+	scale := (float64(size) - 2*margin) / math.Max(bw, bh)
+	ox := (float64(size)-bw*scale)/2 - float64(p.bounds[0])*scale
+	oy := (float64(size)-bh*scale)/2 - float64(p.bounds[1])*scale
+	s32, ox32, oy32 := float32(scale), float32(ox), float32(oy)
+	at := func(x, y float32) (float32, float32) { return x*s32 + ox32, y*s32 + oy32 }
+
+	var rz vector.Rasterizer
+	rz.Reset(size, size)
+	for _, cmd := range p.cmds {
+		switch cmd.op {
+		case 'M':
+			x, y := at(cmd.p[0], cmd.p[1])
+			rz.MoveTo(x, y)
+		case 'L':
+			x, y := at(cmd.p[0], cmd.p[1])
+			rz.LineTo(x, y)
+		case 'Q':
+			x1, y1 := at(cmd.p[0], cmd.p[1])
+			x, y := at(cmd.p[2], cmd.p[3])
+			rz.QuadTo(x1, y1, x, y)
+		case 'C':
+			x1, y1 := at(cmd.p[0], cmd.p[1])
+			x2, y2 := at(cmd.p[2], cmd.p[3])
+			x, y := at(cmd.p[4], cmd.p[5])
+			rz.CubeTo(x1, y1, x2, y2, x, y)
+		case 'Z':
+			rz.ClosePath()
 		}
-	case "grid":
-		// Pylon: two legs, two crossarms and a rung.
-		thickLine(img, at(0.50, 0.08), at(0.24, 0.90), t, c)
-		thickLine(img, at(0.50, 0.08), at(0.76, 0.90), t, c)
-		thickLine(img, at(0.31, 0.28), at(0.69, 0.28), t, c)
-		thickLine(img, at(0.25, 0.44), at(0.75, 0.44), t, c)
-		thickLine(img, at(0.31, 0.62), at(0.69, 0.62), t*0.8, c)
-		thickLine(img, at(0.50, 0.44), at(0.37, 0.62), t*0.7, c)
-	case "battery":
-		roundFrame(img, rectAt(x0+s*0.16, y0+s*0.32, s*0.64, s*0.36), s*0.08, int(math.Max(t, 1)))
-		render.FillColor(img, rectAt(x0+s*0.80, y0+s*0.43, s*0.08, s*0.14), c)
-		render.FillColor(img, rectAt(x0+s*0.26, y0+s*0.43, s*0.10, s*0.14), c)
-		render.FillColor(img, rectAt(x0+s*0.40, y0+s*0.43, s*0.10, s*0.14), c)
-	case "home":
-		polyline(img, []fpt{at(0.12, 0.48), at(0.50, 0.16), at(0.88, 0.48)}, t, c)
-		polyline(img, []fpt{at(0.24, 0.44), at(0.24, 0.86), at(0.76, 0.86), at(0.76, 0.44)}, t, c)
-		roundFrame(img, rectAt(x0+s*0.43, y0+s*0.60, s*0.14, s*0.26), 0, int(math.Max(t, 1)))
-	case "car":
-		polyline(img, []fpt{at(0.12, 0.66), at(0.17, 0.55), at(0.30, 0.53), at(0.39, 0.38), at(0.61, 0.38), at(0.71, 0.53), at(0.85, 0.56), at(0.88, 0.66)}, t, c)
-		ring(img, x0+s*0.30, y0+s*0.70, s*0.10, t, c)
-		ring(img, x0+s*0.70, y0+s*0.70, s*0.10, t, c)
-		thickLine(img, at(0.42, 0.52), at(0.60, 0.52), t, c)
-	case "hub":
-		// Two triangles form the bolt; fillPolygon only fills convex shapes.
-		fillPolygon(img, c, at(0.64, 0.12), at(0.30, 0.56), at(0.50, 0.56))
-		fillPolygon(img, c, at(0.36, 0.88), at(0.70, 0.44), at(0.50, 0.44))
+	}
+	mask := image.NewAlpha(image.Rect(0, 0, size, size))
+	rz.DrawOp = draw.Src
+	rz.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
+
+	ink := int(color.GrayModel.Convert(c).(color.Gray).Y)
+	levels := render.Levels(img.Palette)
+	x0 := r.Min.X + (r.Dx()-size)/2
+	y0 := r.Min.Y + (r.Dy()-size)/2
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			cov := int(mask.AlphaAt(x, y).A)
+			if cov == 0 {
+				continue
+			}
+			if levels <= 2 {
+				if cov >= 128 {
+					img.Set(x0+x, y0+y, c)
+				}
+				continue
+			}
+			img.Set(x0+x, y0+y, color.Gray{uint8(255 - (255-ink)*cov/255)})
+		}
 	}
 }
 
