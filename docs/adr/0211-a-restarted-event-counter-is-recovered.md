@@ -20,9 +20,10 @@ On 2026-12-09 an E1003 showed exactly this. It booted cold at 06:54:23, and a to
 
 1. **A lower highest ID means a restarted counter.** A request whose highest positive event ID is below `last_event_id` is no retry. Paperboy resets the stored ID, logs a warning and applies the events.
 2. **A retry stays identifiable.** A retry of the applied request carries the stored ID as its highest ID. The firmware never sends an older request after a newer one. A lower highest ID cannot be a retry.
-3. **A touch keeps a button and powercycle reason.** The firmware sets `touch` only when no button press or power cycle named the wake. The `button` rule already existed; the `powercycle` rule is new.
-4. **A dropped repeat is visible.** Paperboy logs every ignored event at debug level. A lockout leaves a trace in the journal.
-5. **The protocol does not change.** The server infers the restart from the request. The firmware change is a bug fix in the touch handler.
+3. **The powercycle reset stays idempotent.** A `powercycle` request resets the stored ID only when it carries no event ID or a lower one. A retry carries the stored ID and stays deduplicated, so a long-lived `powercycle` reason cannot repeat an event.
+4. **A button press and a tap keep a powercycle reason.** The firmware sets `button` or `touch` only when no power cycle named the wake. A tap after a button press keeps `button`.
+5. **A dropped repeat is visible.** Paperboy logs every ignored event at debug level. A lockout leaves a trace in the journal.
+6. **The protocol does not change.** The server infers the restart from the request. The firmware change is a bug fix in the input reasons.
 
 ## Alternatives
 
@@ -35,6 +36,7 @@ On 2026-12-09 an E1003 showed exactly this. It booted cold at 06:54:23, and a to
 
 - A device recovers with its next input after a missed powercycle sync. No second power cycle is needed.
 - A restarted counter can lose one event whose ID equals the stored one. The server cannot tell it from a retry. The next event recovers.
+- A powercycle reason can live through the awake window. The conditional reset keeps a repeated request harmless.
 - A repeat stays harmless. A client with decreasing IDs can move the cursor, but only with its own device key.
 - The firmware images `e1003` and `sticky` rise to 1.9.1 and 2.16.1.
 - The device state keeps its format. The docs change in `docs/design/03-devices.md`.

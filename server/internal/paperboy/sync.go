@@ -159,17 +159,19 @@ func (x *syncSession) apply() {
 
 	var holds []int
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
-	if req.Reason == "powercycle" {
+	highest := highestEventID(req.Events)
+	if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
 		// A power cycle clears the RTC event counter, so the IDs start again
-		// (ADR 0064).
+		// (ADR 0064). A retry of an applied powercycle request carries the
+		// stored ID and keeps the deduplication (ADR 0211).
 		st.LastEventID = 0
 	}
-	// The powercycle sync can be lost: the device may boot without Wi-Fi, the
-	// server may be down, or a touch may name the wake. A request whose highest
-	// ID is below the stored one is no retry of the applied request, whose
-	// highest ID equals it, so the counter restarted. Accept the events instead
-	// of locking the input out for the rest of the session (ADR 0211).
-	if highest := highestEventID(req.Events); highest > 0 && highest < st.LastEventID {
+	// The powercycle sync can be lost: the device may boot without Wi-Fi or the
+	// server may be down. A request whose highest ID is below the stored one is
+	// no retry of the applied request, whose highest ID equals it, so the
+	// counter restarted. Accept the events instead of locking the input out for
+	// the rest of the session (ADR 0211).
+	if highest > 0 && highest < st.LastEventID {
 		slog.Warn("device event counter restarted", "device", d.ID, "reason", req.Reason,
 			"event", highest, "last_event", st.LastEventID)
 		st.LastEventID = 0

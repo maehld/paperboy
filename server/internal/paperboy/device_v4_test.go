@@ -60,6 +60,12 @@ func TestSyncEventIDsAreDeduplicated(t *testing.T) {
 	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 {
 		t.Fatalf("after a power cycle: %+v", st)
 	}
+	// A retry of the powercycle request carries the stored ID. It must not
+	// reset the counter again and page a second time.
+	sendEvents(t, s, dev, "powercycle", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 {
+		t.Fatalf("a repeated powercycle event moved the page: %+v", st)
+	}
 }
 
 // TestSyncRecoversFromARestartedEventCounter covers a device that loses power

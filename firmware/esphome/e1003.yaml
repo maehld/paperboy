@@ -376,7 +376,7 @@ script:
                 ESP_LOGI("paperboy", "touch %d,%d (display %dx%d, rotation %d)", x, y,
                          id(epaper_display)->get_width(), id(epaper_display)->get_height(), pb_rotation);
                 pb_touch(x, y, 1872, 1404);
-                pb_touch_reason(id(wake_reason));
+                pb_input_reason(id(wake_reason), "touch");
             - script.execute: awake_limit
             - if:
                 condition:

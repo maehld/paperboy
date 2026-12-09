@@ -277,7 +277,7 @@ script:
             - lambda: |-
                 pb_touch(x, y, id(epaper_display)->get_native_width(),
                          id(epaper_display)->get_native_height());
-                pb_touch_reason(id(wake_reason));
+                pb_input_reason(id(wake_reason), "touch");
             - script.execute: awake_limit
             - if:
                 condition:
