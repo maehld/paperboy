@@ -97,6 +97,7 @@ func TestPluginDeleteNamesItsUsers(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="delete"`,
+		`class="danger" hidden data-name="weather"`,
 		`data-pages="notes,other (klein),solar"`,
 		`data-plans="tour"`,
 		`src="/ui/dialog.js"`,
@@ -135,5 +136,9 @@ func TestPluginDeleteOnAReadOnlyTree(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.PluginConfigPath("weather")); err != nil {
 		t.Fatalf("the read-only tree lost the file: %v", err)
+	}
+	page := htmlRequest(t, s, "/ui/config/plugins/weather").Body.String()
+	if !strings.Contains(page, `class="danger" hidden disabled data-name="weather"`) {
+		t.Fatalf("the read-only page does not disable Delete:\n%s", page)
 	}
 }

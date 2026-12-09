@@ -37,7 +37,7 @@ const (
 // errConfigReadOnly answers a write to a read-only config directory. v4.1
 // revisits the v4.0 decision: the editor detects the state instead of failing
 // with a file system error (ADR 0184).
-var errConfigReadOnly = errors.New("config/ is read-only on this instance: the manifest and the plugin files cannot be written")
+var errConfigReadOnly = errors.New("config/ is read-only on this instance: the manifest and the plugin files cannot be changed")
 
 // referencePattern matches the pure `${VAR}` form. Such a value is a reference,
 // not a secret, so the editor may show it. A literal or a mixed value stays
