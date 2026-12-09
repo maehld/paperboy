@@ -1,6 +1,5 @@
-# The Sticky variant of the overview: its agenda cell is compact, so the cell
-# picks the compact row role and keeps its rows. The larger panels use the
-# default row role of the cell (ADR 0216).
+# The Sticky variant of the overview: the agenda cell picks its row role from
+# the cell. The larger panels use the default row role of the cell (ADR 0216).
 kind: image
 grid: [6, 7]
 style: { divider: true }

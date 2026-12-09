@@ -1,6 +1,7 @@
 package design
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"math"
@@ -457,6 +458,24 @@ func TestRowsLimitKeepsThePitch(t *testing.T) {
 	if fb[1][0]-fb[0][0] != lb[1][0]-lb[0][0] {
 		t.Errorf("row pitch %d px in the full list and %d px in the limited list",
 			fb[1][0]-fb[0][0], lb[1][0]-lb[0][0])
+	}
+}
+
+// TestRowsLimitLaysOutTheShownRows caps the entries without letting a hidden
+// row change the layout of the shown rows.
+func TestRowsLimitLaysOutTheShownRows(t *testing.T) {
+	s := NewScale(16, 400)
+	rows := []Row{{Title: "One"}, {Title: "Two"}, {Title: "Three", Sub: "summary"}}
+	limited := render.NewCanvas(300, 400, 4)
+	if got := Rows(limited, limited.Rect, rows, s, RowOptions{Limit: 2}); got != 2 {
+		t.Fatalf("limit 2 = %d rows", got)
+	}
+	subset := render.NewCanvas(300, 400, 4)
+	if got := Rows(subset, subset.Rect, rows[:2], s, RowOptions{}); got != 2 {
+		t.Fatalf("two rows = %d rows", got)
+	}
+	if !bytes.Equal(limited.Pix, subset.Pix) {
+		t.Error("a hidden row changed the layout of the shown rows")
 	}
 }
 

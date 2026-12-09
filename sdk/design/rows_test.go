@@ -33,7 +33,7 @@ func TestRowSizeKeepsFourRows(t *testing.T) {
 		{"tiny at 200 %", 127, large, large.Tiny},
 		{"tall cell keeps body", 400, small, small.Body},
 	} {
-		if got := RowSize(tc.height, tc.scale, 1); got != tc.want {
+		if got := RowSize(tc.height, tc.scale, 1, 0); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}
@@ -44,11 +44,38 @@ func TestRowSizeKeepsFourRows(t *testing.T) {
 func TestRowSizeParityAt160(t *testing.T) {
 	small := NewScale(16, 320)
 	large := NewScale(32, 640)
-	if got := RowSize(160, small, 1); got != small.Body {
+	if got := RowSize(160, small, 1, 0); got != small.Body {
 		t.Errorf("160 px at 100 %% = %v, want the body role", got)
 	}
-	if got := RowSize(320, large, 1); got != large.Body {
+	if got := RowSize(320, large, 1, 0); got != large.Body {
 		t.Errorf("160 px at 200 %% = %v, want the body role", got)
+	}
+}
+
+// A meta line takes room, so the role counts it when it keeps four rows.
+func TestRowSizeCountsTheMetaLines(t *testing.T) {
+	s := NewScale(16, 400)
+	for _, tc := range []struct {
+		name   string
+		height int
+		want   float64
+	}{
+		{"body with one meta line", 116, s.Body},
+		{"micro below the body rows", 115, s.Micro},
+		{"micro with one meta line", 96, s.Micro},
+		{"tiny below the micro rows", 95, s.Tiny},
+		{"tiny with one meta line", 88, s.Tiny},
+	} {
+		if got := RowSize(tc.height, s, 1, 1); got != tc.want {
+			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
+		}
+	}
+	// A rule of zero means the one-pixel rule that the lists draw.
+	if got := RowSize(92, s, 0, 0); got != s.Body {
+		t.Errorf("rule 0: %v, want the body role %v", got, s.Body)
+	}
+	if got := RowSize(91, s, 0, 0); got != s.Micro {
+		t.Errorf("rule 0 below four rows: %v, want the micro role %v", got, s.Micro)
 	}
 }
 
@@ -66,7 +93,7 @@ func TestRowSizeCompactCell(t *testing.T) {
 		{"3x7", 400, sticky.Body},
 		{"6x8", 456, sticky.Body},
 	} {
-		if got := RowSize(tc.height, sticky, 1); got != tc.want {
+		if got := RowSize(tc.height, sticky, 1, 0); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}

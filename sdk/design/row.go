@@ -48,9 +48,10 @@ type Row struct {
 
 // RowOptions configures one list. Header draws a header at Detail with a rule.
 // Role overrides the row role; zero takes RowSize from the cell. Limit caps the
-// entries; zero shows all that fit. Limit never changes the role or the row
-// pitch. Mode selects where the dividers sit. Rule is the width of a divider;
-// zero uses one pixel, and RuleNone removes the dividers.
+// entries; zero shows all that fit. The list lays out the entries it shows, so
+// a hidden row does not force a size and the limit adds no row count. Mode
+// selects where the dividers sit. Rule is the width of a divider; zero uses
+// one pixel, and RuleNone removes the dividers.
 type RowOptions struct {
 	Header string
 	Rule   int
@@ -148,7 +149,7 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	rule := max(o.Rule, 1)
 	role := o.Role
 	if role <= 0 {
-		role = RowSize(r.Dy(), s, rule)
+		role = RowSize(r.Dy(), s, rule, rowMetaLines(rows))
 	}
 	st := newRowStyle(r, rows, s, role, rule, !o.Fixed)
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {
@@ -421,10 +422,7 @@ func (st RowStyle) Pitch() int { return st.pitch() }
 
 // pitch is the natural height of one row.
 func (st RowStyle) pitch() int {
-	titleH := int(st.Role * 0.95)
-	metaStep := int(st.Meta * 1.5)
-	content := titleH + st.MetaLines*metaStep + max(st.Rule, 0)
-	return max(RowPitch(st.Role, st.Rule), content)
+	return rowPitch(st.Role, st.Meta, st.Rule, st.MetaLines)
 }
 
 // placeRows distributes n rows over height and centers a short block. A row

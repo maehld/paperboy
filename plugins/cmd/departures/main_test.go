@@ -307,7 +307,7 @@ func TestRender(t *testing.T) {
 // rowLayout returns the rows and text size of a departures list at the shared
 // row role. The cell height adds rows; it does not grow the role beyond Body.
 func rowLayout(avail int, scale design.Scale, rule int) (rows int, size float64) {
-	return design.FitRows(avail, 0, design.RowSize(avail, scale, rule), rule)
+	return design.FitRows(avail, 0, design.RowSize(avail, scale, rule, 0), rule)
 }
 
 func TestRowLayout(t *testing.T) {
@@ -600,7 +600,7 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 	}
 }
 
-// A row needs one Micro row of room, so the same logical cell takes the same
+// A row needs one Tiny row of room, so the same logical cell takes the same
 // branch at 100 % and 200 % (ADR 0208).
 func TestDeparturesTinyRowFits(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")

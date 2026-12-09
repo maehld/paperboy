@@ -22,15 +22,27 @@ const RowMinRows = 4
 
 // RowSize returns the default text size of a list row in a cell of height
 // logical pixels. It takes the largest role that fits RowMinRows rows: Body,
-// then Micro, then Tiny. A taller cell never grows the role beyond Body; it
-// shows more rows. A short cell drops one role to keep the row count.
-func RowSize(height int, s Scale, rule int) float64 {
+// then Micro, then Tiny. It counts the meta lines, so four rows keep their
+// meta. A taller cell never grows the role beyond Body; it shows more rows. A
+// short cell drops one role to keep the row count. A cell too short for four
+// rows at Tiny shows fewer.
+func RowSize(height int, s Scale, rule, metaLines int) float64 {
+	rule = max(rule, 1)
 	for _, role := range [...]float64{s.Body, s.Micro, s.Tiny} {
-		if height >= RowMinRows*RowPitch(role, rule) {
+		if height >= RowMinRows*rowPitch(role, s.Tiny, rule, metaLines) {
 			return role
 		}
 	}
 	return s.Tiny
+}
+
+// rowPitch returns the pitch of a row with this role and its meta lines. It
+// matches RowStyle.pitch.
+func rowPitch(role, meta float64, rule, metaLines int) int {
+	titleH := int(role * 0.95)
+	metaStep := int(meta * 1.5)
+	content := titleH + metaLines*metaStep + max(rule, 0)
+	return max(RowPitch(role, rule), content)
 }
 
 // FitRows fits rows of text into height. A positive want asks for exactly
@@ -81,9 +93,8 @@ func shrinkRow(height int, size float64, rule int) float64 {
 }
 
 // PlaceRows distributes rows over height. It returns the row pitch and the
-// top of the block. Many rows share the height; a block of fewer rows keeps
-// its natural pitch and is centered. More height adds rows, never a taller
-// row.
+// top of the block. Rows keep their natural pitch when they fit; a block with
+// fewer rows is centered. More height adds rows, never a taller row.
 func PlaceRows(height, rows int, size float64, rule int) (rowH, top int) {
 	natural := RowPitch(size, rule)
 	if rows < 1 {

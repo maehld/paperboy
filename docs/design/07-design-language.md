@@ -57,14 +57,15 @@ a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
 `RowSize` selects the row role of a cell. It takes the largest role that fits
-four rows: `Body`, then `Micro`, then `Tiny`
+four rows with their meta lines: `Body`, then `Micro`, then `Tiny`
 ([ADR 0216](../adr/0216-list-rows-use-space-for-more-rows.md)). A taller cell
 keeps `Body` and shows more rows. A short cell drops one role before it shows
-fewer than four. `FitRows` fits rows into a height at that role. The shipped
-lists ask for the rows that fit, not for a count. `PlaceRows` distributes the
-rows. Many rows share the cell height. A block with fewer rows keeps its
-natural pitch and centers. The agenda, the birthdays and the departures use
-these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
+fewer than four. A cell too short for four rows at Tiny shows fewer. `FitRows`
+fits rows into a height at that role. The shipped lists ask for the rows that
+fit, not for a count. `PlaceRows` distributes the rows. Many rows share the
+cell height. A block with fewer rows keeps its natural pitch and centers. The
+agenda, the birthdays and the departures use these helpers
+([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
 row uses the row role of its cell, not one fixed role.
 
@@ -75,7 +76,8 @@ line uses the row role. The meta, summary, note and right detail use `Tiny`.
 The lead and the right column use the row role. A title shrinks to `Micro` when it does not fit;
 the detail and the note drop before the title is shortened. `RowOptions`
 carries the header, the rule, an optional role, a row limit and the rule mode.
-The limit caps the entries; it does not change the role or the row pitch.
+The limit caps the entries. The list lays out the entries it shows. A hidden
+row does not force a size. The limit adds no row count and no text size.
 `Rows` returns the
 number of rows drawn; the plugin reports the rest as `+N more`. A plugin that
 owns its layout, such as the day groups of the agenda, draws one row with
@@ -103,7 +105,7 @@ absolute values of the audit and their class.
 | Raster pixel floor (armory 160 × 120 and 80 × 80 px of inner area) | deliberate pixel floor | A raster image needs a fixed size where it still reads. The text scale does not change it; the floor applies after the padding. |
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
-| `RowMinRows` (4) | count limit | The smallest row count a list keeps. A short cell drops the role before it shows fewer rows. |
+| `RowMinRows` (4) | count limit | The smallest row count a list keeps, with the meta lines. A short cell drops the role before it shows fewer rows. |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |

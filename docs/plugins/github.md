@@ -75,7 +75,7 @@ The open issues, newest first.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) |
-| `limit` | Most issues, `0` (default) shows all that fit |
+| `limit` | Most issues, `0` (default) shows all that fit; the former `count` is now `limit` |
 | `header` | The repository's name above the list |
 | `labels` | Only issues with one of these labels |
 

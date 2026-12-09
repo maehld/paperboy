@@ -53,7 +53,8 @@ The arg `stop` picks one of the configured stops by name (a choice of the
 configured names, no "all"): two widgets on one page may show two stops.
 
 The arg `limit` caps the entries shown; `0` (default) shows all that fit. It
-does not change the row role or the row pitch.
+does not force a row count or a size; the list lays out the entries it shows.
+The former `count` is now `limit`.
 
 The widget is for image displays. Each line shows the line number, the destination, the minutes until departure (a clock time from one hour on; `time`: `auto` (default), `minutes` or `clock`) and the delay as `+N`. Cancelled trips are struck through with „Ausfall“. `header: true` adds the stop name.
 

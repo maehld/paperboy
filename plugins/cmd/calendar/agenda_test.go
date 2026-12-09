@@ -566,7 +566,7 @@ func TestAgendaPastNoteInk(t *testing.T) {
 				t.Fatal(err)
 			}
 			area := img.Rect.Inset(w.Layout.PaddingPx)
-			base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1))
+			base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1), 0)
 			rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 			all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), true), area, size)
 			if len(all) < rows {
@@ -648,7 +648,7 @@ func TestAgendaPastLine(t *testing.T) {
 		return img
 	}
 	area := renderAgenda(4).Rect.Inset(w.Layout.PaddingPx)
-	base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1))
+	base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1), 0)
 	rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 	all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), true), area, size)
 	if len(all) < rows {
@@ -696,7 +696,7 @@ func TestAgendaRunningBold(t *testing.T) {
 		t.Fatal(err)
 	}
 	area := img.Rect.Inset(w.Layout.PaddingPx)
-	base := design.RowSize(area.Dy(), design.NewScale(w.Layout.BodyPx, area.Dy()), max(w.Layout.RulePx, 1))
+	base := design.RowSize(area.Dy(), design.NewScale(w.Layout.BodyPx, area.Dy()), max(w.Layout.RulePx, 1), 0)
 	rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 	all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) < rows {
@@ -885,28 +885,26 @@ func TestAgendaExampleCells(t *testing.T) {
 	}
 }
 
-// The row role follows the cell height in body-text heights: a cell below 7.5
-// times the body text uses the micro role, a taller one the body role. The
-// thresholds are 120 px at a body of 16 px and 240 px at a body of 32 px.
+// The row role follows the cell: it keeps four rows and drops from Body to
+// Micro or Tiny before it shows fewer.
 func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		height   int
 		base     float64
 		wantRows int
-		wantSize float64
 	}{
-		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 4, 0},
-		{"sticky/page", 371, 16 * 236.0 / 72, 4, 0},
-		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 4, 0},
-		{"e1003/uebersicht", 713, 16 * 1.59375 * 227.0 / 72, 6, 0},
+		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 4},
+		{"sticky/page", 371, 16 * 236.0 / 72, 4},
+		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 4},
+		{"e1003/uebersicht", 713, 16 * 1.59375 * 227.0 / 72, 6},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			scale := design.NewScale(c.base, c.height)
-			size := design.RowSize(c.height, scale, 2)
-			rows, got := design.FitRows(c.height, 0, size, 2)
-			if rows != c.wantRows || got != size {
-				t.Errorf("%d rows at %v, want %d at %v", rows, got, c.wantRows, size)
+			size := design.RowSize(c.height, scale, 2, 0)
+			rows, _ := design.FitRows(c.height, 0, size, 2)
+			if rows != c.wantRows {
+				t.Errorf("%d rows at %v, want %d at %v", rows, size, c.wantRows, size)
 			}
 			if rows < 1 {
 				t.Fatal("no rows")
@@ -916,7 +914,7 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 	// A 199 px Sticky cell is too short for four Body rows. It drops to Tiny
 	// and keeps four rows instead of showing three large ones.
 	sticky := design.NewScale(16*236.0/72, 199)
-	if size := design.RowSize(199, sticky, 2); size != sticky.Tiny {
+	if size := design.RowSize(199, sticky, 2, 0); size != sticky.Tiny {
 		t.Errorf("sticky row size %v, want the tiny role %v", size, sticky.Tiny)
 	}
 	rows, size := design.FitRows(199, 0, sticky.Tiny, 2)

@@ -55,7 +55,7 @@ var configKeys = map[string]plugin.Arg{
 	"stops":        {Type: "list", Required: true, Description: "the stops a widget can pick, as {name, stop} entries; a plain string uses itself as the name, and a name or ID is resolved once"},
 	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
 	"directions":   {Type: "list", Description: "only destinations containing one of these words; default all"},
-	"max":          {Type: "int", Default: 8, Description: "most departures shown per stop, 1 to 20"},
+	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
 	"refresh":      {Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
 	"walk_minutes": {Type: "int", Default: 0, Description: "hide departures leaving sooner than this many minutes"},
 }
