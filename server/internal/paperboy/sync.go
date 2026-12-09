@@ -15,20 +15,22 @@ import (
 // and finish stores what the device shows and builds the answer. A field that
 // crosses a phase boundary sits here.
 type syncSession struct {
-	s    *Server
-	cfg  *Config
-	d    *Device
-	st   *deviceState
-	req  *syncRequest
-	now  time.Time
-	opt  syncOptions
-	plan planResolution
+	s          *Server
+	cfg        *Config
+	d          *Device
+	st         *deviceState
+	req        *syncRequest
+	now        time.Time
+	opt        syncOptions
+	plan       planResolution
+	generation uint64
 
 	prevPower, prevCharger, prevLevel string
 	logged                            deviceState
 	powerChanged                      bool
 	stateData                         []byte
 	critical                          bool
+	stale                             bool
 	offer                             *firmwareOffer
 	buttons                           []string
 	input                             bool
@@ -63,15 +65,130 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 		// numbers of the real devices (ADR 0091, 0104).
 		defer s.stats.Start("sync.device:" + d.ID)()
 	}
-	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt}
+	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt, generation: opt.generation}
 	// The plan, its rule and the pages that fit are read before the state lock
 	// (ADR 0138): a slow page file must not block the other devices.
 	x.plan = s.resolvePlan(cfg, d, now, opt.values)
 	x.apply()
+	if x.stale {
+		// The response belongs to a connection the device left with its old
+		// run. Keep it minimal and render no plugins for it (ADR 0211).
+		return staleSyncResponse(cfg, d, x.st, now)
+	}
 	x.persist()
 	x.runWidgetAction()
 	x.render()
 	return x.finish()
+}
+
+// highestEventID returns the highest positive event ID of a request, or 0 when
+// it carries none. The deduplication uses it to tell a restarted counter from a
+// retry: a retry of the request that set last_event_id carries that same ID.
+func highestEventID(events []syncEvent) int64 {
+	var highest int64
+	for _, e := range events {
+		if e.ID > highest {
+			highest = e.ID
+		}
+	}
+	return highest
+}
+
+// applyEventSession folds the session of a request into the device state. It
+// reports whether the request belongs to a run the device already left and
+// whether a new run started. The run counter is monotonic, so a lower session
+// is stale and a higher one resets the event ID. Callers hold the state lock.
+func applyEventSession(st *deviceState, req *syncRequest, device string) (stale, newRun bool) {
+	highest := highestEventID(req.Events)
+	switch {
+	case req.Session == 0:
+		// An older firmware omits the session, or the firmware lost its NVS
+		// counter. Keep the stored session as the floor and infer the restart
+		// from the IDs: a power cycle resets, and a highest ID below the stored
+		// one is no retry of the applied request (ADR 0064, 0211). A recovered
+		// lower counter stays stale; the operator forgets the state or pairs
+		// again.
+		if st.EventSession != 0 && !st.SessionLost {
+			slog.Warn("device session unavailable; using event IDs", "device", device)
+			st.SessionLost = true
+		}
+		if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
+			st.LastEventID = 0
+		}
+		if highest > 0 && highest < st.LastEventID {
+			slog.Warn("device event counter restarted", "device", device, "reason", req.Reason,
+				"event", highest, "last_event", st.LastEventID)
+			st.LastEventID = 0
+		}
+		return false, false
+	case st.EventSession == 0 && st.SessionFloor != 0:
+		// A pairing reset kept the old run as the floor. A lower session is
+		// the reflashed display; an equal or higher one belongs to the old run.
+		if req.Session < st.SessionFloor {
+			slog.Info("device session reset", "device", device, "session", req.Session, "floor", st.SessionFloor)
+			st.EventSession = req.Session
+			st.SessionFloor = 0
+			st.SessionLost = false
+			st.LastEventID = 0
+			return false, true
+		}
+		slog.Info("stale device session", "device", device, "session", req.Session, "floor", st.SessionFloor)
+		return true, false
+	case st.EventSession == 0:
+		// The first sync with a session. The RTC block may be new with this
+		// firmware, so start the event IDs over.
+		slog.Info("device session known", "device", device, "session", req.Session)
+		st.EventSession = req.Session
+		st.SessionLost = false
+		st.LastEventID = 0
+		return false, true
+	case req.Session == st.EventSession:
+		// The same run: the event IDs deduplicate as usual.
+		st.SessionLost = false
+		return false, false
+	case req.Session < st.EventSession:
+		// A run before the current one. The counter only grows, so this is a
+		// late request, not a restart.
+		slog.Info("stale device session", "device", device, "session", req.Session, "current", st.EventSession)
+		return true, false
+	default:
+		// The RTC block and with it the event counter started again.
+		slog.Info("device session changed", "device", device, "session", req.Session, "last_event", st.LastEventID)
+		st.EventSession = req.Session
+		st.SessionLost = false
+		st.LastEventID = 0
+		return false, true
+	}
+}
+
+// staleRequest reports whether a sync already belongs to an old run, so the
+// handler can answer it before it resolves plan values or pages (ADR 0211).
+func staleRequest(st *deviceState, req *syncRequest, generation uint64) bool {
+	if st.Generation != generation {
+		return true
+	}
+	if req.Session == 0 {
+		return false
+	}
+	if st.EventSession == 0 {
+		return st.SessionFloor != 0 && req.Session >= st.SessionFloor
+	}
+	return req.Session < st.EventSession
+}
+
+// staleSyncResponse answers a request from an old run with the last page, so
+// the firmware sees no change and does not download or repaint (ADR 0211).
+func staleSyncResponse(cfg *Config, d *Device, st *deviceState, now time.Time) syncResponse {
+	resp := syncResponse{
+		RefreshS: 60,
+		Sleep:    cfg.power(d, st.ReportedPower) == powerBattery,
+		Time:     now.Unix(),
+		Rotation: cfg.rotation(d),
+	}
+	if st.LastPagePath != "" && st.LastPageHash != "" {
+		resp.Image = &syncImage{Path: st.LastPagePath, Hash: st.LastPageHash}
+	}
+	return resp
 }
 
 // apply folds the request into the state, chooses the page and takes the one
@@ -82,6 +199,25 @@ func (x *syncSession) apply() {
 	s, cfg, d, st, req, now, opt := x.s, x.cfg, x.d, x.st, x.req, x.now, x.opt
 	s.lock("sync.lock")
 	defer s.mu.Unlock()
+	if st.Generation != x.generation {
+		// A pairing rotated the key and started the runs over; this request
+		// belongs to the state before it (ADR 0211).
+		x.stale = true
+		x.power = cfg.power(d, st.ReportedPower)
+		return
+	}
+	// A session names one run of the RTC block and changes with the event
+	// counter (ADR 0211). A late request from an old run is answered without
+	// touching the state, and a new run starts without the old action mode.
+	stale, newRun := applyEventSession(st, req, d.ID)
+	x.stale = stale
+	if newRun {
+		st.Action.close()
+	}
+	if stale {
+		x.power = cfg.power(d, st.ReportedPower)
+		return
+	}
 	// The journal gets one line when the power source or the charger state
 	// changes instead of repeating it on every sync (issue #200).
 	x.prevPower, x.prevCharger = st.ReportedPower, chargerState(*st)
@@ -146,16 +282,13 @@ func (x *syncSession) apply() {
 
 	var holds []int
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
-	if req.Reason == "powercycle" {
-		// A power cycle clears the RTC event counter, so the IDs start again
-		// (ADR 0064).
-		st.LastEventID = 0
-	}
 	for _, e := range req.Events {
 		// A retried sync resends the same event IDs; anything at or below the
 		// last applied ID is a repeat (ADR 0064).
 		if e.ID > 0 {
 			if e.ID <= st.LastEventID {
+				slog.Debug("ignoring repeated event", "device", d.ID,
+					"event", e.ID, "last_event", st.LastEventID)
 				continue
 			}
 			st.LastEventID = e.ID
@@ -309,6 +442,7 @@ func (x *syncSession) finish() syncResponse {
 	s.lock("sync.lock")
 	if st := x.st; st != nil {
 		st.LastPage, st.LastPageKind, st.LastPageHash = x.shownPage, x.shownKind, x.served.hash
+		st.LastPagePath = x.served.path
 		st.LastPages = x.served.pages
 		st.LastPageTime, st.LastRefresh, st.LastInterval = now, int(x.refresh.Seconds()), int(x.served.interval.Seconds())
 		st.LastText = x.served.lines

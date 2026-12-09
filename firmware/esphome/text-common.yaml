@@ -267,7 +267,8 @@ script:
             Content-Type: application/json
           body: !lambda |-
             return "{\"mac\":" + pb_json_string(id(mac)) +
-                   ",\"hardware\":\"${hardware}\",\"firmware\":\"${fw_version}\"}";
+                   ",\"hardware\":\"${hardware}\",\"firmware\":\"${fw_version}\"" +
+                   ",\"session\":" + std::to_string(pb_session) + "}";
           on_response:
             then:
               - lambda: |-

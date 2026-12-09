@@ -39,6 +39,12 @@ type Server struct {
 
 	mu    sync.Mutex
 	state map[string]*deviceState // device key (MAC) → state
+	// deviceLocks serializes the requests of one device state by its MAC key,
+	// so a sync, a text poll, a register and a pairing cannot interleave
+	// (ADR 0211). The map holds one entry per active state and drops it with
+	// the last request, so a forgotten MAC leaves nothing behind.
+	deviceLocks   map[string]*stateLock
+	deviceLocksMu sync.Mutex
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
 	virtual map[string]*deviceState
@@ -648,6 +654,57 @@ func (s *Server) lock(name string) {
 	start := time.Now()
 	s.mu.Lock()
 	s.stats.Observe(name, time.Since(start))
+}
+
+// lockDevice serializes the requests of one device and returns the state
+// generation the request started with. The bearer key names the device before
+// the state lock; a request without a known key fails later and needs no lock.
+// The caller must call the returned function.
+func (s *Server) lockDevice(cfg *Config, r *http.Request) (func(), uint64) {
+	s.mu.Lock()
+	d, st := s.deviceByKeyLocked(r, cfg)
+	s.mu.Unlock()
+	if d == nil || st == nil {
+		return func() {}, 0
+	}
+	return s.lockState(d.stateKey()), st.Generation
+}
+
+// stateLock is the mutex of one device state and the number of requests that
+// hold or wait for it. The count keeps an entry until its last user leaves.
+type stateLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockState serializes the requests of one device state by its MAC key. A
+// request never holds it while it waits for the state lock in the opposite
+// order: device lock first, state lock second.
+func (s *Server) lockState(key string) func() {
+	if key == "" {
+		return func() {}
+	}
+	s.deviceLocksMu.Lock()
+	if s.deviceLocks == nil {
+		s.deviceLocks = map[string]*stateLock{}
+	}
+	lock := s.deviceLocks[key]
+	if lock == nil {
+		lock = &stateLock{}
+		s.deviceLocks[key] = lock
+	}
+	lock.refs++
+	s.deviceLocksMu.Unlock()
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		s.deviceLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(s.deviceLocks, key)
+		}
+		s.deviceLocksMu.Unlock()
+	}
 }
 
 // saveState persists the state of one device; call it without the lock.
