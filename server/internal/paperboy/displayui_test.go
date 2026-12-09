@@ -16,7 +16,6 @@ func TestEditorDisplaysTab(t *testing.T) {
 
 	body := request(t, s, http.MethodGet, "/ui/display-types", nil, nil).Body.String()
 	for _, want := range []string{
-		`<a href="/ui/display-types" class="active" aria-current="page">Display types</a>`,
 		`id="display-table"`, `<a href="/ui/display-types/small">small</a>`, ">40 × 20</td>", "125 ppi", ">4</td>",
 		">20 × 4</td>", "<td data-label=\"Density\">ascii</td>", "New display type",
 		"/ui/display-types/small",
@@ -24,6 +23,9 @@ func TestEditorDisplaysTab(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("displays tab lacks %q:\n%s", want, body)
 		}
+	}
+	if label, active := railEntry(body, "/ui/display-types"); !active || label != "Display types" {
+		t.Fatalf("the rail does not mark Display types:\n%s", body)
 	}
 	if strings.Contains(body, "/ui/display-types/broken") {
 		t.Fatalf("a file that does not parse is offered:\n%s", body)

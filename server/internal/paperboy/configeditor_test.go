@@ -367,11 +367,13 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 		`<form id="manifest-form" method="post" action="/ui/config">`,
 		`<input name="timezone" list="timezones" value="Europe/Berlin"`,
 		`<option value="de" selected>de</option>`,
-		`<a href="/ui/config" class="active" aria-current="page">Manifest</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the page lacks %q:\n%s", want, body)
 		}
+	}
+	if label, active := railEntry(body, "/ui/config"); !active || label != "Manifest" {
+		t.Fatalf("the rail does not mark Manifest:\n%s", body)
 	}
 	for _, unwanted := range []string{`name="yaml"`, `name="mode"`, "<textarea class=\"code\""} {
 		if strings.Contains(body, unwanted) {

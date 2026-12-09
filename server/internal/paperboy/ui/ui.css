@@ -60,9 +60,12 @@ body { margin: 0; font: var(--pb-text-md)/1.4 var(--pb-font-body); background: v
 
 .shell { display: grid; grid-template-columns: var(--pb-rail) minmax(0, 1fr); align-items: start; }
 .rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: .1rem; padding: .9rem .6rem .6rem; border-right: 1px solid var(--pb-hairline); min-height: calc(100dvh - var(--pb-topbar)); }
-.rail a { padding: .35rem .6rem; border-radius: var(--pb-radius-md); color: var(--pb-ink); text-decoration: none; font-size: var(--pb-text-sm); }
+.rail a { display: flex; align-items: center; gap: .55rem; padding: .35rem .6rem; border-radius: var(--pb-radius-md); color: var(--pb-ink); text-decoration: none; font-size: var(--pb-text-sm); }
 .rail a:hover { background: var(--pb-surface-hover); }
+.rail a:hover .rail-icon { color: var(--pb-ink); }
 .rail a.active { background: var(--pb-accent-bg); color: var(--pb-accent); font-weight: 600; }
+.rail a.active .rail-icon { color: inherit; }
+.rail-icon { width: 16px; height: 16px; flex: none; color: var(--pb-ink-muted); }
 .rail-head { padding: .9rem .6rem .25rem; font-size: var(--pb-text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--pb-ink-faint); }
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: .2rem; padding-top: .7rem; border-top: 1px solid var(--pb-hairline); }
 .rail-search { display: flex; align-items: center; gap: .4rem; width: 100%; padding: .3rem .6rem; border: 0; background: none; color: var(--pb-ink-muted); text-align: left; font-size: var(--pb-text-xs); }

@@ -125,10 +125,13 @@ func pageTemplate(name, page string, funcs template.FuncMap) *template.Template 
 
 // navItem is one entry of the rail. A head is a group label and links nowhere.
 // Key marks the active entry, so two entries may share a label (ADR 0152).
+// Icon names the symbol of the type in the sprite of the layout, which prefixes
+// the name with "i-" (issue #656); a head carries none.
 type navItem struct {
 	Key    string
 	Label  string
 	URL    string
+	Icon   string
 	Active bool
 	Head   bool
 }
@@ -153,21 +156,21 @@ func crumbPath(items ...crumb) []crumb {
 // and only one of them may be marked.
 func navFor(section string) []navItem {
 	items := []navItem{
-		{Key: "Overview", Label: "Overview", URL: "/ui"},
-		{Key: "Pages", Label: "Pages", URL: "/ui/pages"},
-		{Key: "Plans", Label: "Plans", URL: "/ui/plans"},
+		{Key: "Overview", Label: "Overview", URL: "/ui", Icon: "overview"},
+		{Key: "Pages", Label: "Pages", URL: "/ui/pages", Icon: "pages"},
+		{Key: "Plans", Label: "Plans", URL: "/ui/plans", Icon: "plans"},
 		{Key: "Configuration", Label: "Configuration", Head: true},
-		{Key: "Manifest", Label: "Manifest", URL: "/ui/config"},
-		{Key: "Plugin config", Label: "Plugins", URL: "/ui/config/plugins"},
-		{Key: "Devices", Label: "Devices", URL: "/ui/devices"},
-		{Key: "Display types", Label: "Display types", URL: "/ui/display-types"},
+		{Key: "Manifest", Label: "Manifest", URL: "/ui/config", Icon: "manifest"},
+		{Key: "Plugin config", Label: "Plugins", URL: "/ui/config/plugins", Icon: "plugins"},
+		{Key: "Devices", Label: "Devices", URL: "/ui/devices", Icon: "devices"},
+		{Key: "Display types", Label: "Display types", URL: "/ui/display-types", Icon: "display-types"},
 		{Key: "System", Label: "System", Head: true},
-		{Key: "Playground", Label: "Playground", URL: "/ui/playground"},
-		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins"},
-		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware"},
-		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance"},
-		{Key: "Stats", Label: "Stats", URL: "/ui/system/stats"},
-		{Key: "About", Label: "About", URL: "/ui/system/about"},
+		{Key: "Playground", Label: "Playground", URL: "/ui/playground", Icon: "playground"},
+		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
+		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
+		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
+		{Key: "Stats", Label: "Stats", URL: "/ui/system/stats", Icon: "stats"},
+		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
 	}
 	for i := range items {
 		items[i].Active = items[i].Key == section
