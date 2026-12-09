@@ -87,9 +87,16 @@ nothing on the controller.
 
 ## Widget `status`
 
-The widget is for image displays. The declared sizes are 2 × 2, 3 × 2 and 6 × 1,
-with a minimum of 120 × 60 px. It shows one large value, the client count, and
-one status line. With `focus: devices` the large value is the device count.
+The widget is for image displays. The declared sizes are 2 × 2, 3 × 2 and 6 × 1.
+The declared 120 × 60 px minimum is advisory; the drawing floors are the hard
+limit. It shows one large value, the client count, and one status line. With
+`focus: devices` the large value is the device count.
+
+The floors apply to the inner rectangle after the padding, in page pixels.
+A stacked tile needs 80 × 32 px and a row 80 × 24 px. At 3.28 a stacked tile
+measures about 110 × 62 px including the padding. The floors describe the
+smallest text and do not grow with `text_scale`
+([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 
 The status line names the most important fact. It shows the name of the first
 offline device, then the number of firmware updates, then the WAN summary
@@ -117,9 +124,11 @@ The WAN summary is the same in both languages. Without data the value is `–`.
 ## Widget `wan`
 
 The widget is for image displays. It shows one status for the whole connection,
-never one row per WAN. The declared sizes are 2 × 2, 3 × 2 and 6 × 1, with a
-minimum of 120 × 60 px. The large value is the latency in milliseconds. The
-provider name sits below it. When the internet test fails the value is `–`.
+never one row per WAN. The declared sizes are 2 × 2, 3 × 2 and 6 × 1, with the
+same advisory 120 × 60 px minimum as `status`. Its drawing floor is the inner
+80 × 24 px of a row, and it applies to the stacked hero too. The large value is
+the latency in milliseconds. The provider name sits below it. When the
+internet test fails the value is `–`.
 
 A note names the failure in the request language: `Internet gestört` when
 `www` is not ok, and `Anschluss gestört` when `wan` is not. The widget needs
