@@ -32,62 +32,50 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	if err != nil {
 		return err
 	}
-	b := img.Bounds()
-	pad := w.Layout.PaddingPx
-	rule := max(w.Layout.RulePx, 1)
-	body := req.TextPx(w)
-	scale := design.NewScale(body, b.Dy()-2*pad)
-	// The rows fill the cell at the page's base text. The count argument stays
-	// as an advanced override and forces that many rows.
-	headSize := scale.Detail
-	top := b.Min.Y + pad
-	left, right := b.Min.X+pad, b.Max.X-pad
-
-	if w.Arg().Bool("header", false) && v.name != "" {
-		render.Text(img, v.header(order), left, top+int(headSize), render.Style{Size: headSize, Bold: true, Shrink: true}, right-left, color.Black, render.Left)
-		top += design.RowPitch(headSize, rule)
-		render.HLine(img, left, top-rule-int(headSize*0.2), right, rule)
-	}
-	avail := b.Max.Y - pad - top
-	// One line at the readability floor must fit. The list itself needs a row
-	// of its smallest body text; see below.
-	if avail < design.RowPitch(render.MinSize, rule) {
+	inner := img.Rect.Inset(w.Layout.PaddingPx)
+	if inner.Empty() {
 		return plugin.TooSmall(w)
 	}
-	want := 0
+	scale := design.NewScale(req.TextPx(w), inner.Dy())
+	rule := max(w.Layout.RulePx, 1)
+	header := ""
+	if w.Arg().Bool("header", false) && v.name != "" {
+		header = v.header(order)
+	}
+	top := design.RowHeader(img, inner, header, scale, rule)
+	area := image.Rect(inner.Min.X, top, inner.Max.X, inner.Max.Y)
+	if area.Empty() {
+		return plugin.TooSmall(w)
+	}
+
+	// The count argument stays an advanced override: it forces the row size for
+	// up to that many rows and caps the list.
+	limit := 0
 	if n := w.Arg().Int("count", 0); n > 0 {
-		want = min(n, p.max)
+		limit = min(n, p.max)
 	}
-	rows, size := rowLayout(avail, scale, rule, want)
+	visible, size := rowLayout(area.Dy(), scale, rule, limit)
+	if visible < 1 {
+		return plugin.TooSmall(w)
+	}
+	role := 0.0
+	if limit > 0 {
+		role = size
+	}
+	// Only the rows that fit take part: a long name below the fold must not
+	// drop the delay or the locality of the visible rows.
 	deps := v.list
-	if len(deps) > rows {
-		deps = deps[:rows]
-	}
-	layoutRows := len(deps)
-	if want > 0 {
-		layoutRows = rows
+	if len(deps) > visible {
+		deps = deps[:visible]
 	}
 	if len(deps) == 0 {
-		rowH, blockTop := design.PlaceRows(avail, 1, size, rule)
-		base := top + blockTop + rowH/2 + int(size*0.36)
-		render.Text(img, p.t("Keine Abfahrten", "No departures"), left, base, render.Style{Size: size, Shrink: true}, right-left, color.Black, render.Left)
+		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
+		base := area.Min.Y + blockTop + rowH/2 + int(size*0.36)
+		render.Text(img, p.t("Keine Abfahrten", "No departures"), area.Min.X, base,
+			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Left)
 		return nil
 	}
-	// The list needs room for one row at the smallest row of the body text, so
-	// a 200 % cell needs twice the room of a 100 % cell and keeps the same
-	// branch (ADR 0208). The empty message above may shrink further.
-	if avail < design.RowPitch(minRowSize(body), rule) {
-		return plugin.TooSmall(w)
-	}
-	rowH, blockTop := design.PlaceRows(avail, layoutRows, size, rule)
-	if len(deps) < layoutRows {
-		// A forced count keeps its slots and centers the short block in them.
-		blockTop += (layoutRows - len(deps)) * rowH / 2
-	}
-	small := delaySize(body, scale, size)
 
-	// Column widths follow the content so that destinations get the rest.
-	lineW, timeW, delayW := 0, 0, 0
 	times := make([]string, len(deps))
 	delays := make([]string, len(deps))
 	full := make([]string, len(deps))
@@ -95,55 +83,44 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	hasDelay := false
 	for i, d := range deps {
 		times[i] = p.timeText(d, req.Now, mode)
-		lineW = max(lineW, render.Measure(d.Line, size, true))
-		timeW = max(timeW, render.Measure(times[i], size, true))
-		delays[i] = delayText(d)
-		if delays[i] != "" && !d.Cancelled {
-			delayW = max(delayW, render.Measure(delays[i], small, true))
+		if delay := delayText(d); delay != "" && !d.Cancelled {
+			delays[i] = delay
 			hasDelay = true
 		}
 		full[i] = v.destination(d, locMode, order)
 		short[i] = v.destination(d, "always", order)
 	}
-	gap := int(size * 0.5)
-	lineW = min(lineW, (right-left)/3)
-	timeW = min(timeW, (right-left)/2)
-	destX := left + lineW + gap
-	timeX := right
-	destEnd := timeX - timeW
-	withDelay := destEnd - gap - delayW - destX
-	withoutDelay := destEnd - gap/2 - destX
-	fit := fitDepartures(full, short, size, body, withDelay, withoutDelay, hasDelay && delayW > 0, locMode != "never")
-	if !fit.delay {
-		delayW = 0
+	rows := func(names []string, withDelays bool) []design.Row {
+		out := make([]design.Row, len(deps))
+		for i, d := range deps {
+			row := design.Row{
+				Lead:      d.Line,
+				Title:     names[i],
+				Right:     times[i],
+				LeadBold:  true,
+				RightBold: true,
+				Strike:    d.Cancelled,
+			}
+			if withDelays && delays[i] != "" {
+				row.RightDetail = delays[i]
+				row.Alarm = true
+			}
+			out[i] = row
+		}
+		return out
 	}
-	destSize := fit.size
-	names := fit.names
-	delayX := timeX - timeW
-	delayEnd := destEnd
-	if delayW > 0 {
-		delayEnd -= gap/2 + delayW
+	opts := design.RowOptions{Rule: rule, Role: role, Limit: limit, Fixed: true}
+	withDelay, ok := design.MeasureRows(area, rows(full, true), scale, opts)
+	if !ok {
+		return plugin.TooSmall(w)
 	}
-	destW := delayEnd - gap/2 - destX
-	for i, d := range deps {
-		y := top + blockTop + i*rowH
-		// The text sits in the middle of its row, so rows of different heights
-		// read as one list.
-		baseline := y + max(rowH-rule, 0)/2 + int(size*0.36)
-		render.Text(img, d.Line, left, baseline, render.Style{Size: size, Bold: true, Shrink: true}, lineW, color.Black, render.Left)
-		dest := render.Ellipsize(names[i], destSize, false, destW)
-		render.TextAt(img, dest, destX, baseline, destSize, false, color.Black, render.Left)
-		if d.Cancelled {
-			tw := min(render.Measure(dest, destSize, false), destW)
-			render.HLine(img, destX, baseline-int(size*0.3), destX+tw, rule)
-		}
-		if delayW > 0 && !d.Cancelled {
-			render.Text(img, delays[i], delayX-gap/2, baseline, render.Style{Size: small, Bold: true}, delayW, color.Black, render.Right)
-		}
-		render.Text(img, times[i], timeX, baseline, render.Style{Size: size, Bold: true, Shrink: true}, timeW, color.Black, render.Right)
-		if i < len(deps)-1 {
-			render.HLine(img, left, y+rowH-rule, right, rule)
-		}
+	withoutDelay, ok := design.MeasureRows(area, rows(full, false), scale, opts)
+	if !ok {
+		return plugin.TooSmall(w)
+	}
+	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, locMode != "never", area.Dx())
+	if design.Rows(img, area, rows(names, useDelay), scale, opts) == 0 {
+		return plugin.TooSmall(w)
 	}
 	return nil
 }
@@ -246,33 +223,6 @@ func (v *stopView) destination(d departure, mode, order string) string {
 	return stop + ", " + city
 }
 
-const (
-	// minRowShare is the smallest row text as a share of the body text. At a
-	// body of 16 px it is the 6 px readability floor, so a 200 % cell keeps the
-	// same smallest row as a 100 % cell (ADR 0208).
-	minRowShare = 6.0 / 16.0
-	// delayShare is the delay text as a share of the body text, below the row
-	// text.
-	delayShare = 0.35
-	// minDestScale is how far a destination may shrink before it is
-	// ellipsized.
-	minDestScale = 0.8
-)
-
-// minRowSize is the smallest text a row of the list draws. It follows the body
-// text, so the same logical cell keeps the row role at 100 % and 200 %. Only a
-// body below the 16 px base keeps render.MinSize, the readability floor.
-func minRowSize(body float64) float64 {
-	return max(body*minRowShare, render.MinSize)
-}
-
-// delaySize is the text size of the delay column. It follows the body text
-// below the row text; the type scale keeps the row size and Tiny at the
-// readability floor.
-func delaySize(body float64, scale design.Scale, row float64) float64 {
-	return max(min(scale.Tiny, row), body*delayShare)
-}
-
 // rowLayout returns the rows and text size of a departures list of avail
 // pixels. Without count the list fills the cell at the row role of the cell;
 // count forces that many rows and shrinks the text until they fit.
@@ -280,33 +230,20 @@ func rowLayout(avail int, scale design.Scale, rule, count int) (rows int, size f
 	return design.FitRows(avail, count, design.RowSize(avail, scale), rule)
 }
 
-// departuresFit is the destination text and the delay column of a list.
-type departuresFit struct {
-	names []string
-	size  float64
-	delay bool
-}
-
-// fitDepartures chooses what the rows show. The delay drops first, then the
-// locality of the destination, unless locality never asked to keep it. Only
-// when both are gone does a name shrink and end in an ellipsis. withDelay and
-// withoutDelay are the destination widths with and without the delay column;
-// body is the page's base text size, which sets the destination floor.
-func fitDepartures(full, short []string, size, body float64, withDelay, withoutDelay int, hasDelay, dropLocality bool) departuresFit {
-	if hasDelay && destinationsFit(full, size, withDelay) {
-		return departuresFit{names: full, size: size, delay: true}
+// chooseDepartures picks the delay and the destination names. The delay drops
+// first, then the locality of the destination, unless locality never asked to
+// keep it. A name that still does not fit is shortened by the row.
+func chooseDepartures(withDelay, withoutDelay design.RowStyle, full, short []string, hasDelay, dropLocality bool, width int) ([]string, bool) {
+	if hasDelay && destinationsFit(full, withDelay.Role, withDelay.TitleWidth(width)) {
+		return full, true
 	}
-	if destinationsFit(full, size, withoutDelay) {
-		return departuresFit{names: full, size: size}
+	if destinationsFit(full, withoutDelay.Role, withoutDelay.TitleWidth(width)) {
+		return full, false
 	}
-	names := full
 	if dropLocality {
-		if destinationsFit(short, size, withoutDelay) {
-			return departuresFit{names: short, size: size}
-		}
-		names = short
+		return short, false
 	}
-	return departuresFit{names: names, size: destinationSize(names, size, body, withoutDelay)}
+	return full, false
 }
 
 // destinationsFit reports whether every name fits the width at size.
@@ -317,23 +254,6 @@ func destinationsFit(names []string, size float64, width int) bool {
 		}
 	}
 	return true
-}
-
-// destinationSize is the one font size for all destinations of a widget: the
-// smallest any of them needs to fit width, but not below minDestScale of
-// size. The floor never falls below the smallest row of the body text, so a
-// 200 % cell keeps the same share (ADR 0208). Names still too long are
-// ellipsized at that size. It runs after the delay and the locality have
-// dropped.
-func destinationSize(names []string, size, body float64, width int) float64 {
-	floor := max(size*minDestScale, minRowSize(body))
-	s := size
-	for _, n := range names {
-		for s > floor && render.Measure(n, s, false) > width {
-			s = max(s-0.5, floor)
-		}
-	}
-	return s
 }
 
 // splitLocality splits EFA's "City, Stop" into its two parts. Without a

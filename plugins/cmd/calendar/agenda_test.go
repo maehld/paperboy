@@ -546,13 +546,12 @@ func TestAgendaPastNoteInk(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		width, levels int
-		want          color.Color
 		absent        bool
 	}{
-		{"four levels", 400, 4, render.DarkGray, false},
-		{"sixteen levels", 400, 16, render.DarkGray, false},
-		{"one bit", 400, 2, render.Black, false},
-		{"narrow cell", 70, 4, nil, true},
+		{"four levels", 400, 4, false},
+		{"sixteen levels", 400, 16, false},
+		{"one bit", 400, 2, false},
+		{"narrow cell", 70, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plugin.WidgetRequest{Widget: "agenda",
@@ -567,23 +566,48 @@ func TestAgendaPastNoteInk(t *testing.T) {
 			base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()))
 			rows, size := design.FitRows(area.Dy(), 2, base, max(w.Layout.RulePx, 1))
 			rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Layout.RulePx, 1))
+			st, ok := design.MeasureRows(area, []design.Row{{Heading: true}, {Lead: "09:00"}},
+				design.NewScale(16, area.Dy()), design.RowOptions{Role: size, Rule: max(w.Layout.RulePx, 1), Fixed: true})
+			if !ok {
+				t.Fatal("no row style")
+			}
+			headSize := min(st.Detail, st.Role)
 			today := midnight(p.now.In(p.loc))
-			x := area.Min.X + render.Measure(p.dayLabel(today, today), size, true) + int(size*0.6)
+			head := render.Ellipsize(p.dayLabel(today, today), headSize, true, area.Dx())
+			x := area.Min.X + render.Measure(head, headSize, true) + max(int(headSize*0.6), 2)
+			if x >= area.Max.X {
+				if !tc.absent {
+					t.Errorf("note starts at %d, beyond the row at %d", x, area.Max.X)
+				}
+				return
+			}
 			note := image.Rect(x, area.Min.Y+top, area.Max.X, area.Min.Y+top+rowH)
 			if tc.absent {
-				if hasInk(img, note, render.DarkGray) || hasInk(img, note, render.Black) {
+				if hasAnyInk(img, note) {
 					t.Error("a narrow cell drew the note")
 				}
 				return
 			}
-			if !hasInk(img, note, tc.want) {
-				t.Errorf("note missing in %v", tc.want)
+			if !hasAnyInk(img, note) {
+				t.Error("note missing")
 			}
 			if tc.levels >= 4 && hasInk(img, note, render.Black) {
 				t.Error("note is black, want the secondary ink")
 			}
 		})
 	}
+}
+
+// hasAnyInk reports whether r holds a pixel that is not white.
+func hasAnyInk(img *image.Paletted, r image.Rectangle) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.At(x, y) != render.White {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasInk reports whether r holds a pixel of the given tone.
@@ -620,37 +644,28 @@ func TestAgendaPastLine(t *testing.T) {
 	base := design.RowSize(area.Dy(), design.NewScale(16, area.Dy()))
 	rows, size := design.FitRows(area.Dy(), 3, base, max(w.Layout.RulePx, 1))
 	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Layout.RulePx, 1))
-	baseline := func(i int) int { return area.Min.Y + top + i*rowH + rowH/2 + int(size*0.36) }
-	whenW := min(render.Measure("09:00", size, false), area.Dx()/2)
-	x := area.Min.X + whenW + int(size*0.6)/2
-	y := baseline(1) - int(math.Round(size*0.28))
-	title := func(i int) image.Rectangle {
-		return image.Rect(area.Min.X+whenW+int(size*0.6), area.Min.Y+top+i*rowH+rowH/4, area.Max.X, area.Min.Y+top+(i+1)*rowH)
+	row := func(i int) image.Rectangle {
+		return image.Rect(area.Min.X, area.Min.Y+top+i*rowH, area.Max.X, area.Min.Y+top+(i+1)*rowH)
 	}
 	all, _, _ := p.agendaLayout(3, p.agendaArgs(w.Arg(), true), area, size)
 	if len(all) != 3 || !all[1].past || all[1].running || all[2].past {
 		t.Fatalf("past lines = %+v", all)
 	}
 
-	// Four levels: gray ink and no strike. The upcoming line stays black.
+	// Four levels: gray ink and no black. The upcoming line stays black.
 	gray := renderAgenda(4)
-	if c := gray.At(x, y); c != render.White {
-		t.Errorf("gray past line at (%d,%d) = %v, want no strike", x, y, c)
-	}
-	if !hasInk(gray, title(1), render.DarkGray) || hasInk(gray, title(1), render.Black) {
+	if !hasInk(gray, row(1), render.DarkGray) || hasInk(gray, row(1), render.Black) {
 		t.Error("past line is not gray")
 	}
-	if !hasInk(gray, title(2), render.Black) {
+	if !hasInk(gray, row(2), render.Black) {
 		t.Error("upcoming line is not black")
 	}
 
-	// One bit: no gray, so the strike marks the past line.
+	// One bit: no gray, so the row draws black and the row component strikes
+	// it (see TestRowsMutedStrikesOnOneBit).
 	mono := renderAgenda(2)
-	if c := mono.At(x, y); c != render.Black {
-		t.Errorf("strike at (%d,%d) = %v, want black", x, y, c)
-	}
-	if c := mono.At(x, baseline(2)-int(math.Round(size*0.28))); c != render.White {
-		t.Errorf("upcoming line at (%d,%d) = %v, want white", x, baseline(2)-int(math.Round(size*0.28)), c)
+	if !hasInk(mono, row(1), render.Black) {
+		t.Error("one-bit past line drew nothing")
 	}
 }
 
@@ -674,16 +689,25 @@ func TestAgendaRunningBold(t *testing.T) {
 	base := design.RowSize(area.Dy(), design.NewScale(w.Layout.BodyPx, area.Dy()))
 	rows, size := design.FitRows(area.Dy(), 2, base, max(w.Layout.RulePx, 1))
 	rowH, top := design.PlaceRows(area.Dy(), rows, size, max(w.Layout.RulePx, 1))
-	all, whenW, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
+	all, _, _ := p.agendaLayout(2, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) != 2 || !all[0].running || all[1].running {
 		t.Fatalf("running flags = %+v", all)
 	}
+	styleRows := make([]design.Row, len(all))
+	for i, l := range all {
+		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when, LeadBold: l.running}
+	}
+	st, ok := design.MeasureRows(area, styleRows, design.NewScale(w.Layout.BodyPx, area.Dy()),
+		design.RowOptions{Role: size, Rule: max(w.Layout.RulePx, 1), Fixed: true})
+	if !ok {
+		t.Fatal("no row style")
+	}
 	// The time column is measured with the bold face of the running line.
-	if !all[0].event || whenW != render.Measure(all[0].when, size, true) || whenW <= render.Measure(all[0].when, size, false) {
-		t.Errorf("time column = %d, running %q bold %d regular %d", whenW, all[0].when,
+	if !all[0].event || st.Lead != render.Measure(all[0].when, size, true) || st.Lead <= render.Measure(all[0].when, size, false) {
+		t.Errorf("time column = %d, running %q bold %d regular %d", st.Lead, all[0].when,
 			render.Measure(all[0].when, size, true), render.Measure(all[0].when, size, false))
 	}
-	textX := area.Min.X + whenW + int(size*0.6)
+	textX := area.Min.X + st.Lead
 	inkRight := func(i int) int {
 		for x := area.Max.X - 1; x >= textX; x-- {
 			for y := area.Min.Y + top + i*rowH; y < area.Min.Y+top+(i+1)*rowH; y++ {

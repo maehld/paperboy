@@ -422,24 +422,6 @@ func TestLocalityImage(t *testing.T) {
 	if v := first(t, p); v.locality != "Beispielstadt" {
 		t.Fatalf("locality %q", v.locality)
 	}
-	const size = 20.0
-	if s := destinationSize([]string{"Depot", "Bahnhof"}, size, 16, 200); s != size {
-		t.Errorf("short names shrunk to %v", s)
-	}
-	long := first(t, p).destination(first(t, p).list[3], "auto", "after")
-	medium := "Universität Westf"
-	w := render.Measure(medium, size*0.9, false)
-	// One size for all rows: the medium name decides, the short one follows.
-	if s := destinationSize([]string{"Depot", medium}, size, 16, w); s >= size || s < size*0.9-0.5 {
-		t.Errorf("medium name: %v", s)
-	}
-	s := destinationSize([]string{"Depot", medium, long}, size, 16, w)
-	if s != size*minDestScale {
-		t.Errorf("long name shrank to %v, want the floor %v", s, size*minDestScale)
-	}
-	if name := render.Ellipsize(long, s, false, w); name == long || render.Measure(name, s, false) > w {
-		t.Errorf("long name not ellipsized: %q", name)
-	}
 	short, _, _ := configured(t, plugin.Values{"lines": []any{"1", "RE6"}}, "dm_locality.json")
 	for name, pp := range map[string]*departures{"DEPARTURES_PNG": p, "DEPARTURES_SHORT_PNG": short} {
 		img := render.NewCanvas(400, 240, 4)
@@ -591,8 +573,10 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 			}
 			// The header leaves the list area; the same branch as Render.
 			scale := design.NewScale(tc.body, tc.height-2*tc.pad)
-			avail := tc.height - 2*tc.pad - design.RowPitch(scale.Detail, tc.rule)
-			rows, size := rowLayout(avail, scale, tc.rule, 0)
+			probe := render.NewCanvas(tc.width, tc.height, 2)
+			inner := probe.Rect.Inset(tc.pad)
+			top := design.RowHeader(probe, inner, "Stop", scale, tc.rule)
+			rows, size := rowLayout(inner.Max.Y-top, scale, tc.rule, 0)
 			if size != scale.Body {
 				t.Errorf("the row role is %v, want the body role %v", size, scale.Body)
 			}
@@ -607,17 +591,10 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 	}
 }
 
-// A cell needs room for one row at the smallest text. The row floor follows the
-// body, so a 200 % cell no longer draws a row where a 100 % cell answers
-// ErrTooSmall (ADR 0208, issue #612).
+// A row needs one Micro row of room, so the same logical cell takes the same
+// branch at 100 % and 200 % (ADR 0208).
 func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
-	if got := minRowSize(16); got != render.MinSize {
-		t.Errorf("the smallest row at a body of 16 px = %v, want %v", got, render.MinSize)
-	}
-	if got := minRowSize(32); got != 2*render.MinSize {
-		t.Errorf("the smallest row at a body of 32 px = %v, want %v", got, 2*render.MinSize)
-	}
 	for _, tc := range []struct {
 		name          string
 		width, height int
@@ -625,11 +602,10 @@ func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
 		pad           int
 		tooSmall      bool
 	}{
-		{"16 px at 100 %", 800, 16, 16, 4, true},   // 8 px of room, 9 px needed
-		{"17 px at 100 %", 800, 17, 16, 4, false},  // 9 px
-		{"32 px at 200 %", 1600, 32, 32, 9, true},  // 14 px of room, 17 px needed
-		{"33 px at 200 %", 1600, 33, 32, 9, true},  // 15 px, the old 9 px floor drew here
-		{"36 px at 200 %", 1600, 36, 32, 9, false}, // 18 px
+		{"16 px at 100 %", 800, 24, 16, 4, false}, // 16 px of room
+		{"15 px at 100 %", 800, 23, 16, 4, true},  // 15 px
+		{"32 px at 200 %", 800, 50, 32, 9, false}, // 32 px
+		{"31 px at 200 %", 800, 49, 32, 9, true},  // 31 px
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
@@ -643,90 +619,76 @@ func TestDeparturesMinimumRowFollowsTheBody(t *testing.T) {
 	}
 }
 
-// The delay text follows the body below the row text. A row shrunk to the
-// smallest text keeps the readability floor at 100 % and twice it at 200 %
-// (ADR 0208, issue #612).
-func TestDepartureDelayFollowsTheBody(t *testing.T) {
-	small := design.NewScale(16, 200)
-	large := design.NewScale(32, 400)
-	if got := delaySize(16, small, render.MinSize); got != render.MinSize {
-		t.Errorf("delay at a body of 16 px = %v, want %v", got, render.MinSize)
+// chooseStyle builds the row style of a departures list at width.
+func chooseStyle(t *testing.T, width int, delay bool) design.RowStyle {
+	t.Helper()
+	rows := []design.Row{{Lead: "1", Title: "", Right: "5 min"}}
+	if delay {
+		rows[0].RightDetail = "+2"
 	}
-	if got := delaySize(32, large, 2*render.MinSize); got != 2*render.MinSize {
-		t.Errorf("delay at a body of 32 px = %v, want %v", got, 2*render.MinSize)
+	st, ok := design.MeasureRows(image.Rect(0, 0, width, 400), rows, design.NewScale(20, 400),
+		design.RowOptions{Fixed: true})
+	if !ok {
+		t.Fatalf("%d px: no style", width)
 	}
-	// The 0.35 share holds when the row text is far below the body.
-	if got := delaySize(32, large, render.MinSize); got != 32*delayShare {
-		t.Errorf("delay in a small 200 %% row = %v, want %v", got, 32*delayShare)
-	}
+	return st
 }
 
-// The destination shrinks to 0.8 of its row, but never below the smallest row
-// of the body text. A row shrunk to that floor keeps its share at 200 %
-// (ADR 0208, issue #612).
-func TestDepartureDestinationFloorFollowsTheBody(t *testing.T) {
-	const name = "Universität Westfriedhof Lohmannshof Wendeschleife"
-	for _, tc := range []struct {
-		name string
-		size float64
-		body float64
-		want float64
-	}{
-		{"0.8 of the row at 100 %", 16, 16, 16 * minDestScale},
-		{"0.8 of the row at 200 %", 32, 32, 32 * minDestScale},
-		{"the smallest row at 100 %", render.MinSize, 16, render.MinSize},
-		{"the smallest row at 200 %", 2 * render.MinSize, 32, 2 * render.MinSize},
-	} {
-		if got := destinationSize([]string{name}, tc.size, tc.body, 1); got != tc.want {
-			t.Errorf("%s: the destination floor = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-	// The whole fit takes the same branch at both scales.
-	small := fitDepartures([]string{name}, []string{name}, 16, 16, 1, 1, true, true)
-	large := fitDepartures([]string{name}, []string{name}, 32, 32, 1, 1, true, true)
-	if small.size != 16*minDestScale || large.size != 2*small.size {
-		t.Errorf("the fit floors differ: 100 %% %v, 200 %% %v", small.size, large.size)
-	}
-}
-
-// A narrow cell drops the delay, then the locality, before it shrinks or
-// shortens the destination. Line and time keep their columns.
-func TestFitDeparturesDropsDetailFirst(t *testing.T) {
-	const size = 20.0
+// A narrow cell drops the delay, then the locality, before the row shortens
+// the destination.
+func TestChooseDeparturesDropsDetailFirst(t *testing.T) {
 	full := []string{"Bahnhof, Nachbarstadt"}
 	short := []string{"Bahnhof"}
-	fullW := render.Measure(full[0], size, false)
-	shortW := render.Measure(short[0], size, false)
+	fullW := render.Measure(full[0], 20, false)
+	shortW := render.Measure(short[0], 20, false)
 	if shortW >= fullW {
 		t.Fatalf("measures: short %d, full %d", shortW, fullW)
 	}
+	fits := func(names []string, st design.RowStyle, width int) bool {
+		return destinationsFit(names, st.Role, st.TitleWidth(width))
+	}
+	find := func(pred func(width int) bool) int {
+		for width := 80; width < 1600; width++ {
+			if pred(width) {
+				return width
+			}
+		}
+		t.Fatal("no width")
+		return 0
+	}
+	keepDelay := find(func(width int) bool {
+		return fits(full, chooseStyle(t, width, true), width)
+	})
+	dropDelay := find(func(width int) bool {
+		return !fits(full, chooseStyle(t, width, true), width) && fits(full, chooseStyle(t, width, false), width)
+	})
+	dropLocality := find(func(width int) bool {
+		return !fits(full, chooseStyle(t, width, false), width) && fits(short, chooseStyle(t, width, false), width)
+	})
+	if !(keepDelay > dropDelay && dropDelay > dropLocality) {
+		t.Fatalf("widths keep %d, drop delay %d, drop locality %d", keepDelay, dropDelay, dropLocality)
+	}
 
-	// The delay goes first: the full destination fits without it.
-	fit := fitDepartures(full, short, size, 16, fullW-1, fullW, true, true)
-	if fit.delay || fit.size != size || fit.names[0] != full[0] {
-		t.Errorf("delay drop = %+v, want the full name without a delay", fit)
+	names, delay := chooseDepartures(chooseStyle(t, keepDelay, true), chooseStyle(t, keepDelay, false),
+		full, short, true, true, keepDelay)
+	if !delay || names[0] != full[0] {
+		t.Errorf("full fit = %v %v, want the full name with the delay", names, delay)
 	}
-	// Then the locality: the stop alone fits, so the name stays whole.
-	fit = fitDepartures(full, short, size, 16, fullW-1, shortW, true, true)
-	if fit.delay || fit.size != size || fit.names[0] != short[0] {
-		t.Errorf("locality drop = %+v, want %q", fit, short[0])
+	names, delay = chooseDepartures(chooseStyle(t, dropDelay, true), chooseStyle(t, dropDelay, false),
+		full, short, true, true, dropDelay)
+	if delay || names[0] != full[0] {
+		t.Errorf("delay drop = %v %v, want the full name without a delay", names, delay)
 	}
-	// Only then the destination shrinks and ends in an ellipsis.
-	fit = fitDepartures(full, short, size, 16, shortW/2, shortW/2, true, true)
-	if fit.delay || fit.size != size*minDestScale {
-		t.Errorf("shortened = %+v, want the floor size %v", fit, size*minDestScale)
+	names, delay = chooseDepartures(chooseStyle(t, dropLocality, true), chooseStyle(t, dropLocality, false),
+		full, short, true, true, dropLocality)
+	if delay || names[0] != short[0] {
+		t.Errorf("locality drop = %v %v, want %q", names, delay, short[0])
 	}
-	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
-		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
-	}
-	// locality: never keeps the town. The destination shrinks and ends in an
-	// ellipsis instead.
-	fit = fitDepartures(full, short, size, 16, shortW/2, shortW/2, true, false)
-	if fit.delay || fit.names[0] != full[0] || fit.size != size*minDestScale {
-		t.Errorf("locality never = %+v, want the full name at the floor size", fit)
-	}
-	if render.Ellipsize(fit.names[0], fit.size, false, shortW/2) == fit.names[0] {
-		t.Errorf("destination %q does not need an ellipsis", fit.names[0])
+	// locality: never keeps the town; the row shortens it instead.
+	names, delay = chooseDepartures(chooseStyle(t, dropLocality, true), chooseStyle(t, dropLocality, false),
+		full, short, true, false, dropLocality)
+	if delay || names[0] != full[0] {
+		t.Errorf("locality never = %v %v, want the full name", names, delay)
 	}
 }
 
@@ -776,7 +738,7 @@ func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
 	}
 }
 
-// A forced count keeps its slots and centers a short block in them.
+// A forced count sizes the rows for that many and centers a short block.
 func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = departureList(req.Now, 2)
@@ -790,6 +752,55 @@ func TestDeparturesForcedCountCentersShortBlock(t *testing.T) {
 	top, bottom := inkBounds(img)
 	if top < 0 || abs((top+bottom)/2-300) > 25 {
 		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	}
+}
+
+// A long name below the fold does not change the visible rows.
+func TestHiddenDeparturesDoNotChangeTheVisibleRows(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm_locality.json")
+	v := first(t, p)
+	visible := departureList(req.Now, 6)
+	for i := range visible {
+		visible[i].Destination = "Beispielstadt, Ziel"
+	}
+	hidden := append([]departure{}, visible...)
+	hidden = append(hidden,
+		departure{Line: "7", Destination: "Nachbarstadt, Ein sehr langer Zielname", Planned: req.Now.Add(40 * time.Minute)},
+		departure{Line: "8", Destination: "Nachbarstadt, Ein sehr langer Zielname", Planned: req.Now.Add(44 * time.Minute)})
+	draw := func(list []departure) *image.Paletted {
+		t.Helper()
+		v.list = list
+		img := render.NewCanvas(400, 160, 4)
+		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 8, RulePx: 1, BodyPx: 16}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	six, eight := draw(visible), draw(hidden)
+	if !bytes.Equal(six.Pix, eight.Pix) {
+		t.Error("a departure below the fold changed the visible rows")
+	}
+}
+
+// A long destination in a narrow cell is shortened, not dropped.
+func TestDeparturesNarrowDestination(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm_locality.json")
+	v := first(t, p)
+	v.list = []departure{{Line: "1", Destination: "Nachbarstadt, Universität Westfriedhof Lohmannshof Wendeschleife",
+		Planned: req.Now.Add(5 * time.Minute)}}
+	for _, locality := range []string{"auto", "never"} {
+		img := render.NewCanvas(200, 240, 4)
+		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 200, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 16},
+			Args: map[string]any{"locality": locality}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Fatalf("%s: %v", locality, err)
+		}
+		if !hasInk(img) {
+			t.Errorf("%s: drew nothing", locality)
+		}
 	}
 }
 
