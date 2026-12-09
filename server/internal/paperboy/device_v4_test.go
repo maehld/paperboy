@@ -62,6 +62,32 @@ func TestSyncEventIDsAreDeduplicated(t *testing.T) {
 	}
 }
 
+// TestSyncRecoversFromARestartedEventCounter covers a device that loses power
+// while its powercycle sync is lost, e.g. because it booted without Wi-Fi or a
+// touch named the wake. Its IDs start below the stored high-water mark again,
+// and the server must apply them instead of dropping all input (issue #666).
+func TestSyncRecoversFromARestartedEventCounter(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	for id := int64(1); id <= 3; id++ {
+		sendEvents(t, s, dev, "button", syncEvent{ID: id, Type: "button", Button: buttonNext})
+	}
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 3 {
+		t.Fatalf("before the restart: %+v", st)
+	}
+	// A retry of the applied request carries the stored ID and stays a repeat.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 3, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 3 {
+		t.Fatalf("a repeated event moved the page: %+v", st)
+	}
+	// The restarted counter sends ID 1 with a reason that is not powercycle.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 {
+		t.Fatalf("after the restarted counter: %+v", st)
+	}
+}
+
 func TestSyncAcceptsMenuAndResultReasons(t *testing.T) {
 	for _, reason := range []string{"menu", "result"} {
 		if err := (&syncRequest{Reason: reason}).validate(); err != nil {

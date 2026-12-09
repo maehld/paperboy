@@ -297,6 +297,16 @@ template<typename D> inline void pb_rotate_display(D &it, int built_deg) {
   }
 }
 
+// pb_touch_reason lets a touch name its wake. A button press and a power cycle
+// keep their reason: the server resets the device's event counter only on a
+// power cycle (ADR 0064), and a touch that overwrote it would make the server
+// drop every later event (ADR 0211).
+inline void pb_touch_reason(std::string &reason) {
+  if (reason != "button" && reason != "powercycle") {
+    reason = "touch";
+  }
+}
+
 // One contact is one event. The panel reports a position continuously while a
 // finger rests on it, so a tap is the first report of a contact and every
 // further report is dropped until the finger lifts (on_release). The old

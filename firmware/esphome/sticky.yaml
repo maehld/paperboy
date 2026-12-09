@@ -5,7 +5,7 @@
 
 substitutions:
   hardware: sticky
-  fw_version: "2.16.0"
+  fw_version: "2.16.1"
   # Buzzer of the Sticky: a passive piezo on LEDC PWM (ADR 0131).
   buzzer_pin: GPIO48
   # The mounting this image is built for; a device adds its quarter turn to it
@@ -277,7 +277,7 @@ script:
             - lambda: |-
                 pb_touch(x, y, id(epaper_display)->get_native_width(),
                          id(epaper_display)->get_native_height());
-                if (id(wake_reason) != "button") id(wake_reason) = "touch";
+                pb_touch_reason(id(wake_reason));
             - script.execute: awake_limit
             - if:
                 condition:

@@ -74,6 +74,19 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 	return x.finish()
 }
 
+// highestEventID returns the highest positive event ID of a request, or 0 when
+// it carries none. The deduplication uses it to tell a restarted counter from a
+// retry: a retry of the request that set last_event_id carries that same ID.
+func highestEventID(events []syncEvent) int64 {
+	var highest int64
+	for _, e := range events {
+		if e.ID > highest {
+			highest = e.ID
+		}
+	}
+	return highest
+}
+
 // apply folds the request into the state, chooses the page and takes the one
 // snapshot the sync persists. It holds the state lock for all of it: the sync
 // writes many fields at once, and a half-applied wake would be worse than a
@@ -151,11 +164,23 @@ func (x *syncSession) apply() {
 		// (ADR 0064).
 		st.LastEventID = 0
 	}
+	// The powercycle sync can be lost: the device may boot without Wi-Fi, the
+	// server may be down, or a touch may name the wake. A request whose highest
+	// ID is below the stored one is no retry of the applied request, whose
+	// highest ID equals it, so the counter restarted. Accept the events instead
+	// of locking the input out for the rest of the session (ADR 0211).
+	if highest := highestEventID(req.Events); highest > 0 && highest < st.LastEventID {
+		slog.Warn("device event counter restarted", "device", d.ID,
+			"event", highest, "last_event", st.LastEventID)
+		st.LastEventID = 0
+	}
 	for _, e := range req.Events {
 		// A retried sync resends the same event IDs; anything at or below the
 		// last applied ID is a repeat (ADR 0064).
 		if e.ID > 0 {
 			if e.ID <= st.LastEventID {
+				slog.Debug("ignoring repeated event", "device", d.ID,
+					"event", e.ID, "last_event", st.LastEventID)
 				continue
 			}
 			st.LastEventID = e.ID
