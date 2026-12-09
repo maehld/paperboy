@@ -34,6 +34,7 @@ On 2026-12-09 an E1003 showed exactly this. It booted cold at 06:54:23, and a to
 ## Consequences
 
 - A device recovers with its next input after a missed powercycle sync. No second power cycle is needed.
+- A restarted counter can lose one event whose ID equals the stored one. The server cannot tell it from a retry. The next event recovers.
 - A repeat stays harmless. A client with decreasing IDs can move the cursor, but only with its own device key.
 - The firmware images `e1003` and `sticky` rise to 1.9.1 and 2.16.1.
 - The device state keeps its format. The docs change in `docs/design/03-devices.md`.

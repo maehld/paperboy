@@ -86,6 +86,34 @@ func TestSyncRecoversFromARestartedEventCounter(t *testing.T) {
 	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 {
 		t.Fatalf("after the restarted counter: %+v", st)
 	}
+	// The counter continues from there.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 1 || st.LastEventID != 2 {
+		t.Fatalf("after the restarted counter: %+v", st)
+	}
+}
+
+// TestSyncKeepsARepeatWhoseIDEqualsTheStoredOne pins the one event a restarted
+// counter can lose: its highest ID equals the stored one, so the server cannot
+// tell it from a retry. The following event recovers.
+func TestSyncKeepsARepeatWhoseIDEqualsTheStoredOne(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 1 || st.LastEventID != 1 {
+		t.Fatalf("first session: %+v", st)
+	}
+	// The restarted counter starts at the stored ID, so this is a repeat.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 1 || st.LastEventID != 1 {
+		t.Fatalf("the repeat moved the page: %+v", st)
+	}
+	// Its next event is above the stored ID and applies.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 {
+		t.Fatalf("the next event did not recover: %+v", st)
+	}
 }
 
 func TestSyncAcceptsMenuAndResultReasons(t *testing.T) {

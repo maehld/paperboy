@@ -170,7 +170,7 @@ func (x *syncSession) apply() {
 	// highest ID equals it, so the counter restarted. Accept the events instead
 	// of locking the input out for the rest of the session (ADR 0211).
 	if highest := highestEventID(req.Events); highest > 0 && highest < st.LastEventID {
-		slog.Warn("device event counter restarted", "device", d.ID,
+		slog.Warn("device event counter restarted", "device", d.ID, "reason", req.Reason,
 			"event", highest, "last_event", st.LastEventID)
 		st.LastEventID = 0
 	}
