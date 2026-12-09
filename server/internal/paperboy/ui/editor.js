@@ -568,7 +568,7 @@
       el('status-bar-note').innerHTML = text()
         ? ''
         : state.statusBar
-          ? 'Status bar of display type ' + link + '. The device may place it below the grid. Edit it there.'
+          ? 'Status bar of display type ' + link + '.'
           : 'Display type ' + link + ' has no status bar.';
     }
   }
