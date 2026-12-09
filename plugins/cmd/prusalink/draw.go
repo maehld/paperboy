@@ -24,12 +24,19 @@ const (
 	temperatureRowMinWidthShare = 2.5   // 40 px: a label and its value
 	temperaturesMinWidthShare   = 8.75  // 140 px: label and value on one line
 	temperaturesMinHeightShare  = 2.6   // 41 px: two rows with their gauges
-	progressMinWidthShare       = 8.125 // 130 px: the ring and its text
-	progressMinHeightShare      = 5.625 // 90 px: the ring with its value
 	progressTextMinWidthShare   = 3.125 // 50 px: state and remaining time beside the ring
 	barMinShare                 = 0.125 // 2 px: the frame and the fill stay visible
 	gaugeMinWidthShare          = 0.25  // 4 px: the gauge shows a wall and a fill
 	gaugeMinHeightShare         = 0.125 // 2 px: the gauge keeps its wall
+)
+
+// The progress ring is a graphic, not text. Its wall and its value fit the
+// ring itself, so the cell minimum stays a fixed pixel value instead of a share
+// of the body text (ADR 0208). A short cell keeps the ring and drops the
+// optional text lines beside it.
+const (
+	progressMinWidthPx  = 130 // the ring and its optional text
+	progressMinHeightPx = 90  // the ring with its value
 )
 
 // Fixed tokens keep ink visible at any scale. They do not follow the type.
@@ -216,10 +223,46 @@ func tempRow(img *image.Paletted, r image.Rectangle, scale design.Scale, muted c
 	render.Text(img, value, r.Max.X, r.Min.Y+int(valueSize), render.Style{Size: valueSize, Bold: true, Shrink: true}, r.Dx()/2, render.Black, render.Right)
 }
 
+// progressLine is one line of the text block beside the progress ring.
+type progressLine struct {
+	text  string
+	size  float64
+	bold  bool
+	color color.Color
+}
+
+// progressTextHeight is the pitch of a progress text block.
+func progressTextHeight(lines []progressLine) int {
+	height := 0
+	for _, l := range lines {
+		height += int(l.size * 1.35)
+	}
+	return height
+}
+
+// progressTextFits reports whether the block, including the ascent of its
+// first line and the descent of its last line, stays inside inner.
+func progressTextFits(lines []progressLine, inner image.Rectangle) bool {
+	height := progressTextHeight(lines)
+	if height > inner.Dy() {
+		return false
+	}
+	y := inner.Min.Y + (inner.Dy()-height)/2
+	for _, l := range lines {
+		y += int(l.size * 1.05)
+		m := render.Face(l.size, l.bold).Metrics()
+		if y-m.Ascent.Round() < inner.Min.Y || y+m.Descent.Round() > inner.Max.Y {
+			return false
+		}
+		y += int(l.size * 0.3)
+	}
+	return true
+}
+
 func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	inner := img.Rect.Inset(max(w.Layout.PaddingPx, 0))
 	base := max(req.TextPx(w), render.MinSize)
-	if inner.Dx() < sharePx(base, progressMinWidthShare) || inner.Dy() < sharePx(base, progressMinHeightShare) {
+	if inner.Dx() < progressMinWidthPx || inner.Dy() < progressMinHeightPx {
 		return plugin.TooSmall(w)
 	}
 	d := p.snap
@@ -249,11 +292,16 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 	size := min(inner.Dy(), inner.Dx()*3/5)
 	top := inner.Min.Y + (inner.Dy()-size)/2
 	ring := image.Rect(inner.Min.X, top, inner.Min.X+size, top+size)
+	// The ring is a graphic: its value fits the ring itself. Cap the body so
+	// the shared ring floor accepts the fixed cell minimum even at a large text
+	// scale. The one-pixel margin keeps the rounded floor inside the ring
+	// (ADR 0208).
+	ringScale := design.NewScale(min(scale.Body, float64(size-1)/design.MinRingShare), inner.Dy())
 	if !design.DrawProgressRing(img, ring, design.ProgressRing{
 		Fraction: pct / 100,
 		Value:    strconv.Itoa(int(math.Round(pct))),
 		Unit:     "%",
-	}, scale) {
+	}, ringScale) {
 		return plugin.TooSmall(w)
 	}
 
@@ -262,27 +310,26 @@ func (p *prusalink) drawProgress(req *plugin.Request, w plugin.WidgetRequest, im
 	if width < sharePx(base, progressTextMinWidthShare) {
 		return nil
 	}
-	type line struct {
-		text  string
-		size  float64
-		bold  bool
-		color color.Color
-	}
-	lines := []line{{stateLabel(req, d.state()), scale.Detail, true, render.Black}}
+	lines := []progressLine{{stateLabel(req, d.state()), scale.Detail, true, render.Black}}
 	if rem, ok := d.remaining(); ok {
-		lines = append(lines, line{durationText(rem), scale.Detail, true, render.Black})
+		lines = append(lines, progressLine{durationText(rem), scale.Detail, true, render.Black})
 	}
 	if name := d.jobName(); name != "" {
-		lines = append(lines, line{render.Ellipsize(name, scale.Tiny, false, width), scale.Tiny, false, muted})
+		lines = append(lines, progressLine{render.Ellipsize(name, scale.Tiny, false, width), scale.Tiny, false, muted})
 	}
-	height := 0
-	for _, l := range lines {
-		height += int(l.size * 1.35)
+	// Drop the optional lines from the back until the block fits the inner
+	// height. The status alone must fit, else the widget is too small.
+	for len(lines) > 1 && !progressTextFits(lines, inner) {
+		lines = lines[:len(lines)-1]
 	}
+	if !progressTextFits(lines, inner) {
+		return plugin.TooSmall(w)
+	}
+	height := progressTextHeight(lines)
 	y := inner.Min.Y + (inner.Dy()-height)/2
 	for _, l := range lines {
 		y += int(l.size * 1.05)
-		render.Text(img, l.text, x, y, render.Style{Size: l.size, Bold: l.bold}, width, l.color, render.Left)
+		render.Text(img, l.text, x, y, render.Style{Size: l.size, Bold: l.bold, Shrink: true}, width, l.color, render.Left)
 		y += int(l.size * 0.3)
 	}
 	return nil

@@ -63,6 +63,144 @@ func TestRenderProgressFull(t *testing.T) {
 	}
 }
 
+// The progress ring is a graphic with a fixed 130 x 90 pixel minimum, not a
+// share of the body text. The Sticky's 3.28 text scale therefore does not
+// reject a 533 x 200 cell (ADR 0208).
+func TestProgressRingDrawsAtTheFixedMinimum(t *testing.T) {
+	p := newPlugin()
+	progress, remaining := 100.0, int64(0)
+	p.snap = snapshot{loaded: true, status: statusResponse{
+		Printer: printerState{State: "PRINTING"},
+		Job:     &jobStatus{Progress: &progress, TimeRemaining: &remaining},
+	}}
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
+	for _, tc := range []struct {
+		name          string
+		body          float64
+		padding, rule int
+		width, height int
+	}{
+		{"100 % at the ring minimum", 16, 6, 1, 130 + 2*6, 90 + 2*6},
+		{"200 % at the fixed minimum", 32, 12, 2, 130 + 2*12, 90 + 2*12},
+		{"Sticky at 3.28", 16 * 3.28, 15, 2, 533, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img, err := renderScaled(p, req, "progress", tc.width, tc.height, tc.body, tc.padding, tc.rule)
+			if err != nil {
+				t.Fatalf("%dx%d: %v", tc.width, tc.height, err)
+			}
+			if !hasInk(img) {
+				t.Error("the cell stayed empty")
+			}
+		})
+	}
+}
+
+// One pixel below the fixed ring minimum still rejects the cell, also at the
+// Sticky's text scale.
+func TestProgressBelowTheRingMinimum(t *testing.T) {
+	p := newPlugin()
+	progress, remaining := 100.0, int64(0)
+	p.snap = snapshot{loaded: true, status: statusResponse{
+		Printer: printerState{State: "PRINTING"},
+		Job:     &jobStatus{Progress: &progress, TimeRemaining: &remaining},
+	}}
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
+	for _, tc := range []struct {
+		name          string
+		body          float64
+		padding, rule int
+		width, height int
+	}{
+		{"100 % too narrow", 16, 6, 1, 129 + 2*6, 90 + 2*6},
+		{"100 % too short", 16, 6, 1, 130 + 2*6, 89 + 2*6},
+		{"Sticky too narrow", 16 * 3.28, 15, 2, 129 + 2*15, 90 + 2*15},
+		{"Sticky too short", 16 * 3.28, 15, 2, 130 + 2*15, 89 + 2*15},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := renderScaled(p, req, "progress", tc.width, tc.height, tc.body, tc.padding, tc.rule); !errors.Is(err, plugin.ErrTooSmall) {
+				t.Errorf("%dx%d: err = %v, want ErrTooSmall", tc.width, tc.height, err)
+			}
+		})
+	}
+}
+
+// The side text block never leaves the inner rect. A short cell drops the file
+// name first, then the remaining time, instead of clipping a line.
+func TestProgressTextStaysInsideTheCell(t *testing.T) {
+	p := newPlugin()
+	progress, remaining := 42.0, int64(4980)
+	p.snap = snapshot{loaded: true, status: statusResponse{
+		Printer: printerState{State: "PRINTING"},
+		Job:     &jobStatus{Progress: &progress, TimeRemaining: &remaining},
+	}}
+	p.snap.job.File = &struct {
+		Name        string `json:"name"`
+		DisplayName string `json:"display_name"`
+	}{DisplayName: "Benchy_0.2mm_PLA_MK4S_1h23m.gcode"}
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Now: time.Now()}
+	for _, tc := range []struct {
+		name   string
+		height int
+	}{
+		{"short cell", 120},
+		{"dropped remaining time", 140},
+		{"two lines", 150},
+		{"all three lines", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img, err := renderScaled(p, req, "progress", 533, tc.height, 16*3.28, 15, 2)
+			if tc.height == 120 && err != nil {
+				t.Fatalf("%dx%d: err = %v, want the status line to draw", 533, tc.height, err)
+			}
+			if err != nil {
+				if !errors.Is(err, plugin.ErrTooSmall) {
+					t.Fatalf("%dx%d: err = %v, want nil or ErrTooSmall", 533, tc.height, err)
+				}
+				return
+			}
+			if !hasInk(img) {
+				t.Fatal("the cell stayed empty")
+			}
+			inner := image.Rect(15, 15, 533-15, tc.height-15)
+			if bounds := inkBounds(img); !bounds.In(inner) {
+				t.Errorf("ink at %v leaves the inner rect %v", bounds, inner)
+			}
+			if tc.height == 120 {
+				// The status line is the one line a 120 px cell keeps.
+				size := min(inner.Dy(), inner.Dx()*3/5)
+				x := inner.Min.X + size + int(float64(size)*0.12)
+				if !rectHasInk(img, image.Rect(x, inner.Min.Y, inner.Max.X, inner.Min.Y+inner.Dy()/2)) {
+					t.Error("the 120 px cell dropped the status line")
+				}
+			}
+			if tc.height == 200 {
+				// The file name is the third line; the two lines before it end
+				// above this band.
+				size := min(inner.Dy(), inner.Dx()*3/5)
+				x := inner.Min.X + size + int(float64(size)*0.12)
+				if !rectHasInk(img, image.Rect(x, inner.Max.Y-25, inner.Max.X, inner.Max.Y)) {
+					t.Error("the 200 px cell dropped the file name")
+				}
+			}
+		})
+	}
+}
+
+// inkBounds returns the rectangle that holds the non-white pixels.
+func inkBounds(img *image.Paletted) image.Rectangle {
+	white := uint8(len(img.Palette) - 1)
+	bounds := image.Rectangle{}
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return bounds
+}
+
 func TestRenderIdle(t *testing.T) {
 	srv, f := newPrinterServer(t)
 	f.mu.Lock()
@@ -154,7 +292,9 @@ func hasInk(img *image.Paletted) bool {
 
 // A page at 200 % has twice the pixels and twice the body text. Every widget
 // must choose the same branch and show the same parts as at 100 %, so a cell
-// doubled at 200 % keeps its proportions (ADR 0208).
+// doubled at 200 % keeps its proportions (ADR 0208). The progress ring is a
+// graphic with a fixed pixel minimum, so its text parts keep the parity while a
+// 200 % cell may draw where its 100 % logical cell is below the ring.
 func TestRenderScaleParity(t *testing.T) {
 	srv, _ := newPrinterServer(t)
 	p := reloaded(t, srv.URL)
@@ -167,12 +307,25 @@ func TestRenderScaleParity(t *testing.T) {
 					w, h := 800*cols/6, 480*rows/8
 					small, smallErr := renderScaled(p, req, widget, w, h, 16, 6, 1)
 					large, largeErr := renderScaled(p, req, widget, 2*w, 2*h, 32, 12, 2)
-					if (smallErr == nil) != (largeErr == nil) {
-						t.Errorf("%dx%d: 100 %% = %v, 200 %% = %v", w, h, smallErr, largeErr)
-						continue
-					}
-					if smallErr != nil {
-						continue
+					if widget == "progress" {
+						// Doubling a cell never loses the ring. Where the
+						// 100 % cell is below the fixed minimum, only the
+						// 200 % cell draws and has no counterpart.
+						if smallErr == nil && largeErr != nil {
+							t.Errorf("%dx%d: 100 %% drew, 200 %% = %v", w, h, largeErr)
+							continue
+						}
+						if smallErr != nil || largeErr != nil {
+							continue
+						}
+					} else {
+						if (smallErr == nil) != (largeErr == nil) {
+							t.Errorf("%dx%d: 100 %% = %v, 200 %% = %v", w, h, smallErr, largeErr)
+							continue
+						}
+						if smallErr != nil {
+							continue
+						}
 					}
 					if !hasInk(small) || !hasInk(large) {
 						t.Errorf("%dx%d: one scale stayed empty", w, h)
@@ -228,9 +381,10 @@ func equalBands(a, b []bool) bool {
 	return true
 }
 
-// Every card minimum follows the body text, so the same logical cell keeps its
-// branch at 100 % and 200 % (ADR 0208). One pixel below the minimum still
-// rejects the cell at both scales.
+// The printer and temperatures card minimums follow the body text, so the same
+// logical cell keeps its branch at 100 % and 200 % (ADR 0208). One pixel below
+// the minimum still rejects the cell at both scales. The progress ring is a
+// graphic with a fixed pixel minimum and has its own test.
 func TestCardMinimumsFollowTheBodyScale(t *testing.T) {
 	srv, _ := newPrinterServer(t)
 	p := reloaded(t, srv.URL)
@@ -242,7 +396,6 @@ func TestCardMinimumsFollowTheBodyScale(t *testing.T) {
 		w32, h32 int
 	}{
 		{"printer", 150, 51, 300, 102},
-		{"progress", 130, 90, 260, 180},
 		{"temperatures", 140, 41, 280, 83},
 	} {
 		for _, scale := range []struct {
