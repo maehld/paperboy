@@ -12,9 +12,12 @@
 #include <utility>
 #include <vector>
 
+#include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_sntp.h>
 #include <esp_system.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include <ctime>
 #include <sys/time.h>
 
@@ -60,18 +63,47 @@ RTC_DATA_ATTR static uint32_t pb_event_sent;     // highest event ID the last re
 RTC_DATA_ATTR static char pb_event_queue[1200];  // queued events as JSON objects, comma separated
 RTC_DATA_ATTR static char pb_next_reason[16];    // reason of the next wake: menu or result
 RTC_DATA_ATTR static uint32_t pb_next_s;         // seconds until that one-shot wake
+
+// Guards the RTC layout. RTC memory survives a reboot, so after a firmware
+// update the new variables above would read whatever the old image left there:
+// a queue without a terminator turns every sync into invalid JSON. The marker
+// is declared last among the old variables, so all older variables keep their
+// offsets; bump it whenever this block changes. New variables go after the
+// marker, so a rollback to the old image and forward again still mismatches.
+RTC_DATA_ATTR static uint32_t pb_rtc_magic;
+constexpr uint32_t PB_RTC_MAGIC = 0x50423035;       // "PB05"
+constexpr uint32_t PB_RTC_MAGIC_PREV = 0x50423034;  // "PB04"
+
 // pb_session names one run of the RTC block. A power loss reinitializes the
 // block and the event counter together, so a new session proves that the IDs
 // start again and the server can reset its high-water mark (ADR 0211).
 RTC_DATA_ATTR static uint32_t pb_session;
 
-// Guards the RTC layout. RTC memory survives a reboot, so after a firmware
-// update the new variables above would read whatever the old image left there:
-// a queue without a terminator turns every sync into invalid JSON. The marker
-// is declared last, so all older variables keep their offsets; bump it whenever
-// this block changes.
-RTC_DATA_ATTR static uint32_t pb_rtc_magic;
-constexpr uint32_t PB_RTC_MAGIC = 0x50423035;  // "PB05"
+// pb_next_session advances the run counter in NVS. It only runs when pb_init_rtc
+// initializes the block, so a power loss, a brownout and an RTC layout change
+// each get a new, higher run; deep sleep keeps the value.
+inline uint32_t pb_next_session() {
+  esp_err_t err = nvs_flash_init();
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    ESP_LOGW("paperboy", "session counter unavailable: %s", esp_err_to_name(err));
+    return 0;  // no session: the server falls back to the event IDs (ADR 0211)
+  }
+  nvs_handle_t handle;
+  if (nvs_open("paperboy", NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGW("paperboy", "session counter unavailable: nvs_open");
+    return 0;
+  }
+  uint32_t session = 0;
+  nvs_get_u32(handle, "session", &session);
+  session++;
+  if (session == 0 || session == PB_RTC_MAGIC_PREV) {
+    session++;
+  }
+  nvs_set_u32(handle, "session", session);
+  nvs_commit(handle);
+  nvs_close(handle);
+  return session;
+}
 
 // Zeroes the RTC state once per layout. Safe to call on every boot.
 inline void pb_init_rtc() {
@@ -82,14 +114,14 @@ inline void pb_init_rtc() {
     pb_setup_slow = false;
     pb_setup_shown[0] = 0;
   }
+  // A rollback to PB04 writes its marker over the old offset, so the next
+  // PB05 boot sees a mismatch and initializes again. A session of 0 means NVS
+  // was unavailable; the block is still valid and the server falls back to the
+  // event IDs, so keep the queued events.
   if (pb_rtc_magic == PB_RTC_MAGIC) {
     return;
   }
-  pb_rtc_magic = PB_RTC_MAGIC;
-  pb_session = esp_random();
-  if (pb_session == 0) {
-    pb_session = 1;
-  }
+  pb_session = pb_next_session();
   pb_event_seq = 0;
   pb_event_sent = 0;
   pb_event_queue[0] = 0;
@@ -105,6 +137,9 @@ inline void pb_init_rtc() {
   pb_setup_shown[0] = 0;
   // The panel shows an image of the previous firmware: repaint it.
   pb_shown_hash[0] = 0;
+  // Write the marker last: a power loss in the middle of the reset must not
+  // look like a completed one.
+  pb_rtc_magic = PB_RTC_MAGIC;
 }
 
 // The clock that TLS needs (ADR 0108). A handshake compares the certificate's

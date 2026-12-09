@@ -18,31 +18,33 @@ On 2026-12-09 an E1003 showed exactly this. It booted cold at 06:54:23, and a to
 
 A server-only rule cannot fix this reliably. If the highest ID of a request is below the stored one, the server cannot tell a restarted counter from a late retry of an older request. Two requests of one device can reach the server out of order, because a client timeout leaves the first request running while the device sends the next. A reset would reapply an event; no reset would keep the lockout.
 
-An uptime-based ID is no answer either. `millis()` starts at 0 after every deep-sleep wake, so it is not monotonic across wakes.
+An uptime-based ID is no answer either. `millis()` starts at 0 after every deep-sleep wake, so it is not monotonic across wakes. A random session cannot order an old run that the server never saw.
 
 ## Decision
 
-1. **The firmware sends a session.** A random 32-bit value lives in the RTC block next to the event counter. `pb_init_rtc` generates it when it initializes the block, together with the counter. A power loss replaces both; a deep sleep or a software reset keeps both.
-2. **The server resets on a new session.** A request whose `session` differs from the stored one starts a new run: Paperboy resets `last_event_id` and applies the events. The same session deduplicates as before.
-3. **A late request from an old run is stale.** The server keeps the last 8 sessions. A request from one of them that is not the current session changes no cursor and resets no counter. The order of the requests no longer matters.
-4. **An older firmware falls back to the ID order.** Without a `session`, a `powercycle` request resets the stored ID. A request whose highest ID is below the stored one also resets it. That path assumes in-order requests; it exists only until the firmware update.
-5. **A reset is visible.** The fallback reset logs a warning. A dropped repeat logs at debug level.
-6. **The protocol grows by an optional field.** The device API accepts a sync without `session`. The plugin protocol does not change.
+1. **The firmware sends a monotonic session.** A counter lives in NVS. When `pb_init_rtc` initializes the RTC block, it increments the counter and stores the value as `pb_session` next to the event counter. A power loss, a brownout and an RTC layout change reinitialize the block and advance the counter. A deep sleep or an ordinary software reset keeps both.
+2. **The server resets on a higher session.** A request whose `session` is higher than the stored one starts a new run: Paperboy resets `last_event_id` and applies the events. The same session deduplicates as before. A lower session is stale.
+3. **A stale request changes nothing.** It is answered read-only. It moves no cursor, opens or closes no action mode, consumes no manual alert, settles no firmware offer and writes no telemetry. The state belongs to the current run.
+4. **A paired register starts the runs over.** A reflash can lose the NVS counter and the device key. The pairing that follows resets `event_session` and `last_event_id`, so the new low session is not mistaken for an old run.
+5. **An older firmware falls back to the ID order.** Without a `session`, a `powercycle` request resets the stored ID. A request whose highest ID is below the stored one also resets it. The server serializes the sync and text poll of one device, so a request sent before a reboot is handled before the next run's request. That path exists only until the firmware update.
+6. **The server logs the run changes.** A new session and a stale request log at info. A dropped repeat logs at debug.
+7. **The protocol grows by an optional field.** The device API accepts a sync without `session`. The plugin protocol does not change.
 
 ## Alternatives
 
+- **A random session.** Rejected. A random value cannot order an old run that the server never saw; that run could arrive late and take over.
 - **Server-only heuristic.** Rejected as the only fix. It depends on the processing order and can reapply a late retry.
-- **Serialize the sync per device.** This makes the fallback order-correct, but it does not tell a restart from a retry and needs a new lock per device. The session makes the order irrelevant.
+- **Serialize the sync per device only.** Kept as a safety net for the fallback, but it does not tell a restart from a retry, and it cannot order a request delayed in the network.
 - **Use the device uptime as the event ID.** Rejected. `millis()` restarts at every deep-sleep wake, so the high-water mark can drop an unsent event or repeat an applied one.
-- **A flash-backed boot counter.** Rejected. It writes flash on every reboot and is not needed: the RTC block already resets with the counter.
 - **Keep the powercycle reason through every input.** Rejected. The reason is informational. It can be lost with the whole sync, and buttons and touches would behave differently.
 
 ## Consequences
 
 - A device recovers with its next input after a power loss, whether or not its powercycle sync arrives. No second power cycle is needed.
-- A late request from an old run cannot reapply an event or move the cursor back.
-- A random session collision has a chance of 1 in 2^32; a display restart generates a new one.
-- The fallback for older firmware still assumes in-order requests and can lose an event at the old high-water mark. The session removes both limits.
+- A late request from an old run cannot reapply an event, move the cursor back or change the action mode.
+- The counter is written to NVS only when the RTC block reinitializes, not on every wake. A full flash erase starts it at 1; the pairing resets the server's session.
+- If NVS is unavailable, the firmware sends no session. The server logs the loss and falls back to the ID rule; a later counter starts a new run.
+- The RTC marker stays at its old offset, and the init writes it last. A rollback to the PB04 image and forward again reinitializes the block instead of reusing the old marker as a session.
 - The firmware images rise because they share `paperboy.h`: sticky 2.16.1, e1001 2.17.1, e1003 1.9.1, lcd2004 2.10.1.
 - Deploy the server first. It accepts the old firmware through the fallback. A server rollback after the firmware update ignores the session and falls back to the old behavior; a locked display recovers with a restart.
-- The device state gains `event_session` and `event_sessions`. The state format does not change. The docs change in `docs/design/03-devices.md`.
+- The device state gains `event_session`. The state format does not change. The docs change in `docs/design/03-devices.md`.

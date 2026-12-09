@@ -39,6 +39,10 @@ type Server struct {
 
 	mu    sync.Mutex
 	state map[string]*deviceState // device key (MAC) → state
+	// deviceLocks serializes the sync and text poll of one device by its
+	// bearer key, so a request sent before a reboot is handled before the next
+	// run's request (ADR 0211). It holds one mutex per key.
+	deviceLocks sync.Map
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
 	virtual map[string]*deviceState
@@ -648,6 +652,20 @@ func (s *Server) lock(name string) {
 	start := time.Now()
 	s.mu.Lock()
 	s.stats.Observe(name, time.Since(start))
+}
+
+// lockDevice serializes the requests of one device. The bearer key names the
+// device before the state lock; a request without a key fails later and needs
+// no lock. The caller must call the returned function.
+func (s *Server) lockDevice(r *http.Request) func() {
+	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || key == "" {
+		return func() {}
+	}
+	mu, _ := s.deviceLocks.LoadOrStore(key, &sync.Mutex{})
+	lock := mu.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
 }
 
 // saveState persists the state of one device; call it without the lock.

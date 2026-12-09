@@ -3,14 +3,17 @@ package paperboy
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sendEvents posts a sync body with the given events and reason.
 func sendEvents(t *testing.T, s *Server, dev *testDevice, reason string, events ...syncEvent) map[string]any {
 	t.Helper()
-	body := syncRequest{Reason: reason, Shown: dev.req.Shown, Events: events, Session: dev.req.Session}
+	body := syncRequest{Reason: reason, Shown: dev.req.Shown, Events: events, Session: dev.req.Session,
+		Firmware: dev.req.Firmware, Hardware: dev.req.Hardware}
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -123,8 +126,8 @@ func TestSyncKeepsARepeatWhoseIDEqualsTheStoredOne(t *testing.T) {
 }
 
 // TestSyncSessionResetsTheEventCounter covers a firmware that names its RTC
-// run. A new run resets the counter even when the IDs look like repeats, a late
-// request from an old run changes nothing, and the same run keeps the
+// run. A new run resets the counter even when the IDs look like repeats, a
+// stale request from a lower run changes nothing, and the same run keeps the
 // deduplication (ADR 0211).
 func TestSyncSessionResetsTheEventCounter(t *testing.T) {
 	s, _ := planServer(t, testPlan)
@@ -160,44 +163,120 @@ func TestSyncSessionResetsTheEventCounter(t *testing.T) {
 		t.Fatalf("a late retry moved the page: %+v", st)
 	}
 
-	// A new run resets the counter and pages from its first event.
+	// A new run resets the counter, pages from its first event and closes the
+	// action mode of the old run.
+	st := s.state["AABBCCDDEE01"]
+	st.Action = actionState{Open: true, Page: "drei", Selected: -1}
 	dev.req.Session = 222
 	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
-	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 || st.Action.Open {
 		t.Fatalf("new session: %+v", st)
 	}
 
-	// A late request from the run before is stale: it must neither reset the
-	// counter nor move the cursor.
+	// A late request from a run before the current one is stale: it must
+	// neither reset the counter nor move the cursor.
 	dev.req.Session = 111
 	sendEvents(t, s, dev, "button", syncEvent{ID: 3, Type: "button", Button: buttonNext})
 	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
 		t.Fatalf("a stale session moved the page: %+v", st)
 	}
-	if st := s.state["AABBCCDDEE01"]; len(st.EventSessions) != 2 || st.EventSessions[0] != 111 || st.EventSessions[1] != 222 {
-		t.Fatalf("recent sessions: %v", st.EventSessions)
+
+	// An unseen lower run is stale as well: the counter only grows.
+	dev.req.Session = 100
+	sendEvents(t, s, dev, "button", syncEvent{ID: 4, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
+		t.Fatalf("an unseen old session moved the page: %+v", st)
+	}
+
+	// A stale request changes no telemetry, no firmware and no action mode.
+	st = s.state["AABBCCDDEE01"]
+	st.Action = actionState{Open: true, Page: "drei", Selected: -1}
+	st.Firmware, st.Hardware = "current", "sticky"
+	dev.req.Session = 100
+	dev.req.Firmware, dev.req.Hardware = "old", "oldhw"
+	sendEvents(t, s, dev, "button", syncEvent{ID: 5, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 ||
+		st.Firmware != "current" || st.Hardware != "sticky" || !st.Action.Open {
+		t.Fatalf("a stale request changed the state: %+v", st)
 	}
 
 	// The current run continues.
 	dev.req.Session = 222
+	dev.req.Firmware, dev.req.Hardware = "0.4.0", "sticky"
 	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
 	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 2 {
-		t.Fatalf("after the stale request: %+v", st)
+		t.Fatalf("after the stale requests: %+v", st)
 	}
 }
 
-func TestRememberEventSessionKeepsTheNewest(t *testing.T) {
-	var list []uint32
-	for i := uint32(1); i <= recentEventSessions+2; i++ {
-		list = rememberEventSession(list, i)
+// TestSyncWithoutSessionAfterOneFallsBack covers a firmware whose NVS counter
+// is unavailable: it sends no session and the server falls back to the IDs. A
+// later counter must be new again (ADR 0211).
+func TestSyncWithoutSessionAfterOneFallsBack(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	dev.req.Session = 111
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 1 || st.EventSession != 111 {
+		t.Fatalf("with a session: %+v", st)
 	}
-	if len(list) != recentEventSessions || list[0] != 3 || list[len(list)-1] != recentEventSessions+2 {
-		t.Fatalf("sessions: %v", list)
+	dev.req.Session = 0
+	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 || st.EventSession != 0 {
+		t.Fatalf("fallback after a session: %+v", st)
 	}
-	// A repeated session moves to the end and stays once.
-	list = rememberEventSession(list, 5)
-	if len(list) != recentEventSessions || list[len(list)-1] != 5 || list[len(list)-2] == 5 {
-		t.Fatalf("repeated session: %v", list)
+	dev.req.Session = 7
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 7 {
+		t.Fatalf("a later counter: %+v", st)
+	}
+}
+
+// TestRegisterAfterPairingResetsTheEventSession covers a reflashed display:
+// its NVS run counter is gone, and the server starts the runs over after the
+// pairing (ADR 0211).
+func TestRegisterAfterPairingResetsTheEventSession(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	dev.req.Session = 111
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.EventSession != 111 || st.LastEventID != 1 {
+		t.Fatalf("before the pairing: %+v", st)
+	}
+	pair(t, s, planDeviceMAC)
+	rec := register(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","firmware":"0.4.0"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register after pairing: %d %s", rec.Code, rec.Body)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.EventSession != 0 || st.LastEventID != 0 {
+		t.Fatalf("after the pairing: %+v", st)
+	}
+}
+
+// TestLockDeviceSerializesTheSameKey keeps a late request of one device from
+// overtaking an older one (ADR 0211).
+func TestLockDeviceSerializesTheSameKey(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	req := httptest.NewRequest(http.MethodPost, "/api/device/sync", nil)
+	req.Header.Set("Authorization", "Bearer key")
+	unlock := s.lockDevice(req)
+	done := make(chan struct{})
+	go func() {
+		u := s.lockDevice(req)
+		close(done)
+		u()
+	}()
+	select {
+	case <-done:
+		t.Fatal("the second request did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the second request did not continue")
 	}
 }
 

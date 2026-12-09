@@ -367,6 +367,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if st.PairAuthorized {
 		usePairingLocked(st, now)
+		// A paired display may have lost its NVS run counter with a reflash.
+		// Start the event runs over, so its new session is not lower than the
+		// stored one (ADR 0211).
+		st.EventSession, st.LastEventID = 0, 0
 	}
 	if req.Touch != nil {
 		st.TouchReported = *req.Touch
@@ -413,6 +417,8 @@ func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) string {
 // device reports, applies its button events to the plan cursor, renders the
 // page and tells the device what to show and how long to sleep.
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
+	unlock := s.lockDevice(r)
+	defer unlock()
 	now := s.now()
 	var req syncRequest
 	if !decodeDeviceJSON(w, r, &req) {
@@ -525,6 +531,8 @@ func (s *Server) hardwareOf(d *Device) string {
 // state file.
 func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	defer s.stats.Start("poll.total")()
+	unlock := s.lockDevice(r)
+	defer unlock()
 	now := s.now()
 	cfg := s.config()
 	if cfg.degraded {
