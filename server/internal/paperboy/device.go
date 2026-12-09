@@ -298,6 +298,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	device := cfg.device(req.MAC)
 	now := s.now()
+	// A known device shares its sync lock, so a pairing cannot interleave with
+	// a running sync. An unknown MAC creates its state under the state lock and
+	// must not grow the lock map (ADR 0211).
+	s.mu.Lock()
+	known := s.state[key] != nil
+	s.mu.Unlock()
+	if known {
+		unlock := s.lockState(key)
+		defer unlock()
+	}
 	s.mu.Lock()
 	st := s.state[key]
 	if device == nil && (st == nil || st.FirstSeen.IsZero()) && s.unclaimedCountLocked(cfg) >= maxUnclaimed {
@@ -355,22 +365,24 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if st.PairAuthorized {
+		usePairingLocked(st, now)
+		// A paired display may have lost its NVS run counter with a reflash.
+		// Start the event runs over. The generation keeps a sync that started
+		// before the pairing from applying afterwards (ADR 0211). The key stays
+		// the same, so a reflashed display keeps its state.
+		st.EventSession, st.LastEventID = 0, 0
+		st.Generation++
+	}
 	if st.APIKey == "" {
-		key, err := newAPIKey()
+		newKey, err := newAPIKey()
 		if err != nil {
 			s.mu.Unlock()
 			slog.Error("cannot create a device key", "device", device.ID, "error", err)
 			writeAPIError(w, http.StatusInternalServerError, "cannot create a device key")
 			return
 		}
-		st.APIKey = key
-	}
-	if st.PairAuthorized {
-		usePairingLocked(st, now)
-		// A paired display may have lost its NVS run counter with a reflash.
-		// Start the event runs over, so its new session is not lower than the
-		// stored one (ADR 0211).
-		st.EventSession, st.LastEventID = 0, 0
+		st.APIKey = newKey
 	}
 	if req.Touch != nil {
 		st.TouchReported = *req.Touch
@@ -417,8 +429,6 @@ func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) string {
 // device reports, applies its button events to the plan cursor, renders the
 // page and tells the device what to show and how long to sleep.
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
-	unlock := s.lockDevice(r)
-	defer unlock()
 	now := s.now()
 	var req syncRequest
 	if !decodeDeviceJSON(w, r, &req) {
@@ -433,6 +443,8 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "configuration unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	unlock, generation := s.lockDevice(cfg, r)
+	defer unlock()
 	// The firmware directory is read before taking the state lock. The pin is
 	// the device's own (ADR 0188), so a short lock resolves it first.
 	var img *firmwareImage
@@ -471,9 +483,10 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	values := s.planValues(r.Context(), cfg, d.Plan, d.Profile, d)
 	valuesDone()
 	resp := s.serveSync(cfg, d, st, &req, now, syncOptions{
-		firmware: img,
-		clientIP: clientIP(r),
-		values:   values,
+		firmware:   img,
+		clientIP:   clientIP(r),
+		values:     values,
+		generation: generation,
 	})
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -490,10 +503,11 @@ type registerAnswer struct {
 // no state file. values is the plan's evaluated value state, asked before the
 // state lock (ADR 0127).
 type syncOptions struct {
-	firmware *firmwareImage
-	virtual  bool
-	clientIP string // source address of the contact, empty for a virtual display
-	values   plan.Values
+	firmware   *firmwareImage
+	virtual    bool
+	clientIP   string // source address of the contact, empty for a virtual display
+	values     plan.Values
+	generation uint64 // state generation the request started with (ADR 0211)
 }
 
 // chargerState names what the charger does for the journal: the hardware's own
@@ -531,8 +545,6 @@ func (s *Server) hardwareOf(d *Device) string {
 // state file.
 func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	defer s.stats.Start("poll.total")()
-	unlock := s.lockDevice(r)
-	defer unlock()
 	now := s.now()
 	cfg := s.config()
 	if cfg.degraded {
@@ -541,6 +553,8 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "configuration unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	unlock, _ := s.lockDevice(cfg, r)
+	defer unlock()
 	s.lock("poll.lock")
 	d, st := s.deviceByKeyLocked(r, cfg)
 	if d == nil {

@@ -96,6 +96,10 @@ type deviceState struct {
 	// late request that must not reset the counter or move the cursor
 	// (ADR 0211).
 	EventSession uint32 `json:"event_session,omitempty"`
+	// Generation changes when a pairing rotates the key and starts the runs
+	// over. A sync that started before it is stale (ADR 0211). It lives only
+	// in memory, because a request does not survive a server restart.
+	Generation uint64 `json:"-"`
 
 	// Action is the open widget action mode (ADR 0162).
 	Action actionState `json:"action,omitempty"`
@@ -288,6 +292,10 @@ func (s *Server) deviceClientIPs(cfg *Config) map[string]string {
 // longer used. The next register writes a new file, so nothing is lost that
 // cannot be rebuilt (ADR 0080).
 func (s *Server) forgetDeviceState(key string) error {
+	// Wait for a running sync or pairing of this state, so neither resurrects
+	// the file after the delete (ADR 0211).
+	unlock := s.lockState(key)
+	defer unlock()
 	s.mu.Lock()
 	delete(s.state, key)
 	s.mu.Unlock()

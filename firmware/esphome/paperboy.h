@@ -94,13 +94,25 @@ inline uint32_t pb_next_session() {
     return 0;
   }
   uint32_t session = 0;
-  nvs_get_u32(handle, "session", &session);
+  esp_err_t read = nvs_get_u32(handle, "session", &session);
+  if (read != ESP_OK && read != ESP_ERR_NVS_NOT_FOUND) {
+    ESP_LOGW("paperboy", "session counter unreadable: %s", esp_err_to_name(read));
+    nvs_close(handle);
+    return 0;
+  }
   session++;
   if (session == 0 || session == PB_RTC_MAGIC_PREV) {
     session++;
   }
-  nvs_set_u32(handle, "session", session);
-  nvs_commit(handle);
+  esp_err_t write = nvs_set_u32(handle, "session", session);
+  if (write == ESP_OK) {
+    write = nvs_commit(handle);
+  }
+  if (write != ESP_OK) {
+    ESP_LOGW("paperboy", "session counter not saved: %s", esp_err_to_name(write));
+    nvs_close(handle);
+    return 0;
+  }
   nvs_close(handle);
   return session;
 }

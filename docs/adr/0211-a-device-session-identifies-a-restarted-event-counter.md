@@ -22,12 +22,12 @@ An uptime-based ID is no answer either. `millis()` starts at 0 after every deep-
 
 ## Decision
 
-1. **The firmware sends a monotonic session.** A counter lives in NVS. When `pb_init_rtc` initializes the RTC block, it increments the counter and stores the value as `pb_session` next to the event counter. A power loss, a brownout and an RTC layout change reinitialize the block and advance the counter. A deep sleep or an ordinary software reset keeps both.
+1. **The firmware sends a monotonic session.** A counter lives in NVS. When `pb_init_rtc` initializes the RTC block, it increments the counter and stores the value as `pb_session` next to the event counter. A power loss, a brownout and an RTC layout change reinitialize the block and advance the counter. A deep sleep or an ordinary software reset keeps both. An NVS error sends no session; the fallback handles it.
 2. **The server resets on a higher session.** A request whose `session` is higher than the stored one starts a new run: Paperboy resets `last_event_id` and applies the events. The same session deduplicates as before. A lower session is stale.
-3. **A stale request changes nothing.** It is answered read-only. It moves no cursor, opens or closes no action mode, consumes no manual alert, settles no firmware offer and writes no telemetry. The state belongs to the current run.
-4. **A paired register starts the runs over.** A reflash can lose the NVS counter and the device key. The pairing that follows resets `event_session` and `last_event_id`, so the new low session is not mistaken for an old run.
-5. **An older firmware falls back to the ID order.** Without a `session`, a `powercycle` request resets the stored ID. A request whose highest ID is below the stored one also resets it. The server serializes the sync and text poll of one device, so a request sent before a reboot is handled before the next run's request. That path exists only until the firmware update.
-6. **The server logs the run changes.** A new session and a stale request log at info. A dropped repeat logs at debug.
+3. **A stale request changes nothing.** It gets a minimal answer without a render. It moves no cursor, opens or closes no action mode, consumes no manual alert, settles no firmware offer and writes no telemetry. The state belongs to the current run.
+4. **A paired register starts the runs over.** A reflash can lose the NVS counter and the device key. The pairing that follows resets `event_session` and `last_event_id` and increments the state generation, so a sync that started before the pairing cannot apply afterwards. The key stays the same, so a reflashed display keeps its state.
+5. **An older firmware or a firmware without NVS falls back to the ID order.** Without a `session`, a `powercycle` request resets the stored ID when it carries no ID or a lower one. A request whose highest ID is below the stored one also resets it. The server serializes the sync, text poll, register and pairing of one device state by MAC. A waiting request is not ordered FIFO; the session removes the need for order.
+6. **The server logs the run changes.** A new session, a stale request and a lost session log at info. A dropped repeat logs at debug; the journal shows it only with a debug level.
 7. **The protocol grows by an optional field.** The device API accepts a sync without `session`. The plugin protocol does not change.
 
 ## Alternatives
@@ -42,8 +42,9 @@ An uptime-based ID is no answer either. `millis()` starts at 0 after every deep-
 
 - A device recovers with its next input after a power loss, whether or not its powercycle sync arrives. No second power cycle is needed.
 - A late request from an old run cannot reapply an event, move the cursor back or change the action mode.
-- The counter is written to NVS only when the RTC block reinitializes, not on every wake. A full flash erase starts it at 1; the pairing resets the server's session.
-- If NVS is unavailable, the firmware sends no session. The server logs the loss and falls back to the ID rule; a later counter starts a new run.
+- The counter is written to NVS only when the RTC block reinitializes, not on every wake. A full flash erase starts it at 1; the pairing resets the server's session. A brownout loop writes NVS on every boot, which costs flash endurance.
+- If NVS is unavailable, the firmware sends no session. The server keeps the stored session as the floor and falls back to the ID rule. A recovered counter can be lower and stays stale; forget the state or pair again.
+- The fallback for older firmware can still lose or repeat an event at the old high-water mark. The session removes that limit for the new firmware.
 - The RTC marker stays at its old offset, and the init writes it last. A rollback to the PB04 image and forward again reinitializes the block instead of reusing the old marker as a session.
 - The firmware images rise because they share `paperboy.h`: sticky 2.16.1, e1001 2.17.1, e1003 1.9.1, lcd2004 2.10.1.
 - Deploy the server first. It accepts the old firmware through the fallback. A server rollback after the firmware update ignores the session and falls back to the old behavior; a locked display recovers with a restart.

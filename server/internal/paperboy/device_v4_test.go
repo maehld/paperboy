@@ -23,7 +23,10 @@ func sendEvents(t *testing.T, s *Server, dev *testDevice, reason string, events 
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
 	}
-	dev.req.Shown = imageOf(out)["hash"].(string)
+	// A stale session answers without an image; keep the last shown hash.
+	if img, ok := out["image"].(map[string]any); ok {
+		dev.req.Shown = img["hash"].(string)
+	}
 	return out
 }
 
@@ -209,10 +212,11 @@ func TestSyncSessionResetsTheEventCounter(t *testing.T) {
 	}
 }
 
-// TestSyncWithoutSessionAfterOneFallsBack covers a firmware whose NVS counter
-// is unavailable: it sends no session and the server falls back to the IDs. A
-// later counter must be new again (ADR 0211).
-func TestSyncWithoutSessionAfterOneFallsBack(t *testing.T) {
+// TestSyncWithoutSessionKeepsTheSession covers a firmware whose NVS counter is
+// unavailable: it sends no session, the server keeps the stored floor and
+// falls back to the IDs. A recovered lower counter stays stale until the state
+// is forgotten (ADR 0211).
+func TestSyncWithoutSessionKeepsTheSession(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
@@ -223,13 +227,34 @@ func TestSyncWithoutSessionAfterOneFallsBack(t *testing.T) {
 	}
 	dev.req.Session = 0
 	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
-	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 || st.EventSession != 0 {
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 || st.EventSession != 111 {
 		t.Fatalf("fallback after a session: %+v", st)
 	}
 	dev.req.Session = 7
 	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
-	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 7 {
-		t.Fatalf("a later counter: %+v", st)
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 || st.EventSession != 111 {
+		t.Fatalf("a lower recovered counter: %+v", st)
+	}
+}
+
+// TestSyncStaleGenerationLeavesTheStateAlone covers a pairing that changed the
+// state while a sync was in flight (ADR 0211).
+func TestSyncStaleGenerationLeavesTheStateAlone(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	cfg := s.config()
+	d := &cfg.Devices[0]
+	st := s.state["AABBCCDDEE01"]
+	st.Generation = 1
+	req := syncRequest{Reason: "button", Hardware: "sticky", Firmware: "0.4.0",
+		Events: []syncEvent{{ID: 1, Type: "button", Button: buttonNext}}}
+	resp := s.serveSync(cfg, d, st, &req, *now, syncOptions{generation: 0, clientIP: "127.0.0.1"})
+	if resp.Image != nil {
+		t.Fatalf("a stale generation rendered an image: %+v", resp.Image)
+	}
+	if st.Page != 0 || st.LastEventID != 0 || st.EventSession != 0 {
+		t.Fatalf("a stale generation changed the state: %+v", st)
 	}
 }
 
@@ -254,16 +279,17 @@ func TestRegisterAfterPairingResetsTheEventSession(t *testing.T) {
 	}
 }
 
-// TestLockDeviceSerializesTheSameKey keeps a late request of one device from
-// overtaking an older one (ADR 0211).
-func TestLockDeviceSerializesTheSameKey(t *testing.T) {
+// TestLockDeviceSerializesOneState keeps a second request of one device states
+// waiting for the first (ADR 0211).
+func TestLockDeviceSerializesOneState(t *testing.T) {
 	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
 	req := httptest.NewRequest(http.MethodPost, "/api/device/sync", nil)
-	req.Header.Set("Authorization", "Bearer key")
-	unlock := s.lockDevice(req)
+	req.Header.Set("Authorization", "Bearer "+dev.key)
+	unlock, _ := s.lockDevice(s.config(), req)
 	done := make(chan struct{})
 	go func() {
-		u := s.lockDevice(req)
+		u, _ := s.lockDevice(s.config(), req)
 		close(done)
 		u()
 	}()

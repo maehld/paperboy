@@ -15,14 +15,15 @@ import (
 // and finish stores what the device shows and builds the answer. A field that
 // crosses a phase boundary sits here.
 type syncSession struct {
-	s    *Server
-	cfg  *Config
-	d    *Device
-	st   *deviceState
-	req  *syncRequest
-	now  time.Time
-	opt  syncOptions
-	plan planResolution
+	s          *Server
+	cfg        *Config
+	d          *Device
+	st         *deviceState
+	req        *syncRequest
+	now        time.Time
+	opt        syncOptions
+	plan       planResolution
+	generation uint64
 
 	prevPower, prevCharger, prevLevel string
 	logged                            deviceState
@@ -64,11 +65,16 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 		// numbers of the real devices (ADR 0091, 0104).
 		defer s.stats.Start("sync.device:" + d.ID)()
 	}
-	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt}
+	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt, generation: opt.generation}
 	// The plan, its rule and the pages that fit are read before the state lock
 	// (ADR 0138): a slow page file must not block the other devices.
 	x.plan = s.resolvePlan(cfg, d, now, opt.values)
 	x.apply()
+	if x.stale {
+		// The response belongs to a connection the device left with its old
+		// run. Keep it minimal and render no plugins for it (ADR 0211).
+		return syncResponse{RefreshS: 60, Sleep: x.power == powerBattery, Time: now.Unix(), Rotation: cfg.rotation(d)}
+	}
 	x.persist()
 	x.runWidgetAction()
 	x.render()
@@ -97,12 +103,13 @@ func applyEventSession(st *deviceState, req *syncRequest, device string) (stale,
 	switch {
 	case req.Session == 0:
 		// An older firmware omits the session, or the firmware lost its NVS
-		// counter. Infer the restart from the IDs: a power cycle resets, and a
-		// highest ID below the stored one is no retry of the applied request
-		// (ADR 0064, 0211). Forget the session, so a later counter is new.
+		// counter. Keep the stored session as the floor and infer the restart
+		// from the IDs: a power cycle resets, and a highest ID below the stored
+		// one is no retry of the applied request (ADR 0064, 0211). A recovered
+		// lower counter stays stale; the operator forgets the state or pairs
+		// again.
 		if st.EventSession != 0 {
-			slog.Warn("device session lost; falling back to event IDs", "device", device)
-			st.EventSession = 0
+			slog.Warn("device session unavailable; using event IDs", "device", device)
 		}
 		if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
 			st.LastEventID = 0
@@ -145,16 +152,23 @@ func (x *syncSession) apply() {
 	s, cfg, d, st, req, now, opt := x.s, x.cfg, x.d, x.st, x.req, x.now, x.opt
 	s.lock("sync.lock")
 	defer s.mu.Unlock()
+	if st.Generation != x.generation {
+		// A pairing rotated the key and started the runs over; this request
+		// belongs to the state before it (ADR 0211).
+		x.stale = true
+		x.power = cfg.power(d, st.ReportedPower)
+		return
+	}
 	// A session names one run of the RTC block and changes with the event
-	// counter (ADR 0211). A late request from an old run is answered
-	// read-only, and a new run starts without the old action mode.
+	// counter (ADR 0211). A late request from an old run is answered without
+	// touching the state, and a new run starts without the old action mode.
 	stale, newRun := applyEventSession(st, req, d.ID)
 	x.stale = stale
 	if newRun {
 		st.Action.close()
 	}
 	if stale {
-		x.staleChoice(cfg, d, st, now)
+		x.power = cfg.power(d, st.ReportedPower)
 		return
 	}
 	// The journal gets one line when the power source or the charger state
@@ -295,36 +309,9 @@ func (x *syncSession) apply() {
 	}
 }
 
-// staleChoice prepares a read-only answer for a request from an old run. It
-// serves the current page and leaves the cursor, the trigger, the action mode
-// and the telemetry to the current run (ADR 0211).
-func (x *syncSession) staleChoice(cfg *Config, d *Device, st *deviceState, now time.Time) {
-	x.logged = *st
-	x.critical = st.BatteryLevel == batteryCritical
-	x.power = cfg.power(d, st.ReportedPower)
-	x.floor = cfg.minRefresh(d, st.ReportedPower)
-	x.textDisplay = cfg.Profiles[d.Profile].text()
-	x.touch = cfg.touch(d, st.TouchReported)
-	x.action = st.Action
-	switch {
-	case x.critical:
-		// The warning replaces every page; the read-only render draws it.
-	case d.Plan != "":
-		// Resolve the current page on a copy, so the cursor and the trigger
-		// stay with the current run.
-		peek := *st
-		x.choice = x.s.choosePlanPage(x.plan, cfg, d, &peek, now, false, false, nil, false, st.Action.Open, true)
-	default:
-		x.choice.title, x.choice.text = cfg.texts().noPlan()
-	}
-}
-
 // persist writes the snapshot and the journal lines of this wake; the state
 // lock is already released.
 func (x *syncSession) persist() {
-	if x.stale {
-		return
-	}
 	s, d, req := x.s, x.d, x.req
 	writeDone := s.stats.Start("sync.state_write")
 	s.saveState(d.stateKey(), x.stateData)
@@ -361,7 +348,7 @@ func (x *syncSession) render() {
 	default:
 		x.served = s.hint(cfg, d.Profile, x.choice.title, x.choice.text)
 	}
-	if x.action.Open && !x.critical && !x.textDisplay && !x.stale {
+	if x.action.Open && !x.critical && !x.textDisplay {
 		// A digitiser keeps the plain tiles of ADR 0162. Only the key-operated
 		// view draws the selection (ADR 0163).
 		x.served = s.overlayActions(cfg, d, x.served, &x.action, now, !x.touch)
@@ -406,7 +393,7 @@ func (x *syncSession) render() {
 func (x *syncSession) finish() syncResponse {
 	s, cfg, d, now, opt := x.s, x.cfg, x.d, x.now, x.opt
 	s.lock("sync.lock")
-	if st := x.st; st != nil && !x.stale {
+	if st := x.st; st != nil {
 		st.LastPage, st.LastPageKind, st.LastPageHash = x.shownPage, x.shownKind, x.served.hash
 		st.LastPages = x.served.pages
 		st.LastPageTime, st.LastRefresh, st.LastInterval = now, int(x.refresh.Seconds()), int(x.served.interval.Seconds())
@@ -430,23 +417,16 @@ func (x *syncSession) finish() syncResponse {
 	writeDone := s.stats.Start("sync.state_write")
 	s.saveState(d.stateKey(), x.pageData)
 	writeDone()
-	if !x.stale {
-		x.logPower()
-	}
+	x.logPower()
 	listen := time.Duration(0)
 	if x.input && !x.textDisplay && !opt.virtual {
 		// The window serves the next key press as well as a tap, so every
 		// input keeps it (ADR 0162).
 		listen = listenAfterInput
 	}
-	var wake *syncWake
-	if !x.stale {
-		wake = actionWake(x.action, now, x.critical)
-	}
+	wake := actionWake(x.action, now, x.critical)
 	listen, wake = fitWakeToListen(listen, wake)
-	if !x.stale {
-		x.logSync()
-	}
+	x.logSync()
 	resp := syncResponse{
 		RefreshS: int(x.refresh.Seconds()),
 		ListenS:  int(listen.Seconds()),

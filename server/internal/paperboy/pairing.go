@@ -105,6 +105,8 @@ func (s *Server) handlePairDevice(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "no device file uses %s", mac)
 		return
 	}
+	unlock := s.lockState(key)
+	defer unlock()
 	now := s.now()
 	s.mu.Lock()
 	st := s.state[key]

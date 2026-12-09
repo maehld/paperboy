@@ -39,9 +39,9 @@ type Server struct {
 
 	mu    sync.Mutex
 	state map[string]*deviceState // device key (MAC) → state
-	// deviceLocks serializes the sync and text poll of one device by its
-	// bearer key, so a request sent before a reboot is handled before the next
-	// run's request (ADR 0211). It holds one mutex per key.
+	// deviceLocks serializes the requests of one device state by its MAC key,
+	// so a sync, a text poll, a register and a pairing cannot interleave
+	// (ADR 0211). It holds one mutex per known device, not per token.
 	deviceLocks sync.Map
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
@@ -654,12 +654,25 @@ func (s *Server) lock(name string) {
 	s.stats.Observe(name, time.Since(start))
 }
 
-// lockDevice serializes the requests of one device. The bearer key names the
-// device before the state lock; a request without a key fails later and needs
-// no lock. The caller must call the returned function.
-func (s *Server) lockDevice(r *http.Request) func() {
-	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || key == "" {
+// lockDevice serializes the requests of one device and returns the state
+// generation the request started with. The bearer key names the device before
+// the state lock; a request without a known key fails later and needs no lock.
+// The caller must call the returned function.
+func (s *Server) lockDevice(cfg *Config, r *http.Request) (func(), uint64) {
+	s.mu.Lock()
+	d, st := s.deviceByKeyLocked(r, cfg)
+	s.mu.Unlock()
+	if d == nil || st == nil {
+		return func() {}, 0
+	}
+	return s.lockState(d.stateKey()), st.Generation
+}
+
+// lockState serializes the requests of one device state by its MAC key. A
+// request never holds it while it waits for the state lock in the opposite
+// order: device lock first, state lock second.
+func (s *Server) lockState(key string) func() {
+	if key == "" {
 		return func() {}
 	}
 	mu, _ := s.deviceLocks.LoadOrStore(key, &sync.Mutex{})
