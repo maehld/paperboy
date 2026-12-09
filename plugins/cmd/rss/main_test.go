@@ -546,7 +546,7 @@ func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 		img := renderWidget(t, p, plugin.WidgetRequest{
 			Widget: "feed",
 			Layout: plugin.Layout{Cell: plugin.CellSize{Width: pn.width, Height: pn.height}, PaddingPx: pn.pad, RulePx: 1, BodyPx: pn.body},
-			Args:   map[string]any{"feed": "all", "items": 1, "time": "none"},
+			Args:   map[string]any{"feed": "all", "limit": 1, "time": "none"},
 		}, pn.width, pn.height, 4)
 		bands := inkBands(img, inner)
 		if len(bands) != 2 {

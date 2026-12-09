@@ -15,7 +15,7 @@ func TestRowPitch(t *testing.T) {
 	}
 }
 
-func TestRowSizeFollowsTheBodyScale(t *testing.T) {
+func TestRowSizeKeepsFourRows(t *testing.T) {
 	small := NewScale(16, 400)
 	large := NewScale(32, 800)
 	for _, tc := range []struct {
@@ -24,14 +24,16 @@ func TestRowSizeFollowsTheBodyScale(t *testing.T) {
 		scale  Scale
 		want   float64
 	}{
-		{"compact at 100 %", 119, small, small.Micro},
-		{"body at 100 %", 120, small, small.Body},
-		{"compact at 200 %", 239, large, large.Micro},
-		{"body at 200 %", 240, large, large.Body},
-		{"80 px at 100 %", 80, small, small.Micro},
-		{"80 px at 200 %", 160, large, large.Micro},
+		{"body at 100 %", 92, small, small.Body},
+		{"micro below the body rows", 91, small, small.Micro},
+		{"tiny below the micro rows", 63, small, small.Tiny},
+		{"tiny is the floor", 51, small, small.Tiny},
+		{"body at 200 %", 180, large, large.Body},
+		{"micro at 200 %", 179, large, large.Micro},
+		{"tiny at 200 %", 127, large, large.Tiny},
+		{"tall cell keeps body", 400, small, small.Body},
 	} {
-		if got := RowSize(tc.height, tc.scale); got != tc.want {
+		if got := RowSize(tc.height, tc.scale, 1); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}
@@ -42,11 +44,31 @@ func TestRowSizeFollowsTheBodyScale(t *testing.T) {
 func TestRowSizeParityAt160(t *testing.T) {
 	small := NewScale(16, 320)
 	large := NewScale(32, 640)
-	if got := RowSize(160, small); got != small.Body {
+	if got := RowSize(160, small, 1); got != small.Body {
 		t.Errorf("160 px at 100 %% = %v, want the body role", got)
 	}
-	if got := RowSize(320, large); got != large.Body {
+	if got := RowSize(320, large, 1); got != large.Body {
 		t.Errorf("160 px at 200 %% = %v, want the body role", got)
+	}
+}
+
+// A compact cell drops one role before it shows fewer than four rows. The
+// Sticky at the suggested scale keeps the four rows of a 3x4 cell.
+func TestRowSizeCompactCell(t *testing.T) {
+	sticky := NewScale(52, 240)
+	for _, tc := range []struct {
+		name   string
+		height int
+		want   float64
+	}{
+		{"3x4", 240, sticky.Micro},
+		{"3x3", 180, sticky.Tiny},
+		{"3x7", 400, sticky.Body},
+		{"6x8", 456, sticky.Body},
+	} {
+		if got := RowSize(tc.height, sticky, 1); got != tc.want {
+			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
+		}
 	}
 }
 
@@ -99,14 +121,14 @@ func TestPlaceRowsFillsAndCenters(t *testing.T) {
 	if rowH != 55 || top != 2 {
 		t.Errorf("seven rows = %d px pitch, top %d; want 55, 2", rowH, top)
 	}
-	// Few rows stretch up to the cap and center the block.
+	// Few rows keep their natural pitch and center the block.
 	rowH, top = PlaceRows(390, 3, 40, 2)
-	if rowH != 116 || top != 21 {
-		t.Errorf("three rows = %d px pitch, top %d; want 116, 21", rowH, top)
+	if rowH != RowPitch(40, 2) || top != (390-3*RowPitch(40, 2))/2 {
+		t.Errorf("three rows = %d px pitch, top %d; want the natural pitch %d", rowH, top, RowPitch(40, 2))
 	}
-	// A very tall cell does not stretch a row beyond twice its pitch.
+	// A very tall cell keeps the natural pitch too.
 	rowH, top = PlaceRows(1328, 2, 80, 3)
-	if rowH != 2*RowPitch(80, 3) || top <= 0 {
+	if rowH != RowPitch(80, 3) || top <= 0 {
 		t.Errorf("two rows in a tall cell = %d px pitch, top %d", rowH, top)
 	}
 }

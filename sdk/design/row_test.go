@@ -303,7 +303,8 @@ func TestRowsMutedStrikesOnOneBit(t *testing.T) {
 		t.Fatal("heading: no style")
 	}
 	hsize := min(hst.Detail, hst.Role)
-	hbase := heading.Rect.Min.Y + max((heading.Rect.Dy()-int(hsize*0.95))/2, 0) + int(hsize*0.95)
+	hrowH, htop := placeRows(heading.Rect.Dy(), 1, hst)
+	hbase := heading.Rect.Min.Y + htop + max((hrowH-int(hsize*0.95))/2, 0) + int(hsize*0.95)
 	hmeasure := render.Measure("Today", hsize, true)
 	if got := heading.ColorIndexAt(hmeasure+1, hbase-int(math.Round(hsize*0.28))); got != 0 {
 		t.Errorf("muted heading strike at (%d,%d) = %v, want black", hmeasure+1, hbase-int(math.Round(hsize*0.28)), got)
@@ -430,6 +431,48 @@ func TestRowsLimitAndTooSmall(t *testing.T) {
 	tiny := render.NewCanvas(300, 3, 4)
 	if got := Rows(tiny, tiny.Rect, rows, s, RowOptions{}); got != 0 {
 		t.Errorf("a three-pixel cell = %d rows, want 0", got)
+	}
+}
+
+// TestRowsLimitKeepsThePitch caps the entries without changing the row role
+// or the row pitch.
+func TestRowsLimitKeepsThePitch(t *testing.T) {
+	s := NewScale(16, 400)
+	rows := []Row{{Title: "One"}, {Title: "Two"}, {Title: "Three"}, {Title: "Four"}}
+	draw := func(limit int) *image.Paletted {
+		img := render.NewCanvas(300, 400, 4)
+		if got := Rows(img, img.Rect, rows, s, RowOptions{Limit: limit, Mode: RuleNone}); got == 0 {
+			t.Fatalf("limit %d drew nothing", limit)
+		}
+		return img
+	}
+	full, limited := draw(0), draw(2)
+	fb, lb := rowBands(full, full.Rect), rowBands(limited, limited.Rect)
+	if len(fb) < 2 || len(lb) < 2 {
+		t.Fatalf("bands: full %v, limited %v", fb, lb)
+	}
+	if fb[0][1] != lb[0][1] {
+		t.Errorf("title ink %d px in the full list and %d px in the limited list", fb[0][1], lb[0][1])
+	}
+	if fb[1][0]-fb[0][0] != lb[1][0]-lb[0][0] {
+		t.Errorf("row pitch %d px in the full list and %d px in the limited list",
+			fb[1][0]-fb[0][0], lb[1][0]-lb[0][0])
+	}
+}
+
+// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the compact row
+// role instead of hiding its rows behind a Detail heading.
+func TestRowsHeadingNeverExceedsTheRowRole(t *testing.T) {
+	s := NewScale(52, 240)
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if st.Role != s.Micro {
+		t.Fatalf("row role %v, want the micro role %v", st.Role, s.Micro)
+	}
+	if st.Detail != st.Role {
+		t.Errorf("heading role %v, want the row role %v", st.Detail, st.Role)
 	}
 }
 

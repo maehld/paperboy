@@ -162,7 +162,7 @@ func (p *departures) Describe() plugin.Description {
 				Args: map[string]plugin.Arg{
 					"stop":           stopArg,
 					"header":         {Type: "bool", Default: false, Description: "show the stop name above the departures"},
-					"count":          {Type: "int", Default: 0, Description: "advanced override: departures to show; 0 fills the cell at the page's base text"},
+					"limit":          {Type: "int", Default: 0, Description: "most departures to show; 0 shows all that fit"},
 					"time":           timeArg,
 					"locality":       localityArg,
 					"locality_order": orderArg,

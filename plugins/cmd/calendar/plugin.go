@@ -127,7 +127,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
-					"lines":      {Type: "int", Description: "advanced override: number of text rows on image displays; default: as many as fit the cell at the page's base text (text displays use the cell height)"},
 					"location":   {Type: "bool", Default: false, Description: "append the location to the title"},
 					"headings":   {Type: "bool", Default: true, Description: "day headings"},
 					"days":       {Type: "int", Description: "days to show starting today, 1 to the configured days (clamped); default: the configured days"},
@@ -143,7 +142,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
-					"lines":     {Type: "int", Description: "advanced override: number of text rows on image displays; default: as many as fit the cell at the page's base text (text displays use the cell height)"},
 					"headings":  {Type: "bool", Default: true, Description: "day headings"},
 					"days":      {Type: "int", Description: "days to show starting today, 1 to the loaded window (the configured days, but at least the month grid's 42 days); default: the loaded window"},
 					"more":      {Type: "bool", Default: true, Description: "show \"+N more\" for birthdays that did not fit"},
@@ -532,14 +530,11 @@ func (p *calendarPlugin) birthdayAge(e parsedEvent) (int, bool) {
 func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	rule := max(w.Layout.RulePx, 1)
 	area := img.Rect.Inset(w.Layout.PaddingPx)
-	// The rows fill the cell at the page's base text. The lines argument stays
-	// as an advanced override and forces that many rows.
-	want := 0
-	if _, ok := w.Arg()["lines"]; ok {
-		want = max(w.Arg().Int("lines", 1), 1)
-	}
+	// The rows fill the cell at the row role. More height shows more rows; no
+	// argument forces a count (ADR 0216).
 	scale := design.NewScale(req.TextPx(w), area.Dy())
-	rows, size := design.FitRows(area.Dy(), want, design.RowSize(area.Dy(), scale), rule)
+	role := design.RowSize(area.Dy(), scale, rule)
+	rows, size := design.FitRows(area.Dy(), 0, role, rule)
 	if area.Empty() || rows < 1 {
 		return plugin.TooSmall(w)
 	}
@@ -550,24 +545,18 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	}
 	all, _, inline := p.agendaLayout(rows, opts, area, size)
 	if len(all) == 0 {
-		// An empty cell centers its message, whatever a forced line count is.
+		// An empty cell centers its message at the natural row pitch.
 		rowH, top := design.PlaceRows(area.Dy(), 1, size, rule)
 		baseline := area.Min.Y + top + rowH/2 + int(size*0.36)
 		render.Text(img, p.emptyText(opts), area.Min.X+area.Dx()/2, baseline,
 			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Center)
 		return nil
 	}
-	forced := want > 0
-	if len(all) < rows && !forced {
-		// A short list keeps the base text and centers its block.
+	if len(all) < rows {
+		// A short list keeps its natural pitch and centers its block.
 		rows = len(all)
 	}
 	rowH, top := design.PlaceRows(area.Dy(), max(rows, 1), size, rule)
-	if len(all) < rows {
-		// A forced row count keeps its slots and centers the short block in
-		// them.
-		top += (rows - len(all)) * rowH / 2
-	}
 
 	// The shared row owns the columns, the day heading and the secondary ink.
 	// The titles are fitted here, so the style keeps the size that FitRows

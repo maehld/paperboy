@@ -45,7 +45,7 @@ A list of one feed, or of all feeds mixed.
 | Arg | Description |
 |---|---|
 | `feed` | A configured name, or `all` (default) for the newest entries of every feed |
-| `items` | Most entries, `0` (default) fills the cell |
+| `limit` | Most entries, `0` (default) shows all that fit; it does not change the row role |
 | `summary` | One line of the entry's summary beneath its title |
 | `header` | The feed's name above the list |
 | `source` | The feed's name on every entry; on by default for `all` when more than one feed is configured, `source: false` hides it |
