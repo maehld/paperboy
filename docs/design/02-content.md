@@ -92,7 +92,10 @@ after one space. Each is a switch:
 `page_indicator`, `temperature`, `humidity` and `battery` are booleans;
 `clock` is `time`, `date`, `datetime` or `none` (default `time`). A reading
 appears when the device measures it. The title, the readings and the clock use
-the base text role (`Body`); only the title is bold. The battery gauge is a
+the bar text role `BarText`; only the title is bold
+([ADR 0212](../adr/0212-the-display-scale-defaults-to-100-percent.md)).
+`BarText` is half the rendered bar height. At the default bar of 1.5 × `Body`
+it is 0.75 × `Body`: 12 px at 100 % and 24 px at 200 %. The battery gauge is a
 little smaller and shows no percentage. The bar follows `text_scale`, so a
 larger scale gives a taller bar, more padding and larger text
 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
