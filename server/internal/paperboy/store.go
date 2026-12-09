@@ -91,6 +91,11 @@ type deviceState struct {
 	LastError    string    `json:"last_error,omitempty"`    // last render or plan error
 	LastText     []string  `json:"last_text,omitempty"`     // text displays: the last served lines (ADR 0044)
 	LastEventID  int64     `json:"last_event_id,omitempty"` // highest applied event ID (ADR 0064)
+	// EventSession is the run of the firmware's RTC block whose event IDs the
+	// server stores, and EventSessions names the recent runs. A late request
+	// from an old run must not reset the counter or move the cursor (ADR 0211).
+	EventSession  uint32   `json:"event_session,omitempty"`
+	EventSessions []uint32 `json:"event_sessions,omitempty"`
 
 	// Action is the open widget action mode (ADR 0162).
 	Action actionState `json:"action,omitempty"`

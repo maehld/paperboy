@@ -3,6 +3,7 @@ package paperboy
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +88,67 @@ func highestEventID(events []syncEvent) int64 {
 	return highest
 }
 
+// recentEventSessions is how many runs the server remembers. A late request
+// from an older run is stale and must not reset the counter or move the cursor
+// (ADR 0211).
+const recentEventSessions = 8
+
+// rememberEventSession appends a session and keeps the newest few, so a late
+// request from a run the device has left is recognizable.
+func rememberEventSession(list []uint32, session uint32) []uint32 {
+	out := make([]uint32, 0, len(list)+1)
+	for _, s := range list {
+		if s != session {
+			out = append(out, s)
+		}
+	}
+	out = append(out, session)
+	if len(out) > recentEventSessions {
+		out = out[len(out)-recentEventSessions:]
+	}
+	return out
+}
+
+// applyEventSession folds the session of a request into the device state and
+// reports whether the request belongs to a run the device already left. A new
+// session resets the stored event ID; a recent old one is stale. Callers hold
+// the state lock.
+func applyEventSession(st *deviceState, req *syncRequest, device string) (stale bool) {
+	highest := highestEventID(req.Events)
+	switch {
+	case req.Session == 0:
+		// An older firmware omits the session. Infer the restart from the IDs:
+		// a power cycle resets, and a highest ID below the stored one is no
+		// retry of the applied request (ADR 0064, 0211).
+		if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
+			st.LastEventID = 0
+		}
+		if highest > 0 && highest < st.LastEventID {
+			slog.Warn("device event counter restarted", "device", device, "reason", req.Reason,
+				"event", highest, "last_event", st.LastEventID)
+			st.LastEventID = 0
+		}
+	case st.EventSession == 0:
+		// The first sync with a session. The RTC block may be new with this
+		// firmware, so start the event IDs over.
+		st.EventSession = req.Session
+		st.EventSessions = rememberEventSession(nil, req.Session)
+		st.LastEventID = 0
+	case req.Session == st.EventSession:
+		// The same run: the event IDs deduplicate as usual.
+	case slices.Contains(st.EventSessions, req.Session):
+		// A late request from a run the device already left. Its events are
+		// repeats, and the page and counter belong to the current run.
+		return true
+	default:
+		// The RTC block and with it the event counter started again.
+		st.EventSession = req.Session
+		st.EventSessions = rememberEventSession(st.EventSessions, req.Session)
+		st.LastEventID = 0
+	}
+	return false
+}
+
 // apply folds the request into the state, chooses the page and takes the one
 // snapshot the sync persists. It holds the state lock for all of it: the sync
 // writes many fields at once, and a half-applied wake would be worse than a
@@ -148,7 +210,12 @@ func (x *syncSession) apply() {
 	x.prevLevel = st.BatteryLevel
 	st.BatteryLevel = nextBatteryLevel(st.Hardware, x.prevLevel, st.BatteryVoltage, st.BatteryPercent)
 	x.critical = st.BatteryLevel == batteryCritical
-	if !opt.virtual {
+	// A session names one run of the RTC block and changes with the event
+	// counter, so a new one proves that the IDs start again (ADR 0211). A late
+	// request from an old run must not reset the counter, settle a firmware
+	// offer or move the cursor.
+	staleSession := applyEventSession(st, req, d.ID)
+	if !opt.virtual && !staleSession {
 		s.settleFirmwareLocked(d, st)
 		var volts float64
 		if req.Battery != nil {
@@ -159,22 +226,11 @@ func (x *syncSession) apply() {
 
 	var holds []int
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
-	highest := highestEventID(req.Events)
-	if req.Reason == "powercycle" && (highest == 0 || highest < st.LastEventID) {
-		// A power cycle clears the RTC event counter, so the IDs start again
-		// (ADR 0064). A retry of an applied powercycle request carries the
-		// stored ID and keeps the deduplication (ADR 0211).
-		st.LastEventID = 0
-	}
-	// The powercycle sync can be lost: the device may boot without Wi-Fi or the
-	// server may be down. A request whose highest ID is below the stored one is
-	// no retry of the applied request, whose highest ID equals it, so the
-	// counter restarted. Accept the events instead of locking the input out for
-	// the rest of the session (ADR 0211).
-	if highest > 0 && highest < st.LastEventID {
-		slog.Warn("device event counter restarted", "device", d.ID, "reason", req.Reason,
-			"event", highest, "last_event", st.LastEventID)
-		st.LastEventID = 0
+	if staleSession {
+		// Do not let the old request touch the cursor, the action mode or the
+		// listen window.
+		req.Events = nil
+		x.input = false
 	}
 	for _, e := range req.Events {
 		// A retried sync resends the same event IDs; anything at or below the
@@ -202,9 +258,17 @@ func (x *syncSession) apply() {
 	buttonInput := len(x.buttons) > 0
 	// The widget action mode belongs to the page the device shows (ADR 0162).
 	// A key-operated mode consumes next and previous as the selection, so only
-	// a closed mode pages (ADR 0163).
-	action := x.actionMode(st, holds, cfg)
+	// a closed mode pages (ADR 0163). A stale run must not touch the mode of
+	// the current run.
+	var action actionState
+	if staleSession {
+		action = st.Action
+		x.touch = cfg.touch(d, st.TouchReported)
+	} else {
+		action = x.actionMode(st, holds, cfg)
+	}
 	x.action = action
+	timed := req.Reason == "timer" && !staleSession
 	// A button pages, but home only syncs the served page (ADR 0161). A long
 	// next or previous jumps to the first page of the plan.
 	var pageButtons []string
@@ -217,7 +281,7 @@ func (x *syncSession) apply() {
 		st.Page, st.PageName = 0, ""
 	case d.Plan != "":
 		planDone := s.stats.Start("sync.plan")
-		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, action.Open, false)
+		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, timed, pageButtons, buttonInput, action.Open, false)
 		planDone()
 	default:
 		x.choice.title, x.choice.text = cfg.texts().noPlan()
@@ -233,7 +297,12 @@ func (x *syncSession) apply() {
 	// is consumed here, before the snapshot, so it is one-shot and stored with
 	// the rest of this sync.
 	x.alert, x.alertSource = x.choice.alert, "rule"
-	if !opt.virtual && takeManualAlert(d, st, now, x.critical) {
+	if staleSession {
+		// A late request from an old run must not signal the device or consume
+		// the operator's manual alert.
+		x.alert, x.alertSource = false, ""
+	}
+	if !staleSession && !opt.virtual && takeManualAlert(d, st, now, x.critical) {
 		x.alertSource = "manual"
 		if x.alert {
 			x.alertSource = "rule+manual"

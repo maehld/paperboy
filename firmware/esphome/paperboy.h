@@ -60,6 +60,10 @@ RTC_DATA_ATTR static uint32_t pb_event_sent;     // highest event ID the last re
 RTC_DATA_ATTR static char pb_event_queue[1200];  // queued events as JSON objects, comma separated
 RTC_DATA_ATTR static char pb_next_reason[16];    // reason of the next wake: menu or result
 RTC_DATA_ATTR static uint32_t pb_next_s;         // seconds until that one-shot wake
+// pb_session names one run of the RTC block. A power loss reinitializes the
+// block and the event counter together, so a new session proves that the IDs
+// start again and the server can reset its high-water mark (ADR 0211).
+RTC_DATA_ATTR static uint32_t pb_session;
 
 // Guards the RTC layout. RTC memory survives a reboot, so after a firmware
 // update the new variables above would read whatever the old image left there:
@@ -67,7 +71,7 @@ RTC_DATA_ATTR static uint32_t pb_next_s;         // seconds until that one-shot 
 // is declared last, so all older variables keep their offsets; bump it whenever
 // this block changes.
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
-constexpr uint32_t PB_RTC_MAGIC = 0x50423034;  // "PB04"
+constexpr uint32_t PB_RTC_MAGIC = 0x50423035;  // "PB05"
 
 // Zeroes the RTC state once per layout. Safe to call on every boot.
 inline void pb_init_rtc() {
@@ -82,6 +86,10 @@ inline void pb_init_rtc() {
     return;
   }
   pb_rtc_magic = PB_RTC_MAGIC;
+  pb_session = esp_random();
+  if (pb_session == 0) {
+    pb_session = 1;
+  }
   pb_event_seq = 0;
   pb_event_sent = 0;
   pb_event_queue[0] = 0;
@@ -431,7 +439,8 @@ template<typename Bus> inline bool pb_read_sht4x(Bus *bus, float &temperature, f
 inline std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason,
                                 int rssi) {
   std::string b = "{\"firmware\":" + pb_json_string(firmware) + ",\"hardware\":" + pb_json_string(hardware) +
-                  ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_shown_hash);
+                  ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_shown_hash) +
+                  ",\"session\":" + std::to_string(pb_session);
   b += ",\"events\":[";
   b += pb_event_queue;
   b += "]";

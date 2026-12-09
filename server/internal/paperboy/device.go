@@ -55,8 +55,12 @@ type syncBattery struct {
 }
 
 type syncRequest struct {
-	Firmware string           `json:"firmware"`
-	Hardware string           `json:"hardware"`
+	Firmware string `json:"firmware"`
+	Hardware string `json:"hardware"`
+	// Session names one run of the firmware's RTC block and changes with the
+	// event counter. An older firmware omits it (0) and the server falls back
+	// to the ID order (ADR 0211).
+	Session  uint32           `json:"session"`
 	Reason   string           `json:"reason"`
 	Events   []syncEvent      `json:"events"`
 	Shown    string           `json:"shown"`

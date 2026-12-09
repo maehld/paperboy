@@ -10,7 +10,7 @@ import (
 // sendEvents posts a sync body with the given events and reason.
 func sendEvents(t *testing.T, s *Server, dev *testDevice, reason string, events ...syncEvent) map[string]any {
 	t.Helper()
-	body := syncRequest{Reason: reason, Shown: dev.req.Shown, Events: events}
+	body := syncRequest{Reason: reason, Shown: dev.req.Shown, Events: events, Session: dev.req.Session}
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +119,85 @@ func TestSyncKeepsARepeatWhoseIDEqualsTheStoredOne(t *testing.T) {
 	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
 	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 2 {
 		t.Fatalf("the next event did not recover: %+v", st)
+	}
+}
+
+// TestSyncSessionResetsTheEventCounter covers a firmware that names its RTC
+// run. A new run resets the counter even when the IDs look like repeats, a late
+// request from an old run changes nothing, and the same run keeps the
+// deduplication (ADR 0211).
+func TestSyncSessionResetsTheEventCounter(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+
+	// An older firmware sends no session: the fallback builds a high-water mark.
+	for id := int64(1); id <= 3; id++ {
+		sendEvents(t, s, dev, "button", syncEvent{ID: id, Type: "button", Button: buttonNext})
+	}
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 3 || st.EventSession != 0 {
+		t.Fatalf("fallback: %+v", st)
+	}
+
+	// The first sync with a session starts the event IDs over, even when the
+	// old state carries a higher mark.
+	dev.req.Session = 111
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 || st.EventSession != 111 {
+		t.Fatalf("first session: %+v", st)
+	}
+	for id := int64(2); id <= 3; id++ {
+		sendEvents(t, s, dev, "button", syncEvent{ID: id, Type: "button", Button: buttonNext})
+	}
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 3 {
+		t.Fatalf("same session: %+v", st)
+	}
+
+	// A late request from the same run carries a lower ID. The session proves
+	// that this is no restart, so it must not reset or move the page.
+	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 2 || st.LastEventID != 3 {
+		t.Fatalf("a late retry moved the page: %+v", st)
+	}
+
+	// A new run resets the counter and pages from its first event.
+	dev.req.Session = 222
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
+		t.Fatalf("new session: %+v", st)
+	}
+
+	// A late request from the run before is stale: it must neither reset the
+	// counter nor move the cursor.
+	dev.req.Session = 111
+	sendEvents(t, s, dev, "button", syncEvent{ID: 3, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
+		t.Fatalf("a stale session moved the page: %+v", st)
+	}
+	if st := s.state["AABBCCDDEE01"]; len(st.EventSessions) != 2 || st.EventSessions[0] != 111 || st.EventSessions[1] != 222 {
+		t.Fatalf("recent sessions: %v", st.EventSessions)
+	}
+
+	// The current run continues.
+	dev.req.Session = 222
+	sendEvents(t, s, dev, "button", syncEvent{ID: 2, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 2 {
+		t.Fatalf("after the stale request: %+v", st)
+	}
+}
+
+func TestRememberEventSessionKeepsTheNewest(t *testing.T) {
+	var list []uint32
+	for i := uint32(1); i <= recentEventSessions+2; i++ {
+		list = rememberEventSession(list, i)
+	}
+	if len(list) != recentEventSessions || list[0] != 3 || list[len(list)-1] != recentEventSessions+2 {
+		t.Fatalf("sessions: %v", list)
+	}
+	// A repeated session moves to the end and stays once.
+	list = rememberEventSession(list, 5)
+	if len(list) != recentEventSessions || list[len(list)-1] != 5 || list[len(list)-2] == 5 {
+		t.Fatalf("repeated session: %v", list)
 	}
 }
 
