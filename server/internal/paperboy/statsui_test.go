@@ -122,6 +122,24 @@ func TestStatsPageEmptyInstance(t *testing.T) {
 	}
 }
 
+// TestTotalMemoryFact checks the total memory on the Paperboy card: Paperboy
+// plus the running plugin processes, and no row without a plugin figure.
+func TestTotalMemoryFact(t *testing.T) {
+	fact, ok := totalMemoryFact(40<<20, 80<<20)
+	if !ok {
+		t.Fatal("a known plugin figure must produce a total")
+	}
+	if fact.Label != "Including plugins" || fact.Value != "120.0 MiB" {
+		t.Fatalf("total = %+v", fact)
+	}
+	if _, ok := totalMemoryFact(40<<20, 0); ok {
+		t.Fatal("no plugin figure, no total")
+	}
+	if _, ok := totalMemoryFact(0, 80<<20); ok {
+		t.Fatal("no Paperboy figure, no total")
+	}
+}
+
 // TestStatsTextHelpers checks the units of the page: sizes, latencies and the
 // age buckets.
 func TestStatsTextHelpers(t *testing.T) {
