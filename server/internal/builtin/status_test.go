@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -351,8 +350,8 @@ func TestStatusBarBatteryMatchesTheText(t *testing.T) {
 }
 
 // TestStatusBarScalesWithTheBody renders the bar strip of a 800 × 480 page at
-// 100 % and of the same page at 1600 × 960 and 200 %. Both keep the full text
-// size, so the bar shows the same title and right group.
+// 100 % and of the same page at 1600 × 960 and 200 %. Both keep the unshrunk
+// BarText size, so the bar shows the same title and right group.
 func TestStatusBarScalesWithTheBody(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: testStatusTime,
 		Page:         plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3},
@@ -364,9 +363,10 @@ func TestStatusBarScalesWithTheBody(t *testing.T) {
 		width, bar int
 		body       float64
 		pad        int
+		text       float64 // BarText, 0.75 × Body at the default bar
 	}{
-		{"100 % on 800 × 480", 800, 24, 16, 4},
-		{"200 % on 1600 × 960", 1600, 48, 32, 9},
+		{"100 % on 800 × 480", 800, 24, 16, 4, 12},
+		{"200 % on 1600 × 960", 1600, 48, 32, 9, 24},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			layout := plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: tc.bar},
@@ -377,8 +377,11 @@ func TestStatusBarScalesWithTheBody(t *testing.T) {
 				t.Fatal(err)
 			}
 			size := fitStatusBarSize(title, items, battery, tc.width-2*tc.pad, tc.bar, tc.bar-2*tc.pad, tc.body)
-			if want := tc.body * 0.75; math.Abs(size-want) > 1e-9 {
-				t.Errorf("text size %v, want the full size %v", size, want)
+			if size != tc.text {
+				t.Errorf("BarText %v px, want %v px", size, tc.text)
+			}
+			if want := float64(tc.bar) * statusBarTextShare; size != want {
+				t.Errorf("BarText %v px does not follow the bar share: %v", size, want)
 			}
 			box, ok := inkBox(img, img.Rect)
 			if !ok {

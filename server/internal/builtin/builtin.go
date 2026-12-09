@@ -39,6 +39,11 @@ const (
 	statusRowShare   = 12.0 / 16.0 // 12 px at body 16
 )
 
+// statusBarTextShare is the bar text size as a share of the rendered bar
+// height. The default bar is 1.5 × Body, so the bar text role BarText is
+// 0.75 × Body: 12 px at 100 % and 24 px at 200 %.
+const statusBarTextShare = 0.5
+
 // bodyPx returns a minimum length as a share of the body text, rounded and at
 // least one pixel.
 func bodyPx(body, share float64) int {
@@ -215,7 +220,7 @@ func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.
 // stay equal and readable. The gap follows the body text, so the bar keeps the
 // same branch at 100 % and 200 % (ADR 0208).
 func fitStatusBarSize(title string, items []string, battery *plugin.BatteryStatus, available, barHeight, innerHeight int, body float64) float64 {
-	size := float64(barHeight) * 0.5
+	size := float64(barHeight) * statusBarTextShare
 	for {
 		gap := statusBarGap(body, size)
 		total := render.Measure(title, size, true) + statusBarRightWidth(items, battery, size, gap, innerHeight)
@@ -314,7 +319,7 @@ func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title str
 	left := b.Min.X + pad
 	right := b.Max.X - pad
 	available := right - left
-	size := float64(b.Dy()) * 0.5
+	size := float64(b.Dy()) * statusBarTextShare
 	gap := statusBarGap(body, size)
 	chipPad := max(bodyPx(body, chipPaddingShare), int(size*0.3))
 	messageWidth := render.Measure(message, size, false) + 2*chipPad
