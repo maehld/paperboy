@@ -97,9 +97,13 @@ func Rows(dst *image.Paletted, r image.Rectangle, rows []Row, s Scale, o RowOpti
 	}
 	// Choose the longest prefix that fits. A row below the fold must not
 	// shrink the visible rows, and a row with a meta line may reduce the
-	// count. Measure each prefix from the full list down, so the style follows
-	// the rows that are drawn.
+	// count. Measure each prefix from the smallest possible count down, so the
+	// style follows the rows that are drawn. The smallest role bounds the
+	// prefixes that can fit.
 	n := len(rows)
+	if maxRows := area.Dy() / max(RowPitch(s.Tiny, max(o.Rule, 1)), 1); maxRows < n {
+		n = maxRows
+	}
 	var st RowStyle
 	for ; n >= 1; n-- {
 		candidate, ok := MeasureRows(area, rows[:n], s, o)
