@@ -35,18 +35,26 @@ const iconPx = 128
 // The sky widgets take their minimum glyphs, text columns, dot radius and gaps
 // from the body text (ADR 0208). Each share reproduces the former absolute
 // value at a body of 16 px, so the 100 % output stays the same. render.MinSize
-// remains the readability floor of every text role; minInkPx is the only fixed
-// token, so a mark or a gap never vanishes.
+// remains the readability floor of every text role; minInkPx keeps a mark or a
+// gap visible.
+//
+// The sun takes its gate from the arc it draws, not from the body text: the
+// arc needs a drawable span and a drawable rise, and the glyph has a small
+// fixed pixel floor. A body share would reject a short cell that still has a
+// drawable arc. The sun's times and day length yield to the arc down to the
+// readability floor.
 const (
 	minInkPx = 1
 	inkPx    = 2 // the dot radius and a gap at a body of 16 px
 
-	moonGlyphShare    = 8.0 / 16.0 // 8 px at body 16
-	moonColumnShare   = 8.0 / 16.0 // 8 px at body 16
-	sunGlyphShare     = 8.0 / 16.0 // 8 px at body 16
-	sunSpanShare      = 8.0 / 16.0 // 8 px at body 16
-	sunArcHeightShare = 4.0 / 16.0 // 4 px at body 16
-	inkShare          = inkPx / 16.0
+	moonGlyphShare  = 8.0 / 16.0 // 8 px at body 16
+	moonColumnShare = 8.0 / 16.0 // 8 px at body 16
+	inkShare        = inkPx / 16.0
+
+	sunGlyphPx     = 8    // the smallest glyph that still has a shape
+	sunArcSpanPx   = 8    // the smallest arc span with visible pixels
+	sunArcHeightPx = 4    // the smallest arc rise with visible pixels
+	sunTextShare   = 0.18 // a text line yields 18 % of the cell height to the arc
 )
 
 // bodyPx returns a minimum length as a share of the body text, rounded and at

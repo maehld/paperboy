@@ -94,6 +94,8 @@ names the absolute values of the audit and their class.
 | Trend tick gap (0.27 × axis, at least 3 px) | scale-relative | 3 px at a body of 16 px and 6 px at 32 px. The floor keeps the tick marks visible. |
 | Trend title-plot gap (2 px) | deliberate token | A fixed separation below the title row keeps the plot off the title. |
 | Trend minimum plot (20 × 20 px) | deliberate token | Below it the chart has no readable plot and returns false. |
+| Sun arc minimum (8 px span, 4 px rise) and glyph floor (8 px) | deliberate token | The sun gates on the arc it draws, not on the body text. Its times and day length are capped at 0.18 of the cell height and floored at `render.MinSize`. |
+| `sunTextShare` (0.18) | panel-relative | The sun's times and day length take at most 18 % of the cell height, so the arc keeps the rest. The size never falls below `render.MinSize`. |
 | Gap minimum (2 px) | deliberate token | The gap follows 0.18 × the text size. The floor keeps two parts apart at a tiny size. |
 | Battery line minimum (1 px), nub minimums (2 and 4 px) | deliberate token | The body, the line and the cap follow the cell height. The floors keep the line and the cap visible. |
 | Battery minimum gauge and bolt (4 × 3, 3 × 4 and 2 × 3 px) | deliberate token | A gauge below 4 × 3 px has no shape. The bolt draws from 3 × 4 px, its fill from 2 × 3 px. |

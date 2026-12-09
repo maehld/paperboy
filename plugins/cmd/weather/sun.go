@@ -32,14 +32,16 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 		return w.centredLine(img, b, note, scale)
 	}
 
-	timeSize := max(scale.Detail, render.MinSize)
-	glyphH := max(int(min(float64(b.Dy())*0.30, scale.Hero*0.55)), bodyPx(body, sunGlyphShare))
-	timeW := render.Measure("00:00", timeSize, false)
-	inset := max(glyphH/2, timeW/2+gapPx(body, timeSize))
+	// The label and the times follow the type scale, but a short cell shrinks
+	// them to the readability floor. The arc keeps the room that they leave.
+	textSize := max(min(scale.Detail, float64(b.Dy())*sunTextShare), render.MinSize)
+	glyphH := max(int(min(float64(b.Dy())*0.30, scale.Hero*0.55)), sunGlyphPx)
+	timeW := render.Measure("00:00", textSize, false)
+	inset := max(glyphH/2, timeW/2+gapPx(body, textSize))
 	x0, x1 := b.Min.X+inset, b.Max.X-inset
-	baseline := b.Max.Y - int(timeSize*1.1)
-	top := b.Min.Y + int(max(scale.Detail, render.MinSize)) + glyphH/3
-	if x1-x0 < bodyPx(body, sunSpanShare) || baseline-top < bodyPx(body, sunArcHeightShare) {
+	baseline := b.Max.Y - int(textSize*1.1)
+	top := b.Min.Y + int(textSize) + glyphH/3
+	if !sunArcFits(x0, x1, top, baseline) {
 		return plugin.TooSmall(wr)
 	}
 	ry := baseline - top
@@ -63,7 +65,7 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 	}{{"sunrise", x0, rise}, {"sunset", x1, set}} {
 		r := image.Rect(g.x-glyphH/2, baseline-glyphH, g.x+glyphH/2, baseline)
 		icon(g.name).Draw(img, r, glyphH, render.Center)
-		render.Text(img, g.at.Format("15:04"), g.x, b.Max.Y, render.Style{Size: timeSize, Shrink: true},
+		render.Text(img, g.at.Format("15:04"), g.x, b.Max.Y, render.Style{Size: textSize, Shrink: true},
 			max(timeW*2, 1), color.Black, render.Center)
 	}
 
@@ -76,10 +78,17 @@ func (w *weather) sun(wr plugin.WidgetRequest, img *image.Paletted) error {
 		y := baseline - int(math.Round(float64(ry)*math.Sin(math.Pi*f)))
 		fillDot(img, x, y, max(bodyPx(body, inkShare), glyphH/8))
 	}
-	render.Text(img, label, b.Min.X+b.Dx()/2, b.Min.Y+int(scale.Detail), render.Style{
-		Size: max(scale.Detail, render.MinSize), Bold: true, Shrink: true,
+	render.Text(img, label, b.Min.X+b.Dx()/2, b.Min.Y+int(textSize), render.Style{
+		Size: textSize, Bold: true, Shrink: true,
 	}, b.Dx(), color.Black, render.Center)
 	return nil
+}
+
+// sunArcFits reports whether the arc still draws. It needs a span and a rise
+// that leave visible pixels; both are structural limits, not body shares, so a
+// short cell with a long arc keeps drawing.
+func sunArcFits(x0, x1, top, baseline int) bool {
+	return x1-x0 >= sunArcSpanPx && baseline-top >= sunArcHeightPx
 }
 
 // centredLine draws one localised line in the middle of the cell, for a polar
