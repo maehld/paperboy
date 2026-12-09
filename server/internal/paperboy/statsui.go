@@ -167,16 +167,18 @@ func (s *Server) statsView(now time.Time, loc *time.Location) statsView {
 		Breadcrumb: crumbPath(crumb{Label: "Stats"}),
 		Platform:   runtime.GOOS + "/" + runtime.GOARCH,
 	}
-	view.Paperboy = s.paperboyFacts(now, loc)
-	view.Plugins, view.Observed, view.Cache, view.Ages = s.pluginFacts(now, loc)
+	plugins, observed, cache, ages, pluginRSS := s.pluginFacts(now, loc)
+	view.Paperboy = s.paperboyFacts(now, loc, pluginRSS)
+	view.Plugins, view.Observed, view.Cache, view.Ages = plugins, observed, cache, ages
 	view.PageCache = s.pageCacheFacts(now)
 	view.Timings, view.Syncs = s.timingFacts()
 	return view
 }
 
 // paperboyFacts is what the process itself reports: version, uptime, memory
-// and CPU.
-func (s *Server) paperboyFacts(now time.Time, loc *time.Location) []statsFact {
+// and CPU. pluginRSS is the memory of the running plugin processes, which the
+// total adds to Paperboy's own figure.
+func (s *Server) paperboyFacts(now time.Time, loc *time.Location, pluginRSS int64) []statsFact {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	facts := []statsFact{
@@ -192,6 +194,9 @@ func (s *Server) paperboyFacts(now time.Time, loc *time.Location) []statsFact {
 	if p, ok := stats.Process(os.Getpid()); ok {
 		if p.RSS > 0 {
 			facts = append(facts, statsFact{Label: "Resident memory", Value: bytesText(int64(p.RSS))})
+			if fact, ok := totalMemoryFact(int64(p.RSS), pluginRSS); ok {
+				facts = append(facts, fact)
+			}
 		}
 		if p.CPUSeconds > 0 {
 			text := latencyText(time.Duration(p.CPUSeconds*float64(time.Second))) + " in total"
@@ -207,6 +212,16 @@ func (s *Server) paperboyFacts(now time.Time, loc *time.Location) []statsFact {
 		facts = append(facts, statsFact{Label: "Resident memory", Value: "not reported on " + runtime.GOOS})
 	}
 	return facts
+}
+
+// totalMemoryFact sums the resident memory of Paperboy and of its running
+// plugin processes. ok is false while the plugin processes report nothing, so
+// the page does not show Paperboy's figure twice.
+func totalMemoryFact(paperboy, plugins int64) (statsFact, bool) {
+	if paperboy <= 0 || plugins <= 0 {
+		return statsFact{}, false
+	}
+	return statsFact{Label: "Including plugins", Value: bytesText(paperboy + plugins)}, true
 }
 
 // lastPause is the duration of the most recent garbage collection.
@@ -239,11 +254,14 @@ func (s *Server) pluginCPUPercent(pid int, cpu float64, now time.Time) (float64,
 }
 
 // pluginFacts builds the plugin table, the cache totals and the age buckets.
-func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, []statsPluginObs, []statsFact, []statsAge) {
+// It also sums the resident memory of the running plugin processes for the
+// total on the Paperboy card.
+func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, []statsPluginObs, []statsFact, []statsAge, int64) {
 	rows, cache := s.widgets.Stats(now)
 	plugins := make([]statsPlugin, 0, len(rows))
 	observed := make([]statsPluginObs, 0, len(rows))
 	live := map[int]bool{}
+	var pluginRSS int64
 	for _, p := range rows {
 		observed = append(observed, pluginObservation(p, now))
 		row := statsPlugin{
@@ -274,6 +292,8 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 			row.Memory = bytesText(int64(p.Proc.RSS))
 			if p.Proc.RSS == 0 {
 				row.Memory = "–"
+			} else {
+				pluginRSS += int64(p.Proc.RSS)
 			}
 			if percent, window, ok := s.pluginCPUPercent(p.PID, p.Proc.CPUSeconds, now); ok {
 				row.CPU = percentText(percent) + " · " + spanText(window)
@@ -316,7 +336,7 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 			Bytes:   bytesText(b.Bytes),
 		})
 	}
-	return plugins, observed, facts, ages
+	return plugins, observed, facts, ages, pluginRSS
 }
 
 // pluginObservation turns the numbers of one plugin into the observation rows
