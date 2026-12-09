@@ -102,6 +102,9 @@ names the absolute values of the audit and their class.
 | Arrow stroke minimum (2 px) | deliberate token | A thinner stroke would vanish at a small arrow size. |
 | One-pixel cell and row floor (1 px) | deliberate token | A zero-width cell or row has no drawing. `FitRows` returns zero rows; the drawing components return false. |
 | `Graphic.Border` minimum (1 px) | deliberate token | The graphic scale sets the stroke width. A stroke never vanishes. |
+| Dexcom graph minimum (60 × 40 px) and plot (20 × 20 px) | deliberate token | The chart is a graphic and keeps the former absolute minimum at every text scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
+| Dexcom AGP minimum (200 × 110 px) and plot (60 × 40 px) | deliberate token | The profile is a graphic; the title and the labels shrink to `render.MinSize` before the plot loses its room ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
+| Dexcom ranges minimum (160 × 36 px) and bar room (12 px) | deliberate token | The bar is a graphic; the legend shrinks and then drops before the bar ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
 
 ## The graphic scale
 

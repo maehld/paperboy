@@ -266,7 +266,9 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	body := req.TextPx(w)
-	if b.Dx() < bodyPx(body, minGraphWidthShare) || b.Dy() < bodyPx(body, minGraphHeightShare) {
+	// The chart is a graphic: its minimum is fixed, not a share of the body
+	// text (ADR 0206).
+	if b.Dx() < minGraphWidthPx || b.Dy() < minGraphHeightPx {
 		return plugin.TooSmall(w)
 	}
 	period := w.Arg().String("period", "day")
@@ -277,20 +279,30 @@ func (d *dexcom) graphWidget(req *plugin.Request, w plugin.WidgetRequest, img *i
 		return nil
 	}
 
-	// Plot area: room for the title, the scale labels and the hour marks. Both
-	// texts follow the base text of the page, but never take more room than the
-	// cell has: a short cell keeps enough height for the plot (a Sticky cell of
-	// 6x3 is 800x180 px while the base text is 52 px tall).
+	// Plot area: room for the title, the scale labels and the hour marks. The
+	// plot is the graphic and keeps its fixed minimum (ADR 0206): the title and
+	// the labels shrink to render.MinSize before the chart gives up. Both texts
+	// follow the base text of the page, but never take more room than the cell
+	// has (a Sticky cell of 6x3 is 800x180 px while the base text is 52 px).
 	scale := design.NewScale(body, b.Dy())
 	titleSize := max(min(scale.Detail, float64(b.Dy())*0.16), render.MinSize)
 	labelSize := max(min(scale.Micro, titleSize*0.7), render.MinSize)
-	left := render.Measure(fmt.Sprintf("%.0f", l.max), labelSize, false) + 6
-	top := b.Min.Y
-	if header {
-		top += int(titleSize * 1.6)
+	plotArea := func(titleSize, labelSize float64) image.Rectangle {
+		left := render.Measure(fmt.Sprintf("%.0f", l.max), labelSize, false) + 6
+		top := b.Min.Y
+		if header {
+			top += int(titleSize * 1.6)
+		}
+		return image.Rect(b.Min.X+left, top, b.Max.X, b.Max.Y-int(labelSize*1.9))
 	}
-	plot := image.Rect(b.Min.X+left, top, b.Max.X, b.Max.Y-int(labelSize*1.9))
-	if plot.Dx() < bodyPx(body, minGraphPlotWidthShare) || plot.Dy() < bodyPx(body, minGraphPlotHeightShare) {
+	plot := plotArea(titleSize, labelSize)
+	for (plot.Dx() < minGraphPlotPx || plot.Dy() < minGraphPlotPx) &&
+		(titleSize > render.MinSize || labelSize > render.MinSize) {
+		titleSize = max(titleSize-1, render.MinSize)
+		labelSize = max(labelSize-1, render.MinSize)
+		plot = plotArea(titleSize, labelSize)
+	}
+	if plot.Dx() < minGraphPlotPx || plot.Dy() < minGraphPlotPx {
 		return plugin.TooSmall(w)
 	}
 	xAt := func(t time.Time) int {

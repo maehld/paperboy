@@ -104,7 +104,9 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	body := req.TextPx(w)
-	if b.Dx() < bodyPx(body, minRangesWidthShare) || b.Dy() < bodyPx(body, minRangesHeightShare) {
+	// The bar is a graphic: its minimum is fixed, not a share of the body text
+	// (ADR 0206).
+	if b.Dx() < minRangesWidthPx || b.Dy() < minRangesHeightPx {
 		return plugin.TooSmall(w)
 	}
 	days := w.Arg().Int("days", 14)
@@ -137,25 +139,37 @@ func (d *dexcom) rangesWidget(req *plugin.Request, w plugin.WidgetRequest, img *
 		area = image.Rect(b.Min.X, b.Min.Y+int(titleSize*1.7), b.Max.X, b.Max.Y)
 	}
 
-	// A wide cell lies the bar down, a tall one stands it up.
+	// A wide cell lies the bar down, a tall one stands it up. A tall cell whose
+	// legend does not fit falls back to the bar, so the cell never stays blank.
 	if b.Dx() >= b.Dy() {
-		rangesBar(img, area, shares, labelSize, body)
-	} else {
-		rangesColumn(img, area, shares, labelSize, body)
+		if !rangesBar(img, area, shares, labelSize, body) {
+			return plugin.TooSmall(w)
+		}
+	} else if !rangesColumn(img, area, shares, labelSize, body) {
+		if !rangesBar(img, area, shares, labelSize, body) {
+			return plugin.TooSmall(w)
+		}
 	}
 	return nil
 }
 
 // rangesBar draws the ranges as a bar with the legend below it. The legend
-// wraps when the cell is not wide enough for one row.
-func rangesBar(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) {
+// wraps when the cell is not wide enough for one row. It shrinks to the
+// smallest text and then drops, so the bar, the graphic, keeps its fixed room.
+func rangesBar(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) bool {
 	cols := min(len(shares), max(area.Dx()/bodyPx(body, rangesLegendColumnShare), 1))
 	rows := (len(shares) + cols - 1) / cols
 	size = legendSize(shares, cols, area.Dx(), size)
-	legendH := int(float64(rows) * size * 1.8)
+	for size > render.MinSize && legendHeight(rows, size) > area.Dy()-minRangesRoomPx {
+		size--
+	}
+	legendH := 0
+	if legendHeight(rows, size) <= area.Dy()-minRangesRoomPx {
+		legendH = legendHeight(rows, size)
+	}
 	room := image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Max.Y-legendH)
-	if room.Dy() < bodyPx(body, minRangesRoomShare) {
-		return
+	if room.Dy() < minRangesBarPx {
+		return false
 	}
 	barH := min(max(int(float64(area.Dy())*0.32), bodyPx(body, minRangesBarHeightShare)),
 		bodyPx(body, maxRangesBarHeightShare))
@@ -178,6 +192,9 @@ func rangesBar(img *image.Paletted, area image.Rectangle, shares []rangeShare, s
 	}
 	outline(img, bar, ink)
 
+	if legendH == 0 {
+		return true
+	}
 	// Each row of the legend is centered, with one gap between its entries.
 	rowH := float64(legendH) / float64(rows)
 	for row := 0; row < rows; row++ {
@@ -189,11 +206,18 @@ func rangesBar(img *image.Paletted, area image.Rectangle, shares []rangeShare, s
 			x += legendWidth(s, size) + legendEntryGap(size)
 		}
 	}
+	return true
+}
+
+// legendHeight returns the height of a legend of rows rows at size.
+func legendHeight(rows int, size float64) int {
+	return int(float64(rows) * size * 1.8)
 }
 
 // rangesColumn draws the ranges as a column with the legend beside it. The
-// high end sits on top, like a value axis.
-func rangesColumn(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) {
+// high end sits on top, like a value axis. It returns false when the legend
+// does not fit beside the bar, so the caller can fall back to the bar layout.
+func rangesColumn(img *image.Paletted, area image.Rectangle, shares []rangeShare, size, body float64) bool {
 	barW := min(max(int(float64(area.Dx())*0.22), bodyPx(body, minRangesBarWidthShare)),
 		bodyPx(body, maxRangesBarWidthShare))
 	gap := max(int(size*0.8), bodyPx(body, rangesColumnGapShare))
@@ -201,7 +225,7 @@ func rangesColumn(img *image.Paletted, area image.Rectangle, shares []rangeShare
 	legend := image.Rect(bar.Max.X+gap, area.Min.Y, area.Max.X, area.Max.Y)
 	if legend.Dx() < bodyPx(body, minRangeLegendWidthShare) ||
 		bar.Dy() < bodyPx(body, rangeLegendRowShare)*len(shares) {
-		return
+		return false
 	}
 
 	cum := 0.0
@@ -227,6 +251,7 @@ func rangesColumn(img *image.Paletted, area image.Rectangle, shares []rangeShare
 		baseline := legend.Min.Y + int(float64(row)*rowH+rowH*0.72)
 		rangeLegend(img, legend.Min.X, baseline, s, size)
 	}
+	return true
 }
 
 // legendSize returns the largest size at which every row of cols entries fits

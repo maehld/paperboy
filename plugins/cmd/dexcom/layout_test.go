@@ -23,8 +23,9 @@ func scaleLayout(width, height int, body float64) plugin.Layout {
 }
 
 // The shares reproduce the former absolute values at a body of 16 px and
-// double at 200 %. They cover the minimums and the gates that decide whether
-// optional content is drawn.
+// double at 200 %. They cover the text-driven minimums and the gates that
+// decide whether optional content is drawn. The chart minimums are fixed
+// pixels and are tested below.
 func TestMinimumSharesFollowTheBody(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -34,17 +35,6 @@ func TestMinimumSharesFollowTheBody(t *testing.T) {
 		{"glucose width", minGlucoseWidthShare, 40, 80},
 		{"glucose height", minGlucoseHeightShare, 30, 60},
 		{"glucose band labels", glucoseBandLabelHeightShare, 100, 200},
-		{"graph width", minGraphWidthShare, 60, 120},
-		{"graph height", minGraphHeightShare, 40, 80},
-		{"graph plot width", minGraphPlotWidthShare, 20, 40},
-		{"graph plot height", minGraphPlotHeightShare, 20, 40},
-		{"agp width", minAGPWidthShare, 200, 400},
-		{"agp height", minAGPHeightShare, 110, 220},
-		{"agp plot width", minAGPPlotWidthShare, 60, 120},
-		{"agp plot height", minAGPPlotHeightShare, 40, 80},
-		{"ranges width", minRangesWidthShare, 160, 320},
-		{"ranges height", minRangesHeightShare, 36, 72},
-		{"ranges room", minRangesRoomShare, 12, 24},
 		{"ranges title height", rangesTitleHeightShare, 78, 156},
 		{"ranges title width", rangesWideShare, 400, 800},
 		{"legend column", rangesLegendColumnShare, 110, 220},
@@ -131,6 +121,26 @@ func inkRowRuns(img *image.Paletted) [][2]int {
 	return runs
 }
 
+// solidRowRun returns the longest gapless run of ink in one row. The axis of a
+// chart and the outline of the ranges bar draw such a row; a title or a label
+// never does.
+func solidRowRun(img *image.Paletted) int {
+	white := uint8(len(img.Palette) - 1)
+	best := 0
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		run := 0
+		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == white {
+				run = 0
+				continue
+			}
+			run++
+			best = max(best, run)
+		}
+	}
+	return best
+}
+
 // barRun returns the tallest ink row run, which is the ranges bar. The bar is
 // many times taller than a text line.
 func barRun(runs [][2]int) [2]int {
@@ -176,44 +186,168 @@ func TestWidgetsKeepTheLayoutScale(t *testing.T) {
 	}
 }
 
-// A cell just below the minimum stays too small when it doubles with the body,
-// so a page never gains a widget branch at 200 %.
+// A cell just below a minimum stays too small at both scales. The glucose
+// minimum follows the body text and doubles at 200 %; the chart minimums are
+// fixed pixels, so the same inner cell fails at 100 %, 200 % and 328 %.
 func TestWidgetMinimumsScale(t *testing.T) {
 	now := time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC)
 	d := &dexcom{unit: unitMGDL, set: map[string]float64{}}
 	d.readings = foldSeries(now, 14)
 	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: now}
-	cases := []struct {
-		widget         string
-		smallW, smallH int
-		largeW, largeH int
+	// The glucose minimum follows the body text: 55 x 45 px fails at 100 %,
+	// and so does the doubled cell at 200 %.
+	for _, size := range []struct {
+		body          float64
+		width, height int
 	}{
-		{"glucose", 55, 45, 110, 90},
-		{"graph", 75, 55, 150, 110},
-		{"agp", 215, 125, 430, 250},
-		{"ranges", 175, 51, 350, 102},
+		{16, 55, 45},
+		{32, 110, 90},
+	} {
+		img := render.NewCanvas(size.width, size.height, 4)
+		w := plugin.WidgetRequest{Widget: "glucose", Layout: scaleLayout(size.width, size.height, size.body)}
+		if err := d.Render(req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
+			t.Errorf("glucose at %dx%d with a body of %v px = %v, want ErrTooSmall",
+				size.width, size.height, size.body, err)
+		}
 	}
-	for _, c := range cases {
-		for _, size := range []struct {
-			body          float64
-			width, height int
-		}{
-			{16, c.smallW, c.smallH},
-			{32, c.largeW, c.largeH},
-		} {
-			img := render.NewCanvas(size.width, size.height, 4)
-			w := plugin.WidgetRequest{Widget: c.widget, Layout: scaleLayout(size.width, size.height, size.body)}
-			err := d.Render(req, w, img)
-			if !errors.Is(err, plugin.ErrTooSmall) {
-				t.Errorf("%s at %dx%d with a body of %v px = %v, want ErrTooSmall",
-					c.widget, size.width, size.height, size.body, err)
+	for _, c := range []struct {
+		widget        string
+		width, height int // the inner rect, one pixel below the fixed minimum
+	}{
+		{"graph", minGraphWidthPx - 1, minGraphHeightPx - 1},
+		{"agp", minAGPWidthPx - 1, minAGPHeightPx - 1},
+		{"ranges", minRangesWidthPx - 1, minRangesHeightPx - 1},
+	} {
+		for _, body := range []float64{16, 32, 16 * 3.28} {
+			pad := int(math.Round(body / 2))
+			w, h := c.width+2*pad, c.height+2*pad
+			img := render.NewCanvas(w, h, 4)
+			request := plugin.WidgetRequest{Widget: c.widget, Layout: scaleLayout(w, h, body)}
+			if err := d.Render(req, request, img); !errors.Is(err, plugin.ErrTooSmall) {
+				t.Errorf("%s in an inner %dx%d px at a body of %v px = %v, want ErrTooSmall",
+					c.widget, c.width, c.height, body, err)
 			}
 		}
 	}
 }
 
+// The chart minimums are fixed: the declared minimum draws at 100 %, 200 % and
+// the Sticky's 328 %, because the inner cell is the same. A tall narrow cell
+// keeps the plot minimum too: the labels shrink before the plot loses room.
+func TestChartMinimumsDrawAtEveryScale(t *testing.T) {
+	now := time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC)
+	d := &dexcom{unit: unitMGDL, set: map[string]float64{}}
+	d.readings = foldSeries(now, 14)
+	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: now}
+	for _, c := range []struct {
+		widget        string
+		width, height int // the inner rect
+		want          int // the shortest solid row of the plot or bar
+	}{
+		{"graph", minGraphWidthPx, minGraphHeightPx, minGraphPlotPx},
+		{"agp", minAGPWidthPx, minAGPHeightPx, minAGPPlotWidthPx},
+		{"ranges", minRangesWidthPx, minRangesHeightPx, minRangesWidthPx},
+		{"graph", minGraphWidthPx, 400, minGraphPlotPx}, // narrow and tall
+	} {
+		for _, body := range []float64{16, 32, 16 * 3.28} {
+			pad := int(math.Round(body / 2))
+			w, h := c.width+2*pad, c.height+2*pad
+			img := render.NewCanvas(w, h, 4)
+			request := plugin.WidgetRequest{Widget: c.widget, Layout: scaleLayout(w, h, body)}
+			if err := d.Render(req, request, img); err != nil {
+				t.Fatalf("%s in an inner %dx%d px at a body of %v px: %v",
+					c.widget, c.width, c.height, body, err)
+			}
+			if got := solidRowRun(img); got < c.want {
+				t.Fatalf("%s in an inner %dx%d px at a body of %v px: the longest solid row covers %d px, want %d",
+					c.widget, c.width, c.height, body, got, c.want)
+			}
+		}
+	}
+}
+
+// stickyLayout is the layout of a Sticky at 328 %: a body of 52.48 px, a
+// padding of 15 px and a rule of 2 px, like the page composer (ADR 0208).
+func stickyLayout(width, height int) plugin.Layout {
+	body := 16 * 3.28
+	return plugin.Layout{
+		Cell:      plugin.CellSize{Width: width, Height: height},
+		BodyPx:    body,
+		PaddingPx: int(math.Round(0.28 * body)),
+		RulePx:    max(1, int(math.Round(0.04*body))),
+	}
+}
+
+// The chart minimums do not follow the body text: at the Sticky's 328 % the
+// cells that the body-scaled gate rejected still draw. Each check names the
+// plot or the bar, not the ink of a title.
+func TestChartsDrawInStickyCells(t *testing.T) {
+	d, req := rangesFrame(t)
+	for _, c := range []struct {
+		widget        string
+		width, height int
+		bar           bool // the ranges bar spans the cell, a plot leaves a gutter
+		narrow        bool // a tall narrow cell: the plot keeps only its minimum
+	}{
+		{"graph", 534, 130, false, false},
+		{"agp", 800, 316, false, false},
+		{"ranges", 800, 105, true, false},
+		{"graph", 90, 430, false, true}, // inner 60 x 400
+	} {
+		img := render.NewCanvas(c.width, c.height, 4)
+		w := plugin.WidgetRequest{Widget: c.widget, Layout: stickyLayout(c.width, c.height)}
+		if err := d.Render(req, w, img); err != nil {
+			t.Fatalf("%s at %dx%d with a body of 52.48 px: %v", c.widget, c.width, c.height, err)
+		}
+		// The axis of a chart and the outline of the bar draw a gapless row
+		// across the plot or the cell; a title or a legend never does.
+		b := img.Rect.Inset(w.Layout.PaddingPx)
+		want := b.Dx() / 2
+		if c.bar {
+			want = b.Dx()
+		}
+		if c.narrow {
+			want = minGraphPlotPx
+		}
+		if got := solidRowRun(img); got < want {
+			t.Fatalf("%s at %dx%d: the longest solid row covers %d px, want the plot or bar over %d px",
+				c.widget, c.width, c.height, got, want)
+		}
+	}
+}
+
+// A tall narrow ranges cell never stays blank: when the column legend does not
+// fit, the widget falls back to the bar layout, which keeps the bar. A cell
+// below the fixed minimum answers ErrTooSmall.
+func TestRangesInATallNarrowCell(t *testing.T) {
+	d, req := rangesFrame(t)
+	for _, c := range []struct{ width, height int }{
+		{190, 250}, // inner 160 x 220: the legend beside the column did not fit
+		{190, 400}, // inner 160 x 370: the title was the only ink before
+		{210, 250}, // inner 180 x 220
+	} {
+		img := render.NewCanvas(c.width, c.height, 4)
+		w := plugin.WidgetRequest{Widget: "ranges", Layout: stickyLayout(c.width, c.height)}
+		if err := d.Render(req, w, img); err != nil {
+			t.Fatalf("ranges at %dx%d with a body of 52.48 px: %v", c.width, c.height, err)
+		}
+		b := img.Rect.Inset(w.Layout.PaddingPx)
+		if got := solidRowRun(img); got < b.Dx() {
+			t.Fatalf("ranges at %dx%d: the longest solid row covers %d px, want the bar over %d px",
+				c.width, c.height, got, b.Dx())
+		}
+	}
+	// One pixel below the fixed minimum the widget reports the cell.
+	img := render.NewCanvas(187, 300, 4)
+	w := plugin.WidgetRequest{Widget: "ranges", Layout: stickyLayout(187, 300)}
+	if err := d.Render(req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
+		t.Errorf("ranges in an inner 157 x 270 px = %v, want ErrTooSmall", err)
+	}
+}
+
 // The smiley and the column legend drop below the same share of the body text
-// at both scales.
+// at both scales. The ranges bar keeps its fixed room and drops the legend
+// instead.
 func TestSignAndLegendMinimumsScale(t *testing.T) {
 	if minSign(16) != 24 || minSign(32) != 48 {
 		t.Errorf("minSign = %d and %d, want 24 and 48", minSign(16), minSign(32))
@@ -261,21 +395,26 @@ func TestSignAndLegendMinimumsScale(t *testing.T) {
 		}
 	}
 
+	// The bar of the ranges keeps its fixed room: when the area cannot hold the
+	// legend above it, the legend drops and the bar still draws.
 	for _, tc := range []struct {
 		body          float64
 		width, height int
-		ink           bool
+		legend        bool
 	}{
 		{16, 800, 21, false},
-		{16, 800, 22, true},
-		{32, 1600, 33, false},
-		{32, 1600, 34, true},
+		{16, 800, 60, true},
+		{32, 1600, 21, false},
+		{32, 1600, 60, true},
 	} {
 		img := render.NewCanvas(tc.width, tc.height, 4)
-		rangesBar(img, img.Rect, shares, render.MinSize, tc.body)
-		if got := hasInk(img); got != tc.ink {
-			t.Errorf("a %d px bar room at a body of %v px drew %v, want %v",
-				tc.height, tc.body, got, tc.ink)
+		if !rangesBar(img, img.Rect, shares, render.MinSize, tc.body) {
+			t.Errorf("a %d px bar area at a body of %v px was not drawn", tc.height, tc.body)
+			continue
+		}
+		if got := len(inkRowRuns(img)) > 1; got != tc.legend {
+			t.Errorf("a %d px bar area at a body of %v px drew a legend %v, want %v",
+				tc.height, tc.body, got, tc.legend)
 		}
 	}
 }
