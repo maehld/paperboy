@@ -74,6 +74,7 @@ names the absolute values of the audit and their class.
 | Value | Class | Why |
 |---|---|---|
 | `render.MinSize` (6 px) | readability floor | The smallest text that the renderer draws. It can end a layout when no role fits; it is not a scale-relative threshold. |
+| Raster pixel floor (armory 160 × 120 and 80 × 80 px of inner area) | deliberate pixel floor | A raster image needs a fixed size where it still reads. The text scale does not change it; the floor applies after the padding. |
 | `RowSize` threshold (7.5 × `Body`) | scale-relative | 120 px at a body of 16 px and 240 px at 32 px. A cell picks the same row role at both scales. |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |

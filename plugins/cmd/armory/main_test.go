@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -528,30 +529,90 @@ func part(r image.Rectangle, x0, y0, x1, y1 int) image.Rectangle {
 		r.Min.X+r.Dx()*x1/100, r.Min.Y+r.Dy()*y1/100)
 }
 
-// TestMinimumsFollowTheBody renders the smallest cell and one pixel below it
-// at 100 % and at 200 %: the same logical cell draws at twice the pixels and
-// is rejected at both scales when it drops below the minimum.
-func TestMinimumsFollowTheBody(t *testing.T) {
+// TestStickyCellsDraw renders every widget in the live Sticky cells at the
+// page's text scale of 3.28. A large body text must not reject a cell that has
+// room for the drawing.
+func TestStickyCellsDraw(t *testing.T) {
 	a, _ := started(t, fullConfig())
+	all := []string{"character", "portrait", "stats", "mythic", "raid", "gear"}
+	cells := []struct {
+		width, height int
+		widgets       []string
+	}{
+		{800, 421, all},
+		{533, 480, all},
+		// The wow page puts the hero widgets into 2x4 and 2x8 columns.
+		{267, 240, []string{"mythic", "raid"}},
+		{267, 480, []string{"mythic", "raid"}},
+	}
+	for _, cell := range cells {
+		for _, name := range cell.widgets {
+			t.Run(name+"/"+strconv.Itoa(cell.width)+"x"+strconv.Itoa(cell.height), func(t *testing.T) {
+				w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+					Cell:      plugin.CellSize{Width: cell.width, Height: cell.height},
+					PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28,
+				}}
+				req := request(w)
+				if err := a.Prepare(req); err != nil {
+					t.Fatal(err)
+				}
+				img := render.NewCanvas(cell.width, cell.height, 4)
+				if err := a.Render(req, w, img); err != nil {
+					t.Fatalf("%s in %dx%d: %v", name, cell.width, cell.height, err)
+				}
+				if ink(img) < 200 {
+					t.Fatalf("%s in %dx%d drew almost nothing (%d pixels)", name, cell.width, cell.height, ink(img))
+				}
+			})
+		}
+	}
+}
+
+// TestRaidShortCellRejects keeps the raid header clear: a cell whose inner
+// area leaves no room for one row below the header answers ErrTooSmall instead
+// of drawing the row over the header.
+func TestRaidShortCellRejects(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	w := plugin.WidgetRequest{Widget: "raid", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 267, Height: 60},
+		PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28,
+	}}
+	req := request(w)
+	if err := a.Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+	img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
+	err := a.Render(req, w, img)
+	if err == nil || !strings.Contains(err.Error(), "cell too small") {
+		t.Fatalf("want ErrTooSmall, got %v", err)
+	}
+	if n := ink(img); n != 0 {
+		t.Fatalf("the rejected cell left %d ink pixels on the canvas", n)
+	}
+}
+
+// TestImagePixelFloor keeps the card and the portrait at a fixed pixel floor,
+// independent of the text scale: 160 x 120 for the card and 80 x 80 for the
+// portrait. One pixel below still answers ErrTooSmall.
+func TestImagePixelFloor(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	scales := append([]layoutScale{}, layoutScales...)
+	scales = append(scales, layoutScale{"Sticky 3.28", 1, 16 * 3.28, 15})
 	cases := []struct {
 		widget        string
-		width, height int // the inner minimum at a body of 16 px
+		width, height int
 	}{
-		{"character", 160, 120},
-		{"portrait", 80, 80},
-		{"stats", 160, 80},
-		{"mythic", 110, 80},
-		{"raid", 110, 80},
-		{"gear", 160, 90},
+		{"character", cardMinWidth, cardMinHeight},
+		{"portrait", portraitMinSize, portraitMinSize},
 	}
 	for _, tc := range cases {
-		for _, sc := range layoutScales {
-			render := func(t *testing.T, width, height int) error {
+		for _, sc := range scales {
+			drawCell := func(t *testing.T, width, height int) (*image.Paletted, error) {
 				w := plugin.WidgetRequest{
 					Widget: tc.widget,
 					Layout: plugin.Layout{
 						Cell:      plugin.CellSize{Width: width + 2*sc.pad, Height: height + 2*sc.pad},
-						PaddingPx: sc.pad, RulePx: sc.factor, BodyPx: sc.body,
+						PaddingPx: sc.pad, RulePx: 2, BodyPx: sc.body,
 					},
 				}
 				req := request(w)
@@ -559,42 +620,69 @@ func TestMinimumsFollowTheBody(t *testing.T) {
 					t.Fatal(err)
 				}
 				img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
-				return a.Render(req, w, img)
+				return img, a.Render(req, w, img)
 			}
-			t.Run(tc.widget+"/"+sc.name+"/minimum", func(t *testing.T) {
-				if err := render(t, tc.width*sc.factor, tc.height*sc.factor); err != nil {
-					t.Fatalf("the minimum cell was rejected: %v", err)
+			prefix := tc.widget + "/" + sc.name
+			t.Run(prefix+"/floor", func(t *testing.T) {
+				img, err := drawCell(t, tc.width, tc.height)
+				if err != nil {
+					t.Fatalf("the pixel floor %dx%d was rejected: %v", tc.width, tc.height, err)
+				}
+				if ink(img) < 100 {
+					t.Fatalf("the pixel floor %dx%d drew almost nothing (%d pixels)", tc.width, tc.height, ink(img))
 				}
 			})
-			t.Run(tc.widget+"/"+sc.name+"/too small", func(t *testing.T) {
-				err := render(t, tc.width*sc.factor-1, tc.height*sc.factor)
-				if err == nil || !strings.Contains(err.Error(), "cell too small") {
-					t.Fatalf("want ErrTooSmall, got %v", err)
-				}
-			})
+			for _, below := range []struct {
+				name          string
+				width, height int
+			}{
+				{"narrow", tc.width - 1, tc.height},
+				{"short", tc.width, tc.height - 1},
+			} {
+				t.Run(prefix+"/"+below.name, func(t *testing.T) {
+					_, err := drawCell(t, below.width, below.height)
+					if err == nil || !strings.Contains(err.Error(), "cell too small") {
+						t.Fatalf("below the pixel floor: want ErrTooSmall, got %v", err)
+					}
+				})
+			}
 		}
 	}
 }
 
-// TestMinimumsScaleWithTheBody keeps the former pixels at a body of 16 px and
+// TestTextWidgetsGiveUpInATinyCell checks that a text part still answers
+// ErrTooSmall when even the smallest drawn text does not fit.
+func TestTextWidgetsGiveUpInATinyCell(t *testing.T) {
+	a, _ := started(t, fullConfig())
+	for _, name := range []string{"stats", "mythic", "raid", "gear"} {
+		t.Run(name, func(t *testing.T) {
+			w := plugin.WidgetRequest{Widget: name, Layout: plugin.Layout{
+				Cell:      plugin.CellSize{Width: 2*15 + 8, Height: 2*15 + 8},
+				PaddingPx: 15, RulePx: 2, BodyPx: 16 * 3.28,
+			}}
+			req := request(w)
+			if err := a.Prepare(req); err != nil {
+				t.Fatal(err)
+			}
+			img := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, 4)
+			err := a.Render(req, w, img)
+			if err == nil || !strings.Contains(err.Error(), "cell too small") {
+				t.Fatalf("want ErrTooSmall, got %v", err)
+			}
+		})
+	}
+}
+
+// TestContentGatesFollowTheBody keeps the former pixels at a body of 16 px and
 // doubles them at 32 px, so a doubled cell picks the same branch.
-func TestMinimumsScaleWithTheBody(t *testing.T) {
+func TestContentGatesFollowTheBody(t *testing.T) {
 	cases := []struct {
 		name  string
 		share float64
 		px    int
 	}{
-		{"card width", cardMinWidthShare, 160},
-		{"card height", cardMinHeightShare, 120},
 		{"card text column", cardTextMinShare, 60},
 		{"card side strip", cardSideMinShare, 24},
-		{"portrait side", portraitMinShare, 80},
-		{"stats width", statsMinWidthShare, 160},
-		{"stats height", statsMinHeightShare, 80},
-		{"hero width", heroMinWidthShare, 110},
-		{"hero height", heroMinHeightShare, 80},
-		{"gear width", gearMinWidthShare, 160},
-		{"gear height", gearMinHeightShare, 90},
 		{"achievements width", achievementsMinShare, 200},
 		{"last seen width", lastSeenMinShare, 240},
 		{"gear columns width", gearColumnsMinShare, 400},
