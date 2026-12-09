@@ -69,9 +69,14 @@ type pluginEditorView struct {
 	VersionOptions []uiOption
 	// Download says that a plugin train can install a missing program (ADR 0197).
 	Download bool
-	Notice   string
-	Error    string
-	Unparsed bool // the file did not parse; the form is blank
+	// DeletePages and DeletePlans name the objects that use the plugin, for the
+	// delete confirmation (ADR 0073, 0184). Comma-separated, because the page
+	// hands them to the confirmation dialog.
+	DeletePages string
+	DeletePlans string
+	Notice      string
+	Error       string
+	Unparsed    bool // the file did not parse; the form is blank
 }
 
 func (s *Server) manifestView() configEditorView {
@@ -109,6 +114,14 @@ func renderPluginEditor(w http.ResponseWriter, v pluginEditorView, status int) {
 	if err := pluginConfigTmpl.Execute(w, v); err != nil {
 		slog.Error("plugin editor rendering failed", "error", err)
 	}
+}
+
+// pluginDeleteUsage fills the delete confirmation of the editor. The page and
+// plan files are read on each open, so a reference that just appeared is named.
+func pluginDeleteUsage(cfg *Config, name string, v *pluginEditorView) {
+	usage := pluginUsageOf(cfg, name)
+	v.DeletePages = strings.Join(usage.Pages, ",")
+	v.DeletePlans = strings.Join(usage.Plans, ",")
 }
 
 // handleManifestEditor shows config/paperboy.yaml as a form. A missing file
@@ -403,6 +416,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 		Download:       cfg.Download != nil}
 	v.Unparsed = state.Form == nil
 	blankPluginForm(&v.State)
+	pluginDeleteUsage(cfg, name, &v)
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
 	}
@@ -449,6 +463,7 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 			Error:          err.Error(),
 			Unparsed:       unparsed}
 		blankPluginForm(&v.State)
+		pluginDeleteUsage(cfg, name, &v)
 		renderPluginEditor(w, v, status)
 		return
 	}
