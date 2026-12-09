@@ -1088,3 +1088,26 @@ func (s *Server) handleSavePluginConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, state)
 }
+
+// handleDeletePluginConfig removes one plugin file with the delete rules of the
+// page, plan, device and display type editors (ADR 0066, 0073, 0184): a stale
+// hash answers 409, a read-only config/ answers 403, and a version goes under
+// state/history/plugins/ before the remove.
+func (s *Server) handleDeletePluginConfig(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	name := r.PathValue("name")
+	state, err := s.readPluginState(cfg, name)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	if state.Missing {
+		writeAPIError(w, http.StatusNotFound, "there is no such plugin file")
+		return
+	}
+	if state.ReadOnly {
+		writeAPIError(w, http.StatusForbidden, "%v", errConfigReadOnly)
+		return
+	}
+	s.deleteFile(w, cfg, historyPlugins, name, cfg.PluginConfigPath(name), r.URL.Query().Get("hash"), "plugin file")
+}

@@ -1,8 +1,9 @@
-{{define "title-actions"}}<a class="button" href="/ui/config/plugins/{{.State.Name}}{{if .State.Missing}}?new=1{{end}}">Reload</a><button class="primary" type="submit" form="plugin-form"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>{{end}}
+{{define "title-actions"}}{{if not .State.Missing}}<button id="delete" type="button" class="danger" hidden{{if .State.ReadOnly}} disabled{{end}} data-name="{{.State.Name}}" data-hash="{{.State.Hash}}" data-pages="{{.DeletePages}}" data-plans="{{.DeletePlans}}">Delete</button>{{end}}<a class="button" href="/ui/config/plugins/{{.State.Name}}{{if .State.Missing}}?new=1{{end}}">Reload</a><button class="primary" type="submit" form="plugin-form"{{if or .State.ReadOnly (and .Unparsed (not .State.Missing))}} disabled{{end}}>Save</button>{{end}}
 <!doctype html>
 <html lang="en">
 <head>
 {{template "head" .}}
+<script src="/ui/dialog.js" defer></script>
 <title>{{.State.Name}} · Plugins · Paperboy</title>
 <style>
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -49,5 +50,45 @@ dt { color: var(--pb-ink-muted); }
     </section>
   </fieldset>
 </form>
+<script>
+// Delete removes the open file after the confirmation names its users (ADR
+// 0073, 0184). The Save form stays a plain form; only this action needs the
+// dialog helper.
+(() => {
+  const button = document.getElementById("delete");
+  if (!button) return;
+  button.hidden = false;
+  const status = document.getElementById("status");
+  const setStatus = (text, kind) => {
+    status.textContent = text || "";
+    status.className = "status" + (kind ? " " + kind : "");
+  };
+  button.addEventListener("click", async () => {
+    const names = (text) => (text ? text.split(",") : []);
+    const pages = names(button.dataset.pages);
+    const plans = names(button.dataset.plans);
+    let text = pages.length ? "Pages that use it: " + pages.join(", ") + "." : "No page uses it.";
+    if (plans.length) text += "\n\nPlans with a condition on its values: " + plans.join(", ") + ".";
+    text += "\n\nA copy stays under state/history/. Restore it from Maintenance → History → Plugins.";
+    if (!(await pbAsk.confirm({ title: "Delete config/plugins/" + button.dataset.name + ".yaml?", text: text, ok: "Delete", danger: true }))) return;
+    setStatus("deleting…");
+    let res;
+    try {
+      res = await fetch("/api/config/plugins/" + encodeURIComponent(button.dataset.name) +
+        "?hash=" + encodeURIComponent(button.dataset.hash), { method: "DELETE" });
+    } catch (e) {
+      setStatus("delete failed: " + e, "error");
+      return;
+    }
+    if (!res.ok) {
+      let doc = {};
+      try { doc = await res.json(); } catch (e) { /* not JSON */ }
+      setStatus(doc.error || "delete failed (" + res.status + ")", "error");
+      return;
+    }
+    location.href = "/ui/config/plugins";
+  });
+})();
+</script>
 {{template "chrome-end"}}</body>
 </html>

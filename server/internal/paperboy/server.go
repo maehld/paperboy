@@ -250,6 +250,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /api/config/plugins", s.handlePluginConfigs},
 		{"GET /api/config/plugins/{name}", s.handlePluginConfig},
 		{"PUT /api/config/plugins/{name}", s.handleSavePluginConfig},
+		{"DELETE /api/config/plugins/{name}", s.handleDeletePluginConfig},
 		// Page and plan editing (ADR 0066, ADR 0073, ADR 0110).
 		{"GET /api/pages", s.handlePages},
 		{"GET /api/pages/{name}", s.handlePage},
