@@ -48,6 +48,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **show** | When a trigger brings its page to the front: `always` on every sync without a button role, `once` only on the sync that starts it; a once page stays in the extended list while the trigger holds | trigger mode, page mode |
 | **alert** | A signal through the device: a trigger's `once` when it starts and `refresh` on every timed sync while it holds, or a manual request that waits for the next sync; the device decides between beep, LED and backlight | alarm, tone, beep |
 | **alert_methods** | The methods a device may use for an alert: a list of `beep` and `blink`; omitted or empty = silent | outputs, signals |
+| **queued page** | One page the operator requests for a device's next sync: Paperboy serves it once in place of the cursor page and keeps the rotation | next page, pending page |
 | **condition** | One test of a trigger: an enum value with `is`, or the plan value `weekday`, `time` or `date` with its window or range | predicate, expression, data blocker |
 | **plan value** | `weekday`, `time` or `date`: a value the plan reads from the local moment, so a condition needs no plugin | built-in value |
 | **action** | Something a plugin can do on request; a widget cell names one action with its own arguments, and the plugin names its choices | command, task, operation |

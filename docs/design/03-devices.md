@@ -156,6 +156,7 @@ A device's `refresh` may go down to one second and is clamped at runtime. `sleep
 - the last value of every reading, with the time it was taken
 - the action mode: open, page, deadline, the selected option, the served action view and its options ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md))
 - a manual alert that waits for the next sync, with its expiry ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md))
+- a queued page that waits for the next sync, with its expiry ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md))
 - the address of the last contact ([ADR 0083](../adr/0083-device-address.md))
 - `last_event_id`, the current `event_session` and its floor after a pairing, the reported power source and the key
 

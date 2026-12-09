@@ -498,6 +498,20 @@
     e.returnValue = '';
   });
 
+  // The page picker of the card (ADR 0214). The card polls itself and morphs,
+  // so a delegated click keeps the button working. The dialog sits outside
+  // #live and survives a poll.
+  const queue = el('queue');
+  if (queue) {
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('button[data-queue]')) {
+        queue.showModal();
+        return;
+      }
+      if (event.target === queue || event.target.closest('#queue [data-close]')) queue.close();
+    });
+  }
+
   buildSelects();
   load();
 })();

@@ -93,7 +93,8 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 - One template renders the card on the overview and in the device editor ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)).
 - The overview shows the simple form: header, preview, plan, last contact and power.
-- The editor adds the details block and the *Plan preview*, *Virtual display* and *Signal* actions.
+- The editor adds the details block and the two commands *Signal* and *Next page…*. *Plan preview* and *Virtual display* form a link row below them ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md)).
+- A queued page shows as a *Next page* row with the page name and `next sync`. The page picker is a native dialog: one preview per image page, the name of a text page, and one row per eligible page.
 - A weak battery carries a badge in the header ([ADR 0202](../adr/0202-the-weak-battery-carries-a-badge.md)). `battery critical` also gives the card an error-coloured left border.
 - A click on the preview opens the zoom dialog. The dialog sits outside the polled region.
 
@@ -125,4 +126,4 @@ The palette uses `light-dark()`. `color-scheme` selects the branch, so a dark sy
 
 ## Decisions
 
-[ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md) (the design system and the rail) · [0153](../adr/0153-an-overview-page-and-a-grouped-rail.md) (the grouped rail) · [0156](../adr/0156-a-title-line-for-the-operator-shell.md) (the title line) · [0157](../adr/0157-drop-the-recent-widgets.md) (no recent widgets) · [0106](../adr/0106-self-updating-pages-with-htmx.md) (self-updating pages) · [0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md) (the style guide is a document) · [0191](../adr/0191-the-device-card-lives-in-the-device-editor.md) (the device card)
+[ADR 0152](../adr/0152-a-design-system-and-a-rail-for-the-operator-ui.md) (the design system and the rail) · [0153](../adr/0153-an-overview-page-and-a-grouped-rail.md) (the grouped rail) · [0156](../adr/0156-a-title-line-for-the-operator-shell.md) (the title line) · [0157](../adr/0157-drop-the-recent-widgets.md) (no recent widgets) · [0106](../adr/0106-self-updating-pages-with-htmx.md) (self-updating pages) · [0189](../adr/0189-the-ui-style-lives-in-the-design-documents.md) (the style guide is a document) · [0191](../adr/0191-the-device-card-lives-in-the-device-editor.md) (the device card) · [0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md) (a queued page)

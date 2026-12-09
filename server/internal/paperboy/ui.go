@@ -352,6 +352,9 @@ type dashboardDevice struct {
 	Signal         string   // a manual alert that waits for the next sync, empty when none
 	Alerted        bool     // this page load follows a queued request (?alert=<id>)
 	Refused        string   // why that request was refused, empty when it was not
+	PendingPage    string   // page queued for the next sync, empty when none (ADR 0214)
+	QueueRefused   string   // why queueing a page was refused, empty when it was not
+	CanQueue       bool     // the device has a rotation to offer in the page picker
 	Problem        string   // why the device cannot sync, empty when it can (ADR 0079)
 	Error          string   // last render or plan error
 	Stale          string   // stale widgets of the last page (ADR 0196)
@@ -457,6 +460,15 @@ func (card *dashboardDevice) applyAlertQuery(q url.Values) {
 	}
 }
 
+// applyQueueQuery marks a refused queued page on the card the form came back
+// to: ?queue-refused=<code> (ADR 0214). A code Paperboy does not know stays
+// silent instead of claiming that the request was queued.
+func (card *dashboardDevice) applyQueueQuery(q url.Values) {
+	if code := q.Get("queue-refused"); code != "" {
+		card.QueueRefused = queuedPageRefusalText(code)
+	}
+}
+
 // dashboardCard builds one device card. The overview renders it simple, the
 // device editor renders the same card with Full, which adds the details and
 // the actions (ADR 0189). Both pages take their facts from the devices API, so
@@ -507,6 +519,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		Actions:        actionsText(devices[d.ID]),
 		Alert:          alertOffer(devices[d.ID], d),
 		Signal:         alertQueuedText(d.PendingAlert, now, loc),
+		PendingPage:    queuedPageText(d.PendingPage, now),
 		Problem:        d.Problem,
 		Error:          d.LastError,
 		Stale:          d.LastStale,

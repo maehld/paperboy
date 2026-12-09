@@ -270,6 +270,8 @@ func (s *Server) uiRoutes() []route {
 		{"GET /api/devices/{id}", s.handleDevice},
 		{"GET /api/devices/{id}/image", s.handleDeviceImage},
 		{"POST /api/devices/{id}/alert", s.handleDeviceAlert},
+		{"POST /api/devices/{id}/queue", s.handleDeviceQueue},
+		{"POST /api/devices/{id}/queue/clear", s.handleDeviceQueueClear},
 		{"PUT /api/devices/{id}", s.handleSaveDevice},
 		{"DELETE /api/devices/{id}", s.handleDeleteDevice},
 		{"POST /api/devices/{id}/rename", s.handleRenameDevice},

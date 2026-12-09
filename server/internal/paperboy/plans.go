@@ -652,6 +652,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	// (ADR 0133), and a page that left the list is resolved by the mode.
 	st.PageName = res.resolve(st.PageName, pages, mode, st.PageBeforeTrigger)
 	alert := false
+	queued := ""
 	if buttonInput {
 		// A button ends a one-shot; the page stays where the user leaves it.
 		st.TriggerShown = false
@@ -676,6 +677,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		// A spent show: once trigger no longer forces the page, so the refresh
 		// mode pages the rotation again.
 		force := trigger != "" && (res.show != plan.ShowOnce || started || st.TriggerShown)
+		triggerDecided := false
 		switch {
 		case len(buttons) > 0:
 			// Button roles apply in order (ADR 0042): presses made while the
@@ -697,6 +699,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 			// A home press keeps the served page, also while a trigger is
 			// active (ADR 0161).
 		case force:
+			triggerDecided = true
 			if res.show == plan.ShowOnce && !started {
 				if st.PageName == trigger {
 					st.PageName = res.leaveTrigger(trigger, base, mode, st.PageBeforeTrigger)
@@ -714,6 +717,21 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 				st.PageName = nextPage(pages, st.PageName)
 			case plan.RefreshFirst:
 				st.PageName = pages[0]
+			}
+		}
+		// A queued page waits for this sync (ADR 0214). A page-changing button
+		// cancels it, a trigger that decides the page discards it, and a timed
+		// cycle applies it after the rotation step above. The page is served
+		// once; the cursor stays on the rotation, so the next sync returns to
+		// the plan. The text poll peeks with quiet and leaves it queued.
+		if !quiet {
+			switch {
+			case len(buttons) > 0:
+				dropQueuedPage(d, st, now, "page button")
+			case triggerDecided:
+				dropQueuedPage(d, st, now, "trigger")
+			default:
+				queued = takeQueuedPage(res, d, st, pages, now)
 			}
 		}
 		st.Trigger = trigger
@@ -737,6 +755,14 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		st.PageName = pages[0]
 	}
 	st.Page = index
+	// A queued page is served in place of the cursor page for one sync. The
+	// cursor keeps the rotation, so on_refresh continues from there.
+	served, servedIndex := st.PageName, index
+	if queued != "" {
+		if i := slices.Index(pages, queued); i >= 0 {
+			served, servedIndex = queued, i
+		}
+	}
 	floor := cfg.minRefresh(d, st.ReportedPower)
 	interval := p.Interval(now)
 	if interval == 0 {
@@ -760,7 +786,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	if until := p.UntilNextChange(now, st.PageName, first); until > 0 && until < refresh {
 		refresh = max(floor, until)
 	}
-	c := planChoice{page: index, pages: len(pages), name: st.PageName, refresh: refresh, interval: interval,
+	c := planChoice{page: servedIndex, pages: len(pages), name: served, refresh: refresh, interval: interval,
 		alert: alert}
 	if st.BatteryLevel == batteryWarn {
 		rest := ""
