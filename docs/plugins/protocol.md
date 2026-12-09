@@ -163,9 +163,9 @@ the page editor and the choices of a widget action.
 - `widgets[].kinds` is `image`. A widget is for an image display; text pages read values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [ADR 0125](../adr/0125-remove-the-text-widget-path.md)).
 - `values[]` declares the data a text page can lay out ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md), [0122](../adr/0122-hide-and-progress-a-unit.md)): `name`, `title`, `type`, `unit`, `precision`, `progression`, `kind` and `args`.
   `type` is `number`, `text`, `duration`, `timestamp`, `direction` or `enum`. `unit` is the base unit the plugin answers a number in, and `precision` its number of decimals.
-  An `enum` value declares its allowed keys in `enum`, e.g. `["normal", "low", "high", "urgent"]`; the plugin answers one key and Paperboy rejects any other. The declaration carries no labels: a text cell labels the keys it shows ([ADR 0127](../adr/0127-plan-conditions-are-values.md)).
+  An `enum` value declares its allowed keys in `enum`, for example `["normal", "low", "high", "urgent"]`; the plugin answers one key and Paperboy rejects any other. The declaration carries no labels: a text cell labels the keys it shows ([ADR 0127](../adr/0127-plan-conditions-are-values.md)).
   A plan condition names an enum value and its matching keys. Paperboy sends an ordinary values request before it selects a page; the plugin does not see the plan.
-  `progression` names the larger units Paperboy may use, each with its `factor` to the base unit and its `precision`; an empty or missing list keeps the base unit. The plugin always answers in the base unit.
+  `progression` names the larger units Paperboy may use, each with its `factor` to the base unit and its `precision`. An empty or missing list keeps the base unit. The plugin always answers in the base unit.
   `kind` is `value` (default) or `list`; protocol 7 answers only single values. A value is data, not text: the plugin never pads or formats it.
   `args` uses the same [argument schema](#arguments) as a widget; an empty or missing map means the value reads none.
 - `version` is the plugin's own version, matching the `-v<version>` of its program name ([ADR 0075](../adr/0075-plugin-versions.md)). It is optional; Paperboy compares it with the file name and logs one warning when they differ.
@@ -215,11 +215,11 @@ draws on a text display; text pages read values instead.
 
 An answer carries one result per widget, in the request's order. A widget that
 fails sets `error`; the other widgets still draw. Paperboy draws the error as a
-hatched notice in the widget's cell, so a widget must report a cell it cannot
-draw in instead of leaving it blank: `plugin.TooSmall(w)` wraps
-`plugin.ErrTooSmall` with the cell's pixel size and reads
-`cell too small: 800x180`. `max_age` (seconds) tells Paperboy how long it may
-reuse the results; `0` means its default of five minutes.
+hatched notice in the widget's cell. A widget must report a cell it cannot draw
+in instead of leaving it blank. `plugin.TooSmall(w)` wraps `plugin.ErrTooSmall`
+with the cell's pixel size. It reads `cell too small: 800x180`. `max_age`
+(seconds) tells Paperboy how long it may reuse the results; `0` means its
+default of five minutes.
 
 ### `values`
 
@@ -234,7 +234,7 @@ Answers the values of a text page ([ADR 0111](../adr/0111-text-pages-from-plugin
 ```
 
 - The answer is a map from the requested name to one value. Exactly one field carries the value:
-  `{"number": 12.5}`, `{"text": "…"}`, `{"duration": 3600}` in seconds, `{"timestamp": "2026-11-15T12:00:00+01:00"}` in RFC 3339, `{"direction": 1}` with 1 up, 0 flat and -1 down, or `{"enum": "low"}` with one key of the declaration.
+  `{"number": 12.5}`, `{"text": "…"}`, `{"duration": 3600}` in seconds, `{"timestamp": "2026-11-15T12:00:00+01:00"}` in RFC 3339 and `{"direction": 1}` with 1 up, 0 flat and -1 down. An enum value answers `{"enum": "low"}` with one key of the declaration.
 - An enum value may answer an empty object, `{}`, when it has no key now, such as a stale reading. A plan condition does not match then, and a text cell shows `?`.
 - A missing name is an error for that cell; Paperboy shows a `? …` cell. The other values still reach the page.
 - `value_args` holds the arguments of every name in `values`; a value without arguments omits the field. The plugin checks them with `plugin.Values.Check`, like a widget's arguments.
@@ -436,7 +436,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 outside `enum`. `Values.CheckEnums(known)` only checks the enums and leaves
 unknown keys alone; `Handle` applies it per widget before calling `Render` or
 `Text`. `describe` is answered on demand, so a plugin may compute `enum` from
-the data it has loaded; the calendar plugin offers the discovered calendar
+the data it has loaded. The calendar plugin offers the discovered calendar
 names as check boxes. Paperboy validates against the answer current at that
 moment.
 
@@ -469,9 +469,9 @@ directory resets the plugin.
 A plugin never writes these files; `PAPERBOY_STATE_DIR` and
 `sdk/plugin.StateDir()` are gone ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)).
 
-Keep no secrets in the state (a fingerprint of a key is enough), version the
-object so a later plugin can discard a format it does not know, and treat the
-blobs as a cache that can be rebuilt.
+Keep no secrets in the state (a fingerprint of a key is enough). Version the
+object so a later plugin can discard a format it does not know. Treat the blobs
+as a cache that can be rebuilt.
 
 A plugin is a separate program, but Paperboy does not sandbox it. It runs
 with the rights of the operator. Install only plugins you trust. A plugin
