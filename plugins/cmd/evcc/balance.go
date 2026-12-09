@@ -143,6 +143,45 @@ func (e *evcc) balancePeriod(period string) (balanceTotals, error) {
 	return t, nil
 }
 
+// balanceMinIconW is the smallest pictogram the table draws; a narrower icon
+// is dropped.
+const balanceMinIconW = 9
+
+// balanceRowFloor is the smallest row box of the table: one text line at the
+// readability floor with its line height. A row of exactly render.MinSize
+// would strike the row rule through the label descenders.
+const balanceRowFloor = 8 // ceil(render.MinSize * 1.18)
+
+// balanceMinimum returns the content box the table needs for its rows and
+// columns. The height holds the header, the total and one row box per row at
+// the readability floor plus the two full-width rules. The width holds the
+// icon, the widest label and its value at that floor plus the gaps and the
+// centre gap. A text table therefore takes its minimum from its content, not
+// from the body text.
+func balanceMinimum(base float64, left, right []balanceRow) (width, height int) {
+	line := float64(render.MinSize)
+	rows := max(len(left), len(right))
+	height = int(math.Ceil(2*line*1.9 + float64(rows*balanceRowFloor) + 2))
+	pad, cpad := balanceInsets(base)
+	half := func(list []balanceRow) int {
+		labelW, valueW := 0, 0
+		for _, r := range list {
+			labelW = max(labelW, render.Measure(r.label, line, false))
+			valueW = max(valueW, render.Measure(r.value, line, true))
+		}
+		need := 2*pad + balanceMinIconW + 0.6*pad + float64(labelW+valueW) + cpad
+		return int(math.Ceil(need))
+	}
+	return 2 * max(half(left), half(right)), height
+}
+
+// balanceInsets returns the outer and centre gaps of the table. They follow
+// the body text, with a floor that keeps the label off the divider and the
+// icon off the edge.
+func balanceInsets(base float64) (pad, cpad float64) {
+	return math.Max(base*0.25, 4), math.Max(base*0.55, 8)
+}
+
 // balance draws the energy split as a T-account: sources on the left,
 // consumers on the right, both value columns at the centre line and a total
 // per side. A zero row shows a gray dash in its fixed place. "now" shows the
@@ -160,32 +199,35 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 		totals = t
 	}
 	base := e.req.TextPx(w)
-	if img.Rect.Dx() < scaledLength(base, balanceCellWidthShare) || img.Rect.Dy() < scaledLength(base, balanceCellHeightShare) {
-		return plugin.TooSmall(w)
-	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
-	if b.Dx() < scaledLength(base, balanceBoxWidthShare) || b.Dy() < scaledLength(base, balanceBoxHeightShare) {
+	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
 	left, right := e.balanceRows(totals)
+	// The balance is a text table, so its minimum follows its rows and
+	// columns, not a share of the body text: the header, the total and one
+	// line per row at the readability floor must fit, and each half needs the
+	// icon, the longest label and its value at that floor.
+	if minW, minH := balanceMinimum(base, left, right); b.Dx() < minW || b.Dy() < minH {
+		return plugin.TooSmall(w)
+	}
 	gray := render.Levels(img.Palette) > 2
 	H := float64(b.Dy())
 	W := float64(b.Dx())
 
-	headSz := math.Min(H*0.075, base*0.85)
+	headSz := math.Max(math.Min(H*0.075, base*0.85), render.MinSize)
 	headH := headSz * 1.9
 	rows := max(len(left), len(right))
 	totalH := headSz * 1.9
 	rowH := (H - headH - totalH - 2) / float64(rows)
-	if rowH < float64(scaledLength(base, balanceRowShare)) {
+	if rowH < float64(balanceRowFloor) {
 		return plugin.TooSmall(w)
 	}
-	labelSz := math.Min(rowH*0.30, base*0.90)
-	valueSz := math.Min(rowH*0.50, base*1.50)
+	labelSz := math.Max(math.Min(rowH*0.30, base*0.90), render.MinSize)
+	valueSz := math.Max(math.Min(rowH*0.50, base*1.50), render.MinSize)
 	iconW := math.Min(rowH*0.50, labelSz*1.7)
 	divX := float64(b.Min.X) + W/2
-	pad := math.Max(base*0.25, 4)
-	cpad := math.Max(base*0.55, 8)
+	pad, cpad := balanceInsets(base)
 
 	render.Text(img, e.t("Erzeugung", "Sources"), b.Min.X, b.Min.Y+int(headSz), render.Style{Size: headSz, Bold: true}, int(W/2-pad), color.Black, render.Left)
 	render.Text(img, e.t("Verbrauch", "Consumers"), b.Max.X, b.Min.Y+int(headSz), render.Style{Size: headSz, Bold: true}, int(W/2-pad), color.Black, render.Right)
@@ -203,7 +245,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 			valW := int(W/2 - 2*cpad - iconW)
 			if leftSide {
 				lx := float64(b.Min.X) + pad
-				if iconW >= 9 {
+				if iconW >= balanceMinIconW {
 					drawFlowIcon(img, rt.icon, rectAt(lx, cy-iconW/2, iconW, iconW), c)
 					lx += iconW + pad*0.6
 				}
@@ -212,7 +254,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 				render.Text(img, rt.value, int(divX-cpad), int(math.Round(cy+valueSz*0.36)), render.Style{Size: valueSz, Bold: true, Shrink: true}, valW, c, render.Right)
 			} else {
 				rx := float64(b.Max.X) - pad
-				if iconW >= 9 {
+				if iconW >= balanceMinIconW {
 					drawFlowIcon(img, rt.icon, rectAt(rx-iconW, cy-iconW/2, iconW, iconW), c)
 					rx -= iconW + pad*0.6
 				}

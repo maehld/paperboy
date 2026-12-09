@@ -130,15 +130,19 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	if err != nil {
 		return err
 	}
-	if img.Rect.Dx() < scaledLength(e.req.TextPx(w), flowCellWidthShare) || img.Rect.Dy() < scaledLength(e.req.TextPx(w), flowCellHeightShare) {
-		return plugin.TooSmall(w)
-	}
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
 	}
-	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
+	// The graphic scale sizes the diagram, so its minimum is a pixel floor of
+	// the drawing, not a share of the body text: the cards, the hub, the link
+	// gaps, one card line and one row box per charger line at the readability
+	// floor must fit the cell.
 	g := flowGeometryFor(img.Rect, b)
+	if !g.fits(b, m.lps) {
+		return plugin.TooSmall(w)
+	}
+	s := design.NewScale(e.req.TextPx(w), img.Rect.Dy())
 	W, H := float64(b.Dx()), float64(b.Dy())
 	cx := float64(b.Min.X) + W/2
 	cy := float64(b.Min.Y) + H/2
@@ -321,6 +325,30 @@ func flowGeometryFor(cell, area image.Rectangle) flowGeometry {
 		pad:    max(int(math.Round(g.Px(flowPad))), 2),
 		border: g.Border(flowBorder),
 	}
+}
+
+// flowTextFloor is the inner height a card needs for its label and its value
+// at the smallest drawn text.
+const flowTextFloor = flowLabelMin * (flowLabelShare + flowValueShare)
+
+// flowRowFloor is the smallest row box of a charger line: one text line at the
+// readability floor with its line height.
+const flowRowFloor = 8 // ceil(render.MinSize * 1.18)
+
+// fits reports whether the diagram has room for its cards, the hub, one link
+// gap at each end of a link, one card line at the readability floor and, with
+// loadpoints, one row box per charger line. It is a structural floor in pixels:
+// the graphic scale sizes the geometry, so the page's body text does not decide
+// it. The side cards cannot fail here, because flowGeometryFor already clamps
+// them to the content width.
+func (g flowGeometry) fits(area image.Rectangle, rows int) bool {
+	if g.cardH-2*float64(g.pad) < flowTextFloor {
+		return false
+	}
+	if 2*g.cardH+g.hubD+4*g.gap > float64(area.Dy()) {
+		return false
+	}
+	return rows == 0 || g.rowH >= flowRowFloor
 }
 
 // flowPlacement keeps the home card at the vertical centre. The loadpoint rows
