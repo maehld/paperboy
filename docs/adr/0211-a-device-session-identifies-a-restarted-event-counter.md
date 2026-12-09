@@ -43,7 +43,7 @@ An uptime-based ID is no answer either. `millis()` starts at 0 after every deep-
 - A device recovers with its next input after a power loss, whether or not its powercycle sync arrives. No second power cycle is needed.
 - A late request from an old run cannot reapply an event, move the cursor back or change the action mode. It gets the last page, so the firmware does not repaint.
 - The counter is written to NVS only when the RTC block reinitializes, not on every wake. A full flash erase starts it at 1; the pairing resets the server's session. A brownout loop writes NVS on every boot, which costs flash endurance.
-- If NVS is unavailable, the firmware sends no session. The server keeps the stored session as the floor and falls back to the ID rule. A recovered counter can be lower and stays stale; forget the state or pair again.
+- If NVS is unavailable, the firmware sends no session. The server keeps the stored session as the floor and falls back to the ID rule. A recovered counter that is not below the floor stays stale; forget the state or pair again.
 - The fallback for older firmware can still lose or repeat an event at the old high-water mark. The session removes that limit for the new firmware.
 - The RTC marker stays at its old offset, and the init writes it last. A rollback to the PB04 image and forward again reinitializes the block instead of reusing the old marker as a session.
 - The firmware images rise because they share `paperboy.h`: sticky 2.16.1, e1001 2.17.1, e1003 1.9.1, lcd2004 2.10.1.
