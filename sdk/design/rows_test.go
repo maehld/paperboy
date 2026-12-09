@@ -58,15 +58,21 @@ func TestRowSizeCountsTheMetaLines(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		height int
+		meta   int
 		want   float64
 	}{
-		{"body with one meta line", 116, s.Body},
-		{"micro below the body rows", 115, s.Micro},
-		{"micro with one meta line", 96, s.Micro},
-		{"tiny below the micro rows", 95, s.Tiny},
-		{"tiny with one meta line", 88, s.Tiny},
+		{"body with one meta line", 116, 1, s.Body},
+		{"micro below the body rows", 115, 1, s.Micro},
+		{"micro with one meta line", 96, 1, s.Micro},
+		{"tiny below the micro rows", 95, 1, s.Tiny},
+		{"tiny with one meta line", 88, 1, s.Tiny},
+		{"body with two meta lines", 168, 2, s.Body},
+		{"micro below the body rows", 167, 2, s.Micro},
+		{"micro with two meta lines", 148, 2, s.Micro},
+		{"tiny below the micro rows", 147, 2, s.Tiny},
+		{"tiny with two meta lines", 140, 2, s.Tiny},
 	} {
-		if got := RowSize(tc.height, s, 1, 1); got != tc.want {
+		if got := RowSize(tc.height, s, 1, tc.meta); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}

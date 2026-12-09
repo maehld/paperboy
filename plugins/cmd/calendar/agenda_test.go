@@ -893,15 +893,28 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 		height   int
 		base     float64
 		wantRows int
+		wantRole string
 	}{
-		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 4},
-		{"sticky/page", 371, 16 * 236.0 / 72, 4},
-		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 4},
-		{"e1003/uebersicht", 713, 16 * 1.59375 * 227.0 / 72, 6},
+		{"sticky/uebersicht", 199, 16 * 236.0 / 72, 4, "tiny"},
+		{"sticky/page", 371, 16 * 236.0 / 72, 4, "body"},
+		{"e1001/uebersicht", 228, 16 * 1.40625 * 125.0 / 72, 4, "body"},
+		{"e1003/uebersicht", 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			scale := design.NewScale(c.base, c.height)
 			size := design.RowSize(c.height, scale, 2, 0)
+			var want float64
+			switch c.wantRole {
+			case "body":
+				want = scale.Body
+			case "tiny":
+				want = scale.Tiny
+			default:
+				t.Fatalf("unknown role %q", c.wantRole)
+			}
+			if size != want {
+				t.Errorf("row role %v, want %v", size, want)
+			}
 			rows, _ := design.FitRows(c.height, 0, size, 2)
 			if rows != c.wantRows {
 				t.Errorf("%d rows at %v, want %d at %v", rows, size, c.wantRows, size)

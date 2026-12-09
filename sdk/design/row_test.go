@@ -461,6 +461,27 @@ func TestRowsLimitKeepsThePitch(t *testing.T) {
 	}
 }
 
+// TestRowsKeepsTheRowsThatFit hides a later row with a meta line instead of
+// shrinking the whole list to that row's pitch.
+func TestRowsKeepsTheRowsThatFit(t *testing.T) {
+	s := NewScale(16, 100)
+	rows := []Row{
+		{Title: "One"}, {Title: "Two"}, {Title: "Three"},
+		{Title: "Four"}, {Title: "Five"}, {Title: "Six", Sub: "summary"},
+	}
+	img := render.NewCanvas(300, 100, 4)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{}); got != 4 {
+		t.Fatalf("Rows = %d, want the four rows that fit", got)
+	}
+	st, ok := MeasureRows(image.Rect(0, 0, 300, 100), rows[:4], s, RowOptions{})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if st.Role != s.Body {
+		t.Errorf("role %v, want the body role %v", st.Role, s.Body)
+	}
+}
+
 // TestRowsLimitLaysOutTheShownRows caps the entries without letting a hidden
 // row change the layout of the shown rows.
 func TestRowsLimitLaysOutTheShownRows(t *testing.T) {

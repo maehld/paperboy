@@ -95,24 +95,21 @@ func Rows(dst *image.Paletted, r image.Rectangle, rows []Row, s Scale, o RowOpti
 	if area.Empty() {
 		return 0
 	}
-	// Measure only the rows that fit: a long title below the fold must not
-	// shrink the visible rows. Each pass can drop rows, so it ends.
+	// Choose the longest prefix that fits. A row below the fold must not
+	// shrink the visible rows, and a row with a meta line may reduce the
+	// count. Measure each prefix from the full list down, so the style follows
+	// the rows that are drawn.
 	n := len(rows)
 	var st RowStyle
-	for {
-		var ok bool
-		st, ok = MeasureRows(area, rows[:n], s, o)
-		if !ok {
-			return 0
+	for ; n >= 1; n-- {
+		candidate, ok := MeasureRows(area, rows[:n], s, o)
+		if ok && n <= area.Dy()/candidate.pitch() {
+			st = candidate
+			break
 		}
-		if fit := area.Dy() / st.pitch(); fit < n {
-			if fit < 1 {
-				return 0
-			}
-			n = fit
-			continue
-		}
-		break
+	}
+	if n == 0 {
+		return 0
 	}
 	rowH, blockTop := placeRows(area.Dy(), n, st)
 	for i := range n {
