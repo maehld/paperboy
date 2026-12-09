@@ -1101,13 +1101,13 @@
     const grid = state.template.grid;
     const span = mapSpan(ref, grid);
     state.template.cells = [{ at: [0, 0], span: span, widget: plugin + '/' + widget, args: {}, style: {} }];
-    state.selected = 0;
     setOpenPlugin(plugin);
   }
 
   function showWidget(plugin, widget) {
     if (!state.template) return;
     setWidget(plugin, widget);
+    state.selected = 0;
     setStatus('');
     changed();
     renderPalette();
@@ -1244,6 +1244,19 @@
     if (pos) pos.textContent = at[0] + ',' + at[1] + ' · ' + span[0] + '×' + span[1];
   }
 
+  // releaseFocus clears a focused field or a text selection before the board
+  // takes the press, so copy and paste act on the selected cell. A press that
+  // starts from nothing keeps the focus where it is.
+  function releaseFocus() {
+    const node = document.activeElement;
+    const tag = node && node.nodeType === 1 ? (node.tagName || '').toLowerCase() : '';
+    const field = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(node && node.isContentEditable);
+    if (!field && !textSelected()) return;
+    if (node && node.blur) node.blur();
+    const selection = window.getSelection && window.getSelection();
+    if (selection && selection.removeAllRanges) selection.removeAllRanges();
+  }
+
   // startDrag begins moving a box (kind "move") or resizing it (kind "resize",
   // axis x, y or both). The grabbed point stays under the pointer, so a box
   // does not jump when it is picked up in the middle (ADR 0085).
@@ -1259,6 +1272,7 @@
       at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]],
       start: [e.clientX, e.clientY], moved: false,
     };
+    releaseFocus();
     selectCell(i);
     const node = e.currentTarget.closest('.cell');
     if (node) {
@@ -1498,6 +1512,7 @@
     slot.dataset.y = String(y);
     slot.style.gridArea = (y + 1) + ' / ' + (x + 1);
     slot.addEventListener('click', () => {
+      releaseFocus();
       if (rowsPage()) {
         if (state.placing) placeTextAt(x, y, state.placing.plugin, state.placing.name, state.placing.literal);
         else select(-1);
@@ -1542,6 +1557,202 @@
     renderBoard();
     renderInspector();
     followSelection(i);
+  }
+
+  // selectFirstCell marks the first cell in file order after a file, a variant
+  // or a new page loads. It changes no data, so the page stays clean; a page
+  // without cells keeps no selection.
+  function selectFirstCell() {
+    const cells = state.template && state.template.cells;
+    state.selected = Array.isArray(cells) && cells.length ? 0 : -1;
+  }
+
+  // ---- clipboard ----
+
+  // CELL_MARKER tags a copied cell. The marker and the kind let a paste reject
+  // any other clipboard content and a cell from a page of the other kind.
+  const CELL_MARKER = 'paperboy.cell';
+
+  // pageKind names the kind of the open page for the copied payload.
+  function pageKind() {
+    return rowsPage() ? 'text' : 'image';
+  }
+
+  // The clipboard holds the whole cell: these fields are copied and accepted.
+  const IMAGE_CELL_FIELDS = ['at', 'span', 'widget', 'args', 'action'];
+  const TEXT_CELL_FIELDS = ['at', 'span', 'text', 'value', 'label', 'labels', 'unit', 'scale', 'flow', 'align', 'overflow', 'args'];
+
+  // typedElsewhere reports a focus in a field the browser edits itself, so the
+  // shortcuts leave its own copy and paste alone.
+  function typedElsewhere(e) {
+    for (const node of [e.target, document.activeElement]) {
+      if (!node || node.nodeType !== 1) continue;
+      const tag = (node.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || node.isContentEditable) return true;
+    }
+    return false;
+  }
+
+  // textSelected reports a selection to copy, which the browser keeps.
+  function textSelected() {
+    const selection = window.getSelection && window.getSelection();
+    return !!selection && !selection.isCollapsed && String(selection).length > 0;
+  }
+
+  function shortcutAllowed(e) {
+    return !!state.template && !state.readOnly && !typedElsewhere(e) && !textSelected();
+  }
+
+  // copyCell copies the selected cell with the fields of its kind.
+  function copyCell(e) {
+    if (!shortcutAllowed(e)) return;
+    const cell = state.template && state.template.cells[state.selected];
+    if (!cell) return;
+    const data = e.clipboardData;
+    if (!data || !data.setData) return;
+    const payload = { [CELL_MARKER]: 1, kind: pageKind(), cell: {} };
+    for (const name of rowsPage() ? TEXT_CELL_FIELDS : IMAGE_CELL_FIELDS) {
+      if (cell[name] !== undefined) payload.cell[name] = cell[name];
+    }
+    data.setData('text/plain', JSON.stringify(payload));
+    e.preventDefault();
+  }
+
+  function plainObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  // cellPair reads a two-number coordinate or span. Any other value is invalid.
+  function cellPair(value) {
+    if (!Array.isArray(value) || value.length !== 2) return null;
+    if (typeof value[0] !== 'number' || typeof value[1] !== 'number') return null;
+    if (!Number.isFinite(value[0]) || !Number.isFinite(value[1])) return null;
+    return [Math.round(value[0]), Math.round(value[1])];
+  }
+
+  // copiedAction keeps the scalar shorthand and the block in one shape, like
+  // normalizeAction does. It answers undefined for an invalid action.
+  function copiedAction(action) {
+    if (action === undefined || action === null || action === '') return null;
+    if (typeof action === 'string') return { name: action, args: {} };
+    if (!plainObject(action) || typeof action.name !== 'string' || !action.name) return undefined;
+    if (action.args !== undefined && !plainObject(action.args)) return undefined;
+    return { name: action.name, args: action.args || {} };
+  }
+
+  // copiedFlow reads null, arrow or the word pair of a signed number.
+  function copiedFlow(flow) {
+    if (flow === undefined || flow === null || flow === '') return null;
+    if (flow === 'arrow') return 'arrow';
+    if (!plainObject(flow) || typeof flow.out !== 'string' || typeof flow.in !== 'string') return undefined;
+    return flow.out && flow.in ? { out: flow.out, in: flow.in } : null;
+  }
+
+  // copiedImageCell validates an image cell from the clipboard and builds a
+  // fresh one, so no unknown field reaches the draft.
+  function copiedImageCell(raw) {
+    if (!plainObject(raw)) return null;
+    const span = cellPair(raw.span);
+    if (!span || span[0] < 1 || span[1] < 1) return null;
+    if (typeof raw.widget !== 'string' || !raw.widget) return null;
+    if (raw.args !== undefined && !plainObject(raw.args)) return null;
+    const action = copiedAction(raw.action);
+    if (action === undefined) return null;
+    return { at: [0, 0], span: span, widget: raw.widget, args: raw.args || {}, action: action };
+  }
+
+  // copiedTextCell validates a text cell from the clipboard.
+  function copiedTextCell(raw) {
+    if (!plainObject(raw)) return null;
+    const span = cellPair(raw.span);
+    if (!span || span[0] < 1 || span[1] < 1) return null;
+    const text = raw.text === undefined ? '' : raw.text;
+    const value = raw.value === undefined ? '' : raw.value;
+    if (typeof text !== 'string' || typeof value !== 'string' || (!text && !value)) return null;
+    const label = raw.label === undefined ? '' : raw.label;
+    const unit = raw.unit === undefined ? '' : raw.unit;
+    const scale = raw.scale === undefined ? '' : raw.scale;
+    if (typeof label !== 'string' || typeof unit !== 'string' || typeof scale !== 'string') return null;
+    const align = raw.align === undefined ? 'left' : raw.align;
+    if (align !== 'left' && align !== 'right' && align !== 'decimal') return null;
+    const overflow = raw.overflow === undefined ? '' : raw.overflow;
+    if (overflow !== '' && overflow !== 'strip' && overflow !== 'wrap' && overflow !== 'scroll') return null;
+    if (raw.labels !== undefined && !plainObject(raw.labels)) return null;
+    if (raw.args !== undefined && !plainObject(raw.args)) return null;
+    const labels = {};
+    for (const [key, labelText] of Object.entries(raw.labels || {})) {
+      if (typeof labelText !== 'string') return null;
+      labels[key] = labelText;
+    }
+    const flow = copiedFlow(raw.flow);
+    if (flow === undefined) return null;
+    return { at: [0, 0], span: span, text: text, value: value, label: label, labels: labels,
+      unit: unit, scale: scale, flow: flow, align: align, overflow: overflow, args: raw.args || {} };
+  }
+
+  // freeArea finds the first free area for a span, row by row from the top left.
+  function freeArea(w, h, grid) {
+    for (let y = 0; y + h <= grid[1]; y++) {
+      for (let x = 0; x + w <= grid[0]; x++) {
+        if (!overlaps(x, y, w, h, -1)) return [x, y];
+      }
+    }
+    return null;
+  }
+
+  // pasteCell places a copy of the clipboard cell in the first free area. The
+  // span stays, clamped to the page grid; a paste that does not fit changes
+  // nothing.
+  function pasteCell(e) {
+    if (!shortcutAllowed(e)) return;
+    // The Playground has one cell that a pick replaces; a paste has no place.
+    if (state.widgetsPage) {
+      setStatus('paste is not available in the Playground', 'error');
+      e.preventDefault();
+      return;
+    }
+    const data = e.clipboardData;
+    const raw = data && data.getData ? data.getData('text/plain') : '';
+    if (!raw) return;
+    let payload = null;
+    try {
+      payload = JSON.parse(raw);
+    } catch (err) {
+      payload = null;
+    }
+    const kind = payload && plainObject(payload) ? payload.kind : '';
+    if (!payload || payload[CELL_MARKER] !== 1 || (kind !== 'text' && kind !== 'image')) {
+      setStatus('the clipboard does not hold a Paperboy cell', 'error');
+      e.preventDefault();
+      return;
+    }
+    if (kind !== pageKind()) {
+      setStatus('the clipboard holds ' + (kind === 'image' ? 'an image' : 'a text') + ' cell; this page is ' +
+        (pageKind() === 'image' ? 'an image page' : 'a text page'), 'error');
+      e.preventDefault();
+      return;
+    }
+    const cell = rowsPage() ? copiedTextCell(payload.cell) : copiedImageCell(payload.cell);
+    if (!cell) {
+      setStatus('the clipboard holds an invalid cell', 'error');
+      e.preventDefault();
+      return;
+    }
+    const grid = rowsPage() ? [state.width, state.height] : cellGrid();
+    const span = [Math.max(1, Math.min(grid[0], cell.span[0])), Math.max(1, Math.min(grid[1], cell.span[1]))];
+    const at = freeArea(span[0], span[1], grid);
+    if (!at) {
+      setStatus('no free ' + span[0] + '×' + span[1] + ' area fits this cell', 'error');
+      e.preventDefault();
+      return;
+    }
+    cell.at = at;
+    cell.span = span;
+    state.template.cells.push(cell);
+    state.selected = state.template.cells.length - 1;
+    e.preventDefault();
+    changed();
+    followSelection(state.selected);
   }
 
   // ---- inspector ----
@@ -2371,7 +2582,7 @@
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
-      state.selected = -1;
+      selectFirstCell();
       renderAll();
       return;
     }
@@ -2387,7 +2598,7 @@
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
-      state.selected = -1;
+      selectFirstCell();
       renderAll();
       return;
     }
@@ -2399,7 +2610,6 @@
     state.file = doc.file || '';
     state.hash = doc.hash || '';
     if (!state.file) state.pageHash = state.hash;
-    state.selected = -1;
     state.dirty = false;
     if (doc.error) {
       // A broken file answers with its error and no model. Editing it would
@@ -2410,6 +2620,7 @@
     } else {
       state.template = normalize(doc.template || blank());
       state.readOnly = false;
+      selectFirstCell();
     }
     renderAll();
   }
@@ -2422,7 +2633,6 @@
     state.hash = '';
     state.readOnly = false;
     state.dirty = false;
-    state.selected = -1;
     if (start.widget) {
       const [plugin, widget] = String(start.widget).split('/');
       if (plugin && widget) {
@@ -2441,6 +2651,7 @@
       const first = firstWidget('image');
       if (first) setWidget(first.plugin, first.widget);
     }
+    selectFirstCell();
     renderAll();
     updateURL();
   }
@@ -3008,6 +3219,10 @@
       removeCell();
     }
   });
+  // Copy and paste use the events and their clipboardData, not
+  // navigator.clipboard, so they also work over plain HTTP (issue #651).
+  document.addEventListener('copy', copyCell);
+  document.addEventListener('paste', pasteCell);
   window.addEventListener('beforeunload', (e) => {
     if (!state.dirty) return;
     e.preventDefault();
