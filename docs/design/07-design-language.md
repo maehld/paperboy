@@ -177,7 +177,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 | `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
-| `Sparkline` | A trend without axes, for a tile or a hero |
+| `Sparkline` | A trend without axes, for a tile or a hero; a single value draws a dot |
 | `DrawMeter` | An outlined fraction bar; a missing reading gets a slash |
 | `DrawProgressRing` | A circular fraction gauge with the value and its unit inside; a light track behind the progress, a thin outline on one bit |
 | `DrawBattery` | A battery gauge with a cap, a segmented charge, a bolt over an empty body while charging, a slash for a missing reading and a thicker outline for `warn` and `critical` |
