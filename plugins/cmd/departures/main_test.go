@@ -308,7 +308,11 @@ func TestRender(t *testing.T) {
 // display type's row role. The cell height adds rows; it does not grow the
 // role (ADR 0218).
 func rowLayout(avail int, role float64, rule int) (rows int, size float64) {
-	return design.FitRows(avail, 0, role, rule)
+	pitch := design.RowPitch(role, rule)
+	if avail < pitch {
+		return 0, role
+	}
+	return avail / pitch, role
 }
 
 func TestRowLayoutAddsRows(t *testing.T) {
@@ -319,10 +323,10 @@ func TestRowLayoutAddsRows(t *testing.T) {
 	if rows != 5 || size != scale.Body {
 		t.Errorf("390 px: %d rows at %v, want 5 at the body role %v", rows, size, scale.Body)
 	}
-	// A crowded cell shrinks one row instead of showing nothing.
+	// A cell below one row is too small.
 	rows, size = rowLayout(20, scale.Body, rule)
-	if rows != 1 || design.RowPitch(size, rule) > 20 {
-		t.Errorf("20 px: %d rows at %v, pitch %d", rows, size, design.RowPitch(size, rule))
+	if rows != 0 || size != scale.Body {
+		t.Errorf("20 px: %d rows at %v, want no row at %v", rows, size, scale.Body)
 	}
 	// A 307 px Sticky cell fits four Body rows.
 	sticky := design.NewScale(16*236.0/72, 307)
@@ -620,9 +624,9 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 	}
 }
 
-// A row needs one Tiny row of room, so the same logical cell takes the same
-// branch at 100 % and 200 % (ADR 0208).
-func TestDeparturesTinyRowFits(t *testing.T) {
+// The display type's row role needs one row of room, so the same logical cell
+// takes the same branch at 100 % and 200 % (ADR 0208, 0218).
+func TestDeparturesDisplayRoleFits(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	for _, tc := range []struct {
 		name          string
@@ -631,11 +635,11 @@ func TestDeparturesTinyRowFits(t *testing.T) {
 		pad           int
 		tooSmall      bool
 	}{
-		{"16 px at 100 %", 800, 24, 16, 4, false}, // 16 px of room
-		{"15 px at 100 %", 800, 23, 16, 4, false}, // a Tiny row still fits
-		{"8 px at 100 %", 800, 16, 16, 4, true},   // below the Tiny pitch
-		{"32 px at 200 %", 800, 50, 32, 9, false}, // 32 px
-		{"31 px at 200 %", 800, 49, 32, 9, false}, // a Tiny row still fits
+		{"16 px at 100 %", 800, 24, 16, 4, true},  // 16 px of room
+		{"24 px at 100 %", 800, 32, 16, 4, false}, // one Body row
+		{"8 px at 100 %", 800, 16, 16, 4, true},   // an empty inner cell
+		{"32 px at 200 %", 800, 50, 32, 9, true},  // 32 px of room
+		{"46 px at 200 %", 800, 64, 32, 9, false}, // one Body row
 		{"8 px at 200 %", 800, 17, 32, 9, true},   // an empty inner cell
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -749,23 +753,21 @@ func TestDeparturesLimitIsAMaximum(t *testing.T) {
 	}
 }
 
-// The empty message uses the same row fit, so it stays inside a short cell.
-func TestDeparturesEmptyTextFitsAShortCell(t *testing.T) {
+// A cell below the display type's row role is too small, also for the empty
+// message.
+func TestDeparturesShortCellIsTooSmall(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = nil
 	w := plugin.WidgetRequest{Widget: "departures",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 20},
 			RulePx: 2, BodyPx: 52.4}}
-	img := render.NewCanvas(400, 20, 2)
-	if err := p.Render(req, w, img); err != nil {
-		t.Fatal(err)
-	}
-	if top, bottom := inkBounds(img); top < 0 || bottom >= 20 {
-		t.Errorf("empty message spans %d..%d, want it inside the 20 px cell", top, bottom)
+	err := p.Render(req, w, render.NewCanvas(400, 20, 2))
+	if !errors.Is(err, plugin.ErrTooSmall) {
+		t.Fatalf("short cell = %v, want ErrTooSmall", err)
 	}
 	rows, size := rowLayout(20, 52.4, 2)
-	if rows != 1 || size >= 52.4 || design.RowPitch(size, 2) > 20 {
-		t.Errorf("short row = %d rows at %v, pitch %d", rows, size, design.RowPitch(size, 2))
+	if rows != 0 || size != 52.4 {
+		t.Errorf("short row = %d rows at %v, want no row at 52.4", rows, size)
 	}
 }
 

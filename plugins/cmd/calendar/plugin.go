@@ -532,11 +532,13 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	area := img.Rect.Inset(w.Layout.PaddingPx)
 	// The rows fill the cell at the display type's row role. More height shows
 	// more rows; no argument forces a count (ADR 0216, 0218).
-	scale := design.NewScale(req.TextPx(w), area.Dy())
-	rows, size := design.FitRows(area.Dy(), 0, req.RowPx(w), rule)
-	if area.Empty() || rows < 1 {
+	role := req.RowPx(w)
+	pitch := design.RowPitch(role, rule)
+	if area.Empty() || area.Dy() < pitch {
 		return plugin.TooSmall(w)
 	}
+	scale := design.NewScale(req.TextPx(w), area.Dy())
+	rows, size := area.Dy()/pitch, role
 
 	opts, err := p.widgetArgs(w, rows > 1)
 	if err != nil {
