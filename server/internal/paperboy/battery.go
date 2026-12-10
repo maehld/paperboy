@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/maehld/paperboy/sdk/design"
+	"github.com/maehld/paperboy/sdk/shopicons"
 )
 
 // Battery warning stages, stored in deviceState.BatteryLevel.
@@ -155,22 +155,24 @@ func batteryAllowsUpdate(hardware string, volts float64, haveVolts bool, percent
 }
 
 // criticalBatteryImage is a full-screen notice shown instead of the pages. The
-// gauge is the shared battery component of the design language (ADR 0166), so
-// the warning reads like the battery widgets and the status bar. A device without
-// a percentage keeps the gauge's slash; the warning still says why.
+// notice draws a fixed quarter icon, so the battery never looks empty; the text
+// carries the warning (ADR 0215). A device without a percentage draws no icon
+// and centres the text.
 func criticalBatteryImage(p Profile, t texts, percent *float64) *image.Paletted {
 	img := image.NewPaletted(image.Rect(0, 0, p.Width, p.Height), monoPalette)
 	draw.Draw(img, img.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	w, h := p.Width, p.Height
-	bw, bh := w*2/5, h/4
-	x0, y0 := (w-bw)/2, h/5
-	gauge := design.Battery{Level: batteryCritical, Missing: percent == nil}
-	if percent != nil {
-		gauge.Fraction = *percent / 100
-	}
-	design.DrawBattery(img, image.Rect(x0, y0, x0+bw, y0+bh), gauge, 0)
 	size := float64(h) / 10
 	title, detail := t.criticalBattery()
+	if percent == nil {
+		titleY := h/2 - int(size*0.1)
+		drawText(img, title, w/2, titleY, size, color.Black, true)
+		drawText(img, detail, w/2, titleY+int(size*1.3), size*0.6, color.Black, true)
+		return img
+	}
+	bw, bh := w*2/5, h/4
+	x0, y0 := (w-bw)/2, h/5
+	shopicons.DrawRotated(img, shopicons.Quarter, image.Rect(x0, y0, x0+bw, y0+bh), color.Black)
 	drawText(img, title, w/2, y0+bh+int(size*1.6), size, color.Black, true)
 	drawText(img, detail, w/2, y0+bh+int(size*2.9), size*0.6, color.Black, true)
 	return img

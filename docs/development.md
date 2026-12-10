@@ -84,7 +84,7 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 
 `./scripts/status-bar-shots.sh` renders the stale, low battery and action-failure messages into `docs/images/status-bar/` with the real renderer. `./scripts/screenshots.sh` renders the pictures of the plugin pages into `docs/images/plugins/`. It builds Paperboy and the plugins, and copies the examples into a temporary instance. It starts a mock of every upstream service, so it needs no network and no credentials. `-only <plugin>` renders one plugin, `-keep` keeps the temporary instance and its log, and `-bin <dir>` reuses built programs. The xkcd page and the Pokémon card show drawn placeholder art, because the repository ships neither the comic nor the sprites.
 
-`go run ./scripts/shopicons/main.go` regenerates the evcc icon paths from the pinned Shopicons tarball. The generated file is committed, so a normal build needs no network.
+`go run ./scripts/shopicons/main.go` regenerates the shared Shopicons paths from the pinned Shopicons tarball. The generated file is committed, so a normal build needs no network.
 
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 

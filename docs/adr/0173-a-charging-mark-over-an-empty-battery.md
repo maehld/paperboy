@@ -1,6 +1,6 @@
 # 0173: A charging mark over an empty battery
 
-- Status: Accepted
+- Status: Superseded by [ADR 0219](0219-the-battery-icon-is-a-shopicons-pictogram.md)
 - Date: 2026-11-26
 - Related: ADR 0121 (the segmented gauge), ADR 0166 (the shared battery gauge), issue #482
 

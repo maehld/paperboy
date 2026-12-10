@@ -33,7 +33,7 @@ for app in armory calendar weather fuel evcc pokedex xkcd departures myskoda vic
     go build -trimpath -ldflags="-s -w" -o "$stage/plugins/$app-v$version$ext" "./plugins/cmd/$app")
 done
 cp "$root/plugins/cmd/weather/icons/OFL.txt" "$stage/plugins/weather-icons-OFL.txt"
-cp "$root/plugins/cmd/evcc/icons/LICENSE" "$stage/plugins/evcc-icons-Apache-2.0.txt"
+cp "$root/sdk/shopicons/icons/LICENSE" "$stage/plugins/shopicons-Apache-2.0.txt"
 
 out=$(cd "$out" && pwd)
 rm -f "$out/$name.zip"

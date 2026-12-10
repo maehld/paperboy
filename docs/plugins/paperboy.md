@@ -78,15 +78,20 @@ right-aligned and holds the room temperature, the humidity, the clock and the
 battery, in that order from left to right. A pipe separates the temperature,
 the humidity and the clock. The page indicator follows the title after one
 space. All text uses one size; only the
-title is bold. The battery shows its gauge without a percentage. The grid
+title is bold. The battery shows the Shopicons icon without a percentage:
+one of five levels, the charge icon while charging, and no icon without a
+reading ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
+The grid
 starts at `cells` row 0 outside the bar. A device puts the bar above or below
 the grid with `status_bar: header` or `status_bar: footer`. A page hides the
 bar with `status_bar: false`; a text display type has no status bar. The old
 `header` and `status_line` keys stay readable. The bar is one internal widget;
-a page does not place it. Paperboy injects `message` and `battery_warn`
-(`message_kind` names its source) to replace the chrome: inline after the title
-when it fits, else the whole bar
-([ADR 0196](../adr/0196-the-status-bar-carries-the-messages.md)).
+a page does not place it. Paperboy injects `message` and `message_kind` to
+replace the chrome: inline after the title when it fits, else the whole bar
+([ADR 0196](../adr/0196-the-status-bar-carries-the-messages.md)). The
+`battery_warn` argument stays for compatibility; it no longer changes the
+icon, because the message carries the warning
+([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
 
 | Stale widget | Low battery | Failed action |
 |---|---|---|
@@ -100,7 +105,7 @@ Regenerate the images with `./scripts/status-bar-shots.sh`.
 
 ## Widgets
 
-- `battery`: the battery of one device as a gauge with a label. Args: `device` (id; default the device that shows the page), `label` (`auto`, `percent`, `volts` or `none`, default `auto`: the percentage, otherwise the voltage) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1` and `3x1` put the value beside the gauge, `2x2` puts it below the gauge ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The gauge fills the cell height. It is the shared battery gauge of the design language ([ADR 0166](../adr/0166-a-shared-battery-gauge.md)): a rounded, thick outline, a narrow cap that sits flat on the body, and four or five segments, so 84 % and 100 % differ at a glance. The fill follows the rounded inner wall. While the device charges below 100 %, the body is empty and a bolt stands over it; at 100 % the full gauge returns ([ADR 0173](../adr/0173-a-charging-mark-over-an-empty-battery.md)). A slash marks a missing reading instead of an empty outline, and `-` replaces the value. A `warn` or `critical` level thickens the outline. The value shrinks to keep the gauge, and it wins when the cell is too narrow for both.
+- `battery`: the battery of one device as an icon with a label. Args: `device` (id; default the device that shows the page), `label` (`auto`, `percent`, `volts` or `none`, default `auto`: the percentage, otherwise the voltage) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1` and `3x1` put the value beside the icon, `2x2` puts it below the icon ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon follows the status bar: the Shopicons battery, turned 90 degrees, with five levels and the charge icon while the device charges below 100 %. A missing reading draws no icon and keeps the value `-`. The level does not change the icon; the status bar message carries the warning. The value shrinks to keep the icon, and it wins when the cell is too narrow for both ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
 - `device-status`: one row per device with battery, estimated runtime and the time since the last contact. Args: `devices` (ids; default the device that shows the page), `battery`, `runtime` and `seen` (each `bool`, default `true`). A device that is overdue carries `!`; a device that never contacted Paperboy or has no device file carries `?`. The stalest device comes first.
 - `reading`: one measured value of a device, for example the room temperature. Args: `name` (`temperature` or `humidity`, default `temperature`; the keys of the reading catalog), `device` (id; default the device that shows the page), `label` (default `false`: the catalog title above the value, e.g. „Temperatur“), `unit` (default `true`), `age` (default `true`: the time since the measurement in the caption once it is older than an hour) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1`, `3x1` and `3x2`; a short cell drops the label before the value. The number and the label follow the page language, so a German page writes „21,5 °C“. A device without the reading shows „keine Messung“ in its cell ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
 - `text`: fixed text. Args: `text` (with `\n` for line breaks; a real line break works too, and one trailing line break adds no empty line), `align` (`left`, `center` or `right`, default `center`), `size`, `bold`.

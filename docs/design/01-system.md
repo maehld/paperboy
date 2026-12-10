@@ -145,6 +145,7 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 | `plugins/internal/imagelimit/` | Pixel budget for an image from an untrusted source |
 | `sdk/plugin/` | Public plugin protocol and its Go helper |
 | `sdk/render/` | Fonts, palettes and drawing shared by Paperboy and plugins |
+| `sdk/shopicons/` | The Shopicons paths and rasterizer shared by the built-in plugin and evcc |
 | `firmware/esphome/` | The firmware for Sticky, E1001, E1003 and the LCD2004 |
 | `docs/` | These documents, the ADRs, the topic pages and the plugin reference |
 

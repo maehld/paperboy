@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/sdk/shopicons"
 	"github.com/maehld/paperboy/server/internal/format"
 )
 
@@ -219,7 +219,7 @@ func seenText(req *plugin.Request, seconds int64) string {
 
 func runeLen(s string) int { return len([]rune(s)) }
 
-// battery draws the battery widget: a gauge with the charge beside or below it.
+// battery draws the battery widget: an icon with the charge beside or below it.
 func (Plugin) battery(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
 	b := img.Rect.Inset(w.Layout.PaddingPx)
@@ -231,13 +231,23 @@ func (Plugin) battery(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 	if dev != nil {
 		status = dev.Battery
 	}
-	bl := layoutBattery(b, batteryText(req, dev, a.String("label", "auto")),
-		align(a.String("align", "center"), render.Center), req.TextPx(w))
+	icon := batteryIcon(status)
+	text := batteryText(req, dev, a.String("label", "auto"))
+	al := align(a.String("align", "center"), render.Center)
+	var bl batteryBlock
+	if icon == "" {
+		if text == "" {
+			return plugin.TooSmall(w)
+		}
+		bl = valueOnly(b, text, al)
+	} else {
+		bl = layoutBattery(b, text, al, req.TextPx(w))
+	}
 	if bl.icon.Empty() && bl.text == "" {
 		return plugin.TooSmall(w)
 	}
-	if !bl.icon.Empty() {
-		design.DrawBattery(img, bl.icon, batteryGauge(status), 0)
+	if !bl.icon.Empty() && icon != "" {
+		shopicons.DrawRotated(img, icon, bl.icon, color.Black)
 	}
 	if bl.text != "" {
 		render.Text(img, bl.text, bl.x, bl.baseline, render.Style{Size: bl.size, Shrink: true},
@@ -246,9 +256,9 @@ func (Plugin) battery(req *plugin.Request, w plugin.WidgetRequest, img *image.Pa
 	return nil
 }
 
-// batteryBlock is the placement of the gauge and the value in one cell.
+// batteryBlock is the placement of the icon and the value in one cell.
 type batteryBlock struct {
-	icon     image.Rectangle // empty when the cell has no room for the gauge
+	icon     image.Rectangle // empty when the cell has no room for the icon
 	text     string          // empty when the cell has no room for the value
 	size     float64         // font size of the value
 	x        int             // anchor of the value
@@ -257,10 +267,10 @@ type batteryBlock struct {
 	align    render.Align
 }
 
-// layoutBattery places the gauge and the value in the padded cell b. The value
-// sits beside the gauge in a wide cell and below it in a square or tall one.
-// The gauge follows the cell height and never grows beyond it. The value takes
-// its size from the gauge, shrinks before the gauge is dropped, and wins the
+// layoutBattery places the icon and the value in the padded cell b. The value
+// sits beside the icon in a wide cell and below it in a square or tall one.
+// The icon follows the cell height and never grows beyond it. The value takes
+// its size from the icon, shrinks before the icon is dropped, and wins the
 // cell when both do not fit (ADR 0121).
 func layoutBattery(b image.Rectangle, text string, al render.Align, body float64) batteryBlock {
 	if b.Empty() {
@@ -269,7 +279,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 	w, h := b.Dx(), float64(b.Dy())
 	gap := max(bodyPx(body, minGapShare), int(h/10))
 	if text == "" {
-		// The gauge alone keeps its normal size and does not stretch to the
+		// The icon alone keeps its normal size and does not stretch to the
 		// cell width.
 		iconH := h
 		iconW := int(iconH * 2)
@@ -279,10 +289,10 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 		if iconW < bodyPx(body, iconWidthShare) || int(iconH) < bodyPx(body, iconHeightShare) {
 			return batteryBlock{}
 		}
-		return batteryBlock{icon: gaugeRect(b, iconW, int(iconH), offsetX(b, iconW, al), (b.Dy()-int(iconH))/2)}
+		return batteryBlock{icon: iconRect(b, iconW, int(iconH), offsetX(b, iconW, al), (b.Dy()-int(iconH))/2)}
 	}
 	if w < 3*b.Dy() {
-		// Square or tall cell: the gauge on top, the value below.
+		// Square or tall cell: the icon on top, the value below.
 		iconH := (h - float64(gap)) * 3 / 5
 		iconW := int(iconH * 2)
 		if iconW > w {
@@ -295,7 +305,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 		valueH := float64(b.Max.Y - top)
 		size := max(render.MinSize, valueH*0.85)
 		return batteryBlock{
-			icon:     gaugeRect(b, iconW, int(iconH), offsetX(b, iconW, al), 0),
+			icon:     iconRect(b, iconW, int(iconH), offsetX(b, iconW, al), 0),
 			text:     text,
 			size:     size,
 			x:        anchorX(b, al),
@@ -304,7 +314,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 			align:    al,
 		}
 	}
-	// Wide cell: the gauge on the left, the value on its right.
+	// Wide cell: the icon on the left, the value on its right.
 	iconH := h
 	iconW := int(iconH * 2)
 	size := iconH * 0.8
@@ -323,7 +333,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 		x = b.Max.X - total
 	}
 	return batteryBlock{
-		icon:     gaugeRect(b, iconW, int(iconH), x-b.Min.X, 0),
+		icon:     iconRect(b, iconW, int(iconH), x-b.Min.X, 0),
 		text:     text,
 		size:     size,
 		x:        x + iconW + gap,
@@ -333,7 +343,7 @@ func layoutBattery(b image.Rectangle, text string, al render.Align, body float64
 	}
 }
 
-// valueOnly keeps the value and leaves the gauge out.
+// valueOnly keeps the value and leaves the icon out.
 func valueOnly(b image.Rectangle, text string, al render.Align) batteryBlock {
 	size := max(render.MinSize, float64(b.Dy())*0.8)
 	return batteryBlock{
@@ -346,9 +356,9 @@ func valueOnly(b image.Rectangle, text string, al render.Align) batteryBlock {
 	}
 }
 
-// gaugeRect places a gauge of iconW by iconH pixels in the padded cell b at
+// iconRect places an icon of iconW by iconH pixels in the padded cell b at
 // the given offset from the cell's top left corner.
-func gaugeRect(b image.Rectangle, iconW, iconH, dx, dy int) image.Rectangle {
+func iconRect(b image.Rectangle, iconW, iconH, dx, dy int) image.Rectangle {
 	x, y := b.Min.X+dx, b.Min.Y+dy
 	return image.Rect(x, y, x+iconW, y+iconH)
 }
@@ -375,8 +385,9 @@ func anchorX(b image.Rectangle, al render.Align) int {
 	return b.Min.X
 }
 
-// capHeight is the height of a capital letter at size. The status bar sizes its
-// battery gauge by it, so the gauge matches the date on every display.
+// capHeight is the height of a capital letter at size. The status bar centres
+// its battery icon on the text middle, so the icon matches the date on every
+// display.
 func capHeight(size float64) float64 {
 	m := render.Face(size, false).Metrics()
 	if m.CapHeight <= 0 {
@@ -440,15 +451,20 @@ func statusRows(body float64, innerHeight int) int {
 	return max(1, innerHeight/bodyPx(body, statusRowShare))
 }
 
-// batteryValue translates the device status into the shared gauge data.
-func batteryGauge(status *plugin.BatteryStatus) design.Battery {
-	b := design.Battery{}
+// batteryFullCharge is the fraction that shows the full icon. The value rounds
+// to 100 % from 99.5 %, so the charge icon goes when the page says 100 %.
+const batteryFullCharge = 0.995
+
+// batteryIcon returns the Shopicons icon for a device battery. A missing
+// reading draws no icon; while charging below 100 % the charge icon stands in
+// for the level (ADR 0219).
+func batteryIcon(status *plugin.BatteryStatus) string {
 	if status == nil || status.Percent == nil {
-		b.Missing = true
-		return b
+		return ""
 	}
-	b.Fraction = max(0, min(100, *status.Percent)) / 100
-	b.Charging = status.Charging
-	b.Level = status.Level
-	return b
+	fraction := max(0, min(100, *status.Percent)) / 100
+	if status.Charging && fraction < batteryFullCharge {
+		return shopicons.Charge
+	}
+	return shopicons.BatteryLevel(fraction)
 }

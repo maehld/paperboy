@@ -1,6 +1,7 @@
 # 0213: The evcc icons are traced Shopicons paths
 
 - Status: Accepted, implemented
+- Amended by: [ADR 0219](0219-the-battery-icon-is-a-shopicons-pictogram.md)
 - Date: 2026-12-09
 - Builds on: [ADR 0151](0151-a-shared-design-language-for-plugin-widgets.md) (the design language), [ADR 0166](0166-a-shared-battery-gauge.md) (the battery gauge), [ADR 0105](0105-sixteen-gray-levels.md) (gray levels), [ADR 0107](0107-plugin-builds-reach-installations.md) (plugin versions)
 - Amends: point 4 of [ADR 0145](0145-a-period-and-a-balance-in-the-evcc-plugin.md) (the flow's line icons)

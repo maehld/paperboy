@@ -60,7 +60,7 @@ An argument declares its type, default, whether it is required and its descripti
 
 A widget that cannot draw anything in its cell reports `ErrTooSmall` with the cell size instead of leaving the cell empty. Paperboy draws its hatched notice with that reason, and every shipped plugin does this.
 
-A Go plugin draws with `sdk/render` and can use the shared type scale, graphic scale and components of `sdk/design` ([design language](07-design-language.md), [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md), [ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). The package is optional. A plugin keeps its own layout and can paint anything itself. Numbers come from `sdk/format.Number`, so one value never gets two spellings.
+A Go plugin draws with `sdk/render` and can use the shared type scale, graphic scale and components of `sdk/design` ([design language](07-design-language.md), [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md), [ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). The battery icon comes from `sdk/shopicons` ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)). The packages are optional. A plugin keeps its own layout and can paint anything itself. Numbers come from `sdk/format.Number`, so one value never gets two spellings.
 
 The four pilot plugins `weather`, `evcc`, `vicare` and `dexcom` offer a `values` widget. Its arguments are `title`, which may be empty, and an ordered `values` list of value keys; the order is the priority. The plugin formats each value and draws the cell with `design.Values`, so a wide cell gets tiles and a narrow cell a list ([ADR 0203](../adr/0203-a-shared-values-widget.md)). The shared component has no density, column or font-size argument. Old plugin arguments such as `columns` remain valid and are ignored for compatibility. The other plugins follow later.
 
@@ -119,13 +119,13 @@ The readings of Dexcom in `state/` are acceptable: the operator owns the directo
 
 Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in the program ([ADR 0075](../adr/0075-plugin-versions.md)). The plugin zip names the programs `<plugin>-v<version>`. A change to a plugin raises the version in the same commit. The *Plugins* workflow fails a pull request that changes `plugins/cmd/<plugin>` without raising it.
 
-`sdk/plugin` and `sdk/render` are part of every plugin binary, so a change there raises the version of every plugin ([ADR 0107](../adr/0107-plugin-builds-reach-installations.md)). `sdk/design` and `sdk/format` are optional: only a plugin that imports them raises its own version. Other shared code under `sdk/`, `plugins/go.mod` and `plugins/go.sum` only warn.
+`sdk/plugin` and `sdk/render` are part of every plugin binary, so a change there raises the version of every plugin ([ADR 0107](../adr/0107-plugin-builds-reach-installations.md)). `sdk/design`, `sdk/format` and `sdk/shopicons` are optional: only a plugin that imports them raises its own version. Other shared code under `sdk/`, `plugins/go.mod` and `plugins/go.sum` only warn.
 
 `describe` reports the plugin's own version. When it differs from the version in the program's file name, Paperboy logs one warning per plugin.
 
 ## The built-in plugin
 
-`server/internal/builtin` provides the plugin `paperboy`: `status-bar`, `title`, `text`, `clock`, `logo`, `battery`, `device-status` and `reading` for image displays ([ADR 0049](../adr/0049-plugin-widgets.md), [0095](../adr/0095-the-logo-on-pages-and-devices.md), [0115](../adr/0115-device-status-in-a-widget.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)). It draws from `sdk/render` and `sdk/design` and needs no data source, so it is always available and never cached. Its values `title`, `time`, `now`, `date`, `long`, `block`, `temperature` and `humidity` give a text page data without another plugin ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md)). It is the only plugin that receives `server_status`; a page that shows its own device is cached per device.
+`server/internal/builtin` provides the plugin `paperboy`: `status-bar`, `title`, `text`, `clock`, `logo`, `battery`, `device-status` and `reading` for image displays ([ADR 0049](../adr/0049-plugin-widgets.md), [0095](../adr/0095-the-logo-on-pages-and-devices.md), [0115](../adr/0115-device-status-in-a-widget.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)). It draws from `sdk/render`, `sdk/design` and `sdk/shopicons` and needs no data source, so it is always available and never cached. Its values `title`, `time`, `now`, `date`, `long`, `block`, `temperature` and `humidity` give a text page data without another plugin ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md)). It is the only plugin that receives `server_status`; a page that shows its own device is cached per device.
 
 ## The shipped plugins
 

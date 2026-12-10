@@ -9,6 +9,7 @@ import (
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/sdk/shopicons"
 )
 
 // balanceRow is one line of the balance. num is the value in W or kWh; a row
@@ -26,7 +27,9 @@ type balanceTotals struct {
 	batteryCharge, batteryDischarge float64
 	home, charging                  float64
 	chargingCount                   int
+	soc                             float64
 	hasBattery, hasLoadpoints       bool
+	hasSOC                          bool // now shows the state of charge; a period has none
 	energy                          bool // kWh of a period instead of the W of /api/state
 }
 
@@ -39,24 +42,28 @@ func (e *evcc) balanceRows(t balanceTotals) (left, right []balanceRow) {
 		value, idle = e.kwhShort, flowIdleEnergy
 	}
 	left = append(left,
-		balanceRow{"sun", "PV", value(t.pv), t.pv, false},
-		balanceRow{"grid", e.t("Netzbezug", "Grid import"), value(t.gridImport), t.gridImport, false},
+		balanceRow{shopicons.Sun, "PV", value(t.pv), t.pv, false},
+		balanceRow{shopicons.Grid, e.t("Netzbezug", "Grid import"), value(t.gridImport), t.gridImport, false},
 	)
-	if t.hasBattery {
-		left = append(left, balanceRow{"battery", e.t("Akku-Entladung", "Battery discharge"), value(t.batteryDischarge), t.batteryDischarge, false})
+	batteryIcon := shopicons.Half
+	if t.hasSOC {
+		batteryIcon = shopicons.BatteryLevel(t.soc / 100)
 	}
-	right = append(right, balanceRow{"home", e.t("Haus", "Home"), value(t.home), t.home, false})
+	if t.hasBattery {
+		left = append(left, balanceRow{batteryIcon, e.t("Akku-Entladung", "Battery discharge"), value(t.batteryDischarge), t.batteryDischarge, false})
+	}
+	right = append(right, balanceRow{shopicons.Home, e.t("Haus", "Home"), value(t.home), t.home, false})
 	if t.hasLoadpoints {
 		label := e.t("Laden", "Charging")
 		if t.chargingCount > 1 {
 			label += " (" + e.num(float64(t.chargingCount), 0) + ")"
 		}
-		right = append(right, balanceRow{"car", label, value(t.charging), t.charging, false})
+		right = append(right, balanceRow{shopicons.Car, label, value(t.charging), t.charging, false})
 	}
 	if t.hasBattery {
-		right = append(right, balanceRow{"battery", e.t("Akku-Ladung", "Battery charge"), value(t.batteryCharge), t.batteryCharge, false})
+		right = append(right, balanceRow{batteryIcon, e.t("Akku-Ladung", "Battery charge"), value(t.batteryCharge), t.batteryCharge, false})
 	}
-	right = append(right, balanceRow{"grid", e.t("Einspeisung", "Grid export"), value(t.gridExport), t.gridExport, false})
+	right = append(right, balanceRow{shopicons.Grid, e.t("Einspeisung", "Grid export"), value(t.gridExport), t.gridExport, false})
 
 	for i := range left {
 		left[i].idle = left[i].num < idle
@@ -88,6 +95,8 @@ func (e *evcc) balanceNow() balanceTotals {
 	if t.hasBattery {
 		t.batteryDischarge = max(s.Battery.Power, 0)
 		t.batteryCharge = max(-s.Battery.Power, 0)
+		t.soc = s.Battery.SoC
+		t.hasSOC = true
 	}
 	for i := range s.Loadpoints {
 		lp := &s.Loadpoints[i]
@@ -261,7 +270,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 			if leftSide {
 				lx := float64(b.Min.X) + pad
 				if iconW >= balanceMinIconW {
-					drawFlowIcon(img, rt.icon, rectAt(lx, cy-iconW/2, iconW, iconW), c)
+					shopicons.Draw(img, rt.icon, rectAt(lx, cy-iconW/2, iconW, iconW), c)
 					lx += iconW + pad*0.6
 				}
 				labelW := int(divX-cpad-lx) - render.Measure(rt.value, valueSz, true) - int(pad)
@@ -270,7 +279,7 @@ func (e *evcc) balance(w plugin.WidgetRequest, img *image.Paletted) error {
 			} else {
 				rx := float64(b.Max.X) - pad
 				if iconW >= balanceMinIconW {
-					drawFlowIcon(img, rt.icon, rectAt(rx-iconW, cy-iconW/2, iconW, iconW), c)
+					shopicons.Draw(img, rt.icon, rectAt(rx-iconW, cy-iconW/2, iconW, iconW), c)
 					rx -= iconW + pad*0.6
 				}
 				labelW := int(rx-divX-cpad) - render.Measure(rt.value, valueSz, true) - int(pad)

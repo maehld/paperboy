@@ -10,6 +10,7 @@ import (
 	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/sdk/shopicons"
 )
 
 // activeLoadpoints are the charging points that take part in the flow: the ones
@@ -102,8 +103,6 @@ func splitFlows(pv, grid, battery, home float64, lps []float64) []flowShare {
 type flowNode struct {
 	icon, label, short, value string
 	net                       float64 // positive flows into the hub
-	soc                       float64 // state of charge of a battery
-	hasSOC                    bool
 	idle                      bool
 	rect                      image.Rectangle
 }
@@ -188,7 +187,7 @@ func (e *evcc) flow(w plugin.WidgetRequest, img *image.Paletted) error {
 	// Hub: a circle with the inverter bolt.
 	fillDisc(img, cx, cy, g.hubD/2, color.Black)
 	fillDisc(img, cx, cy, g.hubD/2-g.ring, color.White)
-	drawFlowIcon(img, "hub", rectAt(cx-g.hubD*0.40, cy-g.hubD*0.40, g.hubD*0.80, g.hubD*0.80), color.Black)
+	shopicons.Draw(img, shopicons.Hub, rectAt(cx-g.hubD*0.40, cy-g.hubD*0.40, g.hubD*0.80, g.hubD*0.80), color.Black)
 
 	for i, n := range nodes {
 		if n == nil || i > m.home {
@@ -427,11 +426,10 @@ func (e *evcc) flowNow() *flowModel {
 	m.nodes = append(m.nodes, &flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.power(grid), net: grid})
 	if s.hasBattery() {
 		m.battery = len(m.nodes)
-		m.nodes = append(m.nodes, &flowNode{icon: "battery",
+		m.nodes = append(m.nodes, &flowNode{icon: shopicons.BatteryLevel(s.Battery.SoC / 100),
 			label: e.t("Akku ", "Battery ") + e.num(s.Battery.SoC, 0) + " %",
 			short: e.t("Akku", "Battery"),
-			value: e.power(s.Battery.Power), net: s.Battery.Power,
-			soc: s.Battery.SoC, hasSOC: true})
+			value: e.power(s.Battery.Power), net: s.Battery.Power})
 	}
 	m.home = len(m.nodes)
 	m.nodes = append(m.nodes, &flowNode{icon: "home", label: e.t("Haus", "Home"), short: e.t("Haus", "Home"), value: e.power(s.HomePower), net: -s.HomePower})
@@ -502,7 +500,7 @@ func (e *evcc) flowPeriod(period string) (*flowModel, error) {
 	m.nodes = append(m.nodes, &flowNode{icon: "grid", label: gridLabel, short: e.t("Netz", "Grid"), value: e.kwhShort(math.Abs(grid)), net: grid})
 	if s.hasBattery() {
 		m.battery = len(m.nodes)
-		m.nodes = append(m.nodes, &flowNode{icon: "battery", label: e.t("Akku", "Battery"), short: e.t("Akku", "Battery"),
+		m.nodes = append(m.nodes, &flowNode{icon: shopicons.Half, label: e.t("Akku", "Battery"), short: e.t("Akku", "Battery"),
 			value: e.kwhShort(math.Abs(battery)), net: battery})
 	}
 	m.home = len(m.nodes)
@@ -563,11 +561,7 @@ func (e *evcc) flowCard(img *image.Paletted, n *flowNode, s design.Scale, g flow
 		// axis, not a full-height box that leaves it at the top.
 		iconY := float64(r.Min.Y+pad) + (float64(innerH)-iw)/2
 		iconRect := rectAt(float64(r.Min.X+pad), iconY, iw, iw)
-		if n.hasSOC && n.icon == "battery" {
-			drawFlowBattery(img, iconRect, n.soc, ink)
-		} else {
-			drawFlowIcon(img, n.icon, iconRect, ink)
-		}
+		shopicons.Draw(img, n.icon, iconRect, ink)
 		tx0 += int(iw) + pad/2
 	}
 	textW := r.Max.X - pad - tx0
