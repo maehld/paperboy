@@ -26,7 +26,8 @@ func TestRowPxKeepsTheTargets(t *testing.T) {
 	}{
 		{"4 rows and 6 columns", 75, 50, s.Body},
 		{"6 rows and 8 columns", 50, 37.5, s.Micro},
-		{"8 rows and 8 columns", 37.5, 37.5, s.Tiny},
+		{"7 rows and 8 columns", 100.0 / 7 * 3, 37.5, s.Tiny},
+		{"8 rows and 8 columns fall back", 37.5, 37.5, s.Tiny},
 		{"a wide but short row", 40, 1000, s.Tiny},
 		{"a tall but narrow row", 1000, 40, s.Micro},
 		{"below every role", 1, 1, s.Tiny},

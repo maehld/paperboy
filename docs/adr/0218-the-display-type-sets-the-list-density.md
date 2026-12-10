@@ -3,7 +3,7 @@
 - Status: Accepted, implemented
 - Date: 2026-12-10
 - Builds on: [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout), [ADR 0214](0214-one-shared-list-row.md) (the shared row), [ADR 0215](0215-a-list-row-keeps-its-role.md) (the fixed row)
-- Supersedes: the fixed row minimums of [ADR 0216](0216-list-rows-use-space-for-more-rows.md) (decision 3, `RowMinRows`) and [ADR 0217](0217-a-list-row-role-follows-the-cell-width.md) (decision 1, `RowMinUnits` and the width cap)
+- Supersedes: decision 3 of [ADR 0214](0214-one-shared-list-row.md) (the row role comes from the cell), the fixed row minimums of [ADR 0216](0216-list-rows-use-space-for-more-rows.md) (decision 3, `RowMinRows`) and [ADR 0217](0217-a-list-row-role-follows-the-cell-width.md) (decision 1, `RowMinUnits` and the width cap)
 - Answers: issue #690
 
 ## Context

@@ -86,8 +86,9 @@ row uses the role of its display type, not the height of its cell.
 fitting, the columns, the dividers and the truncation. The hierarchy is fixed.
 A group heading uses `Detail`, capped at the row role, and is bold. The primary
 line uses the row role. The meta, summary, note and right detail use `Tiny`.
-The lead and the right column use the row role. A title shrinks to `Micro` when it does not fit;
-the detail and the note drop before the title is shortened. `RowOptions`
+The lead and the right column use the row role. A title ends with an ellipsis at
+the row role. A list that does not set `Fixed` shrinks the title to `Micro`
+first; the detail and the note drop before the title is shortened. `RowOptions`
 carries the header, the rule, the row role, a row limit and the rule mode.
 The plugin passes `layout.row_px` as the role, so a cell cannot choose its own.
 The limit caps the entries. The list lays out the entries it shows. A hidden

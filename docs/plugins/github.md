@@ -82,7 +82,8 @@ The open issues, newest first.
 Every row shows the number, the title, the author, up to two labels and the
 age. The list fills the cell, so a taller cell shows more issues. All rows use
 the display type's row size
-([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
+([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). A long
+title ends with an ellipsis.
 
 ## Widget `pulls`
 
