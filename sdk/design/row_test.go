@@ -124,7 +124,7 @@ func TestRowsShrinksLongTitles(t *testing.T) {
 func TestRowsKeepTheColumnsWhenTheTitleKeepsRoom(t *testing.T) {
 	s := NewScale(16, 200)
 	rows := []Row{{Lead: "ganztägig", Title: "Müll rausbringen"}}
-	wide, ok := MeasureRows(image.Rect(0, 0, 160, 200), rows, s, RowOptions{Fixed: true})
+	wide, ok := MeasureRows(image.Rect(0, 0, 160, 200), rows, s, RowOptions{Role: s.Body, Fixed: true})
 	if !ok {
 		t.Fatal("160 px: no style")
 	}
@@ -132,7 +132,7 @@ func TestRowsKeepTheColumnsWhenTheTitleKeepsRoom(t *testing.T) {
 	if wide.Lead != want {
 		t.Errorf("lead column %d at 160 px, want its width %d", wide.Lead, want)
 	}
-	narrow, ok := MeasureRows(image.Rect(0, 0, 100, 200), rows, s, RowOptions{Fixed: true})
+	narrow, ok := MeasureRows(image.Rect(0, 0, 100, 200), rows, s, RowOptions{Role: s.Body, Fixed: true})
 	if !ok {
 		t.Fatal("100 px: no style")
 	}

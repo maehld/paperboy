@@ -32,7 +32,7 @@ for the two-level panels:
 
 The roles mostly follow the page, not the cell height. Two helpers follow the
 cell. A tile label shrinks from `Detail` to `Micro` or `Tiny`. `RowSize`
-selects the list row role to keep four rows. A tile value never exceeds its role in the display's
+selects the list row role from the row area. A tile value never exceeds its role in the display's
 text scale. It stays above 1.1 times its label; the label shrinks before it
 drops. The hero rule is the starting size of a prominent value. The value may
 grow while every other element stays complete. The delta, the age and the band
@@ -56,16 +56,18 @@ name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
 a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
-`RowSize` selects the row role of a cell. It takes the largest role that fits
-four rows with their meta lines: `Body`, then `Micro`, then `Tiny`
-([ADR 0216](../adr/0216-list-rows-use-space-for-more-rows.md)). A taller cell
-keeps `Body` and shows more rows. A short cell drops one role before it shows
-fewer than four. A cell too short for four rows at Tiny shows fewer. `FitRows`
-fits rows into a height at that role. The shipped lists ask for the rows that
-fit, not for a count. `PlaceRows` distributes the rows. Many rows share the
-cell height. A block with fewer rows keeps its natural pitch and centers. The
-agenda, the birthdays and the departures use these helpers
-([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
+`RowSize` selects the row role of a cell. It takes the largest role that keeps
+ten widths of the role. The role must also fit four rows with their meta lines:
+`Body`, then `Micro`, then `Tiny`
+([ADR 0217](../adr/0217-a-list-row-role-follows-the-cell-width.md)). The width
+caps the role. A short cell can reduce it below the cap. More height restores
+the role up to the cap and then adds rows. A narrow or short cell drops one
+role before it shortens every title or shows fewer than four. A cell too short
+for four rows at Tiny shows fewer. `FitRows` fits rows into a height at that role. The shipped
+lists ask for the rows that fit, not for a count. `PlaceRows` distributes the
+rows. Many rows share the cell height. A block with fewer rows keeps its
+natural pitch and centers. The agenda, the birthdays and the departures use
+these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
 row uses the row role of its cell, not one fixed role.
 
@@ -106,6 +108,7 @@ absolute values of the audit and their class.
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
 | `RowMinRows` (4) | count limit | The smallest row count a list keeps, with the meta lines. A short cell drops the role before it shows fewer rows. |
+| `RowMinUnits` (10 role widths) | scale-relative | A narrow cell drops the role before it shortens every title. The 3-column Sticky row area is about 370 px; at `Body` 48 it is below 480 px, so it uses `Micro`. |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
@@ -338,5 +341,6 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
 [0216](../adr/0216-list-rows-use-space-for-more-rows.md) (rows use space for more rows) ·
+[0217](../adr/0217-a-list-row-role-follows-the-cell-width.md) (a row role follows the cell width) ·
 [0210](../adr/0210-a-prominent-value-grows-with-its-cell.md) (a prominent value grows with its cell) ·
 [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).
