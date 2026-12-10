@@ -123,8 +123,8 @@ func TestRowSizeNarrowCell(t *testing.T) {
 		width, height int
 		want          float64
 	}{
-		{"3x8", 370, 456, sticky.Micro},
-		{"3x4", 370, 228, sticky.Micro},
+		{"3x8", 374, 456, sticky.Micro},
+		{"3x4", 374, 228, sticky.Micro},
 		{"6x8", 800, 456, sticky.Body},
 		{"body width", 480, 456, sticky.Body},
 		{"below the body width", 479, 456, sticky.Micro},
@@ -136,11 +136,11 @@ func TestRowSizeNarrowCell(t *testing.T) {
 		}
 	}
 	e1001 := NewScale(27.8, 480)
-	if got := RowSize(378, 480, e1001, 1, 0); got != e1001.Body {
+	if got := RowSize(384, 480, e1001, 1, 0); got != e1001.Body {
 		t.Errorf("e1001 3x8 = %v, want the body role %v", got, e1001.Body)
 	}
 	e1003 := NewScale(50.6, 1404)
-	if got := RowSize(912, 1404, e1003, 1, 0); got != e1003.Body {
+	if got := RowSize(908, 1404, e1003, 1, 0); got != e1003.Body {
 		t.Errorf("e1003 3x8 = %v, want the body role %v", got, e1003.Body)
 	}
 }

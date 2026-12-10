@@ -32,7 +32,7 @@ for the two-level panels:
 
 The roles mostly follow the page, not the cell height. Two helpers follow the
 cell. A tile label shrinks from `Detail` to `Micro` or `Tiny`. `RowSize`
-selects the list row role from the cell width and height. A tile value never exceeds its role in the display's
+selects the list row role from the row area. A tile value never exceeds its role in the display's
 text scale. It stays above 1.1 times its label; the label shrinks before it
 drops. The hero rule is the starting size of a prominent value. The value may
 grow while every other element stays complete. The delta, the age and the band

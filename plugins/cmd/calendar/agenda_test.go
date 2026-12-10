@@ -899,7 +899,7 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 		{"sticky/page", 370, 371, 16 * 236.0 / 72, 7, "micro"},
 		{"sticky/familie", 370, 456, 16 * 236.0 / 72, 8, "micro"},
 		{"e1001/uebersicht", 378, 228, 16 * 1.40625 * 125.0 / 72, 5, "micro"},
-		{"e1003/uebersicht", 912, 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
+		{"e1003/uebersicht", 890, 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			scale := design.NewScale(c.base, c.height)
