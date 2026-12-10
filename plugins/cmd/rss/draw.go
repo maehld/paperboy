@@ -90,8 +90,11 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 		rows = append(rows, row)
 	}
+	// The bold title and the meta line separate the entries; a rule would sit
+	// on the meta baseline and look like the page's cell divider.
 	if design.Rows(img, inner, rows, scale, design.RowOptions{
-		Header: header, Rule: rule, Role: req.RowPx(w), Limit: w.Arg().Int("limit", 0), Fixed: true,
+		Header: header, Rule: rule, Role: req.RowPx(w), Limit: w.Arg().Int("limit", 0),
+		Fixed: true, Mode: design.RuleNone,
 	}) == 0 {
 		return plugin.TooSmall(w)
 	}

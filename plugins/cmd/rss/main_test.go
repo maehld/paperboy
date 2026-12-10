@@ -715,11 +715,11 @@ func TestLayoutParityAt100And200(t *testing.T) {
 	}
 
 	small, large := got[0], got[1]
-	// Three entries fill the cell at both scales, so two dividers separate
-	// them. Every entry keeps its summary, and no title shrinks below the row
-	// role.
-	if small.rules != 2 || large.rules != small.rules {
-		t.Errorf("feed rules %d at 100 %% and %d at 200 %%, want 2", small.rules, large.rules)
+	// The list separates the entries by space: a rule would sit on the meta
+	// baseline. Every entry keeps its summary, and no title shrinks below the
+	// row role.
+	if small.rules != 0 || large.rules != 0 {
+		t.Errorf("feed rules %d at 100 %% and %d at 200 %%, want none", small.rules, large.rules)
 	}
 	if small.role != 16 || large.role != 32 || small.meta != 2 || large.meta != 2 {
 		t.Errorf("feed rows at %v/%d and %v/%d, want the body role and both meta lines", small.role, small.meta, large.role, large.meta)

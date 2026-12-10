@@ -178,6 +178,27 @@ func TestListStatusSitsAtTheRight(t *testing.T) {
 	}
 }
 
+// TestListDrawsNoRowDivider pins the shared row without dividers: the header
+// keeps its rule, the rows do not draw one.
+func TestListDrawsNoRowDivider(t *testing.T) {
+	req := &plugin.Request{Now: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), Language: "de", Timezone: "Europe/Berlin"}
+	w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: 400, Height: 200}, PaddingPx: 4, RulePx: 1, BodyPx: 16}}
+	img := render.NewCanvas(400, 200, 4)
+	items := []listItem{
+		{Title: "Fix the header", Meta: "#1 · alice · 2 h ago"},
+		{Title: "A second row", Meta: "#2 · bob · 3 h ago"},
+		{Title: "A third row", Meta: "#3 · carol · 5 h ago"},
+	}
+	if err := renderList(req, w, img, "acme/widget", "", items); err != nil {
+		t.Fatal(err)
+	}
+	inner := img.Rect.Inset(4)
+	if got := listRules(img, inner); got != 1 {
+		t.Errorf("%d rules, want only the header rule", got)
+	}
+}
+
 func TestValues(t *testing.T) {
 	now := time.Now()
 	srv, _ := newFixture(t, now)
@@ -567,4 +588,24 @@ func TestEmptyListUsesTheDisplayRowRole(t *testing.T) {
 	if !hasInk(img) {
 		t.Error("the empty message is missing")
 	}
+}
+
+// listRules counts the horizontal rules that span the inner width.
+func listRules(img *image.Paletted, inner image.Rectangle) int {
+	white := uint8(len(img.Palette) - 1)
+	rules, band := 0, false
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		dark := 0
+		for x := inner.Min.X; x < inner.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				dark++
+			}
+		}
+		full := dark >= inner.Dx()-1
+		if full && !band {
+			rules++
+		}
+		band = full
+	}
+	return rules
 }

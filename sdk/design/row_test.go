@@ -74,6 +74,24 @@ func TestRowsDrawsHeaderAndDivider(t *testing.T) {
 	}
 }
 
+// TestRowsRuleNoneKeepsTheHeaderRule pins that RuleNone removes only the row
+// dividers, not the header rule.
+func TestRowsRuleNoneKeepsTheHeaderRule(t *testing.T) {
+	s := NewScale(20, 300)
+	rows := []Row{
+		{Title: "One", Meta: "first"},
+		{Title: "Two", Meta: "second"},
+		{Title: "Three", Meta: "third"},
+	}
+	img := render.NewCanvas(300, 300, 4)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{Header: "Feed", Rule: 1, Mode: RuleNone}); got != 3 {
+		t.Fatalf("Rows = %d, want 3", got)
+	}
+	if got := rowRules(img, img.Rect); got != 1 {
+		t.Errorf("%d rules, want only the header rule", got)
+	}
+}
+
 func TestRowsMetaFollowsTheBody(t *testing.T) {
 	var drops []int
 	for _, pn := range []struct {

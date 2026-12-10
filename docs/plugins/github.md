@@ -68,6 +68,11 @@ commit.
 |---|---|
 | `repo` | A configured name, or `all` (default) for the sum and the newest commit of every repository |
 
+## List widgets
+
+The `issues`, `pulls`, `runs` and `commits` widgets draw no dividers between
+rows. The bold title and the meta line separate the entries.
+
 ## Widget `issues`
 
 The open issues, newest first.
