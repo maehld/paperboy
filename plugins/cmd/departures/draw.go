@@ -48,10 +48,10 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 
-	// limit caps the entries; the cell decides the row role and the count.
+	// limit caps the entries; the display type's row role and the cell decide
+	// the count.
 	limit := max(w.Arg().Int("limit", 0), 0)
-	role := design.RowSize(area.Dx(), area.Dy(), scale, rule, 0)
-	visible, size := design.FitRows(area.Dy(), 0, role, rule)
+	visible, size := design.FitRows(area.Dy(), 0, req.RowPx(w), rule)
 	if visible < 1 {
 		return plugin.TooSmall(w)
 	}

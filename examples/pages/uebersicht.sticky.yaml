@@ -1,5 +1,5 @@
-# The Sticky variant of the overview: the agenda cell picks its row role from
-# the cell. The larger panels use the default row role of the cell (ADR 0216).
+# The Sticky variant of the overview: the 6 x 7 grid gives the agenda a compact
+# cell. Its list rows follow the row density of the display type (ADR 0218).
 kind: image
 grid: [6, 7]
 style: { divider: true }

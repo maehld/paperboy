@@ -64,6 +64,10 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
       <label class="field image-only"><span>text_scale (%)</span><input id="text-scale" type="number" min="50" max="1000" step="1"></label>
       <p class="hint image-only" id="text-scale-note"></p>
       <div class="calc image-only"><button type="button" id="text-scale-calculator">Calculate text scale…</button></div>
+      <label class="field image-only"><span>Row density</span><input id="row-density" type="number" min="2" max="12" step="0.5"></label>
+      <p class="hint image-only">rows per 100 base px</p>
+      <label class="field image-only"><span>Column density</span><input id="column-density" type="number" min="2" max="20" step="0.5"></label>
+      <p class="hint image-only">characters per 100 base px</p>
       <label class="field text-only"><span>charset</span><select id="charset"></select></label>
       <label class="field"><span>min_refresh</span><input id="min_refresh" autocomplete="off" spellcheck="false" placeholder="e.g. 60s"></label>
       <p class="hint">The shortest interval the device is told to use; empty keeps the default of the power source (ADR 0051).</p>

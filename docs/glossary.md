@@ -33,10 +33,11 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **page** | An image grid of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
 | **page file** | `config/pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
 | **variant** | `config/pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
-| **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi (hardware density) or charset, text scale, power, rotation | display, panel, profile, device type |
-| **ppi** | Pixels per inch of an image panel: the hardware density that converts pixels to millimetres and suggests the text scale; it is not a typography input | density, resolution |
+| **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi (hardware density) or charset, text scale, list density, power, rotation | display, panel, profile, device type |
+| **ppi** | Pixels per inch of an image panel: the hardware density that converts pixels to millimetres and suggests the text scale; it is not a typography input | pixel density, resolution |
 | **logical pixel** | One panel pixel in the layout; the base text is 16 logical pixels and `text_scale` multiplies it | point, device pixel |
 | **text scale** | The factor of the 16 logical-pixel base text on an image display type, stored as `text_scale`; default 100 %, `ppi / 72` suggests 16 pt physical | font scale, text size, scale |
+| **list density** | The list rows and characters of an image display type per 100 base pixels, stored as `row_density` and `column_density`; it sets the row role of every list on the type | row size, cell density |
 | **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
 | **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
 | **plan** | The windows, the pages, the refresh schedule and the triggers of one device | playlist, schedule |

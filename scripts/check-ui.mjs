@@ -690,12 +690,14 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const script = await readFile(join(root, "server/internal/paperboy/ui/display-editor.js"), "utf8");
   const display = {
     kind: "image", size: [800, 480], ppi: 125, gray_levels: 4, text_scale: 1.0,
+    row_density: 4, column_density: 6,
     status_bar: { height: 24, temperature: true, humidity: false, clock: "time", battery: false },
   };
   const body = `<span id="status"></span><span id="where"></span>
 <select id="kind"></select><input id="width"><input id="height"><select id="gray"></select><input id="ppi">
 <p id="ppi-note"></p><button id="ppi-calculator" type="button"></button>
 <input id="text-scale"><p id="text-scale-note"></p><button id="text-scale-calculator" type="button"></button>
+<input id="row-density"><input id="column-density">
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
 <input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
 <p id="size-note"></p><p id="grid-note"></p>
@@ -811,6 +813,21 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   await sleep(30);
   check(!!lastSave && Math.abs(lastSave.display.text_scale - 1.74) < 0.0001,
     "Save does not write the suggested text_scale: " + JSON.stringify(lastSave));
+  // The row and column densities start at 4 and 6 and are saved with the type.
+  const densityRows = window.document.getElementById("row-density");
+  const densityColumns = window.document.getElementById("column-density");
+  check(densityRows.value === "4" && densityColumns.value === "6",
+    "the editor does not show the default densities: " + densityRows.value + "/" + densityColumns.value);
+  check(!!lastSave && lastSave.display.row_density === 4 && lastSave.display.column_density === 6,
+    "Save does not write the default densities: " + JSON.stringify(lastSave));
+  densityRows.value = "5";
+  densityRows.dispatchEvent(new window.Event("input"));
+  densityColumns.value = "7";
+  densityColumns.dispatchEvent(new window.Event("input"));
+  window.document.getElementById("save").click();
+  await sleep(30);
+  check(!!lastSave && lastSave.display.row_density === 5 && lastSave.display.column_density === 7,
+    "Save does not write the densities: " + JSON.stringify(lastSave));
   // The ppi dialog previews the chosen measurement and writes it only on Apply.
   const ppiDialog = window.document.getElementById("ppi-dialog");
   const ppiInput = window.document.getElementById("ppi");

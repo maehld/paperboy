@@ -78,7 +78,7 @@ The arg `locality` decides whether a destination shows its town at all:
 
 `locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
-On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-shared-list-row.md)). The list fills the cell with rows at the row role of the cell: a narrow or short cell drops to Micro or Tiny to keep four rows, a wider one uses Body ([ADR 0217](../adr/0217-a-list-row-role-follows-the-cell-width.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The widget shows as many departures as fit; a short block keeps its natural pitch and centers. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
+On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-shared-list-row.md)). All rows use the display type's row size ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). The widget shows as many departures as fit; a short block keeps its natural pitch and centers. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
 
 ## Values
 

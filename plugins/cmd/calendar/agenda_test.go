@@ -560,13 +560,13 @@ func TestAgendaPastNoteInk(t *testing.T) {
 			w := plugin.WidgetRequest{Widget: "agenda",
 				Args: map[string]any{"days": 1, "past_today": true},
 				Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: height},
-					PaddingPx: 4, RulePx: 1, BodyPx: 16}}
+					PaddingPx: 4, RulePx: 1, BodyPx: 16, RowPx: 9}}
 			img := render.NewCanvas(tc.width, height, tc.levels)
 			if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
 				t.Fatal(err)
 			}
 			area := img.Rect.Inset(w.Layout.PaddingPx)
-			base := design.RowSize(area.Dx(), area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1), 0)
+			base := w.Layout.RowPx
 			rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 			all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), true), area, size)
 			if len(all) < rows {
@@ -639,7 +639,7 @@ func TestAgendaPastLine(t *testing.T) {
 	w := plugin.WidgetRequest{Widget: "agenda",
 		Args: map[string]any{"days": 1, "past_today": true},
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 150},
-			PaddingPx: 4, RulePx: 1, BodyPx: 16}}
+			PaddingPx: 4, RulePx: 1, BodyPx: 16, RowPx: 16}}
 	renderAgenda := func(levels int) *image.Paletted {
 		img := render.NewCanvas(400, 150, levels)
 		if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
@@ -648,7 +648,7 @@ func TestAgendaPastLine(t *testing.T) {
 		return img
 	}
 	area := renderAgenda(4).Rect.Inset(w.Layout.PaddingPx)
-	base := design.RowSize(area.Dx(), area.Dy(), design.NewScale(16, area.Dy()), max(w.Layout.RulePx, 1), 0)
+	base := w.Layout.RowPx
 	rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 	all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), true), area, size)
 	if len(all) < rows {
@@ -690,13 +690,13 @@ func TestAgendaRunningBold(t *testing.T) {
 	w := plugin.WidgetRequest{Widget: "agenda",
 		Args: map[string]any{"days": 1, "headings": false},
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 500, Height: 200},
-			PaddingPx: 4, RulePx: 1, BodyPx: 24}}
+			PaddingPx: 4, RulePx: 1, BodyPx: 24, RowPx: 24}}
 	img := render.NewCanvas(500, 200, 4)
 	if err := p.agenda(&plugin.Request{Now: p.now}, w, img); err != nil {
 		t.Fatal(err)
 	}
 	area := img.Rect.Inset(w.Layout.PaddingPx)
-	base := design.RowSize(area.Dx(), area.Dy(), design.NewScale(w.Layout.BodyPx, area.Dy()), max(w.Layout.RulePx, 1), 0)
+	base := w.Layout.RowPx
 	rows, size := design.FitRows(area.Dy(), 0, base, max(w.Layout.RulePx, 1))
 	all, _, _ := p.agendaLayout(rows, p.agendaArgs(w.Arg(), false), area, size)
 	if len(all) < rows {
@@ -778,11 +778,14 @@ var agendaDisplays = []testDisplay{
 // layout is the page layout Paperboy derives for a widget cell of the display.
 func (d testDisplay) layout(w, h int) plugin.Layout {
 	base := min(16*d.scale*d.ppi/72, 0.12*float64(d.height))
+	padding := max(int(math.Round(0.28*base)), 2)
+	rule := max(int(math.Round(0.04*base)), 1)
 	return plugin.Layout{
 		Cell:      plugin.CellSize{Width: w, Height: h},
 		BodyPx:    base,
-		PaddingPx: max(int(math.Round(0.28*base)), 2),
-		RulePx:    max(int(math.Round(0.04*base)), 1),
+		RowPx:     design.RowPx(design.NewScale(base, 0), 100*base/16/4, 100*base/16/6, rule),
+		PaddingPx: padding,
+		RulePx:    rule,
 	}
 }
 
@@ -885,57 +888,37 @@ func TestAgendaExampleCells(t *testing.T) {
 	}
 }
 
-// The row role follows the cell: it keeps four rows and drops from Body to
-// Micro or Tiny before it shows fewer.
-func TestAgendaRowCountFollowsTheCell(t *testing.T) {
-	for _, c := range []struct {
-		name          string
-		width, height int
-		base          float64
-		wantRows      int
-		wantRole      string
-	}{
-		{"sticky/uebersicht", 370, 199, 16 * 236.0 / 72, 4, "tiny"},
-		{"sticky/page", 370, 371, 16 * 236.0 / 72, 7, "micro"},
-		{"sticky/familie", 370, 456, 16 * 236.0 / 72, 8, "micro"},
-		{"e1001/uebersicht", 378, 228, 16 * 1.40625 * 125.0 / 72, 5, "micro"},
-		{"e1003/uebersicht", 890, 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			scale := design.NewScale(c.base, c.height)
-			size := design.RowSize(c.width, c.height, scale, 2, 0)
-			var want float64
-			switch c.wantRole {
-			case "body":
-				want = scale.Body
-			case "micro":
-				want = scale.Micro
-			case "tiny":
-				want = scale.Tiny
-			default:
-				t.Fatalf("unknown role %q", c.wantRole)
-			}
-			if size != want {
-				t.Errorf("row role %v, want %v", size, want)
-			}
-			rows, _ := design.FitRows(c.height, 0, size, 2)
-			if rows != c.wantRows {
-				t.Errorf("%d rows at %v, want %d at %v", rows, size, c.wantRows, size)
-			}
-			if rows < 1 {
-				t.Fatal("no rows")
-			}
-		})
+// The row role comes from the layout, not from the cell: two widgets in the
+// same display draw the same rows (ADR 0218). A display-level Micro role is
+// what a Sticky Familie cell gets from its densities, and it makes the agenda
+// and the departures equal.
+func TestAgendaRowRoleComesFromTheLayout(t *testing.T) {
+	p := agendaPlugin(t, manyEvents(4))
+	render := func(role float64) *image.Paletted {
+		w := plugin.WidgetRequest{Widget: "agenda",
+			Args: map[string]any{"days": 1, "headings": false, "location": false},
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 370, Height: 400},
+				PaddingPx: 8, RulePx: 2, BodyPx: 48, RowPx: role}}
+		img := render.NewCanvas(370, 400, 2)
+		if err := p.Render(&plugin.Request{Now: p.now}, w, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
 	}
-	// A 199 px Sticky cell is too short for four Body rows. It drops to Tiny
-	// and keeps four rows instead of showing three large ones.
-	sticky := design.NewScale(16*236.0/72, 199)
-	if size := design.RowSize(370, 199, sticky, 2, 0); size != sticky.Tiny {
-		t.Errorf("sticky row size %v, want the tiny role %v", size, sticky.Tiny)
+	area := image.Rect(8, 8, 362, 392)
+	see := func(role float64) int {
+		rows, _ := design.FitRows(area.Dy(), 0, role, 2)
+		return min(rows, 4) // four events, no heading
 	}
-	rows, size := design.FitRows(199, 0, sticky.Tiny, 2)
-	if rows != 4 || size != sticky.Tiny {
-		t.Errorf("sticky: %d rows at %v, want 4 at the tiny role %v", rows, size, sticky.Tiny)
+	tall, short := 72.0, 24.0
+	if got, want := rowBands(render(tall), area), see(tall); got != want {
+		t.Errorf("tall row: %d bands, want %d", got, want)
+	}
+	if got, want := rowBands(render(short), area), see(short); got != want {
+		t.Errorf("short row: %d bands, want %d", got, want)
+	}
+	if see(tall) >= see(short) {
+		t.Fatalf("the row role does not change the count: %d and %d", see(tall), see(short))
 	}
 }
 
@@ -1005,6 +988,26 @@ func TestAgendaShortBlockCenters(t *testing.T) {
 	if bottom-top > 2*design.RowPitch(20, 2) {
 		t.Errorf("short block spans %d px, want the natural pitch", bottom-top)
 	}
+}
+
+// rowBands counts the bands of ink rows inside r, so a test counts the rows a
+// list drew.
+func rowBands(img *image.Paletted, r image.Rectangle) int {
+	bands, dark := 0, false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		rowDark := false
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.At(x, y) != render.White {
+				rowDark = true
+				break
+			}
+		}
+		if rowDark && !dark {
+			bands++
+		}
+		dark = rowDark
+	}
+	return bands
 }
 
 // inkBounds is the first and last row with ink; top is -1 for an empty image.

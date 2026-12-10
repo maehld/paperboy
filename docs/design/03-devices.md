@@ -15,6 +15,8 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 | `gray_levels` | 1, 4 or 16 for image types ([ADR 0105](../adr/0105-sixteen-gray-levels.md)) |
 | `ppi` | Pixels per inch, 20–1000, for image types: the hardware density |
 | `text_scale` | Factor of the 16 logical-pixel base text for image types, 0.5–10.0, default 1.0 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)) |
+| `row_density` | Rows per 100 base pixels for image types, 2–12, default 4: the list density ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)) |
+| `column_density` | Characters per 100 base pixels for image types, 2–20, default 6: the list density ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)) |
 | `charset` | `utf8`, `ascii` or `hd44780` for text types; `hd44780` also carries the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md) |
 | `min_refresh` | Fastest refresh the panel accepts, in seconds |
 | `power` | `auto`, `battery` or `mains` ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
@@ -22,9 +24,26 @@ A display type is a file under `config/displays/<name>.yaml` ([ADR 0071](../adr/
 | `grid` | Columns and rows a new image page of this type starts with, 1 to 80 each, default 6 × 8 ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)) |
 | `status_bar` | The status bar of every page, present on every image type: `height` in base pixels at 100 %, default 24, `page_indicator` (default true), `temperature`, `humidity`, `clock` (`time`, `date`, `datetime` or `none`) and `battery` ([ADR 0168](../adr/0168-a-header-band-per-display-type.md), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md), [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The old `header` and `status_line` keys read as `status_bar`. |
 
-The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `text_scale`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
+The loader and the API validate with the same function. An image type needs `ppi` and rejects `charset`. A text type allows at most 80 × 24 characters and rejects `ppi`, `text_scale`, `row_density`, `column_density`, `gray_levels`, `grid` and `status_bar`. A `hd44780` display draws the CGRAM glyphs of [ADR 0155](../adr/0155-cgram-glyphs-on-hd44780-text-displays.md); an older firmware shows `?` for them until it updates. A leftover `width_mm` is rejected with a hint: the physical size follows from `ppi` ([ADR 0050](../adr/0050-physical-scaling-by-display-ppi.md)).
 
 `text_scale` is the factor of the 16 logical-pixel base text. The default is 1.0 (100 %) and the range is 0.5 to 10.0. The file stores only the factor; there is no view distance field and no stored default scale. An image type without the key uses 100 %. The format 5 migration clamps a converted factor to this range, and `ppi` accepts 20 to 1000 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+
+`row_density` and `column_density` set the list density of an image type
+([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
+`row_density` counts list rows per 100 base pixels, 4 by default and 2 to 12.
+`column_density` counts characters per 100 base pixels, 6 by default and 2 to
+20. An image type without the keys uses 4 and 6. Base pixels are
+`text_scale × 16`, capped at 0.12 of the height. From
+them the server resolves one row role for every list of the type:
+
+```text
+targetPitch = 100 × effective text scale / row_density
+targetWidth = 100 × effective text scale / column_density
+```
+
+It takes the largest of `Body`, `Micro` and `Tiny` whose width and row pitch
+stay within both, and falls back to `Tiny`. The layout sends that role as
+`row_px` to the plugins. Neither a page nor a cell sets the density.
 
 `ppi` is hardware only. It converts pixels to millimetres and suggests the scale. It is not in the widget rendering path ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 

@@ -15,28 +15,13 @@ func RowPitch(size float64, rule int) int {
 	return int(RowLead*size) + max(rule, 0)
 }
 
-// RowMinRows is the smallest number of rows a list keeps when it picks its
-// role. A compact cell drops from Body to Micro or Tiny before it shows fewer
-// rows (ADR 0216).
-const RowMinRows = 4
-
-// RowMinUnits is the smallest row area of a list row in widths of its role. A
-// narrow cell drops from Body to Micro or Tiny before it shortens every title
-// (ADR 0217).
-const RowMinUnits = 10
-
-// RowSize returns the default text size of a list row in a row area of width
-// and height logical pixels. It takes the largest role that keeps RowMinUnits
-// widths of the role and fits RowMinRows rows: Body, then Micro, then Tiny. It
-// counts the meta lines, so four rows keep their meta. The width caps the role.
-// A short cell can reduce it below the cap. More height restores the role up
-// to the cap and then adds rows. A cell too short for four rows at Tiny shows
-// fewer.
-func RowSize(width, height int, s Scale, rule, metaLines int) float64 {
-	rule = max(rule, 1)
+// RowPx returns the row text size of a display type: the largest role of Body,
+// Micro and Tiny whose width fits targetWidth and whose pitch fits
+// targetPitch, and Tiny when none does. The display type's row and column
+// densities give the targets (ADR 0218).
+func RowPx(s Scale, targetPitch, targetWidth float64, rule int) float64 {
 	for _, role := range [...]float64{s.Body, s.Micro, s.Tiny} {
-		if float64(width) >= RowMinUnits*role &&
-			height >= RowMinRows*rowPitch(role, s.Tiny, rule, metaLines) {
+		if role <= targetWidth && float64(RowPitch(role, rule)) <= targetPitch {
 			return role
 		}
 	}

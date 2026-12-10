@@ -34,6 +34,8 @@ size: [800, 480]
 gray_levels: 4
 ppi: 125
 text_scale: 1.41
+row_density: 5
+column_density: 7
 min_refresh: 1m
 power: mains
 rotation: 90
@@ -54,6 +56,7 @@ status_bar:
 	}
 	if !strings.Contains(string(data), "min_refresh: 1m\n") || !strings.Contains(string(data), "size: [800, 480]\n") ||
 		!strings.Contains(string(data), "text_scale: 1.41\n") ||
+		!strings.Contains(string(data), "row_density: 5\n") || !strings.Contains(string(data), "column_density: 7\n") ||
 		!strings.Contains(string(data), "rotation: 90\n") || !strings.Contains(string(data), "grid: [10, 6]\n") ||
 		!strings.Contains(string(data), "temperature: true\n") || !strings.Contains(string(data), "clock: date\n") ||
 		!strings.Contains(string(data), "battery: true\n") {
@@ -133,8 +136,19 @@ func TestDisplayFileValidation(t *testing.T) {
 	if err := validateProfile("e1001", &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Power != powerAuto || p.Kind != kindImage || p.Levels != 2 || p.Width != 800 || p.TextScale != 1 {
+	if p.Power != powerAuto || p.Kind != kindImage || p.Levels != 2 || p.Width != 800 || p.TextScale != 1 ||
+		p.RowDensity != page.DefaultRowDensity || p.ColumnDensity != page.DefaultColumnDensity {
 		t.Fatalf("image defaults: %+v", p)
+	}
+	// The page gets the densities of the display type, so its lists resolve one
+	// row role (ADR 0218).
+	dense := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125, RowDensity: 5, ColumnDensity: 7}
+	dp := dense.profile()
+	if err := validateProfile("dense", &dp); err != nil {
+		t.Fatal(err)
+	}
+	if d := (&Server{}).display(&Config{}, dp); d.RowDensity != 5 || d.ColumnDensity != 7 {
+		t.Fatalf("page display: row density %v, column density %v", d.RowDensity, d.ColumnDensity)
 	}
 	// The grid of a new page: six by eight unless the display type names one
 	// (ADR 0128), and never on a text type.
@@ -189,6 +203,12 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"text charset", displayFile{Kind: kindText, Size: [2]int{20, 4}, Charset: "latin1"}, "expected utf8"},
 		{"ppi on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, PPI: 125}, "do not apply to kind text"},
 		{"text_scale on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, TextScale: 1.5}, "text_scale only applies"},
+		{"row_density on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, RowDensity: 5}, "only apply to kind image"},
+		{"column_density on text", displayFile{Kind: kindText, Size: [2]int{20, 4}, ColumnDensity: 7}, "only apply to kind image"},
+		{"low row_density", displayFile{Size: [2]int{800, 480}, PPI: 125, RowDensity: 1.5}, "row_density"},
+		{"high row_density", displayFile{Size: [2]int{800, 480}, PPI: 125, RowDensity: 13}, "row_density"},
+		{"low column_density", displayFile{Size: [2]int{800, 480}, PPI: 125, ColumnDensity: 1.5}, "column_density"},
+		{"high column_density", displayFile{Size: [2]int{800, 480}, PPI: 125, ColumnDensity: 21}, "column_density"},
 		{"low text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.05}, "text_scale"},
 		{"below the range", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 0.4}, "text_scale"},
 		{"high text_scale", displayFile{Size: [2]int{800, 480}, PPI: 125, TextScale: 11}, "text_scale"},
@@ -235,15 +255,15 @@ func TestDisplayAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/displays/kueche", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("missing display type: %d", rec.Code)
 	}
-	model := &displayFile{Kind: kindImage, Size: [2]int{800, 480}, GrayLevels: 4, PPI: 125, TextScale: 1.41, MinRefresh: Duration(time.Minute),
-		Grid: &[2]int{10, 6}}
+	model := &displayFile{Kind: kindImage, Size: [2]int{800, 480}, GrayLevels: 4, PPI: 125, TextScale: 1.41,
+		RowDensity: 5, ColumnDensity: 7, MinRefresh: Duration(time.Minute), Grid: &[2]int{10, 6}}
 	var created editorDisplayType
 	rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: model}, &created)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
 	if created.Hash == "" || created.Path != "config/displays/kueche.yaml" || created.Display == nil || created.Display.PPI != 125 ||
-		created.Display.TextScale != 1.41 {
+		created.Display.TextScale != 1.41 || created.Display.RowDensity != 5 || created.Display.ColumnDensity != 7 {
 		t.Fatalf("created: %+v", created)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "kueche.yaml"))
@@ -251,7 +271,8 @@ func TestDisplayAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "size: [800, 480]") || !strings.Contains(string(data), "min_refresh: 1m") ||
-		!strings.Contains(string(data), "text_scale: 1.41") || !strings.Contains(string(data), "grid: [10, 6]") {
+		!strings.Contains(string(data), "text_scale: 1.41") || !strings.Contains(string(data), "row_density: 5") ||
+		!strings.Contains(string(data), "column_density: 7") || !strings.Contains(string(data), "grid: [10, 6]") {
 		t.Fatalf("file:\n%s", data)
 	}
 
@@ -259,6 +280,7 @@ func TestDisplayAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/displays/kueche", nil, &read); rec.Code != http.StatusOK ||
 		read.Hash != created.Hash || read.Display == nil || read.Display.GrayLevels != 4 ||
 		read.Display.TextScale != 1.41 ||
+		read.Display.RowDensity != 5 || read.Display.ColumnDensity != 7 ||
 		read.Display.Grid == nil || *read.Display.Grid != [2]int{10, 6} {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
@@ -311,6 +333,18 @@ func TestDisplayAPI(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "text_scale") {
 		t.Fatalf("text_scale: %d %s", rec.Code, rec.Body)
 	}
+	bad = edited
+	bad.RowDensity = 13
+	if rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: &bad}, nil); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "row_density") {
+		t.Fatalf("row_density: %d %s", rec.Code, rec.Body)
+	}
+	bad = edited
+	bad.ColumnDensity = 1
+	if rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: &bad}, nil); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "column_density") {
+		t.Fatalf("column_density: %d %s", rec.Code, rec.Body)
+	}
 	widthMM := 163
 	bad = edited
 	bad.WidthMM = &widthMM
@@ -327,7 +361,8 @@ func TestDisplayAPI(t *testing.T) {
 
 	var list struct{ Displays []editorDisplayFile }
 	if rec := request(t, s, http.MethodGet, "/api/displays", nil, &list); rec.Code != http.StatusOK || len(list.Displays) != 1 ||
-		list.Displays[0].Name != "kueche" || list.Displays[0].PPI != 125 || list.Displays[0].TextScale != 1.41 {
+		list.Displays[0].Name != "kueche" || list.Displays[0].PPI != 125 || list.Displays[0].TextScale != 1.41 ||
+		list.Displays[0].RowDensity != 5 || list.Displays[0].ColumnDensity != 7 {
 		t.Fatalf("list: %d %+v %s", rec.Code, list, rec.Body)
 	}
 }

@@ -17,3 +17,19 @@ func TestLayoutDefaults(t *testing.T) {
 		t.Errorf("layout = %+v", w.Layout)
 	}
 }
+
+// RowPx reads the display type's row size and falls back to the base text when
+// a layout does not carry it (ADR 0218).
+func TestRowPx(t *testing.T) {
+	r := &Request{}
+	w := WidgetRequest{Layout: Layout{BodyPx: 31, RowPx: 22}}
+	if got := r.RowPx(w); got != 22 {
+		t.Errorf("RowPx = %v, want the layout row", got)
+	}
+	if got := r.RowPx(WidgetRequest{Layout: Layout{BodyPx: 31}}); got != 31 {
+		t.Errorf("RowPx without a row = %v, want the base text", got)
+	}
+	if got := r.RowPx(WidgetRequest{}); got != 16 {
+		t.Errorf("RowPx without a layout = %v, want 16", got)
+	}
+}

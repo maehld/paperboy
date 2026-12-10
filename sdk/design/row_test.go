@@ -500,11 +500,12 @@ func TestRowsLimitLaysOutTheShownRows(t *testing.T) {
 	}
 }
 
-// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the compact row
-// role instead of hiding its rows behind a Detail heading.
+// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the row role
+// instead of hiding its rows behind a Detail heading (ADR 0218).
 func TestRowsHeadingNeverExceedsTheRowRole(t *testing.T) {
 	s := NewScale(52, 240)
-	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s, RowOptions{})
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s,
+		RowOptions{Role: s.Micro})
 	if !ok {
 		t.Fatal("no style")
 	}

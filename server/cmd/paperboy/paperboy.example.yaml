@@ -98,6 +98,8 @@ defaults:
 #   gray_levels: 4
 #   ppi: 125          # pixels per inch: 800 px / 163 mm active width
 #   text_scale: 1.74  # optional: 174 %, the ppi / 72 suggestion (ADR 0208); default 1 (100 %), range 0.5-10
+#   row_density: 4    # optional: list rows per 100 base pixels (ADR 0218); default 4, range 2-12
+#   column_density: 6 # optional: characters per 100 base pixels (ADR 0218); default 6, range 2-20
 #   min_refresh: 60s
 #   # power: auto      # auto (default: what the firmware reports, else battery), battery or mains (ADR 0051)
 #

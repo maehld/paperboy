@@ -55,7 +55,7 @@ Format 5 uses logical pixels and a display text scale ([ADR 0208](adr/0208-the-l
 
 1. Stop Paperboy.
 2. Back up the instance directory.
-3. Install the plugin programs of the current release into `bin/plugins/`. Protocol 11 rejects older programs at the version check ([ADR 0058](adr/0058-plugin-protocol-version-check.md), [0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+3. Install the plugin programs of the current release into `bin/plugins/`. Protocol 12 rejects older programs at the version check ([ADR 0058](adr/0058-plugin-protocol-version-check.md), [0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0218](adr/0218-the-display-type-sets-the-list-density.md)).
 4. Run `paperboy migrate -instance <dir> --dry-run` and read the report.
 5. Run `paperboy migrate -instance <dir>`. Add `--with-state` for a v3 snapshot with `state/devices/` and `state/plugins/`.
 6. Start Paperboy with `-instance <dir>`.

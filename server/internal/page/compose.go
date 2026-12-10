@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 	"github.com/maehld/paperboy/server/internal/format"
@@ -27,8 +28,14 @@ type Display struct {
 	// display type stores it as a percentage; zero means 1. ppi is not part
 	// of the rendering path.
 	TextScale float64
-	Language  string // "de" or "en"; empty means "de"
-	Timezone  *time.Location
+	// RowDensity is the number of list rows per 100 base pixels; zero means
+	// DefaultRowDensity. ColumnDensity is the number of characters per 100
+	// base pixels; zero means DefaultColumnDensity. Both resolve the row
+	// size of every list on the page (ADR 0218).
+	RowDensity    float64
+	ColumnDensity float64
+	Language      string // "de" or "en"; empty means "de"
+	Timezone      *time.Location
 	// StatusBar is the display type's status bar; nil means none. The page
 	// may hide it with status_bar: false (ADR 0195).
 	StatusBar *StatusBar
@@ -53,6 +60,12 @@ const (
 	maxTextShare     = 0.12
 )
 
+// Default list densities of a display type, per 100 base pixels (ADR 0218).
+const (
+	DefaultRowDensity    = 4.0 // rows
+	DefaultColumnDensity = 6.0 // characters
+)
+
 // textScale returns the factor of the base text; an absent value means 1.
 func (d Display) textScale() float64 {
 	if d.TextScale > 0 {
@@ -75,6 +88,33 @@ func (d Display) paddingPx() int {
 // rulePx is the separator width in logical pixels.
 func (d Display) rulePx() int {
 	return max(int(math.Round(ruleShare*d.textPx())), 1)
+}
+
+// rowDensity returns the display type's rows per 100 base pixels.
+func (d Display) rowDensity() float64 {
+	if d.RowDensity > 0 {
+		return d.RowDensity
+	}
+	return DefaultRowDensity
+}
+
+// columnDensity returns the display type's characters per 100 base pixels.
+func (d Display) columnDensity() float64 {
+	if d.ColumnDensity > 0 {
+		return d.ColumnDensity
+	}
+	return DefaultColumnDensity
+}
+
+// rowPx resolves the row size of every list on the display (ADR 0218): the
+// largest text role whose width and pitch both fit the densities at the
+// effective base text, with the 0.12 height cap included.
+func (d Display) rowPx() float64 {
+	base := d.textPx()
+	factor := base / BaseTextPx
+	targetPitch := 100 * factor / d.rowDensity()
+	targetWidth := 100 * factor / d.columnDensity()
+	return design.RowPx(design.NewScale(base, 0), targetPitch, targetWidth, d.rulePx())
 }
 
 func (d Display) language() string {
@@ -315,7 +355,8 @@ func (t *Template) pageInfo(d Display, c Context) plugin.PageInfo {
 }
 
 // LayoutFor builds the logical layout of one cell (ADR 0208). The units are
-// the text budget inside the padding, in base-text cells.
+// the text budget inside the padding, in base-text cells. RowPx is the display
+// type's resolved row size, the same in every cell (ADR 0218).
 func LayoutFor(d Display, width, height int) plugin.Layout {
 	body := d.textPx()
 	padding := d.paddingPx()
@@ -324,6 +365,7 @@ func LayoutFor(d Display, width, height int) plugin.Layout {
 	return plugin.Layout{
 		Cell:      plugin.CellSize{Width: width, Height: height},
 		BodyPx:    body,
+		RowPx:     d.rowPx(),
 		PaddingPx: padding,
 		RulePx:    d.rulePx(),
 		Units: plugin.Units{

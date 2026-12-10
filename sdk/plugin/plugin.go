@@ -47,10 +47,10 @@
 // Compatibility: the protocol changes only with a version and an ADR. Version
 // 8 removed the text action; version 9 adds the schedule event, the enum value
 // type and removes plan conditions; version 11 replaces the style block with
-// the logical layout. Otherwise it grows additively. Paperboy accepts every
-// plugin that speaks at least MinVersion, ignores fields it does not know, and
-// a new version may add fields and actions without changing the meaning of the
-// existing ones.
+// the logical layout; version 12 adds the resolved row size. Otherwise it grows
+// additively. Paperboy accepts every plugin that speaks at least MinVersion,
+// ignores fields it does not know, and a new version may add fields and
+// actions without changing the meaning of the existing ones.
 //
 // Environment: a plugin process sees PAPERBOY_LANGUAGE and PAPERBOY_TIMEZONE,
 // and it runs in the plugins directory.
@@ -91,18 +91,19 @@ import (
 // carry, and removes the conditions request and describe.conditions. Version
 // 10 (ADR 0165) adds the complete action options with an active flag. Version
 // 11 (ADR 0208) replaces the style block with the logical layout block and
-// removes page.ppi. The device status inside server_status grows without a
+// removes page.ppi. Version 12 (ADR 0218) adds the resolved row size row_px to
+// the layout, so a display type's row density decides the size instead of the
+// cell. The device status inside server_status grows without a
 // version change, because only the built-in plugin receives it (ADR 0115,
 // 0163).
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 11
+const Version = 12
 
-// MinVersion is the oldest protocol Paperboy accepts. Version 11 is a cut, not
-// an addition: it removes the style block, so a plugin built for version 10 or
-// older cannot draw for the logical layout. Rebuild every plugin against this
-// SDK (ADR 0208).
-const MinVersion = 11
+// MinVersion is the oldest protocol Paperboy accepts. Version 12 is a cut: a
+// plugin built for version 11 and older does not read Layout.RowPx and would
+// pick its own row size. Rebuild every plugin against this SDK (ADR 0218).
+const MinVersion = 12
 
 // Actions of a request.
 const (
@@ -247,10 +248,12 @@ type Units struct {
 // Layout carries the page's logical layout so widgets match each other
 // (ADR 0208). One logical pixel is one panel pixel. The request carries no
 // ppi; a widget sizes its text from BodyPx and its lines from PaddingPx and
-// RulePx.
+// RulePx. RowPx is the display type's resolved row size, so every list on a
+// page draws the same rows (ADR 0218).
 type Layout struct {
 	Cell      CellSize `json:"cell"`
 	BodyPx    float64  `json:"body_px"`    // base text height, px
+	RowPx     float64  `json:"row_px"`     // row text height of the display type, px
 	PaddingPx int      `json:"padding_px"` // inner margin of a widget, px
 	RulePx    int      `json:"rule_px"`    // separator line width, px, at least 1
 	Units     Units    `json:"units"`      // text budget in base-text cells
@@ -1029,6 +1032,17 @@ func (r *Request) TextPx(w WidgetRequest) float64 {
 		return 16
 	}
 	return w.Layout.BodyPx
+}
+
+// RowPx is the row text height in pixels that the display type resolved from
+// its row density (ADR 0218). A list draws its rows at this size so that every
+// list on a page matches; an older layout without the field falls back to the
+// base text.
+func (r *Request) RowPx(w WidgetRequest) float64 {
+	if w.Layout.RowPx > 0 {
+		return w.Layout.RowPx
+	}
+	return r.TextPx(w)
 }
 
 // Lang returns "de" or "en".

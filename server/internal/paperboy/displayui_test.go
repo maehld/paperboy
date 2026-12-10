@@ -57,6 +57,8 @@ func TestDisplayEditor(t *testing.T) {
 		`id="kind"`, `id="width"`, `id="height"`, `id="gray"`, `id="ppi"`, `id="charset"`,
 		`id="text-scale"`, `id="text-scale-note"`, `id="text-scale-calculator"`, `id="text-scale-dialog"`,
 		`id="text-scale-form"`, `id="text-scale-facts"`, `id="text-scale-value"`, `id="text-scale-error"`, `id="text-scale-apply"`,
+		`id="row-density"`, `id="column-density"`, `Row density`, `Column density`,
+		`rows per 100 base px`, `characters per 100 base px`,
 		`id="ppi-calculator"`, `id="ppi-dialog"`, `id="ppi-form"`, `id="ppi-measure"`, `id="ppi-value"`, `id="ppi-result"`, `id="ppi-error"`, `id="ppi-apply"`,
 		`id="min_refresh"`, `id="power"`, `id="yaml"`, `<script src="/ui/display-editor.js"></script>`,
 		`id="status-bar-height"`, `id="status-bar-page-indicator"`, `id="status-bar-temperature"`, `id="status-bar-humidity"`, `id="status-bar-clock"`, `id="status-bar-battery"`, `id="status-bar-preview-img"`,
@@ -99,7 +101,7 @@ func TestDisplayEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "ppi-dialog", "text-scale-dialog", "ppi-measure", "text-scale-value"} {
+	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "ppi-dialog", "text-scale-dialog", "ppi-measure", "text-scale-value", "row_density", "column_density", "row-density", "column-density"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}

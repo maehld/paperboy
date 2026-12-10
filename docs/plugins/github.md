@@ -80,7 +80,9 @@ The open issues, newest first.
 | `labels` | Only issues with one of these labels |
 
 Every row shows the number, the title, the author, up to two labels and the
-age. The list fills the cell, so a taller cell shows more issues.
+age. The list fills the cell, so a taller cell shows more issues. All rows use
+the display type's row size
+([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
 
 ## Widget `pulls`
 

@@ -107,6 +107,9 @@ kind: image
 size: [800, 480]
 gray_levels: 4     # 1, 4 or 16 (16 needs a panel and firmware that draw it)
 ppi: 125           # pixels per inch, required for image displays (800 px / 163 mm)
+text_scale: 1.0    # optional: factor of the 16 px base text, 0.5–10.0 (default 1.0)
+row_density: 4     # optional: list rows per 100 base pixels, 2–12 (default 4)
+column_density: 6  # optional: characters per 100 base pixels, 2–20 (default 6)
 min_refresh: 60s   # never report a shorter interval
 power: auto        # auto (default), battery or mains (ADR 0051)
 rotation: 0        # optional: page → panel, 0, 90, 180 or 270 (ADR 0102)
@@ -120,9 +123,10 @@ status_bar:        # every image display type has a status bar (ADR 0168, 0195)
   battery: true     # the battery gauge of the device that shows the page
 ```
 
-- A display type with `kind: text` is a text display ([ADR 0044](adr/0044-text-displays-on-the-device-api.md)). `size: [columns, rows]` is in characters and at most 80 × 24. `charset: utf8|ascii|hd44780` defaults to `utf8`. Paperboy rejects `gray_levels`, `ppi` and `text_scale` for a text display.
+- A display type with `kind: text` is a text display ([ADR 0044](adr/0044-text-displays-on-the-device-api.md)). `size: [columns, rows]` is in characters and at most 80 × 24. `charset: utf8|ascii|hd44780` defaults to `utf8`. Paperboy rejects `gray_levels`, `ppi`, `text_scale`, `row_density` and `column_density` for a text display.
 - An image display type needs `ppi`, its pixel density (pixels per inch, 20–1000; [ADR 0050](adr/0050-physical-scaling-by-display-ppi.md)). The density does not depend on the orientation: compute it from either side, `ppi = pixels × 25.4 / millimetres` of the active area. It stays the true hardware density: it converts pixels to millimetres and suggests the text scale. It does not set the text size ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
 - `text_scale` is the factor of the 16 logical-pixel base text, from 0.5 to 10.0, default 1.0 (100 %). A file without the key uses 100 %. The base text is capped at 0.12 of the display height and floored at 8 px ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The display type editor shows a percentage and a dialog calculator. The calculator suggests `ppi / 72`, which keeps 16 pt physical; *Apply* writes it. There is no view distance field and no stored default scale. The file keeps only `text_scale` ([ADR 0209](adr/0209-the-display-scale-calculator-uses-ppi.md)). A page and a cell cannot override the text size, the padding or the rule.
+- `row_density` and `column_density` set the density of the lists on an image display type ([ADR 0218](adr/0218-the-display-type-sets-the-list-density.md)). `row_density` counts list rows per 100 base pixels, default 4 and range 2 to 12. `column_density` counts characters per 100 base pixels, default 6 and range 2 to 20. Base pixels are `text_scale × 16`, capped at 0.12 of the height. Paperboy resolves one row role for every list of the type: `targetPitch = 100 × effective text scale / row_density` and `targetWidth = 100 × effective text scale / column_density`. It takes the largest of `Body`, `Micro` and `Tiny` within both and falls back to `Tiny`. A page and a cell cannot set the density.
 - A page style has one key, `divider: true`. It draws the lines between the cells at the rule width. Format 5 removed `text_size`, `padding` and `rule` from the page style and every cell style block. `paperboy migrate` converts an old instance.
 - The status bar height, padding, rule and text follow `text_scale`. `height` is in base pixels at 100 %.
 - `size` is the page Paperboy composes, not necessarily the panel's native orientation. A portrait page on the STICKY or the E1001 is a display type with `size: [480, 800]` at the same `ppi`, plus `rotation: 90` or `270` ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)). The rotation is the default for devices of the type; a device overrides it for its mounting. Text displays have no rotation.

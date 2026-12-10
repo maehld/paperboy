@@ -336,8 +336,8 @@ func validateProfile(name string, p *Profile) error {
 		if p.ScrollStep < 50*time.Millisecond {
 			return fmt.Errorf("display type %s: scroll.step must be at least 50ms", name)
 		}
-		if p.PPI != 0 || p.Levels > 2 || p.TextScale != 0 {
-			return fmt.Errorf("display type %s: gray_levels, ppi and text_scale do not apply to kind text", name)
+		if p.PPI != 0 || p.Levels > 2 || p.TextScale != 0 || p.RowDensity != 0 || p.ColumnDensity != 0 {
+			return fmt.Errorf("display type %s: gray_levels, ppi, text_scale, row_density and column_density do not apply to kind text", name)
 		}
 	} else if p.Charset != "" {
 		return fmt.Errorf("display type %s: charset only applies to kind text", name)
@@ -354,6 +354,20 @@ func validateProfile(name string, p *Profile) error {
 		if !finiteNumber(p.TextScale) || p.TextScale < minTextScale || p.TextScale > maxTextScale {
 			return fmt.Errorf("display type %s: text_scale %g: expected a finite factor between %g and %g, default 1 (ADR 0208)",
 				name, p.TextScale, minTextScale, maxTextScale)
+		}
+		if p.RowDensity == 0 {
+			p.RowDensity = page.DefaultRowDensity
+		}
+		if !finiteNumber(p.RowDensity) || p.RowDensity < minRowDensity || p.RowDensity > maxRowDensity {
+			return fmt.Errorf("display type %s: row_density %g: expected rows per 100 base px between %g and %g, default %g (ADR 0218)",
+				name, p.RowDensity, minRowDensity, maxRowDensity, page.DefaultRowDensity)
+		}
+		if p.ColumnDensity == 0 {
+			p.ColumnDensity = page.DefaultColumnDensity
+		}
+		if !finiteNumber(p.ColumnDensity) || p.ColumnDensity < minColumnDensity || p.ColumnDensity > maxColumnDensity {
+			return fmt.Errorf("display type %s: column_density %g: expected characters per 100 base px between %g and %g, default %g (ADR 0218)",
+				name, p.ColumnDensity, minColumnDensity, maxColumnDensity, page.DefaultColumnDensity)
 		}
 		if p.Levels == 0 {
 			p.Levels = 2
