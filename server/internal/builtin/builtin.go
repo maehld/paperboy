@@ -12,17 +12,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/format"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/sdk/shopicons"
 	"github.com/maehld/paperboy/server/internal/reading"
 )
 
 // Name is the plugin name pages use, e.g. paperboy/text.
 const Name = "paperboy"
 
-// The status bar and the battery gauge take their minimum lengths from the
+// The status bar and the battery icon take their minimum lengths from the
 // body text (ADR 0208). Each share reproduces the former absolute value at a
 // body of 16 px, so the 100 % output stays the same. Only the one-pixel floor
 // is a deliberate fixed token: a gap or an icon never vanishes.
@@ -187,7 +187,7 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 // statusBar draws the fixed status bar of a display type: the page title
 // and its page indicator on the left, then temperature, humidity, clock and
 // battery right-aligned (ADR 0168). All text uses one size; the title is bold
-// and the battery gauge is a little smaller. A message replaces the chrome:
+// and the battery icon takes the text size. A message replaces the chrome:
 // inline after the title, else the whole bar (ADR 0196).
 func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	a := w.Arg()
@@ -209,7 +209,7 @@ func (Plugin) statusBar(req *plugin.Request, w plugin.WidgetRequest, img *image.
 	size := fitStatusBarSize(title, items, battery, available, b.Dy(), innerH, body)
 	gap := statusBarGap(body, size)
 	baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
-	drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, innerH, body)
+	drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, left, innerH, body)
 	render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true},
 		max(right-left, 1), color.Black, render.Left)
 	return nil
@@ -280,8 +280,8 @@ func statusBarContent(req *plugin.Request, a plugin.Values) (string, []string, *
 // statusBarRightWidth is the width of the right group at one text size.
 func statusBarRightWidth(items []string, battery *plugin.BatteryStatus, size float64, gap, innerHeight int) int {
 	width := 0
-	if battery != nil {
-		iconH := min(capHeight(size), float64(innerHeight))
+	if batteryIcon(battery) != "" {
+		iconH := min(size, float64(innerHeight))
 		width += int(iconH*2) + gap
 	}
 	for _, s := range items {
@@ -290,18 +290,17 @@ func statusBarRightWidth(items []string, battery *plugin.BatteryStatus, size flo
 	return width
 }
 
-// drawStatusBarRight draws the battery gauge and the right group.
-func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, baseline int, size float64, gap int, items []string, battery *plugin.BatteryStatus, warn bool, minX, innerHeight int, body float64) {
-	if battery != nil {
-		iconH := min(capHeight(size), float64(innerHeight))
+// drawStatusBarRight draws the battery icon and the right group. The icon
+// follows the text size and centres on the text middle (ADR 0219).
+func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, baseline int, size float64, gap int, items []string, battery *plugin.BatteryStatus, minX, innerHeight int, body float64) {
+	if icon := batteryIcon(battery); icon != "" {
+		iconH := min(size, float64(innerHeight))
 		iconW := int(iconH * 2)
 		if iconW >= bodyPx(body, iconWidthShare) && int(iconH) >= bodyPx(body, iconHeightShare) && *right-iconW-gap > minX {
-			r := image.Rect(*right-iconW, baseline-int(iconH), *right, baseline)
-			gauge := batteryGauge(battery)
-			if warn {
-				gauge.Level = "warn"
-			}
-			design.DrawBattery(img, r, gauge, 0)
+			mid := baseline - int(capHeight(size)/2)
+			top := mid - int(iconH)/2
+			r := image.Rect(*right-iconW, top, *right, top+int(iconH))
+			shopicons.DrawRotated(img, icon, r, color.Black)
 			*right -= iconW + gap
 		}
 	}
@@ -313,7 +312,6 @@ func drawStatusBarRight(img *image.Paletted, b image.Rectangle, right *int, base
 // drawStatusBarMessage lays the message inline after the title when it fits.
 // Otherwise the whole bar turns into the message (ADR 0196).
 func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title string, items []string, battery *plugin.BatteryStatus, message string, body float64) error {
-	a := w.Arg()
 	b := img.Rect
 	pad := w.Layout.PaddingPx
 	left := b.Min.X + pad
@@ -333,7 +331,7 @@ func drawStatusBarMessage(w plugin.WidgetRequest, img *image.Paletted, title str
 		baseline := b.Min.Y + b.Dy()/2 + int(size*0.36)
 		titleMax := available - messageWidth - rightWidth - 2*gap
 		chipX := left + min(titleWidth, titleMax) + gap
-		drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, a.Bool("battery_warn", false), left, b.Dy()-2*pad, body)
+		drawStatusBarRight(img, b, &right, baseline, size, gap, items, battery, left, b.Dy()-2*pad, body)
 		render.Text(img, title, left, baseline, render.Style{Size: size, Bold: true, Shrink: true}, titleMax, color.Black, render.Left)
 		inset := max(bodyPx(body, chipInsetShare), b.Dy()/10)
 		chip := image.Rect(chipX, b.Min.Y+inset, chipX+messageWidth, b.Max.Y-inset)

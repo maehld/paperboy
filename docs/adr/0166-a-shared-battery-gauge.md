@@ -1,6 +1,6 @@
 # 0166: A shared battery gauge
 
-- Status: Accepted
+- Status: Superseded by [ADR 0219](0219-the-battery-icon-is-a-shopicons-pictogram.md)
 - Date: 2026-11-25
 - Related: ADR 0121 (the segmented gauge), ADR 0151 (the design language), ADR 0107 (the plugin versions), issue #451
 

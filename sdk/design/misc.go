@@ -74,3 +74,8 @@ func Arrow(dst *image.Paletted, cx, cy, size, direction, strength int) {
 		render.Segment(dst, int(tipX), cy, int(tipX-head), int(cyf+head), thickness, false)
 	}
 }
+
+// clamp01 limits v to the fraction range.
+func clamp01(v float64) float64 {
+	return max(0, min(1, v))
+}

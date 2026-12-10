@@ -1,6 +1,7 @@
 # 0196: The status bar carries the messages
 
 - Status: Accepted, implemented
+- Amended by: [ADR 0219](0219-the-battery-icon-is-a-shopicons-pictogram.md)
 - Date: 2026-12-03
 - Supersedes: the banner part of [ADR 0020](0020-akkuwarnung-trmnl.md), [ADR 0162](0162-widget-actions-and-the-plugins-choices.md), [ADR 0184](0184-the-battery-warning-names-the-remaining-runtime.md) and [ADR 0195](0195-a-status-bar-above-or-below-the-grid.md)
 - Answers: issue #556

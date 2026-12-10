@@ -98,16 +98,16 @@ func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	}
 }
 
-// TestCriticalBatteryUsesTheGauge checks that the charge of the device reaches
-// the shared gauge of the design language (ADR 0166).
-func TestCriticalBatteryUsesTheGauge(t *testing.T) {
+// TestCriticalBatteryUsesTheNoticeIcon checks that the notice always shows the
+// same quarter icon and drops it without a percentage (ADR 0215).
+func TestCriticalBatteryUsesTheNoticeIcon(t *testing.T) {
 	p := Profile{Width: 200, Height: 120, PPI: 125, Levels: 2}
 	low, high := 9.0, 90.0
-	if bytes.Equal(criticalBatteryImage(p, texts{}, &low).Pix, criticalBatteryImage(p, texts{}, &high).Pix) {
-		t.Fatal("the charge must fill the gauge")
+	if !bytes.Equal(criticalBatteryImage(p, texts{}, &low).Pix, criticalBatteryImage(p, texts{}, &high).Pix) {
+		t.Fatal("the notice must not depend on the percentage")
 	}
 	if bytes.Equal(criticalBatteryImage(p, texts{}, &low).Pix, criticalBatteryImage(p, texts{}, nil).Pix) {
-		t.Fatal("a missing percentage must draw the slash")
+		t.Fatal("a missing percentage must drop the icon")
 	}
 }
 

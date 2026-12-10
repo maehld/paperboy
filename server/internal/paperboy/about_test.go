@@ -37,7 +37,7 @@ func TestAboutPage(t *testing.T) {
 		"the pictograms of the weather plugin",
 		"Shopicons",
 		`<a href="https://www.npmjs.com/package/@h2d2/shopicons" rel="noreferrer">Shopicons</a>`,
-		"the icons of the evcc plugin",
+		"the pictograms of evcc and the battery icons",
 		"golang.org/x/image",
 		"docs/plugins",
 	} {

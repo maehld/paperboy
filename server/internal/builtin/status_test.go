@@ -11,6 +11,7 @@ import (
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/sdk/shopicons"
 )
 
 var testStatusTime = time.Date(2026, 11, 15, 9, 5, 0, 0, time.UTC)
@@ -154,20 +155,32 @@ func inkBox(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
 	return box, found
 }
 
-func TestBatteryGaugeSegments(t *testing.T) {
+func TestBatteryIconLevels(t *testing.T) {
+	steps := []struct {
+		percent float64
+		want    string
+	}{
+		{0, shopicons.Empty},
+		{12.5, shopicons.Quarter},
+		{37.5, shopicons.Half},
+		{62.5, shopicons.ThreeQuarters},
+		{87.5, shopicons.Full},
+		{100, shopicons.Full},
+	}
+	for _, step := range steps {
+		percent := step.percent
+		if got := batteryIcon(&plugin.BatteryStatus{Percent: &percent}); got != step.want {
+			t.Errorf("%.1f %%: %q, want %q", step.percent, got, step.want)
+		}
+	}
+
+	// The widget draws a different icon for an empty and a full battery.
+	zero, full := 0.0, 100.0
 	const w, h = 240, 80
-	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center, 16).icon
-	ink := func(percent float64) int {
-		img, _ := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "none"})
-		return inkCount(img, icon)
-	}
-	zero, low, mid, full := ink(0), ink(4), ink(84), ink(100)
-	if low <= zero {
-		t.Errorf("a low charge adds no segment: %d, %d", zero, low)
-	}
-	if mid <= low || full <= mid {
-		t.Errorf("the fill does not step up: %d, %d, %d", low, mid, full)
+	empty, _ := renderBattery(t, batteryRequest(&zero, "", false), w, h, map[string]any{"label": "none"})
+	filled, _ := renderBattery(t, batteryRequest(&full, "", false), w, h, map[string]any{"label": "none"})
+	if bytes.Equal(empty.Pix, filled.Pix) {
+		t.Error("0 % and 100 % draw the same icon")
 	}
 }
 
@@ -222,71 +235,58 @@ func TestBatteryKeepsValue(t *testing.T) {
 	}
 }
 
-func TestBatteryChargingBolt(t *testing.T) {
+func TestBatteryChargingIcon(t *testing.T) {
 	percent := 62.0
-	const w, h = 240, 80
-	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center, 16).icon
-	plain, _ := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "none"})
-	charging, _ := renderBattery(t, batteryRequest(&percent, "", true), w, h, map[string]any{"label": "none"})
-	if inkCount(charging, icon) == inkCount(plain, icon) {
-		t.Error("the charging state does not change the gauge")
+	idle := &plugin.BatteryStatus{Percent: &percent}
+	charging := &plugin.BatteryStatus{Percent: &percent, Charging: true}
+	if got, want := batteryIcon(idle), shopicons.Half; got != want {
+		t.Errorf("idle icon %q, want %q", got, want)
+	}
+	if got, want := batteryIcon(charging), shopicons.Charge; got != want {
+		t.Errorf("charging icon %q, want %q", got, want)
 	}
 
-	// The body is empty where the segments would be.
-	left := image.Rect(icon.Min.X+icon.Dx()/8, icon.Min.Y+icon.Dy()/4,
-		icon.Min.X+icon.Dx()/3, icon.Max.Y-icon.Dy()/4)
-	if inkCount(charging, left) != 0 {
-		t.Error("the charging body keeps a fill")
-	}
-
-	// The bolt stands over the body, which makes room for it.
-	if inkCount(charging, image.Rect(icon.Min.X+icon.Dx()/2-6, icon.Min.Y,
-		icon.Min.X+icon.Dx()/2+6, icon.Min.Y+icon.Dy()*12/100)) == 0 {
-		t.Error("the bolt does not stand over the body")
-	}
-
-	// A charge of 100 % ends the mark.
+	// A charge of 100 % ends the charge icon.
 	full := 100.0
-	plainFull, _ := renderBattery(t, batteryRequest(&full, "", false), w, h, map[string]any{"label": "none"})
-	chargingFull, _ := renderBattery(t, batteryRequest(&full, "", true), w, h, map[string]any{"label": "none"})
-	if !bytes.Equal(plainFull.Pix, chargingFull.Pix) {
-		t.Error("100 % charging differs from the idle gauge")
+	if got, want := batteryIcon(&plugin.BatteryStatus{Percent: &full, Charging: true}), shopicons.Full; got != want {
+		t.Errorf("full charging icon %q, want %q", got, want)
 	}
-}
 
-func TestBatteryMissingReading(t *testing.T) {
-	zero := 0.0
+	// The widget draws the charge icon instead of the level.
 	const w, h = 240, 80
-	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center, 16).icon
-	empty, _ := renderBattery(t, batteryRequest(&zero, "", false), w, h, map[string]any{"label": "none"})
-	missing, _ := renderBattery(t, batteryRequest(nil, "", false), w, h, map[string]any{"label": "none"})
-	if missingInk, emptyInk := inkCount(missing, icon), inkCount(empty, icon); missingInk <= emptyInk {
-		t.Errorf("a missing reading adds no mark: %d, %d", missingInk, emptyInk)
+	plain, _ := renderBattery(t, batteryRequest(&percent, "", false), w, h, map[string]any{"label": "none"})
+	withCharge, _ := renderBattery(t, batteryRequest(&percent, "", true), w, h, map[string]any{"label": "none"})
+	if bytes.Equal(plain.Pix, withCharge.Pix) {
+		t.Error("the charging state does not change the icon")
 	}
 }
 
-func TestBatteryLevelMark(t *testing.T) {
+func TestBatteryMissingHasNoIcon(t *testing.T) {
+	if got := batteryIcon(nil); got != "" {
+		t.Errorf("no device: icon %q, want none", got)
+	}
+	if got := batteryIcon(&plugin.BatteryStatus{Volts: 3.75}); got != "" {
+		t.Errorf("no percentage: icon %q, want none", got)
+	}
+
+	// The widget keeps the value and draws no icon.
+	const w, h = 240, 80
+	img, cell := renderBattery(t, batteryRequest(nil, "", false), w, h, nil)
+	left := image.Rect(cell.Min.X, cell.Min.Y, cell.Min.X+cell.Dx()/4, cell.Max.Y)
+	if inkCount(img, left) != 0 {
+		t.Error("a missing reading draws an icon")
+	}
+	if inkCount(img, cell) == 0 {
+		t.Error("a missing reading draws no value")
+	}
+}
+
+func TestBatteryLevelDoesNotChangeTheIcon(t *testing.T) {
 	percent := 5.0
-	const w, h = 240, 80
-	cell := image.Rect(0, 0, w, h).Inset(4)
-	icon := layoutBattery(cell, "", render.Center, 16).icon
-	y := icon.Min.Y + icon.Dy()/2
-	thickness := func(level string) int {
-		img, _ := renderBattery(t, batteryRequest(&percent, level, false), w, h, map[string]any{"label": "none"})
-		n := 0
-		for x := icon.Min.X; x < icon.Max.X; x++ {
-			if img.ColorIndexAt(x, y) != 0 {
-				break
-			}
-			n++
+	for _, level := range []string{"", "warn", "critical"} {
+		if got, want := batteryIcon(&plugin.BatteryStatus{Percent: &percent, Level: level}), shopicons.Empty; got != want {
+			t.Errorf("level %q: icon %q, want %q", level, got, want)
 		}
-		return n
-	}
-	ok, warn, critical := thickness(""), thickness("warn"), thickness("critical")
-	if ok >= warn || warn >= critical {
-		t.Errorf("outline thickness: ok %d, warn %d, critical %d", ok, warn, critical)
 	}
 }
 
@@ -306,28 +306,34 @@ func TestStatusBarBatteryIconOnly(t *testing.T) {
 		if err := (Plugin{}).Render(req, w, img); err != nil {
 			t.Fatal(err)
 		}
-		// The status bar draws only the gauge; the rule comes from the page.
+		// The status bar draws only the icon; the rule comes from the page. The
+		// glyph keeps a small margin inside its slot, so it does not reach the
+		// right edge exactly.
 		box, ok := inkBox(img, image.Rect(0, 0, tc.width, tc.height))
 		if !ok {
 			t.Fatalf("%s: nothing drawn", tc.name)
 		}
-		if box.Max.X != tc.width {
-			t.Errorf("%s: the gauge does not reach the right edge: %v", tc.name, box)
+		iconH := float64(tc.height) * statusBarTextShare
+		iconW := int(iconH * 2)
+		slot := image.Rect(tc.width-iconW, 0, tc.width, tc.height)
+		if !box.In(slot) {
+			t.Errorf("%s: ink %v leaves the icon slot %v", tc.name, box, slot)
 		}
-		if want := tc.height/2 + int(float64(tc.height)*0.5*0.36); box.Max.Y != want {
-			t.Errorf("%s: the gauge does not sit on the text baseline: %v, want bottom %d", tc.name, box, want)
+		mid := tc.height/2 + int(iconH*0.36) - int(capHeight(iconH)/2)
+		if center := (box.Min.Y + box.Max.Y) / 2; center < mid-2 || center > mid+2 {
+			t.Errorf("%s: icon centre %d, want %d", tc.name, center, mid)
 		}
 		if box.Dx() > 2*box.Dy()+2 {
-			t.Errorf("%s: the status bar draws a value beside the gauge: ink %v", tc.name, box)
+			t.Errorf("%s: the status bar draws a value beside the icon: ink %v", tc.name, box)
 		}
 	}
 }
 
-// TestStatusBarBatteryMatchesTheText keeps the gauge at the height of a capital
-// letter when the status bar is tall, as on the E1003.
-func TestStatusBarBatteryMatchesTheText(t *testing.T) {
+// TestStatusBarBatteryUsesTheTextSize keeps the battery icon at the text size
+// when the status bar is tall, as on the E1003.
+func TestStatusBarBatteryUsesTheTextSize(t *testing.T) {
 	// The E1003's status bar at 500 %: 80 px base text, 120 px bar. The cell
-	// keeps the old test height to compare the gauge with a tall line.
+	// keeps the old test height to compare the icon with a tall line.
 	layout := plugin.Layout{Cell: plugin.CellSize{Width: 1872, Height: 1404 / 8}, PaddingPx: 14, RulePx: 2, BodyPx: 80}
 	req := &plugin.Request{Language: "de", Now: testStatusTime,
 		Page:         plugin.PageInfo{Title: "", Width: 1872, Height: 1404},
@@ -342,10 +348,9 @@ func TestStatusBarBatteryMatchesTheText(t *testing.T) {
 	if !ok {
 		t.Fatal("nothing drawn")
 	}
-	textSize := float64(w.Layout.Cell.Height) * 0.5
-	capH := int(render.Face(textSize, false).Metrics().CapHeight.Round())
-	if box.Dy() > capH+1 {
-		t.Errorf("the gauge is %d px high, a capital letter is %d", box.Dy(), capH)
+	textSize := int(float64(w.Layout.Cell.Height) * 0.5)
+	if box.Dy() < textSize*8/10 || box.Dy() > textSize+1 {
+		t.Errorf("the icon is %d px high, the text is %d px", box.Dy(), textSize)
 	}
 }
 
@@ -387,8 +392,8 @@ func TestStatusBarScalesWithTheBody(t *testing.T) {
 			if !ok {
 				t.Fatal("nothing drawn")
 			}
-			if box.Max.X != tc.width-tc.pad {
-				t.Errorf("ink %v does not end at the right padding %d", box, tc.width-tc.pad)
+			if box.Max.X > tc.width-tc.pad || box.Max.X < tc.width/2 {
+				t.Errorf("ink %v does not end in the right group at %d", box, tc.width-tc.pad)
 			}
 			if inkCount(img, image.Rect(tc.pad, 0, tc.width/2, tc.bar)) == 0 {
 				t.Error("the title is missing")

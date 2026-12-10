@@ -142,10 +142,6 @@ absolute values of the audit and their class.
 | Sun arc minimum (8 px span, 4 px rise) and glyph floor (8 px) | deliberate token | The sun gates on the arc it draws, not on the body text. Its times and day length are capped at 0.18 of the cell height and floored at `render.MinSize`. |
 | `sunTextShare` (0.18) | panel-relative | The sun's times and day length take at most 18 % of the cell height, so the arc keeps the rest. The size never falls below `render.MinSize`. |
 | Gap minimum (2 px) | deliberate token | The gap follows 0.18 × the text size. The floor keeps two parts apart at a tiny size. |
-| Battery line minimum (1 px), nub minimums (2 and 4 px) | deliberate token | The body, the line and the cap follow the cell height. The floors keep the line and the cap visible. |
-| Battery minimum gauge and bolt (4 × 3, 3 × 4 and 2 × 3 px) | deliberate token | A gauge below 4 × 3 px has no shape. The bolt draws from 3 × 4 px, its fill from 2 × 3 px. |
-| Battery short/tall branch (32 px) | panel-relative | Below 32 px of gauge height the gap would eat the fill, so the fill sits on the wall. The height of the gauge, not the text, sets the branch. |
-| Battery segment widths (20 and 8 px), gap threshold (3 px per segment), collapse (1 px per segment) | deliberate token | A narrow body drops from five to four and then one segment. The gaps drop below three pixels per segment; below one pixel per segment the gauge collapses to one filled body. |
 | Trend search steps (4 and 3 px), label padding minimum (1 px), mark dot minimum (2 px) | deliberate token | The steps and the dot follow the text size and the plot height. The floors keep them visible. |
 | Trend minimum line and bar (1 and 2 px) | deliberate token | A thinner line or bar would vanish. The bar keeps two pixels so a rise still reads. |
 | `plot.Dy()/80` mark dot | panel-relative | The dot grows with the plot height. |
@@ -218,7 +214,6 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |
 | `DrawMeter` | An outlined fraction bar; a missing reading gets a slash |
 | `DrawProgressRing` | A circular fraction gauge with the value and its unit inside; a light track behind the progress, a thin outline on one bit |
-| `DrawBattery` | A battery gauge with a cap, a segmented charge, a bolt over an empty body while charging, a slash for a missing reading and a thicker outline for `warn` and `critical` |
 | `Arrow` | A trend arrow for up, flat or down; strength 2 draws a pair |
 | `Muted` | Secondary ink: dark gray on four or more levels, black on one bit |
 | `Notice` | A centered empty state |
@@ -240,20 +235,9 @@ the divider width. The shared component has no `density`, `columns` or
 font-size argument. Old plugin arguments such as `columns` remain valid and
 are ignored for compatibility ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 
-`DrawBattery` takes a `Battery` with the charge as a fraction, a missing
-reading, a charging mark and a level. A stroke of zero follows the height. The
-fill never paints over the outer line. On a tall gauge the outline is drawn
-after the fill, and a small gap separates the two. On a short gauge the fill is
-drawn over the inner edge, so it sits on the wall without a white pixel. The
-cap is flat on the left and sits on the body
-([ADR 0166](../adr/0166-a-shared-battery-gauge.md)). The full-screen battery
-warning uses the same component, so its icon has the same shape.
-
-While the charge is below 100 %, the body is empty and a black bolt stands over
-it. A 1 px white gap follows the bolt. The top and bottom wall stay open a few
-pixels around the intersections, so the bolt passes through them. At 100 % the
-segments return, also while the charger still reports charging
-([ADR 0173](../adr/0173-a-charging-mark-over-an-empty-battery.md)).
+The design language has no battery icon. The built-in plugin and evcc draw
+the five Shopicons levels with `sdk/shopicons`
+([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
 
 `DrawProgressRing` takes a fraction from 0 to 1, a value and a unit. The ring
 starts at the top and fills clockwise. The value and the unit share one
@@ -289,9 +273,7 @@ its value lists and the graphic scale for its flow diagram.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring
 style, `DrawProgressRing`.
 The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
-`reading` widget, so a room value reads like any other large value. It and
-[`evcc`](../plugins/evcc.md) use `DrawBattery`: the built-in `battery` and
-header gauges on one side, the battery of the flow diagram on the other.
+`reading` widget, so a room value reads like any other large value.
 [`github`](../plugins/github.md), [`rss`](../plugins/rss.md) and
 [`departures`](../plugins/departures.md) use the type scale for their dense
 lists. [`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
@@ -346,9 +328,6 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) ·
 [0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (the action view), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the selection), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (the active option) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·
-[0121](../adr/0121-segmented-battery-gauge.md) (the battery gauge) ·
-[0166](../adr/0166-a-shared-battery-gauge.md) (the shared battery gauge) ·
-[0173](../adr/0173-a-charging-mark-over-an-empty-battery.md) (the charging mark) ·
 [0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
