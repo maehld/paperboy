@@ -596,9 +596,11 @@ func (m *mock) feed(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>`)
 	fmt.Fprintf(&b, "<title>%s</title><link>%s</link><description>Demo feed</description>", strings.Title(name), m.base)
-	for _, it := range items {
-		fmt.Fprintf(&b, "<item><title>%s</title><link>%s/%s</link><description>%s</description><pubDate>%s</pubDate></item>",
-			xmlEscape(it.title), m.base, name, xmlEscape(it.summary),
+	for i, it := range items {
+		// Every item needs its own link: the plugin drops duplicates by GUID
+		// or link, and a shared link would keep only the newest entry.
+		fmt.Fprintf(&b, "<item><title>%s</title><link>%s/%s/%d</link><description>%s</description><pubDate>%s</pubDate></item>",
+			xmlEscape(it.title), m.base, name, i, xmlEscape(it.summary),
 			m.now.Add(-it.age).Format(time.RFC1123Z))
 	}
 	b.WriteString("</channel></rss>")

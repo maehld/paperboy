@@ -59,6 +59,9 @@ ended with `failure`, `timed_out`, `startup_failure` or `action_required`. A
 cancelled or skipped run does not count. The plugin reads the latest 50 runs of
 all branches.
 
+The list widgets draw no dividers between rows. The bold title and the meta
+line separate the entries.
+
 ## Widget `repo`
 
 The open issues, the open pull requests, the failed workflows and the newest
