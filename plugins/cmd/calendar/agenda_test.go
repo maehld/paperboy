@@ -895,11 +895,11 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 		wantRows      int
 		wantRole      string
 	}{
-		{"sticky/uebersicht", 400, 199, 16 * 236.0 / 72, 4, "tiny"},
-		{"sticky/page", 400, 371, 16 * 236.0 / 72, 7, "micro"},
-		{"sticky/familie", 400, 456, 16 * 236.0 / 72, 8, "micro"},
-		{"e1001/uebersicht", 400, 228, 16 * 1.40625 * 125.0 / 72, 4, "body"},
-		{"e1003/uebersicht", 936, 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
+		{"sticky/uebersicht", 370, 199, 16 * 236.0 / 72, 4, "tiny"},
+		{"sticky/page", 370, 371, 16 * 236.0 / 72, 7, "micro"},
+		{"sticky/familie", 370, 456, 16 * 236.0 / 72, 8, "micro"},
+		{"e1001/uebersicht", 378, 228, 16 * 1.40625 * 125.0 / 72, 5, "micro"},
+		{"e1003/uebersicht", 912, 713, 16 * 1.59375 * 227.0 / 72, 6, "body"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			scale := design.NewScale(c.base, c.height)
@@ -930,7 +930,7 @@ func TestAgendaRowCountFollowsTheCell(t *testing.T) {
 	// A 199 px Sticky cell is too short for four Body rows. It drops to Tiny
 	// and keeps four rows instead of showing three large ones.
 	sticky := design.NewScale(16*236.0/72, 199)
-	if size := design.RowSize(400, 199, sticky, 2, 0); size != sticky.Tiny {
+	if size := design.RowSize(370, 199, sticky, 2, 0); size != sticky.Tiny {
 		t.Errorf("sticky row size %v, want the tiny role %v", size, sticky.Tiny)
 	}
 	rows, size := design.FitRows(199, 0, sticky.Tiny, 2)

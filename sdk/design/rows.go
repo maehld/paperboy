@@ -20,17 +20,18 @@ func RowPitch(size float64, rule int) int {
 // rows (ADR 0216).
 const RowMinRows = 4
 
-// RowMinUnits is the smallest cell width of a list row in body widths. A
+// RowMinUnits is the smallest row area of a list row in widths of its role. A
 // narrow cell drops from Body to Micro or Tiny before it shortens every title
 // (ADR 0217).
 const RowMinUnits = 10
 
-// RowSize returns the default text size of a list row in a cell of width and
-// height logical pixels. It takes the largest role that keeps RowMinUnits body
-// widths and fits RowMinRows rows: Body, then Micro, then Tiny. It counts the
-// meta lines, so four rows keep their meta. The width caps the role and the
-// height can only reduce it. A taller cell shows more rows, never a larger
-// role. A cell too short for four rows at Tiny shows fewer.
+// RowSize returns the default text size of a list row in a row area of width
+// and height logical pixels. It takes the largest role that keeps RowMinUnits
+// widths of the role and fits RowMinRows rows: Body, then Micro, then Tiny. It
+// counts the meta lines, so four rows keep their meta. The width caps the role.
+// A short cell can reduce it below the cap. More height restores the role up
+// to the cap and then adds rows. A cell too short for four rows at Tiny shows
+// fewer.
 func RowSize(width, height int, s Scale, rule, metaLines int) float64 {
 	rule = max(rule, 1)
 	for _, role := range [...]float64{s.Body, s.Micro, s.Tiny} {

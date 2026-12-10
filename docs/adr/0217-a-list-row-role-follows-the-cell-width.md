@@ -16,26 +16,25 @@ the Sticky shows the result:
 - the departures cell is 3x4 and uses `Micro` 33.6.
 
 The agenda looks as large as before next to the departures. A 3-column cell is
-400 px wide. At `Body` 48 that is 8.3 body widths, too narrow for a row. At
-`Micro` 33.6 it is 11.9.
+400 px wide. The row area is about 370 px after the padding. At `Body` 48 that
+is 7.7 body widths, too narrow for a row. At `Micro` 33.6 it is 11.0.
 
-Height must not enlarge the text. The cell width sets the row role. The height
-adds rows.
+Height must not enlarge the text. The row area's inner width sets the row
+role. The height adds rows.
 
 ## Decision
 
 1. `RowSize(width, height, scale, rule, metaLines)` takes the largest role that
    satisfies both:
-   - the cell width is at least `RowMinUnits = 10` times the role;
-   - the cell height fits `RowMinRows = 4` rows at that role.
-2. The width caps the role. The height can only reduce it. A taller cell shows
-   more rows, never a larger role.
-3. The Sticky 3-column cell at `Body` 48 drops to `Micro` 33.6. The 6-column
-   cell keeps `Body` 48. The e1001 3-column cell at `Body` 27.8 keeps `Body`
-   because 400 px is 14.4 body widths. The e1003 3-column cell keeps `Body`
-   too.
-4. `RowMinUnits = 10` is a design token. A row needs at least ten body widths
-   of cell width.
+   - the row area is at least `RowMinUnits = 10` widths of the role;
+   - the row area fits `RowMinRows = 4` rows at that role.
+2. The width caps the role. A short cell can reduce the role below the cap.
+   More height restores the role up to the cap and then adds rows.
+3. The Sticky 3-column area at `Body` 48 drops to `Micro` 33.6. The 6-column
+   area keeps `Body` 48. The e1001 3-column area at `Body` 27.8 keeps `Body`
+   because about 378 px is 13.6 role widths. The e1003 area keeps `Body` too.
+4. `RowMinUnits = 10` is a design token. A row needs at least ten widths of
+   its role.
 5. The four-row rule and the meta lines of ADR 0216 still hold.
 
 ## Consequences

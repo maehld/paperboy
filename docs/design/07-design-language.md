@@ -57,12 +57,13 @@ a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
 `RowSize` selects the row role of a cell. It takes the largest role that keeps
-ten body widths and fits four rows with their meta lines: `Body`, then `Micro`,
-then `Tiny` ([ADR 0217](../adr/0217-a-list-row-role-follows-the-cell-width.md)).
-The width caps the role. The height can only reduce it. A taller cell keeps the
-role and shows more rows. A narrow or short cell drops one role before it
-shortens every title or shows fewer than four. A cell too short for four rows
-at Tiny shows fewer. `FitRows` fits rows into a height at that role. The shipped
+ten widths of the role. The role must also fit four rows with their meta lines:
+`Body`, then `Micro`, then `Tiny`
+([ADR 0217](../adr/0217-a-list-row-role-follows-the-cell-width.md)). The width
+caps the role. A short cell can reduce it below the cap. More height restores
+the role up to the cap and then adds rows. A narrow or short cell drops one
+role before it shortens every title or shows fewer than four. A cell too short
+for four rows at Tiny shows fewer. `FitRows` fits rows into a height at that role. The shipped
 lists ask for the rows that fit, not for a count. `PlaceRows` distributes the
 rows. Many rows share the cell height. A block with fewer rows keeps its
 natural pitch and centers. The agenda, the birthdays and the departures use
@@ -107,7 +108,7 @@ absolute values of the audit and their class.
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
 | `RowMinRows` (4) | count limit | The smallest row count a list keeps, with the meta lines. A short cell drops the role before it shows fewer rows. |
-| `RowMinUnits` (10 body widths) | scale-relative | A narrow cell drops the role before it shortens every title. At `Body` 48 a 3-column Sticky cell (400 px) is 8.3 units, so it uses `Micro`. |
+| `RowMinUnits` (10 role widths) | scale-relative | A narrow cell drops the role before it shortens every title. The 3-column Sticky row area is about 370 px; at `Body` 48 it is below 480 px, so it uses `Micro`. |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |

@@ -76,6 +76,14 @@ func TestRowSizeCountsTheMetaLines(t *testing.T) {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}
+	// A narrow cell with a meta line still drops the role.
+	narrow := NewScale(48, 456)
+	if got := RowSize(370, 456, narrow, 1, 1); got != narrow.Micro {
+		t.Errorf("narrow with a meta line = %v, want the micro role %v", got, narrow.Micro)
+	}
+	if got := RowSize(335, 456, narrow, 1, 1); got != narrow.Tiny {
+		t.Errorf("below the micro width with a meta line = %v, want the tiny role %v", got, narrow.Tiny)
+	}
 	// A rule of zero means the one-pixel rule that the lists draw.
 	if got := RowSize(10000, 92, s, 0, 0); got != s.Body {
 		t.Errorf("rule 0: %v, want the body role %v", got, s.Body)
@@ -95,9 +103,9 @@ func TestRowSizeCompactCell(t *testing.T) {
 		width, height int
 		want          float64
 	}{
-		{"3x4", 400, 240, sticky.Micro},
-		{"3x3", 400, 180, sticky.Tiny},
-		{"3x7", 400, 400, sticky.Micro},
+		{"3x4", 370, 240, sticky.Micro},
+		{"3x3", 370, 180, sticky.Tiny},
+		{"3x7", 370, 400, sticky.Micro},
 		{"6x8", 800, 456, sticky.Body},
 	} {
 		if got := RowSize(tc.width, tc.height, sticky, 1, 0); got != tc.want {
@@ -115,22 +123,24 @@ func TestRowSizeNarrowCell(t *testing.T) {
 		width, height int
 		want          float64
 	}{
-		{"3x8", 400, 456, sticky.Micro},
-		{"3x4", 400, 228, sticky.Micro},
+		{"3x8", 370, 456, sticky.Micro},
+		{"3x4", 370, 228, sticky.Micro},
 		{"6x8", 800, 456, sticky.Body},
 		{"body width", 480, 456, sticky.Body},
 		{"below the body width", 479, 456, sticky.Micro},
+		{"micro width", 336, 456, sticky.Micro},
+		{"below the micro width", 335, 456, sticky.Tiny},
 	} {
 		if got := RowSize(tc.width, tc.height, sticky, 1, 0); got != tc.want {
 			t.Errorf("%s: RowSize(%d, %d) = %v, want %v", tc.name, tc.width, tc.height, got, tc.want)
 		}
 	}
 	e1001 := NewScale(27.8, 480)
-	if got := RowSize(400, 480, e1001, 1, 0); got != e1001.Body {
+	if got := RowSize(378, 480, e1001, 1, 0); got != e1001.Body {
 		t.Errorf("e1001 3x8 = %v, want the body role %v", got, e1001.Body)
 	}
 	e1003 := NewScale(50.6, 1404)
-	if got := RowSize(936, 1404, e1003, 1, 0); got != e1003.Body {
+	if got := RowSize(912, 1404, e1003, 1, 0); got != e1003.Body {
 		t.Errorf("e1003 3x8 = %v, want the body role %v", got, e1003.Body)
 	}
 }
