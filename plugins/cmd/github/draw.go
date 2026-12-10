@@ -23,7 +23,6 @@ const (
 	repoMinHeightShare  = 4    // 64 px at a body of 16 px
 	columnMinWidthShare = 1.5  // 24 px at a body of 16 px
 	listMinWidthShare   = 3.75 // 60 px at a body of 16 px
-	listMinHeightShare  = 1.5  // 24 px at a body of 16 px
 )
 
 // repoFits reports whether the cell holds the overview: the title, the three
@@ -38,10 +37,10 @@ func columnFits(width int, base float64) bool {
 	return width >= int(base*columnMinWidthShare)
 }
 
-// listFits reports whether the cell holds the title and meta lines of its
-// rows.
-func listFits(inner image.Rectangle, base float64) bool {
-	return inner.Dx() >= int(base*listMinWidthShare) && inner.Dy() >= int(base*listMinHeightShare)
+// listFits reports whether the cell holds one list row at the display type's
+// row role.
+func listFits(inner image.Rectangle, role float64, rule int) bool {
+	return inner.Dx() >= int(role*listMinWidthShare) && inner.Dy() >= design.RowPitch(role, rule)
 }
 
 // snapshot is what one request draws from. The repository entries are
@@ -311,18 +310,18 @@ type listItem struct {
 // the cell, so a taller cell shows more items.
 func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, header, empty string, items []listItem) error {
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
-	base := max(req.TextPx(w), render.MinSize)
-	if !listFits(inner, base) {
+	role := req.RowPx(w)
+	rule := max(w.Layout.RulePx, 1)
+	if !listFits(inner, role, rule) {
 		return plugin.TooSmall(w)
 	}
-	rule := max(w.Layout.RulePx, 1)
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	if len(items) == 0 {
 		top := design.RowHeader(img, inner, header, scale, rule)
-		if top+int(base) > inner.Max.Y {
+		if top+int(role) > inner.Max.Y {
 			return plugin.TooSmall(w)
 		}
-		render.Text(img, empty, inner.Min.X, top+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		render.Text(img, empty, inner.Min.X, top+int(role), render.Style{Size: role, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 
@@ -336,7 +335,7 @@ func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted
 		rows = append(rows, row)
 	}
 	if design.Rows(img, inner, rows, scale, design.RowOptions{
-		Header: header, Rule: rule, Limit: w.Arg().Int("limit", 0),
+		Header: header, Rule: rule, Role: req.RowPx(w), Limit: w.Arg().Int("limit", 0), Fixed: true,
 	}) == 0 {
 		return plugin.TooSmall(w)
 	}

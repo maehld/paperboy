@@ -31,7 +31,9 @@ type displayFile struct {
 	Size             [2]int          `yaml:"size" json:"size"`
 	GrayLevels       int             `yaml:"gray_levels" json:"gray_levels,omitempty"`
 	PPI              float64         `yaml:"ppi" json:"ppi,omitempty"`
-	TextScale        float64         `yaml:"text_scale,omitempty" json:"text_scale,omitempty"` // factor of the 16 px base text, default 1 (ADR 0208)
+	TextScale        float64         `yaml:"text_scale,omitempty" json:"text_scale,omitempty"`         // factor of the 16 px base text, default 1 (ADR 0208)
+	RowDensity       float64         `yaml:"row_density,omitempty" json:"row_density,omitempty"`       // list rows per 100 base px, default 4 (ADR 0218)
+	ColumnDensity    float64         `yaml:"column_density,omitempty" json:"column_density,omitempty"` // characters per 100 base px, default 6 (ADR 0218)
 	Charset          string          `yaml:"charset" json:"charset,omitempty"`
 	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
 	Power            string          `yaml:"power" json:"power,omitempty"`
@@ -49,6 +51,16 @@ type displayFile struct {
 const (
 	minTextScale = 0.5
 	maxTextScale = 10.0
+)
+
+// Limits of the row and column densities per 100 base pixels (ADR 0218). A row
+// needs room for one line; a character needs a legible width, so the range
+// keeps a typo from emptying a list.
+const (
+	minRowDensity    = 2.0
+	maxRowDensity    = 12.0
+	minColumnDensity = 2.0
+	maxColumnDensity = 20.0
 )
 
 // displayScroll is the marquee timing of a text display (ADR 0118).
@@ -126,6 +138,9 @@ func (f *displayFile) check(name string) error {
 		if f.TextScale != 0 {
 			return fmt.Errorf("display type %s: text_scale only applies to kind image", name)
 		}
+		if f.RowDensity != 0 || f.ColumnDensity != 0 {
+			return fmt.Errorf("display type %s: row_density and column_density only apply to kind image", name)
+		}
 		return nil
 	}
 	// Every image display type has a status bar; an absent key gets the default.
@@ -152,17 +167,19 @@ func (f displayFile) profile() Profile {
 		}
 	}
 	p := Profile{
-		Kind:       f.Kind,
-		Charset:    f.Charset,
-		Width:      f.Size[0],
-		Height:     f.Size[1],
-		Levels:     levels,
-		PPI:        f.PPI,
-		TextScale:  f.TextScale,
-		MinRefresh: f.MinRefresh,
-		Power:      f.Power,
-		Rotation:   f.Rotation,
-		ScrollStep: step,
+		Kind:          f.Kind,
+		Charset:       f.Charset,
+		Width:         f.Size[0],
+		Height:        f.Size[1],
+		Levels:        levels,
+		PPI:           f.PPI,
+		TextScale:     f.TextScale,
+		RowDensity:    f.RowDensity,
+		ColumnDensity: f.ColumnDensity,
+		MinRefresh:    f.MinRefresh,
+		Power:         f.Power,
+		Rotation:      f.Rotation,
+		ScrollStep:    step,
 	}
 	p.Grid = f.Grid
 	if f.Kind != kindText {
@@ -257,6 +274,12 @@ func encodeDisplayFile(f *displayFile) ([]byte, error) {
 	if f.TextScale != 0 {
 		set("text_scale", floatScalar(f.TextScale))
 	}
+	if f.RowDensity != 0 {
+		set("row_density", floatScalar(f.RowDensity))
+	}
+	if f.ColumnDensity != 0 {
+		set("column_density", floatScalar(f.ColumnDensity))
+	}
 	if f.Charset != "" {
 		set("charset", plainScalar(f.Charset))
 	}
@@ -299,17 +322,19 @@ func floatScalar(v float64) *yaml.Node {
 
 // editorDisplayFile is one display type file in the overview of the editor.
 type editorDisplayFile struct {
-	Name      string  `json:"name"`
-	Kind      string  `json:"kind,omitempty"`
-	Size      [2]int  `json:"size"`
-	Gray      int     `json:"gray_levels,omitempty"`
-	PPI       float64 `json:"ppi,omitempty"`
-	TextScale float64 `json:"text_scale,omitempty"`
-	Charset   string  `json:"charset,omitempty"`
-	Power     string  `json:"power,omitempty"`
-	Rotation  int     `json:"rotation,omitempty"`
-	Hash      string  `json:"hash"`
-	Error     string  `json:"error,omitempty"`
+	Name          string  `json:"name"`
+	Kind          string  `json:"kind,omitempty"`
+	Size          [2]int  `json:"size"`
+	Gray          int     `json:"gray_levels,omitempty"`
+	PPI           float64 `json:"ppi,omitempty"`
+	TextScale     float64 `json:"text_scale,omitempty"`
+	RowDensity    float64 `json:"row_density,omitempty"`
+	ColumnDensity float64 `json:"column_density,omitempty"`
+	Charset       string  `json:"charset,omitempty"`
+	Power         string  `json:"power,omitempty"`
+	Rotation      int     `json:"rotation,omitempty"`
+	Hash          string  `json:"hash"`
+	Error         string  `json:"error,omitempty"`
 }
 
 // displayFileList reads the display type files of an instance directory for
@@ -336,6 +361,7 @@ func displayFileList(dir string) ([]editorDisplayFile, error) {
 		}
 		f.Kind, f.Size, f.Gray, f.PPI, f.TextScale, f.Charset, f.Power, f.Rotation =
 			display.Kind, display.Size, display.GrayLevels, display.PPI, display.TextScale, display.Charset, display.Power, display.Rotation
+		f.RowDensity, f.ColumnDensity = display.RowDensity, display.ColumnDensity
 		if err := display.check(name); err != nil {
 			f.Error = shortError(err)
 		} else {

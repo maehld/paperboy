@@ -30,9 +30,9 @@ for the two-level panels:
 | `Title` | 1.25 | widget title, tile value |
 | `Hero` | 2.40–2.80 | the one large value |
 
-The roles mostly follow the page, not the cell height. Two helpers follow the
-cell. A tile label shrinks from `Detail` to `Micro` or `Tiny`. `RowSize`
-selects the list row role from the row area. A tile value never exceeds its role in the display's
+The roles mostly follow the page, not the cell height. One helper follows the
+cell: a tile label shrinks from `Detail` to `Micro` or `Tiny`. The display type
+sets the list row role. A tile value never exceeds its role in the display's
 text scale. It stays above 1.1 times its label; the label shrinks before it
 drops. The hero rule is the starting size of a prominent value. The value may
 grow while every other element stays complete. The delta, the age and the band
@@ -56,28 +56,41 @@ name ([ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)). It also carries
 a tile label on a very short tile, such as the Sticky site tiles. It is not for
 a chart annotation.
 
-`RowSize` selects the row role of a cell. It takes the largest role that keeps
-ten widths of the role. The role must also fit four rows with their meta lines:
-`Body`, then `Micro`, then `Tiny`
-([ADR 0217](../adr/0217-a-list-row-role-follows-the-cell-width.md)). The width
-caps the role. A short cell can reduce it below the cap. More height restores
-the role up to the cap and then adds rows. A narrow or short cell drops one
-role before it shortens every title or shows fewer than four. A cell too short
-for four rows at Tiny shows fewer. `FitRows` fits rows into a height at that role. The shipped
-lists ask for the rows that fit, not for a count. `PlaceRows` distributes the
-rows. Many rows share the cell height. A block with fewer rows keeps its
-natural pitch and centers. The agenda, the birthdays and the departures use
-these helpers ([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
+The display type sets the row role of its lists
+([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
+`row_density` counts list rows per 100 base pixels, 4 by default and 2 to 12.
+`column_density` counts characters per 100 base pixels, 6 by default and 2 to
+20. Base pixels are `text_scale × 16`, capped at 0.12 of the height. The server
+resolves one row role per display type:
+
+```text
+targetPitch = 100 × effective text scale / row_density
+targetWidth = 100 × effective text scale / column_density
+```
+
+It takes the largest of `Body`, `Micro` and `Tiny` whose width and row pitch
+stay within both, and falls back to `Tiny`. The layout carries the role in
+pixels as `row_px`. Every list on one display type uses that role. The cell
+only fits rows: a narrow cell truncates a title, and a short cell shows fewer
+rows. A cell too short for one row answers `ErrTooSmall`. A page and a widget
+cannot set the density; a page style still carries only `divider`. `FitRows`
+fits rows into a height at that role. The shipped lists ask for the rows that
+fit, not for a count. `PlaceRows` distributes the rows. Many rows share the
+cell height. A block with fewer rows keeps its natural pitch and centers. The
+agenda, the birthdays and the departures use these helpers
+([ADR 0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md),
 [ADR 0207](../adr/0207-compact-list-rows-and-value-first-tiles.md)). A list
-row uses the row role of its cell, not one fixed role.
+row uses the role of its display type, not the height of its cell.
 
 `Rows` draws a whole list from `Row` values. It owns the header, the row
 fitting, the columns, the dividers and the truncation. The hierarchy is fixed.
 A group heading uses `Detail`, capped at the row role, and is bold. The primary
 line uses the row role. The meta, summary, note and right detail use `Tiny`.
-The lead and the right column use the row role. A title shrinks to `Micro` when it does not fit;
-the detail and the note drop before the title is shortened. `RowOptions`
-carries the header, the rule, an optional role, a row limit and the rule mode.
+The lead and the right column use the row role. A title ends with an ellipsis at
+the row role. A list that does not set `Fixed` shrinks the title to `Micro`
+first; the detail and the note drop before the title is shortened. `RowOptions`
+carries the header, the rule, the row role, a row limit and the rule mode.
+The plugin passes `layout.row_px` as the role, so a cell cannot choose its own.
 The limit caps the entries. The list lays out the entries it shows. A hidden
 row does not force a size. The limit adds no row count and no text size.
 `Rows` returns the
@@ -107,8 +120,7 @@ absolute values of the audit and their class.
 | Raster pixel floor (armory 160 × 120 and 80 × 80 px of inner area) | deliberate pixel floor | A raster image needs a fixed size where it still reads. The text scale does not change it; the floor applies after the padding. |
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
-| `RowMinRows` (4) | count limit | The smallest row count a list keeps, with the meta lines. A short cell drops the role before it shows fewer rows. |
-| `RowMinUnits` (10 role widths) | scale-relative | A narrow cell drops the role before it shortens every title. The 3-column Sticky row area is about 370 px; at `Body` 48 it is below 480 px, so it uses `Micro`. |
+| `row_density` and `column_density` | display property | They state the list density of a display type in rows or characters per 100 base pixels. They are not a cell threshold ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
@@ -319,11 +331,11 @@ draws no selection, because the tap names the option.
 
 ## What the design language does not change
 
-- The design language stays a Go SDK package. Protocol 11 passes the layout to it.
+- The design language stays a Go SDK package. Protocol 12 passes the layout to it.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
-- The display type's text scale supplies `body_px`, `padding_px` and `rule_px`. Neither a page nor a cell overrides them ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+- The display type's text scale supplies `body_px`, `padding_px` and `rule_px`, and its density supplies `row_px`. Neither a page nor a cell overrides them ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0218](../adr/0218-the-display-type-sets-the-list-density.md)).
 
 ## Decisions
 
@@ -341,6 +353,6 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·
 [0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md) (the graphic scale) ·
 [0216](../adr/0216-list-rows-use-space-for-more-rows.md) (rows use space for more rows) ·
-[0217](../adr/0217-a-list-row-role-follows-the-cell-width.md) (a row role follows the cell width) ·
+[0218](../adr/0218-the-display-type-sets-the-list-density.md) (the display type sets the list density) ·
 [0210](../adr/0210-a-prominent-value-grows-with-its-cell.md) (a prominent value grows with its cell) ·
 [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).

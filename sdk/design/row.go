@@ -24,10 +24,10 @@ const (
 // language; the component owns the hierarchy, the columns, the truncation and
 // the dividers.
 //
-// The primary line uses the row role of the cell. A group heading uses Detail,
-// capped at the row role, and the meta lines use Tiny. A lead column and up to
-// two right columns frame the primary line. The detail of the primary line and
-// the note drop before the title is shortened.
+// The primary line uses the display type's row role. A group heading uses
+// Detail, capped at the row role, and the meta lines use Tiny. A lead column
+// and up to two right columns frame the primary line. The detail of the
+// primary line and the note drop before the title is shortened.
 type Row struct {
 	Heading     bool   // a group heading: Detail, bold, with an optional note
 	Lead        string // a left column: a time, a line or a number
@@ -47,11 +47,11 @@ type Row struct {
 }
 
 // RowOptions configures one list. Header draws a header at Detail with a rule.
-// Role overrides the row role; zero takes RowSize from the cell. Limit caps the
-// entries; zero shows all that fit. The list lays out the entries it shows, so
-// a hidden row does not force a size and the limit adds no row count. Mode
-// selects where the dividers sit. Rule is the width of a divider; zero uses
-// one pixel, and RuleNone removes the dividers.
+// Role is the row role; zero uses the body role. Limit caps the entries; zero
+// shows all that fit. The list lays out the entries it shows, so a hidden row
+// does not force a size and the limit adds no row count. Mode selects where the
+// dividers sit. Rule is the width of a divider; zero uses one pixel, and
+// RuleNone removes the dividers.
 type RowOptions struct {
 	Header string
 	Rule   int
@@ -60,7 +60,7 @@ type RowOptions struct {
 	Mode   RuleMode
 	// Fixed keeps the row role and shortens a long title. A list that drops
 	// optional content first sets it; a list that shrinks the title leaves it
-	// false. The role still drops to fit the cell height.
+	// false. A cell below one row is too small.
 	Fixed bool
 }
 
@@ -140,9 +140,8 @@ func RowHeader(dst *image.Paletted, r image.Rectangle, header string, s Scale, r
 }
 
 // MeasureRows resolves the row style for the rows in r. It shrinks the row
-// role until the widest title fits, unless Fixed is set, and drops the meta
-// lines and then the role until one row fits. It returns false when no row has
-// room.
+// role until the widest title fits, unless Fixed is set. It drops the meta
+// lines; when one row still does not fit at the role, it returns false.
 func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle, bool) {
 	if r.Empty() || len(rows) == 0 {
 		return RowStyle{}, false
@@ -150,14 +149,11 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	rule := max(o.Rule, 1)
 	role := o.Role
 	if role <= 0 {
-		role = RowSize(r.Dx(), r.Dy(), s, rule, rowMetaLines(rows))
+		role = s.Body
 	}
 	st := newRowStyle(r, rows, s, role, rule, !o.Fixed)
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {
 		st.MetaLines--
-	}
-	for st.pitch() > r.Dy() && st.Role > s.Tiny {
-		st = newRowStyle(r, rows, s, max(st.Role-0.5, s.Tiny), rule, !o.Fixed)
 	}
 	if st.pitch() > r.Dy() {
 		return RowStyle{}, false

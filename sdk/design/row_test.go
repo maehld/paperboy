@@ -482,6 +482,21 @@ func TestRowsKeepsTheRowsThatFit(t *testing.T) {
 	}
 }
 
+// TestRowsKeepsTheDisplayRole does not shrink the role for a short cell. A cell
+// below one row is empty, even when a smaller role would fit (ADR 0218).
+func TestRowsKeepsTheDisplayRole(t *testing.T) {
+	s := NewScale(48, 0)
+	rows := []Row{{Title: "One"}, {Title: "Two"}}
+	body := render.NewCanvas(300, 40, 4)
+	if got := Rows(body, body.Rect, rows, s, RowOptions{Role: s.Body}); got != 0 {
+		t.Errorf("body role in a 40 px cell = %d rows, want 0", got)
+	}
+	tiny := render.NewCanvas(300, 40, 4)
+	if got := Rows(tiny, tiny.Rect, rows, s, RowOptions{Role: s.Tiny}); got != 1 {
+		t.Errorf("tiny role in a 40 px cell = %d rows, want 1", got)
+	}
+}
+
 // TestRowsLimitLaysOutTheShownRows caps the entries without letting a hidden
 // row change the layout of the shown rows.
 func TestRowsLimitLaysOutTheShownRows(t *testing.T) {
@@ -500,11 +515,12 @@ func TestRowsLimitLaysOutTheShownRows(t *testing.T) {
 	}
 }
 
-// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the compact row
-// role instead of hiding its rows behind a Detail heading.
+// TestRowsHeadingNeverExceedsTheRowRole caps a day heading at the row role
+// instead of hiding its rows behind a Detail heading (ADR 0218).
 func TestRowsHeadingNeverExceedsTheRowRole(t *testing.T) {
 	s := NewScale(52, 240)
-	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s, RowOptions{})
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 240), []Row{{Heading: true, Title: "Today"}}, s,
+		RowOptions{Role: s.Micro})
 	if !ok {
 		t.Fatal("no style")
 	}

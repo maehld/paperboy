@@ -4,6 +4,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/maehld/paperboy/sdk/design"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
@@ -116,6 +118,64 @@ func TestNumericDividerNeedsFormat5(t *testing.T) {
 	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\nstyle: { divider: 1.5 }\ncells: [{ widget: a/b }]\n"))
 	if err == nil || !strings.Contains(err.Error(), "format 5") {
 		t.Fatalf("numeric divider: %v", err)
+	}
+}
+
+// TestRowDensityResolvesTheRowRole checks the row size of ADR 0218: the
+// display type's row and column densities pick the largest role of Body, Micro
+// and Tiny that fits both the pitch and the width.
+func TestRowDensityResolvesTheRowRole(t *testing.T) {
+	sticky := Display{Width: 800, Height: 480, TextScale: 3}
+	scale := design.NewScale(sticky.textPx(), 0)
+	for _, tc := range []struct {
+		name          string
+		rows, columns float64
+		want          float64
+	}{
+		{"defaults 4 and 6", 0, 0, scale.Body},
+		{"4 rows, 6 columns", 4, 6, scale.Body},
+		{"6 rows, 8 columns", 6, 8, scale.Micro},
+		{"7 rows, 8 columns", 7, 8, scale.Tiny},
+		{"8 rows, 8 columns", 8, 8, scale.Tiny},
+	} {
+		d := sticky
+		d.RowDensity, d.ColumnDensity = tc.rows, tc.columns
+		if got := d.rowPx(); got != tc.want {
+			t.Errorf("%s: row %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// The e1001 and the e1003 keep Body at the default density.
+	for _, tc := range []struct {
+		name   string
+		height int
+		scale  float64
+	}{
+		{"e1001", 480, 125.0 / 72},
+		{"e1003", 1404, 227.0 / 72},
+	} {
+		d := Display{Width: 800, Height: tc.height, TextScale: tc.scale}
+		want := design.NewScale(d.textPx(), 0).Body
+		if got := d.rowPx(); got != want {
+			t.Errorf("%s at default density: row %v, want the body role %v", tc.name, got, want)
+		}
+	}
+}
+
+// TestLayoutCarriesTheRowPx checks that every cell of a page gets the same
+// resolved row size (ADR 0218).
+func TestLayoutCarriesTheRowPx(t *testing.T) {
+	d := Display{Width: 800, Height: 480, TextScale: 3}
+	body := design.NewScale(d.textPx(), 0).Body
+	for _, cell := range [][2]int{{266, 240}, {800, 480}, {133, 60}} {
+		layout := LayoutFor(d, cell[0], cell[1])
+		if layout.RowPx != body {
+			t.Errorf("cell %dx%d: row %v, want %v", cell[0], cell[1], layout.RowPx, body)
+		}
+	}
+	// A denser display type gives a smaller row size in every cell.
+	d.RowDensity, d.ColumnDensity = 8, 8
+	if got := LayoutFor(d, 266, 240).RowPx; got >= body {
+		t.Errorf("dense row %v, want below the body role %v", got, body)
 	}
 }
 

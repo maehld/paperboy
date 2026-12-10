@@ -277,7 +277,7 @@ func TestConfigure(t *testing.T) {
 }
 
 // TestMinimumCellsFollowTheBody pins the former absolute minimums as shares of
-// the body text: 100 × 64 px, a 24 px column and a 60 × 24 px list at a body
+// the body text: 100 × 64 px, a 24 px column and a 60 × 23 px list at a body
 // of 16 px, and twice each at a body of 32 px (ADR 0208).
 func TestMinimumCellsFollowTheBody(t *testing.T) {
 	for _, tc := range []struct {
@@ -287,8 +287,8 @@ func TestMinimumCellsFollowTheBody(t *testing.T) {
 		columnW      int
 		listW, listH int
 	}{
-		{"100 %", 16, 100, 64, 24, 60, 24},
-		{"200 %", 32, 200, 128, 48, 120, 48},
+		{"100 %", 16, 100, 64, 24, 60, 23},
+		{"200 %", 32, 200, 128, 48, 120, 45},
 	} {
 		if !repoFits(image.Rect(0, 0, tc.repoW, tc.repoH), tc.body) {
 			t.Errorf("%s: the overview does not fit %d × %d", tc.name, tc.repoW, tc.repoH)
@@ -305,13 +305,13 @@ func TestMinimumCellsFollowTheBody(t *testing.T) {
 		if columnFits(tc.columnW-1, tc.body) {
 			t.Errorf("%s: a %d px column fits", tc.name, tc.columnW-1)
 		}
-		if !listFits(image.Rect(0, 0, tc.listW, tc.listH), tc.body) {
+		if !listFits(image.Rect(0, 0, tc.listW, tc.listH), tc.body, 1) {
 			t.Errorf("%s: the list does not fit %d × %d", tc.name, tc.listW, tc.listH)
 		}
-		if listFits(image.Rect(0, 0, tc.listW-1, tc.listH), tc.body) {
+		if listFits(image.Rect(0, 0, tc.listW-1, tc.listH), tc.body, 1) {
 			t.Errorf("%s: the list accepted %d px width", tc.name, tc.listW-1)
 		}
-		if listFits(image.Rect(0, 0, tc.listW, tc.listH-1), tc.body) {
+		if listFits(image.Rect(0, 0, tc.listW, tc.listH-1), tc.body, 1) {
 			t.Errorf("%s: the list accepted %d px height", tc.name, tc.listH-1)
 		}
 	}
@@ -431,7 +431,7 @@ func TestLayoutParity(t *testing.T) {
 				t.Error("repo: the commit footer is missing")
 			}
 
-			if !listFits(inner, base) {
+			if !listFits(inner, base, tc.rule) {
 				t.Fatalf("the list branch closed in %v", inner)
 			}
 			list := render.NewCanvas(tc.width, tc.height, 4)
@@ -499,4 +499,72 @@ func hasInkIn(img *image.Paletted, r image.Rectangle) bool {
 		}
 	}
 	return false
+}
+
+// TestListUsesTheDisplayRowRole keeps a long title at the display type's row
+// size and shortens it instead of shrinking the text (ADR 0218).
+func TestListUsesTheDisplayRowRole(t *testing.T) {
+	req := &plugin.Request{Version: plugin.Version, Language: "en"}
+	inner := image.Rect(0, 0, 300, 100).Inset(4)
+	draw := func(role float64) *image.Paletted {
+		img := render.NewCanvas(300, 100, 4)
+		w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: 300, Height: 100},
+			PaddingPx: 4, RulePx: 1, BodyPx: 48, RowPx: role}}
+		items := []listItem{{Title: strings.Repeat("Long title ", 8), Meta: "author"}}
+		if err := renderList(req, w, img, "", "", items); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	small, large := inkBands(draw(33.6), inner), inkBands(draw(48), inner)
+	if len(small) == 0 || len(large) == 0 {
+		t.Fatalf("bands: small %v, large %v", small, large)
+	}
+	if small[0][1] >= large[0][1] {
+		t.Errorf("title ink %d px at 33.6 and %d px at 48, want the larger role", small[0][1], large[0][1])
+	}
+}
+
+// inkBands returns the first row and height of every band of ink rows in r.
+func inkBands(img *image.Paletted, r image.Rectangle) [][2]int {
+	white := uint8(len(img.Palette) - 1)
+	var bands [][2]int
+	start := -1
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		dark := false
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) != white {
+				dark = true
+				break
+			}
+		}
+		if dark && start < 0 {
+			start = y
+		}
+		if !dark && start >= 0 {
+			bands = append(bands, [2]int{start, y - start})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		bands = append(bands, [2]int{start, r.Max.Y - start})
+	}
+	return bands
+}
+
+// TestEmptyListUsesTheDisplayRowRole draws the empty message at the display
+// role, so a dense display fits it in a cell that holds one row (ADR 0218).
+func TestEmptyListUsesTheDisplayRowRole(t *testing.T) {
+	req := &plugin.Request{Version: plugin.Version, Language: "en"}
+	img := render.NewCanvas(300, 46, 4)
+	w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 300, Height: 46},
+		PaddingPx: 4, RulePx: 1, BodyPx: 48, RowPx: 26.4}}
+	if err := renderList(req, w, img, "", "No issues", nil); err != nil {
+		t.Fatalf("empty list: %v", err)
+	}
+	if !hasInk(img) {
+		t.Error("the empty message is missing")
+	}
 }

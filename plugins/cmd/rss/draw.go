@@ -68,12 +68,13 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	if len(list) == 0 {
+		role := req.RowPx(w)
 		top := design.RowHeader(img, inner, header, scale, rule)
-		if top+int(scale.Body) > inner.Max.Y {
+		if top+int(role) > inner.Max.Y {
 			return plugin.TooSmall(w)
 		}
-		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, top+int(scale.Body),
-			render.Style{Size: scale.Body, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, top+int(role),
+			render.Style{Size: role, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 	summaries := w.Arg().Bool("summary", false)
@@ -90,7 +91,7 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		rows = append(rows, row)
 	}
 	if design.Rows(img, inner, rows, scale, design.RowOptions{
-		Header: header, Rule: rule, Limit: w.Arg().Int("limit", 0),
+		Header: header, Rule: rule, Role: req.RowPx(w), Limit: w.Arg().Int("limit", 0), Fixed: true,
 	}) == 0 {
 		return plugin.TooSmall(w)
 	}

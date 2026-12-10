@@ -707,7 +707,7 @@ func TestHostRejectsWrongSizeAndUnknownPlugins(t *testing.T) {
 func TestHostRejectsOtherProtocolVersions(t *testing.T) {
 	for mode, want := range map[string]string{
 		"noversion":  "reports no protocol version",
-		"oldversion": "needs at least 11",
+		"oldversion": "needs at least 12",
 		"ok":         "", // control: the same plugin with the right version works
 	} {
 		f := newFake(t)
@@ -857,7 +857,7 @@ func TestHostIgnoresUnusableState(t *testing.T) {
 func TestHostAcceptsNewerProtocol(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("newer"))
-	// A newer plugin is accepted; version 11 is the floor (ADR 0081).
+	// A newer plugin is accepted; version 12 is the floor (ADR 0081).
 	if out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5))); out[0].Err != nil {
 		t.Fatalf("a newer protocol must run: %v", out[0].Err)
 	}
@@ -867,7 +867,7 @@ func TestHostRejectsProtocolBelowTheCut(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("oldversion"))
 	out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5)))
-	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 11") {
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 12") {
 		t.Fatalf("protocol 10 must be refused: %+v", out[0])
 	}
 }

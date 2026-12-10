@@ -65,6 +65,11 @@ removes the old point fields, keeps the text pixels and clamps the converted
 `style.divider: true` draws the lines between cells at `rule_px`; a
 numeric divider becomes `true` only when it is positive.
 
+A page and a cell cannot set the list density either. The display type's
+`row_density` and `column_density` choose one row role for its lists
+([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). A page
+style still carries only `divider`.
+
 A widget declares its sizes as spans of the 6 × 8 reference grid, so an author places cells without knowing the panel. That reference grid is a fraction vocabulary, not a density. A span of 3 × 4 means half the width and half the height, and the shipped plugins use halves and quarters.
 
 The page's own grid divides the pixels outside the status bar. It is independent of the reference grid. The editor maps a declared span onto it. Half the width then stays half the width on a page with 8 × 6 or 10 × 6 cells. A display type names the grid a new page starts with ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). The page file keeps its own grid afterwards.

@@ -559,6 +559,28 @@ func TestFeedMetaLineFollowsTheBody(t *testing.T) {
 	}
 }
 
+// TestFeedUsesTheDisplayRowRole keeps a long title at the display type's row
+// size and shortens it instead of shrinking the text (ADR 0218).
+func TestFeedUsesTheDisplayRowRole(t *testing.T) {
+	p := testPlugin(t)
+	inner := image.Rect(0, 0, 300, 200).Inset(4)
+	draw := func(role float64) *image.Paletted {
+		return renderWidget(t, p, plugin.WidgetRequest{
+			Widget: "feed",
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 300, Height: 200},
+				PaddingPx: 4, RulePx: 1, BodyPx: 48, RowPx: role},
+			Args: map[string]any{"feed": "all", "limit": 1, "time": "none"},
+		}, 300, 200, 4)
+	}
+	small, large := inkBands(draw(33.6), inner), inkBands(draw(48), inner)
+	if len(small) == 0 || len(large) == 0 {
+		t.Fatalf("bands: small %v, large %v", small, large)
+	}
+	if small[0][1] >= large[0][1] {
+		t.Errorf("title ink %d px at 33.6 and %d px at 48, want the larger role", small[0][1], large[0][1])
+	}
+}
+
 // TestHeadlineFourLinesAt189 renders a real headline cell at 100 % and 200 %.
 // The 100 % cell is 197 px high with 4 px padding, so 189 px remain; at 200 %
 // it is 394 px with 9 px padding, so 376 px remain. The meta line leaves 175

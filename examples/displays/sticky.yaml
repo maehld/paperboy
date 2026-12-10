@@ -4,6 +4,8 @@ size: [800, 480]
 gray_levels: 4
 ppi: 236          # 800 px / 86 mm
 # text_scale defaults to 1.0 (100 %); the display editor suggests ppi / 72.
+# row_density: 4     # optional: list rows per 100 base pixels, 2-12 (default 4)
+# column_density: 6  # optional: characters per 100 base pixels, 2-20 (default 6)
 status_bar:
   height: 24
   temperature: true

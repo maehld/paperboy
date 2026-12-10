@@ -26,8 +26,8 @@
 
   function empty(kind) {
     return kind === 'text'
-      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, text_scale: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
-      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, text_scale: 1, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
+      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, text_scale: 0, row_density: 0, column_density: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
+      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, text_scale: 1, row_density: 4, column_density: 6, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
   }
 
   // ---- status ----
@@ -111,6 +111,8 @@
     el('height').value = d.size ? d.size[1] : '';
     el('gray').value = String(d.gray_levels === 4 || d.gray_levels === 16 ? d.gray_levels : 1);
     el('ppi').value = d.ppi || '';
+    el('row-density').value = densityOf('row_density', 4);
+    el('column-density').value = densityOf('column_density', 6);
     el('charset').value = d.charset || 'utf8';
     el('min_refresh').value = d.min_refresh || '';
     el('power').value = d.power || '';
@@ -227,6 +229,38 @@
       updateTextScale(false);
       changed();
     });
+  }
+
+  // ---- row density ----
+  //
+  // The display type stores how many list rows and characters fit 100 base
+  // pixels. The page resolves one row role from them, so an agenda and a
+  // departures widget in the same cell draw the same rows (ADR 0218). The
+  // defaults are 4 rows and 6 characters.
+
+  const minRowDensity = 2;
+  const maxRowDensity = 12;
+  const minColumnDensity = 2;
+  const maxColumnDensity = 20;
+
+  function densityOf(key, fallback) {
+    const v = Number(state.display[key]);
+    return v > 0 ? v : fallback;
+  }
+
+  function onDensity() {
+    for (const [id, key] of [
+      ['row-density', 'row_density'],
+      ['column-density', 'column_density'],
+    ]) {
+      el(id).addEventListener('input', () => {
+        if (state.readOnly) return;
+        const v = Number(el(id).value);
+        if (!(v > 0)) return;
+        state.display[key] = v;
+        changed();
+      });
+    }
   }
 
   // ---- grid ----
@@ -420,6 +454,8 @@
       if (d.gray_levels) out.gray_levels = Number(d.gray_levels);
       if (d.ppi) out.ppi = Number(d.ppi);
       out.text_scale = textScaleOf();
+      out.row_density = Number(d.row_density) || 4;
+      out.column_density = Number(d.column_density) || 6;
       if (d.rotation) out.rotation = Number(d.rotation);
       if (d.grid && d.grid[0] > 0 && d.grid[1] > 0) out.grid = [Number(d.grid[0]), Number(d.grid[1])];
       out.status_bar = statusBarOut(d.status_bar || { height: 24, clock: 'time' });
@@ -437,6 +473,8 @@
     d.gray_levels = d.gray_levels === 4 || d.gray_levels === 16 ? d.gray_levels : 1;
     d.ppi = Number(d.ppi) || 0;
     d.text_scale = d.kind === 'text' ? 0 : Number(d.text_scale) || 1;
+    d.row_density = d.kind === 'text' ? 0 : Number(d.row_density) || 4;
+    d.column_density = d.kind === 'text' ? 0 : Number(d.column_density) || 6;
     d.charset = d.charset || '';
     d.min_refresh = d.min_refresh || '';
     d.power = d.power || '';
@@ -758,6 +796,14 @@
       if (scale < minTextScale) {
         return 'text_scale ' + round2(scale) + ' is below ' + minTextScale;
       }
+      const rows = Number(d.row_density) || 4;
+      if (rows < minRowDensity || rows > maxRowDensity) {
+        return 'row_density ' + round2(rows) + ' is outside ' + minRowDensity + '–' + maxRowDensity;
+      }
+      const columns = Number(d.column_density) || 6;
+      if (columns < minColumnDensity || columns > maxColumnDensity) {
+        return 'column_density ' + round2(columns) + ' is outside ' + minColumnDensity + '–' + maxColumnDensity;
+      }
       if (d.grid && d.grid[0] > 0 && (d.grid[0] > 80 || d.grid[1] > 80)) {
         return 'the grid is at most 80 × 80 cells';
       }
@@ -891,6 +937,7 @@
   onPPI();
   onCalculators();
   onTextScale();
+  onDensity();
   onGrid();
   onStatusBar();
   window.addEventListener('beforeunload', (e) => {

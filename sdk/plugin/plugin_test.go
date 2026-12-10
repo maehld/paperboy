@@ -303,7 +303,7 @@ func (actionOptionsFewer) ActionOptions(*Request) ([]ActionOptions, error) {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 11 {
+	if Version != 12 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }

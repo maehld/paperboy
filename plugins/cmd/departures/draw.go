@@ -48,13 +48,15 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 
-	// limit caps the entries; the cell decides the row role and the count.
+	// limit caps the entries; the display type's row role and the cell decide
+	// the count.
 	limit := max(w.Arg().Int("limit", 0), 0)
-	role := design.RowSize(area.Dx(), area.Dy(), scale, rule, 0)
-	visible, size := design.FitRows(area.Dy(), 0, role, rule)
-	if visible < 1 {
+	role := req.RowPx(w)
+	pitch := design.RowPitch(role, rule)
+	if area.Dy() < pitch {
 		return plugin.TooSmall(w)
 	}
+	visible, size := area.Dy()/pitch, role
 	// Only the rows that fit take part: a long name below the fold must not
 	// drop the delay or the locality of the visible rows.
 	deps := v.list

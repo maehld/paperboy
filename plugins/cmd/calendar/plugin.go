@@ -530,14 +530,15 @@ func (p *calendarPlugin) birthdayAge(e parsedEvent) (int, bool) {
 func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	rule := max(w.Layout.RulePx, 1)
 	area := img.Rect.Inset(w.Layout.PaddingPx)
-	// The rows fill the cell at the row role. More height shows more rows; no
-	// argument forces a count (ADR 0216).
-	scale := design.NewScale(req.TextPx(w), area.Dy())
-	role := design.RowSize(area.Dx(), area.Dy(), scale, rule, 0)
-	rows, size := design.FitRows(area.Dy(), 0, role, rule)
-	if area.Empty() || rows < 1 {
+	// The rows fill the cell at the display type's row role. More height shows
+	// more rows; no argument forces a count (ADR 0216, 0218).
+	role := req.RowPx(w)
+	pitch := design.RowPitch(role, rule)
+	if area.Empty() || area.Dy() < pitch {
 		return plugin.TooSmall(w)
 	}
+	scale := design.NewScale(req.TextPx(w), area.Dy())
+	rows, size := area.Dy()/pitch, role
 
 	opts, err := p.widgetArgs(w, rows > 1)
 	if err != nil {
