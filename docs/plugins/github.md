@@ -59,11 +59,6 @@ ended with `failure`, `timed_out`, `startup_failure` or `action_required`. A
 cancelled or skipped run does not count. The plugin reads the latest 50 runs of
 all branches.
 
-## List widgets
-
-The `issues`, `pulls`, `runs` and `commits` widgets draw no dividers between
-rows. The bold title and the meta line separate the entries.
-
 ## Widget `repo`
 
 The open issues, the open pull requests, the failed workflows and the newest
@@ -72,6 +67,11 @@ commit.
 | Arg | Description |
 |---|---|
 | `repo` | A configured name, or `all` (default) for the sum and the newest commit of every repository |
+
+## List widgets
+
+The `issues`, `pulls`, `runs` and `commits` widgets draw no dividers between
+rows. The bold title and the meta line separate the entries.
 
 ## Widget `issues`
 
