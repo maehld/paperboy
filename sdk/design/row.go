@@ -183,14 +183,18 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 	strike := row.Strike || (row.Muted && levels < 4)
 
 	titleH := int(st.Role * 0.95)
-	metaStep := int(st.Meta * 1.5)
+	metaStep := rowMetaStep(st.Meta)
 	metaLines := st.MetaLines
-	if metaStep > 0 && box.Dy() > titleH {
-		metaLines = min(metaLines, (box.Dy()-titleH)/metaStep)
+	room := box.Dy() - titleH - rowMetaAir(st.Role)
+	if metaStep > 0 && room >= metaStep {
+		metaLines = min(metaLines, room/metaStep)
 	} else {
 		metaLines = 0
 	}
 	contentH := titleH + metaLines*metaStep
+	if metaLines > 0 {
+		contentH += rowMetaAir(st.Role)
+	}
 	top := box.Min.Y + max((box.Dy()-contentH)/2, 0)
 	baseline := top + titleH
 
@@ -413,8 +417,8 @@ func (st RowStyle) TitleWidth(width int) int {
 }
 
 // Pitch is the natural height of one row: the primary line, the meta lines
-// and a divider. A plugin that owns its layout gives every row box at least
-// this height.
+// with their air and a divider. A plugin that owns its layout gives every row
+// box at least this height.
 func (st RowStyle) Pitch() int { return st.pitch() }
 
 // pitch is the natural height of one row.

@@ -103,7 +103,9 @@ right columns keep their measured width while the primary line keeps three row
 heights.
 A header uses `Detail` bold. A muted row uses the secondary ink; on a one-bit
 panel it strikes the title, also on a group heading. A rule of zero draws one
-pixel; `RuleNone` removes the dividers.
+pixel; `RuleNone` removes the dividers. The meta line stays with its title. A
+row with meta lines keeps air of 0.2 × the row role below the last one, also
+without a divider ([ADR 0220](../adr/0220-a-list-row-keeps-its-meta-line-with-its-title.md)).
 
 ## Tokens and thresholds
 
@@ -121,6 +123,7 @@ absolute values of the audit and their class.
 | `evcc/flow` floor (cards, hub, links, card line, charger rows) | panel-relative | The graphic scale sizes the diagram, so the floor is a pixel measure of its own geometry, not a body share. A cell below it cannot hold the cards, the hub, a card line or a charger row. |
 | `evcc/balance` floor (header, total, row boxes, widest label) | measured | The table is text. Its height holds the header, the total and one row box per row at `render.MinSize` plus the rules. Its width holds the icon, the widest label, its value and the gaps at that floor. |
 | `row_density` and `column_density` | display property | They state the list density of a display type in rows or characters per 100 base pixels. They are not a cell threshold ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). |
+| `rowMetaAirShare` (0.2 × the row role, at least 1 px) | scale-relative | The air below the last meta line keeps the gray group with its title and off the next entry ([ADR 0220](../adr/0220-a-list-row-keeps-its-meta-line-with-its-title.md)). |
 | `Pen.Hairline` (1 px), `Pen.Frame` (2 × `Rule`) | deliberate token | The line tokens of ADR 0208. The page rule sets the width, not the cell. |
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
