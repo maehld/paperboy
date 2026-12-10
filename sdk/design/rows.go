@@ -28,12 +28,27 @@ func RowPx(s Scale, targetPitch, targetWidth float64, rule int) float64 {
 	return s.Tiny
 }
 
+// rowMetaLead is the baseline distance of one meta line in meta sizes.
+const rowMetaLead = 1.5
+
+// rowMetaAirShare is the air below the last meta line as a share of the row
+// role. It separates the meta group from the next row.
+const rowMetaAirShare = 0.2
+
+// rowMetaStep is the baseline distance of one meta line.
+func rowMetaStep(meta float64) int { return int(meta * rowMetaLead) }
+
+// rowMetaAir is the air below the last meta line of a row.
+func rowMetaAir(role float64) int { return max(int(role*rowMetaAirShare), 1) }
+
 // rowPitch returns the pitch of a row with this role and its meta lines. It
 // matches RowStyle.pitch.
 func rowPitch(role, meta float64, rule, metaLines int) int {
 	titleH := int(role * 0.95)
-	metaStep := int(meta * 1.5)
-	content := titleH + metaLines*metaStep + max(rule, 0)
+	content := titleH + metaLines*rowMetaStep(meta) + max(rule, 0)
+	if metaLines > 0 {
+		content += rowMetaAir(role)
+	}
 	return max(RowPitch(role, rule), content)
 }
 

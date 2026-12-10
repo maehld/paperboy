@@ -121,6 +121,29 @@ func TestRowsMetaFollowsTheBody(t *testing.T) {
 	}
 }
 
+// TestRowsMetaKeepsItsGroup keeps the meta line closer to its own title than
+// to the next title, also without a divider.
+func TestRowsMetaKeepsItsGroup(t *testing.T) {
+	s := NewScale(16, 200)
+	img := render.NewCanvas(400, 200, 4)
+	rows := []Row{
+		{Title: "One", Meta: "first"},
+		{Title: "Two", Meta: "second"},
+	}
+	if got := Rows(img, img.Rect, rows, s, RowOptions{Rule: 1, Mode: RuleNone}); got != 2 {
+		t.Fatalf("Rows = %d, want 2", got)
+	}
+	bands := rowBands(img, img.Rect)
+	if len(bands) != 4 {
+		t.Fatalf("%d ink bands, want two titles and two meta lines: %v", len(bands), bands)
+	}
+	belowTitle := bands[1][0] - (bands[0][0] + bands[0][1])
+	belowMeta := bands[2][0] - (bands[1][0] + bands[1][1])
+	if belowMeta <= belowTitle {
+		t.Errorf("meta has %d px to the title and %d px to the next title, want more air below", belowTitle, belowMeta)
+	}
+}
+
 func TestRowsShrinksLongTitles(t *testing.T) {
 	s := NewScale(20, 400)
 	rows := []Row{{Title: strings.Repeat("Bundestag ", 12), TitleBold: true}}
