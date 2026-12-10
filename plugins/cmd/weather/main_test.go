@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -443,17 +445,18 @@ func TestRenderWidgets(t *testing.T) {
 }
 
 // The moon keeps its former minimums at a body of 16 px, so the 100 % output
-// stays the same, and doubles them at 32 px. The sun takes its gate from the
-// arc, so its span, rise and glyph floor stay fixed.
+// stays the same, and doubles them at 32 px. The sun follows the body text with
+// its chart minimum, header share and one-bit row steps; only its glyph floor
+// stays a fixed token.
 func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		body float64
-		mark int
-		ink  int
+		name           string
+		body           float64
+		mark, ink      int
+		chartW, chartH int
 	}{
-		{"100 %", 16, 8, 2},
-		{"200 %", 32, 16, 4},
+		{"100 %", 16, 8, 2, 32, 12},
+		{"200 %", 32, 16, 4, 64, 24},
 	} {
 		for _, share := range []struct {
 			name  string
@@ -469,6 +472,12 @@ func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 		if got := bodyPx(tc.body, inkShare); got != tc.ink {
 			t.Errorf("ink token at %s = %d, want %d", tc.name, got, tc.ink)
 		}
+		if got := bodyPx(tc.body, sunChartWidthShare); got != tc.chartW {
+			t.Errorf("sun chart width at %s = %d, want %d", tc.name, got, tc.chartW)
+		}
+		if got := bodyPx(tc.body, sunChartHeightShare); got != tc.chartH {
+			t.Errorf("sun chart height at %s = %d, want %d", tc.name, got, tc.chartH)
+		}
 	}
 	for _, tc := range []struct {
 		name string
@@ -476,11 +485,23 @@ func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 		want int
 	}{
 		{"sun glyph floor", sunGlyphPx, 8},
-		{"sun arc span", sunArcSpanPx, 8},
-		{"sun arc rise", sunArcHeightPx, 4},
+		{"sun day row step", sunDayStep, 4},
+		{"sun night row step", sunNightStep, 2},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s = %d, want %d", tc.name, tc.got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		got  float64
+		want float64
+	}{
+		{"sun horizon share", sunHorizonShare, 0.55},
+		{"sun header share", sunHeaderShare, 0.18},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
 		}
 	}
 	// A gap follows the text size and never drops below the ink token. Both
@@ -501,9 +522,9 @@ func TestSunMoonMinimumsFollowTheBody(t *testing.T) {
 	}
 }
 
-// The sun takes its gate from the arc, so a narrow or short cell answers
-// ErrTooSmall at both scales. The moon keeps a gap that doubles with the body,
-// so both cells draw.
+// The sun gates on the chart, so a cell narrower than two body widths or
+// shorter than three quarters of a body height answers ErrTooSmall at both
+// scales. The moon keeps a gap that doubles with the body, so both cells draw.
 func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 	base := serve(t, testPayload(t), http.StatusOK)
 	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
@@ -525,12 +546,12 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 		pad, rule     int
 		body          float64
 	}{
-		// No drawable span: the glyphs and their times leave no arc width.
-		{"sun span at 100 %", "sun", 30, 60, 4, 1, 16},
-		{"sun span at 200 %", "sun", 60, 120, 8, 2, 32},
-		// No drawable rise: the label and the times leave no arc height.
-		{"sun rise at 100 %", "sun", 800, 16, 4, 1, 16},
-		{"sun rise at 200 %", "sun", 1600, 32, 8, 2, 32},
+		// The plot is narrower than two body widths.
+		{"sun width at 100 %", "sun", 30, 60, 4, 1, 16},
+		{"sun width at 200 %", "sun", 60, 120, 8, 2, 32},
+		// The curve is shorter than three quarters of a body height.
+		{"sun curve at 100 %", "sun", 100, 30, 4, 1, 16},
+		{"sun height at 100 %", "sun", 800, 16, 4, 1, 16},
 	} {
 		wr := plugin.WidgetRequest{Widget: tc.widget, Layout: plugin.Layout{
 			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
@@ -544,8 +565,8 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 		}
 	}
 
-	// The former body-share gate rejected these cells. The fixed arc limits
-	// let both draw, so they pin the drawing branch at 100 % and 200 %.
+	// The chart gate accepts these cells at both scales, so they pin the
+	// drawing branch at 100 % and 200 %.
 	for _, tc := range []struct {
 		name          string
 		width, height int
@@ -593,8 +614,9 @@ func TestSunAndMoonBoundariesFollowTheBody(t *testing.T) {
 }
 
 // The Sticky's 800 x 114 cell at text_scale 3.28 has a body of 52.48 px and an
-// inner height of 84 px. The label and the times yield to the arc instead of
-// the widget answering ErrTooSmall, and the arc keeps its drawable span.
+// inner height of 84 px. The header stays at the top, the chart keeps a
+// drawable plot, and the two fills stay apart instead of the widget answering
+// ErrTooSmall.
 func TestSunDrawsOnTheStickyCell(t *testing.T) {
 	base := serve(t, testPayload(t), http.StatusOK)
 	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
@@ -620,51 +642,417 @@ func TestSunDrawsOnTheStickyCell(t *testing.T) {
 	if err := p.Render(req, wr, img); err != nil {
 		t.Fatalf("sun at 800 x 114 with text_scale 3.28: %v", err)
 	}
-	// The label sits above the arc, the two glyphs over the arc ends and the
-	// two local times below the glyphs.
+	bodySize := 16 * 3.28
+	rect := image.Rect(0, 0, width, height).Inset(15)
+	span, ok := sunCurveSpan(p, rect, bodySize)
+	if !ok {
+		t.Fatal("the Sticky has no marker size")
+	}
+	if span < bodyPx(bodySize, sunChartHeightShare) {
+		t.Errorf("the Sticky curve span is %d, want at least %d", span, bodyPx(bodySize, sunChartHeightShare))
+	}
+	rise, set, _ := p.sunTimes()
+	header := sunHeaderLayout(rect, bodySize, design.NewScale(bodySize, rect.Dy()), rise, set, p.daylightText(set.Sub(rise)))
+	if !header.ok {
+		t.Error("the Sticky lost its header")
+	}
+	sunH, plotTop := sunChartTop(rect, bodySize, header)
+	x := sunX(rect, sunMinute(req.Now.In(p.loc)))
+	if inkIn(img, image.Rect(x-sunH, plotTop, x+sunH+1, plotTop+sunH)) == 0 {
+		t.Error("the Sticky lost its day marker")
+	}
+	// The header sits at the top. The fills and the curve share the body.
 	bands := []struct {
 		name string
 		rect image.Rectangle
 	}{
-		{"daylight label", image.Rect(0, 0, width, height/4)},
-		{"arc", image.Rect(width/4, height*2/5, width*3/4, height/2)},
-		{"left glyph", image.Rect(0, height/2, width/4, height*3/4)},
-		{"right glyph", image.Rect(width*3/4, height/2, width, height*3/4)},
-		{"left time", image.Rect(0, height*3/4, width/4, height)},
-		{"right time", image.Rect(width*3/4, height*3/4, width, height)},
+		{"header", image.Rect(0, 0, width, height/4)},
+		{"chart", image.Rect(0, height/4, width, height)},
 	}
 	for _, band := range bands {
 		if inkIn(img, band.rect) == 0 {
 			t.Errorf("the %s is missing", band.name)
 		}
 	}
+	chart := image.Rect(0, height/4, width, height)
+	if toneIn(img, chart, render.LightGray) == 0 {
+		t.Error("the day fill is missing")
+	}
+	if toneIn(img, chart, render.DarkGray) == 0 {
+		t.Error("the night fill is missing")
+	}
 }
 
-// The arc needs a span and a rise that still draw. Both are structural limits:
-// one pixel less answers ErrTooSmall.
-func TestSunArcNeedsADrawableSpanAndRise(t *testing.T) {
+// Four or more gray levels fill the day area light and the night area dark. A
+// one-bit panel fills the day with one black row in four and the night with one
+// in two.
+func TestSunFillsTheDayAndNightAreas(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 22:00 local keeps the now sun out of the day area.
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 20, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	draw := func(levels int) *image.Paletted {
+		img := render.NewCanvas(800, 120, levels)
+		wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: 800, Height: 120},
+			BodyPx:    16,
+			PaddingPx: 8,
+			RulePx:    1,
+		}}
+		if err := p.Render(req, wr, img); err != nil {
+			t.Fatalf("sun with %d levels: %v", levels, err)
+		}
+		return img
+	}
+
+	gray := draw(4)
+	horizon := sunHorizonRow(gray, 8)
+	if horizon < 0 {
+		t.Fatal("the horizon line is missing")
+	}
+	if toneIn(gray, image.Rect(8, 0, 792, horizon), render.LightGray) == 0 {
+		t.Error("the day area has no light gray")
+	}
+	if toneIn(gray, image.Rect(8, horizon+1, 792, 112), render.DarkGray) == 0 {
+		t.Error("the night area has no dark gray")
+	}
+
+	one := draw(2)
+	horizon = sunHorizonRow(one, 8)
+	if horizon < 0 {
+		t.Fatal("the one-bit horizon line is missing")
+	}
+	// The middle column is deep in the day fill.
+	x := 8 + (791-8)/2
+	curve := -1
+	for y := 120 / 4; y < horizon; y++ {
+		if int(one.ColorIndexAt(x, y)) == 0 {
+			curve = y
+			break
+		}
+	}
+	if curve < 0 {
+		t.Fatalf("the day curve is missing at x %d", x)
+	}
+	for y := curve + sunDayStep; y+sunDayStep <= horizon-2; y++ {
+		if n := sunBlackRows(one, x, y, sunDayStep); n != 1 {
+			t.Fatalf("the day fill has %d black rows in %d at x %d, want 1", n, sunDayStep, x)
+		}
+	}
+	// The left edge is deep in the night fill.
+	x = 9
+	last := horizon
+	for y := horizon + 1; y < 112; y++ {
+		if int(one.ColorIndexAt(x, y)) == 0 {
+			last = y
+		}
+	}
+	if last == horizon {
+		t.Fatalf("the night curve is missing at x %d", x)
+	}
+	for y := horizon + 3; y+sunNightStep <= last-1; y++ {
+		if n := sunBlackRows(one, x, y, sunNightStep); n != 1 {
+			t.Fatalf("the night fill has %d black rows in %d at x %d, want 1", n, sunNightStep, x)
+		}
+	}
+}
+
+// The header centres the sunrise glyph on the digits of its time. Their ink
+// covers the same rows; the glyph is one pixel taller at most.
+func TestSunHeaderGlyphAlignsWithTheTimes(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	rise, set, _ := p.sunTimes()
+	body := 16.0
+	rect := image.Rect(8, 8, 792, 112)
+	header := sunHeaderLayout(rect, body, design.NewScale(body, rect.Dy()), rise, set, p.daylightText(set.Sub(rise)))
+	if !header.ok {
+		t.Fatal("the header dropped on an 800 x 120 cell")
+	}
+
+	img := render.NewCanvas(800, 120, 4)
+	wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 800, Height: 120},
+		BodyPx:    body,
+		PaddingPx: 8,
+		RulePx:    1,
+	}}
+	if err := p.Render(req, wr, img); err != nil {
+		t.Fatal(err)
+	}
+	text := rise.Format("15:04")
+	textW := render.Measure(text, float64(header.size), false)
+	glyph, okGlyph := inkBoxIn(img, image.Rect(rect.Min.X, header.iconTop, rect.Min.X+header.glyphH, header.iconTop+header.glyphH))
+	timeBox, okTime := inkBoxIn(img, image.Rect(rect.Min.X+header.glyphH+header.gap, 0,
+		rect.Min.X+header.glyphH+header.gap+textW, max(header.baseline+header.size, header.iconTop+header.glyphH)+2))
+	if !okGlyph || !okTime {
+		t.Fatalf("glyph %v or time %v drew nothing", glyph, timeBox)
+	}
+	if d := abs(glyph.Min.Y - timeBox.Min.Y); d > 1 {
+		t.Errorf("glyph top %d, time top %d: differ by %d", glyph.Min.Y, timeBox.Min.Y, d)
+	}
+	if d := abs(glyph.Max.Y - timeBox.Max.Y); d > 1 {
+		t.Errorf("glyph bottom %d, time bottom %d: differ by %d", glyph.Max.Y, timeBox.Max.Y, d)
+	}
+}
+
+// The markers sit in the white area outside the filled curve: the sun above
+// the day curve, the moon below the night curve. The curve stays visible, and
+// a small cell keeps the marker inside the canvas.
+func TestSunMarkersSitOutsideTheCurve(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type geometry struct {
+		b                    image.Rectangle
+		sunH, gap, plotTop   int
+		top, horizon, bottom int
+		x, y                 int
+	}
+	weatherAt := func(now time.Time) *weather {
+		req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin", Now: now}
+		return &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	}
+	measure := func(p *weather, now time.Time, width, height, pad int) geometry {
+		rect := image.Rect(0, 0, width, height).Inset(pad)
+		body := 16.0
+		rise, set, _ := p.sunTimes()
+		local := now.In(p.loc)
+		label := p.daylightText(set.Sub(rise))
+		if local.Before(rise) || local.After(set) {
+			label = p.t("Nacht", "Night")
+		}
+		header := sunHeaderLayout(rect, body, design.NewScale(body, rect.Dy()), rise, set, label)
+		sunH, plotTop := sunChartTop(rect, body, header)
+		gap := markerGap(sunH)
+		top, bottom := plotTop+sunH+gap, rect.Max.Y-1-sunH-gap
+		horizon := top + int(math.Round(float64(bottom-top)*sunHorizonShare))
+		minutes := sunMinute(local)
+		x := min(max(sunX(rect, minutes), rect.Min.X+sunH/2), rect.Max.X-1-sunH/2)
+		y := sunY(sunAltitude(minutes, sunMinute(rise), sunMinute(set)), top, horizon, bottom)
+		return geometry{rect, sunH, gap, plotTop, top, horizon, bottom, x, y}
+	}
+	draw := func(p *weather, width, height, pad, levels int) *image.Paletted {
+		img := render.NewCanvas(width, height, levels)
+		wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: width, Height: height},
+			BodyPx:    16,
+			PaddingPx: pad,
+			RulePx:    1,
+		}}
+		if err := p.Render(p.req, wr, img); err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+
+	// 11:00 local is the apex of the day curve.
+	dayNow := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
+	p := weatherAt(dayNow)
+	img := draw(p, 800, 120, 8, 4)
+	g := measure(p, dayNow, 800, 120, 8)
+	sun, ok := inkBoxIn(img, image.Rect(g.x-g.sunH, g.plotTop, g.x+g.sunH+1, g.y))
+	if !ok {
+		t.Fatal("the day marker is missing")
+	}
+	if sun.Max.Y > g.y-g.gap {
+		t.Errorf("the sun ink ends at %d, want above the curve at %d", sun.Max.Y, g.y)
+	}
+	if img.ColorIndexAt(g.x, g.y) != 0 {
+		t.Error("the day marker erased the curve at now")
+	}
+
+	// 22:49 local puts the moon below the night curve.
+	nightNow := time.Date(2026, 10, 22, 20, 49, 0, 0, time.UTC)
+	p = weatherAt(nightNow)
+	img = draw(p, 800, 120, 8, 4)
+	g = measure(p, nightNow, 800, 120, 8)
+	moon, ok := inkBoxIn(img, image.Rect(g.x-g.sunH, g.y+1, g.x+g.sunH+1, g.b.Max.Y))
+	if !ok {
+		t.Fatal("the night marker is missing")
+	}
+	if moon.Min.Y < g.y+g.gap {
+		t.Errorf("the moon ink starts at %d, want below the curve at %d", moon.Min.Y, g.y)
+	}
+	if c := img.Palette[img.ColorIndexAt(g.x, g.y-1)]; c != render.DarkGray {
+		t.Errorf("the band above the night curve is %v, want dark gray", c)
+	}
+	if idx := int(img.ColorIndexAt(g.x+g.sunH, g.y+g.gap+g.sunH/2)); idx != len(img.Palette)-1 {
+		t.Error("the night marker does not sit on white")
+	}
+
+	// The small cell keeps the day marker complete and inside the canvas.
+	p = weatherAt(dayNow)
+	img = draw(p, 50, 42, 4, 4)
+	g = measure(p, dayNow, 50, 42, 4)
+	sun, ok = inkBoxIn(img, image.Rect(g.b.Min.X, g.plotTop, g.b.Max.X, g.y))
+	if !ok {
+		t.Fatal("the small cell has no day marker")
+	}
+	if sun.Min.X <= g.b.Min.X || sun.Max.X >= g.b.Max.X || sun.Min.Y < g.b.Min.Y || sun.Max.Y > g.y-g.gap {
+		t.Errorf("the small cell clips the day marker: %v in %v", sun, g.b)
+	}
+}
+
+// The header keeps its type down to the readability floor and drops when even
+// that size cannot hold the times, the glyphs and the centre label.
+func TestSunHeaderLayoutShrinksAndDrops(t *testing.T) {
+	rise := time.Date(2026, 10, 22, 6, 0, 0, 0, time.Local)
+	set := time.Date(2026, 10, 22, 16, 0, 0, 0, time.Local)
 	for _, tc := range []struct {
-		name              string
-		x0, x1, top, base int
-		want              bool
+		name string
+		rect image.Rectangle
+		ok   bool
+		size int // 0 means any size above render.MinSize
 	}{
-		{"exact span and rise", 0, 8, 0, 4, true},
-		{"wider", 0, 9, 0, 4, true},
-		{"higher", 0, 8, 0, 5, true},
-		{"one pixel too narrow", 0, 7, 0, 4, false},
-		{"one pixel too flat", 0, 8, 0, 3, false},
-		{"inverted", 8, 0, 4, 0, false},
+		{"drops", image.Rect(0, 0, 50, 42), false, 0},
+		{"keeps", image.Rect(0, 0, 200, 80), true, 0},
+		{"shrinks to the floor", image.Rect(0, 0, 70, 80), true, render.MinSize},
 	} {
-		if got := sunArcFits(tc.x0, tc.x1, tc.top, tc.base); got != tc.want {
+		h := sunHeaderLayout(tc.rect, 16, design.NewScale(16, tc.rect.Dy()), rise, set, "10 Std.")
+		if h.ok != tc.ok {
+			t.Errorf("%s: ok = %v, want %v", tc.name, h.ok, tc.ok)
+			continue
+		}
+		if !tc.ok {
+			continue
+		}
+		if tc.size == 0 {
+			if h.size <= render.MinSize {
+				t.Errorf("%s: size = %d, want above %d", tc.name, h.size, render.MinSize)
+			}
+			continue
+		}
+		if h.size != tc.size {
+			t.Errorf("%s: size = %d, want %d", tc.name, h.size, tc.size)
+		}
+	}
+}
+
+// sunCurveSpan returns the curve span of a sun cell after the marker budget.
+func sunCurveSpan(p *weather, rect image.Rectangle, body float64) (int, bool) {
+	rise, set, _ := p.sunTimes()
+	label := p.daylightText(set.Sub(rise))
+	local := p.req.Now.In(p.loc)
+	if local.Before(rise) || local.After(set) {
+		label = p.t("Nacht", "Night")
+	}
+	header := sunHeaderLayout(rect, body, design.NewScale(body, rect.Dy()), rise, set, label)
+	sunH, plotTop := sunChartTop(rect, body, header)
+	if sunH < sunGlyphPx {
+		return 0, false
+	}
+	gap := markerGap(sunH)
+	return rect.Max.Y - 1 - sunH - gap - (plotTop + sunH + gap), true
+}
+
+// The chart needs two body widths across and a curve of three quarters of a
+// body height. The marker budget gives way until the curve keeps that height.
+func TestSunChartNeedsADrawablePlot(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		width, span int
+		body        float64
+		want        bool
+	}{
+		{"exact at 100 %", 32, 12, 16, true},
+		{"wider", 33, 12, 16, true},
+		{"higher", 32, 13, 16, true},
+		{"one pixel too narrow", 31, 12, 16, false},
+		{"one pixel too flat", 32, 11, 16, false},
+		{"exact at 200 %", 64, 24, 32, true},
+		{"one pixel too narrow at 200 %", 63, 24, 32, false},
+		{"one pixel too flat at 200 %", 64, 23, 32, false},
+	} {
+		if got := sunChartFits(tc.width, tc.span, tc.body); got != tc.want {
 			t.Errorf("%s: fits = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		pad           int
+		body          float64
+		want          bool
+	}{
+		{"100 x 30 body 16", 100, 30, 4, 16, false},
+		{"50 x 42 body 16", 50, 42, 4, 16, true},
+		{"100 x 84 body 32", 100, 84, 8, 32, true},
+		{"30 x 60 body 16", 30, 60, 4, 16, false},
+		{"800 x 16 body 16", 800, 16, 4, 16, false},
+		{"60 x 120 body 32", 60, 120, 8, 32, false},
+	} {
+		rect := image.Rect(0, 0, tc.width, tc.height).Inset(tc.pad)
+		span, ok := sunCurveSpan(p, rect, tc.body)
+		wr := plugin.WidgetRequest{Widget: "sun", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: tc.width, Height: tc.height},
+			BodyPx:    tc.body,
+			PaddingPx: tc.pad,
+			RulePx:    1,
+		}}
+		err := p.Render(req, wr, render.NewCanvas(tc.width, tc.height, 4))
+		if !tc.want {
+			if !errors.Is(err, plugin.ErrTooSmall) {
+				t.Errorf("%s: error = %v, want ErrTooSmall", tc.name, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if !ok {
+			t.Errorf("%s: no marker size fits", tc.name)
+			continue
+		}
+		if span < bodyPx(tc.body, sunChartHeightShare) {
+			t.Errorf("%s: curve span %d, want at least %d", tc.name, span, bodyPx(tc.body, sunChartHeightShare))
 		}
 	}
 }
 
 // TestSunAndMoonFollowTheBodyScale renders the same page at 100 % on 800 × 480
 // and at 200 % on 1600 × 960. Both scales take the drawing branch, double every
-// edge of the ink and keep the same parts: the sun its arc with the label and
-// the times, the moon its glyph and the text column.
+// edge of the ink and keep the same parts: the sun its header and filled chart,
+// the moon its glyph and the text column.
 func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 	base := serve(t, testPayload(t), http.StatusOK)
 	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
@@ -713,7 +1101,8 @@ func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 				inks = append(inks, countInk(img))
 			}
 
-			// Every edge of the ink lands at twice the pixel offset.
+			// Every edge of the ink lands near twice the pixel offset; the
+			// marker reserve rounds with the type scale.
 			for _, e := range []struct {
 				name         string
 				small, large int
@@ -723,7 +1112,7 @@ func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 				{"right", boxes[0].Max.X, boxes[1].Max.X},
 				{"bottom", boxes[0].Max.Y, boxes[1].Max.Y},
 			} {
-				if d := math.Abs(float64(2*e.small - e.large)); d > 4 {
+				if d := math.Abs(float64(2*e.small - e.large)); d > 8 {
 					t.Errorf("%s edge moved by %v px: %d at 100 %%, %d at 200 %%", e.name, d, e.small, e.large)
 				}
 			}
@@ -732,15 +1121,20 @@ func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 			}
 
 			for i, sc := range scales {
-				// The sun keeps the daylight label above the arc and the
-				// local times below it. A centred polar note would leave the
-				// top and the bottom quarter empty.
+				// The sun keeps a black header above the plot top and the
+				// filled chart below it. A centred polar note would leave the
+				// header empty.
 				if widget == "sun" {
-					if inkIn(imgs[i], image.Rect(sc.pad, 0, sc.width-sc.pad, sc.height/4)) == 0 {
-						t.Errorf("%s at %s: the daylight label is missing", widget, sc.name)
+					rect := image.Rect(sc.pad, sc.pad, sc.width-sc.pad, sc.height-sc.pad)
+					rise, set, _ := p.sunTimes()
+					header := sunHeaderLayout(rect, sc.body, design.NewScale(sc.body, rect.Dy()), rise, set,
+						p.daylightText(set.Sub(rise)))
+					_, plotTop := sunChartTop(rect, sc.body, header)
+					if blackIn(imgs[i], image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, plotTop)) == 0 {
+						t.Errorf("%s at %s: the header is missing", widget, sc.name)
 					}
-					if inkIn(imgs[i], image.Rect(sc.pad, sc.height*3/4, sc.width-sc.pad, sc.height)) == 0 {
-						t.Errorf("%s at %s: the times are missing", widget, sc.name)
+					if inkIn(imgs[i], image.Rect(rect.Min.X, plotTop, rect.Max.X, rect.Max.Y)) == 0 {
+						t.Errorf("%s at %s: the chart is missing", widget, sc.name)
 					}
 				}
 				// The moon keeps the phase glyph on the left and the name
@@ -760,9 +1154,15 @@ func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 
 // inkBox returns the bounding box of the ink on a canvas.
 func inkBox(img *image.Paletted) (image.Rectangle, bool) {
-	minX, minY, maxX, maxY := img.Rect.Max.X, img.Rect.Max.Y, img.Rect.Min.X, img.Rect.Min.Y
-	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
-		for x := img.Rect.Min.X; x < img.Rect.Max.X; x++ {
+	return inkBoxIn(img, img.Rect)
+}
+
+// inkBoxIn returns the bounding box of the ink inside r.
+func inkBoxIn(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
+	r = r.Intersect(img.Rect)
+	minX, minY, maxX, maxY := r.Max.X, r.Max.Y, r.Min.X, r.Min.Y
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
 			if int(img.ColorIndexAt(x, y)) == len(img.Palette)-1 {
 				continue
 			}
@@ -776,12 +1176,72 @@ func inkBox(img *image.Paletted) (image.Rectangle, bool) {
 	return image.Rect(minX, minY, maxX+1, maxY+1), true
 }
 
+// toneIn counts the pixels of one gray tone inside r.
+func toneIn(img *image.Paletted, r image.Rectangle, tone color.Gray) int {
+	index := -1
+	for i, c := range img.Palette {
+		if c == tone {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return 0
+	}
+	r = r.Intersect(img.Rect)
+	n := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if int(img.ColorIndexAt(x, y)) == index {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// sunHorizonRow returns the first row whose ink spans almost the whole padded
+// width, the horizon line of the sun chart.
+func sunHorizonRow(img *image.Paletted, pad int) int {
+	x1 := img.Rect.Max.X - pad
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		if inkIn(img, image.Rect(pad, y, x1, y+1)) >= (x1-pad)*3/4 {
+			return y
+		}
+	}
+	return -1
+}
+
+// sunBlackRows counts the black pixels in a vertical run at x.
+func sunBlackRows(img *image.Paletted, x, y, n int) int {
+	black := 0
+	for i := 0; i < n; i++ {
+		if int(img.ColorIndexAt(x, y+i)) == 0 {
+			black++
+		}
+	}
+	return black
+}
+
 // inkIn counts the ink inside r.
 func inkIn(img *image.Paletted, r image.Rectangle) int {
 	n := 0
 	for y := max(r.Min.Y, img.Rect.Min.Y); y < min(r.Max.Y, img.Rect.Max.Y); y++ {
 		for x := max(r.Min.X, img.Rect.Min.X); x < min(r.Max.X, img.Rect.Max.X); x++ {
 			if int(img.ColorIndexAt(x, y)) != len(img.Palette)-1 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// blackIn counts the black pixels inside r, so gray fills do not count.
+func blackIn(img *image.Paletted, r image.Rectangle) int {
+	n := 0
+	for y := max(r.Min.Y, img.Rect.Min.Y); y < min(r.Max.Y, img.Rect.Max.Y); y++ {
+		for x := max(r.Min.X, img.Rect.Min.X); x < min(r.Max.X, img.Rect.Max.X); x++ {
+			if int(img.ColorIndexAt(x, y)) == 0 {
 				n++
 			}
 		}
