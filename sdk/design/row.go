@@ -150,7 +150,7 @@ func MeasureRows(r image.Rectangle, rows []Row, s Scale, o RowOptions) (RowStyle
 	rule := max(o.Rule, 1)
 	role := o.Role
 	if role <= 0 {
-		role = RowSize(r.Dy(), s, rule, rowMetaLines(rows))
+		role = RowSize(r.Dx(), r.Dy(), s, rule, rowMetaLines(rows))
 	}
 	st := newRowStyle(r, rows, s, role, rule, !o.Fixed)
 	for st.MetaLines > 0 && st.pitch() > r.Dy() {

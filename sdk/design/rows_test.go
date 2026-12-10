@@ -33,7 +33,7 @@ func TestRowSizeKeepsFourRows(t *testing.T) {
 		{"tiny at 200 %", 127, large, large.Tiny},
 		{"tall cell keeps body", 400, small, small.Body},
 	} {
-		if got := RowSize(tc.height, tc.scale, 1, 0); got != tc.want {
+		if got := RowSize(10000, tc.height, tc.scale, 1, 0); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}
@@ -44,10 +44,10 @@ func TestRowSizeKeepsFourRows(t *testing.T) {
 func TestRowSizeParityAt160(t *testing.T) {
 	small := NewScale(16, 320)
 	large := NewScale(32, 640)
-	if got := RowSize(160, small, 1, 0); got != small.Body {
+	if got := RowSize(10000, 160, small, 1, 0); got != small.Body {
 		t.Errorf("160 px at 100 %% = %v, want the body role", got)
 	}
-	if got := RowSize(320, large, 1, 0); got != large.Body {
+	if got := RowSize(10000, 320, large, 1, 0); got != large.Body {
 		t.Errorf("160 px at 200 %% = %v, want the body role", got)
 	}
 }
@@ -72,36 +72,66 @@ func TestRowSizeCountsTheMetaLines(t *testing.T) {
 		{"tiny below the micro rows", 147, 2, s.Tiny},
 		{"tiny with two meta lines", 140, 2, s.Tiny},
 	} {
-		if got := RowSize(tc.height, s, 1, tc.meta); got != tc.want {
+		if got := RowSize(10000, tc.height, s, 1, tc.meta); got != tc.want {
 			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
 		}
 	}
 	// A rule of zero means the one-pixel rule that the lists draw.
-	if got := RowSize(92, s, 0, 0); got != s.Body {
+	if got := RowSize(10000, 92, s, 0, 0); got != s.Body {
 		t.Errorf("rule 0: %v, want the body role %v", got, s.Body)
 	}
-	if got := RowSize(91, s, 0, 0); got != s.Micro {
+	if got := RowSize(10000, 91, s, 0, 0); got != s.Micro {
 		t.Errorf("rule 0 below four rows: %v, want the micro role %v", got, s.Micro)
 	}
 }
 
 // A compact cell drops one role before it shows fewer than four rows. The
-// Sticky at the suggested scale keeps the four rows of a 3x4 cell.
+// Sticky at the suggested scale keeps the four rows of a 3x4 cell, and a
+// narrow cell stays compact even when it is tall.
 func TestRowSizeCompactCell(t *testing.T) {
 	sticky := NewScale(52, 240)
 	for _, tc := range []struct {
-		name   string
-		height int
-		want   float64
+		name          string
+		width, height int
+		want          float64
 	}{
-		{"3x4", 240, sticky.Micro},
-		{"3x3", 180, sticky.Tiny},
-		{"3x7", 400, sticky.Body},
-		{"6x8", 456, sticky.Body},
+		{"3x4", 400, 240, sticky.Micro},
+		{"3x3", 400, 180, sticky.Tiny},
+		{"3x7", 400, 400, sticky.Micro},
+		{"6x8", 800, 456, sticky.Body},
 	} {
-		if got := RowSize(tc.height, sticky, 1, 0); got != tc.want {
-			t.Errorf("%s: RowSize(%d) = %v, want %v", tc.name, tc.height, got, tc.want)
+		if got := RowSize(tc.width, tc.height, sticky, 1, 0); got != tc.want {
+			t.Errorf("%s: RowSize(%d, %d) = %v, want %v", tc.name, tc.width, tc.height, got, tc.want)
 		}
+	}
+}
+
+// The Sticky at text_scale 3.0 keeps a 3-column cell compact at any height.
+// The e1001 and e1003 keep Body because their body text is smaller.
+func TestRowSizeNarrowCell(t *testing.T) {
+	sticky := NewScale(48, 456)
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		want          float64
+	}{
+		{"3x8", 400, 456, sticky.Micro},
+		{"3x4", 400, 228, sticky.Micro},
+		{"6x8", 800, 456, sticky.Body},
+		{"body width", 480, 456, sticky.Body},
+		{"below the body width", 479, 456, sticky.Micro},
+	} {
+		if got := RowSize(tc.width, tc.height, sticky, 1, 0); got != tc.want {
+			t.Errorf("%s: RowSize(%d, %d) = %v, want %v", tc.name, tc.width, tc.height, got, tc.want)
+		}
+	}
+	e1001 := NewScale(27.8, 480)
+	if got := RowSize(400, 480, e1001, 1, 0); got != e1001.Body {
+		t.Errorf("e1001 3x8 = %v, want the body role %v", got, e1001.Body)
+	}
+	e1003 := NewScale(50.6, 1404)
+	if got := RowSize(936, 1404, e1003, 1, 0); got != e1003.Body {
+		t.Errorf("e1003 3x8 = %v, want the body role %v", got, e1003.Body)
 	}
 }
 
