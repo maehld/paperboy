@@ -707,7 +707,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <input id="status-bar-page-indicator" type="checkbox"><input id="status-bar-temperature" type="checkbox"><input id="status-bar-humidity" type="checkbox">
 <select id="status-bar-clock"><option value="none"></option><option value="time"></option><option value="date"></option><option value="datetime"></option></select>
 <input id="status-bar-battery" type="checkbox">
-<p id="status-bar-hint"></p><pre id="yaml"></pre>
+<p id="status-bar-hint"></p>
 <button id="save" type="button"></button><button id="delete" type="button"></button><button id="rename" type="button"></button><button id="reload" type="button"></button>
 <dialog id="ppi-dialog"><form id="ppi-form" novalidate>
 <select id="ppi-measure"><option value="diagonal"></option><option value="width"></option><option value="height"></option></select>

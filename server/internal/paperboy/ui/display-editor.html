@@ -28,7 +28,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 .grid-field { display: grid; grid-template-columns: 8.5rem 4rem 1rem 4rem auto; gap: .3rem; align-items: center; font-size: .85rem; margin-bottom: .4rem; }
 .grid-field span:first-child { color: var(--pb-ink-muted); }
 .grid-field button { font-size: .78rem; padding: .1rem .45rem; }
-pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; font: .8rem/1.35 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: pre; }
 .status-bar-editor { margin-top: .8rem; border-top: 1px solid var(--pb-surface-hover); padding-top: .6rem; }
 .status-bar-editor h4 { margin: 0 0 .4rem; font-size: .8rem; font-weight: 600; color: var(--pb-ink-muted); }
 .status-bar-preview { margin: .2rem 0 .6rem; }
@@ -118,10 +117,6 @@ pre.file { margin: 0; padding: .5rem .6rem; background: var(--pb-surface-sunken)
       <div id="devices">
         {{range .Devices}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<p class="empty">No device uses this display type.</p>{{end}}
       </div>
-    </section>
-    <section class="panel">
-      <h3>File</h3>
-      <pre class="file" id="yaml"></pre>
     </section>
   </div>
 </div>

@@ -60,7 +60,7 @@ func TestDisplayEditor(t *testing.T) {
 		`id="row-density"`, `id="column-density"`, `Row density`, `Column density`,
 		`rows per 100 base px`, `characters per 100 base px`,
 		`id="ppi-calculator"`, `id="ppi-dialog"`, `id="ppi-form"`, `id="ppi-measure"`, `id="ppi-value"`, `id="ppi-result"`, `id="ppi-error"`, `id="ppi-apply"`,
-		`id="min_refresh"`, `id="power"`, `id="yaml"`, `<script src="/ui/display-editor.js"></script>`,
+		`id="min_refresh"`, `id="power"`, `<script src="/ui/display-editor.js"></script>`,
 		`id="status-bar-height"`, `id="status-bar-page-indicator"`, `id="status-bar-temperature"`, `id="status-bar-humidity"`, `id="status-bar-clock"`, `id="status-bar-battery"`, `id="status-bar-preview-img"`,
 		// The page names this display type: the editor links the variant.
 		`href="/ui/pages/solar?display=small&amp;file=hochkant"`, `href="/ui/devices/flur"`,
@@ -75,6 +75,13 @@ func TestDisplayEditor(t *testing.T) {
 	for _, old := range []string{`id="use-text-scale"`, `id="use-diagonal"`, `id="use-width"`, `id="use-height"`, `class="from-panel`} {
 		if strings.Contains(body, old) {
 			t.Fatalf("display editor still carries the inline calculator %q", old)
+		}
+	}
+	// The raw file left the editor: the API and the history keep the text
+	// (ADR 0191).
+	for _, gone := range []string{`id="yaml"`, `<h3>File</h3>`} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("the display editor must not carry %q:\n%s", gone, body)
 		}
 	}
 
