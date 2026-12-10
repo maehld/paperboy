@@ -572,12 +572,12 @@ func TestFeedUsesTheDisplayRowRole(t *testing.T) {
 			Args: map[string]any{"feed": "all", "limit": 1, "time": "none"},
 		}, 300, 200, 4)
 	}
-	small, large := inkBands(draw(16), inner), inkBands(draw(32), inner)
+	small, large := inkBands(draw(33.6), inner), inkBands(draw(48), inner)
 	if len(small) == 0 || len(large) == 0 {
 		t.Fatalf("bands: small %v, large %v", small, large)
 	}
 	if small[0][1] >= large[0][1] {
-		t.Errorf("title ink %d px at 16 and %d px at 32, want the larger role", small[0][1], large[0][1])
+		t.Errorf("title ink %d px at 33.6 and %d px at 48, want the larger role", small[0][1], large[0][1])
 	}
 }
 

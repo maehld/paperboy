@@ -68,12 +68,13 @@ func (p *rss) renderFeed(req *plugin.Request, w plugin.WidgetRequest, img *image
 		}
 	}
 	if len(list) == 0 {
+		role := req.RowPx(w)
 		top := design.RowHeader(img, inner, header, scale, rule)
-		if top+int(scale.Body) > inner.Max.Y {
+		if top+int(role) > inner.Max.Y {
 			return plugin.TooSmall(w)
 		}
-		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, top+int(scale.Body),
-			render.Style{Size: scale.Body, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		render.Text(img, req.T("Keine Meldungen", "No entries"), inner.Min.X, top+int(role),
+			render.Style{Size: role, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 	summaries := w.Arg().Bool("summary", false)

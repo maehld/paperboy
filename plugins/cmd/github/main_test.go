@@ -517,12 +517,12 @@ func TestListUsesTheDisplayRowRole(t *testing.T) {
 		}
 		return img
 	}
-	small, large := inkBands(draw(16), inner), inkBands(draw(32), inner)
+	small, large := inkBands(draw(33.6), inner), inkBands(draw(48), inner)
 	if len(small) == 0 || len(large) == 0 {
 		t.Fatalf("bands: small %v, large %v", small, large)
 	}
 	if small[0][1] >= large[0][1] {
-		t.Errorf("title ink %d px at 16 and %d px at 32, want the larger role", small[0][1], large[0][1])
+		t.Errorf("title ink %d px at 33.6 and %d px at 48, want the larger role", small[0][1], large[0][1])
 	}
 }
 
@@ -551,4 +551,20 @@ func inkBands(img *image.Paletted, r image.Rectangle) [][2]int {
 		bands = append(bands, [2]int{start, r.Max.Y - start})
 	}
 	return bands
+}
+
+// TestEmptyListUsesTheDisplayRowRole draws the empty message at the display
+// role, so a dense display fits it in a cell that holds one row (ADR 0218).
+func TestEmptyListUsesTheDisplayRowRole(t *testing.T) {
+	req := &plugin.Request{Version: plugin.Version, Language: "en"}
+	img := render.NewCanvas(300, 46, 4)
+	w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 300, Height: 46},
+		PaddingPx: 4, RulePx: 1, BodyPx: 48, RowPx: 26.4}}
+	if err := renderList(req, w, img, "", "No issues", nil); err != nil {
+		t.Fatalf("empty list: %v", err)
+	}
+	if !hasInk(img) {
+		t.Error("the empty message is missing")
+	}
 }

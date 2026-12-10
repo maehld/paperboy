@@ -310,18 +310,18 @@ type listItem struct {
 // the cell, so a taller cell shows more items.
 func renderList(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, header, empty string, items []listItem) error {
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
-	base := max(req.TextPx(w), render.MinSize)
+	role := req.RowPx(w)
 	rule := max(w.Layout.RulePx, 1)
-	if !listFits(inner, req.RowPx(w), rule) {
+	if !listFits(inner, role, rule) {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	if len(items) == 0 {
 		top := design.RowHeader(img, inner, header, scale, rule)
-		if top+int(base) > inner.Max.Y {
+		if top+int(role) > inner.Max.Y {
 			return plugin.TooSmall(w)
 		}
-		render.Text(img, empty, inner.Min.X, top+int(base), render.Style{Size: base, Shrink: true}, inner.Dx(), render.Black, render.Left)
+		render.Text(img, empty, inner.Min.X, top+int(role), render.Style{Size: role, Shrink: true}, inner.Dx(), render.Black, render.Left)
 		return nil
 	}
 
