@@ -15,7 +15,6 @@
     devices: start.devices || [], // devices that use the type
     display: empty('image'),
     hash: '',
-    yaml: '',
     readOnly: false,
     dirty: false,
     rename: start.rename || null,
@@ -120,7 +119,6 @@
     el('grid-cols').value = d.grid && d.grid[0] ? d.grid[0] : '';
     el('grid-rows').value = d.grid && d.grid[1] ? d.grid[1] : '';
     renderStatusBar();
-    el('yaml').textContent = state.yaml || '(no file yet)';
     el('delete').hidden = state.isNew;
     el('rename').hidden = state.isNew || !state.rename;
     el('ppi-calculator').disabled = state.readOnly;
@@ -627,7 +625,6 @@
     if (res.status === 404 && state.isNew) {
       state.display = empty('image');
       state.hash = '';
-      state.yaml = '';
       state.dirty = false;
       state.readOnly = false;
       show();
@@ -641,7 +638,6 @@
     }
     const doc = await res.json();
     state.hash = doc.hash || '';
-    state.yaml = doc.yaml || '';
     state.dirty = false;
     state.isNew = false;
     if (doc.error) {
@@ -690,7 +686,6 @@
       return;
     }
     state.hash = doc.hash || '';
-    state.yaml = doc.yaml || '';
     state.dirty = false;
     state.isNew = false;
     if (doc.display) state.display = normalize(doc.display);
