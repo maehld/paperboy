@@ -59,7 +59,7 @@ ended with `failure`, `timed_out`, `startup_failure` or `action_required`. A
 cancelled or skipped run does not count. The plugin reads the latest 50 runs of
 all branches.
 
-## Widgets
+## List widgets
 
 The `issues`, `pulls`, `runs` and `commits` widgets draw no dividers between
 rows. The bold title and the meta line separate the entries.
