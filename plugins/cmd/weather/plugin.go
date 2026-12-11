@@ -38,11 +38,11 @@ const iconPx = 128
 // remains the readability floor of every text role; minInkPx keeps a mark or a
 // gap visible.
 //
-// The sun takes its gate from the arc it draws, not from the body text: the
-// arc needs a drawable span and a drawable rise, and the glyph has a small
-// fixed pixel floor. A body share would reject a short cell that still has a
-// drawable arc. The sun's times and day length yield to the arc down to the
-// readability floor.
+// The sun gates on the chart it draws: the plot needs two body widths and
+// three quarters of a body height. The header takes at most 18 % of the cell
+// height and yields down to the readability floor. On one bit the two fills
+// keep their order with row patterns, and a small fixed glyph floor keeps the
+// pictogram visible.
 const (
 	minInkPx = 1
 	inkPx    = 2 // the dot radius and a gap at a body of 16 px
@@ -51,10 +51,16 @@ const (
 	moonColumnShare = 8.0 / 16.0 // 8 px at body 16
 	inkShare        = inkPx / 16.0
 
-	sunGlyphPx     = 8    // the smallest glyph that still has a shape
-	sunArcSpanPx   = 8    // the smallest arc span with visible pixels
-	sunArcHeightPx = 4    // the smallest arc rise with visible pixels
-	sunTextShare   = 0.18 // a text line yields 18 % of the cell height to the arc
+	sunChartWidthShare  = 2.0  // the plot holds two body widths
+	sunChartHeightShare = 0.75 // the plot holds three quarters of a body height
+	sunHorizonShare     = 0.55 // the horizon sits at 55 % of the plot height
+	sunHeaderShare      = 0.18 // the header takes at most 18 % of the cell height
+	sunGlyphBoxShare    = 1.2  // the glyph box height as a share of the header text size
+	sunGlyphInkShare    = 0.8  // the glyph ink height as a share of the header text size
+	sunBaselineShare    = 0.36 // the digit ink centre above the baseline
+	sunDayStep          = 4    // the day fill inks one row in four on one bit
+	sunNightStep        = 2    // the night fill inks every other row on one bit
+	sunGlyphPx          = 8    // the smallest glyph that still has a shape
 )
 
 // bodyPx returns a minimum length as a share of the body text, rounded and at

@@ -142,8 +142,10 @@ absolute values of the audit and their class.
 | Trend tick gap (0.27 × axis, at least 3 px) | scale-relative | 3 px at a body of 16 px and 6 px at 32 px. The floor keeps the tick marks visible. |
 | Trend title-plot gap (2 px) | deliberate token | A fixed separation below the title row keeps the plot off the title. |
 | Trend minimum plot (20 × 20 px) | deliberate token | Below it the chart has no readable plot and returns false. |
-| Sun arc minimum (8 px span, 4 px rise) and glyph floor (8 px) | deliberate token | The sun gates on the arc it draws, not on the body text. Its times and day length are capped at 0.18 of the cell height and floored at `render.MinSize`. |
-| `sunTextShare` (0.18) | panel-relative | The sun's times and day length take at most 18 % of the cell height, so the arc keeps the rest. The size never falls below `render.MinSize`. |
+| Sun chart minimum (2 × `Body` wide, 0.75 × `Body` high) | scale-relative | 32 × 12 px at a body of 16 px and 64 × 24 px at 32 px. The sun gates on the curve below its header, not on the outer plot. |
+| Sun horizon share (0.55) and header share (0.18) | panel-relative | The horizon sits at 55 % of the curve span. The header takes at most 18 % of the cell height and never falls below `render.MinSize`. |
+| Sun marker reserve (`sunH` + gap at each end, gap 1 px to h/8, glyph floor 8 px) | scale-relative | The available height chooses the largest marker from the desired height down to 8 px. The sun sits above the day curve and the moon below the night curve, outside the fill. |
+| Sun row steps on one bit (4 and 2 px) | deliberate token | The day fill draws one black row every four pixels and the night fill every two. |
 | Gap minimum (2 px) | deliberate token | The gap follows 0.18 × the text size. The floor keeps two parts apart at a tiny size. |
 | Trend search steps (4 and 3 px), label padding minimum (1 px), mark dot minimum (2 px) | deliberate token | The steps and the dot follow the text size and the plot height. The floors keep them visible. |
 | Trend minimum line and bar (1 and 2 px) | deliberate token | A thinner line or bar would vanish. The bar keeps two pixels so a rise still reads. |
