@@ -25,6 +25,7 @@ Paperboy ships the plugins below. One zip per platform (`paperboy-plugins-linux-
 - [`fuel`](fuel.md) – fuel prices around a location from [Tankerkönig](https://creativecommons.tankerkoenig.de): the nearest stations, the cheapest price and its history, plus values for text pages.
 - [`calendar`](calendar.md) – agenda, week, month and birthdays from CalDAV and iCalendar.
 - [`pokedex`](pokedex.md) – a Pokémon card from [PokéAPI](https://pokeapi.co).
+- [`magic`](magic.md) – a Magic: The Gathering card from [Scryfall](https://scryfall.com): the complete printed scan or a drawn panel with name, mana cost, type line, rules text and power/toughness.
 - [`xkcd`](xkcd.md) – [xkcd](https://xkcd.com) comics.
 - [`countdown`](countdown.md) – days to a date, as text, tally marks, a progress ring or a bar.
 - [`timetable`](timetable.md) – a school timetable from static configuration: a week grid, with values for text pages.

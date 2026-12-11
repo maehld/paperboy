@@ -72,6 +72,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   status bar.
 - `comic.yaml` - a full-screen xkcd comic with title and alt text; it hides the
   display type's status bar.
+- `magic.yaml` - the printed scan and the drawn panel of one Magic card side by
+  side; it hides the display type's status bar.
 - `wow.yaml` - a World of Warcraft character from Blizzard's profile API and
   Raider.IO: the render with level, class and item level, beside the Mythic+
   score and the raid progress; it hides the display type's status bar.

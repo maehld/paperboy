@@ -1,0 +1,11 @@
+# One Magic card as the printed scan and as the drawn panel. Both widgets use
+# the same seed, so they show the same card. Give the seed of another page a
+# different value to show another card.
+title: Magic
+kind: image
+status_bar: false
+grid: [6, 8]
+
+cells:
+  - { at: [0, 0], span: [3, 8], widget: magic/card, args: { seed: magic } }
+  - { at: [3, 0], span: [3, 8], widget: magic/panel, args: { seed: magic } }

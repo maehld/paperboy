@@ -52,6 +52,7 @@ var pageShots = map[string][]string{
 	"departures": {"abfahrten", "abfahrten.lcd2004"},
 	"pokedex":    {"pokemon"},
 	"xkcd":       {"comic"},
+	"magic":      {"magic"},
 	"myskoda":    {"auto", "auto.lcd2004"},
 	"vicare":     {"heizung", "heizung.lcd2004"},
 	"countdown":  {"countdown", "countdown.lcd2004"},
@@ -91,7 +92,7 @@ var widgetArgs = map[string]map[string]string{
 var plugins = []string{
 	"calendar", "countdown", "departures", "dexcom", "evcc", "fuel",
 	"myskoda", "pokedex", "prusalink", "rss", "unifi", "vicare", "weather", "xkcd",
-	"armory", "timetable",
+	"armory", "timetable", "magic",
 }
 
 func main() {
@@ -283,6 +284,7 @@ defaults:
 		"fuel":      fmt.Sprintf("config: {apikey: demo, lat: 52.52, lon: 13.405, radius: 5, base: %q}\n", base),
 		"pokedex":   fmt.Sprintf("config: {pokemon: pikachu, base: %q}\n", base+"/api/v2"),
 		"xkcd":      fmt.Sprintf("config: {comic: 927, base: %q}\n", base),
+		"magic":     fmt.Sprintf("config: {mode: cards, cards: [Test Card], base: %q}\n", base+"/magic"),
 		"countdown": "config: {}\n",
 		"dexcom": fmt.Sprintf(`config:
   account_name: demo@example.com
