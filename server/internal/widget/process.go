@@ -31,17 +31,32 @@ type process struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	cancel context.CancelFunc
+	wire   *wire
 
 	mu      sync.Mutex
 	writeMu sync.Mutex
 	next    int
 	proto   int // protocol version of the last answer, for events
-	pending map[string]chan plugin.Message
+	pending map[string]*pendingCall
 	done    chan struct{} // closed when the process has exited
 	stderr  *tailBuffer
 	started time.Time // for the runtime page (ADR 0104)
 
 	versionLogged bool // the protocol mismatch was already logged
+}
+
+// pendingCall is one request that waits for its answer. The runtime view needs
+// the action and the start, and the read loop adds the size of the line it
+// received (ADR 0220).
+type pendingCall struct {
+	ch    chan captured
+	start time.Time
+}
+
+// captured is one answer line and its size.
+type captured struct {
+	msg   plugin.Message
+	bytes int64
 }
 
 func (h *Host) stopAll() {
@@ -107,14 +122,14 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	ch := make(chan plugin.Message, 1)
+	call := &pendingCall{ch: make(chan captured, 1), start: time.Now()}
 	p.mu.Lock()
 	p.next++
 	req.ID = strconv.Itoa(p.next)
 	if p.pending == nil {
-		p.pending = map[string]chan plugin.Message{}
+		p.pending = map[string]*pendingCall{}
 	}
-	p.pending[req.ID] = ch
+	p.pending[req.ID] = call
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
@@ -126,33 +141,55 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 	if err != nil {
 		return plugin.Message{}, err
 	}
+	recording := p.wire.tracing()
+	preview := ""
+	if recording {
+		preview = requestPreview(req)
+	}
 	p.writeMu.Lock()
 	_, err = p.stdin.Write(append(line, '\n'))
 	p.writeMu.Unlock()
+	p.wire.sent(req.ID, req.Action, int64(len(line)+1), preview, recording, time.Now())
 	if err != nil {
-		return plugin.Message{}, fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+		err = fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
+		return plugin.Message{}, err
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case m := <-ch:
+	case answer := <-call.ch:
+		m := answer.msg
 		p.mu.Lock()
 		p.proto = m.Version
 		p.mu.Unlock()
+		preview := ""
+		if recording {
+			preview = answerPreview(m)
+		}
 		if err := m.CheckVersion(); err != nil {
 			p.warnVersion(err)
+			p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), err, preview, recording, time.Now())
 			return m, err
 		}
 		if m.Error != "" {
-			return m, errors.New(m.Error)
+			err := errors.New(m.Error)
+			p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), err, preview, recording, time.Now())
+			return m, err
 		}
+		p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), nil, preview, recording, time.Now())
 		return m, nil
 	case <-p.done:
-		return plugin.Message{}, p.exitError(errors.New("plugin exited"))
+		err := p.exitError(errors.New("plugin exited"))
+		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
+		return plugin.Message{}, err
 	case <-timer.C:
 		go p.stop()
-		return plugin.Message{}, fmt.Errorf("%w (%s)", errTimeout, timeout)
+		err := fmt.Errorf("%w (%s)", errTimeout, timeout)
+		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
+		return plugin.Message{}, err
 	case <-ctx.Done():
+		p.wire.failed(req.ID, req.Action, time.Since(call.start), ctx.Err(), recording, time.Now())
 		return plugin.Message{}, ctx.Err()
 	}
 }
@@ -197,7 +234,7 @@ func (h *Host) process(spec Spec) (*process, error) {
 	if base.Err() != nil {
 		return nil, base.Err()
 	}
-	p, err := startProcess(base, spec, h.expire, h.recordExit)
+	p, err := startProcess(base, spec, h.expire, h.recordExit, h.wireNamed(spec.Name))
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +271,7 @@ func (h *Host) drop(p *process) {
 	}
 }
 
-func startProcess(base context.Context, spec Spec, changed func(string, []string), onExit func(*process, error)) (*process, error) {
+func startProcess(base context.Context, spec Spec, changed func(string, []string), onExit func(*process, error), traffic *wire) (*process, error) {
 	if len(spec.Command) == 0 {
 		return nil, errors.New("no command configured")
 	}
@@ -259,7 +296,7 @@ func startProcess(base context.Context, spec Spec, changed func(string, []string
 	cmd.Dir = dir
 	cmd.Env = environ(spec.Env)
 	cmd.WaitDelay = 2 * time.Second
-	p := &process{spec: spec, cmd: cmd, cancel: cancel, done: make(chan struct{}), stderr: &tailBuffer{limit: maxStderr}}
+	p := &process{spec: spec, cmd: cmd, cancel: cancel, done: make(chan struct{}), stderr: &tailBuffer{limit: maxStderr}, wire: traffic}
 	cmd.Stderr = p.stderr
 	if p.stdin, err = cmd.StdinPipe(); err != nil {
 		cancel()
@@ -322,7 +359,7 @@ func (p *process) loadState() (json.RawMessage, map[string][]byte) {
 		slog.Warn("reading plugin blobs", "plugin", p.spec.Name, "error", err)
 	}
 	for _, e := range entries {
-		if e.IsDir() || !validBlobName(e.Name()) {
+		if e.IsDir() || !ValidBlobName(e.Name()) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, blobsDirName, e.Name()))
@@ -365,7 +402,7 @@ func (p *process) storeState(m *plugin.Message) {
 		}
 	}
 	for name, data := range m.Blobs {
-		if !validBlobName(name) {
+		if !ValidBlobName(name) {
 			slog.Warn("ignoring a plugin blob whose name is not allowed", "plugin", p.spec.Name, "name", name)
 			continue
 		}
@@ -406,16 +443,16 @@ func (p *process) blobRoom(name string) bool {
 	}
 	count := 0
 	for _, e := range entries {
-		if !e.IsDir() && validBlobName(e.Name()) {
+		if !e.IsDir() && ValidBlobName(e.Name()) {
 			count++
 		}
 	}
 	return count < maxBlobs
 }
 
-// validBlobName accepts the names Paperboy stores below blobs/: lower case
+// ValidBlobName accepts the names Paperboy stores below blobs/: lower case
 // letters, digits and . _ -, starting with a letter or digit.
-func validBlobName(name string) bool {
+func ValidBlobName(name string) bool {
 	if len(name) == 0 || len(name) > 64 {
 		return false
 	}
@@ -443,7 +480,9 @@ func (p *process) read(stdout io.Reader, changed func(string, []string)) error {
 	sc.Buffer(make([]byte, 64<<10), maxOutput)
 	for sc.Scan() {
 		var m plugin.Message
+		bytes := int64(len(sc.Bytes()) + 1)
 		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+			p.wire.unparsable()
 			slog.Warn("plugin wrote an invalid line", "plugin", p.spec.Name, "error", err)
 			continue
 		}
@@ -451,6 +490,12 @@ func (p *process) read(stdout io.Reader, changed func(string, []string)) error {
 		// plugin can flush them without changing a widget.
 		p.storeState(&m)
 		if m.ID == "" {
+			capture := p.wire.tracing()
+			preview := ""
+			if capture {
+				preview = answerPreview(m)
+			}
+			p.wire.event(bytes, preview, capture, time.Now())
 			if m.Event == plugin.EventChanged {
 				slog.Debug("plugin widgets changed", "plugin", p.spec.Name, "widgets", m.Changed)
 				changed(p.spec.Name, m.Changed)
@@ -460,10 +505,10 @@ func (p *process) read(stdout io.Reader, changed func(string, []string)) error {
 			continue
 		}
 		p.mu.Lock()
-		ch := p.pending[m.ID]
+		call := p.pending[m.ID]
 		p.mu.Unlock()
-		if ch != nil {
-			ch <- m
+		if call != nil {
+			call.ch <- captured{msg: m, bytes: bytes}
 		}
 	}
 	if err := sc.Err(); err != nil {

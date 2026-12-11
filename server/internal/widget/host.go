@@ -108,6 +108,12 @@ type Host struct {
 	builtMu  sync.Mutex
 	builtCfg map[string]bool
 
+	// wires holds the traffic counters and the optional payload capture of
+	// each plugin for the runtime view (ADR 0220). It survives a process
+	// restart, so the view can explain why a plugin started again.
+	wireMu sync.Mutex
+	wires  map[string]*wire
+
 	// What the runtime page reports (ADR 0104): the request timings per plugin
 	// and how its requests went.
 	reg      *stats.Registry
@@ -253,6 +259,7 @@ func (h *Host) Configure(specs map[string]Spec, env Env) {
 		delete(h.sent, name)
 	}
 	h.mu.Unlock()
+	h.dropWires(specs)
 	for _, p := range stop {
 		slog.Info("plugin stopped", "plugin", p.spec.Name, "reason", "configuration changed")
 		go p.stop()

@@ -35,6 +35,7 @@ type statsFact struct {
 // statsPlugin is one row of the plugin table.
 type statsPlugin struct {
 	Name      string
+	Builtin   bool   // runs in the Paperboy process, so it has no plugin page
 	State     string // running, stopped, failing or built-in
 	Program   string // version and program file
 	PID       string
@@ -266,6 +267,7 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 		observed = append(observed, pluginObservation(p, now))
 		row := statsPlugin{
 			Name:      p.Name,
+			Builtin:   p.Builtin,
 			Program:   programText(p.Version, p.Program),
 			Requests:  requestText(p.Requests, p.Errors),
 			Answer:    timingText(p.Answer),

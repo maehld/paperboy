@@ -62,7 +62,7 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
     </tr>
     {{range .Plugins}}
     <tr>
-      <td class="name">{{.Name}}</td>
+      <td class="name">{{if .Builtin}}{{.Name}}{{else}}<a href="/ui/system/stats/plugins/{{.Name}}">{{.Name}}</a>{{end}}</td>
       <td>{{.State}}</td>
       <td class="program">{{.Program}}</td>
       <td class="num">{{if .PID}}{{.PID}}{{else}}<span class="muted">–</span>{{end}}</td>
