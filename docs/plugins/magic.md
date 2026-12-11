@@ -51,7 +51,8 @@ one pick.
 
 The card changes at local midnight when `rotate` is `24h`. The plugin asks
 Scryfall at most ten times per second and keeps every card and picture in
-memory. A restart fetches again.
+memory. One rotation keeps its own cards and pictures; the next rotation drops
+them. A restart fetches them again.
 
 ## Widget `card`
 

@@ -159,12 +159,13 @@ type magic struct {
 	netMu sync.Mutex // serializes requests to Scryfall
 	last  time.Time
 
-	mu      sync.Mutex
-	stash   stash
-	dirty   bool
-	byID    map[string]*card
-	entries map[string]*card // "<entry>\x00<lang>" -> resolved card
-	current map[string]loaded
+	mu        sync.Mutex
+	stash     stash
+	dirty     bool
+	cacheSlot int64
+	byID      map[string]*card
+	entries   map[string]*card // "<entry>\x00<lang>" -> resolved card
+	current   map[string]loaded
 }
 
 func newMagic(c *http.Client) *magic {
@@ -316,6 +317,7 @@ func (m *magic) query(lang string) string {
 // pictures the widgets need. A seed that fails does not stop the others; the
 // request fails only when no card can be drawn.
 func (m *magic) Prepare(req *plugin.Request) error {
+	m.beginSlot(m.slot(m.now()))
 	lang := req.Lang()
 	type use struct {
 		seed string
@@ -424,16 +426,26 @@ func (m *magic) pick(ctx context.Context, seed, lang string) (*card, error) {
 	return c, nil
 }
 
-// picked returns the stored random pick and resets the picks when the
-// rotation slot has changed.
-func (m *magic) picked(seed, lang string) string {
-	slot := m.slot(m.now())
+// beginSlot starts the rotation slot: it forgets the picks and the cards of
+// the previous slot, so one rotation keeps only its own pictures in memory.
+func (m *magic) beginSlot(slot int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stash.Slot != slot {
 		m.stash = stash{Slot: slot}
 		m.dirty = true
 	}
+	if m.cacheSlot != slot {
+		m.cacheSlot = slot
+		m.byID = map[string]*card{}
+		m.entries = map[string]*card{}
+	}
+}
+
+// picked returns the stored random pick of the current slot.
+func (m *magic) picked(seed, lang string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.stash.Picks[seed][lang]
 }
 

@@ -275,6 +275,44 @@ func TestSlotFollowsRotation(t *testing.T) {
 	}
 }
 
+func TestCacheLastsOneRotation(t *testing.T) {
+	f := newFake(t)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	m := newMagic(http.DefaultClient)
+	m.now = func() time.Time { return now }
+	configure(t, m, f.base, plugin.Values{"mode": "random"})
+	w := plugin.WidgetRequest{Widget: "card", Args: map[string]any{"seed": "a"}, Layout: layout(400, 300)}
+	prepare(t, m, "de", w)
+	prepare(t, m, "de", w)
+	if f.random != 1 {
+		t.Fatalf("a second render in the same rotation fetched again: %d random requests", f.random)
+	}
+	now = now.Add(25 * time.Hour)
+	prepare(t, m, "de", w)
+	if f.random != 2 {
+		t.Fatalf("a new rotation reused the old pick: %d random requests", f.random)
+	}
+}
+
+func TestListCacheLastsOneRotation(t *testing.T) {
+	f := newFake(t)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	m := newMagic(http.DefaultClient)
+	m.now = func() time.Time { return now }
+	configure(t, m, f.base, plugin.Values{"mode": "cards", "cards": []any{"Test Card"}})
+	w := plugin.WidgetRequest{Widget: "card", Args: map[string]any{"seed": "a"}, Layout: layout(400, 300)}
+	prepare(t, m, "en", w)
+	prepare(t, m, "en", w)
+	if f.search != 1 {
+		t.Fatalf("a second render in the same rotation resolved the name again: %d searches", f.search)
+	}
+	now = now.Add(25 * time.Hour)
+	prepare(t, m, "en", w)
+	if f.search != 2 {
+		t.Fatalf("a new rotation kept the old card: %d searches", f.search)
+	}
+}
+
 func TestConfigureRejects(t *testing.T) {
 	f := newFake(t)
 	for name, cfg := range map[string]plugin.Values{
