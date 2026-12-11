@@ -45,6 +45,7 @@ const pages = [
   { name: "plan-preview", path: "/ui/devices/wohnzimmer/plan" },
   { name: "virtual-display", path: "/ui/virtual?plan=tour&display=sticky" },
   { name: "plugins-system", path: "/ui/system/plugins" },
+  { name: "plugin-runtime", path: "/ui/config/plugins/weather/runtime" },
   { name: "firmware-system", path: "/ui/system/firmware" },
   { name: "maintenance", path: "/ui/system/maintenance" },
   { name: "stats", path: "/ui/system/stats" },

@@ -1,0 +1,158 @@
+{{define "title-actions"}}<a class="button" href="/ui/config/plugins/{{.Name}}">Configuration</a><a class="button" href="{{.Self}}">Reload</a>{{end}}
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
+<title>{{.Name}} · Runtime · Plugins · Paperboy</title>
+<script src="/ui/htmx.js" defer></script>
+<style>
+a { color: var(--pb-accent); }
+.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
+.card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
+.card h2 .muted { font-weight: 400; }
+dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-content: start; gap: .15rem .7rem; margin: 0; font-size: .9rem; }
+dt { color: var(--pb-ink-muted); }
+dd { margin: 0; min-width: 0; word-break: break-word; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: .3rem .8rem .3rem 0; border-top: 1px solid var(--pb-surface-hover); vertical-align: baseline; }
+tr:first-child th { border-top: 0; }
+th { font-weight: 600; color: var(--pb-ink-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.file, td.key { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; word-break: break-all; }
+td.dir { white-space: nowrap; }
+td.dir.request { color: var(--pb-accent); }
+td.dir.error { color: var(--pb-error); }
+pre { margin: .5rem 0 0; padding: .55rem .6rem; background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; font: .78rem/1.4 ui-monospace, Consolas, monospace; max-height: 22rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+pre.frame { max-height: 14rem; margin: .3rem 0 0; }
+details summary { cursor: pointer; color: var(--pb-ink-muted); font-size: .8rem; }
+.empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
+.error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
+.hint { margin: .6rem 0 0; font-size: .8rem; color: var(--pb-ink-muted); }
+.actions { margin-top: .7rem; display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.actions button { font: inherit; font-size: .9rem; padding: .25rem .7rem; border-radius: 6px; border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface-sunken); cursor: pointer; }
+.actions button:hover { background: var(--pb-surface-hover); }
+.trace { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
+.trace .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--pb-ok); }
+.blob { border-top: 1px solid var(--pb-surface-hover); padding: .55rem 0; }
+.blob:first-child { border-top: 0; padding-top: 0; }
+.blob h3 { font-size: .9rem; margin: 0 0 .25rem; display: flex; gap: .5rem; align-items: baseline; }
+.blob h3 .muted { font-weight: 400; font-size: .8rem; }
+.blob img { max-width: 12rem; max-height: 12rem; border: 1px solid var(--pb-hairline); border-radius: 4px; background: #fff; }
+.blob .links { margin-top: .25rem; font-size: .8rem; }
+</style>
+</head>
+<body>
+{{template "chrome" .}}
+
+<section class="card">
+  <h2>Plugin</h2>
+  <dl>
+    <dt>Name</dt><dd>{{.Name}}</dd>
+    <dt>Program</dt><dd>{{if .Program}}<code>{{.Program}}</code>{{else}}<span class="muted">not resolvable</span>{{end}}</dd>
+    <dt>Configuration</dt><dd><a href="/ui/config/plugins/{{.Name}}">{{.FileHint}}</a></dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>State</h2>
+  {{if .State.Error}}<p class="error">{{.State.Error}}</p>{{end}}
+  {{if .State.Exists}}
+  <dl>
+    <dt>File</dt><dd class="file">{{.State.Path}}</dd>
+    <dt>Size</dt><dd>{{.State.Size}}</dd>
+    <dt>Changed</dt><dd>{{.State.ModTime}}</dd>
+  </dl>
+  {{if .State.Invalid}}<p class="error">The file is not JSON. Paperboy ignores it at the next start.</p>{{end}}
+  {{if .State.Truncated}}<p class="hint">The page shows the beginning of the file.</p>{{end}}
+  <pre>{{.State.JSON}}</pre>
+  {{else if not .State.Error}}<p class="empty">The plugin stored no state.</p>{{end}}
+</section>
+
+<section class="card">
+  <h2>Blobs {{if .Blobs}}<span class="muted">{{len .Blobs}}</span>{{end}}</h2>
+  {{if .Blobs}}
+  {{range .Blobs}}
+  <div class="blob">
+    <h3>{{.Name}} <span class="muted">{{.Kind}} · {{.Size}} · {{.ModTime}}</span></h3>
+    {{if eq .Kind "image"}}<img src="{{.URL}}" alt="{{.Name}}">
+    {{else if eq .Kind "text"}}<pre>{{.Preview}}</pre>{{if .Truncated}}<p class="hint">The page shows the beginning of the file.</p>{{end}}
+    {{else if eq .Kind "unreadable"}}<p class="hint">The file cannot be read.</p>
+    {{else}}<p class="hint">Binary content; download it to inspect it.</p>{{end}}
+    <div class="links"><a href="{{.DownloadURL}}">Download</a></div>
+  </div>
+  {{end}}
+  {{else}}
+  <p class="empty">The plugin stored no blobs.</p>
+  {{end}}
+  <p class="hint">State and blobs are read-only here. Paperboy writes them atomically (ADR 0081).</p>
+</section>
+
+{{/* The request and traffic cards poll themselves, so the counters and the
+     capture stay current. State and blobs keep their node and preview. */}}
+<div id="live"
+     hx-get="{{.Self}}"
+     hx-select="#live > *"
+     hx-swap="innerMorph"
+     hx-trigger="every 5s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
+
+<section class="card">
+  <h2>Requests</h2>
+  {{if .Since}}<p class="hint">Counted since {{.Since}}.</p>{{end}}
+  <div class="scroll">
+  <table>
+    <tr><th>Action</th><th class="num">Requests</th><th class="num">Answers</th><th class="num">Errors</th><th class="num">Sent</th><th class="num">Received</th><th class="num">Average</th><th class="num">Max</th></tr>
+    {{range .Actions}}
+    <tr>
+      <td class="key">{{.Action}}</td>
+      <td class="num">{{.Requests}}</td>
+      <td class="num">{{.Answers}}</td>
+      <td class="num">{{.Errors}}</td>
+      <td class="num">{{.BytesOut}}</td>
+      <td class="num">{{.BytesIn}}</td>
+      <td class="num">{{.Average}}</td>
+      <td class="num">{{.Max}}</td>
+    </tr>
+    {{if .LastError}}<tr class="error"><td></td><td colspan="7">{{.LastError}}</td></tr>{{end}}
+    {{end}}
+  </table>
+  </div>
+  <p class="hint">{{.Events}} events and {{.Invalid}} unparsable lines arrived. The counters run from the first use and survive a plugin restart.</p>
+</section>
+
+<section class="card">
+  <h2>Traffic</h2>
+  <div class="actions">
+    {{if .TraceOn}}
+    <span class="trace"><span class="dot"></span>capturing until {{.TraceUntil}}</span>
+    <form method="post" action="/ui/config/plugins/{{.Name}}/runtime/trace"><input type="hidden" name="on" value="0"><button type="submit">Stop capture</button></form>
+    {{else}}
+    <form method="post" action="/ui/config/plugins/{{.Name}}/runtime/trace"><input type="hidden" name="on" value="1"><button type="submit">Record for 15 minutes</button></form>
+    {{end}}
+  </div>
+  {{if .Frames}}
+  <div class="scroll" style="margin-top:.7rem">
+  <table>
+    <tr><th>Time</th><th>Direction</th><th>Action</th><th>ID</th><th class="num">Duration</th><th class="num">Bytes</th><th>Payload</th></tr>
+    {{range .Frames}}
+    <tr>
+      <td class="num">{{.Time}}</td>
+      <td class="dir {{.Direction}}">{{.Direction}}</td>
+      <td class="key">{{.Action}}</td>
+      <td class="key">{{.ID}}</td>
+      <td class="num">{{.Duration}}</td>
+      <td class="num">{{.Bytes}}</td>
+      <td>{{if .Body}}<details><summary>show</summary><pre class="frame">{{.Body}}</pre></details>{{else if .Error}}<span class="muted">{{.Error}}</span>{{else}}<span class="muted">–</span>{{end}}</td>
+    </tr>
+    {{if .Error}}{{if .Body}}<tr class="error"><td></td><td colspan="6">{{.Error}}</td></tr>{{end}}{{end}}
+    {{end}}
+  </table>
+  </div>
+  {{else}}
+  <p class="empty">The capture is off. Start it to see the payloads of the next exchanges.</p>
+  {{end}}
+  <p class="hint">A capture keeps the last 100 lines and stops after 15 minutes. Configuration, state, blobs and PNG data appear as their size, so no secret lands in a second place.</p>
+</section>
+</div>
+{{template "chrome-end"}}</body>
+</html>

@@ -198,6 +198,7 @@ The web UI: what the operator sees and how content is edited. See [`04-operator-
 | [0193](0193-plugin-binaries-names-the-plugin-train-page.md) | *Plugin binaries* names the plugin train page | Accepted, implemented; supersedes the rail entry *Plugins* under *System* in [ADR-0154](0154-split-the-release-trains-and-add-maintenance.md) |
 | [0197](0197-a-new-plugin-file-needs-no-program.md) | A new plugin file needs no program | Accepted, implemented; the dialog offers the release zip and a free name, amends the create rule of [ADR-0184](0184-a-config-editor.md) §1 |
 | [0198](0198-the-device-editor-shows-a-month-of-battery-history.md) | The device editor shows a month of battery history | Accepted, implemented; extends the battery samples of [ADR-0170](0170-a-battery-runtime-follows-the-measurable-series.md) to 30 days, adds daily averages and the wake and redraw counters to the device state of [ADR-0080](0080-device-state-per-mac.md), and fills the side column of [ADR-0191](0191-the-device-card-lives-in-the-device-editor.md) |
+| [0220](0220-inspect-plugin-state-and-traffic.md) | Inspect plugin state and traffic in the plugin editor | Accepted, implemented; adds the runtime view of a plugin with its state, blobs, request counters and an opt-in payload capture, builds on the state of [ADR-0081](0081-plugin-state-over-the-protocol.md) and keeps deletion in [ADR-0090](0090-download-cache-and-inventory.md) |
 
 ## Plugins
 
