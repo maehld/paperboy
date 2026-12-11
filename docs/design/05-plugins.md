@@ -147,6 +147,7 @@ Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in 
 | [`countdown`](../plugins/countdown.md) | none, every date is an argument | `countdown` |
 | [`timetable`](../plugins/timetable.md) | none, the subjects are in the plugin config | `week`, values `today`, `tomorrow` |
 | [`pokedex`](../plugins/pokedex.md) | PokéAPI | `card` |
+| [`magic`](../plugins/magic.md) | Scryfall | `card` (the printed scan), `panel` (drawn) |
 | [`armory`](../plugins/armory.md) | Blizzard profile API and Raider.IO | `character`, `portrait`, `stats`, `mythic`, `raid`, `gear`, values `name`, `level`, `class`, `spec`, `guild`, `item-level`, `achievements`, `mythic-score`, `raid-progress`, `last-login` |
 
 Every widget is for an image display. A plugin with data for a text page declares values instead ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md)). The [plugin pages](../plugins/README.md) describe arguments, config keys, values, refresh rules and the data source of each one.

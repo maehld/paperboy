@@ -57,6 +57,8 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.placeholder(w, "comic")
 	case strings.HasPrefix(r.URL.Path, "/api/v2/"):
 		m.pokedex(w, r)
+	case strings.HasPrefix(r.URL.Path, "/magic/"):
+		m.magic(w, r)
 	case strings.HasPrefix(r.URL.Path, "/feeds/"):
 		m.feed(w, r)
 	case strings.HasPrefix(r.URL.Path, "/cal"):
@@ -860,6 +862,93 @@ func (m *mock) unifi(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// ---- magic ----
+
+func (m *mock) magic(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/magic/card.png":
+		w.Header().Set("Content-Type", "image/png")
+		png.Encode(w, magicCard())
+	case r.URL.Path == "/magic/art.png":
+		w.Header().Set("Content-Type", "image/png")
+		png.Encode(w, dragonArt(626, 457))
+	case r.URL.Path == "/magic/cards/search":
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"data":[%s]}`, m.magicJSON())
+	case strings.HasPrefix(r.URL.Path, "/magic/cards/"):
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, m.magicJSON())
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// magicJSON is the demo card of the documentation. The plugin never ships it.
+func (m *mock) magicJSON() string {
+	return fmt.Sprintf(`{"id":"mock-magic","name":"Test Card","printed_name":"Testkarte","mana_cost":"{2}{G}","type_line":"Creature — Test","printed_type_line":"Kreatur — Test","oracle_text":"This card is a placeholder.","printed_text":"Diese Karte ist ein Platzhalter. Sie zeigt keine echte Karte.","flavor_text":"Ein Platzhalter für die Bilder der Dokumentation.","power":"3","toughness":"4","rarity":"rare","set":"tst","set_name":"Test Set","collector_number":"1","lang":"de","image_uris":{"normal":%q,"art_crop":%q}}`,
+		m.base+"/magic/card.png", m.base+"/magic/art.png")
+}
+
+// magicCard draws a card-shaped placeholder for the scan widget.
+func magicCard() *image.RGBA {
+	const w, h = 488, 680
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
+	black := color.RGBA{30, 30, 30, 255}
+	bar := func(x0, y0, x1, y1 int) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{black}, image.Point{}, draw.Src)
+	}
+	// Frame.
+	for _, r := range []image.Rectangle{
+		image.Rect(10, 10, w-10, 16), image.Rect(10, h-16, w-10, h-10),
+		image.Rect(10, 10, 16, h-10), image.Rect(w-16, 10, w-10, h-10),
+	} {
+		draw.Draw(img, r, &image.Uniform{black}, image.Point{}, draw.Src)
+	}
+	bar(28, 26, 300, 50)
+	circle(img, 410, 38, 13, black)
+	circle(img, 444, 38, 13, black)
+	art := dragonArt(432, 336)
+	draw.Draw(img, image.Rect(28, 64, 460, 400), art, image.Point{}, draw.Src)
+	for i, r := range []image.Rectangle{
+		image.Rect(28, 416, 260, 432), image.Rect(28, 452, 460, 468),
+		image.Rect(28, 478, 430, 494), image.Rect(28, 504, 380, 520),
+		image.Rect(28, 536, 400, 550), image.Rect(28, 660, 200, 670),
+	} {
+		draw.Draw(img, r, &image.Uniform{black}, image.Point{}, draw.Src)
+		if i == 0 {
+			continue
+		}
+	}
+	// Power/toughness box.
+	for _, r := range []image.Rectangle{
+		image.Rect(400, 616, 460, 620), image.Rect(400, 646, 460, 650),
+		image.Rect(400, 616, 404, 650), image.Rect(456, 616, 460, 650),
+	} {
+		draw.Draw(img, r, &image.Uniform{black}, image.Point{}, draw.Src)
+	}
+	return img
+}
+
+// dragonArt is the placeholder art of the magic widgets.
+func dragonArt(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		c := color.RGBA{uint8(210 - 70*y/h), uint8(220 - 30*y/h), uint8(190 - 60*y/h), 255}
+		for x := 0; x < w; x++ {
+			img.Set(x, y, c)
+		}
+	}
+	body := color.RGBA{70, 95, 70, 255}
+	dark := color.RGBA{35, 45, 35, 255}
+	ellipse(img, w*3/5, h*2/3, w/5, h/4, body)
+	triangle(img, w*3/5, h/2, w/5, h/8, w/2, h/3, body)
+	triangle(img, w*3/5, h/2, w*9/10, h/8, w*7/10, h/3, body)
+	circle(img, w*2/3, h/2, maxi(w/40, 3), dark)
+	triangle(img, w/5, h*5/6, w/10, h, w/3, h*9/10, dark)
+	return img
 }
 
 // ---- placeholder art ----
