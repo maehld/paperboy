@@ -391,6 +391,48 @@ func Quantize(src image.Image, levels int) *image.Paletted {
 	return out
 }
 
+// Dither maps any image onto the palette with 2, 4 or 16 gray levels with
+// Floyd–Steinberg error diffusion. Photographs use it, because a smooth
+// picture would otherwise collapse into flat areas; text and line art keep
+// Quantize, so their edges stay crisp. Transparent pixels count as white.
+func Dither(src image.Image, levels int) *image.Paletted {
+	b := src.Bounds()
+	out := NewCanvas(b.Dx(), b.Dy(), levels)
+	n := len(out.Palette)
+	step := 255.0 / float64(n-1)
+	lum := make([]float64, b.Dx()*b.Dy())
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			// Composite onto white, then take the luminance (0..255).
+			r += 0xffff - a
+			g += 0xffff - a
+			bl += 0xffff - a
+			lum[y*b.Dx()+x] = 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(bl>>8)
+		}
+	}
+	w, h := b.Dx(), b.Dy()
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := y*w + x
+			old := lum[i]
+			idx := int(min(max(old/step+0.5, 0), float64(n-1)))
+			out.SetColorIndex(x, y, uint8(idx))
+			e := old - float64(idx)*step
+			spread := func(dx, dy int, f float64) {
+				if x+dx >= 0 && x+dx < w && y+dy < h {
+					lum[(y+dy)*w+x+dx] += e * f
+				}
+			}
+			spread(1, 0, 7.0/16)
+			spread(-1, 1, 3.0/16)
+			spread(0, 1, 5.0/16)
+			spread(1, 1, 1.0/16)
+		}
+	}
+	return out
+}
+
 func abs(v int) int {
 	if v < 0 {
 		return -v
