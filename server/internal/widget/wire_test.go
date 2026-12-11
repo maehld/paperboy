@@ -210,7 +210,7 @@ func TestHostRecordsFailedTraffic(t *testing.T) {
 	f := newFake(t)
 	specs := f.spec("hang")
 	spec := specs["fake"]
-	spec.Timeout = 150 * time.Millisecond
+	spec.Timeout = time.Second
 	specs["fake"] = spec
 	h := newHost(t, specs)
 	h.SetTrace("fake", true)
