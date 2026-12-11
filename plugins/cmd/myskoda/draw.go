@@ -667,39 +667,7 @@ func drawPicture(img *image.Paletted, r image.Rectangle, src image.Image) {
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	xdraw.CatmullRom.Scale(dst, dst.Rect, src, sb, xdraw.Over, nil)
 	at := image.Rect(0, 0, w, h).Add(image.Pt(r.Min.X+(r.Dx()-w)/2, r.Min.Y+(r.Dy()-h)/2))
-	dither(img, at, dst)
-}
-
-// dither writes src into img at r (same size) with Floyd–Steinberg error
-// diffusion onto the palette's gray levels.
-func dither(img *image.Paletted, r image.Rectangle, src *image.RGBA) {
-	levels := render.Levels(img.Palette)
-	w, h := r.Dx(), r.Dy()
-	lum := make([]float64, w*h)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			c := src.RGBAAt(x, y)
-			lum[y*w+x] = 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
-		}
-	}
-	step := 255.0 / float64(levels-1)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			old := lum[y*w+x]
-			idx := int(min(max(old/step+0.5, 0), float64(levels-1)))
-			img.SetColorIndex(r.Min.X+x, r.Min.Y+y, uint8(idx))
-			e := old - float64(idx)*step
-			spread := func(dx, dy int, f float64) {
-				if x+dx >= 0 && x+dx < w && y+dy >= 0 && y+dy < h {
-					lum[(y+dy)*w+x+dx] += e * f
-				}
-			}
-			spread(1, 0, 7.0/16)
-			spread(-1, 1, 3.0/16)
-			spread(0, 1, 5.0/16)
-			spread(1, 1, 1.0/16)
-		}
-	}
+	draw.Draw(img, at, render.Dither(dst, render.Levels(img.Palette)), image.Point{}, draw.Src)
 }
 
 // wrapText breaks text into lines of at most maxWidth pixels.
