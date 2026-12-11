@@ -1152,6 +1152,78 @@ func TestSunAndMoonFollowTheBodyScale(t *testing.T) {
 	}
 }
 
+// The moon names the next main phase below the illuminated share. A cell with
+// room draws the line in the right column; a short cell drops it and keeps the
+// glyph, the name and the share.
+func TestMoonEventLine(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+
+	for _, width := range []int{800, 400} {
+		img := render.NewCanvas(width, 120, 4)
+		wr := plugin.WidgetRequest{Widget: "moon", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: width, Height: 120},
+			BodyPx:    16,
+			PaddingPx: 8,
+			RulePx:    1,
+		}}
+		if err := p.Render(req, wr, img); err != nil {
+			t.Fatalf("moon at %dx120: %v", width, err)
+		}
+		// The right column holds three lines: name, share and event.
+		if got := textLines(img, image.Rect(width/2, 8, width-8, 112)); got != 3 {
+			t.Errorf("moon at %dx120: text lines in the right column = %d, want 3", width, got)
+		}
+	}
+
+	// The same width with a height that fits the name and the share only.
+	img := render.NewCanvas(400, 62, 4)
+	wr := plugin.WidgetRequest{Widget: "moon", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 400, Height: 62},
+		BodyPx:    16,
+		PaddingPx: 8,
+		RulePx:    1,
+	}}
+	if err := p.Render(req, wr, img); err != nil {
+		t.Fatalf("moon at 400x62: %v", err)
+	}
+	if got := textLines(img, image.Rect(200, 8, 392, 54)); got != 2 {
+		t.Errorf("moon at 400x62: text lines in the right column = %d, want 2", got)
+	}
+	// The width gate drops the event line first. With the fixture the line is
+	// 85 px wide at Tiny, so 189 px still draw it and 188 px drop it.
+	linesAt := func(width int) int {
+		img := render.NewCanvas(width, 120, 4)
+		wr := plugin.WidgetRequest{Widget: "moon", Layout: plugin.Layout{
+			Cell:      plugin.CellSize{Width: width, Height: 120},
+			BodyPx:    16,
+			PaddingPx: 8,
+			RulePx:    1,
+		}}
+		if err := p.Render(req, wr, img); err != nil {
+			t.Fatalf("moon at %dx120: %v", width, err)
+		}
+		return textLines(img, image.Rect(width/2, 8, width-8, 112))
+	}
+	wide, narrow := linesAt(189), linesAt(188)
+	if wide != 3 {
+		t.Errorf("moon at 189x120: text lines = %d, want 3", wide)
+	}
+	if narrow != wide-1 {
+		t.Errorf("moon at 188x120: text lines = %d, want %d", narrow, wide-1)
+	}
+}
+
 // inkBox returns the bounding box of the ink on a canvas.
 func inkBox(img *image.Paletted) (image.Rectangle, bool) {
 	return inkBoxIn(img, img.Rect)
@@ -1247,6 +1319,23 @@ func blackIn(img *image.Paletted, r image.Rectangle) int {
 		}
 	}
 	return n
+}
+
+// textLines counts the bands of rows that carry ink inside r. Bands one row
+// apart join, because a glyph can leave a scanline empty inside a line.
+func textLines(img *image.Paletted, r image.Rectangle) int {
+	lines, gap := 0, 2
+	for y := max(r.Min.Y, img.Rect.Min.Y); y < min(r.Max.Y, img.Rect.Max.Y); y++ {
+		if inkIn(img, image.Rect(r.Min.X, y, r.Max.X, y+1)) > 0 {
+			if gap > 1 {
+				lines++
+			}
+			gap = 0
+			continue
+		}
+		gap++
+	}
+	return lines
 }
 
 // The legend of the hours widget names the fill patterns; `legend: false`
@@ -1569,6 +1658,61 @@ func TestMoonName(t *testing.T) {
 		}
 		if got := en.moonName(tt.phase); got != tt.en {
 			t.Fatalf("moonName(%g, en) = %q, want %q", tt.phase, got, tt.en)
+		}
+	}
+}
+
+// The next main phase is strictly after now: each quarter reports the event
+// ahead, and a full moon reports the next new moon.
+func TestNextMoonEvent(t *testing.T) {
+	tests := []struct {
+		phase float64
+		full  bool
+		days  int
+	}{
+		{0, true, 15},
+		{0.25, true, 7},
+		{0.5, false, 15},
+		{0.75, false, 7},
+		{0.999, false, 0},
+	}
+	for _, tt := range tests {
+		full, days := nextMoonEvent(tt.phase)
+		if full != tt.full {
+			t.Fatalf("nextMoonEvent(%g): full = %v, want %v", tt.phase, full, tt.full)
+		}
+		if got := int(math.Round(days)); got != tt.days {
+			t.Fatalf("nextMoonEvent(%g): days = %v, want %d", tt.phase, days, tt.days)
+		}
+	}
+	// The phase normalises into the cycle: -0.75 is the same moment as 0.25.
+	if full, days := nextMoonEvent(-0.75); !full || int(math.Round(days)) != 7 {
+		t.Fatalf("nextMoonEvent(-0.75) = %v, %v; want full in 7 days", full, days)
+	}
+}
+
+// The event line names the next main phase in the request language, with the
+// today and one-day forms.
+func TestNextMoonText(t *testing.T) {
+	tests := []struct {
+		phase  float64
+		de, en string
+	}{
+		{0.499, "Vollmond heute", "Full moon today"},
+		{0.47, "Vollmond in 1 Tag", "Full moon in 1 day"},
+		{0, "Vollmond in 15 Tagen", "Full moon in 15 days"},
+		{0.25, "Vollmond in 7 Tagen", "Full moon in 7 days"},
+		{0.5, "Neumond in 15 Tagen", "New moon in 15 days"},
+		{0.75, "Neumond in 7 Tagen", "New moon in 7 days"},
+	}
+	for _, tt := range tests {
+		de := &weather{req: &plugin.Request{Language: "de"}}
+		en := &weather{req: &plugin.Request{Language: "en"}}
+		if got := de.nextMoonText(tt.phase); got != tt.de {
+			t.Fatalf("nextMoonText(%g, de) = %q, want %q", tt.phase, got, tt.de)
+		}
+		if got := en.nextMoonText(tt.phase); got != tt.en {
+			t.Fatalf("nextMoonText(%g, en) = %q, want %q", tt.phase, got, tt.en)
 		}
 	}
 }

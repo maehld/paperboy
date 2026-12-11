@@ -69,8 +69,45 @@ func (w *weather) moonName(phase float64) string {
 	return moonNames[i][1]
 }
 
-// moon draws the phase glyph beside the localised name and the illuminated
-// share.
+// nextMoonEvent returns the next of the two main phases and how many days away
+// it is. The phase is the position in the synodic month; the result is strictly
+// the event after now, so a full moon reports the next new moon.
+func nextMoonEvent(phase float64) (full bool, days float64) {
+	phase = math.Mod(phase, 1)
+	if phase < 0 {
+		phase++
+	}
+	toFull := (0.5 - phase) * synodicMonth
+	if toFull <= 0 {
+		toFull += synodicMonth
+	}
+	toNew := (1 - phase) * synodicMonth
+	if toFull < toNew {
+		return true, toFull
+	}
+	return false, toNew
+}
+
+// nextMoonText names the next main phase in the request language, e.g.
+// "Full moon in 3 days".
+func (w *weather) nextMoonText(phase float64) string {
+	full, days := nextMoonEvent(phase)
+	name := w.t("Neumond", "New moon")
+	if full {
+		name = w.t("Vollmond", "Full moon")
+	}
+	switch d := int(math.Round(days)); d {
+	case 0:
+		return fmt.Sprintf("%s %s", name, w.t("heute", "today"))
+	case 1:
+		return fmt.Sprintf("%s %s", name, w.t("in 1 Tag", "in 1 day"))
+	default:
+		return fmt.Sprintf(w.t("%s in %d Tagen", "%s in %d days"), name, d)
+	}
+}
+
+// moon draws the phase glyph beside the localised name, the illuminated share
+// and the next main phase.
 func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
@@ -90,13 +127,32 @@ func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 	icon(moonGlyphName(moonGlyphIndex(phase))).Draw(img, glyph, size*85/100, render.Center)
 
 	nameSize, shareSize := max(scale.Title, render.MinSize), max(scale.Body, render.MinSize)
+	eventSize := max(scale.Tiny, render.MinSize)
 	lineGap := gapPx(body, shareSize)
-	top := b.Min.Y + (b.Dy()-(int(nameSize+shareSize)+lineGap))/2
+	eventGap := gapPx(body, eventSize)
+	// The event line keeps its Tiny role. It drops when its natural width
+	// exceeds the column or when the whole stack does not fit the height.
+	event := w.nextMoonText(phase)
+	showEvent := render.Measure(event, eventSize, false) <= right.Dx()
+	height := int(nameSize) + lineGap + int(shareSize)
+	if showEvent {
+		if stack := height + eventGap + int(eventSize); stack > b.Dy() {
+			showEvent = false
+		} else {
+			height = stack
+		}
+	}
+	top := b.Min.Y + (b.Dy()-height)/2
 	render.Text(img, w.moonName(phase), right.Min.X+right.Dx()/2, top+int(nameSize*0.8), render.Style{
 		Size: nameSize, Bold: true, Shrink: true,
 	}, right.Dx(), color.Black, render.Center)
 	render.Text(img, w.num(illumination*100, 0)+" %", right.Min.X+right.Dx()/2,
 		top+int(nameSize)+lineGap+int(shareSize*0.8), render.Style{Size: shareSize},
 		right.Dx(), color.Black, render.Center)
+	if showEvent {
+		render.Text(img, event, right.Min.X+right.Dx()/2,
+			top+int(nameSize)+lineGap+int(shareSize)+eventGap+int(eventSize*0.8),
+			render.Style{Size: eventSize}, right.Dx(), design.Muted(img), render.Center)
+	}
 	return nil
 }
