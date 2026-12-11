@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -47,6 +48,37 @@ func TestPluginRuntimeShowsStateAndBlobs(t *testing.T) {
 	if !strings.Contains(editor, `href="/ui/config/plugins/weather/runtime"`) {
 		t.Fatal("the editor does not link the runtime view")
 	}
+
+	// htmx polls only the request and traffic cards, so they skip the state and
+	// the blobs of the page.
+	req := httptest.NewRequest(http.MethodGet, "/ui/config/plugins/weather/runtime", nil)
+	req.Header.Set("HX-Request", "true")
+	poll := httptest.NewRecorder()
+	s.Handler().ServeHTTP(poll, req)
+	if poll.Code != http.StatusOK {
+		t.Fatalf("poll: %d", poll.Code)
+	}
+	if strings.Contains(poll.Body.String(), "stored-secret") {
+		t.Fatal("a poll read the state")
+	}
+}
+
+// TestPluginRuntimeBrokenFile checks that the state of a plugin stays visible
+// while its configuration file does not parse.
+func TestPluginRuntimeBrokenFile(t *testing.T) {
+	s := configEditorServer(t, baseManifest, nil)
+	l := layoutOf(s.config().Dir)
+	writePageFile(t, filepath.Join(l.Config, "plugins", "broken.yaml"), "config: [unclosed\n")
+	stateDir := filepath.Join(l.StateDir, pluginsDirName, "broken")
+	writePageFile(t, filepath.Join(stateDir, pluginStateFile), `{"still":"visible"}`)
+
+	rec := htmlRequest(t, s, "/ui/config/plugins/broken/runtime")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("broken runtime: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "visible") {
+		t.Fatal("the state of a broken plugin is not shown")
+	}
 }
 
 // TestPluginRuntimeServesBlobs checks that only a PNG previews inline and that
@@ -80,6 +112,14 @@ func TestPluginRuntimeServesBlobs(t *testing.T) {
 	}
 	if strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
 		t.Fatal("the PNG preview must stay inline")
+	}
+
+	rec = htmlRequest(t, s, "/ui/config/plugins/weather/runtime/blobs/render.png?download=1")
+	if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
+		t.Fatalf("PNG download content type = %q", got)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatal("the PNG download must be an attachment")
 	}
 
 	for _, path := range []string{

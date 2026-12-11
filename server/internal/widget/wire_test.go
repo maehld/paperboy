@@ -54,6 +54,11 @@ func TestWireCountsAndCaptures(t *testing.T) {
 	if render.LastError != errTimeout.Error() {
 		t.Fatalf("last error = %q", render.LastError)
 	}
+	// A successful request clears the last error; the Errors column stays.
+	w.answered("3", plugin.ActionRender, 20, time.Millisecond, nil, "", false, now)
+	if got := actionOf(t, w.snapshot(now), plugin.ActionRender); got.LastError != "" || got.Errors != 1 {
+		t.Fatalf("last error after success = %+v", got)
+	}
 
 	expired := w.snapshot(now.Add(traceWindow + time.Second))
 	if expired.Active {
@@ -74,8 +79,11 @@ func TestWireRingKeepsTheNewestFrames(t *testing.T) {
 	if len(traffic.Frames) != maxFrames {
 		t.Fatalf("frames = %d, want %d", len(traffic.Frames), maxFrames)
 	}
-	if traffic.Frames[0].At.IsZero() {
-		t.Fatalf("newest frame is empty: %+v", traffic.Frames[0])
+	if traffic.Frames[0].ID != strconv.Itoa(maxFrames+4) {
+		t.Fatalf("newest frame = %+v, want id %d", traffic.Frames[0], maxFrames+4)
+	}
+	if traffic.Frames[len(traffic.Frames)-1].ID != "5" {
+		t.Fatalf("oldest frame = %+v, want id 5", traffic.Frames[len(traffic.Frames)-1])
 	}
 	if got := actionOf(t, traffic, plugin.ActionRender).Requests; got != maxFrames+5 {
 		t.Fatalf("requests = %d, want %d", got, maxFrames+5)
@@ -184,6 +192,38 @@ func TestHostRecordsTraffic(t *testing.T) {
 	}
 	if got := actionOf(t, traffic, plugin.ActionRender).Requests; got != 3 {
 		t.Fatalf("render requests after restart = %d, want 3", got)
+	}
+
+	// A plugin that leaves the configuration loses its counters.
+	h.Configure(map[string]Spec{}, Env{Language: "de", Timezone: "UTC"})
+	h.wireMu.Lock()
+	_, kept := h.wires["fake"]
+	h.wireMu.Unlock()
+	if kept {
+		t.Fatal("the traffic of a removed plugin must go")
+	}
+}
+
+// TestHostRecordsFailedTraffic checks the timeout path: the request is counted,
+// no answer follows, and the capture keeps the error frame (ADR 0220).
+func TestHostRecordsFailedTraffic(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("hang")
+	spec := specs["fake"]
+	spec.Timeout = 150 * time.Millisecond
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	h.SetTrace("fake", true)
+	if res := h.Fetch(context.Background(), batch(w("fake", "a", 10, 10))); len(res) != 1 || res[0].Err == nil {
+		t.Fatalf("expected a failed fetch: %+v", res)
+	}
+	traffic := h.Traffic("fake")
+	render := actionOf(t, traffic, plugin.ActionRender)
+	if render.Requests != 1 || render.Answers != 0 || render.Errors != 1 {
+		t.Fatalf("render counters = %+v", render)
+	}
+	if len(traffic.Frames) == 0 || traffic.Frames[0].Direction != DirectionError {
+		t.Fatalf("frames = %+v", traffic.Frames)
 	}
 }
 

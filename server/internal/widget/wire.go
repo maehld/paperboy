@@ -197,8 +197,8 @@ func (w *wire) action(name string) *actionWire {
 	return a
 }
 
-// sent counts one request. preview and captured come from requestPreview, and
-// the caller computes them only while the capture runs.
+// sent counts one request, including an attempt whose write then fails, so
+// the page shows the outgoing bytes of that attempt.
 func (w *wire) sent(id, action string, bytes int64, preview string, captured bool, now time.Time) {
 	if w == nil {
 		return
@@ -236,6 +236,10 @@ func (w *wire) answered(id, action string, bytes int64, d time.Duration, err err
 	if err != nil {
 		a.errors++
 		a.lastError = err.Error()
+	} else {
+		// The last error names the last request, not the last failure ever: the
+		// Errors column keeps the history.
+		a.lastError = ""
 	}
 	if captured {
 		frame := Frame{At: now, Direction: DirectionAnswer, ID: id, Action: action, Duration: d, Bytes: bytes, Body: preview}

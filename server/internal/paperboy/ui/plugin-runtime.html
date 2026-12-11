@@ -148,6 +148,8 @@ details summary { cursor: pointer; color: var(--pb-ink-muted); font-size: .8rem;
     {{end}}
   </table>
   </div>
+  {{else if .TraceOn}}
+  <p class="empty">The capture runs. The first exchange appears when the plugin next answers.</p>
   {{else}}
   <p class="empty">The capture is off. Start it to see the payloads of the next exchanges.</p>
   {{end}}

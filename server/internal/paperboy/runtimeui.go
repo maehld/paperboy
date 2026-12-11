@@ -113,7 +113,7 @@ type runtimeFrame struct {
 func (s *Server) handlePluginRuntime(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	name := r.PathValue("name")
-	spec, ok := cfg.pluginSpecs()[name]
+	spec, ok := s.pluginRuntimeSpec(cfg, name)
 	if !ok {
 		http.Error(w, "there is no plugin file config/plugins/"+name+".yaml", http.StatusNotFound)
 		return
@@ -131,8 +131,13 @@ func (s *Server) handlePluginRuntime(w http.ResponseWriter, r *http.Request) {
 	if len(spec.Command) > 0 {
 		v.Program = filepath.Base(spec.Command[0])
 	}
-	v.State = readPluginStateFile(cfg, spec.StateDir, loc)
-	v.Blobs = readPluginBlobs(name, spec.StateDir, loc)
+	// A poll replaces only the request and traffic cards, so it skips the
+	// state and the blobs. Reading them again would cost up to 4 MiB every five
+	// seconds for output the browser discards.
+	if r.Header.Get("HX-Request") == "" {
+		v.State = readPluginStateFile(cfg, spec.StateDir, loc)
+		v.Blobs = readPluginBlobs(name, spec.StateDir, loc)
+	}
 	traffic := s.widgets.Traffic(name)
 	v.Actions = runtimeActions(traffic.Actions)
 	v.Events = strconv.FormatInt(traffic.Events, 10)
@@ -157,11 +162,27 @@ func (s *Server) renderPluginRuntime(w http.ResponseWriter, v pluginRuntimeView,
 	}
 }
 
+// pluginRuntimeSpec finds the plugin of the runtime view. A file that does not
+// parse still has its state directory, so the operator can inspect it while the
+// configuration is broken.
+func (s *Server) pluginRuntimeSpec(cfg *Config, name string) (widget.Spec, bool) {
+	if spec, ok := cfg.pluginSpecs()[name]; ok {
+		return spec, true
+	}
+	if !validName(name) {
+		return widget.Spec{}, false
+	}
+	if _, err := os.Stat(cfg.PluginConfigPath(name)); err != nil {
+		return widget.Spec{}, false
+	}
+	return widget.Spec{Name: name, StateDir: filepath.Join(cfg.StateDir, pluginsDirName, name)}, true
+}
+
 // handlePluginTrace starts or stops the payload capture of one plugin. The
 // counters run all the time; only the payloads need the switch (ADR 0220).
 func (s *Server) handlePluginTrace(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if _, ok := s.config().pluginSpecs()[name]; !ok {
+	if _, ok := s.pluginRuntimeSpec(s.config(), name); !ok {
 		http.Error(w, "there is no plugin file config/plugins/"+name+".yaml", http.StatusNotFound)
 		return
 	}
@@ -184,7 +205,7 @@ func (s *Server) handlePluginBlob(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	spec, ok := s.config().pluginSpecs()[name]
+	spec, ok := s.pluginRuntimeSpec(s.config(), name)
 	if !ok {
 		http.NotFound(w, r)
 		return
