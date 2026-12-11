@@ -26,7 +26,7 @@ func TestPluginRuntimeShowsStateAndBlobs(t *testing.T) {
 	writePageFile(t, filepath.Join(dir, "blobs", "notes.txt"), "hello <b>world</b>")
 	writeTestPNG(t, filepath.Join(dir, "blobs", "render.png"))
 
-	rec := htmlRequest(t, s, "/ui/config/plugins/weather/runtime")
+	rec := htmlRequest(t, s, "/ui/system/stats/plugins/weather")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("runtime page: %d %s", rec.Code, rec.Body.String())
 	}
@@ -36,22 +36,27 @@ func TestPluginRuntimeShowsStateAndBlobs(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"stored-secret", "notes.txt", "hello &lt;b&gt;world&lt;/b&gt;",
-		`src="/ui/config/plugins/weather/runtime/blobs/render.png"`,
+		`src="/ui/system/stats/plugins/weather/blobs/render.png"`,
 		"Requests", "Traffic", "Record for 15 minutes",
+		`action="/ui/system/stats/plugins/weather/trace"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("runtime page misses %q", want)
 		}
 	}
 
+	stats := htmlRequest(t, s, "/ui/system/stats").Body.String()
+	if !strings.Contains(stats, `href="/ui/system/stats/plugins/weather"`) {
+		t.Fatal("the stats table does not link the runtime view")
+	}
 	editor := htmlRequest(t, s, "/ui/config/plugins/weather").Body.String()
-	if !strings.Contains(editor, `href="/ui/config/plugins/weather/runtime"`) {
-		t.Fatal("the editor does not link the runtime view")
+	if strings.Contains(editor, "/ui/system/stats/plugins/weather") {
+		t.Fatal("the plugin editor still links the runtime view")
 	}
 
 	// htmx polls only the request and traffic cards, so they skip the state and
 	// the blobs of the page.
-	req := httptest.NewRequest(http.MethodGet, "/ui/config/plugins/weather/runtime", nil)
+	req := httptest.NewRequest(http.MethodGet, "/ui/system/stats/plugins/weather", nil)
 	req.Header.Set("HX-Request", "true")
 	poll := httptest.NewRecorder()
 	s.Handler().ServeHTTP(poll, req)
@@ -72,7 +77,7 @@ func TestPluginRuntimeBrokenFile(t *testing.T) {
 	stateDir := filepath.Join(l.StateDir, pluginsDirName, "broken")
 	writePageFile(t, filepath.Join(stateDir, pluginStateFile), `{"still":"visible"}`)
 
-	rec := htmlRequest(t, s, "/ui/config/plugins/broken/runtime")
+	rec := htmlRequest(t, s, "/ui/system/stats/plugins/broken")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("broken runtime: %d %s", rec.Code, rec.Body.String())
 	}
@@ -92,7 +97,7 @@ func TestPluginRuntimeServesBlobs(t *testing.T) {
 	writePageFile(t, filepath.Join(dir, "notes.txt"), "<script>alert(1)</script>")
 	writeTestPNG(t, filepath.Join(dir, "render.png"))
 
-	rec := htmlRequest(t, s, "/ui/config/plugins/weather/runtime/blobs/notes.txt")
+	rec := htmlRequest(t, s, "/ui/system/stats/plugins/weather/blobs/notes.txt")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("text blob: %d", rec.Code)
 	}
@@ -106,7 +111,7 @@ func TestPluginRuntimeServesBlobs(t *testing.T) {
 		t.Fatal("the download lost its content")
 	}
 
-	rec = htmlRequest(t, s, "/ui/config/plugins/weather/runtime/blobs/render.png")
+	rec = htmlRequest(t, s, "/ui/system/stats/plugins/weather/blobs/render.png")
 	if got := rec.Header().Get("Content-Type"); got != "image/png" {
 		t.Fatalf("PNG content type = %q", got)
 	}
@@ -114,7 +119,7 @@ func TestPluginRuntimeServesBlobs(t *testing.T) {
 		t.Fatal("the PNG preview must stay inline")
 	}
 
-	rec = htmlRequest(t, s, "/ui/config/plugins/weather/runtime/blobs/render.png?download=1")
+	rec = htmlRequest(t, s, "/ui/system/stats/plugins/weather/blobs/render.png?download=1")
 	if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
 		t.Fatalf("PNG download content type = %q", got)
 	}
@@ -123,9 +128,9 @@ func TestPluginRuntimeServesBlobs(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		"/ui/config/plugins/weather/runtime/blobs/state.json",
-		"/ui/config/plugins/weather/runtime/blobs/..%2Fstate.json",
-		"/ui/config/plugins/unknown/runtime/blobs/render.png",
+		"/ui/system/stats/plugins/weather/blobs/state.json",
+		"/ui/system/stats/plugins/weather/blobs/..%2Fstate.json",
+		"/ui/system/stats/plugins/unknown/blobs/render.png",
 	} {
 		if rec := htmlRequest(t, s, path); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s answered %d, want 404", path, rec.Code)
@@ -142,23 +147,23 @@ func TestPluginTraceSwitch(t *testing.T) {
 	if s.widgets.Traffic("weather").Active {
 		t.Fatal("the capture must start off")
 	}
-	rec := formRequest(t, s, http.MethodPost, "/ui/config/plugins/weather/runtime/trace", url.Values{"on": {"1"}})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/config/plugins/weather/runtime" {
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/stats/plugins/weather/trace", url.Values{"on": {"1"}})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/stats/plugins/weather" {
 		t.Fatalf("start: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if !s.widgets.Traffic("weather").Active {
 		t.Fatal("the capture did not start")
 	}
-	if body := htmlRequest(t, s, "/ui/config/plugins/weather/runtime").Body.String(); !strings.Contains(body, "capturing until") {
+	if body := htmlRequest(t, s, "/ui/system/stats/plugins/weather").Body.String(); !strings.Contains(body, "capturing until") {
 		t.Fatal("the page does not name the running capture")
 	}
 
-	formRequest(t, s, http.MethodPost, "/ui/config/plugins/weather/runtime/trace", url.Values{"on": {"0"}})
+	formRequest(t, s, http.MethodPost, "/ui/system/stats/plugins/weather/trace", url.Values{"on": {"0"}})
 	if s.widgets.Traffic("weather").Active {
 		t.Fatal("the capture did not stop")
 	}
 
-	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/unknown/runtime/trace", url.Values{"on": {"1"}})
+	rec = formRequest(t, s, http.MethodPost, "/ui/system/stats/plugins/unknown/trace", url.Values{"on": {"1"}})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown plugin: %d", rec.Code)
 	}
@@ -169,7 +174,7 @@ func TestPluginTraceSwitch(t *testing.T) {
 func TestPluginRuntimeUnknown(t *testing.T) {
 	s := configEditorServer(t, baseManifest, nil)
 	for _, name := range []string{"weather", "paperboy"} {
-		if rec := htmlRequest(t, s, "/ui/config/plugins/"+name+"/runtime"); rec.Code != http.StatusNotFound {
+		if rec := htmlRequest(t, s, "/ui/system/stats/plugins/"+name); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s: %d, want 404", name, rec.Code)
 		}
 	}

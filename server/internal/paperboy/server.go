@@ -196,11 +196,11 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/config/plugins", s.handleConfigPlugins},
 		{"GET /ui/config/plugins/{name}", s.handlePluginConfigEditor},
 		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
-		// The runtime view belongs to the plugin editor: state, blobs, request
-		// counters and the optional payload capture (ADR 0220).
-		{"GET /ui/config/plugins/{name}/runtime", s.handlePluginRuntime},
-		{"POST /ui/config/plugins/{name}/runtime/trace", s.handlePluginTrace},
-		{"GET /ui/config/plugins/{name}/runtime/blobs/{blob}", s.handlePluginBlob},
+		// The plugin detail of the Stats page: state, blobs, request counters and
+		// the optional payload capture (ADR 0220).
+		{"GET /ui/system/stats/plugins/{name}", s.handlePluginRuntime},
+		{"POST /ui/system/stats/plugins/{name}/trace", s.handlePluginTrace},
+		{"GET /ui/system/stats/plugins/{name}/blobs/{blob}", s.handlePluginBlob},
 		// A creation form sends its fields as the query, so these routes move the
 		// new name into the path and open the editor (ADR 0152).
 		{"GET /ui/pages/new", uiCreate("/ui/pages", "name")},

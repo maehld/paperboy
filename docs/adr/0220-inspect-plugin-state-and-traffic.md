@@ -1,4 +1,4 @@
-# 0220: Inspect plugin state and traffic in the plugin editor
+# 0220: Inspect plugin state and traffic in Stats
 
 - Status: Accepted, implemented
 - Date: 2026-12-11
@@ -10,7 +10,8 @@ The runtime page counts the requests of each plugin, and the Stats page names
 the requests, errors and answer times. The operator cannot see what a plugin
 stores, and cannot see what Paperboy and the plugin exchanged. A failing or
 slow plugin forces the operator to read `state/plugins/` and the process on the
-host.
+host. The Stats table is where the counters already live, so the detail belongs
+next to it.
 
 Plugin state may carry a session or a refresh token. A request may carry the
 expanded configuration. An answer may carry megabytes of PNG data. Any view of
@@ -18,9 +19,10 @@ the traffic must respect that.
 
 ## Decision
 
-1. **The runtime view belongs to the plugin editor.** It answers at
-   `/ui/config/plugins/{name}/runtime`. The editor, the Stats table and the
-   Plugin binaries page link it.
+1. **The runtime view belongs to Stats.** It answers at
+   `/ui/system/stats/plugins/{name}`. The plugin name in the Stats table opens
+   it, and the page links the plugin configuration. The plugin editor and the
+   Plugin binaries page do not link it.
 2. **State and blobs are read-only.** The page shows `state.json` formatted
    with its size and its modification time. It lists the blobs with name,
    size and time. A text blob appears as escaped text and a PNG previews
@@ -45,8 +47,11 @@ the traffic must respect that.
 
 ## Alternatives
 
-- **Show the traffic in the Stats page:** rejected. The operator opens both
-  for one plugin, and the Stats page stays a summary.
+- **A second tab of the plugin editor:** rejected. The editor edits one file.
+  The detail reads the process, its state and its traffic, so it belongs to
+  Stats.
+- **Show the traffic in the Stats page itself:** rejected. The Stats page stays
+  a summary, and the detail has room for the state and the frames.
 - **Capture every payload all the time:** rejected. The memory cost is small
   but the secrets and the PNG data are not. A bounded window keeps the view
   honest.

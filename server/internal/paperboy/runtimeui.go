@@ -124,8 +124,8 @@ func (s *Server) handlePluginRuntime(w http.ResponseWriter, r *http.Request) {
 	v := pluginRuntimeView{
 		Version: version, GoVersion: goVersion, Name: name,
 		Self:       r.URL.RequestURI(),
-		Nav:        navFor("Plugin config"),
-		Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name, URL: "/ui/config/plugins/" + url.PathEscape(name)}, crumb{Label: "Runtime"}),
+		Nav:        navFor("Stats"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats", URL: "/ui/system/stats"}, crumb{Label: name}),
 		FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 	}
 	if len(spec.Command) > 0 {
@@ -193,7 +193,7 @@ func (s *Server) handlePluginTrace(w http.ResponseWriter, r *http.Request) {
 	on := r.PostFormValue("on") == "1"
 	s.widgets.SetTrace(name, on)
 	slog.Info("plugin traffic capture", "plugin", name, "on", on)
-	http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"/runtime", http.StatusSeeOther)
+	http.Redirect(w, r, "/ui/system/stats/plugins/"+url.PathEscape(name), http.StatusSeeOther)
 }
 
 // handlePluginBlob serves one stored blob. Only a PNG previews inline; every
@@ -278,7 +278,7 @@ func readPluginBlobs(name, dir string, loc *time.Location) []runtimeBlob {
 	if err != nil {
 		return nil
 	}
-	base := "/ui/config/plugins/" + url.PathEscape(name) + "/runtime/blobs/"
+	base := "/ui/system/stats/plugins/" + url.PathEscape(name) + "/blobs/"
 	out := make([]runtimeBlob, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !widget.ValidBlobName(e.Name()) {
