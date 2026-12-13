@@ -3,7 +3,8 @@
 # buildvcs stamps commit and date only when Git finds the repository, so .git
 # stays in the build context (see .dockerignore) and the build stage installs
 # the git binary; the alpine Go image does not ship one. The final image copies
-# only the binary. Plugins are not part of the image: they come as a zip per
+# the binary and the licence of the embedded emoji font. Plugins are not part
+# of the image: they come as a zip per
 # platform from the plugins workflow and are unpacked into the instance's
 # bin/ directory, which creates bin/plugins/ (ADR 0049, 0183).
 FROM golang:1.27-alpine AS build
@@ -29,5 +30,6 @@ RUN apk add --no-cache tzdata && mkdir /instance && chown 65532:65532 /instance
 ENV TZ=Europe/Berlin
 WORKDIR /instance
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /src/sdk/render/notoemoji-OFL.txt /usr/local/share/licenses/paperboy/notoemoji-OFL.txt
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/paperboy"]

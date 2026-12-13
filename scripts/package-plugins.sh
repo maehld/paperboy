@@ -34,6 +34,7 @@ for app in armory calendar weather fuel evcc pokedex xkcd magic departures mysko
 done
 cp "$root/plugins/cmd/weather/icons/OFL.txt" "$stage/plugins/weather-icons-OFL.txt"
 cp "$root/sdk/shopicons/icons/LICENSE" "$stage/plugins/shopicons-Apache-2.0.txt"
+cp "$root/sdk/render/notoemoji-OFL.txt" "$stage/plugins/notoemoji-OFL.txt"
 
 out=$(cd "$out" && pwd)
 rm -f "$out/$name.zip"

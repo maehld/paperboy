@@ -1,7 +1,8 @@
 // Package render holds the drawing primitives of Paperboy's page renderer:
 // palettes, fonts, text, lines and fills. Paperboy's own blocks and external
 // plugins that render image fragments use the same code, so a fragment has
-// the same typeface, hinting and gray levels as the page around it.
+// the same typeface, hinting and gray levels as the page around it. A rune
+// without a glyph in the Go face is drawn with the embedded Noto Emoji face.
 //
 // The font faces are cached and safe for concurrent use.
 package render
@@ -75,6 +76,7 @@ var (
 		regular *opentype.Font
 		bold    *opentype.Font
 		mono    *opentype.Font
+		emoji   *opentype.Font
 	}
 
 	faceMu    sync.Mutex
@@ -142,9 +144,10 @@ func (l *lockedFace) Metrics() font.Metrics {
 	return l.f.Metrics()
 }
 
-// Face returns the cached Go font face for a pixel size, rounded to whole
-// pixels with full hinting. The face is safe for concurrent use; callers must
-// not close it.
+// Face returns the cached proportional face for a pixel size, rounded to whole
+// pixels with full hinting. It draws with Go Regular or Go Bold and falls back
+// to Noto Emoji for a rune the Go face lacks. The face is safe for concurrent
+// use; callers must not close it.
 func Face(size float64, bold bool) font.Face {
 	return face(size, bold, false)
 }
@@ -156,7 +159,7 @@ func MonoFace(size float64) font.Face {
 	return face(size, true, true)
 }
 
-func face(size float64, bold, mono bool) font.Face {
+func loadFonts() {
 	fontOnce.Do(func() {
 		var err error
 		if fonts.regular, err = opentype.Parse(goregular.TTF); err != nil {
@@ -168,7 +171,14 @@ func face(size float64, bold, mono bool) font.Face {
 		if fonts.mono, err = opentype.Parse(gomonobold.TTF); err != nil {
 			panic(err)
 		}
+		if fonts.emoji, err = opentype.Parse(notoEmojiTTF); err != nil {
+			panic(err)
+		}
 	})
+}
+
+func face(size float64, bold, mono bool) font.Face {
+	loadFonts()
 	n := max(int(math.Round(size)), MinSize)
 	key := faceKey{bold: bold, mono: mono, size: n}
 	faceMu.Lock()
@@ -188,12 +198,23 @@ func face(size float64, bold, mono bool) font.Face {
 		panic(err)
 	}
 	locked := &lockedFace{f: f}
-	faceCache[key] = locked
-	return locked
+	if mono {
+		faceCache[key] = locked
+		return locked
+	}
+	// The proportional faces fall back to Noto Emoji for a rune they lack.
+	ef, err := opentype.NewFace(fonts.emoji, &opentype.FaceOptions{Size: float64(n), DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		panic(err)
+	}
+	fallback := &fallbackFace{primary: locked, emoji: &lockedFace{f: ef}}
+	faceCache[key] = fallback
+	return fallback
 }
 
-// Measure returns the advance width of s in pixels.
+// Measure returns the advance width of s in pixels after Clean.
 func Measure(s string, size float64, bold bool) int {
+	s, _ = Clean(s)
 	return font.MeasureString(Face(size, bold), s).Ceil()
 }
 
@@ -201,6 +222,10 @@ func Measure(s string, size float64, bold bool) int {
 // the text fits maxWidth; without shrinking it may be clipped.
 func Text(dst draw.Image, s string, x, baseline int, st Style, maxWidth int, c color.Color, align Align) {
 	if s == "" || maxWidth <= 0 {
+		return
+	}
+	s, _ = Clean(s)
+	if s == "" {
 		return
 	}
 	size := max(st.Size, MinSize)
@@ -212,8 +237,9 @@ func Text(dst draw.Image, s string, x, baseline int, st Style, maxWidth int, c c
 	TextAt(dst, s, x, baseline, size, st.Bold, c, align)
 }
 
-// TextAt draws s at a fixed size.
+// TextAt draws s at a fixed size after Clean.
 func TextAt(dst draw.Image, s string, x, baseline int, size float64, bold bool, c color.Color, align Align) {
+	s, _ = Clean(s)
 	if s == "" {
 		return
 	}
@@ -251,11 +277,12 @@ func MeasureMono(s string, size float64) int {
 	return font.MeasureString(MonoFace(size), s).Ceil()
 }
 
-// Ellipsize shortens s with "…" until it fits maxWidth.
+// Ellipsize shortens s with "…" until it fits maxWidth after Clean.
 func Ellipsize(s string, size float64, bold bool, maxWidth int) string {
 	if maxWidth <= 0 {
 		return ""
 	}
+	s, _ = Clean(s)
 	if Measure(s, size, bold) <= maxWidth {
 		return s
 	}

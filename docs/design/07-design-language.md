@@ -107,6 +107,22 @@ pixel; `RuleNone` removes the dividers. The meta line stays with its title. A
 row with meta lines keeps air of 0.2 × the row role below the last one, also
 without a divider ([ADR 0220](../adr/0220-a-list-row-keeps-its-meta-line-with-its-title.md)).
 
+## Text and emoji
+
+The proportional faces are Go Regular and Go Bold. A rune without a glyph in
+the Go face is drawn with the embedded Noto Emoji face
+([ADR 0223](../adr/0223-a-runtime-emoji-fallback.md)). The emoji face is
+monochrome. It has no shaping.
+
+`render.Clean` removes emoji that no face can draw. One base rune stays. A
+variation selector and a skin-tone modifier are dropped. A ZWJ sequence, a
+keycap, a tag flag and a flag of two regional indicators are removed. Other
+text stays, even without a glyph.
+
+`Text`, `TextAt`, `Measure` and `Ellipsize` clean before they measure or draw.
+A width therefore always matches the pixels. A widget decides what an empty
+string shows. The renderer draws nothing.
+
 ## Tokens and thresholds
 
 The layout is logical (ADR 0208). A threshold that scales with the type follows
