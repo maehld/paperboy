@@ -17,7 +17,7 @@ Several tags may point to the same commit. A second release of a train on the sa
 | Asset | Content |
 |---|---|
 | `paperboy-<os>-<arch>[.exe]` | The binary for Linux and Windows, amd64 and arm64 |
-| `paperboy-plugins-<os>-<arch>.zip` | `plugins/<plugin>-v<version>` for the platform, installed as `bin/plugins/<plugin>-v<version>`, plus the licences of the weather pictograms and the Shopicons |
+| `paperboy-plugins-<os>-<arch>.zip` | `plugins/<plugin>-v<version>` for the platform, installed as `bin/plugins/<plugin>-v<version>`, plus the licences of the weather pictograms, the Shopicons and Noto Emoji |
 | `paperboy-firmware.zip` | One flat bundle with the image of every hardware type, installs as `bin/firmware/` ([ADR 0059](../adr/0059-firmware-bundle.md), [0060](../adr/0060-download-from-releases.md), [0063](../adr/0063-constant-firmware-bundle-name.md)) |
 | `SHA256SUMS` | The checksums that an instance verifies before it installs anything |
 
@@ -70,6 +70,8 @@ One check builds one client for its train and then:
 3. Installs the program of a configured plugin that has none as `bin/plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
 4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
+
+One asset may be at most 128 MiB, and one file inside an archive at most 32 MiB. A larger asset fails the check.
 
 A train with nothing to install still reads its source and records the check and the bundle it would use. A lock per train prevents two checks of the same train from overlapping, and a failure in one train neither blocks nor hides the other.
 
