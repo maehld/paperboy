@@ -350,6 +350,36 @@ func TestFetchVerifiesChecksum(t *testing.T) {
 	}
 }
 
+func TestCopyCappedRefusesOversizedAsset(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		limit   int64
+		wantErr bool
+	}{
+		{name: "below the cap", body: "1234", limit: 5},
+		{name: "at the cap", body: "12345", limit: 5},
+		{name: "above the cap", body: "123456", limit: 5, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			err := copyCapped(&buf, strings.NewReader(tc.body), tc.limit)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "larger than") {
+					t.Fatalf("oversized asset must fail: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if buf.String() != tc.body {
+				t.Fatalf("copied %q, want %q", buf.String(), tc.body)
+			}
+		})
+	}
+}
+
 func TestExtractKeepsFlatEntries(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "bundle.zip")
