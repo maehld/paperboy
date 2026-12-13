@@ -36,6 +36,9 @@ func TestClean(t *testing.T) {
 		{"keycap", "1️⃣", "", true},
 		{"tag flag", "🏴\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", "", true},
 		{"unknown emoji", "\U0001FAE9", "", true},
+		{"orphan variation selector", "A\uFE0F", "A", true},
+		{"orphan keycap mark", "A\u20E3", "A", true},
+		{"orphan marks after a base", "❤\U0001F1E9\uFE0E\u20E3", "❤", true},
 		{"unknown emoji in text", "Kaffee \U0001FAE9 mit Anna", "Kaffee mit Anna", true},
 		{"unknown emoji at the start", "\U0001FAE9 Geburtstag", "Geburtstag", true},
 		{"unknown emoji at the end", "Geburtstag \U0001FAE9", "Geburtstag", true},
@@ -147,13 +150,18 @@ func TestEmojiFacesAreSafeForConcurrentUse(t *testing.T) {
 	wg.Wait()
 }
 
-func TestFallbackFaceGlyphBounds(t *testing.T) {
-	// The fallback must answer bounds and advances from the same face as the
-	// drawing, otherwise Measure and TextAt disagree.
-	for _, r := range []rune{'☕', '👍', '中'} {
-		b, a, ok := Face(16, false).GlyphBounds(r)
-		if ok && a <= 0 {
-			t.Errorf("%U: bounds %v with advance %d", r, b, a)
-		}
+func TestFallbackUsesNoto(t *testing.T) {
+	// A private-use rune is in neither face, so it keeps the .notdef advance.
+	// The coffee must differ, otherwise the fallback is not active.
+	noto := Measure("☕", 24, false)
+	box := Measure("\U000F0000", 24, false)
+	if noto <= box {
+		t.Errorf("Measure(☕) = %d, notdef = %d, want the Noto advance", noto, box)
+	}
+	if got, want := drawingInk(t, "☕", 24), drawingInk(t, "\U000F0000", 24); got == want {
+		t.Errorf("☕ and the .notdef box both drew %d pixels", got)
+	}
+	if a, ok := Face(24, false).GlyphAdvance('☕'); !ok || a <= 0 {
+		t.Errorf("GlyphAdvance(☕) = %d, %v", a, ok)
 	}
 }

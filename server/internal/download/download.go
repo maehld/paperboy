@@ -35,8 +35,9 @@ const FirmwareAsset = "paperboy-firmware.zip"
 const OfficialSource = "https://github.com/maehld/paperboy"
 
 const (
-	// maxAsset caps one downloaded file; bundles are a few megabytes.
-	maxAsset = 64 << 20
+	// maxAsset caps one downloaded file. A plugin zip carries every program
+	// with its embedded fonts and is tens of megabytes.
+	maxAsset = 128 << 20
 	// maxEntry caps one file inside an archive.
 	maxEntry = 32 << 20
 )

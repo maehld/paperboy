@@ -18,9 +18,9 @@ sequence, a flag and a keycap need shaping or ligatures.
 
 ## Decision
 
-1. **Noto Emoji as fallback.** `sdk/render` embeds Noto Emoji Regular at weight
-   400. A rune is drawn with the Go face first and with the Noto face when the
-   Go face lacks it.
+1. **Noto Emoji as fallback.** `sdk/render` embeds Noto Emoji 3.002, Regular
+   at weight 400. A rune is drawn with the Go face first and with the Noto face
+   when the Go face lacks it.
 2. **Clean before drawing.** `render.Clean` returns the text and whether it
    changed. `Text`, `TextAt`, `Measure` and `Ellipsize` call it before they
    measure or draw, so widths and pixels agree.
@@ -36,10 +36,13 @@ sequence, a flag and a keycap need shaping or ligatures.
 6. **The widget owns the empty text.** `Clean` can return an empty string. A
    widget decides what it shows then; the renderer draws nothing.
 7. **The font is full, not a subset.** The full font costs about 0.9 MB per
-   binary and about 0.6 MB per plugin zip. A subset saves about 0.1 MB and
-   loses emoji without a new rule.
+   binary, about 0.6 MB per plugin zip and about 10 MB across the 18 programs
+   of one zip. A subset saves about 0.1 MB and loses emoji without a new rule.
 8. **Every plugin version rises.** `sdk/render` is linked into every plugin
    (ADR 0107).
+9. **The download cap rises to 128 MiB.** The plugin zip grew past the old
+   64 MiB cap, so a plugin download would fail the checksum after a truncated
+   read. One file inside an archive stays capped at 32 MiB.
 
 ## Alternatives
 
@@ -56,7 +59,7 @@ sequence, a flag and a keycap need shaping or ligatures.
 
 - A calendar title with `☕` or `🎂` shows the emoji. A title with a family, a
   flag or a keycap loses that cluster. A skin-tone emoji loses its tone.
-- 23 Unicode 17/18 emoji are missing from the current Noto Emoji release. They
+- 23 emoji from Unicode 16, 17 and 18 are missing from Noto Emoji 3.002. They
   disappear until the font is updated.
 - A text with only unsupported emoji becomes empty. The widget decides the
   fallback.

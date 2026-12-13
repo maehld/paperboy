@@ -171,7 +171,7 @@ func (c emojiCluster) keep() bool {
 // isEmojiStart reports whether an emoji sequence starts at i.
 func isEmojiStart(s string, i int) bool {
 	r, size := utf8.DecodeRuneInString(s[i:])
-	if isPictograph(r) || isRegional(r) || isModifier(r) || isTag(r) || r == zwj {
+	if isPictograph(r) || isRegional(r) || isModifier(r) || isTag(r) || isVariation(r) || r == zwj || r == keycap {
 		return true
 	}
 	if !isKeycapBase(r) {
@@ -198,7 +198,7 @@ func scanEmoji(s string, i int) (int, emojiCluster) {
 		c.component = true
 		return i, c
 	}
-	if isModifier(r) || isTag(r) || r == zwj {
+	if isModifier(r) || isTag(r) || isVariation(r) || r == zwj || r == keycap {
 		c.component = true
 		return i, c
 	}

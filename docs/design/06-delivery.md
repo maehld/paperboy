@@ -71,6 +71,8 @@ One check builds one client for its train and then:
 4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
+One asset may be at most 128 MiB, and one file inside an archive at most 32 MiB. A larger asset fails the check.
+
 A train with nothing to install still reads its source and records the check and the bundle it would use. A lock per train prevents two checks of the same train from overlapping, and a failure in one train neither blocks nor hides the other.
 
 The inventory is never touched automatically. A check keeps one archive per asset: the previous one is dropped after the next one was installed.
