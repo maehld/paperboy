@@ -61,10 +61,11 @@ func (m *magic) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 // drawScan fits the complete printed card into the cell and dithers it, so
 // the frame and the art keep their tones on a four-level panel.
 func drawScan(img *image.Paletted, c *card) error {
-	if c.scan == nil {
+	if c.scan == nil || c.scan.img == nil {
 		return errors.New("the card picture is missing")
 	}
-	sb := c.scan.Bounds()
+	src := c.scan.img
+	sb := src.Bounds()
 	if sb.Empty() {
 		return errors.New("the card picture is empty")
 	}
@@ -73,10 +74,49 @@ func drawScan(img *image.Paletted, c *card) error {
 	w := max(int(math.Round(float64(sb.Dx())*scale)), 1)
 	h := max(int(math.Round(float64(sb.Dy())*scale)), 1)
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Rect, c.scan, sb, xdraw.Src, nil)
+	interpolator(scale).Scale(dst, dst.Rect, src, sb, xdraw.Src, nil)
 	at := image.Rect(0, 0, w, h).Add(image.Pt(r.Min.X+(r.Dx()-w)/2, r.Min.Y+(r.Dy()-h)/2))
 	draw.Draw(img, at, render.Dither(dst, render.Levels(img.Palette)), image.Point{}, draw.Src)
 	return nil
+}
+
+// fit returns the size that scales src into the box with the source ratio. It
+// never enlarges the source, because a larger copy than the download adds no
+// pixel.
+func fit(src, box image.Point) image.Point {
+	if src.X <= 0 || src.Y <= 0 || box.X <= 0 || box.Y <= 0 {
+		return image.Pt(1, 1)
+	}
+	scale := math.Min(math.Min(float64(box.X)/float64(src.X), float64(box.Y)/float64(src.Y)), 1)
+	return image.Pt(
+		max(int(math.Round(float64(src.X)*scale)), 1),
+		max(int(math.Round(float64(src.Y)*scale)), 1))
+}
+
+// shrink cuts a downloaded picture down to the box once, so the plugin keeps
+// only the small copy. The source ratio stays, and the source size is the
+// upper bound.
+func shrink(src image.Image, box image.Point) image.Image {
+	sb := src.Bounds()
+	to := fit(image.Pt(sb.Dx(), sb.Dy()), box)
+	if to == image.Pt(sb.Dx(), sb.Dy()) {
+		return src
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, to.X, to.Y))
+	xdraw.ApproxBiLinear.Scale(dst, dst.Rect, src, sb, xdraw.Src, nil)
+	return dst
+}
+
+// interpolator picks the scaler by direction. A pure downscale takes
+// ApproxBiLinear, because the kernel scalers allocate a temporary buffer of
+// the destination width and the source height (32 bytes per pixel). An
+// upscale takes CatmullRom for its sharper edges. It is a variable so a test
+// can pin which drawing paths ask it.
+var interpolator = func(scale float64) xdraw.Scaler {
+	if scale > 1 {
+		return xdraw.CatmullRom
+	}
+	return xdraw.ApproxBiLinear
 }
 
 func drawPanel(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted, c *card) error {
@@ -95,8 +135,8 @@ func drawPanel(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted,
 		card.flavor = ""
 	}
 	var art image.Image
-	if w.Arg().Bool("art", true) {
-		art = c.art
+	if w.Arg().Bool("art", true) && c.art != nil {
+		art = c.art.img
 	}
 	rule := max(w.Layout.RulePx, 1)
 	if inner.Dx() > inner.Dy()*7/5 && art != nil {
@@ -258,20 +298,23 @@ func manaParts(cost string) []string {
 	return strings.Split(cost, "}{")
 }
 
-// drawCover scales src to fill r and dithers it, cropping the overflow.
+// drawCover scales the visible part of src to fill r and dithers it. The
+// center crop happens in the source space first, so the temporary picture is
+// no larger than r and the crop loses no resolution.
 func drawCover(img *image.Paletted, r image.Rectangle, src image.Image, levels int) {
 	if r.Empty() || src == nil {
 		return
 	}
 	sb := src.Bounds()
 	scale := math.Max(float64(r.Dx())/float64(sb.Dx()), float64(r.Dy())/float64(sb.Dy()))
-	w := max(int(math.Ceil(float64(sb.Dx())*scale)), 1)
-	h := max(int(math.Ceil(float64(sb.Dy())*scale)), 1)
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Rect, src, sb, xdraw.Src, nil)
-	q := render.Dither(dst, levels)
-	off := image.Pt((w-r.Dx())/2, (h-r.Dy())/2)
-	draw.Draw(img, r, q, off, draw.Src)
+	cw := max(min(int(math.Round(float64(r.Dx())/scale)), sb.Dx()), 1)
+	ch := max(min(int(math.Round(float64(r.Dy())/scale)), sb.Dy()), 1)
+	visible := image.Rect(0, 0, cw, ch).Add(image.Pt(
+		sb.Min.X+(sb.Dx()-cw)/2,
+		sb.Min.Y+(sb.Dy()-ch)/2))
+	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	interpolator(scale).Scale(dst, dst.Rect, src, visible, xdraw.Src, nil)
+	draw.Draw(img, r, render.Dither(dst, levels), image.Point{}, draw.Src)
 }
 
 func frameRect(img *image.Paletted, r image.Rectangle, t int, c color.Color) {
