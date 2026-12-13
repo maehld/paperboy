@@ -123,8 +123,33 @@ type card struct {
 	ImageURIs   uris   `json:"image_uris"`
 	Faces       []face `json:"card_faces"`
 
-	scan image.Image // the complete printed card
-	art  image.Image // the art crop
+	scan *picture // the complete printed card
+	art  *picture // the art crop
+}
+
+// picture is a downloaded picture. The plugin keeps only a copy at the size of
+// the largest cell that shows the card, so the decoded full picture does not
+// stay in memory. src is the downloaded pixel size: a later request with a
+// larger cell sees that the copy is too small and fetches the picture again.
+type picture struct {
+	img image.Image
+	src image.Point
+}
+
+// need is the largest cell that shows one picture in a request.
+type need struct {
+	on  bool
+	box image.Point
+}
+
+// grow widens the need to one more cell.
+func (n *need) grow(w, h int) {
+	if !n.on {
+		*n = need{on: true, box: image.Pt(w, h)}
+		return
+	}
+	n.box.X = max(n.box.X, w)
+	n.box.Y = max(n.box.Y, h)
 }
 
 // loaded is what Prepare fetched for one seed of the running request.
@@ -294,6 +319,20 @@ func (m *magic) slot(t time.Time) int64 {
 	return (t.Unix() + m.offset) / int64(m.rotate.Seconds())
 }
 
+// MaxAge ends with the rotation slot: the card changes only at the slot
+// boundary, so Paperboy draws a magic cell once per rotation and reuses it.
+func (m *magic) MaxAge(req *plugin.Request) time.Duration {
+	now := req.Now
+	if now.IsZero() {
+		now = m.now()
+	}
+	// The same arithmetic as slot: the seconds into the current slot are
+	// (unix+offset) % rotate, so the rest of the slot is rotate minus them.
+	size := int64(m.rotate.Seconds())
+	rest := size - (now.Unix()+m.offset)%size
+	return max(time.Duration(rest)*time.Second, time.Minute)
+}
+
 // query builds the Scryfall search of the random mode.
 func (m *magic) query(lang string) string {
 	parts := []string{"game:paper", "-is:funny"}
@@ -319,11 +358,6 @@ func (m *magic) query(lang string) string {
 func (m *magic) Prepare(req *plugin.Request) error {
 	m.beginSlot(m.slot(m.now()))
 	lang := req.Lang()
-	type use struct {
-		seed string
-		scan bool
-		art  bool
-	}
 	uses := map[string]*use{}
 	for _, w := range req.Widgets {
 		var scan, art bool
@@ -344,8 +378,12 @@ func (m *magic) Prepare(req *plugin.Request) error {
 			u = &use{seed: seed}
 			uses[seed] = u
 		}
-		u.scan = u.scan || scan
-		u.art = u.art || art
+		if scan {
+			u.scan.grow(w.Layout.Cell.Width, w.Layout.Cell.Height)
+		}
+		if art {
+			u.art.grow(w.Layout.Cell.Width, w.Layout.Cell.Height)
+		}
 	}
 	if len(uses) == 0 {
 		return nil
@@ -356,7 +394,7 @@ func (m *magic) Prepare(req *plugin.Request) error {
 	var firstErr error
 	drawn := 0
 	for _, u := range uses {
-		c, err := m.load(ctx, u.seed, lang, u.scan, u.art)
+		c, err := m.load(ctx, u, lang)
 		current[u.seed+"\x00"+lang] = loaded{card: c, err: err}
 		if err != nil {
 			if firstErr == nil {
@@ -375,20 +413,28 @@ func (m *magic) Prepare(req *plugin.Request) error {
 	return nil
 }
 
-// load resolves the card of one seed and downloads the pictures it needs.
-func (m *magic) load(ctx context.Context, seed, lang string, scan, art bool) (*card, error) {
-	c, err := m.pick(ctx, seed, lang)
+// use is what one seed of a request draws.
+type use struct {
+	seed string
+	scan need
+	art  need
+}
+
+// load resolves the card of one seed and downloads the pictures it needs, each
+// cut down to the largest cell that shows it.
+func (m *magic) load(ctx context.Context, u *use, lang string) (*card, error) {
+	c, err := m.pick(ctx, u.seed, lang)
 	if err != nil {
 		return nil, err
 	}
-	if scan {
-		if err := m.loadImage(ctx, c, false); err != nil {
+	if u.scan.on {
+		if err := m.loadImage(ctx, c, false, u.scan.box); err != nil {
 			return nil, err
 		}
 	}
-	if art {
+	if u.art.on {
 		// The art is optional: a failed download leaves the panel without it.
-		if err := m.loadImage(ctx, c, true); err != nil {
+		if err := m.loadImage(ctx, c, true, u.art.box); err != nil {
 			fmt.Fprintln(os.Stderr, "magic: art:", err)
 		}
 	}
@@ -571,12 +617,15 @@ func (m *magic) parseCard(body []byte) (*card, error) {
 	return &c, nil
 }
 
-// loadImage downloads the complete scan or the art crop once.
-func (m *magic) loadImage(ctx context.Context, c *card, art bool) error {
-	if art && c.art != nil {
-		return nil
+// loadImage downloads the complete scan or the art crop and keeps a copy at
+// the size of the box. A stored copy that already has the pixels is kept; a
+// larger box fetches the picture again instead of scaling the copy up.
+func (m *magic) loadImage(ctx context.Context, c *card, art bool, box image.Point) error {
+	p := c.scan
+	if art {
+		p = c.art
 	}
-	if !art && c.scan != nil {
+	if p != nil && p.fits(box) {
 		return nil
 	}
 	u := c.ImageURIs.Normal
@@ -603,12 +652,22 @@ func (m *magic) loadImage(ctx context.Context, c *card, art bool) error {
 	if err != nil {
 		return fmt.Errorf("card picture: %w", err)
 	}
+	sb := img.Bounds()
+	p = &picture{img: shrink(img, box), src: image.Pt(sb.Dx(), sb.Dy())}
 	if art {
-		c.art = img
+		c.art = p
 	} else {
-		c.scan = img
+		c.scan = p
 	}
 	return nil
+}
+
+// fits reports whether the stored copy has the pixels that the box would
+// store. A copy at a smaller cell can be too small for a later, larger one.
+func (p *picture) fits(box image.Point) bool {
+	to := fit(p.src, box)
+	b := p.img.Bounds()
+	return to.X <= b.Dx() && to.Y <= b.Dy()
 }
 
 // get reads one URL and returns the body and the status. A non-200 answer is

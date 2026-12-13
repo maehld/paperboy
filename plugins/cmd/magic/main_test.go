@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	xdraw "golang.org/x/image/draw"
 )
 
 // fake is a small Scryfall stand-in.
@@ -25,18 +28,46 @@ type fake struct {
 	random   int
 	search   int
 	card     int
+	images   int
+	scanSize image.Point // the size of the card scan, zero = 63x88
+	artSize  image.Point // the size of the art crop, zero = 160x90
 	queries  []string
 	cardName string
+}
+
+// picture counts one picture download and returns its size.
+func (f *fake) picture(size image.Point, w, h int) (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.images++
+	if size.X > 0 && size.Y > 0 {
+		return size.X, size.Y
+	}
+	return w, h
+}
+
+// pictures returns the number of picture downloads so far.
+func (f *fake) pictures() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.images
+}
+
+// setSizes sets the picture sizes the mock serves.
+func (f *fake) setSizes(scan, art image.Point) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scanSize, f.artSize = scan, art
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/card.png":
 		w.Header().Set("Content-Type", "image/png")
-		png.Encode(w, cardPNG(63, 88))
+		png.Encode(w, cardPNG(f.picture(f.scanSize, 63, 88)))
 	case r.URL.Path == "/art.png":
 		w.Header().Set("Content-Type", "image/png")
-		png.Encode(w, cardPNG(160, 90))
+		png.Encode(w, cardPNG(f.picture(f.artSize, 160, 90)))
 	case r.URL.Path == "/cards/random":
 		f.mu.Lock()
 		f.random++
@@ -272,6 +303,202 @@ func TestSlotFollowsRotation(t *testing.T) {
 	}
 	if a, b := m.slot(t1), m.slot(t1.Add(25*time.Hour)); a == b {
 		t.Fatal("the slot did not change after a day")
+	}
+}
+
+func TestMaxAgeEndsWithTheRotation(t *testing.T) {
+	f := newFake(t)
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	m := newMagic(http.DefaultClient)
+	m.now = func() time.Time { return now }
+	configure(t, m, f.base, plugin.Values{"mode": "random", "rotate": "24h"})
+
+	// Europe/Berlin is one hour ahead in December, so the slot ends at local
+	// midnight, 13 hours after 10:00 UTC.
+	age := m.MaxAge(&plugin.Request{Now: now})
+	if age != 13*time.Hour {
+		t.Fatalf("MaxAge = %v, want 13h", age)
+	}
+	if got, want := m.slot(now.Add(age)), m.slot(now)+1; got != want {
+		t.Errorf("MaxAge ends in slot %d, want %d", got, want)
+	}
+
+	// The last minute of the slot keeps the one-minute floor.
+	late := time.Date(2026, 12, 13, 22, 59, 30, 0, time.UTC)
+	if got := m.MaxAge(&plugin.Request{Now: late}); got != time.Minute {
+		t.Errorf("MaxAge at the end of the slot = %v, want 1m", got)
+	}
+	// Without a request clock the plugin's own clock counts.
+	m.now = func() time.Time { return late }
+	if got := m.MaxAge(&plugin.Request{}); got != time.Minute {
+		t.Errorf("MaxAge without req.Now = %v, want 1m", got)
+	}
+}
+
+func TestPrepareStoresASmallCopy(t *testing.T) {
+	f := newFake(t)
+	f.setSizes(image.Pt(488, 680), image.Pt(626, 457))
+	m := newMagic(http.DefaultClient)
+	configure(t, m, f.base, plugin.Values{"mode": "cards", "cards": []any{"Test Card"}})
+	args := map[string]any{"seed": "a"}
+	prepare(t, m, "en",
+		plugin.WidgetRequest{Widget: "card", Args: args, Layout: layout(200, 300)},
+		plugin.WidgetRequest{Widget: "panel", Args: args, Layout: layout(200, 300)})
+
+	c := m.current["a\x00en"].card
+	if c.scan == nil || c.scan.img == nil {
+		t.Fatal("the scan is missing")
+	}
+	b := c.scan.img.Bounds()
+	if b.Dx() > 200 || b.Dy() > 300 {
+		t.Errorf("the scan copy is %dx%d, larger than the 200x300 cell", b.Dx(), b.Dy())
+	}
+	if b.Dx() != 200 {
+		t.Errorf("the scan copy is %dx%d, want the cell width", b.Dx(), b.Dy())
+	}
+	if got, want := float64(b.Dx())/float64(b.Dy()), 488.0/680.0; math.Abs(got-want) > 0.01 {
+		t.Errorf("the scan copy keeps the ratio %.3f, want %.3f", got, want)
+	}
+
+	if c.art == nil || c.art.img == nil {
+		t.Fatal("the art is missing")
+	}
+	a := c.art.img.Bounds()
+	if a.Dx() > 200 || a.Dy() > 300 {
+		t.Errorf("the art copy is %dx%d, larger than the 200x300 cell", a.Dx(), a.Dy())
+	}
+	if got, want := float64(a.Dx())/float64(a.Dy()), 626.0/457.0; math.Abs(got-want) > 0.02 {
+		t.Errorf("the art copy keeps the ratio %.3f, want %.3f", got, want)
+	}
+}
+
+func TestPrepareFetchesALargerCopyForALargerCell(t *testing.T) {
+	f := newFake(t)
+	f.setSizes(image.Pt(488, 680), image.Point{})
+	m := newMagic(http.DefaultClient)
+	configure(t, m, f.base, plugin.Values{"mode": "cards", "cards": []any{"Test Card"}})
+	args := map[string]any{"seed": "a"}
+	card := func(w, h int) plugin.WidgetRequest {
+		return plugin.WidgetRequest{Widget: "card", Args: args, Layout: layout(w, h)}
+	}
+
+	prepare(t, m, "en", card(200, 300))
+	c := m.current["a\x00en"].card
+	small := c.scan.img.Bounds()
+	fetched := f.pictures()
+
+	// A cell that fits the stored copy keeps it.
+	prepare(t, m, "en", card(100, 150))
+	if got := f.pictures(); got != fetched {
+		t.Fatalf("a smaller cell fetched again: %d pictures", got)
+	}
+	if got := c.scan.img.Bounds(); got != small {
+		t.Fatalf("a smaller cell replaced the copy: %v != %v", got, small)
+	}
+
+	// A larger cell fetches the picture again and stores the larger copy.
+	prepare(t, m, "en", card(400, 600))
+	if got := f.pictures(); got != fetched+1 {
+		t.Fatalf("a larger cell fetched %d pictures, want %d", got, fetched+1)
+	}
+	big := c.scan.img.Bounds()
+	if big.Dx() <= small.Dx() || big.Dy() <= small.Dy() {
+		t.Fatalf("the copy did not grow: %v <= %v", big, small)
+	}
+	if big.Dx() > 400 || big.Dy() > 600 {
+		t.Fatalf("the copy %v is larger than the 400x600 cell", big)
+	}
+
+	// A cell beyond the download never enlarges the source.
+	prepare(t, m, "en", card(1000, 1400))
+	if got := c.scan.img.Bounds(); got.Dx() != 488 || got.Dy() != 680 {
+		t.Fatalf("the copy is %v, want the 488x680 source", got)
+	}
+}
+
+func TestDrawCoverFillsTheDestination(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 300, 300))
+	draw.Draw(src, src.Bounds(), image.NewUniform(color.Gray{0}), image.Point{}, draw.Src)
+	for _, r := range []image.Rectangle{image.Rect(20, 10, 140, 90), image.Rect(20, 5, 100, 145)} {
+		img := render.NewCanvas(200, 160, 4)
+		white := img.ColorIndexAt(0, 0)
+		drawCover(img, r, src, 4)
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if img.ColorIndexAt(x, y) == white {
+					t.Fatalf("%v: the destination pixel %d,%d stayed empty", r, x, y)
+				}
+			}
+		}
+		if img.ColorIndexAt(r.Max.X, r.Min.Y) != white {
+			t.Errorf("%v: drawCover painted outside the destination", r)
+		}
+	}
+}
+
+func TestDrawCoverShowsTheCentre(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 300, 300))
+	draw.Draw(src, src.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.Draw(src, image.Rect(0, 120, 300, 180), image.NewUniform(color.Black), image.Point{}, draw.Src)
+
+	img := render.NewCanvas(100, 50, 4)
+	white := img.ColorIndexAt(0, 0)
+	drawCover(img, img.Bounds(), src, 4)
+
+	// The black band covers the centre rows of the source, so the middle of
+	// the destination shows it. A crop from the top left moves the band to the
+	// bottom edge and leaves the middle white.
+	for x := 0; x < 100; x++ {
+		if img.ColorIndexAt(x, 25) == white {
+			t.Fatalf("the destination row 25 is white at x=%d, want the centre band", x)
+		}
+		if img.ColorIndexAt(x, 2) != white || img.ColorIndexAt(x, 47) != white {
+			t.Fatalf("the destination edge at x=%d is dark, want white", x)
+		}
+	}
+}
+
+func TestInterpolatorFollowsTheDirection(t *testing.T) {
+	for _, tc := range []struct {
+		scale float64
+		want  xdraw.Scaler
+	}{
+		{0.25, xdraw.ApproxBiLinear},
+		{0.5, xdraw.ApproxBiLinear},
+		{1, xdraw.ApproxBiLinear},
+		{1.5, xdraw.CatmullRom},
+		{2, xdraw.CatmullRom},
+	} {
+		if got := interpolator(tc.scale); got != tc.want {
+			t.Errorf("interpolator(%v) = %T, want %T", tc.scale, got, tc.want)
+		}
+	}
+}
+
+func TestDrawScanAndDrawCoverUseTheInterpolator(t *testing.T) {
+	var scales []float64
+	orig := interpolator
+	interpolator = func(scale float64) xdraw.Scaler {
+		scales = append(scales, scale)
+		return orig(scale)
+	}
+	t.Cleanup(func() { interpolator = orig })
+
+	img := render.NewCanvas(200, 200, 4)
+	if err := drawScan(img, &card{scan: &picture{img: cardPNG(400, 400)}}); err != nil {
+		t.Fatalf("drawScan: %v", err)
+	}
+	drawCover(img, image.Rect(0, 0, 200, 100), cardPNG(400, 400), 4)
+	drawCover(img, image.Rect(0, 0, 200, 100), cardPNG(100, 50), 4)
+
+	want := []float64{0.5, 0.5, 2}
+	if len(scales) != len(want) {
+		t.Fatalf("the drawing paths asked the interpolator %d times, want %d: %v", len(scales), len(want), scales)
+	}
+	for i, scale := range want {
+		if scales[i] != scale {
+			t.Errorf("call %d used the scale %v, want %v", i, scales[i], scale)
+		}
 	}
 }
 

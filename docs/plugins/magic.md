@@ -50,9 +50,16 @@ one pick.
   falls back to English, and so does an unknown language.
 
 The card changes at local midnight when `rotate` is `24h`. The plugin asks
-Scryfall at most ten times per second and keeps every card and picture in
-memory. One rotation keeps its own cards and pictures; the next rotation drops
-them. A restart fetches them again.
+Scryfall at most ten times per second.
+
+The plugin keeps one small copy of each card and picture in memory. The copy
+is at most as large as the box that the cells of the current request span
+together. It never exceeds the download. A later request with a larger cell
+fetches the picture again. One rotation keeps its own cards and pictures; the
+next rotation drops them. A restart fetches them again. Paperboy draws a magic
+cell once per rotation and reuses the image until the next rotation. A rest of
+less than one minute becomes one minute, so the old card can stay up to a
+minute into the next rotation.
 
 ## Widget `card`
 
