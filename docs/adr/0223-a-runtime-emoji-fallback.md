@@ -36,8 +36,9 @@ sequence, a flag and a keycap need shaping or ligatures.
 6. **The widget owns the empty text.** `Clean` can return an empty string. A
    widget decides what it shows then; the renderer draws nothing.
 7. **The font is full, not a subset.** The full font costs about 0.9 MB per
-   binary, about 0.6 MB per plugin zip and about 10 MB across the 18 programs
-   of one zip. A subset saves about 0.1 MB and loses emoji without a new rule.
+   binary, about 0.6 MB per plugin program and about 10 MB across the 18
+   programs in one zip. A subset saves about 0.1 MB and loses emoji without a
+   new rule.
 8. **Every plugin version rises.** `sdk/render` is linked into every plugin
    (ADR 0107).
 9. **The download cap rises to 128 MiB.** The plugin zip grew past the old
