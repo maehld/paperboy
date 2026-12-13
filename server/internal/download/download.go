@@ -515,16 +515,30 @@ func (c *Client) download(ctx context.Context, rawURL, target string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(file, io.LimitReader(resp.Body, maxAsset)); err != nil {
+	if err := copyCapped(file, resp.Body, maxAsset); err != nil {
 		file.Close()
 		os.Remove(tmp)
-		return err
+		return fmt.Errorf("%s: %w", rawURL, err)
 	}
 	if err := file.Close(); err != nil {
 		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, target)
+}
+
+// copyCapped copies src into dst and fails when src carries more than limit
+// bytes. A shortened file must not reach the checksum, where it would look like
+// a broken release instead of an oversized asset.
+func copyCapped(dst io.Writer, src io.Reader, limit int64) error {
+	written, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if written > limit {
+		return fmt.Errorf("asset is larger than %d bytes", limit)
+	}
+	return nil
 }
 
 // checksums returns the SHA256SUMS of a release, read once per release.
