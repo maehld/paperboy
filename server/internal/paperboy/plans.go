@@ -65,6 +65,48 @@ type pagePosition struct {
 	count int
 }
 
+// pageRenderCounts are the outcomes of page composition since the process
+// started, for the Stats page (issue #717).
+type pageRenderCounts struct {
+	Encoded int64
+	Reused  int64
+	Text    int64
+	Notice  int64
+	Failed  int64
+}
+
+// notePageRender counts one page render outcome.
+func (s *Server) notePageRender(outcome string) {
+	s.pageMu.Lock()
+	defer s.pageMu.Unlock()
+	switch outcome {
+	case "encoded":
+		s.pageStats.Encoded++
+	case "reused":
+		s.pageStats.Reused++
+	case "text":
+		s.pageStats.Text++
+	case "notice":
+		s.pageStats.Notice++
+	case "failed":
+		s.pageStats.Failed++
+	}
+}
+
+// renderMeasure is what one page composition reports to its caller: the time
+// spent waiting for plugins and the widget cache hits and misses of the page.
+type renderMeasure struct {
+	widgetWait time.Duration
+	cache      page.CacheCounts
+}
+
+// pageRenderCounts returns a snapshot of the page render counters.
+func (s *Server) pageRenderCounts() pageRenderCounts {
+	s.pageMu.Lock()
+	defer s.pageMu.Unlock()
+	return s.pageStats
+}
+
 // renderPage composes pages/<name>.<profile>.yaml (or pages/<name>.yaml) from
 // plugin widgets.
 // A panicking template or font problem is reported as an error instead of
@@ -72,17 +114,37 @@ type pagePosition struct {
 // the configuration snapshot of the request; the render path never reloads the
 // configuration itself, so a device sees one configuration from start to end.
 // dev names the device the page is drawn for; nil for a preview without one.
-func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rp *renderedPage, err error) {
+// purpose names the caller for the debug log, and trace collects the waits of
+// the sync that asked for the page.
+func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind, purpose string, trace *syncTrace) (rp *renderedPage, err error) {
 	defer s.stats.Start("render.page")()
+	start := time.Now()
+	device := ""
+	if dev != nil {
+		device = dev.ID
+	}
+	var measure renderMeasure
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("page rendering panicked", "profile", profile, "page", name, "panic", r, "stack", string(debug.Stack()))
 			rp, err = nil, fmt.Errorf("page rendering panicked: %v", r)
+			s.notePageRender("failed")
+			slog.Debug("page rendered", "profile", profile, "page", name, "device", device,
+				"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+				"hits", measure.cache.Hits, "misses", measure.cache.Misses, "error", err)
 		}
 	}()
-	start := time.Now()
-	rendered, tmpl, status, err := s.composePage(cfg, profile, name, now, pos, dev, message, messageKind)
+	rendered, tmpl, status, measured, err := s.composePage(cfg, profile, name, now, pos, dev, message, messageKind)
+	measure = measured
+	if trace != nil {
+		trace.add("widgets", measure.widgetWait)
+		trace.addCache(measure.cache)
+	}
 	if err != nil {
+		s.notePageRender("failed")
+		slog.Debug("page rendered", "profile", profile, "page", name, "device", device,
+			"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+			"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses, "error", err)
 		return nil, err
 	}
 	if took := time.Since(start); took > 2*time.Second {
@@ -103,18 +165,34 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	prev := s.rendered[key]
 	s.mu.Unlock()
 	if prev != nil && prev.rect == rendered.Image.Rect && bytes.Equal(prev.pix, rendered.Image.Pix) {
+		s.notePageRender("reused")
+		slog.Debug("page rendered", "profile", profile, "page", name, "device", device,
+			"purpose", purpose, "outcome", "reused", "took", time.Since(start),
+			"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses,
+			"stale", len(rendered.Stale), "bytes", len(prev.data))
 		return prev, nil
 	}
+	encodeStart := time.Now()
 	encodeDone := s.stats.Start("render.encode")
 	data := encodePNG(rendered.Image)
 	encodeDone()
+	encodeTook := time.Since(encodeStart)
+	if trace != nil {
+		trace.add("encode", encodeTook)
+	}
+	s.notePageRender("encoded")
+	slog.Debug("page rendered", "profile", profile, "page", name, "device", device,
+		"purpose", purpose, "outcome", "encoded", "took", time.Since(start),
+		"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses,
+		"encode", encodeTook, "stale", len(rendered.Stale), "bytes", len(data))
 	return &renderedPage{data: data, hash: hashBytes(data), key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
 		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale}, nil
 }
 
 // composePage renders one page outside the state lock. It is the shared path of
-// a device page and an action-failure page that is only a notice.
-func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, err error) {
+// a device page and an action-failure page that is only a notice. The measure
+// carries the plugin wait and the cache hits and misses of the page.
+func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, measure renderMeasure, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("page rendering panicked", "profile", profile, "page", name, "panic", r, "stack", string(debug.Stack()))
@@ -123,20 +201,27 @@ func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, p
 	}()
 	p, ok := cfg.Profiles[profile]
 	if !ok {
-		return page.Rendered{}, nil, nil, fmt.Errorf("unknown display type %q", profile)
+		return page.Rendered{}, nil, nil, measure, fmt.Errorf("unknown display type %q", profile)
 	}
 	tmpl, err = s.pages.get(cfg.Pages, name, profile)
 	if err != nil {
-		return page.Rendered{}, nil, nil, err
+		return page.Rendered{}, nil, nil, measure, err
 	}
 	self := ""
 	if dev != nil {
 		self = dev.ID
 	}
 	status = s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, p.StatusBar), now)
+	timedSource := func(b page.Batch) []page.Result {
+		start := time.Now()
+		res, counts := s.fetchWidgets(b)
+		measure.widgetWait += time.Since(start)
+		measure.cache.Add(counts)
+		return res
+	}
 	rendered, err = tmpl.RenderImageLayout(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Message: message, MessageKind: messageKind, Widgets: s.widgetSource(), ServerStatus: status})
-	return rendered, tmpl, status, err
+		Message: message, MessageKind: messageKind, Widgets: timedSource, ServerStatus: status})
+	return rendered, tmpl, status, measure, err
 }
 
 // deviceInfo names a device for a plugin request (ADR 0111).
@@ -202,24 +287,63 @@ func legacyScroll(scrolls []page.ScrollBox, height int) []string {
 // display a device render is for, nil for a preview. self is the device the
 // built-in status widget may show (ADR 0115). Like renderPage it turns a
 // panic into an error.
-func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, pos pagePosition, self string, device *plugin.DeviceInfo) (text page.Text, err error) {
+func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, pos pagePosition, self string, device *plugin.DeviceInfo, purpose string, trace *syncTrace) (text page.Text, err error) {
+	start := time.Now()
+	var wait time.Duration
+	var counts page.CacheCounts
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("text page rendering panicked", "profile", profile, "page", name, "panic", r, "stack", string(debug.Stack()))
 			text, err = page.Text{}, fmt.Errorf("page rendering panicked: %v", r)
+			s.notePageRender("failed")
+			slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
+				"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+				"hits", counts.Hits, "misses", counts.Misses, "error", err)
 		}
 	}()
 	p, ok := cfg.Profiles[profile]
 	if !ok || !p.text() {
-		return page.Text{}, fmt.Errorf("unknown text display type %q", profile)
+		err = fmt.Errorf("unknown text display type %q", profile)
+		s.notePageRender("failed")
+		slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
+			"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+			"hits", counts.Hits, "misses", counts.Misses, "error", err)
+		return page.Text{}, err
 	}
 	tmpl, err := s.pages.get(cfg.Pages, name, profile)
 	if err != nil {
+		s.notePageRender("failed")
+		slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
+			"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+			"hits", counts.Hits, "misses", counts.Misses, "error", err)
 		return page.Text{}, err
 	}
 	status := s.statusSnapshot(cfg, profile, self, selectedDeviceIDs(tmpl, nil), now)
-	return tmpl.RenderText(s.display(cfg, p), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Values: s.valueSource(), Device: device, ServerStatus: status})
+	timedSource := func(b page.ValueBatch) []page.Result {
+		start := time.Now()
+		res, c := s.fetchValues(b)
+		wait += time.Since(start)
+		counts.Add(c)
+		return res
+	}
+	text, err = tmpl.RenderText(s.display(cfg, p), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
+		Values: timedSource, Device: device, ServerStatus: status})
+	if trace != nil {
+		trace.add("widgets", wait)
+		trace.addCache(counts)
+	}
+	if err != nil {
+		s.notePageRender("failed")
+		slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
+			"purpose", purpose, "outcome", "failed", "took", time.Since(start),
+			"widget_wait", wait, "hits", counts.Hits, "misses", counts.Misses, "error", err)
+		return page.Text{}, err
+	}
+	s.notePageRender("text")
+	slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
+		"purpose", purpose, "outcome", "text", "took", time.Since(start),
+		"widget_wait", wait, "hits", counts.Hits, "misses", counts.Misses)
+	return text, nil
 }
 
 // hintPage is a generated notice page and the display type it was drawn for:
@@ -825,21 +949,21 @@ func prevPage(pages []string, name string) string {
 // becomes a notice page so that a device is never left without an answer.
 // quiet suppresses the error log for the text poll, which repeats every
 // second; the next sync logs it.
-func (s *Server) renderPlan(cfg *Config, d *Device, c planChoice, now time.Time, quiet bool) servedPage {
+func (s *Server) renderPlan(cfg *Config, d *Device, c planChoice, now time.Time, quiet bool, purpose string, trace *syncTrace) servedPage {
 	if c.name == "" {
 		sp := s.hint(cfg, d.Profile, c.title, c.text)
 		sp.page, sp.pages = c.page, c.pages
 		return sp
 	}
 	if cfg.Profiles[d.Profile].text() {
-		text, err := s.renderText(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d.ID, pluginDevice(d))
+		text, err := s.renderText(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d.ID, pluginDevice(d), purpose, trace)
 		if err != nil {
 			return s.pageFailed(cfg, d, c, err, quiet)
 		}
 		return servedPage{lines: text.Lines, scrolls: text.Scrolls, hash: hashText(text.Lines, text.Scrolls),
 			name: c.name, page: c.page, pages: c.pages, refresh: c.refresh, interval: c.interval}
 	}
-	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d, c.message, c.messageKind)
+	rp, err := s.renderPage(cfg, d.Profile, c.name, now, pagePosition{index: c.page, count: c.pages}, d, c.message, c.messageKind, purpose, trace)
 	if err != nil {
 		return s.pageFailed(cfg, d, c, err, quiet)
 	}

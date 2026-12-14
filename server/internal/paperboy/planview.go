@@ -237,7 +237,7 @@ func (s *Server) planViewPage(cfg *Config, id, profile, name string, text bool, 
 		return vp
 	}
 	if text {
-		text, err := s.renderText(cfg, profile, name, at, pagePosition{index: 0, count: 1}, id, nil)
+		text, err := s.renderText(cfg, profile, name, at, pagePosition{index: 0, count: 1}, id, nil, "plan", nil)
 		if err != nil {
 			vp.Error = shortError(err)
 			return vp

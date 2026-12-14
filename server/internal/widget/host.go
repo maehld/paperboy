@@ -121,7 +121,7 @@ type Host struct {
 	failures map[string]int64
 	lastErr  map[string]string
 	starts   map[string]int
-	evicted  int64
+	counts   cacheCounts
 }
 
 // descEntry is a cached describe answer. It carries the value declarations a
@@ -150,6 +150,8 @@ type entry struct {
 	created  time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
 	expires  time.Time
 	lastUsed time.Time
+	uses     int64 // one per cache hit or stale fallback; the cache log reports it on eviction
+	expired  bool  // the expiry event was already counted and logged
 }
 
 // job is one widget request with its request header.
@@ -246,6 +248,8 @@ func (h *Host) Configure(specs map[string]Spec, env Env) {
 	// Results of a changed or removed plugin are dropped: they were drawn
 	// with the old configuration. An unchanged plugin keeps its describe
 	// answer for its TTL; only a changed specification drops it.
+	var dropped []cacheLog
+	droppedDebug := debugCacheEnabled()
 	for name, spec := range old {
 		if now, ok := specs[name]; ok && sameSpec(now, spec) {
 			continue
@@ -253,12 +257,17 @@ func (h *Host) Configure(specs map[string]Spec, env Env) {
 		h.nextDeclarations(name)
 		for k, e := range h.cache {
 			if e.job.plugin == name {
+				h.counts.Dropped++
+				if droppedDebug {
+					debugCache(&dropped, "widget cache dropped", append(entryCacheAttrs(e, h.now()), "reason", "config")...)
+				}
 				delete(h.cache, k)
 			}
 		}
 		delete(h.sent, name)
 	}
 	h.mu.Unlock()
+	emitCacheLogs(dropped)
 	h.dropWires(specs)
 	for _, p := range stop {
 		slog.Info("plugin stopped", "plugin", p.spec.Name, "reason", "configuration changed")
@@ -290,6 +299,14 @@ func forEachPlugin(names []string, fn func(name string)) {
 // Fetch returns one result per widget of the batch. Cached results are used
 // while they are valid; the rest of one plugin goes out in one request.
 func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
+	out, _ := h.FetchCounted(ctx, b)
+	return out
+}
+
+// FetchCounted is Fetch and also reports the cache hits and misses of this
+// batch, for the page render log (issue #717).
+func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, page.CacheCounts) {
+	var counts page.CacheCounts
 	h.mu.Lock()
 	specs, env := h.specs, h.env
 	h.mu.Unlock()
@@ -326,9 +343,9 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 			}
 			return
 		}
-		h.fetchPlugin(ctx, spec, env, jobs, idx, out)
+		h.fetchPlugin(ctx, spec, env, jobs, idx, out, &counts)
 	})
-	return out
+	return out, counts
 }
 
 // FetchValues returns one result per value of the batch (ADR 0111). Values of
@@ -337,6 +354,14 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 // page can format it; a value the plugin does not declare is an error for that
 // cell.
 func (h *Host) FetchValues(ctx context.Context, b page.ValueBatch) []page.Result {
+	out, _ := h.FetchValuesCounted(ctx, b)
+	return out
+}
+
+// FetchValuesCounted is FetchValues and also reports the cache hits and misses
+// of this batch, for the page render log (issue #717).
+func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]page.Result, page.CacheCounts) {
+	var counts page.CacheCounts
 	h.mu.Lock()
 	specs, env := h.specs, h.env
 	h.mu.Unlock()
@@ -392,9 +417,9 @@ func (h *Host) FetchValues(ctx context.Context, b page.ValueBatch) []page.Result
 			}
 			return
 		}
-		h.fetchPlugin(ctx, spec, env, jobs, jobIdx, out)
+		h.fetchPlugin(ctx, spec, env, jobs, jobIdx, out, &counts)
 	})
-	return out
+	return out, counts
 }
 
 // description returns a cached describe answer, so a text page that polls
@@ -440,35 +465,82 @@ func (h *Host) nextDeclarations(name string) int {
 
 // fetchPlugin answers the jobs of one plugin; jobs[n] belongs to the batch
 // index idx[n], which is where its result goes.
-func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, idx []int, out []page.Result) {
+func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, idx []int, out []page.Result, counts *page.CacheCounts) {
 	now := h.now()
+	logDebug := debugCacheEnabled()
 	var missing []job
 	var missingIdx []int
+	var events []cacheLog
 	// A panic must not leave the lock behind: a recovered render still ends
 	// in this process.
 	func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for n, i := range idx {
-			if e, ok := h.cache[jobs[n].key(env)]; ok {
+			j := jobs[n]
+			key := j.key(env)
+			if e, ok := h.cache[key]; ok {
 				e.lastUsed = now
-				if e.job.action == plugin.ActionValues && e.declGen != h.declGen[jobs[n].plugin] {
+				if e.job.action == plugin.ActionValues && e.declGen != h.declGen[e.job.plugin] {
 					// The declaration changed after this value was made: its
 					// unit and precision are outdated (issue #285).
-					delete(h.cache, jobs[n].key(env))
+					h.counts.Dropped++
+					h.counts.Misses++
+					h.counts.MissDeclaration++
+					countCacheMiss(counts, "declaration")
+					if logDebug {
+						debugCache(&events, "widget cache dropped", append(entryCacheAttrs(e, now), "reason", "declaration")...)
+						debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", "declaration")...)
+					}
+					delete(h.cache, key)
 				} else if now.Before(e.expires) {
+					e.uses++
+					h.counts.Hits++
+					countCacheHit(counts)
 					out[i] = e.result(false)
+					if logDebug {
+						debugCache(&events, "widget cache hit", append(entryCacheAttrs(e, now), "expires_in", e.expires.Sub(now))...)
+					}
 					continue
+				} else {
+					reason := "changed"
+					if !e.expires.IsZero() {
+						reason = "expired"
+						if !e.expired {
+							e.expired = true
+							h.counts.Expiries++
+							if logDebug {
+								debugCache(&events, "widget cache expired", entryCacheAttrs(e, now)...)
+							}
+						}
+						h.counts.MissExpired++
+					} else {
+						h.counts.MissChanged++
+					}
+					h.counts.Misses++
+					countCacheMiss(counts, reason)
+					if logDebug {
+						debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", reason, "uses", e.uses, "age", now.Sub(e.created))...)
+					}
+				}
+			} else {
+				h.counts.Misses++
+				h.counts.MissMissing++
+				countCacheMiss(counts, "missing")
+				if logDebug {
+					debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", "missing")...)
 				}
 			}
-			missing = append(missing, jobs[n])
+			missing = append(missing, j)
 			missingIdx = append(missingIdx, i)
 		}
 	}()
+	emitCacheLogs(events)
 	if len(missing) == 0 {
 		return
 	}
-	results, err := h.run(ctx, spec, env, missing)
+	results, err := h.run(ctx, spec, env, missing, "request")
+	var stale []cacheLog
 	for n, i := range missingIdx {
 		if err == nil && results[n].Err == nil {
 			out[i] = results[n]
@@ -480,13 +552,22 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, 
 		}
 		h.mu.Lock()
 		e, ok := h.cache[missing[n].key(env)]
+		var uses int64
+		if ok {
+			e.uses++
+			uses = e.uses
+		}
 		h.mu.Unlock()
 		if ok {
 			out[i] = e.result(true)
+			if debugCacheEnabled() {
+				debugCache(&stale, "widget cache stale", append(cacheJobAttrs(missing[n]), "error", reason.Error(), "uses", uses)...)
+			}
 		} else {
 			out[i] = page.Result{Err: reason}
 		}
 	}
+	emitCacheLogs(stale)
 }
 
 func (e *entry) result(stale bool) page.Result {
@@ -496,7 +577,7 @@ func (e *entry) result(stale bool) page.Result {
 // run sends the jobs of one plugin and request header group, stores the
 // results and returns them in order. err is set when the request failed as
 // a whole.
-func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job) ([]page.Result, error) {
+func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin string) ([]page.Result, error) {
 	defer h.slot(spec.Name)()
 
 	h.mu.Lock()
@@ -563,8 +644,12 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job) ([]page.
 				continue
 			}
 			out[i] = r
-			h.store(j, env, &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
-				created: now, expires: expires, lastUsed: now}, gen)
+			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
+				created: now, expires: expires, lastUsed: now}
+			if stored, uses := h.store(j, env, e, gen, origin); stored && debugCacheEnabled() {
+				slog.Debug("widget created", append(cacheJobAttrs(j),
+					"reason", origin, "max_age", maxAge, "took", time.Since(start), "uses", uses)...)
+			}
 		}
 		if failed != nil {
 			slog.Warn("plugin widget failed", "plugin", spec.Name, "error", failed)
@@ -936,21 +1021,39 @@ func (h *Host) maintain(ctx context.Context) {
 	h.mu.Lock()
 	env, specs := h.env, h.specs
 	var due []job
+	var events []cacheLog
+	maintDebug := debugCacheEnabled()
 	for k, e := range h.cache {
 		if now.Sub(e.lastUsed) > idleAfter {
+			h.counts.IdleEvicted++
+			if maintDebug {
+				debugCache(&events, "widget cache evicted", append(entryCacheAttrs(e, now), "reason", "idle")...)
+			}
 			delete(h.cache, k)
 			continue
 		}
 		if e.job.action == plugin.ActionValues && e.declGen != h.declGen[e.job.plugin] {
+			h.counts.Dropped++
+			if maintDebug {
+				debugCache(&events, "widget cache dropped", append(entryCacheAttrs(e, now), "reason", "declaration")...)
+			}
 			delete(h.cache, k) // formatted with an outdated declaration (issue #285)
 			continue
+		}
+		if !e.expires.IsZero() && !e.expired && !now.Before(e.expires) {
+			e.expired = true
+			h.counts.Expiries++
+			if maintDebug {
+				debugCache(&events, "widget cache expired", entryCacheAttrs(e, now)...)
+			}
 		}
 		if e.expires.Sub(now) < refreshAhead && !now.Before(h.failing[e.job.plugin]) && h.needed(e.job.plugin, demand, now) {
 			due = append(due, e.job)
 		}
 	}
-	h.evict()
+	events = append(events, h.evict()...)
 	h.mu.Unlock()
+	emitCacheLogs(events)
 	byPlugin := map[string][]job{}
 	for _, j := range due {
 		byPlugin[j.plugin] = append(byPlugin[j.plugin], j)
@@ -960,7 +1063,7 @@ func (h *Host) maintain(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		if _, err := h.run(ctx, spec, env, jobs); err != nil {
+		if _, err := h.run(ctx, spec, env, jobs, "background"); err != nil {
 			slog.Debug("background refresh failed", "plugin", name, "error", err)
 		}
 	}
@@ -1038,10 +1141,12 @@ func (h *Host) pushSchedules(demand map[string]time.Time) {
 }
 
 // evict keeps the cache below maxEntries; callers hold h.mu.
-func (h *Host) evict() {
+func (h *Host) evict() []cacheLog {
 	if len(h.cache) <= maxEntries {
-		return
+		return nil
 	}
+	now := h.now()
+	logDebug := debugCacheEnabled()
 	type aged struct {
 		key  string
 		used time.Time
@@ -1051,22 +1156,30 @@ func (h *Host) evict() {
 		list = append(list, aged{k, e.lastUsed})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].used.Before(list[j].used) })
+	var events []cacheLog
 	for _, a := range list[:len(list)-maxEntries] {
+		if e := h.cache[a.key]; e != nil {
+			h.counts.CapacityEvicted++
+			if logDebug {
+				debugCache(&events, "widget cache evicted", append(entryCacheAttrs(e, now), "reason", "capacity")...)
+			}
+		}
 		delete(h.cache, a.key)
 	}
-	h.evicted += int64(len(list) - maxEntries)
+	return events
 }
 
 // store puts one result into the cache. gen is the changed generation before
 // the request: a changed event that arrived while the plugin drew makes the
 // entry expired at once, even when the event reached the cache before the
-// result (issue found with TestHostChangedEventRefreshesInBackground).
-func (h *Host) store(j job, env Env, e *entry, gen int) {
+// result (issue found with TestHostChangedEventRefreshesInBackground). It
+// reports whether the result was stored.
+func (h *Host) store(j job, env Env, e *entry, gen int, origin string) (bool, int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if j.action == plugin.ActionValues {
 		if j.declGen != h.declGen[j.plugin] {
-			return // the declaration changed while the plugin answered
+			return false, 0 // the declaration changed while the plugin answered
 		}
 		e.declGen = j.declGen
 	}
@@ -1076,21 +1189,31 @@ func (h *Host) store(j job, env Env, e *entry, gen int) {
 	if h.cache == nil {
 		h.cache = map[string]*entry{}
 	}
-	if old, ok := h.cache[j.key(env)]; ok && old.lastUsed.After(e.lastUsed) {
-		e.lastUsed = old.lastUsed
+	if old, ok := h.cache[j.key(env)]; ok {
+		if old.lastUsed.After(e.lastUsed) {
+			e.lastUsed = old.lastUsed
+		}
+		e.uses = old.uses
 	}
 	h.cache[j.key(env)] = e
+	h.counts.Created++
+	if origin == "background" {
+		h.counts.CreatedBackground++
+	} else {
+		h.counts.CreatedRequest++
+	}
+	return true, e.uses
 }
 
 // expire marks a plugin's results as changed after a "changed" event; the
 // background loop renders them again.
 func (h *Host) expire(name string, widgets []string) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if h.changes == nil {
 		h.changes = map[string]int{}
 	}
 	h.changes[name]++
+	affected := 0
 	for _, e := range h.cache {
 		if e.job.plugin != name {
 			continue
@@ -1099,6 +1222,12 @@ func (h *Host) expire(name string, widgets []string) {
 			continue
 		}
 		e.expires = time.Time{}
+		e.expired = false
+		affected++
+	}
+	h.mu.Unlock()
+	if debugCacheEnabled() {
+		slog.Debug("widget cache changed", "plugin", name, "widgets", widgets, "entries", affected)
 	}
 }
 

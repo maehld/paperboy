@@ -151,6 +151,27 @@ type Context struct {
 	ServerStatus *plugin.ServerStatus
 }
 
+// CacheCounts reports the widget and value cache hits and misses of one page
+// composition (issue #717).
+type CacheCounts struct {
+	Hits        int64
+	Misses      int64
+	Missing     int64
+	Expired     int64
+	Changed     int64
+	Declaration int64
+}
+
+// Add folds another batch of counts into c.
+func (c *CacheCounts) Add(other CacheCounts) {
+	c.Hits += other.Hits
+	c.Misses += other.Misses
+	c.Missing += other.Missing
+	c.Expired += other.Expired
+	c.Changed += other.Changed
+	c.Declaration += other.Declaration
+}
+
 // Batch asks for all widgets of one page.
 type Batch struct {
 	Levels       int // gray levels of an image display

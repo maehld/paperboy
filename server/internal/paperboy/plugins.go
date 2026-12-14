@@ -17,25 +17,39 @@ func (s *Server) configurePlugins(cfg *Config) {
 	s.widgets.Configure(cfg.pluginSpecs(), widget.Env{Language: cfg.Language, Timezone: cfg.timezoneName()})
 }
 
-// widgetSource lets a page ask the plugins for its widgets. The time spent
-// here is the part of a page render that waits for plugins (ADR 0104). The
-// request context is deliberately not used: a render that outlives the
-// connection still fills the cache, so the next sync pays nothing for it.
+// fetchWidgets lets a page ask the plugins for its widgets and returns the
+// cache hits and misses of this batch. The time spent here is the part of a
+// page render that waits for plugins (ADR 0104). The request context is
+// deliberately not used: a render that outlives the connection still fills the
+// cache, so the next sync pays nothing for it.
+func (s *Server) fetchWidgets(b page.Batch) ([]page.Result, page.CacheCounts) {
+	done := s.stats.Start("render.widgets")
+	defer done()
+	return s.widgets.FetchCounted(context.Background(), b)
+}
+
+// widgetSource lets a page ask the plugins for its widgets.
 func (s *Server) widgetSource() page.WidgetSource {
 	return func(b page.Batch) []page.Result {
-		done := s.stats.Start("render.widgets")
-		defer done()
-		return s.widgets.Fetch(context.Background(), b)
+		out, _ := s.fetchWidgets(b)
+		return out
 	}
 }
 
+// fetchValues lets a text page ask the plugins for its values and returns the
+// cache hits and misses of this batch.
+func (s *Server) fetchValues(b page.ValueBatch) ([]page.Result, page.CacheCounts) {
+	done := s.stats.Start("render.values")
+	defer done()
+	return s.widgets.FetchValuesCounted(context.Background(), b)
+}
+
 // valueSource lets a text page ask the plugins for the values it lays out
-// (ADR 0111). It waits for plugins like widgetSource.
+// (ADR 0111).
 func (s *Server) valueSource() page.ValueSource {
 	return func(b page.ValueBatch) []page.Result {
-		done := s.stats.Start("render.values")
-		defer done()
-		return s.widgets.FetchValues(context.Background(), b)
+		out, _ := s.fetchValues(b)
+		return out
 	}
 }
 

@@ -59,26 +59,42 @@ type syncSession struct {
 // holds no lock; page selection happens under the state lock, rendering and
 // plugin calls do not.
 func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncRequest, now time.Time, opt syncOptions) syncResponse {
-	defer s.stats.Start("sync.total")()
 	if !opt.virtual {
 		// Virtual displays have no device file; their syncs would muddy the
 		// numbers of the real devices (ADR 0091, 0104).
 		defer s.stats.Start("sync.device:" + d.ID)()
 	}
+	trace := opt.trace
+	if trace != nil && trace.device == "" {
+		trace.device = d.ID
+	}
 	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt, generation: opt.generation}
 	// The plan, its rule and the pages that fit are read before the state lock
 	// (ADR 0138): a slow page file must not block the other devices.
+	resolveDone := s.phaseTimer(trace, "sync.resolve", "resolve")
 	x.plan = s.resolvePlan(cfg, d, now, opt.values)
+	resolveDone()
+	applyDone := s.phaseTimer(trace, "sync.apply", "apply")
 	x.apply()
+	applyDone()
 	if x.stale {
 		// The response belongs to a connection the device left with its old
 		// run. Keep it minimal and render no plugins for it (ADR 0211).
 		return staleSyncResponse(cfg, d, x.st, now)
 	}
+	persistDone := s.phaseTimer(trace, "sync.persist", "persist")
 	x.persist()
+	persistDone()
+	actionDone := s.phaseTimer(trace, "sync.action", "action")
 	x.runWidgetAction()
+	actionDone()
+	renderDone := s.phaseTimer(trace, "sync.render", "render")
 	x.render()
-	return x.finish()
+	renderDone()
+	finishDone := s.phaseTimer(trace, "sync.finish", "finish")
+	resp := x.finish()
+	finishDone()
+	return resp
 }
 
 // highestEventID returns the highest positive event ID of a request, or 0 when
@@ -197,7 +213,11 @@ func staleSyncResponse(cfg *Config, d *Device, st *deviceState, now time.Time) s
 // short wait. Plugin calls do not happen here.
 func (x *syncSession) apply() {
 	s, cfg, d, st, req, now, opt := x.s, x.cfg, x.d, x.st, x.req, x.now, x.opt
+	lockStart := time.Now()
 	s.lock("sync.lock")
+	if x.opt.trace != nil {
+		x.opt.trace.add("lock", time.Since(lockStart))
+	}
 	defer s.mu.Unlock()
 	if st.Generation != x.generation {
 		// A pairing rotated the key and started the runs over; this request
@@ -322,7 +342,7 @@ func (x *syncSession) apply() {
 		// The cursor starts over when the pages return.
 		st.Page, st.PageName = 0, ""
 	case d.Plan != "":
-		planDone := s.stats.Start("sync.plan")
+		planDone := x.s.phaseTimer(x.opt.trace, "sync.plan", "plan")
 		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, action.Open, false)
 		planDone()
 	default:
@@ -360,7 +380,7 @@ func (x *syncSession) apply() {
 // lock is already released.
 func (x *syncSession) persist() {
 	s, d, req := x.s, x.d, x.req
-	writeDone := s.stats.Start("sync.state_write")
+	writeDone := s.phaseTimer(x.opt.trace, "sync.state_write", "state_write")
 	s.saveState(d.stateKey(), x.stateData)
 	writeDone()
 	s.logDevice(d.ID, req.Log)
@@ -389,9 +409,11 @@ func (x *syncSession) render() {
 		}
 		x.served.refresh = d.refresh()
 	case d.Plan != "":
-		renderDone := s.stats.Start("sync.render")
-		x.served = s.renderPlan(cfg, d, x.choice, now, false)
-		renderDone()
+		purpose := "sync"
+		if x.opt.virtual {
+			purpose = "virtual"
+		}
+		x.served = s.renderPlan(cfg, d, x.choice, now, false, purpose, x.opt.trace)
 	default:
 		x.served = s.hint(cfg, d.Profile, x.choice.title, x.choice.text)
 	}
@@ -439,7 +461,11 @@ func (x *syncSession) render() {
 // finish stores what the device now shows and builds the answer.
 func (x *syncSession) finish() syncResponse {
 	s, cfg, d, now, opt := x.s, x.cfg, x.d, x.now, x.opt
+	lockStart := time.Now()
 	s.lock("sync.lock")
+	if opt.trace != nil {
+		opt.trace.add("lock", time.Since(lockStart))
+	}
 	if st := x.st; st != nil {
 		st.LastPage, st.LastPageKind, st.LastPageHash = x.shownPage, x.shownKind, x.served.hash
 		st.LastPagePath = x.served.path
@@ -462,7 +488,7 @@ func (x *syncSession) finish() syncResponse {
 		}
 	}
 	s.mu.Unlock()
-	writeDone := s.stats.Start("sync.state_write")
+	writeDone := s.phaseTimer(opt.trace, "sync.state_write", "state_write")
 	s.saveState(d.stateKey(), x.pageData)
 	writeDone()
 	x.logPower()
@@ -538,6 +564,10 @@ func (x *syncSession) logSync() {
 		pageName = "battery"
 	case pageName == "":
 		pageName = "notice"
+	}
+	if x.opt.trace != nil {
+		x.opt.trace.page = pageName
+		x.opt.trace.virtual = x.opt.virtual
 	}
 	attrs := []any{"device", d.ID, "page", pageName}
 	if x.served.pages > 1 {

@@ -51,6 +51,19 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
 </section>
 
 <section class="card">
+  <h2>Logging <span class="muted">{{.LogLevel}}</span></h2>
+  <form method="post" action="/ui/system/log-level" style="display:flex;gap:.5rem;align-items:center">
+    <label for="log-level">Server log level</label>
+    <select id="log-level" name="level">
+      <option value="info"{{if eq .LogLevel "info"}} selected{{end}}>info</option>
+      <option value="debug"{{if eq .LogLevel "debug"}} selected{{end}}>debug</option>
+    </select>
+    <button type="submit">Apply</button>
+  </form>
+  <p class="hint">Debug logs every widget cache event, every page render and the timing breakdown of each sync.</p>
+</section>
+
+<section class="card">
   <h2>Plugins <span class="muted">{{len .Plugins}}</span></h2>
   {{if .Plugins}}
   <div class="scroll">

@@ -17,6 +17,7 @@ import (
 )
 
 func main() {
+	paperboy.ConfigureLogging(os.Stderr)
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := runMigrate(os.Args[2:]); err != nil {
 			slog.Error("migration failed", "error", err)

@@ -73,6 +73,7 @@ The four pilot plugins `weather`, `evcc`, `vicare` and `dexcom` offer a `values`
 - Paperboy does not sandbox a plugin: it runs with the rights of the operator and can read the instance directory. Install only plugins you trust. The environment allowlist limits what a compromised plugin reads first, not what it can reach.
 - The cache is keyed by plugin, widget, arguments, layout, gray levels, page, language, timezone and device. An entry lives until the plugin's `max_age` (default 5 minutes).
 - A background loop every 5 seconds renders an entry again only when the plugin's demand is within 30 seconds. Otherwise the entry stays expired until a device asks; the plugin answers from memory, so no device waits. The loop also sends the schedule event when the demand changes by more than a minute. Entries idle for an hour are evicted, and the cache holds at most 1000 entries.
+- Debug logging records each cache hit, miss with reason, creation, expiry, eviction, drop, changed invalidation and stale fallback. The Stats page counts the named cache events, and each entry carries a use count.
 - A failing plugin serves its stale results and is not asked again for a minute.
 - The plugins of a page are asked in parallel, at most eight at once. The page waits for its slowest plugin, not for the sum of all.
 - The built-in plugin runs in process and is never cached.
