@@ -430,38 +430,57 @@ func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) string {
 // device reports, applies its button events to the plan cursor, renders the
 // page and tells the device what to show and how long to sleep.
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
+	trace := newSyncTrace()
+	outcome := "error"
+	defer func() { trace.log(outcome) }()
+	defer s.stats.Start("sync.total")()
 	now := s.now()
 	var req syncRequest
-	if !decodeDeviceJSON(w, r, &req) {
+	decodeDone := s.phaseTimer(trace, "sync.decode", "decode")
+	ok := decodeDeviceJSON(w, r, &req)
+	decodeDone()
+	if !ok {
 		return
 	}
-	configDone := s.stats.Start("sync.config")
+	trace.reason = req.Reason
+	configDone := s.phaseTimer(trace, "sync.config", "config")
 	cfg := s.config()
 	configDone()
 	if cfg.degraded {
 		// The display keeps its key while the configuration is unusable; a
 		// 401 would drop it and force a new pairing (ADR 0047, 0079).
+		outcome = "degraded"
 		http.Error(w, "configuration unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	deviceLockDone := s.phaseTimer(trace, "sync.device_lock", "device_lock")
 	unlock, generation := s.lockDevice(cfg, r)
+	deviceLockDone()
 	defer unlock()
 	// The firmware directory is read before taking the state lock. The pin is
 	// the device's own (ADR 0188), so a short lock resolves it first.
 	var img *firmwareImage
+	firmwareDone := s.phaseTimer(trace, "sync.firmware", "firmware")
 	if req.Hardware != "" {
 		img, _ = s.firmware.latest(req.Hardware, s.deviceFirmwarePin(cfg, r))
 	}
+	firmwareDone()
+	preflightDone := s.phaseTimer(trace, "sync.preflight", "preflight")
+	lockStart := time.Now()
 	s.lock("sync.lock")
+	trace.add("lock", time.Since(lockStart))
 	d, st := s.deviceByKeyLocked(r, cfg)
 	if d == nil {
 		s.mu.Unlock()
+		preflightDone()
 		slog.Warn("sync with unknown key; the device registers again", "remote", r.RemoteAddr)
 		http.Error(w, "unknown key", http.StatusUnauthorized)
 		return
 	}
+	trace.device = d.ID
 	if err := req.validate(); err != nil {
 		s.mu.Unlock()
+		preflightDone()
 		slog.Warn("invalid sync", "device", d.ID, "error", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -474,7 +493,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		st.ClientIP = clientIP(r)
 		stateData := s.stateSnapshotLocked(st)
 		s.mu.Unlock()
+		preflightDone()
 		s.saveState(d.stateKey(), stateData)
+		outcome = "problem"
 		slog.Warn("device cannot sync: its device file needs attention", "device", d.ID, "problem", d.Problem)
 		http.Error(w, d.Problem, http.StatusServiceUnavailable)
 		return
@@ -483,11 +504,16 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		// Answer before plan values and pages are resolved (ADR 0211).
 		resp := staleSyncResponse(cfg, d, st, now)
 		s.mu.Unlock()
+		preflightDone()
+		writeDone := s.phaseTimer(trace, "", "write")
 		writeJSON(w, http.StatusOK, resp)
+		writeDone()
+		outcome = "stale"
 		return
 	}
 	s.mu.Unlock()
-	valuesDone := s.stats.Start("sync.values")
+	preflightDone()
+	valuesDone := s.phaseTimer(trace, "sync.values", "values")
 	values := s.planValues(r.Context(), cfg, d.Plan, d.Profile, d)
 	valuesDone()
 	resp := s.serveSync(cfg, d, st, &req, now, syncOptions{
@@ -495,8 +521,12 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		clientIP:   clientIP(r),
 		values:     values,
 		generation: generation,
+		trace:      trace,
 	})
+	writeDone := s.phaseTimer(trace, "", "write")
 	writeJSON(w, http.StatusOK, resp)
+	writeDone()
+	outcome = "ok"
 }
 
 // registerAnswer gives a display its key and its name in the instance.
@@ -515,7 +545,8 @@ type syncOptions struct {
 	virtual    bool
 	clientIP   string // source address of the contact, empty for a virtual display
 	values     plan.Values
-	generation uint64 // state generation the request started with (ADR 0211)
+	generation uint64     // state generation the request started with (ADR 0211)
+	trace      *syncTrace // per-sync timings from request ingress, nil in direct calls
 }
 
 // chargerState names what the charger does for the journal: the hardware's own
@@ -619,7 +650,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 		title, text := cfg.texts().criticalBattery()
 		served = s.hint(cfg, d.Profile, title, text)
 	case d.Plan != "":
-		served = s.renderPlan(cfg, d, choice, now, true)
+		served = s.renderPlan(cfg, d, choice, now, true, "poll", nil)
 	default:
 		served = s.hint(cfg, d.Profile, choice.title, choice.text)
 	}

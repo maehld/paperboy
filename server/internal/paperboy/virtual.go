@@ -205,6 +205,7 @@ func (s *Server) handleVirtualJS(w http.ResponseWriter, r *http.Request) {
 // handleVirtualSync answers a wake of a virtual display. It takes the same
 // body as the device API, but no key: the session is the display (ADR 0091).
 func (s *Server) handleVirtualSync(w http.ResponseWriter, r *http.Request) {
+	defer s.stats.Start("sync.total")()
 	now := s.now()
 	var req syncRequest
 	if !decodeDeviceJSON(w, r, &req) {
@@ -222,10 +223,17 @@ func (s *Server) handleVirtualSync(w http.ResponseWriter, r *http.Request) {
 	}
 	optDevice := opt.device()
 	st := s.virtualState(opt)
+	trace := newSyncTrace()
+	trace.device, trace.reason, trace.virtual = optDevice.ID, req.Reason, true
+	outcome := "error"
+	defer func() { trace.log(outcome) }()
+	valuesDone := s.phaseTimer(trace, "", "values")
 	values := s.planValues(r.Context(), cfg, opt.plan, opt.profile, optDevice)
+	valuesDone()
 	resp := s.serveSync(cfg, optDevice, st, &req, now, syncOptions{
 		virtual: true,
 		values:  values,
+		trace:   trace,
 	})
 	if resp.Image != nil {
 		// The browser has no device key, so the page fetches its picture
@@ -236,7 +244,10 @@ func (s *Server) handleVirtualSync(w http.ResponseWriter, r *http.Request) {
 	debug := virtualDebug{Trigger: st.Trigger, Page: st.Page, Pages: st.LastPages, PageName: st.LastPage,
 		PageKind: st.LastPageKind, Error: st.LastError}
 	s.mu.Unlock()
+	writeDone := s.phaseTimer(trace, "", "write")
 	writeJSON(w, http.StatusOK, virtualSyncResponse{syncResponse: resp, Debug: debug})
+	writeDone()
+	outcome = "ok"
 }
 
 // virtualSyncResponse is the device answer plus what the page shows below the

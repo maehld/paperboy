@@ -118,29 +118,55 @@ type statsView struct {
 	PageCache  []statsFact
 	Timings    []statsTiming
 	Syncs      []statsSync
+	LogLevel   string
 }
 
 // timingOrder lists the operations in the order a sync runs them; everything
 // else follows sorted by name.
 var timingOrder = []string{
-	"sync.total", "sync.config", "sync.lock", "sync.values", "sync.plan",
-	"sync.render", "render.widgets", "render.encode",
-	"sync.state_write", "render.page", "poll.total",
+	"sync.total", "sync.decode", "sync.config", "sync.device_lock", "sync.firmware",
+	"sync.preflight", "sync.values", "sync.resolve", "sync.lock", "sync.apply",
+	"sync.plan", "sync.persist", "sync.action", "sync.render", "render.widgets",
+	"render.encode", "sync.finish", "sync.state_write", "render.page", "poll.total",
 }
 
 // timingLabels name the operations for the operator.
 var timingLabels = map[string]string{
 	"sync.total":       "Sync, whole request",
+	"sync.decode":      "Reading the sync body",
 	"sync.config":      "Configuration snapshot",
-	"sync.lock":        "Waiting for the state lock",
+	"sync.device_lock": "Waiting for the device lock",
+	"sync.firmware":    "Firmware lookup",
+	"sync.preflight":   "Device lookup and preflight",
 	"sync.values":      "Plan values",
+	"sync.resolve":     "Plan and pages resolution",
+	"sync.lock":        "Waiting for the state lock",
+	"sync.apply":       "Applying the state (lock held)",
 	"sync.plan":        "Plan selection (state lock held)",
+	"sync.persist":     "Writing the state snapshot",
+	"sync.action":      "Widget actions",
 	"sync.render":      "Page render",
 	"render.widgets":   "… waiting for plugins",
 	"render.encode":    "… PNG encoding",
+	"sync.finish":      "Finishing the sync",
 	"sync.state_write": "Writing the state file",
 	"render.page":      "Every page render (devices, preview, editor)",
 	"poll.total":       "Text poll, whole request",
+}
+
+// handleLogLevel changes the server log level while Paperboy runs (issue #717).
+func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	name := r.PostFormValue("level")
+	if err := setLogLevel(name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	slog.Info("log level changed", "level", logLevelName())
+	http.Redirect(w, r, "/ui/system/stats", http.StatusSeeOther)
 }
 
 // handleStats shows the runtime numbers of Paperboy, its plugins and its
@@ -173,6 +199,7 @@ func (s *Server) statsView(now time.Time, loc *time.Location) statsView {
 	view.Plugins, view.Observed, view.Cache, view.Ages = plugins, observed, cache, ages
 	view.PageCache = s.pageCacheFacts(now)
 	view.Timings, view.Syncs = s.timingFacts()
+	view.LogLevel = logLevelName()
 	return view
 }
 
@@ -327,7 +354,14 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 		{Label: "Stale", Value: strconv.Itoa(cache.Stale)},
 		{Label: "Past expiry", Value: strconv.Itoa(cache.Expired)},
 		{Label: "Oldest", Value: agoText(cache.Oldest, now)},
-		{Label: "Evicted", Value: strconv.FormatInt(cache.Evicted, 10)},
+		{Label: "Hits", Value: strconv.FormatInt(cache.Hits, 10)},
+		{Label: "Misses", Value: fmt.Sprintf("%d · %d missing · %d expired · %d changed · %d declaration",
+			cache.Misses, cache.MissMissing, cache.MissExpired, cache.MissChanged, cache.MissDeclaration)},
+		{Label: "Created", Value: fmt.Sprintf("%d · %d on request · %d background",
+			cache.Created, cache.CreatedRequest, cache.CreatedBackground)},
+		{Label: "Expiries", Value: strconv.FormatInt(cache.Expiries, 10)},
+		{Label: "Evicted", Value: fmt.Sprintf("%d idle · %d capacity", cache.IdleEvicted, cache.CapacityEvicted)},
+		{Label: "Dropped", Value: strconv.FormatInt(cache.Dropped, 10)},
 	}
 	ages := make([]statsAge, 0, len(cache.Ages))
 	for i, b := range cache.Ages {
@@ -421,7 +455,10 @@ func (s *Server) pageCacheFacts(now time.Time) []statsFact {
 	s.mu.Unlock()
 	pageFiles, pageBytes := s.pages.stats()
 	planFiles, planBytes := s.plans.stats()
+	pages := s.pageRenderCounts()
 	return []statsFact{
+		{Label: "Page renders", Value: fmt.Sprintf("%d encoded · %d identical reused · %d text · %d notice · %d failed",
+			pages.Encoded, pages.Reused, pages.Text, pages.Notice, pages.Failed)},
 		{Label: "Rendered pages", Value: fmt.Sprintf("%d · %s · oldest %s", rendered, bytesText(bytes), agoText(oldest, now))},
 		{Label: "Notice pages", Value: fmt.Sprintf("%d · %s · oldest %s", hints, bytesText(hintBytes), agoText(oldestHint, now))},
 		{Label: "Page files", Value: fmt.Sprintf("%d parsed · %s", pageFiles, bytesText(pageBytes))},

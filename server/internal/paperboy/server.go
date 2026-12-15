@@ -73,6 +73,8 @@ type Server struct {
 	cpuMu     sync.Mutex
 	cpu       stats.Gauge
 	pluginCPU map[int]*stats.Gauge
+	pageMu    sync.Mutex
+	pageStats pageRenderCounts
 }
 
 // config returns the current configuration, reloading it from paperboy.yaml
@@ -214,6 +216,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryObject)},
 		{"POST /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryRestore)},
 		{"GET /ui/system/stats", s.handleStats},
+		{"POST /ui/system/log-level", s.handleLogLevel},
 		{"GET /ui/system/about", s.handleAbout},
 		{"GET /ui/playground", s.handleWidgetsPage},
 		{"GET /ui/virtual", s.handleVirtual},
@@ -763,7 +766,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		now = t
 	}
 	if p.text() {
-		text, err := s.renderText(cfg, display, name, now, pagePosition{index: 0, count: 1}, self, nil)
+		text, err := s.renderText(cfg, display, name, now, pagePosition{index: 0, count: 1}, self, nil, "preview", nil)
 		if errors.Is(err, page.ErrNotFound) {
 			http.NotFound(w, r)
 			return
@@ -783,7 +786,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		// empty instead of showing the sample device.
 		dev = &Device{ID: self}
 	}
-	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, dev, "", "")
+	rp, err := s.renderPage(cfg, display, name, now, pagePosition{index: 0, count: 1}, dev, "", "", "preview", nil)
 	if errors.Is(err, page.ErrNotFound) {
 		http.NotFound(w, r)
 		return

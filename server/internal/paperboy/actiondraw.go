@@ -284,19 +284,29 @@ func (s *Server) actionFailure(cfg *Config, d *Device, served servedPage, messag
 		return served
 	}
 	slog.Warn("action failed", "device", d.ID, "page", served.name, "reason", shorten(message))
+	start := time.Now()
 	renderDone := s.stats.Start("render.page")
-	rendered, _, _, err := s.composePage(cfg, d.Profile, served.name, now,
+	rendered, _, _, measure, err := s.composePage(cfg, d.Profile, served.name, now,
 		pagePosition{index: served.page, count: served.pages}, d,
 		cfg.texts().actionFailed(shorten(message)), "action")
 	renderDone()
 	if err != nil {
+		s.notePageRender("failed")
 		slog.Error("action failure page failed", "device", d.ID, "error", err)
+		slog.Debug("page rendered", "profile", d.Profile, "page", served.name, "device", d.ID,
+			"purpose", "action", "outcome", "failed", "took", time.Since(start),
+			"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses, "error", err)
 		return served
 	}
 	if len(rendered.Stale) > 0 {
 		slog.Warn("page has stale widgets", "device", d.ID, "page", served.name,
 			"widgets", strings.Join(rendered.Stale, ", "))
 	}
+	s.notePageRender("notice")
+	slog.Debug("page rendered", "profile", d.Profile, "page", served.name, "device", d.ID,
+		"purpose", "action", "outcome", "notice", "took", time.Since(start),
+		"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses,
+		"stale", len(rendered.Stale))
 	out = s.notice(d.Profile, rendered.Image)
 	out.name, out.page, out.pages = served.name, served.page, served.pages
 	out.statusBar = rendered.StatusBarShown

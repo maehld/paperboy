@@ -64,17 +64,31 @@ type ExitInfo struct {
 	Stderr []string  // the last stderrLines lines of that process
 }
 
-// CacheStat is the widget cache as a whole.
+// CacheStat is the widget cache as a whole, its current contents and the
+// event counters since the process started (ADR 0104, issue #717).
 type CacheStat struct {
 	Entries int
 	Images  int
 	Bytes   int64
 	Stale   int
 	Expired int // past their expiry, waiting for the background loop
-	Evicted int64
 	Oldest  time.Time
 	Newest  time.Time
 	Ages    []AgeBucket
+
+	Hits              int64
+	Misses            int64
+	MissMissing       int64
+	MissExpired       int64
+	MissChanged       int64
+	MissDeclaration   int64
+	Created           int64
+	CreatedRequest    int64
+	CreatedBackground int64
+	Expiries          int64
+	IdleEvicted       int64
+	CapacityEvicted   int64
+	Dropped           int64
 }
 
 // Stats snapshots the plugins and the cache of the host for the runtime page
@@ -111,7 +125,22 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 	for name, info := range h.lastExit {
 		exits[name] = info
 	}
-	cache := CacheStat{Evicted: h.evicted, Ages: make([]AgeBucket, len(ageBounds)+1)}
+	cache := CacheStat{
+		Hits:              h.counts.Hits,
+		Misses:            h.counts.Misses,
+		MissMissing:       h.counts.MissMissing,
+		MissExpired:       h.counts.MissExpired,
+		MissChanged:       h.counts.MissChanged,
+		MissDeclaration:   h.counts.MissDeclaration,
+		Created:           h.counts.Created,
+		CreatedRequest:    h.counts.CreatedRequest,
+		CreatedBackground: h.counts.CreatedBackground,
+		Expiries:          h.counts.Expiries,
+		IdleEvicted:       h.counts.IdleEvicted,
+		CapacityEvicted:   h.counts.CapacityEvicted,
+		Dropped:           h.counts.Dropped,
+		Ages:              make([]AgeBucket, len(ageBounds)+1),
+	}
 	for i, within := range ageBounds {
 		cache.Ages[i].Within = within
 	}
