@@ -89,6 +89,10 @@ type Host struct {
 	// Paperboy does not know: the background loop then refreshes every due
 	// entry as before and sends no schedule.
 	Demand func() map[string]time.Time
+	// PageDemand names the next moment each warm page is needed, keyed by the
+	// page's warm key (issue #711). With it the background loop refreshes only
+	// entries of those pages; previews and unselected pages stay untouched.
+	PageDemand func() map[string]time.Time
 
 	mu       sync.Mutex
 	ctx      context.Context // ends all plugin processes; nil = never
@@ -149,6 +153,7 @@ type entry struct {
 	stale    bool
 	created  time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
 	expires  time.Time
+	maxAge   time.Duration
 	lastUsed time.Time
 	uses     int64 // one per cache hit or stale fallback; the cache log reports it on eviction
 	expired  bool  // the expiry event was already counted and logged
@@ -164,6 +169,7 @@ type job struct {
 	spec    plugin.ValueSpec   // action values: the declaration of the value
 	declGen int                // action values: the generation of that declaration
 	device  *plugin.DeviceInfo // action values: the display the page is for
+	warmKey string             // page identity for per-page demand (issue #711)
 }
 
 func (j job) key(env Env) string {
@@ -327,7 +333,7 @@ func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, p
 		for _, i := range idx {
 			w := b.Widgets[i]
 			jobs = append(jobs, job{plugin: w.Plugin, action: action, levels: levels, page: b.Page,
-				widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}})
+				widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}, warmKey: b.WarmKey})
 		}
 		if handler, ok := h.Builtin[name]; ok {
 			// Only the built-in plugin gets Paperboy's device status: its
@@ -398,7 +404,7 @@ func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]pag
 				continue
 			}
 			jobs = append(jobs, job{plugin: name, action: plugin.ActionValues, page: b.Page, spec: spec, declGen: decl.gen,
-				device: b.Device, widget: plugin.WidgetRequest{Widget: v.Name, Args: v.Args}})
+				device: b.Device, warmKey: b.WarmKey, widget: plugin.WidgetRequest{Widget: v.Name, Args: v.Args}})
 			jobIdx = append(jobIdx, i)
 		}
 		if len(jobs) == 0 {
@@ -494,6 +500,9 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, 
 					}
 					delete(h.cache, key)
 				} else if now.Before(e.expires) {
+					if j.warmKey != "" {
+						e.job.warmKey = j.warmKey
+					}
 					e.uses++
 					h.counts.Hits++
 					countCacheHit(counts)
@@ -645,7 +654,7 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 			}
 			out[i] = r
 			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
-				created: now, expires: expires, lastUsed: now}
+				created: now, expires: expires, maxAge: maxAge, lastUsed: now}
 			if stored, uses := h.store(j, env, e, gen, origin); stored && debugCacheEnabled() {
 				slog.Debug("widget created", append(cacheJobAttrs(j),
 					"reason", origin, "max_age", maxAge, "took", time.Since(start), "uses", uses)...)
@@ -895,6 +904,10 @@ func (h *Host) maintain(ctx context.Context) {
 	if h.Demand != nil {
 		demand = h.Demand()
 	}
+	var pageDemand map[string]time.Time
+	if h.PageDemand != nil {
+		pageDemand = h.PageDemand()
+	}
 	h.mu.Lock()
 	env, specs := h.env, h.specs
 	var due []job
@@ -924,7 +937,27 @@ func (h *Host) maintain(ctx context.Context) {
 				debugCache(&events, "widget cache expired", entryCacheAttrs(e, now)...)
 			}
 		}
-		if e.expires.Sub(now) < refreshAhead && !now.Before(h.failing[e.job.plugin]) && h.needed(e.job.plugin, demand, now) {
+		if now.Before(h.failing[e.job.plugin]) {
+			continue
+		}
+		if pageDemand != nil {
+			if e.job.warmKey == "" {
+				continue
+			}
+			at, ok := pageDemand[e.job.warmKey]
+			if !ok || at.After(now.Add(refreshAhead)) {
+				continue
+			}
+			contact := at
+			if contact.Before(now) {
+				contact = now
+			}
+			if h.refreshDueAt(e, contact, now) {
+				due = append(due, e.job)
+			}
+			continue
+		}
+		if e.expires.Sub(now) < refreshAhead && h.needed(e.job.plugin, demand, now) {
 			due = append(due, e.job)
 		}
 	}
@@ -957,6 +990,19 @@ func (h *Host) needed(plugin string, demand map[string]time.Time, now time.Time)
 	}
 	at, ok := demand[plugin]
 	return ok && !at.After(now.Add(refreshAhead))
+}
+
+// refreshDueAt reports whether an entry should be refreshed now for a contact
+// at contact. It refreshes at most once for that contact and waits until the
+// refreshed result stays fresh there (issue #719).
+func (h *Host) refreshDueAt(e *entry, contact, now time.Time) bool {
+	if e.expires.After(contact) {
+		return false
+	}
+	if e.maxAge > 0 && !now.Add(e.maxAge).After(contact) {
+		return false
+	}
+	return true
 }
 
 // pushSchedules tells every running protocol 9 plugin when its data is next

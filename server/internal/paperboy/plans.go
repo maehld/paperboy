@@ -134,7 +134,7 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 				"hits", measure.cache.Hits, "misses", measure.cache.Misses, "error", err)
 		}
 	}()
-	rendered, tmpl, status, measured, err := s.composePage(cfg, profile, name, now, pos, dev, message, messageKind)
+	rendered, tmpl, status, measured, err := s.composePage(cfg, profile, name, now, pos, dev, message, messageKind, warmPurpose(purpose))
 	measure = measured
 	if trace != nil {
 		trace.add("widgets", measure.widgetWait)
@@ -190,9 +190,9 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 }
 
 // composePage renders one page outside the state lock. It is the shared path of
-// a device page and a notice page. The measure carries the plugin wait and the
+// a device page or a notice page. The measure carries the plugin wait and the
 // cache hits and misses of the page.
-func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, measure renderMeasure, err error) {
+func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string, warm bool) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, measure renderMeasure, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("page rendering panicked", "profile", profile, "page", name, "panic", r, "stack", string(debug.Stack()))
@@ -219,8 +219,13 @@ func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, p
 		measure.cache.Add(counts)
 		return res
 	}
-	rendered, err = tmpl.RenderImageLayout(s.displayFor(cfg, p, dev), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Message: message, MessageKind: messageKind, Widgets: timedSource, ServerStatus: status})
+	d := s.displayFor(cfg, p, dev)
+	ctx := page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
+		Message: message, MessageKind: messageKind, Widgets: timedSource, ServerStatus: status}
+	if warm {
+		ctx.WarmKey = warmPageKey(cfg, profile, name, tmpl.PageInfo(d, ctx), nil)
+	}
+	rendered, err = tmpl.RenderImageLayout(d, ctx)
 	return rendered, tmpl, status, measure, err
 }
 
@@ -326,8 +331,13 @@ func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, po
 		counts.Add(c)
 		return res
 	}
-	text, err = tmpl.RenderText(s.display(cfg, p), page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
-		Values: timedSource, Device: device, ServerStatus: status})
+	d := s.display(cfg, p)
+	ctx := page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
+		Values: timedSource, Device: device, ServerStatus: status}
+	if warmPurpose(purpose) {
+		ctx.WarmKey = warmPageKey(cfg, profile, name, tmpl.PageInfo(d, ctx), device)
+	}
+	text, err = tmpl.RenderText(d, ctx)
 	if trace != nil {
 		trace.add("widgets", wait)
 		trace.addCache(counts)

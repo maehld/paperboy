@@ -33,7 +33,8 @@ Background loops keep the service warm:
 
 - The configuration watcher reloads `config/paperboy.yaml` when it changes ([ADR 0047](../adr/0047-config-reload.md)).
 - A stamp of name, size and modification time reloads when a file under `config/displays/`, `config/devices/` or `config/plugins/` changes.
-- The widget host renders cached widgets again before they expire and after a plugin reports a change ([ADR 0049](../adr/0049-plugin-widgets.md)).
+- The widget host evicts idle entries and refreshes warm pages before they expire ([ADR 0049](../adr/0049-plugin-widgets.md), [0224](../adr/0225-per-page-demand-and-warm-pages.md)).
+- The warm pass starts shortly before a contact and seeds the plugin cache for the pages the next sync can select ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)).
 - Each release train checks at startup and then once per its own interval ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
 
 Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices.

@@ -133,3 +133,51 @@ func TestMaintainRefreshesOnlyWithDemand(t *testing.T) {
 		t.Fatalf("a due demand did not refresh: %d requests", n)
 	}
 }
+
+// TestMaintainRefreshesOnlyWarmPages checks that PageDemand limits the
+// background refresh to entries whose warm page is named; preview and other
+// entries stay untouched (issue #711).
+func TestMaintainRefreshesOnlyWarmPages(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	base := time.Now()
+	now := base
+	h.Now = func() time.Time { return now }
+	warm := batch(w("fake", "a", 10, 5))
+	warm.WarmKey = "warm page"
+	if out := h.Fetch(context.Background(), warm); out[0].Err != nil {
+		t.Fatalf("warm fetch: %v", out[0].Err)
+	}
+	preview := batch(w("fake", "b", 10, 5))
+	preview.WarmKey = ""
+	if out := h.Fetch(context.Background(), preview); out[0].Err != nil {
+		t.Fatalf("preview fetch: %v", out[0].Err)
+	}
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("seed requests = %d, want 2", n)
+	}
+	contact := base.Add(10 * time.Minute)
+	h.Demand = func() map[string]time.Time { return map[string]time.Time{"fake": contact} }
+	h.PageDemand = func() map[string]time.Time { return map[string]time.Time{"warm page": contact} }
+	h.mu.Lock()
+	for _, e := range h.cache {
+		e.expires = now
+		e.maxAge = time.Minute
+		e.lastUsed = now
+	}
+	h.mu.Unlock()
+	beforeExpiry := now
+	now = contact.Add(-20 * time.Second)
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 3 {
+		t.Fatalf("requests = %d, want 3 (only the warm page refreshes)", n)
+	}
+	h.mu.Lock()
+	for _, e := range h.cache {
+		if e.job.warmKey == "" && !e.expires.Equal(beforeExpiry) {
+			h.mu.Unlock()
+			t.Fatalf("preview entry was refreshed: %+v", e)
+		}
+	}
+	h.mu.Unlock()
+}
