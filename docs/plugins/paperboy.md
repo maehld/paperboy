@@ -93,13 +93,13 @@ replace the chrome: inline after the title when it fits, else the whole bar
 icon, because the message carries the warning
 ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
 
-| Stale widget | Low battery | Failed action |
-|---|---|---|
-| ![Stale message in the status bar](../images/status-bar/stale.png) | ![Low battery message in the status bar](../images/status-bar/battery.png) | ![Failed action in the status bar](../images/status-bar/action.png) |
+| Stale widget | Low battery |
+|---|---|
+| ![Stale message in the status bar](../images/status-bar/stale.png) | ![Low battery message in the status bar](../images/status-bar/battery.png) |
 
 A narrow bar turns the whole bar into the message:
 
-![Failed action in a narrow status bar](../images/status-bar/action-narrow.png)
+![Low battery in a narrow status bar](../images/status-bar/battery-narrow.png)
 
 Regenerate the images with `./scripts/status-bar-shots.sh`.
 

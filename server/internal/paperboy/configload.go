@@ -481,13 +481,6 @@ func (c *Config) normalizeDevice(d *Device) error {
 	if d.Plan != "" && !validName(d.Plan) {
 		return fmt.Errorf("device %s: plan %q: only a-z, 0-9 and -", d.ID, d.Plan)
 	}
-	switch d.Actions {
-	case "", actionsAllow:
-		d.Actions = actionsAllow
-	case actionsDeny:
-	default:
-		return fmt.Errorf("device %s: actions %q: expected allow or deny", d.ID, d.Actions)
-	}
 	return nil
 }
 

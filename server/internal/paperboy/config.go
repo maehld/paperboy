@@ -111,10 +111,9 @@ type Device struct {
 	// the newest image of its hardware (ADR 0188). Hold stays separate.
 	FirmwarePin string
 	Power       string // auto, battery or mains; empty = the display type's (ADR 0051)
-	// Actions allows the device to run actions: "allow" (default) or "deny".
-	Actions string
-	// Touch says the operator wants the device's digitiser used. Empty = use
-	// what the firmware reported, which defaults to false (ADR 0082).
+	// Touch marks whether the device has a digitiser. Empty = use what the
+	// firmware reported (ADR 0082). Paperboy keeps the property for a later
+	// input feature.
 	Touch *bool
 	// AlertMethods lists the methods an alert may use: beep, blink or both
 	// (ADR 0132). nil or an empty list keeps the device silent.
@@ -195,9 +194,6 @@ const (
 
 	minRefresh     = time.Minute
 	defaultRefresh = 5 * time.Minute
-
-	actionsAllow = "allow"
-	actionsDeny  = "deny"
 )
 
 // Position of a device's status bar (ADR 0195). Empty means the header.

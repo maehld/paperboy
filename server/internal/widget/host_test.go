@@ -45,8 +45,6 @@ func fakePlugin(mode string) {
 		version = 0
 	case "oldversion":
 		version = plugin.MinVersion - 1
-	case "oldactions":
-		version = plugin.Version - 1
 	case "newer":
 		version = plugin.Version + 1
 	}
@@ -115,46 +113,7 @@ func fakePlugin(mode string) {
 					d.Values[0] = plugin.ValueSpec{Name: "a", Type: plugin.ValueNumber, Unit: "W"}
 				}
 			}
-			if mode == "actions" || mode == "oldactions" {
-				d.Actions = []plugin.ActionSpec{{Name: "mode", Title: "Charge mode", Args: map[string]plugin.Arg{
-					"index": {Type: "int", Required: true},
-					"mode":  {Type: "string", Required: true, Enum: []any{"off", "now"}},
-				}}}
-			}
 			enc.Encode(plugin.Message{ID: req.ID, Version: version, Description: &d})
-			continue
-		}
-		if req.Action == plugin.ActionOptionList {
-			if mode != "actions" {
-				enc.Encode(plugin.Message{ID: req.ID, Version: version,
-					Error: fmt.Sprintf("unknown action %q", req.Action)})
-				continue
-			}
-			msg := plugin.Message{ID: req.ID, Version: version}
-			for range req.Actions {
-				msg.Options = append(msg.Options, plugin.ActionOptions{Title: "Charge mode", Options: []plugin.ActionOption{
-					{Args: map[string]any{"mode": "now"}, Title: "Now", Active: true},
-					{Args: map[string]any{"mode": "off"}, Title: "Off", Disabled: "already off"},
-				}})
-			}
-			enc.Encode(msg)
-			continue
-		}
-		if req.Action == plugin.ActionList && (mode == "actions" || mode == "oldactions") {
-			msg := plugin.Message{ID: req.ID, Version: version}
-			for _, call := range req.Actions {
-				state := plugin.ActionState{Title: call.Arg().String("mode", "mode")}
-				if state.Title == "now" {
-					state.Disabled = "already active"
-				}
-				msg.Actions = append(msg.Actions, state)
-			}
-			enc.Encode(msg)
-			continue
-		}
-		if req.Action == plugin.ActionInvoke && (mode == "actions" || mode == "oldactions") {
-			enc.Encode(plugin.Message{ID: req.ID, Version: version,
-				Result: &plugin.ActionOutcome{OK: true, Changed: true}})
 			continue
 		}
 		appendFile(os.Getenv("FAKE_COUNT"))
@@ -375,33 +334,11 @@ func TestHostKeepsDeclarationsWithoutAChange(t *testing.T) {
 	}
 }
 
-// TestHostActionOptions checks the request that carries the complete options
-// of an action and the protocol it needs (ADR 0165).
-func TestHostActionOptions(t *testing.T) {
-	f := newFake(t)
-	h := newHost(t, f.spec("actions"))
-	if _, err := h.Describe(context.Background(), "fake"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.Protocol("fake"); got != plugin.Version {
-		t.Fatalf("protocol = %d, want %d", got, plugin.Version)
-	}
-	sets, err := h.ActionOptions(context.Background(), "fake", plugin.Request{
-		Actions: []plugin.ActionCall{{Action: "mode", Args: map[string]any{"index": 0}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sets) != 1 || len(sets[0].Options) != 2 ||
-		!sets[0].Options[0].Active || sets[0].Options[1].Disabled != "already off" {
-		t.Fatalf("option sets: %+v", sets)
-	}
-}
-
 // TestHostProtocolReportsThePluginVersion keeps the protocol of a plugin
 // that speaks the current version (ADR 0058).
 func TestHostProtocolReportsThePluginVersion(t *testing.T) {
 	f := newFake(t)
-	h := newHost(t, f.spec("actions"))
+	h := newHost(t, f.spec("ok"))
 	if _, err := h.Describe(context.Background(), "fake"); err != nil {
 		t.Fatal(err)
 	}
@@ -707,7 +644,7 @@ func TestHostRejectsWrongSizeAndUnknownPlugins(t *testing.T) {
 func TestHostRejectsOtherProtocolVersions(t *testing.T) {
 	for mode, want := range map[string]string{
 		"noversion":  "reports no protocol version",
-		"oldversion": "needs at least 12",
+		"oldversion": "needs at least 13",
 		"ok":         "", // control: the same plugin with the right version works
 	} {
 		f := newFake(t)
@@ -857,7 +794,7 @@ func TestHostIgnoresUnusableState(t *testing.T) {
 func TestHostAcceptsNewerProtocol(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("newer"))
-	// A newer plugin is accepted; version 12 is the floor (ADR 0081).
+	// A newer plugin is accepted; version 13 is the floor (ADR 0081).
 	if out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5))); out[0].Err != nil {
 		t.Fatalf("a newer protocol must run: %v", out[0].Err)
 	}
@@ -867,8 +804,8 @@ func TestHostRejectsProtocolBelowTheCut(t *testing.T) {
 	f := newFake(t)
 	h := newHost(t, f.spec("oldversion"))
 	out := h.Fetch(context.Background(), batch(w("fake", "a", 10, 5)))
-	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 12") {
-		t.Fatalf("protocol 10 must be refused: %+v", out[0])
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "needs at least 13") {
+		t.Fatalf("protocol 12 must be refused: %+v", out[0])
 	}
 }
 

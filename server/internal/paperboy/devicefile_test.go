@@ -33,7 +33,7 @@ mac: "AA:BB:CC:DD:EE:01"
 plan: standard
 refresh: 10m
 power: mains
-actions: deny
+touch: true
 rotation: 180
 status_bar: footer
 alert_methods: [beep, blink]
@@ -145,7 +145,7 @@ func TestDeviceFileValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if dev.MAC != "AA:BB:CC:DD:EE:01" || dev.Profile != "e1001" || dev.Type != TypePaperboy ||
-		dev.Refresh != Duration(5*time.Minute) || dev.Actions != actionsAllow {
+		dev.Refresh != Duration(5*time.Minute) {
 		t.Fatalf("device defaults: %+v", dev)
 	}
 
@@ -155,6 +155,13 @@ func TestDeviceFileValidation(t *testing.T) {
 	}
 	if err := removed.validate("kueche"); err == nil || !strings.Contains(err.Error(), "removed") {
 		t.Fatalf("menu_show_duration: %v", err)
+	}
+	oldActions, err := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nactions: deny\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oldActions.validate("kueche"); err == nil || !strings.Contains(err.Error(), "actions was removed") {
+		t.Fatalf("actions: %v", err)
 	}
 
 	hold, _ := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nfirmware: pin\n"))

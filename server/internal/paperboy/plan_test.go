@@ -455,17 +455,17 @@ triggers:
 	}
 }
 
-// TestPlanTriggerOnceActionMode ends the one-shot when a button opens the
-// action mode and does not pull the page back after it closes (ADR 0200).
-func TestPlanTriggerOnceActionMode(t *testing.T) {
-	s, dev, _ := actionServer(t, actionPage, false)
-	writePageFile(t, filepath.Join(s.config().Plans, "zimmer.yaml"), `
+// TestPlanTriggerOnceHome ends the one-shot when a short home arrives and
+// does not pull the page back on the next timer (ADR 0200).
+func TestPlanTriggerOnceHome(t *testing.T) {
+	s, now := planServer(t, `
 pages: [eins, zwei]
 triggers:
   - when: { value: fake/state, is: low }
     page: eins
     show: once
 `)
+	dev := planDevice(t, s)
 	withTriggerValue(t, s, "low")
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
 		t.Fatalf("trigger page: %q", got)
@@ -473,13 +473,15 @@ triggers:
 	if st := s.state["AABBCCDDEE01"]; !st.TriggerShown {
 		t.Fatalf("state after the start: %+v", st)
 	}
-	// A short home opens the action mode and ends the one-shot.
-	press(t, s, dev, buttonHome)
-	if st := s.state["AABBCCDDEE01"]; st.TriggerShown || !st.Action.Open {
+	// A short home keeps the served page and ends the one-shot.
+	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/eins/") {
+		t.Fatalf("home left the trigger page: %q", got)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.TriggerShown {
 		t.Fatalf("state after home: %+v", st)
 	}
-	// A long home closes the action mode; the next timer keeps the page.
-	pressHeld(t, s, dev, 800, buttonHome)
+	// The next timer keeps the page.
+	*now = now.Add(5 * time.Minute)
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
 		t.Fatalf("a spent page must stay: %q", got)
 	}
@@ -946,7 +948,7 @@ func TestResolvePlanSkipsMissingPages(t *testing.T) {
 	}
 	s.mu.Lock()
 	st := &deviceState{}
-	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, false, true)
+	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, true)
 	reason := s.skipNotes["small/fehlt"]
 	s.mu.Unlock()
 	if choice.name != "eins" || choice.pages != 2 {

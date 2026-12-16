@@ -116,7 +116,7 @@ func TestDebugLogsPageRenderAndSyncTiming(t *testing.T) {
 	}
 	for _, want := range []string{"device=test", "reason=timer", "page=eins", "outcome=ok", "started=",
 		"hits=", "misses=", "decode=", "config=", "device_lock=", "preflight=", "values=", "resolve=", "lock=", "apply=",
-		"plan=", "persist=", "action=", "render=", "widgets=", "encode=", "finish=", "state_write=",
+		"plan=", "persist=", "render=", "widgets=", "encode=", "finish=", "state_write=",
 		"write=", "total="} {
 		if !strings.Contains(syncLines[0], want) {
 			t.Fatalf("sync timing misses %q: %s", want, syncLines[0])

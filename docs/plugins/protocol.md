@@ -4,9 +4,9 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **12** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
+- Current version: **13** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md)).
   The version history below lists the changes.
-  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 adds the `action_options` request with the `active` flag. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Paperboy requires version 12 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -32,7 +32,7 @@ stateDiagram-v2
     Starting --> Failed: configure rejected, version too old
     Loading --> Ready: state request answered
     Loading --> Failed: state request failed
-    Ready --> Ready: describe, render, values, actions, action
+    Ready --> Ready: describe, render, values
     Ready --> Ready: changed event drops cached results
     Ready --> Ready: schedule event sets the next moment
     Ready --> Failed: exit, timeout, broken answer
@@ -49,14 +49,13 @@ stateDiagram-v2
   `paperboy.yaml`.
 - **Loading** sends `state` with the stored state and blobs. A plugin gets its
   data back before the first widget request ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)).
-- **Ready** answers the requests of a page: `describe`, `render`, `values`,
-  `actions`, `action_options` or `action`. One request per plugin runs at a
-  time.
+- **Ready** answers the requests of a page: `describe`, `render` and
+  `values`. One request per plugin runs at a time.
 - **Failed** means the process exited, a request timed out or the answer was
   invalid. Paperboy kills a hanging process after `timeout` (default 30 s).
   The last results stay as stale in the widget cache. The host asks a failed
   plugin again after one minute.
-- A plugin without a version or below version 12 fails at its first answer
+- A plugin without a version or below version 13 fails at its first answer
   ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). A newer version is
   accepted.
 - A change of the plugin configuration replaces the process on its next
@@ -73,16 +72,15 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `12` |
-| `action` | `configure`, `state`, `describe`, `render`, `values`, `actions`, `action_options` or `action` |
+| `version` | Protocol version, currently `13` |
+| `action` | `configure`, `state`, `describe`, `render` or `values` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
 | `now` | Time of the request, RFC 3339 |
 | `page` | `title`, `number` (1-based), `count` and the display `width`/`height` (pixels for image displays, columns and rows for text displays) |
 | `widgets` | For `render`: the widgets to draw, each with its `layout` and `args` |
 | `values` | For `values`: the declared value keys the page needs |
-| `actions` | For `actions`, `action_options` and `action`: the concrete actions |
-| `device` | For `actions`, `action_options`, `action` and `values`: `id`, `name`, `hardware`; absent for a preview |
+| `device` | For `values`: `id`, `name`, `hardware`; absent for a preview |
 | `server_status` | For `render`, built-in plugin only: `current_device_status` and `selected_devices_status` (ADR 0115) |
 | `levels` | For `render`: gray levels of the display, 1–256; the canvas falls back to 2, 4 or 16 tones |
 | `config` | For `configure`: the plugin's section of `paperboy.yaml` |
@@ -98,7 +96,7 @@ rejects unknown keys and missing required keys, usually with
 the cells that use it.
 
 ```json
-{"id":"1","version":12,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
+{"id":"1","version":13,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
 ```
 
 ### `state`
@@ -110,13 +108,13 @@ request. The answer may return `state` and `blobs` to store; an empty answer is
 enough.
 
 ```json
-{"id":"2","version":12,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
+{"id":"2","version":13,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
 ```
 
 ### `describe`
 
-Answers with `description`. It feeds `GET /api/plugins`, the Playground,
-the page editor and the choices of a widget action.
+Answers with `description`. It feeds `GET /api/plugins`, the Playground
+and the page editor.
 
 ```json
 {
@@ -146,14 +144,6 @@ the page editor and the choices of a widget action.
         ]
       }
     ],
-    "actions": [
-      {
-        "name": "mode",
-        "title": "Charge mode",
-        "args": {"mode": {"type": "string", "required": true, "enum": ["now", "off"]}},
-        "confirm": {"required": true, "text": "Switch the charge mode?"}
-      }
-    ],
     "config": {"url": {"type": "string", "required": true}},
     "blobs": ["render.png"]
   }
@@ -171,11 +161,6 @@ the page editor and the choices of a widget action.
 - `version` is the plugin's own version, matching the `-v<version>` of its program name ([ADR 0075](../adr/0075-plugin-versions.md)). It is optional; Paperboy compares it with the file name and logs one warning when they differ.
 - `widgets[].sizes` are spans of the 6 × 8 reference grid, hints for an editor. Paperboy maps them onto the page grid when it places a cell ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)).
 - `args` use the same [argument schema](#arguments) as configuration keys.
-- `actions[].name` is the action name without the plugin prefix. A plan
-  references it as `plugin/name`.
-- `confirm` is optional. `required: true` makes the device ask before running
-  the action; `text` overrides Paperboy's generic confirmation text.
-- A plugin without actions omits `actions` or sends an empty list.
 - `blobs` names the files the plugin keeps besides its state, such as a
   downloaded image ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)). Paperboy logs files below `blobs/` that the
   plugin does not declare.
@@ -207,7 +192,7 @@ and lines from `layout.padding_px` and `layout.rule_px`. `design.Pen` turns
 draws on a text display; text pages read values instead.
 
 ```json
-{"id":"3","version":12,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
+{"id":"3","version":13,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
 ```
 
 ```json
@@ -227,11 +212,11 @@ default of five minutes.
 Answers the values of a text page ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). One request covers every key of the page that belongs to this plugin and has the same arguments. It carries the usual `page`, optional `device`, `language`, `timezone` and `now`, the names in `values` and their arguments in `value_args`.
 
 ```json
-{"id":"7","version":12,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
+{"id":"7","version":13,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
 ```
 
 ```json
-{"id":"7","version":12,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3"}},"max_age":60}
+{"id":"7","version":13,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3"}},"max_age":60}
 ```
 
 - The answer is a map from the requested name to one value. Exactly one field carries the value:
@@ -292,91 +277,14 @@ address.
   has no key. The field is additive and does not change the protocol version,
   because only the built-in plugin receives `server_status` (ADR 0115).
 
-### `actions`
-
-Reports the current state of the concrete actions, one answer per call, in the
-request's order.
-
-```json
-{"id":"4","version":12,"action":"actions","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","name":"Kitchen","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"actions":[{"action":"mode","args":{"mode":"now"}},{"action":"refresh"}]}
-```
-
-```json
-{"id":"4","actions":[{"title":"Charge now"},{"title":"Refresh","disabled":"evcc is offline"}],"max_age":60}
-```
-
-- `title` overrides the spec's title for this instance.
-- `disabled` is the reason why the action cannot run now; empty means
-  available. A disabled action carries the reason instead of disappearing.
-- `confirm` overrides the spec's confirmation for this instance.
-- The plugin validates `args` itself against the spec; a bad value becomes a
-  `disabled` reason instead of a protocol error. `Values.Check` does both the
-  unknown-key and the enum check.
-- The number of states must match the number of calls. A mismatch or an error
-  answer disables all actions of that plugin until the next successful answer.
-
-### `action_options`
-
-Describes the complete options of the concrete actions, one option set per
-call, in the request's order ([ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md)).
-The action view of a widget uses it.
-
-```json
-{"id":"6","version":12,"action":"action_options","language":"de","timezone":"Europe/Berlin","now":"2026-11-25T12:00:00+01:00","device":{"id":"kueche","hardware":"e1001"},"actions":[{"action":"mode","args":{"index":0}}]}
-```
-
-```json
-{"id":"6","options":[{"title":"Lademodus","options":[{"args":{"index":0,"mode":"pv"},"title":"PV","active":true},{"args":{"index":0,"mode":"now"},"title":"Jetzt","disabled":"Kein Kabel verbunden"}]}]}
-```
-
-- `args` of an option is the complete call for the following `action` request.
-  The plugin honors every argument the call already fixes and returns only the
-  options that remain.
-- `title` labels an option and follows the request's `language`. An empty title
-  falls back to the action's title.
-- `active` marks the current option. Paperboy draws it as the current tile and
-  does not run it. At most one option is active; a second one is a plugin fault
-  and Paperboy logs it.
-- `disabled` is the reason an option cannot run now. Paperboy hatches the tile.
-  An active option and a disabled option never run a call.
-- A `disabled` reason at the set level, with no options, keeps the cell visible
-  with the reason. An empty option list without a reason is a plugin fault.
-- The plugin flattens multiple dimensions into one list. Paperboy does not group
-  or combine options.
-- The request needs protocol 10. Paperboy requires protocol 12, so every
-  accepted plugin receives it. A plugin without `ActionOptioner` answers an
-  error.
-- The number of option sets must match the number of calls.
-
-### `action`
-
-Runs exactly one concrete action. Paperboy sends one `actions` entry.
-
-```json
-{"id":"5","version":12,"action":"action","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","device":{"id":"kueche","hardware":"sticky"},"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"actions":[{"action":"mode","args":{"mode":"now"}}]}
-```
-
-```json
-{"id":"5","result":{"ok":true,"message":"Charging now","changed":true}}
-```
-
-- `ok: false` with a `message` means the action ran but failed; Paperboy shows
-  the message.
-- A protocol or plugin failure is an `error` answer instead.
-- `changed: true` tells Paperboy to drop the plugin's cached widgets before the
-  next render.
-- Actions should set a target state (`mode: now`), never toggle, so a retried
-  request is safe.
-
 ## Answers and events
 
 An answer carries `id`, its `version` and optionally `error`, plus the payload
-for its request: `widgets`, `values`, `actions`, `options`, `result`,
-`description` or `max_age`.
+for its request: `widgets`, `values`, `description` or `max_age`.
 `Handle` fills `version` with the protocol version the plugin was built
 against, in every answer and in the `changed` event. Paperboy calls
 `Message.CheckVersion` on every answer and refuses the plugin when the version
-is missing or older than 12 ([ADR 0058](../adr/0058-plugin-protocol-version-check.md), [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). The cells show the error
+is missing or older than 13 ([ADR 0058](../adr/0058-plugin-protocol-version-check.md), [ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0224](../adr/0224-remove-widget-actions.md)). The cells show the error
 and the plugin is dropped with one log line. Plugins written by hand in another
 language must print the field themselves.
 
@@ -390,8 +298,7 @@ An event has no `id`:
 ```
 
 `changed` invalidates the named widgets, or all widgets of the plugin when the
-list is empty or missing. Plugins must send it when action-relevant state
-changes; for widgets with actions, a threshold on a number is not enough.
+list is empty or missing. Plugins must send it when a shown value changes.
 
 An event may carry `state` and `blobs` as well, and a line with only `state`
 stores it without touching the widget cache.
@@ -410,7 +317,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
   Missing or null means no display needs it now.
 - Paperboy sends the event when the plugin starts and when the moment changes
   by more than about a minute.
-- Paperboy requires protocol 12, so every accepted plugin understands the
+- Paperboy requires protocol 13, so every accepted plugin understands the
   event.
 - A plugin ignores events it does not know.
 - `sdk/plugin.Demand` receives the event. `Wait(ctx, floor)` sleeps until
@@ -422,7 +329,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 
 ## Arguments
 
-`Arg` describes one widget argument, action argument or configuration key:
+`Arg` describes one widget argument, value argument or configuration key:
 
 | Field | Meaning |
 |---|---|
@@ -499,9 +406,7 @@ Optional interfaces:
 | `Eventer` | `Event(Event)` receives a schedule; embed `Demand` instead of writing it |
 | `Preparer` | `Prepare(req) error` once per request, before its widgets |
 | `Starter` | `Start(ctx, notify)` for background work; `notify` sends `changed` |
-| `Ager` | `MaxAge(req) time.Duration` for widget and action caching |
-| `Actioner` | `Actions(req) ([]ActionState, error)` and `Invoke(req, call) (ActionOutcome, error)` |
-| `ActionOptioner` | `ActionOptions(req) ([]ActionOptions, error)` for the complete options of an action (protocol 10, [ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md)) |
+| `Ager` | `MaxAge(req) time.Duration` for widget and value caching |
 | `Stater` | `LoadState(state, blobs)` when the `state` request arrives and `State() json.RawMessage`: the object to store, nil when unchanged |
 | `Blober` | `Blobs() map[string][]byte`: changed blobs, nil when none; clear the marks |
 
@@ -554,13 +459,14 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 10 | The `action_options` request with `answer.options`, and `ActionOptioner` with `ActionOptions`, `ActionOptions` and `ActionOption`; `active` and `disabled` per option ([ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md)) |
 | 11 | The logical `layout` block with `cell`, `body_px`, `padding_px`, `rule_px` and `units` replaces `style`; `page.ppi`, `Request.PtPx` and `Request.MMPx` are gone; `design.Pen` provides the line tokens; version 11 becomes the minimum ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)) |
 | 12 | The display's list row size arrives as `layout.row_px`, one role for every list of a display type; version 12 becomes the minimum ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)) |
+| 13 | Plugin actions are removed: `describe.actions`, the `actions`, `action_options` and `action` requests, `Answer.actions`/`options`/`result`, the `Actioner` and `ActionOptioner` interfaces and their types; version 13 becomes the minimum ([ADR 0224](../adr/0224-remove-widget-actions.md)) |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
-not equality: Paperboy requires version 12 and accepts newer ones.
+not equality: Paperboy requires version 13 and accepts newer ones.
 Version 8 removed the text action. Version 9 adds the schedule event and the
-`enum` value type and removes conditions. Version 10 adds the action options.
-Version 11 replaces `style` with `layout`. Version 12 adds `row_px` to the
-layout, so Paperboy rejects an older plugin
-at its first answer. Rebuild every plugin against the current SDK. That version
-is the only thing a plugin has to announce; there is no separate capability
-list.
+`enum` value type and removes conditions. Version 10 added the action options;
+version 13 removes plugin actions. Version 11 replaces `style` with `layout`.
+Version 12 adds `row_px` to the layout. Version 13 removes the action requests
+and interfaces. Paperboy rejects an older plugin at its first answer. Rebuild
+every plugin against the current SDK. That version is the only thing a plugin
+has to announce; there is no separate capability list.

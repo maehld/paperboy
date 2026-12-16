@@ -168,10 +168,7 @@ func (e *evcc) Describe() plugin.Description {
 		Title:   "evcc",
 		Version: version(),
 		Config:  configKeys,
-		Actions: []plugin.ActionSpec{
-			actionSpec(e.lang),
-		},
-		Values: valueSpecs(),
+		Values:  valueSpecs(),
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "site", Title: "Energy flow", Kinds: image, MinWidth: 200, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},

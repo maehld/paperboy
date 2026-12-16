@@ -347,7 +347,6 @@ type dashboardDevice struct {
 	Address        string   // source address of the last contact, empty when unknown (ADR 0083)
 	ServedAgo      string   // age of the last served page
 	Firmware       string   // running version, available version and update status
-	Actions        string   // "denied", empty when the device may use actions
 	Alert          string   // why a manual alert is not available, empty when it is (ADR 0142)
 	Signal         string   // a manual alert that waits for the next sync, empty when none
 	Alerted        bool     // this page load follows a queued request (?alert=<id>)
@@ -516,7 +515,6 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		Address:        d.ClientIP,
 		ServedAgo:      agoText(d.LastPageTime, now),
 		Firmware:       firmwareText(d),
-		Actions:        actionsText(devices[d.ID]),
 		Alert:          alertOffer(devices[d.ID], d),
 		Signal:         alertQueuedText(d.PendingAlert, now, loc),
 		PendingPage:    queuedPageText(d.PendingPage, now),
@@ -697,14 +695,6 @@ func planText(plan string) string {
 		return "no plan"
 	}
 	return plan
-}
-
-// actionsText marks a device that may not run actions.
-func actionsText(d *Device) string {
-	if d != nil && d.Actions == actionsDeny {
-		return "denied"
-	}
-	return ""
 }
 
 // contentText names what the device is showing in plain words.

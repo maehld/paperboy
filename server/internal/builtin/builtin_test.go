@@ -160,7 +160,7 @@ func TestStatusBarMessageGrowsToFullBar(t *testing.T) {
 	req := &plugin.Request{Language: "de", Now: time.Now(), Page: plugin.PageInfo{Title: "Übersicht", Number: 2, Count: 3}}
 	w := plugin.WidgetRequest{Widget: "status-bar", Layout: plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 42}, PaddingPx: 8, BodyPx: 16},
 		Args: map[string]any{"page_indicator": true, "clock": "none",
-			"message": "Aktion fehlgeschlagen: calendar", "message_kind": "action"}}
+			"message": "Akku schwach – noch ca. 12 Stunden", "message_kind": "battery"}}
 	img := render.NewCanvas(240, 42, 2)
 	if err := (Plugin{}).Render(req, w, img); err != nil {
 		t.Fatal(err)

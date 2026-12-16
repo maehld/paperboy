@@ -138,7 +138,7 @@ type Context struct {
 	Page  int // 1-based page index
 	Pages int // number of pages in the plan rule
 	// Message replaces the status bar content for this render. Kind selects
-	// its drawing: battery, stale or action (ADR 0196).
+	// its drawing: battery or stale (ADR 0196).
 	Message     string
 	MessageKind string
 	Widgets     WidgetSource
@@ -235,23 +235,8 @@ func text(language, de, en string) string {
 }
 
 // Rects returns the pixel rectangle of every cell on a display, in cell order.
-// It is the geometry the action mode taps against (ADR 0162); the status bar
-// moves every cell (ADR 0166, 0195).
+// The status bar moves every cell (ADR 0166, 0195).
 func (t *Template) Rects(d Display) []image.Rectangle { return t.cellRects(d) }
-
-// Actionable reports how many cells name an action. A text page has none.
-func (t *Template) Actionable() int {
-	if t.Kind != KindImage {
-		return 0
-	}
-	n := 0
-	for _, c := range t.Cells {
-		if c.Action != nil && c.Action.Name != "" {
-			n++
-		}
-	}
-	return n
-}
 
 // statusBarHeight returns the height of the status bar in logical pixels.
 // The bar's height follows the text scale (ADR 0208); the display type's
@@ -425,7 +410,7 @@ func (t *Template) RenderImage(d Display, c Context) (*image.Paletted, error) {
 }
 
 // RenderImageLayout is RenderImage with the render facts the caller needs for
-// the action view and the page cache.
+// the page cache.
 func (t *Template) RenderImageLayout(d Display, c Context) (Rendered, error) {
 	if c.Message != "" {
 		d.StatusBarForced = true

@@ -19,7 +19,7 @@ import (
 )
 
 // The device editor on top of the device API (ADR 0070): one device file with
-// its display type, plan, refresh and action settings, plus a new device. Like the
+// its display type, plan, refresh and touch setting, plus a new device. Like the
 // page and plan editors it is a server-rendered template and one embedded
 // script, which works on the JSON model of the API.
 

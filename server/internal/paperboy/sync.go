@@ -40,11 +40,6 @@ type syncSession struct {
 	choice                            planChoice
 	alert                             bool
 	alertSource                       string
-	action                            actionState
-	invoke                            *actionOption
-	touch                             bool
-	actionFailed                      bool
-	actionMessage                     string
 
 	served               servedPage
 	refresh              time.Duration
@@ -85,9 +80,6 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 	persistDone := s.phaseTimer(trace, "sync.persist", "persist")
 	x.persist()
 	persistDone()
-	actionDone := s.phaseTimer(trace, "sync.action", "action")
-	x.runWidgetAction()
-	actionDone()
 	renderDone := s.phaseTimer(trace, "sync.render", "render")
 	x.render()
 	renderDone()
@@ -228,12 +220,9 @@ func (x *syncSession) apply() {
 	}
 	// A session names one run of the RTC block and changes with the event
 	// counter (ADR 0211). A late request from an old run is answered without
-	// touching the state, and a new run starts without the old action mode.
-	stale, newRun := applyEventSession(st, req, d.ID)
+	// touching the state.
+	stale, _ := applyEventSession(st, req, d.ID)
 	x.stale = stale
-	if newRun {
-		st.Action.close()
-	}
 	if stale {
 		x.power = cfg.power(d, st.ReportedPower)
 		return
@@ -326,35 +315,20 @@ func (x *syncSession) apply() {
 	// Button input keeps the trigger decision and the alert quiet, even when
 	// home does not page (ADR 0158, 0161).
 	buttonInput := len(x.buttons) > 0
-	// The widget action mode belongs to the page the device shows (ADR 0162).
-	// A key-operated mode consumes next and previous as the selection, so only
-	// a closed mode pages (ADR 0163).
-	action := x.actionMode(st, holds, cfg)
-	x.action = action
 	// A button pages, but home only syncs the served page (ADR 0161). A long
 	// next or previous jumps to the first page of the plan.
-	var pageButtons []string
-	if !action.Open {
-		pageButtons = pageRoles(x.buttons, holds)
-	}
+	pageButtons := pageRoles(x.buttons, holds)
 	switch {
 	case x.critical: // the warning replaces all pages; buttons only show it again
 		// The cursor starts over when the pages return.
 		st.Page, st.PageName = 0, ""
 	case d.Plan != "":
 		planDone := x.s.phaseTimer(x.opt.trace, "sync.plan", "plan")
-		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, action.Open, false)
+		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false)
 		planDone()
 	default:
 		x.choice.title, x.choice.text = cfg.texts().noPlan()
 	}
-	if action.Open && x.choice.name != action.Page {
-		// The page changed under the mode: the tiles no longer belong to it.
-		action.close()
-		x.invoke = nil
-	}
-	st.Action = action
-	x.action = action
 	// The rule or the operator asks for a signal (ADR 0131, 0142). The request
 	// is consumed here, before the snapshot, so it is one-shot and stored with
 	// the rest of this sync.
@@ -417,14 +391,6 @@ func (x *syncSession) render() {
 	default:
 		x.served = s.hint(cfg, d.Profile, x.choice.title, x.choice.text)
 	}
-	if x.action.Open && !x.critical && !x.textDisplay {
-		// A digitiser keeps the plain tiles of ADR 0162. Only the key-operated
-		// view draws the selection (ADR 0163).
-		x.served = s.overlayActions(cfg, d, x.served, &x.action, now, !x.touch)
-	}
-	if x.actionFailed && !x.critical && !x.textDisplay {
-		x.served = s.actionFailure(cfg, d, x.served, x.actionMessage, now)
-	}
 	if x.served.interval == 0 {
 		x.served.interval = x.served.refresh
 	}
@@ -474,7 +440,6 @@ func (x *syncSession) finish() syncResponse {
 		st.LastText = x.served.lines
 		st.LastError = x.errText
 		st.LastStale = strings.Join(x.served.stale, ", ")
-		st.Action = x.action
 		if x.textDisplay {
 			x.textPart, st.ScrollHash = textResponse(x.served, cfg.Profiles[d.Profile], st.ScrollHash)
 		}
@@ -494,12 +459,9 @@ func (x *syncSession) finish() syncResponse {
 	x.logPower()
 	listen := time.Duration(0)
 	if x.input && !x.textDisplay && !opt.virtual {
-		// The window serves the next key press as well as a tap, so every
-		// input keeps it (ADR 0162).
+		// The input window keeps the device awake for the next key press.
 		listen = listenAfterInput
 	}
-	wake := actionWake(x.action, now, x.critical)
-	listen, wake = fitWakeToListen(listen, wake)
 	x.logSync()
 	resp := syncResponse{
 		RefreshS: int(x.refresh.Seconds()),
@@ -508,7 +470,6 @@ func (x *syncSession) finish() syncResponse {
 		Time:     now.Unix(),
 		Rotation: cfg.rotation(d),
 		Firmware: x.offer,
-		Wake:     wake,
 	}
 	// The rule or the operator decides whether to signal; the device file
 	// decides which methods it may use (ADR 0132). The firmware ignores a

@@ -126,7 +126,7 @@ type statsView struct {
 var timingOrder = []string{
 	"sync.total", "sync.decode", "sync.config", "sync.device_lock", "sync.firmware",
 	"sync.preflight", "sync.values", "sync.resolve", "sync.lock", "sync.apply",
-	"sync.plan", "sync.persist", "sync.action", "sync.render", "render.widgets",
+	"sync.plan", "sync.persist", "sync.render", "render.widgets",
 	"render.encode", "sync.finish", "sync.state_write", "render.page", "poll.total",
 }
 
@@ -144,7 +144,6 @@ var timingLabels = map[string]string{
 	"sync.apply":       "Applying the state (lock held)",
 	"sync.plan":        "Plan selection (state lock held)",
 	"sync.persist":     "Writing the state snapshot",
-	"sync.action":      "Widget actions",
 	"sync.render":      "Page render",
 	"render.widgets":   "… waiting for plugins",
 	"render.encode":    "… PNG encoding",

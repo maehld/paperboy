@@ -51,7 +51,7 @@ type virtualOptions struct {
 	statusBar string // header (default) or footer (ADR 0195)
 	refresh   time.Duration
 	power     string
-	touch     bool // the browser plays a digitiser unless touch=0 (ADR 0163)
+	touch     bool // the device has a digitiser; touch=0 plays one without (ADR 0082)
 }
 
 // device builds the in-memory device a virtual display acts as. It has no MAC
@@ -65,7 +65,6 @@ func (o virtualOptions) device() *Device {
 		StatusBar: o.statusBar,
 		Power:     o.power,
 		Refresh:   Duration(o.refresh),
-		Actions:   actionsAllow,
 		Touch:     &o.touch,
 	}
 }

@@ -46,18 +46,6 @@ func (t texts) lowBattery(rest string) string {
 	return text + t.variant(" – noch ", " – ") + rest + t.variant("", " left")
 }
 
-// actionTooSmall is the tile of a cell that cannot hold its options (ADR 0162).
-func (t texts) actionTooSmall() string { return t.variant("Feld zu klein", "Cell too small") }
-
-// actionFailed is the status bar message of a failed widget action (ADR 0162).
-func (t texts) actionFailed(reason string) string {
-	text := t.variant("Aktion fehlgeschlagen", "Action failed")
-	if reason != "" {
-		text += ": " + reason
-	}
-	return text
-}
-
 func (t texts) criticalBattery() (string, string) {
 	return t.variant("Akku fast leer", "Battery almost empty"),
 		t.variant("Bitte jetzt laden", "Please charge now")

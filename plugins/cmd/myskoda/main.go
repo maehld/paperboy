@@ -14,9 +14,7 @@
 // same data.
 //
 // The API is rate-limited to 20 requests per hour per VIN and needs an API key
-// created in the MyŠkoda app. It is meant for personal use only. Besides the
-// widgets it offers two device-menu actions (ADR 0057): start and stop
-// charging, and start and stop air conditioning.
+// created in the MyŠkoda app. It is meant for personal use only.
 //
 //	plugins:
 //	  myskoda:
@@ -341,10 +339,6 @@ func (m *myskoda) Describe() plugin.Description {
 		Version: version(),
 		Config:  configKeys,
 		Blobs:   []string{blobRender},
-		Actions: []plugin.ActionSpec{
-			{Name: "charging", Title: "Charging", Args: chargingActionArgs, Confirm: &plugin.Confirm{Required: true}},
-			{Name: "climate", Title: "Air conditioning", Args: climateActionArgs, Confirm: &plugin.Confirm{Required: true}},
-		},
 		Values: []plugin.ValueSpec{
 			{Name: "battery-soc", Title: "State of charge", Type: plugin.ValueNumber, Unit: "%", Precision: 0},
 			{Name: "battery-range", Title: "Range", Type: plugin.ValueNumber, Unit: "km", Precision: 0},

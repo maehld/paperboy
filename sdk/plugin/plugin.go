@@ -7,20 +7,14 @@
 // id. Between answers it may send events, such as "changed" when its data
 // moved on. The plugin ends when standard input closes.
 //
-// Actions:
+// Requests:
 //
-
 //   - "state": the stored state and blobs, once after configure; protocol 5
 //     only (ADR 0081).
 //   - "describe": the widgets the plugin offers, the sizes they are made for,
 //     their arguments and the plugin's configuration keys, for an editor.
 //   - "render": draw widgets for an image display, each in exactly the given
 //     pixel size and number of gray levels, returned as PNG.
-//   - "actions": report the current state of concrete actions, one answer per
-//     requested action (ADR 0057).
-//   - "action_options": report the complete options of concrete actions, one
-//     list per requested action (ADR 0165).
-//   - "action": run exactly one concrete action and report the outcome.
 //   - "values": the declared values a text page lays out (ADR 0111).
 //
 // Events: Paperboy sends {"event":"schedule","next_refresh":"..."} to tell a
@@ -47,8 +41,9 @@
 // Compatibility: the protocol changes only with a version and an ADR. Version
 // 8 removed the text action; version 9 adds the schedule event, the enum value
 // type and removes plan conditions; version 11 replaces the style block with
-// the logical layout; version 12 adds the resolved row size. Otherwise it grows
-// additively. Paperboy accepts every plugin that speaks at least MinVersion,
+// the logical layout; version 12 adds the resolved row size; version 13 removes
+// plugin actions. Otherwise it grows additively. Paperboy accepts every plugin
+// that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
 // actions without changing the meaning of the existing ones.
 //
@@ -89,21 +84,21 @@ import (
 // text display kind of a widget are gone. Version 9 (ADR 0126, 0127) adds the
 // inbound schedule event, the enum value type and the labels a text cell may
 // carry, and removes the conditions request and describe.conditions. Version
-// 10 (ADR 0165) adds the complete action options with an active flag. Version
-// 11 (ADR 0208) replaces the style block with the logical layout block and
-// removes page.ppi. Version 12 (ADR 0218) adds the resolved row size row_px to
-// the layout, so a display type's row density decides the size instead of the
-// cell. The device status inside server_status grows without a
-// version change, because only the built-in plugin receives it (ADR 0115,
-// 0163).
+// 10 (ADR 0165) added the complete action options with an active flag; version
+// 13 (ADR 0224) removes plugin actions and their requests. Version 11 (ADR
+// 0208) replaces the style block with the logical layout block and removes
+// page.ppi. Version 12 (ADR 0218) adds the resolved row size row_px to the
+// layout, so a display type's row density decides the size instead of the
+// cell. The device status inside server_status grows without a version change,
+// because only the built-in plugin receives it (ADR 0115, 0163).
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 12
+const Version = 13
 
-// MinVersion is the oldest protocol Paperboy accepts. Version 12 is a cut: a
-// plugin built for version 11 and older does not read Layout.RowPx and would
-// pick its own row size. Rebuild every plugin against this SDK (ADR 0218).
-const MinVersion = 12
+// MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
+// plugin actions: the requests and the interfaces are gone. Rebuild every
+// plugin against this SDK (ADR 0224).
+const MinVersion = 13
 
 // Actions of a request.
 const (
@@ -111,10 +106,6 @@ const (
 	ActionLoadState = "state" // the stored state and blobs, once after configure (protocol 5)
 	ActionDescribe  = "describe"
 	ActionRender    = "render"
-	ActionList      = "actions" // states of concrete actions
-	ActionInvoke    = "action"  // run one concrete action
-	// ActionOptionList asks for the options of concrete actions (ADR 0165).
-	ActionOptionList = "action_options"
 	// ActionValues asks for declared values a text page lays out (ADR 0111).
 	ActionValues = "values"
 )
@@ -138,10 +129,7 @@ type Request struct {
 	Levels   int             `json:"levels,omitempty"` // render: gray levels of the display; the canvas falls back to 2, 4 or 16
 	Page     PageInfo        `json:"page"`
 	Widgets  []WidgetRequest `json:"widgets,omitempty"`
-	// Actions are the concrete actions of an actions, action_options or action
-	// request, in the request's order. Device is set for all three requests.
-	Actions []ActionCall `json:"actions,omitempty"`
-	Device  *DeviceInfo  `json:"device,omitempty"`
+	Device   *DeviceInfo     `json:"device,omitempty"`
 	// ServerStatus is Paperboy's own view of the devices: the device the
 	// request is for and the devices the page names. It is a privileged
 	// object, separate from the page data, and only the built-in plugin
@@ -164,7 +152,7 @@ type Request struct {
 	Blobs map[string][]byte `json:"blobs,omitempty"`
 }
 
-// DeviceInfo identifies the display an action is meant for.
+// DeviceInfo identifies the display a request is meant for.
 type DeviceInfo struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
@@ -276,16 +264,6 @@ type WidgetRequest struct {
 	Args   map[string]any `json:"args,omitempty"`
 }
 
-// ActionCall is one concrete action: the plugin's action name without the
-// plugin prefix and the plan's arguments for it.
-type ActionCall struct {
-	Action string         `json:"action"`
-	Args   map[string]any `json:"args,omitempty"`
-}
-
-// Arg returns the action's arguments.
-func (c ActionCall) Arg() Values { return Values(c.Args) }
-
 // Message is one line a plugin prints: the answer to request ID, or an event
 // when ID is empty.
 type Message struct {
@@ -293,14 +271,9 @@ type Message struct {
 	// Version is the protocol version the plugin speaks. Handle fills it; a
 	// plugin written by hand must set it, and a missing version counts as one
 	// from before the field existed (ADR 0058).
-	Version int           `json:"version,omitempty"`
-	Error   string        `json:"error,omitempty"` // the request failed as a whole
-	Widgets []Result      `json:"widgets,omitempty"`
-	Actions []ActionState `json:"actions,omitempty"` // answers to an actions request, in request order
-	// Options are the answers to an action_options request, in request order
-	// (ADR 0165).
-	Options []ActionOptions `json:"options,omitempty"`
-	Result  *ActionOutcome  `json:"result,omitempty"` // answer to an action request
+	Version int      `json:"version,omitempty"`
+	Error   string   `json:"error,omitempty"` // the request failed as a whole
+	Widgets []Result `json:"widgets,omitempty"`
 	// Values is the answer to a values request, keyed by the requested name
 	// (ADR 0111). A missing name is an error for that cell.
 	Values      map[string]Value `json:"values,omitempty"`
@@ -331,9 +304,8 @@ type Description struct {
 	Widgets []WidgetInfo `json:"widgets"`
 	// Values are the data keys a text page may lay out (ADR 0111). A page
 	// asks for them with the values request.
-	Values  []ValueSpec    `json:"values,omitempty"`
-	Actions []ActionSpec   `json:"actions,omitempty"` // actions a plan may list (ADR 0057)
-	Config  map[string]Arg `json:"config,omitempty"`  // keys of the plugin's config section
+	Values []ValueSpec    `json:"values,omitempty"`
+	Config map[string]Arg `json:"config,omitempty"` // keys of the plugin's config section
 	// Blobs names the files the plugin keeps besides its state, e.g.
 	// "render.png" (ADR 0081). Paperboy stores them under blobs/ of the
 	// plugin's directory and logs files it does not expect.
@@ -492,65 +464,6 @@ func (v Value) Time(loc *time.Location) (time.Time, error) {
 // ErrUnknownValue is returned for a value name a plugin does not declare.
 var ErrUnknownValue = errors.New("unknown value")
 
-// ActionSpec describes one action a plugin offers (ADR 0057).
-type ActionSpec struct {
-	Name    string         `json:"name"`
-	Title   string         `json:"title"`
-	Args    map[string]Arg `json:"args,omitempty"` // the same schema as widget args
-	Confirm *Confirm       `json:"confirm,omitempty"`
-}
-
-// Confirm says whether an action needs a confirmation before it runs and which
-// text the confirmation shows. A nil Confirm means no confirmation.
-type Confirm struct {
-	Required bool   `json:"required"`
-	Text     string `json:"text,omitempty"` // optional; Paperboy has a generic text
-}
-
-// ActionOptions is the answer for one ActionCall of an action_options request,
-// in the request's order (ADR 0165). The plugin returns the complete list of
-// options for that action.
-type ActionOptions struct {
-	// Title labels the action; an empty title falls back to the spec.
-	Title string `json:"title,omitempty"`
-	// Disabled is the reason the whole action cannot run now. It keeps the
-	// cell visible with the reason instead of an option list.
-	Disabled string `json:"disabled,omitempty"`
-	// Options are the choices in display order. Each one carries the complete
-	// arguments of its action call.
-	Options []ActionOption `json:"options,omitempty"`
-}
-
-// ActionOption is one choice of an action. Paperboy draws it as a tile and
-// runs its Args with an action request.
-type ActionOption struct {
-	Args  map[string]any `json:"args,omitempty"` // the complete call of this option
-	Title string         `json:"title,omitempty"`
-	// Active marks the current state. Paperboy draws it as the selected tile
-	// and does not run it.
-	Active bool `json:"active,omitempty"`
-	// Disabled is the reason this option cannot run now; empty means it can.
-	Disabled string `json:"disabled,omitempty"`
-}
-
-// ActionState is the answer for one ActionCall, in the request's order.
-type ActionState struct {
-	Title string `json:"title,omitempty"` // current title, overrides the spec
-	// Disabled holds the reason why the action cannot run now; empty means
-	// it is available. The menu shows the action hatched with this reason.
-	Disabled string   `json:"disabled,omitempty"`
-	Confirm  *Confirm `json:"confirm,omitempty"` // overrides the spec
-}
-
-// ActionOutcome is the answer to an action request. A protocol or plugin
-// failure uses Message.Error; OK is false when the action itself failed, with
-// Message telling the user why.
-type ActionOutcome struct {
-	OK      bool   `json:"ok"`
-	Message string `json:"message,omitempty"`
-	Changed bool   `json:"changed,omitempty"` // widgets are out of date after the run
-}
-
 // Arg describes one argument or configuration key.
 type Arg struct {
 	Type        string `json:"type"` // string, int, float, bool, duration, list
@@ -631,23 +544,6 @@ type Handler interface {
 // checks them with Values.Check (ADR 0120).
 type Valuer interface {
 	Values(req *Request) (map[string]Value, error)
-}
-
-// Actioner is implemented by plugins that offer actions the device menu can
-// run (ADR 0057). Actions answers each call of the request in order; Invoke
-// runs the one call of an action request.
-type Actioner interface {
-	Actions(req *Request) ([]ActionState, error)
-	Invoke(req *Request, call ActionCall) (ActionOutcome, error)
-}
-
-// ActionOptioner is implemented by plugins that describe the options of an
-// action (ADR 0165). ActionOptions answers every call in req.Actions, in the
-// same order. The plugin honors the arguments already set in a call and
-// returns the complete args of every option. A plugin that does not implement
-// it still answers an actions request for a host below protocol 10.
-type ActionOptioner interface {
-	ActionOptions(req *Request) ([]ActionOptions, error)
 }
 
 // Preparer is implemented by plugins that set up shared state once per
@@ -806,10 +702,6 @@ func Handle(h Handler, req *Request) (m Message) {
 		if a, ok := h.(Ager); ok {
 			m.MaxAge = int(a.MaxAge(req) / time.Second)
 		}
-	case ActionList, ActionInvoke:
-		handleActions(h, req, &m)
-	case ActionOptionList:
-		handleActionOptions(h, req, &m)
 	case ActionValues:
 		handleValues(h, req, &m)
 	default:
@@ -877,74 +769,6 @@ func handleWidgets(h Handler, req *Request) ([]Result, error) {
 		}
 	}
 	return out, nil
-}
-
-// handleActionOptions answers an action_options request. Answers are
-// positional: the plugin returns one option set per call, in the same order.
-func handleActionOptions(h Handler, req *Request, m *Message) {
-	o, ok := h.(ActionOptioner)
-	if !ok {
-		m.Error = "this plugin does not describe action options"
-		return
-	}
-	for _, c := range req.Actions {
-		if c.Action == "" {
-			m.Error = "action_options: action missing"
-			return
-		}
-	}
-	sets, err := o.ActionOptions(req)
-	if err != nil {
-		m.Error = err.Error()
-		return
-	}
-	if len(sets) != len(req.Actions) {
-		m.Error = fmt.Sprintf("action_options: got %d option sets for %d actions", len(sets), len(req.Actions))
-		return
-	}
-	m.Options = sets
-}
-
-// handleActions answers an actions or action request. Answers are positional:
-// the plugin returns one state per call, in the same order.
-func handleActions(h Handler, req *Request, m *Message) {
-	a, ok := h.(Actioner)
-	if !ok {
-		m.Error = "this plugin has no actions"
-		return
-	}
-	for _, c := range req.Actions {
-		if c.Action == "" {
-			m.Error = "actions: action missing"
-			return
-		}
-	}
-	if req.Action == ActionInvoke {
-		if len(req.Actions) != 1 {
-			m.Error = fmt.Sprintf("action: expected exactly one action, got %d", len(req.Actions))
-			return
-		}
-		out, err := a.Invoke(req, req.Actions[0])
-		if err != nil {
-			m.Error = err.Error()
-			return
-		}
-		m.Result = &out
-		return
-	}
-	states, err := a.Actions(req)
-	if err != nil {
-		m.Error = err.Error()
-		return
-	}
-	if len(states) != len(req.Actions) {
-		m.Error = fmt.Sprintf("actions: got %d states for %d actions", len(states), len(req.Actions))
-		return
-	}
-	m.Actions = states
-	if ag, ok := h.(Ager); ok {
-		m.MaxAge = int(ag.MaxAge(req) / time.Second)
-	}
 }
 
 // handleValues answers a values request (ADR 0111). A plugin without the

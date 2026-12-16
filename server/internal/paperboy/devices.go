@@ -42,7 +42,9 @@ type deviceFile struct {
 	Plan        string   `yaml:"plan,omitempty" json:"plan,omitempty"`
 	Refresh     Duration `yaml:"refresh" json:"refresh,omitempty"`
 	Power       string   `yaml:"power,omitempty" json:"power,omitempty"`
-	Actions     string   `yaml:"actions,omitempty" json:"actions,omitempty"`
+	// LegacyActions exists only to reject the removed key with a hint
+	// (ADR 0224).
+	LegacyActions any `yaml:"actions" json:"-"`
 	// AlertMethods lists the methods an alert may use: beep, blink or both
 	// (ADR 0132). nil or an empty list keeps the device silent.
 	AlertMethods *[]string `yaml:"alert_methods,omitempty" json:"alert_methods,omitempty"`
@@ -60,6 +62,7 @@ type deviceFile struct {
 	Battery     any `yaml:"battery" json:"-"`
 	batterySet  bool
 	menuShowSet bool
+	actionsSet  bool
 	Firmware    string `yaml:"firmware,omitempty" json:"firmware,omitempty"`
 }
 
@@ -75,6 +78,7 @@ func parseDeviceFile(data []byte) (deviceFile, error) {
 	}
 	f.batterySet = hasKey(data, "battery")
 	f.menuShowSet = hasKey(data, "menu_show_duration")
+	f.actionsSet = hasKey(data, "actions")
 	if err := f.normalizeStatusBar(); err != nil {
 		return f, err
 	}
@@ -98,6 +102,9 @@ func (f *deviceFile) normalizeStatusBar() error {
 func (f deviceFile) validate(id string) error {
 	if f.MenuShow != nil || f.menuShowSet {
 		return fmt.Errorf("device %s: menu_show_duration was removed: the device menu is gone (ADR 0161); remove it", id)
+	}
+	if f.LegacyActions != nil || f.actionsSet {
+		return fmt.Errorf("device %s: actions was removed: widget actions are gone (ADR 0224); remove it", id)
 	}
 	if f.Battery != nil || f.batterySet {
 		return fmt.Errorf("device %s: the battery block was removed: the warning and the update gate are code profiles per hardware type (ADR 0183); remove it", id)
@@ -143,7 +150,6 @@ func (f deviceFile) device(id string) Device {
 		Hold:         f.Firmware == firmwareHold,
 		FirmwarePin:  devicePin(f.Firmware),
 		Power:        f.Power,
-		Actions:      f.Actions,
 		AlertMethods: f.AlertMethods,
 		Touch:        f.Touch,
 		Rotation:     f.Rotation,
@@ -246,9 +252,6 @@ func encodeDeviceFile(f *deviceFile) ([]byte, error) {
 	}
 	if f.Power != "" {
 		set("power", plainScalar(f.Power))
-	}
-	if f.Actions != "" {
-		set("actions", plainScalar(f.Actions))
 	}
 	if f.AlertMethods != nil {
 		methods := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
