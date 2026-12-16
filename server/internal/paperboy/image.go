@@ -18,7 +18,10 @@ var monoPalette = color.Palette{color.Gray{0}, color.Gray{255}}
 
 func encodePNG(img image.Image) []byte {
 	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestCompression}
+	// BestSpeed keeps large page syncs fast (issue #720). The pixels, bit depth
+	// and QOI bytes stay the same. A somewhat larger stored PNG changes only
+	// memory, the browser download and the page hash once after an upgrade.
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := enc.Encode(&buf, img); err != nil {
 		panic(err) // encoding an in-memory paletted image cannot fail
 	}

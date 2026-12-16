@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
 	"math"
 	"sync"
 	"time"
@@ -476,7 +475,7 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 				"wrong size %dx%d instead of %dx%d"), b.Dx(), b.Dy(), area.Dx(), area.Dy()))
 			return
 		}
-		draw.Draw(img, area, render.Quantize(r.Image, d.levels()), image.Point{}, draw.Src)
+		drawQuantized(img, area, r.Image)
 		if r.Stale {
 			stale = append(stale, label)
 		}
