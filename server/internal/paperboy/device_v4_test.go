@@ -166,13 +166,11 @@ func TestSyncSessionResetsTheEventCounter(t *testing.T) {
 		t.Fatalf("a late retry moved the page: %+v", st)
 	}
 
-	// A new run resets the counter, pages from its first event and closes the
-	// action mode of the old run.
+	// A new run resets the counter and pages from its first event.
 	st := s.state["AABBCCDDEE01"]
-	st.Action = actionState{Open: true, Page: "drei", Selected: -1}
 	dev.req.Session = 222
 	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
-	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 || st.Action.Open {
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 {
 		t.Fatalf("new session: %+v", st)
 	}
 
@@ -191,15 +189,14 @@ func TestSyncSessionResetsTheEventCounter(t *testing.T) {
 		t.Fatalf("an unseen old session moved the page: %+v", st)
 	}
 
-	// A stale request changes no telemetry, no firmware and no action mode.
+	// A stale request changes no telemetry and no firmware.
 	st = s.state["AABBCCDDEE01"]
-	st.Action = actionState{Open: true, Page: "drei", Selected: -1}
 	st.Firmware, st.Hardware = "current", "sticky"
 	dev.req.Session = 100
 	dev.req.Firmware, dev.req.Hardware = "old", "oldhw"
 	sendEvents(t, s, dev, "button", syncEvent{ID: 5, Type: "button", Button: buttonNext})
 	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.LastEventID != 1 || st.EventSession != 222 ||
-		st.Firmware != "current" || st.Hardware != "sticky" || !st.Action.Open {
+		st.Firmware != "current" || st.Hardware != "sticky" {
 		t.Fatalf("a stale request changed the state: %+v", st)
 	}
 

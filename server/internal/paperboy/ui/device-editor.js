@@ -31,7 +31,6 @@
       mac: '',
       plan: '',
       refresh: '',
-      actions: '',
       alert_methods: 'none',
       touch: false,
       power: '',
@@ -81,11 +80,6 @@
   }
 
   function buildSelects() {
-    const actions = el('actions');
-    option(actions, '', 'default (allow)');
-    option(actions, 'allow', 'allow');
-    option(actions, 'deny', 'deny');
-
     // alert_methods is a list in the file and one choice in the form (ADR 0132).
     // "none" writes no key, because an unset list is the silent default.
     const alertMethods = el('alert_methods');
@@ -166,7 +160,6 @@
     el('mac').value = d.mac || '';
     fillPlans(d.plan);
     el('refresh').value = d.refresh || '';
-    el('actions').value = d.actions || '';
     el('alert_methods').value = d.alert_methods || 'none';
     el('touch').checked = !!d.touch;
     el('power').value = d.power || '';
@@ -206,7 +199,7 @@
   function serialize() {
     const d = state.device;
     const out = { display_type: d.display_type, mac: d.mac };
-    for (const key of ['protocol', 'plan', 'actions', 'power', 'firmware', 'status_bar']) {
+    for (const key of ['protocol', 'plan', 'power', 'firmware', 'status_bar']) {
       if (d[key]) out[key] = d[key];
     }
     if (d.refresh) out.refresh = d.refresh;
@@ -482,7 +475,6 @@
   onField('mac', 'mac');
   onField('plan', 'plan');
   onField('refresh', 'refresh');
-  onField('actions', 'actions');
   onField('alert_methods', 'alert_methods');
   onCheck('touch', 'touch');
   onField('power', 'power');

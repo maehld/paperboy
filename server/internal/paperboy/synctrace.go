@@ -26,7 +26,7 @@ type syncTrace struct {
 // widgets and encode are part of render; apply contains lock and plan.
 var syncTraceOrder = []string{
 	"decode", "config", "device_lock", "firmware", "preflight", "values",
-	"resolve", "lock", "apply", "plan", "persist", "action", "render",
+	"resolve", "lock", "apply", "plan", "persist", "render",
 	"widgets", "encode", "finish", "state_write", "write",
 }
 

@@ -97,7 +97,6 @@
   // field. change() records the edit; rerender() rebuilds the surrounding
   // panel when a control needs the new value in its own markup.
   function render(box, c, args, opts) {
-    const actionArg = !!(opts && opts.action);
     const rebuild = !!(opts && opts.rebuild);
     const change = (opts && opts.change) || (() => {});
     const rerender = (opts && opts.rerender) || (() => {});
@@ -132,12 +131,9 @@
         const none = document.createElement('option');
         none.value = '';
         // An argument may label its empty value, e.g. the device that shows
-        // the page (ADR 0123). An empty required enum of an action is the
-        // choice: the device offers its values (ADR 0164).
-        none.textContent = actionArg && arg.required
-          ? 'the device offers the values'
-          : enumLabel(arg, '') ||
-            (arg.default === undefined || arg.default === null ? 'default' : 'default (' + arg.default + ')');
+        // the page (ADR 0123).
+        none.textContent = enumLabel(arg, '') ||
+          (arg.default === undefined || arg.default === null ? 'default' : 'default (' + arg.default + ')');
         control.appendChild(none);
         for (const value of arg.enum) {
           const option = document.createElement('option');
@@ -254,12 +250,6 @@
         if (rebuild) control.addEventListener('change', argChanged);
       }
       wrap.appendChild(control);
-      if (actionArg && arg.required && Array.isArray(arg.enum) && arg.enum.length && arg.type !== 'list') {
-        const note = document.createElement('span');
-        note.className = 'desc';
-        note.textContent = 'Empty: the device offers the values.';
-        wrap.appendChild(note);
-      }
       if (arg.description) {
         const desc = document.createElement('span');
         desc.className = 'desc';
@@ -268,11 +258,9 @@
       }
       box.appendChild(wrap);
     }
-    // Unknown action arguments stay out of the panel: the cell hint is about
-    // the widget, and the action has its own options and failure path. The
-    // description is the only source for the offered names, so an unknown
-    // description or widget shows no removal either.
-    if (!actionArg && opts && opts.known === true) renderUnknown(box, c, args, change, rerender);
+    // The description is the only source for the offered names, so an
+    // unknown description or widget shows no removal either.
+    if (opts && opts.known === true) renderUnknown(box, c, args, change, rerender);
   }
 
   window.pbArgs = { render: render, argValue: argValue, setArg: setArg, enumLabel: enumLabel, jsonOrString: jsonOrString };

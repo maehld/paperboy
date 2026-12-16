@@ -150,16 +150,6 @@ type syncResponse struct {
 	Beep     bool           `json:"beep,omitempty"`
 	Blink    bool           `json:"blink,omitempty"`
 	Firmware *firmwareOffer `json:"firmware"` // update offer (ADR 0043); null when none
-	// Wake names the reason of the next wake and how long to sleep until then
-	// (ADR 0064). It overrides refresh_s for exactly one sleep. Nothing sets it
-	// until widget actions need a deadline or a result (issue #432).
-	Wake *syncWake `json:"wake,omitempty"`
-}
-
-// syncWake is a one-shot wake instruction.
-type syncWake struct {
-	Reason string `json:"reason"`  // timer, menu, result or action
-	AfterS int    `json:"after_s"` // seconds until that wake
 }
 
 // validate checks the parts of a sync that change device state; anything the
@@ -537,9 +527,8 @@ type registerAnswer struct {
 
 // syncOptions is what a wake needs beyond the request itself: the firmware
 // image a device may be offered. virtual marks a display without hardware
-// (ADR 0091): it gets no firmware offer, does not run its actions and writes
-// no state file. values is the plan's evaluated value state, asked before the
-// state lock (ADR 0127).
+// (ADR 0091): it gets no firmware offer and writes no state file. values is
+// the plan's evaluated value state, asked before the state lock (ADR 0127).
 type syncOptions struct {
 	firmware   *firmwareImage
 	virtual    bool
@@ -638,7 +627,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 		// stored by the next sync. The copy also keeps a queued manual alert,
 		// because only a sync consumes one (ADR 0142).
 		peek := *st
-		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, false, true)
+		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, true)
 	default:
 		choice.title, choice.text = cfg.texts().noPlan()
 	}

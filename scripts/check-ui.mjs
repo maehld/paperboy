@@ -149,15 +149,6 @@ try {
           { widget: "clock", title: "Clock", sizes: [{ columns: 2, rows: 1 }] },
           { widget: "chart", title: "Chart", sizes: [{ columns: 6, rows: 4 }] },
         ],
-        actions: [{
-          name: "mode",
-          title: "Charge mode",
-          args: {
-            index: { type: "int", default: 0, description: "loadpoint, counted from 0" },
-            mode: { type: "string", required: true, enum: ["off", "pv"], enum_labels: { off: "Off", pv: "PV" } },
-            target: { type: "int", required: true, description: "required target" },
-          },
-        }],
       },
     }, {
       name: "extra",
@@ -338,58 +329,6 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
       { ...start, file: "lcd", page_title: "Solar" }, { page });
     check(window.document.getElementById("copy").hidden, "a variant offers Copy page…");
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-
-  // The inspector binds one action with its own arguments, not the widget's
-  // (ADR 0164). An empty required enum is the choice; a missing one disables
-  // the action on the device.
-  {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: {}, action: { name: "mode", args: { stale: true } } },
-    ] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, start, { page });
-    const board = window.document.getElementById("board");
-    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
-    board.getBoundingClientRect = rect;
-    const grid = window.document.getElementById("board-grid");
-    if (grid) grid.getBoundingClientRect = rect;
-    const cell = window.document.querySelector("#board .cell");
-    check(!!cell, "the board did not draw the actionable cell");
-    if (cell) {
-      cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-      window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-    }
-    const inspector = window.document.getElementById("inspector");
-    const fieldOf = (name) => Array.from(inspector.querySelectorAll("label.field"))
-      .find((label) => label.querySelector("span").textContent === name);
-    const argOf = (name) => Array.from(inspector.querySelectorAll(".arg"))
-      .find((arg) => arg.querySelector(".name").textContent.replace(/\s*\*$/, "") === name);
-    const action = fieldOf("Action");
-    check(action && action.querySelector("select").value === "mode", "the inspector lost the cell action");
-    const index = argOf("index");
-    const indexInput = index && index.querySelector("input");
-    check(indexInput && indexInput.value === "" && indexInput.placeholder === "0", "the action does not show the default index as a placeholder");
-    const mode = argOf("mode");
-    const select = mode && mode.querySelector("select");
-    check(select && select.value === "" && select.options[0].textContent.includes("device offers"), "an empty required enum is not the choice");
-    check(inspector.textContent.includes("Empty: the device offers the values."), "the action lacks the choice hint");
-    // A missing required argument warns live.
-    check(inspector.textContent.includes("Required argument target is missing"), "a missing action argument does not warn");
-    const target = argOf("target").querySelector("input");
-    target.value = "0";
-    target.dispatchEvent(new window.Event("input"));
-    target.dispatchEvent(new window.Event("change"));
-    check(inspector.textContent.includes("A short home shows 2 options here."), "the action hint does not count the choices");
-    // A set enum is one fixed tile; the hint follows without a reload.
-    const fixed = argOf("mode").querySelector("select");
-    fixed.value = "pv";
-    fixed.dispatchEvent(new window.Event("change"));
-    check(inspector.textContent.includes("A short home shows this action here."), "a fixed action still counts choices");
-    // Unknown action arguments belong to the action, not to the cell hint.
-    check(!argOf("stale"), "the inspector listed an unknown action argument");
-    check(!inspector.textContent.includes("Not offered by the plugin"), "an unknown action argument got the cell hint");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -917,7 +856,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const script = await readFile(join(root, "server/internal/paperboy/ui/device-editor.js"), "utf8");
   const body = `<span id="status"></span><span id="where"></span>
 <select id="display"></select><select id="status_bar"></select><input id="mac"><select id="plan"></select><input id="refresh">
-<select id="actions"></select><select id="alert_methods"></select><input id="touch" type="checkbox">
+<select id="alert_methods"></select><input id="touch" type="checkbox">
 <select id="power"></select><select id="rotation"></select><select id="firmware"></select>
 <input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
 <div id="links"></div><pre id="yaml"></pre>

@@ -190,8 +190,8 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 }
 
 // composePage renders one page outside the state lock. It is the shared path of
-// a device page and an action-failure page that is only a notice. The measure
-// carries the plugin wait and the cache hits and misses of the page.
+// a device page and a notice page. The measure carries the plugin wait and the
+// cache hits and misses of the page.
 func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, pos pagePosition, dev *Device, message, messageKind string) (rendered page.Rendered, tmpl *page.Template, status *plugin.ServerStatus, measure renderMeasure, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -730,7 +730,7 @@ func (s *Server) announceSkippedLocked(d *Device, r planResolution) {
 // when a trigger with alert: refresh alerts again (ADR 0131). Button input
 // keeps the trigger decision; next and previous page the extended list, a long
 // press jumps to its first or last page (ADR 0158, 0170).
-func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, paused, quiet bool) planChoice {
+func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, quiet bool) planChoice {
 	p, err := res.plan, res.err
 	if p == nil {
 		if !quiet {
@@ -764,13 +764,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	if trigger != "" && res.fit[trigger] != "" {
 		trigger = ""
 	}
-	// The action mode is modal: its page and its trigger decision stay
-	// (ADR 0162).
-	listTrigger := trigger
-	if paused {
-		listTrigger = prev
-	}
-	pages := res.effective(listTrigger, now)
+	pages := res.effective(trigger, now)
 	missing := !slices.Contains(pages, st.PageName)
 	// The cursor holds the page, not its index: a plan edit follows the name
 	// (ADR 0133), and a page that left the list is resolved by the mode.
@@ -781,96 +775,94 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		// A button ends a one-shot; the page stays where the user leaves it.
 		st.TriggerShown = false
 	}
-	if !paused {
-		started := trigger != "" && trigger != prev
-		if started && slices.Contains(base, st.PageName) && st.PageName != trigger {
-			// The page this trigger displaces, for on_refresh: current.
-			st.PageBeforeTrigger = st.PageName
+	started := trigger != "" && trigger != prev
+	if started && slices.Contains(base, st.PageName) && st.PageName != trigger {
+		// The page this trigger displaces, for on_refresh: current.
+		st.PageBeforeTrigger = st.PageName
+	}
+	// A show: once trigger remembers that its page still waits for the
+	// restore. A button ends the one-shot; another trigger clears the
+	// flag (ADR 0200).
+	switch {
+	case trigger == "":
+		st.TriggerShown = false
+	case started:
+		st.TriggerShown = res.show == plan.ShowOnce
+	case res.show != plan.ShowOnce:
+		st.TriggerShown = false
+	}
+	// A spent show: once trigger no longer forces the page, so the refresh
+	// mode pages the rotation again.
+	force := trigger != "" && (res.show != plan.ShowOnce || started || st.TriggerShown)
+	triggerDecided := false
+	switch {
+	case len(buttons) > 0:
+		// Button roles apply in order (ADR 0042): presses made while the
+		// panel was painting arrive together and only the final page is
+		// rendered. A button also pages away from a trigger page.
+		for _, role := range buttons {
+			switch role {
+			case buttonNext:
+				st.PageName = nextPage(pages, st.PageName)
+			case buttonPrevious:
+				st.PageName = prevPage(pages, st.PageName)
+			case roleFirst:
+				st.PageName = pages[0]
+			case roleLast:
+				st.PageName = pages[len(pages)-1]
+			}
 		}
-		// A show: once trigger remembers that its page still waits for the
-		// restore. A button ends the one-shot; another trigger clears the
-		// flag (ADR 0200).
-		switch {
-		case trigger == "":
+	case buttonInput:
+		// A home press keeps the served page, also while a trigger is
+		// active (ADR 0161).
+	case force:
+		triggerDecided = true
+		if res.show == plan.ShowOnce && !started {
+			if st.PageName == trigger {
+				st.PageName = res.leaveTrigger(trigger, base, mode, st.PageBeforeTrigger)
+			}
 			st.TriggerShown = false
-		case started:
-			st.TriggerShown = res.show == plan.ShowOnce
-		case res.show != plan.ShowOnce:
-			st.TriggerShown = false
+		} else {
+			st.PageName = trigger
 		}
-		// A spent show: once trigger no longer forces the page, so the refresh
-		// mode pages the rotation again.
-		force := trigger != "" && (res.show != plan.ShowOnce || started || st.TriggerShown)
-		triggerDecided := false
+	case timed && !firstContact && !missing:
+		// Only a timed refresh pages on its own (ADR 0130); a touch or a
+		// retried event never does. A page that just left the list was
+		// resolved above; advancing again would skip one more page.
+		switch mode {
+		case plan.RefreshCycle:
+			st.PageName = nextPage(pages, st.PageName)
+		case plan.RefreshFirst:
+			st.PageName = pages[0]
+		}
+	}
+	// A queued page waits for this sync (ADR 0214). A page-changing button
+	// cancels it, a trigger that decides the page discards it, and a timed
+	// cycle applies it after the rotation step above. The page is served
+	// once; the cursor stays on the rotation, so the next sync returns to
+	// the plan. The text poll peeks with quiet and leaves it queued.
+	if !quiet {
 		switch {
 		case len(buttons) > 0:
-			// Button roles apply in order (ADR 0042): presses made while the
-			// panel was painting arrive together and only the final page is
-			// rendered. A button also pages away from a trigger page.
-			for _, role := range buttons {
-				switch role {
-				case buttonNext:
-					st.PageName = nextPage(pages, st.PageName)
-				case buttonPrevious:
-					st.PageName = prevPage(pages, st.PageName)
-				case roleFirst:
-					st.PageName = pages[0]
-				case roleLast:
-					st.PageName = pages[len(pages)-1]
-				}
-			}
-		case buttonInput:
-			// A home press keeps the served page, also while a trigger is
-			// active (ADR 0161).
-		case force:
-			triggerDecided = true
-			if res.show == plan.ShowOnce && !started {
-				if st.PageName == trigger {
-					st.PageName = res.leaveTrigger(trigger, base, mode, st.PageBeforeTrigger)
-				}
-				st.TriggerShown = false
-			} else {
-				st.PageName = trigger
-			}
-		case timed && !firstContact && !missing:
-			// Only a timed refresh pages on its own (ADR 0130); a touch or a
-			// retried event never does. A page that just left the list was
-			// resolved above; advancing again would skip one more page.
-			switch mode {
-			case plan.RefreshCycle:
-				st.PageName = nextPage(pages, st.PageName)
-			case plan.RefreshFirst:
-				st.PageName = pages[0]
-			}
+			dropQueuedPage(d, st, now, "page button")
+		case triggerDecided:
+			dropQueuedPage(d, st, now, "trigger")
+		default:
+			queued = takeQueuedPage(res, d, st, pages, now)
 		}
-		// A queued page waits for this sync (ADR 0214). A page-changing button
-		// cancels it, a trigger that decides the page discards it, and a timed
-		// cycle applies it after the rotation step above. The page is served
-		// once; the cursor stays on the rotation, so the next sync returns to
-		// the plan. The text poll peeks with quiet and leaves it queued.
-		if !quiet {
-			switch {
-			case len(buttons) > 0:
-				dropQueuedPage(d, st, now, "page button")
-			case triggerDecided:
-				dropQueuedPage(d, st, now, "trigger")
-			default:
-				queued = takeQueuedPage(res, d, st, pages, now)
-			}
-		}
-		st.Trigger = trigger
-		if trigger == "" && prev != "" {
-			// The trigger ended and hid its page again; the cursor was
-			// resolved above, so its memory can go.
-			st.PageBeforeTrigger = ""
-		}
-		if !buttonInput {
-			switch res.alert {
-			case plan.AlertOnce:
-				alert = trigger != "" && trigger != prev
-			case plan.AlertRefresh:
-				alert = trigger != "" && (trigger != prev || timed)
-			}
+	}
+	st.Trigger = trigger
+	if trigger == "" && prev != "" {
+		// The trigger ended and hid its page again; the cursor was
+		// resolved above, so its memory can go.
+		st.PageBeforeTrigger = ""
+	}
+	if !buttonInput {
+		switch res.alert {
+		case plan.AlertOnce:
+			alert = trigger != "" && trigger != prev
+		case plan.AlertRefresh:
+			alert = trigger != "" && (trigger != prev || timed)
 		}
 	}
 	index := slices.Index(pages, st.PageName)

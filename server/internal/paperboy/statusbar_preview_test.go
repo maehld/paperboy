@@ -17,8 +17,8 @@ import (
 	"github.com/maehld/paperboy/server/internal/reading"
 )
 
-// TestWriteStatusBarPreviews writes the three messages from issue #556 with the
-// real renderer. It skips unless PREVIEW_DIR is set.
+// TestWriteStatusBarPreviews writes the status bar messages from issue #556
+// with the real renderer. It skips unless PREVIEW_DIR is set.
 func TestWriteStatusBarPreviews(t *testing.T) {
 	dir := os.Getenv("PREVIEW_DIR")
 	if dir == "" {
@@ -41,8 +41,6 @@ func TestWriteStatusBarPreviews(t *testing.T) {
 	stale := ctx()
 	battery := ctx()
 	battery.Message, battery.MessageKind = "Akku schwach – noch ca. 12 Stunden", "battery"
-	action := ctx()
-	action.Message, action.MessageKind = "Aktion fehlgeschlagen: calendar", "action"
 	for _, tc := range []struct {
 		name          string
 		ctx           page.Context
@@ -51,8 +49,7 @@ func TestWriteStatusBarPreviews(t *testing.T) {
 	}{
 		{"stale.png", stale, true, 800, 480},
 		{"battery.png", battery, false, 800, 480},
-		{"action.png", action, false, 800, 480},
-		{"action-narrow.png", action, false, 400, 300},
+		{"battery-narrow.png", battery, false, 400, 300},
 	} {
 		tmpl, err := page.Parse(strings.NewReader(previewPage))
 		if err != nil {

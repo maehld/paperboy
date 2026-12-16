@@ -123,7 +123,6 @@ defaults:
 #   # refresh: 10m       # default: defaults.refresh
 #   # firmware: hold     # keep this device on its firmware version
 #   # power: mains       # the E1001 cannot detect USB power; set mains when it runs on a charger
-#   # actions: deny      # do not open the device menu (ADR 0057); default allow
 #
 # A text display runs on mains power and polls GET /api/device/text every
 # refresh, so a short interval is fine.

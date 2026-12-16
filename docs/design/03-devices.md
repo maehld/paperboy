@@ -59,9 +59,8 @@ A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devi
 | `plan` | Name of a file under `config/plans/` |
 | `refresh` | Seconds between syncs, down to 1 |
 | `power` | Overrides the display type ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
-| `actions` | `allow` (default) or `deny`: whether the device may run actions ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md)) |
 | `alert_methods` | The methods an alert may use: a list of `beep` and `blink`; omitted or empty = silent ([ADR 0132](../adr/0132-alert-methods-per-device.md)) |
-| `touch` | Lets a tap run an action; without it the keys operate the action mode ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md)) |
+| `touch` | The device has a digitiser; Paperboy keeps the property for later input features ([ADR 0224](../adr/0224-remove-widget-actions.md)) |
 | `rotation` | Overrides the display type's rotation ([ADR 0102](../adr/0102-rotate-pages-onto-the-panel.md)) |
 | `status_bar` | `header` (default) puts the display type's status bar above the grid; `footer` puts it below. The old `status_line` key reads as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
 | `firmware` | `hold` keeps the device on its firmware; `v1.2.3` pins an image; empty offers the newest ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
@@ -128,23 +127,21 @@ While the manifest is unusable (a degraded start), register, sync and text poll 
 
 | Field | Content |
 |---|---|
-| `reason` | `timer`, `button`, `touch`, `powercycle`, `menu`, `result` or `action` |
+| `reason` | `timer`, `button`, `touch` or `powercycle`; `menu`, `result` and `action` stay accepted from old one-shot wakes |
 | `session` | Monotonic run counter from NVS, stored in the RTC block; it advances with the event counter and the register sends it ([ADR 0211](../adr/0211-a-device-session-identifies-a-restarted-event-counter.md)) |
 | `events` | Button roles `next`, `previous` and `home`, in order, each with a monotonic `id`; `hold_ms` is the measured press duration in milliseconds, capped at five seconds ([ADR 0172](../adr/0172-the-firmware-measures-a-press-for-five-seconds.md)) |
-| `shown` | Hash of the page the device displays, which guards the confirmation screen |
+| `shown` | Hash of the page the device displays |
 | `battery` | `volts` (required), `percent`, `mah`, `ma` (positive while charging) and `charging` |
 | `readings` | Measured values of this wake as `{name, value}`; the name comes from Paperboy's reading catalog ([ADR 0134](../adr/0134-readings-from-the-device.md)) |
 | `rssi` | Signal strength |
 | `log` | Lines from the device's log ring (24 lines in RTC, [ADR 0171](../adr/0171-a-ring-buffer-of-device-log-lines.md)); each entry carries `id`, `time` and `level`, Paperboy writes it to the journal once and keeps the newest 100 in the state for the device editor |
 | `power` | `battery` or `mains`, if the device can tell |
 
-Events are applied in order before the page is chosen. `previous` and `next` page while the action mode is closed. A short `home` keeps the page or opens the action mode. A long `previous` jumps to the first page of the extended list and a long `next` to its last page (ADR 0161, 0170). A touch runs a runnable option while the action mode shows its screen. A tap on the active option closes the mode; a disabled option runs nothing. Paperboy logs every other touch. It drops an event `id` that is not newer than `last_event_id` in the state file, so a repeated request cannot move the cursor twice ([ADR 0064](../adr/0064-device-protocol-v4.md)). A request whose `session` is higher than the stored one starts a new run: Paperboy resets the stored ID and applies the events. A lower session is stale and changes nothing. After a pairing, the old session is a floor. A lower session starts the new run, and a request at or above the floor is stale. A stale request gets the last page and no render. Without a `session` (older firmware or no NVS), a request whose highest `id` is below `last_event_id` resets the counter. A `powercycle` request resets it when it carries no `id` or a lower one ([ADR 0211](../adr/0211-a-device-session-identifies-a-restarted-event-counter.md)).
-
-A device without a digitiser operates the action mode with the keys (ADR 0163). `previous` and `next` move the selection and wrap. A short `home` runs the selected option; without a runnable option it closes the mode. A long `home` closes the mode. A touch device keeps the tap path, where those keys close the mode and page.
+Events are applied in order before the page is chosen. `previous` and `next` page. A short `home` keeps the page. A long `previous` jumps to the first page of the extended list and a long `next` to its last page (ADR 0161, 0170, 0224). Paperboy logs a touch. It drops an event `id` that is not newer than `last_event_id` in the state file, so a repeated request cannot move the cursor twice ([ADR 0064](../adr/0064-device-protocol-v4.md)). A request whose `session` is higher than the stored one starts a new run: Paperboy resets the stored ID and applies the events. A lower session is stale and changes nothing. After a pairing, the old session is a floor. A lower session starts the new run, and a request at or above the floor is stale. A stale request gets the last page and no render. Without a `session` (older firmware or no NVS), a request whose highest `id` is below `last_event_id` resets the counter. A `powercycle` request resets it when it carries no `id` or a lower one ([ADR 0211](../adr/0211-a-device-session-identifies-a-restarted-event-counter.md)).
 
 `readings` carries a bare number per name. Paperboy discards a name its catalog does not know, a reading without a value and a value outside the sensor range. Such a reading never fails the sync, so a broken sensor cannot cost the device its page ([ADR 0134](../adr/0134-readings-from-the-device.md)).
 
-The answer carries `image` with a relative `path` and its `hash`, `refresh_s`, `wake` with `reason` and `after_s`, `listen_s`, `sleep` and `time`. It also carries `rotation` when it is not 0. A trigger with an alert asks the device to signal with `beep` and `blink` ([ADR 0131](../adr/0131-a-plan-rule-alerts-the-device.md)). A manual alert of the operator takes the same path ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md)). The answer carries the firmware offer of [ADR 0043](../adr/0043-firmware-distribution.md) or `null`.
+The answer carries `image` with a relative `path` and its `hash`, `refresh_s`, `listen_s`, `sleep` and `time`. It also carries `rotation` when it is not 0. A trigger with an alert asks the device to signal with `beep` and `blink` ([ADR 0131](../adr/0131-a-plan-rule-alerts-the-device.md)). A manual alert of the operator takes the same path ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md)). The answer carries the firmware offer of [ADR 0043](../adr/0043-firmware-distribution.md) or `null`.
 
 ## Timing
 
@@ -157,11 +154,9 @@ A device's `refresh` may go down to one second and is clamped at runtime. `sleep
 
 `refresh_s` is the sleep until the next sync, and a timer sync lands on the grid of its interval ([ADR 0129](../adr/0129-align-timer-syncs.md)). Ten minutes give :00, :10 and :20 in the instance timezone. The device paints before it sleeps, so it syncs a few seconds after the slot. A refresh window edge that changes the interval or the mode, a trigger edge or a visibility edge caps the sleep. That cap wins and is not stretched, and the next sync aligns again. A visibility edge caps only when the shown page leaves the rotation (ADR 0192). A slot closer than the floor is skipped, and a slot is never in the past. The grid counts from local midnight, so an interval that does not divide the hour walks through the clock.
 
-`listen_s` is 0 for a timer wake and 20 seconds after input. The window serves the next key press as well as a tap, so every input keeps it (ADR 0162). The firmware then waits for a tap or the next press without registering again.
+`listen_s` is 0 for a timer wake and 20 seconds after input. The window serves the next key press and a tap, so every input keeps it (ADR 0161, 0224). The firmware then waits for a tap or the next press without registering again.
 
-`wake` is a one-shot next wake. The action mode asks for one at its 20-second deadline with reason `action` (ADR 0162). The firmware uses it once and goes back to its normal cycle.
-
-`on_refresh` decides what a timed refresh shows: the mode of the containing refresh window, else the plan value ([ADR 0130](../adr/0130-what-a-plan-refresh-does.md), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md)). While the action mode is closed, a `next` or `previous` press pages the extended list: the visible pages plus the page of the active trigger. A short `home` keeps it. An edit keeps the device on its page: the cursor holds the page name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)). A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. The cursor resolves the same way when a `show: once` trigger stops forcing its page on the next sync without a button role ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md)). A page the plan no longer names falls back to the first page ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)).
+`on_refresh` decides what a timed refresh shows: the mode of the containing refresh window, else the plan value ([ADR 0130](../adr/0130-what-a-plan-refresh-does.md), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md)). A `next` or `previous` press pages the extended list: the visible pages plus the page of the active trigger. A short `home` keeps it. An edit keeps the device on its page: the cursor holds the page name ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)). A page that leaves the list is resolved by the mode. `cycle` and `current` take the next page at its declared position, `first` the first page. `current` also takes the page a trigger displaced. The cursor resolves the same way when a `show: once` trigger stops forcing its page on the next sync without a button role ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md)). A page the plan no longer names falls back to the first page ([ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md), [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md)).
 
 ## State
 
@@ -173,7 +168,6 @@ A device's `refresh` may go down to one second and is clamped at runtime. `sleep
 - the daily battery averages of the last year
 - the daily wake counters of the last 30 days and the monthly counters of the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md))
 - the last value of every reading, with the time it was taken
-- the action mode: open, page, deadline, the selected option, the served action view and its options ([ADR 0162](../adr/0162-widget-actions-and-the-plugins-choices.md), [0163](../adr/0163-the-action-mode-works-with-the-keys.md))
 - a manual alert that waits for the next sync, with its expiry ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md))
 - a queued page that waits for the next sync, with its expiry ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md))
 - the address of the last contact ([ADR 0083](../adr/0083-device-address.md))

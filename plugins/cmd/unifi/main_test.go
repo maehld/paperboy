@@ -55,8 +55,8 @@ func TestDescribe(t *testing.T) {
 	if v := d.Values[6]; v.Name != "latency" || v.Unit != "ms" {
 		t.Errorf("latency spec = %+v", v)
 	}
-	if len(d.Actions) != 0 || len(d.Blobs) != 0 {
-		t.Errorf("actions = %+v, blobs = %v, want none", d.Actions, d.Blobs)
+	if len(d.Blobs) != 0 {
+		t.Errorf("blobs = %v, want none", d.Blobs)
 	}
 	if _, ok := any(newPlugin()).(plugin.Stater); ok {
 		t.Error("the plugin keeps state")

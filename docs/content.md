@@ -27,7 +27,7 @@ cells:
   - { at: [0, 0], span: [3, 3], widget: weather/current }
 ```
 
-- `widget` is `<plugin>/<widget>`. Paperboy passes `args` to the widget unchanged. `at` is the top-left cell (column, row, from 0), and `span` is the size in cells (default `[1, 1]`). `action` names one action of the widget's plugin (see [Actions](#actions)). Cells must stay inside the grid and must not overlap. Empty cells stay white.
+- `widget` is `<plugin>/<widget>`. Paperboy passes `args` to the widget unchanged. `at` is the top-left cell (column, row, from 0), and `span` is the size in cells (default `[1, 1]`). Cells must stay inside the grid and must not overlap. Empty cells stay white.
 - `grid` is `[columns, rows]`, 1 to 80 each. A plugin offers its sizes in halves and quarters of a 6 × 8 reference grid, and the editor maps them onto the page's grid. The display type names the grid a new page starts with, for example `8 × 6` on a 4:3 panel and `10 × 6` on 5:3 ([ADR 0128](adr/0128-a-default-grid-per-display-type.md)). A page keeps its own grid, so a change to the display type never rewrites a page.
 - `status_bar: false` hides the status bar of the display type. Without the key the page shows it. A page carries no position and no bar settings; the bar lives in `config/displays/<name>.yaml`, and the device places it ([ADR 0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). The title stays page-specific because the bar reads the page title. The old `header` and `status_line` keys stay readable.
 - On an image display the grid divides the pixels outside the status bar. Paperboy asks every plugin for its widgets in exactly the pixel size of the cell and the gray levels of the panel. It quantizes the PNG to the palette (nearest gray, no dithering) and pastes it 1:1, so Paperboy never scales a widget. The PNG has 1, 2 or 4 bits (2, 4 or 16 gray levels), depending on the display type. A plugin that answers with another size gets a notice in its cell.
@@ -37,22 +37,6 @@ cells:
 - **Stale widgets**: when a plugin fails, Paperboy keeps showing its last widgets and marks the page. An image display gets *Outdated* (*Veraltet*) in its status bar ([ADR 0196](adr/0196-the-status-bar-carries-the-messages.md)), also when the page hides the bar. The full widget list stays in the log and on the device card. A text display gets `!` in the last column of the first line. The mark is not optional. A widget that never rendered becomes a hatched notice inside its cell with the reason. A plugin that cannot draw in its cell at all answers `cell too small: <width>x<height>` instead of leaving the cell empty, so a cell that is too small for its widget shows that notice.
 - Preview without a device: `GET /api/preview/<display type>/<page>` (PNG, or `text/plain` for text displays; an optional `?at=YYYY-MM-DDTHH:MM` renders the page as at that time in the configured timezone). `GET /api/profiles` lists the display types.
 - The page editor at `/ui/pages` builds a page from the same model (see [Web UI](runtime.md#web-ui)).
-
-### Actions
-
-An image cell may name one action of its plugin with `action` and give the action its own `args` ([ADR 0164](adr/0164-a-widget-action-carries-its-own-arguments.md)). The plugin decides the choices and marks the current one ([ADR 0165](adr/0165-a-plugin-describes-its-action-options.md)). The page names the action and its arguments separately from the widget's args. The scalar `action: mode` stays a shorthand for an action without arguments.
-
-```yaml
-- { at: [3, 5], span: [3, 3], widget: evcc/loadpoint, args: { index: 0 }, action: { name: mode, args: { index: 0 } } }
-```
-
-A required enum left empty is the choice: the device offers its values as tiles. A set value fixes the call, and the action becomes one tile. An optional argument with a default may stay absent; the plugin applies the default. The plugin labels the tiles in the configured language and marks the current one. A missing required argument keeps the cell with the reason.
-
-On a device whose actions are not denied and a page with an action, a short `home` shows the options in the cell: one tile per choice. The plugin marks the current choice active and gives the reason for a choice that cannot run. A disabled choice is hatched. A tap runs a runnable option, and the page returns with the new state; a tap on the active or a disabled option does nothing. A failed call shows *Action failed: …* (*Aktion fehlgeschlagen: …*) in the status bar until the next sync.
-
-Without a digitiser the keys operate the view ([ADR 0163](adr/0163-the-action-mode-works-with-the-keys.md)). The first runnable choice is selected and drawn inverted; the active choice is skipped. `next` and `previous` move the selection with wrap; a short `home` runs it and a long `home` closes the view. On a touch device the active choice is drawn inverted. A tap outside, 20 seconds without input or `next`/`previous` closes the view. A device with `actions: deny` never shows it.
-
-A cell that is too small for the tiles says *Cell too small* (*Feld zu klein*); enlarge it in the page editor.
 
 ### Text pages
 

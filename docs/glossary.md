@@ -16,14 +16,14 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **restore** | writes one history version back to `config/` under the write rules of the editors; the replaced content becomes a new version | undo, history |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |
 | **migration** | The one-time command `paperboy migrate -instance <dir>` that converts a v3 or format 4 instance to format 5 and snapshots the old config | upgrade, conversion |
-| **plugin** | A long-running program that draws widgets and answers actions | provider, backend, service |
+| **plugin** | A long-running program that draws widgets and answers values | provider, backend, service |
 | **widget** | One drawing unit of a plugin, identified as `<plugin>/<widget>` | module, fragment, block |
 | **cell** | One box of a page: a widget on an image page, a value or literal text on a text page | tile, slot |
 | **status bar** | The fixed strip above or below an image display type's grid: the page title and indicator, optional readings, the clock, the battery and one message | status line, header band, top bar |
 | **text cell** | One box of a text page: a value or literal text with a column, span, alignment and overflow | row, line, label |
 | **value** | One piece of data a plugin declares by name, for example `evcc/pv`; a text cell shows it | reading, datum, key |
 | **reading** | One measured number a device reports in its sync, named by Paperboy's catalog, for example `temperature` | value, sensor, measurement |
-| **wake** | One sync of a device, named by its reason: `timer`, `button`, `touch`, `powercycle`, `action`, `menu` or `result` | wake-up, cycle |
+| **wake** | One sync of a device, named by its reason: `timer`, `button`, `touch` or `powercycle`; old one-shot reasons stay accepted | wake-up, cycle |
 | **redraw** | A wake of an image display whose served page differs from the hash the device reports as shown, so the panel paints | refresh, repaint |
 | **battery history** | The hourly battery samples of the last 30 days and the daily averages of the last year; not the configuration history | history, chart |
 | **enum value** | A value that answers one declared key, e.g. `dexcom/state` with `normal`, `low`, `high` and `urgent` | state, choice |
@@ -52,10 +52,6 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **queued page** | One page the operator requests for a device's next sync: Paperboy serves it once in place of the cursor page and keeps the rotation | next page, pending page |
 | **condition** | One test of a trigger: an enum value with `is`, or the plan value `weekday`, `time` or `date` with its window or range | predicate, expression, data blocker |
 | **plan value** | `weekday`, `time` or `date`: a value the plan reads from the local moment, so a condition needs no plugin | built-in value |
-| **action** | Something a plugin can do on request; a widget cell names one action with its own arguments, and the plugin names its choices | command, task, operation |
-| **action mode** | The device state a short `home` opens on a page with an action; a tap or the keys run one option on the action view | overlay, menu |
-| **action view** | The screen of the action mode: a frame around every actionable cell and one tile per choice | action screen, overlay |
-| **action option** | One choice of an action: its complete call, title, `active` flag and `disabled` reason; Paperboy draws it as a tile | action choice, action tile |
 | **notice page** | A full-screen page that tells the device why it got no page | hint, error page, message page |
 | **stale** | A widget result that is older than its `max_age` and therefore carries the warning bar | expired, outdated |
 | **levels** | The number of gray levels a display type draws: 1, 4 or 16 | gray, grayscale, bpp |

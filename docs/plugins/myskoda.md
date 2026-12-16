@@ -1,6 +1,6 @@
 # myskoda plugin
 
-Shows the state of a Škoda with a connected-vehicle subscription over the [MyŠkoda Public API](https://public.api.connect.skoda-auto.cz/docs). The plugin reads the vehicle in the background, keeps the last answer in memory and sends a change event when a shown value moves. It offers two actions: start and stop charging, and start and stop air conditioning (see [Actions](#actions)).
+Shows the state of a Škoda with a connected-vehicle subscription over the [MyŠkoda Public API](https://public.api.connect.skoda-auto.cz/docs). The plugin reads the vehicle in the background, keeps the last answer in memory and sends a change event when a shown value moves.
 
 The API returns a snapshot: every part carries its own `carCapturedTimestamp`, so the widget shows when the car last sent its data. Parts a vehicle does not support are absent, and a field without a usable value is omitted — the widgets show `–` or leave the line out instead of inventing a value.
 
@@ -97,19 +97,6 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `climate-reach` | timestamp | | | when the target temperature is reached |
 | `profiles` | text | | | one line per charging profile: name, target and times |
 | `captured` | timestamp | | | when the car sent its newest state |
-
-## Actions
-
-The plugin offers two actions ([ADR 0057](../adr/0057-plugin-actions-from-the-plan.md), [0164](../adr/0164-a-widget-action-carries-its-own-arguments.md), [0165](../adr/0165-a-plugin-describes-its-action-options.md)). A car widget binds one with `action: charging` or `action: climate`; leave `state` empty, so the device offers `start` and `stop` in its cell and a tap runs one. Both target a state instead of toggling, so a retried request is safe, and both ask for confirmation before they run; Paperboy ignores it in this version.
-
-| Action | Args | Endpoint |
-|---|---|---|
-| `charging` | `state: start\|stop` | `POST /api/v1/vehicles/{vin}/charging/{start\|stop}` |
-| `climate` | `state: start\|stop`, `temperature` (optional) | `POST /api/v1/vehicles/{vin}/air-conditioning/{start\|stop}` |
-
-`temperature` is the target in °C, 16 to 30 in 0.5 steps; without it the car's current target is used, rounded to 0.5 °C. Air conditioning does not need a security PIN — only auxiliary heating does, and that command is not part of the plugin.
-
-`action_options` returns `start` and `stop`. The target state that already holds is `active` and does not run. The other option is disabled when the vehicle does not list the command in `operations` or cannot run it. `start` charging needs a connected cable and no running charge; `stop` charging needs a running one. `start` air conditioning needs it to be off; `stop` needs it to run. No data disables the whole action. A `202` answer counts as success. Other errors (`403`, `422`, `429`) become a short message. After a successful command the plugin reloads the state at once and reports `changed`. Each command counts against the same 20 requests per hour as a read.
 
 ## Differences from the MyŠkoda app
 

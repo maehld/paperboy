@@ -313,28 +313,9 @@ child-friendly smileys stay custom
 The Pokédex card and xkcd keep their own drawing where the components do not
 fit.
 
-## The action view
-
-A short home replaces an actionable cell with its options (ADR 0162). Paperboy
-draws this view, so every plugin looks the same:
-
-- a two-pixel frame marks the cell;
-- one tile per choice fills the cell, each with a one-pixel frame;
-- the label is the plugin's title, centred and shrunk to the tile;
-- a disabled choice is hatched, with a grey label on a white plate;
-- on a touch device the active choice is inverted, a black tile with a white
-  label, and it does not run ([ADR 0165](../adr/0165-a-plugin-describes-its-action-options.md));
-- on a device without a digitiser the selected choice is inverted instead
-  ([ADR 0163](../adr/0163-the-action-mode-works-with-the-keys.md)).
-
-The tiles take the cell's room: two columns, or one in a portrait cell. A cell
-that cannot hold a readable tile says `Cell too small` (German `Feld zu klein`).
-The view is part of the served image, so it costs one repaint. A touch device
-draws no selection, because the tap names the option.
-
 ## What the design language does not change
 
-- The design language stays a Go SDK package. Protocol 12 passes the layout to it.
+- The design language stays a Go SDK package. Protocol 13 passes the layout to it.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.
@@ -347,7 +328,6 @@ design language, extended by [ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.
 with `Tiny`) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
 values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) ·
-[0162](../adr/0162-widget-actions-and-the-plugins-choices.md) (the action view), [0163](../adr/0163-the-action-mode-works-with-the-keys.md) (the selection), [0165](../adr/0165-a-plugin-describes-its-action-options.md) (the active option) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·
 [0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md) (optional hero and chart chrome) ·
 [0205](../adr/0205-fill-agenda-and-departures-from-the-cell.md) (agenda and departures fill their cell) ·

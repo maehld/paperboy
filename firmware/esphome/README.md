@@ -103,8 +103,7 @@ released or after five seconds while it is held, with the measured `hold_ms`
 Paperboy decides what counts as a long press ([ADR 0067](../../docs/adr/0067-buttons-and-the-menu.md)). The Sticky sends taps,
 not the continuous touch stream: `pb_touch` takes the first report of a contact
 and drops the rest until `on_release`, so one tap is one event and a deliberate
-second tap is not swallowed; Paperboy maps the tap onto the device menu
-([ADR 0057](../../docs/adr/0057-plugin-actions-from-the-plan.md), issue #54). A failed download, sync or
+second tap is not swallowed; Paperboy logs each touch. A failed download, sync or
 Wi-Fi connection is kept in RTC memory and reported in the next sync's `log`.
 After power-on the device stays awake 3 minutes so its web UI can be used; a
 limit of 120 s after the last input forces deep sleep otherwise.

@@ -210,7 +210,6 @@
       span: Array.isArray(c.span) && c.span.length === 2 ? [c.span[0], c.span[1]] : [1, 1],
       widget: c.widget,
       args: c.args || {},
-      action: normalizeAction(c.action),
     }));
     return t;
   }
@@ -222,17 +221,6 @@
     const h = state.statusBar;
     if (!h || (state.template && state.template.status_bar === false)) return 0;
     return Math.max(1, Math.min(state.height - 1, Math.round(h.height * state.textScale)));
-  }
-
-  // normalizeAction keeps the scalar shorthand and the block in one shape:
-  // the name and the action's own args (ADR 0164).
-  function normalizeAction(action) {
-    if (!action) return null;
-    if (typeof action === 'string') return { name: action, args: {} };
-    return {
-      name: action.name || '',
-      args: action.args && typeof action.args === 'object' ? action.args : {},
-    };
   }
 
   // mapSpan turns a span of the 6×8 reference grid into the page grid, so a
@@ -289,19 +277,9 @@
     }
     if (rowsPage()) return out;
     if (t.status_bar === false) out.status_bar = false;
-    out.cells = t.cells.map((c) => {
-      const cell = { at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]], widget: c.widget, args: c.args || {} };
-      // The action's args belong to the action; the file keeps the scalar
-      // shorthand while the action has no args (ADR 0164).
-      if (c.action && c.action.name) {
-        if (c.action.args && Object.keys(c.action.args).length) {
-          cell.action = { name: c.action.name, args: c.action.args };
-        } else {
-          cell.action = { name: c.action.name };
-        }
-      }
-      return cell;
-    });
+    out.cells = t.cells.map((c) => ({
+      at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]], widget: c.widget, args: c.args || {},
+    }));
     return out;
   }
 
@@ -1579,7 +1557,7 @@
   }
 
   // The clipboard holds the whole cell: these fields are copied and accepted.
-  const IMAGE_CELL_FIELDS = ['at', 'span', 'widget', 'args', 'action'];
+  const IMAGE_CELL_FIELDS = ['at', 'span', 'widget', 'args'];
   const TEXT_CELL_FIELDS = ['at', 'span', 'text', 'value', 'label', 'labels', 'unit', 'scale', 'flow', 'align', 'overflow', 'args'];
 
   // typedElsewhere reports a focus in a field the browser edits itself, so the
@@ -1630,16 +1608,6 @@
     return [Math.round(value[0]), Math.round(value[1])];
   }
 
-  // copiedAction keeps the scalar shorthand and the block in one shape, like
-  // normalizeAction does. It answers undefined for an invalid action.
-  function copiedAction(action) {
-    if (action === undefined || action === null || action === '') return null;
-    if (typeof action === 'string') return { name: action, args: {} };
-    if (!plainObject(action) || typeof action.name !== 'string' || !action.name) return undefined;
-    if (action.args !== undefined && !plainObject(action.args)) return undefined;
-    return { name: action.name, args: action.args || {} };
-  }
-
   // copiedFlow reads null, arrow or the word pair of a signed number.
   function copiedFlow(flow) {
     if (flow === undefined || flow === null || flow === '') return null;
@@ -1656,9 +1624,7 @@
     if (!span || span[0] < 1 || span[1] < 1) return null;
     if (typeof raw.widget !== 'string' || !raw.widget) return null;
     if (raw.args !== undefined && !plainObject(raw.args)) return null;
-    const action = copiedAction(raw.action);
-    if (action === undefined) return null;
-    return { at: [0, 0], span: span, widget: raw.widget, args: raw.args || {}, action: action };
+    return { at: [0, 0], span: span, widget: raw.widget, args: raw.args || {} };
   }
 
   // copiedTextCell validates a text cell from the clipboard.
@@ -1805,7 +1771,7 @@
       p.className = 'empty';
       p.textContent = state.widgetsPage
         ? 'Pick a widget from the palette to change its size and its arguments.'
-        : 'Select a cell to change its size, its arguments and its action.';
+        : 'Select a cell to change its size and its arguments.';
       box.appendChild(p);
       updateSave();
       return;
@@ -1872,90 +1838,6 @@
     // arguments from the plugin's schema (ADR 0055)
     const info = widgetInfo(c.widget.split('/')[0], c.widget.split('/')[1]);
     renderArgFields(box, c, (info && info.args) || {}, { known: !!info });
-
-    // The cell may name one action of its plugin, with the action's own args
-    // (ADR 0164). The playground has no page, so it hides the action.
-    if (!state.widgetsPage) {
-      const pluginName = c.widget.split('/')[0];
-      const pluginInfo = state.plugins.find((p) => p.name === pluginName);
-      const offered = (pluginInfo && pluginInfo.description && pluginInfo.description.actions) || [];
-      const current = c.action && c.action.name ? c.action : null;
-      const select = document.createElement('select');
-      const none = document.createElement('option');
-      none.value = '';
-      none.textContent = 'none';
-      select.appendChild(none);
-      for (const action of offered) {
-        const option = document.createElement('option');
-        option.value = action.name;
-        option.textContent = action.title ? action.name + ' — ' + action.title : action.name;
-        select.appendChild(option);
-      }
-      if (current && !offered.some((a) => a.name === current.name)) {
-        const option = document.createElement('option');
-        option.value = current.name;
-        option.textContent = current.name + ' (not offered by the plugin)';
-        select.appendChild(option);
-      }
-      select.value = current ? current.name : '';
-      select.addEventListener('change', () => {
-        if (select.value) c.action = { name: select.value, args: {} };
-        else c.action = null;
-        // The arguments belong to the action: another action starts empty.
-        changed();
-      });
-      box.appendChild(field('Action', select));
-
-      const spec = current ? offered.find((a) => a.name === current.name) : null;
-      if (current && spec) {
-        renderArgFields(box, current, spec.args || {}, { action: true, heading: 'Action arguments', rebuild: true });
-      }
-
-      // An empty required enum is the choice; a missing required argument
-      // disables the action on the device. The cell must also hold the tiles.
-      const given = (current && current.args) || {};
-      const free = [];
-      const missing = [];
-      if (spec) {
-        for (const [name, arg] of Object.entries(spec.args || {})) {
-          if (!arg.required) continue;
-          const value = given[name];
-          const empty = value === undefined || value === null || value === '' ||
-            (Array.isArray(value) && value.length === 0);
-          if (!empty) continue;
-          if (Array.isArray(arg.enum) && arg.enum.length && arg.type !== 'list') free.push(name);
-          else missing.push(name);
-        }
-      }
-      const choices = free.length === 1 ? (spec.args[free[0]].enum || []) : [];
-      const count = missing.length ? 1 : (choices.length || 1);
-      const cellW = state.width * c.span[0] / t.grid[0];
-      const cellH = state.height * c.span[1] / t.grid[1];
-      const innerW = Math.max(0, cellW - 10);
-      const innerH = Math.max(0, cellH - 10);
-      const cols = innerW < innerH * 1.2 ? 1 : 2;
-      const rows = Math.max(1, Math.ceil(count / cols));
-      const hint = document.createElement('p');
-      if (current && !spec) {
-        hint.className = 'warn';
-        hint.textContent = 'This plugin does not offer the action; the cell shows the reason on the device.';
-      } else if (missing.length) {
-        hint.className = 'warn';
-        hint.textContent = 'Required argument ' + missing[0] + ' is missing; the device disables the action.';
-      } else if (free.length > 1) {
-        hint.className = 'warn';
-        hint.textContent = 'The action has more than one choice argument; the device disables it.';
-      } else if (current && (innerW / cols < 20 || innerH / rows < 14)) {
-        hint.className = 'warn';
-        hint.textContent = 'The cell is too small for its options; enlarge it.';
-      } else {
-        hint.className = 'hint';
-        if (!current) hint.textContent = 'No action: the cell only draws its widget.';
-        else if (choices.length) hint.textContent = 'A short home shows ' + count + ' option' + (count === 1 ? '' : 's') + ' here.';
-        else hint.textContent = 'A short home shows this action here.';
-      }
-      box.appendChild(hint);
-    }
 
     const remove = document.createElement('button');
     remove.type = 'button';

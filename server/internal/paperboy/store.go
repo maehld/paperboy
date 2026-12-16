@@ -109,9 +109,6 @@ type deviceState struct {
 	// a request does not survive a server restart.
 	Generation uint64 `json:"-"`
 
-	// Action is the open widget action mode (ADR 0162).
-	Action actionState `json:"action,omitempty"`
-
 	// A manual alert from the operator (ADR 0142). The device cannot confirm a
 	// signal, so the state holds the request and its expiry until the next sync
 	// consumes it.
