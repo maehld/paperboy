@@ -86,22 +86,23 @@ func TestPushSchedulesNeedsProtocolNine(t *testing.T) {
 	}
 }
 
-func TestNeeded(t *testing.T) {
+func TestRefreshDue(t *testing.T) {
 	h := &Host{}
 	now := time.Now()
-	if !h.needed("p", nil, now) {
+	expiring := &entry{job: job{plugin: "p"}, expires: now}
+	if !h.refreshDue(expiring, nil, now) {
 		t.Error("without demand information the old refresh behavior must stay")
 	}
-	if h.needed("p", map[string]time.Time{}, now) {
+	if h.refreshDue(expiring, map[string]time.Time{}, now) {
 		t.Error("an empty demand refreshed an entry")
 	}
-	if !h.needed("p", map[string]time.Time{"p": now.Add(20 * time.Second)}, now) {
+	if !h.refreshDue(expiring, map[string]time.Time{"p": now.Add(20 * time.Second)}, now) {
 		t.Error("a demand within refreshAhead was not refreshed")
 	}
-	if h.needed("p", map[string]time.Time{"p": now.Add(40 * time.Second)}, now) {
+	if h.refreshDue(expiring, map[string]time.Time{"p": now.Add(40 * time.Second)}, now) {
 		t.Error("a demand after refreshAhead was refreshed")
 	}
-	if !h.needed("p", map[string]time.Time{"p": now.Add(-time.Minute)}, now) {
+	if !h.refreshDue(expiring, map[string]time.Time{"p": now.Add(-time.Minute)}, now) {
 		t.Error("a past demand was not refreshed")
 	}
 }
@@ -180,4 +181,78 @@ func TestMaintainRefreshesOnlyWarmPages(t *testing.T) {
 		}
 	}
 	h.mu.Unlock()
+}
+
+// TestMaintainRefreshesShortLivedEntryOnce checks issue #719: an entry whose
+// max_age is shorter than refreshAhead is refreshed at most once near the
+// contact, and the refresh waits until the result stays fresh at the contact.
+func TestMaintainRefreshesShortLivedEntryOnce(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("ok")
+	spec := specs["fake"]
+	spec.Env["FAKE_MAXAGE"] = "30"
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	base := time.Now()
+	now := base
+	h.Now = func() time.Time { return now }
+	b := batch(w("fake", "a", 10, 5))
+	contact := base.Add(10 * time.Minute)
+	h.Demand = func() map[string]time.Time { return map[string]time.Time{"fake": contact} }
+
+	// Seed an entry well before the contact; its result expires T-30s.
+	h.Fetch(context.Background(), b)
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("seed fetch: %d requests", n)
+	}
+	// At T-30s a refresh would expire exactly at the contact; wait.
+	now = contact.Add(-30 * time.Second)
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("refresh at T-30s: %d requests, want 1", n)
+	}
+	// At T-25s the refreshed result stays fresh until T+5s; refresh once.
+	now = contact.Add(-25 * time.Second)
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("refresh at T-25s: %d requests, want 2", n)
+	}
+	// The following ticks and the contact itself use the fresh result.
+	for _, d := range []time.Duration{-20 * time.Second, -15 * time.Second, -10 * time.Second, -5 * time.Second, 0} {
+		now = contact.Add(d)
+		h.maintain(context.Background())
+	}
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("repeated refresh before contact: %d requests, want 2", n)
+	}
+	_, cache := h.Stats(now)
+	if cache.CreatedBackground != 1 {
+		t.Fatalf("background creations = %d, want 1", cache.CreatedBackground)
+	}
+}
+
+// TestMaintainSkipsEntryFreshAtContact keeps the loop from refreshing an entry
+// that is still valid when the device contacts again.
+func TestMaintainSkipsEntryFreshAtContact(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	base := time.Now()
+	now := base
+	h.Now = func() time.Time { return now }
+	b := batch(w("fake", "a", 10, 5))
+	contact := base.Add(10 * time.Minute)
+	h.Demand = func() map[string]time.Time { return map[string]time.Time{"fake": contact} }
+	h.Fetch(context.Background(), b)
+	h.mu.Lock()
+	for _, e := range h.cache {
+		e.expires = contact.Add(10 * time.Second)
+		e.maxAge = 10 * time.Minute
+		e.lastUsed = now
+	}
+	h.mu.Unlock()
+	now = contact.Add(-20 * time.Second)
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("a fresh entry was refreshed: %d requests, want 1", n)
+	}
 }

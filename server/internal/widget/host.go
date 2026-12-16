@@ -153,7 +153,7 @@ type entry struct {
 	stale    bool
 	created  time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
 	expires  time.Time
-	maxAge   time.Duration
+	maxAge   time.Duration // the plugin's max_age of this result, kept across a changed invalidation
 	lastUsed time.Time
 	uses     int64 // one per cache hit or stale fallback; the cache log reports it on eviction
 	expired  bool  // the expiry event was already counted and logged
@@ -957,7 +957,7 @@ func (h *Host) maintain(ctx context.Context) {
 			}
 			continue
 		}
-		if e.expires.Sub(now) < refreshAhead && h.needed(e.job.plugin, demand, now) {
+		if h.refreshDue(e, demand, now) {
 			due = append(due, e.job)
 		}
 	}
@@ -980,18 +980,6 @@ func (h *Host) maintain(ctx context.Context) {
 	h.pushSchedules(demand)
 }
 
-// needed reports whether the background loop may refresh a plugin's entry now:
-// only when Paperboy needs the plugin within refreshAhead. Without demand
-// information (nil) it keeps the behavior before ADR 0126 and refreshes every
-// due entry.
-func (h *Host) needed(plugin string, demand map[string]time.Time, now time.Time) bool {
-	if demand == nil {
-		return true
-	}
-	at, ok := demand[plugin]
-	return ok && !at.After(now.Add(refreshAhead))
-}
-
 // refreshDueAt reports whether an entry should be refreshed now for a contact
 // at contact. It refreshes at most once for that contact and waits until the
 // refreshed result stays fresh there (issue #719).
@@ -1003,6 +991,23 @@ func (h *Host) refreshDueAt(e *entry, contact, now time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// refreshDue applies refreshDueAt to plugin demand. Without demand
+// information (nil) it keeps the old expires-within-refreshAhead rule.
+func (h *Host) refreshDue(e *entry, demand map[string]time.Time, now time.Time) bool {
+	if demand == nil {
+		return e.expires.Sub(now) < refreshAhead
+	}
+	at, ok := demand[e.job.plugin]
+	if !ok || at.After(now.Add(refreshAhead)) {
+		return false
+	}
+	contact := at
+	if contact.Before(now) {
+		contact = now
+	}
+	return h.refreshDueAt(e, contact, now)
 }
 
 // pushSchedules tells every running protocol 9 plugin when its data is next

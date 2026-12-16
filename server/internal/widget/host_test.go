@@ -160,7 +160,7 @@ func fakePlugin(mode string) {
 				os.WriteFile(path, []byte("ab"), 0o644)
 			}
 		}
-		msg := plugin.Message{ID: req.ID, Version: version, MaxAge: 60}
+		msg := plugin.Message{ID: req.ID, Version: version, MaxAge: maxAge()}
 		for _, w := range req.Widgets {
 			width := w.Layout.Cell.Width
 			if mode == "wrongsize" {
