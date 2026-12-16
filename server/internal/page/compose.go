@@ -146,6 +146,9 @@ type Context struct {
 	Values ValueSource
 	// Device is the display a page is composed for; nil for previews.
 	Device *plugin.DeviceInfo
+	// WarmKey names the page in the widget cache demand (issue #711). It is
+	// empty for callers that do not take part in plan warming.
+	WarmKey string
 	// ServerStatus is Paperboy's own device status for the built-in plugin;
 	// nil in previews that belong to no device (ADR 0115).
 	ServerStatus *plugin.ServerStatus
@@ -177,6 +180,7 @@ type Batch struct {
 	Levels       int // gray levels of an image display
 	Charset      string
 	Page         plugin.PageInfo
+	WarmKey      string
 	Widgets      []WidgetRequest
 	ServerStatus *plugin.ServerStatus // built-in plugin only (ADR 0115)
 }
@@ -214,9 +218,10 @@ type ValueRequest struct {
 // ValueBatch asks for all values of one page, one entry per value. Device is
 // the display a device render is for; nil for a preview.
 type ValueBatch struct {
-	Page   plugin.PageInfo
-	Device *plugin.DeviceInfo
-	Values []ValueRequest
+	Page    plugin.PageInfo
+	Device  *plugin.DeviceInfo
+	WarmKey string
+	Values  []ValueRequest
 }
 
 // ValueSource fetches values for a text page; the result has one entry per
@@ -444,7 +449,7 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 	rects := t.cellRects(d)
 	lineParts := t.statusBarParts(d)
 	lineRects := t.statusBarRects(d)
-	batch := Batch{Levels: d.levels(), Page: t.pageInfo(d, c), ServerStatus: c.ServerStatus}
+	batch := Batch{Levels: d.levels(), Charset: d.Charset, Page: t.pageInfo(d, c), WarmKey: c.WarmKey, ServerStatus: c.ServerStatus}
 	for i, part := range lineParts {
 		args := statusBarArgs(part.Args, message, kind)
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: args,
@@ -627,19 +632,8 @@ func (t *Template) RenderText(d Display, c Context) (Text, error) {
 	if err := t.Fits(d); err != nil {
 		return Text{}, err
 	}
-	var requests []ValueRequest
-	index := map[valueKey]int{}
-	for _, cell := range t.Cells {
-		if cell.Value == "" {
-			continue
-		}
-		k := keyOf(cell)
-		if _, ok := index[k]; !ok {
-			index[k] = len(requests)
-			requests = append(requests, ValueRequest{Plugin: cell.ValuePlugin(), Name: cell.ValueKey(), Args: cell.Args})
-		}
-	}
-	results := fetchValues(c.Values, ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, Values: requests})
+	requests, index := t.valueRequests()
+	results := fetchValues(c.Values, ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, WarmKey: c.WarmKey, Values: requests})
 	now := c.Now
 	if now.IsZero() {
 		now = time.Now()

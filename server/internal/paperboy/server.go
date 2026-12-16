@@ -75,6 +75,11 @@ type Server struct {
 	pluginCPU map[int]*stats.Gauge
 	pageMu    sync.Mutex
 	pageStats pageRenderCounts
+
+	// Per-page demand and warm state (issue #711).
+	warmMu    sync.Mutex
+	warmPages map[string]time.Time // warm key → next contact
+	warmed    map[string]warmMark  // device ID → contact whose pages were warmed
 }
 
 // config returns the current configuration, reloading it from paperboy.yaml
@@ -117,7 +122,8 @@ func New(cfg *Config) (*Server, error) {
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},
 		renderedHash: map[string]*renderedPage{}, hints: map[string]hintPage{},
 		logs: newLogSeen(), fwNotes: map[string]string{}, pages: newPageLoader(), skipNotes: map[string]string{},
-		started: time.Now(), stats: stats.NewRegistry(), pluginCPU: map[int]*stats.Gauge{}}
+		started: time.Now(), stats: stats.NewRegistry(), pluginCPU: map[int]*stats.Gauge{},
+		warmPages: map[string]time.Time{}, warmed: map[string]warmMark{}}
 	s.firmware = newFirmwareStore(cfg.FirmwareDir)
 	// The host answers the built-in values from the same clock as the plan and
 	// the sync, so a fixed test clock reaches them too.
@@ -137,6 +143,7 @@ func New(cfg *Config) (*Server, error) {
 	}
 	s.widgets.Now = func() time.Time { return s.now() }
 	s.widgets.Demand = s.pluginDemand
+	s.widgets.PageDemand = s.warmPageDemand
 	s.configurePlugins(cfg)
 	return s, nil
 }
@@ -149,6 +156,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.widgets.Start(ctx)
 	go s.configLoop(ctx)
 	go s.downloadLoop(ctx)
+	go s.warmLoop(ctx)
 }
 
 // route is one entry of a handler table: the method and path pattern of an

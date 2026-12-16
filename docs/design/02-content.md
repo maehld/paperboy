@@ -263,7 +263,7 @@ A page that does not fit the device's display type is skipped. That is no file f
 
 A broken entry costs one display type, not the page ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). An entry for a type that no longer exists is unused: the file stays and Paperboy writes no log line. A variant file that no entry names is unused too.
 
-The pages of a plan are static, so every page and the values of every trigger are warm. A trigger page is not cold. Paperboy caches a parsed page by its modification time, so an edit applies with the next sync.
+A warm pass seeds the pages the next timed sync can select shortly before the contact ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)). The warm set contains the cursor page under `on_refresh` and the successor for `cycle`. It contains the first page for `first`, a matching trigger page and a valid queued page. A trigger page is predicted with the contact time and the last known plugin values. A page that only a button can reach can be cold. Paperboy caches a parsed page by its modification time, so an edit applies with the next sync.
 
 ## Built-in widgets
 
