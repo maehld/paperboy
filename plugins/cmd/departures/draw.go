@@ -64,50 +64,7 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 
 	// Only the rows that fit take part: a long name below the fold must not
 	// drop the delay or the locality of the visible rows.
-	deps := v.list
-	if limit > 0 && len(deps) > limit {
-		deps = deps[:limit]
-	}
-	var items []departureItem
-	var used []departure
-	if groups {
-		slots := visible
-		for _, sec := range v.sections(deps) {
-			if len(sec.deps) == 0 {
-				continue
-			}
-			if slots < 2 {
-				// Only one row is left: show a departure instead of a bare
-				// heading.
-				if len(items) == 0 && slots == 1 {
-					used = append(used, sec.deps[0])
-					items = append(items, departureItem{dep: 0})
-				}
-				break
-			}
-			items = append(items, departureItem{heading: sec.label, isHeading: true})
-			slots--
-			for _, d := range sec.deps {
-				if slots == 0 {
-					break
-				}
-				used = append(used, d)
-				items = append(items, departureItem{dep: len(used) - 1})
-				slots--
-			}
-			if slots == 0 {
-				break
-			}
-		}
-	} else {
-		if len(deps) > visible {
-			deps = deps[:visible]
-		}
-		used = deps
-		for i := range used {
-			items = append(items, departureItem{dep: i})
-		}
-	}
+	items, used := p.layout(v, visible, limit, groups)
 	if len(used) == 0 {
 		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
 		base := area.Min.Y + blockTop + rowH/2 + int(size*0.36)
@@ -207,6 +164,73 @@ type directionSection struct {
 	deps  []departure
 }
 
+// layout selects what the widget draws from the stop's uncapped, direction-
+// filtered list. It applies max together with the visible rows, the limit and
+// the group headings.
+func (p *departures) layout(v *stopView, rows, limit int, grouped bool) ([]departureItem, []departure) {
+	return v.layoutItems(v.all, rows, limit, p.max, grouped)
+}
+
+// layoutItems selects the departures and headings the widget draws within the
+// visible rows, the limit and the maximum. The selection is balanced across
+// direction groups; grouped rendering adds one heading row for each shown
+// group.
+func (v *stopView) layoutItems(deps []departure, rows, limit, maxDeps int, grouped bool) ([]departureItem, []departure) {
+	if rows <= 0 || len(deps) == 0 || maxDeps <= 0 {
+		return nil, nil
+	}
+	sections := v.sections(deps)
+	if !grouped {
+		budget := min(rows, maxDeps)
+		if limit > 0 && limit < budget {
+			budget = limit
+		}
+		used := balancedDepartures(sections, budget)
+		items := make([]departureItem, len(used))
+		for i := range used {
+			items[i] = departureItem{dep: i}
+		}
+		return items, used
+	}
+	nonEmpty := nonEmptySections(sections)
+	if len(nonEmpty) == 0 {
+		return nil, nil
+	}
+	if rows == 1 {
+		// Only one row fits: show a departure instead of a bare heading.
+		used := balancedDepartures(sections, 1)
+		if len(used) == 0 {
+			return nil, nil
+		}
+		return []departureItem{{dep: 0}}, used
+	}
+	groups := min(rows/2, maxDeps)
+	if limit > 0 && limit < groups {
+		groups = limit
+	}
+	if groups > len(nonEmpty) {
+		groups = len(nonEmpty)
+	}
+	if groups < 1 {
+		return nil, nil
+	}
+	chosen := earliestGroups(sections, groups)
+	budget := min(rows-len(chosen), maxDeps)
+	if limit > 0 && limit < budget {
+		budget = limit
+	}
+	var items []departureItem
+	var used []departure
+	for _, sec := range balanceGroups(chosen, budget) {
+		items = append(items, departureItem{heading: sec.label, isHeading: true})
+		for _, d := range sec.deps {
+			used = append(used, d)
+			items = append(items, departureItem{dep: len(used) - 1})
+		}
+	}
+	return items, used
+}
+
 // sections collects the departures of each selected direction in display
 // order. Without an explicit direction selection, the derived order applies.
 func (v *stopView) sections(deps []departure) []directionSection {
@@ -217,6 +241,10 @@ func (v *stopView) sections(deps []departure) []directionSection {
 		}
 	}
 	out := make([]directionSection, 0, len(order))
+	known := make(map[string]bool, len(v.directions))
+	for _, dir := range v.directions {
+		known[dir.Key] = true
+	}
 	for _, label := range order {
 		var sec directionSection
 		sec.label = label
@@ -232,6 +260,20 @@ func (v *stopView) sections(deps []departure) []directionSection {
 			}
 		}
 		out = append(out, sec)
+	}
+	extra := map[string]int{}
+	for _, d := range deps {
+		if known[d.PlatformKey] {
+			continue
+		}
+		i, ok := extra[d.PlatformKey]
+		if !ok {
+			i = len(out)
+			extra[d.PlatformKey] = i
+			label := firstNonEmpty(d.PlatformName, v.name, d.PlatformKey)
+			out = append(out, directionSection{label: label, key: d.PlatformKey})
+		}
+		out[i].deps = append(out[i].deps, d)
 	}
 	return out
 }

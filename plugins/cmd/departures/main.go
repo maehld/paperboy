@@ -372,7 +372,7 @@ func (p *departures) Start(ctx context.Context, notify func(widgets ...string)) 
 			now := time.Now()
 			moved := false
 			for _, s := range p.stops {
-				sum := fingerprint(p.visible(p.loaded(s), now))
+				sum := fingerprint(p.shown(s, now))
 				if !first && sum != last[s.spec.Name] {
 					moved = true
 				}
@@ -425,6 +425,14 @@ func (p *departures) loaded(s *stop) []departure {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return s.data
+}
+
+// shown is the filtered, balanced list capped by max that the widget and
+// values show for a stop.
+func (p *departures) shown(s *stop, now time.Time) []departure {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.view(s, now).list
 }
 
 // fingerprint covers what the widget shows, but not the countdown, which
@@ -789,12 +797,7 @@ func (p *departures) Prepare(req *plugin.Request) error {
 // view builds what one request shows of a stop; p.mu must be held.
 func (p *departures) view(s *stop, now time.Time) *stopView {
 	all := p.filtered(s.data, now)
-	list := all
-	if len(list) > p.max {
-		list = list[:p.max]
-	}
 	v := &stopView{
-		list:       list,
 		all:        all,
 		directions: append([]direction(nil), s.directions...),
 		err:        s.err,
@@ -804,6 +807,7 @@ func (p *departures) view(s *stop, now time.Time) *stopView {
 		locality:   s.locality,
 	}
 	v.fill(s.spec)
+	v.list = balancedDepartures(v.sections(v.all), p.max)
 	return v
 }
 
@@ -840,10 +844,8 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 				list = append(list, d)
 			}
 		}
-		if len(list) > p.max {
-			list = list[:p.max]
-		}
-		out.list = list
+		out.all = list
+		out.list = balancedDepartures(out.sections(list), p.max)
 	}
 	return &out, nil
 }
