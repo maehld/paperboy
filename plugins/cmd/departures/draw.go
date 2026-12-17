@@ -38,9 +38,13 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 	}
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	rule := max(w.Layout.RulePx, 1)
+	groups := w.Arg().Bool("groups", false)
 	header := ""
 	if w.Arg().Bool("header", false) && v.name != "" {
 		header = v.header(order)
+		if !groups && len(v.dirs) == 1 {
+			header += " · " + v.dirs[0]
+		}
 	}
 	top := design.RowHeader(img, inner, header, scale, rule)
 	area := image.Rect(inner.Min.X, top, inner.Max.X, inner.Max.Y)
@@ -57,16 +61,54 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 	visible, size := area.Dy()/pitch, role
+
 	// Only the rows that fit take part: a long name below the fold must not
 	// drop the delay or the locality of the visible rows.
 	deps := v.list
-	if len(deps) > visible {
-		deps = deps[:visible]
-	}
 	if limit > 0 && len(deps) > limit {
 		deps = deps[:limit]
 	}
-	if len(deps) == 0 {
+	var items []departureItem
+	var used []departure
+	if groups {
+		slots := visible
+		for _, sec := range v.sections(deps) {
+			if len(sec.deps) == 0 {
+				continue
+			}
+			if slots < 2 {
+				// Only one row is left: show a departure instead of a bare
+				// heading.
+				if len(items) == 0 && slots == 1 {
+					used = append(used, sec.deps[0])
+					items = append(items, departureItem{dep: 0})
+				}
+				break
+			}
+			items = append(items, departureItem{heading: sec.label, isHeading: true})
+			slots--
+			for _, d := range sec.deps {
+				if slots == 0 {
+					break
+				}
+				used = append(used, d)
+				items = append(items, departureItem{dep: len(used) - 1})
+				slots--
+			}
+			if slots == 0 {
+				break
+			}
+		}
+	} else {
+		if len(deps) > visible {
+			deps = deps[:visible]
+		}
+		used = deps
+		for i := range used {
+			items = append(items, departureItem{dep: i})
+		}
+	}
+	if len(used) == 0 {
 		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
 		base := area.Min.Y + blockTop + rowH/2 + int(size*0.36)
 		render.Text(img, p.t("Keine Abfahrten", "No departures"), area.Min.X, base,
@@ -74,12 +116,12 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return nil
 	}
 
-	times := make([]string, len(deps))
-	delays := make([]string, len(deps))
-	full := make([]string, len(deps))
-	short := make([]string, len(deps))
+	times := make([]string, len(used))
+	delays := make([]string, len(used))
+	full := make([]string, len(used))
+	short := make([]string, len(used))
 	hasDelay := false
-	for i, d := range deps {
+	for i, d := range used {
 		times[i] = p.timeText(d, req.Now, mode)
 		if delay := delayText(d); delay != "" && !d.Cancelled {
 			delays[i] = delay
@@ -89,25 +131,34 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		short[i] = v.destination(d, "always", order)
 	}
 	rows := func(names []string, withDelays bool) []design.Row {
-		out := make([]design.Row, len(deps))
-		for i, d := range deps {
+		out := make([]design.Row, len(items))
+		for i, item := range items {
+			if item.isHeading {
+				out[i] = design.Row{Heading: true, Title: item.heading}
+				continue
+			}
+			d := used[item.dep]
 			row := design.Row{
 				Lead:      d.Line,
-				Title:     names[i],
-				Right:     times[i],
+				Title:     names[item.dep],
+				Right:     times[item.dep],
 				LeadBold:  true,
 				RightBold: true,
 				Strike:    d.Cancelled,
 			}
-			if withDelays && delays[i] != "" {
-				row.RightDetail = delays[i]
+			if withDelays && delays[item.dep] != "" {
+				row.RightDetail = delays[item.dep]
 				row.Alarm = true
 			}
 			out[i] = row
 		}
 		return out
 	}
-	opts := design.RowOptions{Rule: rule, Role: size, Limit: limit, Fixed: true}
+	modeRule := design.RuleBetween
+	if groups {
+		modeRule = design.RuleHeadings
+	}
+	opts := design.RowOptions{Rule: rule, Role: size, Mode: modeRule, Fixed: true}
 	withDelay, ok := design.MeasureRows(area, rows(full, true), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
@@ -121,6 +172,47 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 	return nil
+}
+
+type departureItem struct {
+	heading   string
+	isHeading bool
+	dep       int
+}
+
+type directionSection struct {
+	label string
+	key   string
+	deps  []departure
+}
+
+// sections collects the departures of each selected direction in display
+// order. Without an explicit direction selection, the derived order applies.
+func (v *stopView) sections(deps []departure) []directionSection {
+	order := v.dirs
+	if len(order) == 0 {
+		for _, d := range v.directions {
+			order = append(order, d.Label)
+		}
+	}
+	out := make([]directionSection, 0, len(order))
+	for _, label := range order {
+		var sec directionSection
+		sec.label = label
+		for _, dir := range v.directions {
+			if dir.Label == label {
+				sec.key = dir.Key
+				break
+			}
+		}
+		for _, d := range deps {
+			if d.PlatformKey == sec.key {
+				sec.deps = append(sec.deps, d)
+			}
+		}
+		out = append(out, sec)
+	}
+	return out
 }
 
 func timeMode(w plugin.WidgetRequest) (string, error) {
