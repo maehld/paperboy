@@ -907,8 +907,8 @@ func TestDeparturesShortCellIsTooSmall(t *testing.T) {
 	}
 }
 
-// A short list keeps its natural pitch and centers its block.
-func TestDeparturesShortBlockCenters(t *testing.T) {
+// A short list keeps its natural pitch and starts at the top of its area.
+func TestDeparturesShortBlockTopAligns(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = departureList(req.Now, 2)
 	w := plugin.WidgetRequest{Widget: "departures",
@@ -919,8 +919,8 @@ func TestDeparturesShortBlockCenters(t *testing.T) {
 		t.Fatal(err)
 	}
 	top, bottom := inkBounds(img)
-	if top < 0 || abs((top+bottom)/2-300) > 25 {
-		t.Errorf("short block spans %d..%d, want it centered", top, bottom)
+	if top < 8 || top > 8+design.RowPitch(28, 1) {
+		t.Errorf("short block starts at %d, want it at the top of the area", top)
 	}
 	if bottom-top > 4*design.RowPitch(28, 1) {
 		t.Errorf("short block spans %d px, want the natural pitch", bottom-top)
@@ -974,13 +974,6 @@ func TestDeparturesNarrowDestination(t *testing.T) {
 			t.Errorf("%s: drew nothing", locality)
 		}
 	}
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
 }
 
 // inkBottom is the last row with ink.

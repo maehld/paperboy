@@ -168,10 +168,31 @@ func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *im
 		return plugin.TooSmall(w)
 	}
 	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, locMode != "never", area.Dx())
-	if design.Rows(img, area, rows(names, useDelay), scale, opts) == 0 {
+	if drawTopRows(img, area, rows(names, useDelay), scale, opts) == 0 {
 		return plugin.TooSmall(w)
 	}
 	return nil
+}
+
+// drawTopRows draws the rows top-aligned at their natural pitch. A short block
+// keeps its natural pitch and starts at the top of area.
+func drawTopRows(dst *image.Paletted, area image.Rectangle, rows []design.Row, scale design.Scale, opts design.RowOptions) int {
+	if area.Empty() || len(rows) == 0 {
+		return 0
+	}
+	st, ok := design.MeasureRows(area, rows, scale, opts)
+	if !ok {
+		return 0
+	}
+	n := min(len(rows), max(area.Dy()/max(st.Pitch(), 1), 1))
+	rowH := max(min(area.Dy()/n, st.Pitch()), 1)
+	for i := range n {
+		box := image.Rect(area.Min.X, area.Min.Y+i*rowH, area.Max.X, area.Min.Y+(i+1)*rowH)
+		divider := (opts.Mode == design.RuleBetween && i > 0) ||
+			(opts.Mode == design.RuleHeadings && i > 0 && rows[i].Heading)
+		design.DrawRow(dst, box, rows[i], st, divider)
+	}
+	return n
 }
 
 type departureItem struct {
