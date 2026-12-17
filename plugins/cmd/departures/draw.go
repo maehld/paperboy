@@ -13,9 +13,16 @@ import (
 )
 
 func (p *departures) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	if w.Widget != "departures" {
-		return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
+	switch w.Widget {
+	case "departures":
+		return p.renderDepartures(req, w, img)
+	case "next":
+		return p.renderNext(req, w, img)
 	}
+	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
+}
+
+func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	mode, err := timeMode(w)
 	if err != nil {
 		return err
