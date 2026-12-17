@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Amends: [ADR 0224](0224-remove-widget-actions.md) points 5 and 7
+- Amends: [ADR 0161](0161-home-syncs-and-the-menu-goes.md) points 1 and 3, [ADR 0224](0224-remove-widget-actions.md) points 5, 6 and 7, [ADR 0214](0214-a-queued-page-waits-for-the-next-sync.md) point 4
 - Answers: issue #726
 
 ## Context

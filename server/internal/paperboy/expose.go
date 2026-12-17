@@ -83,10 +83,8 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 					st.Expose = nil
 					dropQueuedPage(d, st, x.now, "expose")
 					confirmed = true
-					continue
 				}
 			}
-			deadline()
 			continue
 		}
 		if e.Type != "button" {

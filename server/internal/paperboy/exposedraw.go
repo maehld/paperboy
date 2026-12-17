@@ -90,15 +90,18 @@ func exposeMinTileWidth(p Profile) float64 {
 }
 
 // exposeGridCapacity returns how many columns and rows of minimum tiles fit
-// on the display. The bottom indicator band stays clear.
-func exposeGridCapacity(p Profile) (cols, rows int) {
+// on the display. reserveIndicator keeps the bottom indicator band clear.
+func exposeGridCapacity(p Profile, reserveIndicator bool) (cols, rows int) {
 	if p.Width < 2 || p.Height < 2 {
 		return 1, 1
 	}
 	margin, gap := exposeMargin(p), exposeGap(p)
 	titleH := exposeTitleHeight(p)
 	areaW := p.Width - 2*margin
-	areaH := p.Height - 2*margin - exposeIndicatorHeight(p)
+	areaH := p.Height - 2*margin
+	if reserveIndicator {
+		areaH -= exposeIndicatorHeight(p)
+	}
 	if areaW < 1 || areaH < 1 {
 		return 1, 1
 	}
@@ -124,8 +127,13 @@ func exposeLayout(p Profile, pages []string, selected string) exposeView {
 	if n == 0 || p.Width < 2 || p.Height < 2 {
 		return exposeView{}
 	}
-	maxCols, maxRows := exposeGridCapacity(p)
+	maxCols, maxRows := exposeGridCapacity(p, false)
 	capacity := maxCols * maxRows
+	reserveIndicator := n > capacity
+	if reserveIndicator {
+		maxCols, maxRows = exposeGridCapacity(p, true)
+		capacity = maxCols * maxRows
+	}
 	selIdx := slices.Index(pages, selected)
 	offset := 0
 	if selIdx >= 0 {
@@ -143,8 +151,12 @@ func exposeLayout(p Profile, pages []string, selected string) exposeView {
 		shown = pages
 	}
 	gridCols, gridRows := cols, rows
+	usedRows := (len(shown) + gridCols - 1) / gridCols
 	margin, gap := exposeMargin(p), exposeGap(p)
-	areaH := p.Height - exposeIndicatorHeight(p)
+	areaH := p.Height
+	if reserveIndicator {
+		areaH -= exposeIndicatorHeight(p)
+	}
 	if areaH < 1 {
 		areaH = p.Height
 	}
@@ -167,9 +179,10 @@ func exposeLayout(p Profile, pages []string, selected string) exposeView {
 	if tileW < 2 || tileH < 2 {
 		tileW, tileH = cellW, cellH
 	}
-	startY := (areaH - (gridRows*cellH + (gridRows-1)*gap)) / 2
+	gridH := usedRows*cellH + max(usedRows-1, 0)*gap
+	startY := (areaH - gridH) / 2
 	out := make([]exposeBox, 0, len(shown))
-	for row := 0; row < gridRows; row++ {
+	for row := 0; row < usedRows; row++ {
 		first := row * gridCols
 		if first >= len(shown) {
 			break
@@ -266,12 +279,14 @@ func (s *Server) lastRenderedPage(profile, name, device string, footer bool, lev
 		case len(tokens) == 0:
 			rank = 10 // shared render
 		case tokens[0] == device:
-			rank = 30 // this device's render
+			rank = 20 // this device's render
 		default:
 			continue // another device's render
 		}
 		if hasFooter == footer {
-			rank += 4
+			rank += 8
+		} else {
+			rank -= 8
 		}
 		if !message {
 			rank += 1

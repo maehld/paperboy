@@ -295,7 +295,6 @@ func (x *syncSession) apply() {
 		x.offer = s.offerFirmwareLocked(d, st, cfg, opt.firmware, volts, req.Battery != nil, now)
 	}
 
-	var holds []int
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
 	for _, e := range req.Events {
 		// A retried sync resends the same event IDs; anything at or below the
@@ -312,7 +311,6 @@ func (x *syncSession) apply() {
 		x.input = true
 		if e.Type == "button" {
 			x.buttons = append(x.buttons, e.Button)
-			holds = append(holds, e.HoldMS)
 		}
 	}
 

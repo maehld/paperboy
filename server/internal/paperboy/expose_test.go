@@ -300,9 +300,10 @@ func TestExposePagingFollowsSelection(t *testing.T) {
 	plan := "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht]\n"
 	s, dev, _ := exposeServer(t, false, plan)
 	displayPage(t, s, dev)
-	press(t, s, dev, buttonHome)
-	if view := exposeViewNow(t, s); view.viewports != 2 || view.page != 1 {
-		t.Fatalf("first window: %+v", view)
+	firstOut := press(t, s, dev, buttonHome)
+	first := exposeViewNow(t, s)
+	if first.viewports != 2 || first.page != 1 {
+		t.Fatalf("first window: %+v", first)
 	}
 	for i := 0; i < 5; i++ {
 		press(t, s, dev, buttonNext)
@@ -310,15 +311,31 @@ func TestExposePagingFollowsSelection(t *testing.T) {
 	if state := exposeStateOf(t, s); state == nil || state.Selected != "sechs" {
 		t.Fatalf("selection before the window edge: %+v", state)
 	}
-	if view := exposeViewNow(t, s); view.page != 1 {
-		t.Fatalf("the last tile of the window must stay in window one: %+v", view)
+	sameWindow := exposeViewNow(t, s)
+	if sameWindow.page != 1 {
+		t.Fatalf("the last tile of the window must stay in window one: %+v", sameWindow)
 	}
-	press(t, s, dev, buttonNext)
+	edge := press(t, s, dev, buttonNext)
 	if view := exposeViewNow(t, s); view.page != 2 {
 		t.Fatalf("crossing the edge must switch the window: %+v", view)
 	}
 	if state := exposeStateOf(t, s); state == nil || state.Selected != "sieben" {
 		t.Fatalf("selection in window two: %+v", state)
+	}
+	if pagePath(edge) == pagePath(firstOut) {
+		t.Fatal("the second window must draw a different image")
+	}
+	// The indicator sits in the bottom band: the current square is filled.
+	img := decodeImage(t, s, pagePath(edge))
+	bandY := s.config().Profiles["small"].Height - exposeIndicatorHeight(s.config().Profiles["small"])/2
+	black := 0
+	for x := 0; x < s.config().Profiles["small"].Width; x++ {
+		if r, _, _, _ := img.At(x, bandY).RGBA(); r == 0 {
+			black++
+		}
+	}
+	if black == 0 {
+		t.Fatal("the window indicator must be drawn")
 	}
 	press(t, s, dev, buttonPrevious)
 	if view := exposeViewNow(t, s); view.page != 1 {
@@ -443,6 +460,24 @@ func TestExposeConfirmDropsQueuedPage(t *testing.T) {
 	}
 }
 
+// TestExposeTapDropsQueuedPage checks that a choosing tap also drops a queued
+// page.
+func TestExposeTapDropsQueuedPage(t *testing.T) {
+	s, dev, now := exposeServer(t, true, exposePlan)
+	displayPage(t, s, dev)
+	s.mu.Lock()
+	s.state["AABBCCDDEE01"].PendingPage = &queuedPage{Name: "drei", At: *now, Until: now.Add(time.Hour)}
+	s.mu.Unlock()
+	press(t, s, dev, buttonHome)
+	out := tapExpose(t, s, dev, "zwei")
+	if !strings.Contains(pagePath(out), "/pages/small/zwei/") {
+		t.Fatalf("the tap must serve the chosen page: %q", pagePath(out))
+	}
+	if st := s.state["AABBCCDDEE01"]; st.PendingPage != nil {
+		t.Fatalf("the tap must drop the queued page: %+v", st.PendingPage)
+	}
+}
+
 // TestExposeNeedsVisiblePlanPage checks that a plan without a page for the
 // display type keeps the notice page.
 func TestExposeNeedsVisiblePlanPage(t *testing.T) {
@@ -559,6 +594,18 @@ func TestExposePreviewComesFromLastRender(t *testing.T) {
 	}
 	if img := s.lastRenderedPage("large", "page", "test", true, 4); img == nil || indexOf(img) != 3 {
 		t.Fatalf("the footer render must be found: %v", img)
+	}
+	// A shared render with the right bar position beats an own render with
+	// the wrong one.
+	s.mu.Lock()
+	s.rendered = map[string]*renderedPage{
+		"large/page":        shared,
+		"large/page/test":   own,
+		"large/page/footer": rp(base.Add(5*time.Hour), 0),
+	}
+	s.mu.Unlock()
+	if img := s.lastRenderedPage("large", "page", "test", true, 4); img == nil || indexOf(img) != 0 {
+		t.Fatalf("the shared footer render must beat the wrong own render: %v", img)
 	}
 	// Only another device's render is not used as a preview.
 	s.mu.Lock()

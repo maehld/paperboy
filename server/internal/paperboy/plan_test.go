@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1138,30 +1137,6 @@ func TestHomeKeepsATriggerPage(t *testing.T) {
 	// A sync without input pins the trigger again.
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
 		t.Fatalf("the timer must pin the trigger again: %q", got)
-	}
-}
-
-// TestPageRoles checks the button roles of one wake (ADR 0161).
-func TestPageRoles(t *testing.T) {
-	cases := []struct {
-		name    string
-		buttons []string
-		holds   []int
-		want    []string
-	}{
-		{"home never pages", []string{buttonHome}, []int{0}, nil},
-		{"long home never pages", []string{buttonHome}, []int{800}, nil},
-		{"next pages", []string{buttonNext}, []int{0}, []string{buttonNext}},
-		{"previous pages", []string{buttonPrevious}, []int{0}, []string{buttonPrevious}},
-		{"long next jumps to the last page", []string{buttonNext}, []int{800}, []string{roleLast}},
-		{"long previous jumps to the first page", []string{buttonPrevious}, []int{800}, []string{roleFirst}},
-		{"a hold below the threshold pages", []string{buttonNext}, []int{600}, []string{buttonNext}},
-		{"next and home", []string{buttonNext, buttonHome}, []int{0, 0}, []string{buttonNext}},
-	}
-	for _, c := range cases {
-		if got := pageRoles(c.buttons, c.holds); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
 	}
 }
 
