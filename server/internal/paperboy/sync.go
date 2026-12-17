@@ -329,11 +329,12 @@ func (x *syncSession) apply() {
 	expose := x.applyExpose(cfg, d, st, base)
 	x.exposeShow, x.exposePages, x.exposeSelected = expose.open, expose.pages, expose.selected
 	// Button input keeps the trigger decision and the alert quiet, even when
-	// home does not page (ADR 0158, 0161).
-	buttonInput := len(x.buttons) > 0
-	// A button pages, but home only syncs the served page (ADR 0161). A long
-	// next or previous jumps to the first page of the plan.
-	pageButtons := pageRoles(x.buttons, holds)
+	// home does not page (ADR 0158, 0161). A tap that confirms a page acts the
+	// same way.
+	buttonInput := len(x.buttons) > 0 || expose.confirmed
+	// A button pages; next and previous belong to the expose view while it is
+	// open. A long next or previous jumps to the first or last page.
+	pageButtons := expose.pageButtons
 	switch {
 	case x.critical: // the warning replaces all pages; buttons only show it again
 		// The cursor starts over when the pages return.
@@ -346,6 +347,11 @@ func (x *syncSession) apply() {
 			// cursor and trigger stay as they are until home confirms (ADR 0226).
 			peek := *st
 			planState = &peek
+			if len(pageButtons) > 0 {
+				// A page key before home opened the view changed the cursor; let
+				// the plan apply it, but keep the queued page waiting.
+				planState = st
+			}
 		}
 		x.choice = s.choosePlanPage(x.plan, cfg, d, planState, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false, !expose.open)
 		planDone()
@@ -353,6 +359,12 @@ func (x *syncSession) apply() {
 		x.choice.title, x.choice.text = cfg.texts().noPlan()
 	}
 	if expose.open && x.exposeSelected == "" && slices.Contains(base, x.choice.name) {
+		x.exposeSelected = x.choice.name
+		if st.Expose != nil {
+			st.Expose.Selected = x.exposeSelected
+		}
+	}
+	if expose.open && len(pageButtons) > 0 && slices.Contains(base, x.choice.name) {
 		x.exposeSelected = x.choice.name
 		if st.Expose != nil {
 			st.Expose.Selected = x.exposeSelected

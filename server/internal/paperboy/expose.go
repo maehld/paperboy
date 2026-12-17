@@ -1,15 +1,14 @@
 package paperboy
 
 import (
-	"image"
 	"slices"
 	"time"
 )
 
-// The expose view is a full-screen overview of the visible pages on a device
-// with a digitiser (ADR 0226). A short home opens it, a tap selects a tile, a
-// short home confirms the selection, and the session closes itself after the
-// input window.
+// The expose view is a full-screen overview of the visible pages (ADR 0226).
+// A short home opens it, a tap confirms a tile directly, next and previous
+// move the selection, a short home confirms the selection, and the session
+// closes itself after the input window.
 
 // exposeLifetime is how long the expose view waits for input. It matches the
 // firmware's input window after a button or touch.
@@ -26,20 +25,23 @@ type exposeState struct {
 // exposeOverlay is the outcome of the input handling of one sync before the
 // page is chosen.
 type exposeOverlay struct {
-	open     bool
-	pages    []string // visible pages of the plan at this moment
-	selected string
+	open        bool
+	pages       []string // all visible pages of the plan at this moment
+	selected    string
+	pageButtons []string // page roles for buttons that did not operate the view
+	confirmed   bool     // a tap confirmed a page; the plan must keep it like button input
 }
 
 // applyExpose folds the events of one wake into the expose session under the
-// state lock. Only image devices with touch enabled and a visible plan page can
-// open it; every other device keeps the plain home sync. It returns whether the
-// overlay must be rendered instead of the plan page.
+// state lock. Image devices with a plan and at least one visible page open it.
+// It returns whether the overlay must be rendered instead of the plan page,
+// the confirmed page, and the page buttons left for the plan.
 func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base []string) exposeOverlay {
-	eligible := cfg.touch(d, st.TouchReported) && !x.textDisplay && !x.critical && x.plan.plan != nil && len(base) > 0
+	eligible := !x.textDisplay && !x.critical && x.plan.plan != nil && len(base) > 0
+	touch := cfg.touch(d, st.TouchReported)
 	if st.Expose != nil {
 		// A timer, a power cycle, an expired deadline or a device that no
-		// longer qualifies closes the session without a tap.
+		// longer qualifies closes the session without input.
 		if !eligible || x.req.Reason == "expose" || x.req.Reason == "timer" ||
 			x.req.Reason == "powercycle" || !x.now.Before(st.Expose.Deadline) {
 			st.Expose = nil
@@ -47,24 +49,42 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 			st.Expose.Selected = ""
 		}
 	}
-	if !eligible && st.Expose == nil {
-		return exposeOverlay{}
+	var pageButtons []string
+	if !eligible {
+		st.Expose = nil
+		for _, e := range x.events {
+			if e.Type != "button" {
+				continue
+			}
+			if role, ok := buttonPageRole(e); ok {
+				pageButtons = append(pageButtons, role)
+			}
+		}
+		return exposeOverlay{pageButtons: pageButtons}
 	}
 	profile := cfg.Profiles[d.Profile]
-	boxes := exposeLayout(profile, base)
 	shown := st.Expose != nil && st.Expose.Screen != "" && x.req.Shown == st.Expose.Screen
 	deadline := func() {
 		if st.Expose != nil {
 			st.Expose.Deadline = x.now.Add(exposeLifetime)
 		}
 	}
+	confirmed := false
 	for _, e := range x.events {
 		if e.Type == "touch" {
-			if st.Expose == nil || !shown {
+			if st.Expose == nil || !touch {
 				continue
 			}
-			if box, ok := exposeHit(boxes, e.X, e.Y); ok {
-				st.Expose.Selected = box.page
+			if shown {
+				view := exposeLayout(profile, base, st.Expose.Selected)
+				if box, ok := exposeHit(view.boxes, e.X, e.Y); ok {
+					// A tap chooses the page directly, like the confirming home.
+					st.PageName = box.page
+					st.Expose = nil
+					dropQueuedPage(d, st, x.now, "expose")
+					confirmed = true
+					continue
+				}
 			}
 			deadline()
 			continue
@@ -72,22 +92,16 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 		if e.Type != "button" {
 			continue
 		}
-		if held(e.HoldMS) {
-			// A long home does nothing (ADR 0161). A long page key still
-			// pages and leaves the overlay.
-			if st.Expose != nil && (e.Button == buttonNext || e.Button == buttonPrevious) {
-				st.Expose = nil
-			}
-			continue
-		}
+		long := held(e.HoldMS)
 		switch e.Button {
 		case buttonHome:
+			if long {
+				continue // a long home does nothing
+			}
 			if st.Expose == nil {
-				if eligible {
-					st.Expose = &exposeState{
-						Selected: initialExposeSelection(st, base),
-						Deadline: x.now.Add(exposeLifetime),
-					}
+				st.Expose = &exposeState{
+					Selected: initialExposeSelection(st, base),
+					Deadline: x.now.Add(exposeLifetime),
 				}
 				continue
 			}
@@ -95,23 +109,79 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 				st.PageName = st.Expose.Selected
 			}
 			st.Expose = nil
-			// Confirming a page is a page choice: a queued page does not
-			// replace it on this sync.
 			dropQueuedPage(d, st, x.now, "expose")
-		case buttonNext, buttonPrevious:
-			if st.Expose != nil {
-				st.Expose = nil
+			confirmed = true
+		default:
+			role, ok := buttonPageRole(e)
+			if !ok {
+				continue
 			}
+			if st.Expose != nil {
+				// next and previous move the selection inside the view; a
+				// long press jumps to the first or last visible page.
+				switch {
+				case long && role == roleFirst:
+					st.Expose.Selected = base[0]
+				case long && role == roleLast:
+					st.Expose.Selected = base[len(base)-1]
+				case role == buttonNext:
+					st.Expose.Selected = moveExposeSelection(base, st.Expose.Selected, 1)
+				case role == buttonPrevious:
+					st.Expose.Selected = moveExposeSelection(base, st.Expose.Selected, -1)
+				}
+				deadline()
+				continue
+			}
+			pageButtons = append(pageButtons, role)
 		}
 	}
-	if st.Expose != nil && len(x.events) > 0 {
-		deadline()
-	}
-	if st.Expose == nil || !eligible || !x.now.Before(st.Expose.Deadline) {
+	if st.Expose != nil && !x.now.Before(st.Expose.Deadline) {
 		st.Expose = nil
-		return exposeOverlay{}
 	}
-	return exposeOverlay{open: true, pages: base, selected: st.Expose.Selected}
+	if st.Expose == nil {
+		return exposeOverlay{pageButtons: pageButtons, confirmed: confirmed}
+	}
+	return exposeOverlay{open: true, pages: base, selected: st.Expose.Selected,
+		pageButtons: pageButtons, confirmed: confirmed}
+}
+
+// buttonPageRole translates one page button event into the role that pages.
+// A home press and a long home have no page role.
+func buttonPageRole(e syncEvent) (string, bool) {
+	if e.Type != "button" {
+		return "", false
+	}
+	if held(e.HoldMS) {
+		switch e.Button {
+		case buttonPrevious:
+			return roleFirst, true
+		case buttonNext:
+			return roleLast, true
+		}
+		return "", false
+	}
+	switch e.Button {
+	case buttonNext, buttonPrevious:
+		return e.Button, true
+	}
+	return "", false
+}
+
+// moveExposeSelection moves the selection by step visible pages and wraps.
+// Without a selected visible page it starts at the first page for a forward
+// step and at the last page for a backward step.
+func moveExposeSelection(pages []string, selected string, step int) string {
+	if len(pages) == 0 {
+		return ""
+	}
+	idx := slices.Index(pages, selected)
+	if idx < 0 {
+		if step >= 0 {
+			return pages[0]
+		}
+		return pages[len(pages)-1]
+	}
+	return pages[(idx+step+len(pages))%len(pages)]
 }
 
 // initialExposeSelection picks the current page when it is one of the visible
@@ -125,16 +195,6 @@ func initialExposeSelection(st *deviceState, base []string) string {
 		return st.PageName
 	}
 	return ""
-}
-
-// exposeHit returns the tile under a page point.
-func exposeHit(boxes []exposeBox, x, y int) (exposeBox, bool) {
-	for _, box := range boxes {
-		if image.Pt(x, y).In(box.rect) {
-			return box, true
-		}
-	}
-	return exposeBox{}, false
 }
 
 // exposeWake names the one-shot wake that closes an open expose view.

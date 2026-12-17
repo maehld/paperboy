@@ -135,7 +135,7 @@ The page does not poll, so a preview list cannot change under the button that de
 - The session is a `deviceState` in memory, keyed by plan and display type. It has no device file, no MAC and no key. It has no entry under `state/devices/` and is absent from `/api/devices`.
 - The URL is the only configuration; an invalid value answers 400.
 - A click on the picture is a tap, and Paperboy logs the touch.
-- `touch=0` plays a device without a digitiser, so a click is no tap and no expose view opens ([ADR 0082](../adr/0082-menu-tap-controls-in-a-strip.md), [0226](../adr/0226-an-expose-view-on-touch-devices.md)). Without the parameter the browser plays a digitiser; Enter works as `home`.
+- `touch=0` plays a device without a digitiser, so a click is no tap ([ADR 0082](../adr/0082-menu-tap-controls-in-a-strip.md), [0226](../adr/0226-an-expose-view.md)). Enter or `home` still opens the expose view and the page keys move the selection. Without the parameter the browser plays a digitiser.
 - The answer adds a `debug` object with trigger, page and error for the line below the display.
 - The images come from `/ui/virtual/pages/…` and `/ui/virtual/hints/…`, which serve what the device routes serve, because a browser has no device key ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md)).
 - A text display paints one character per slot in the same LCD module as the editor board, with the vendored pixel font ([ADR 0116](../adr/0116-a-pixel-font-for-text-previews.md)). The 20 × 4 and 16 × 2 grids do not reflow.
