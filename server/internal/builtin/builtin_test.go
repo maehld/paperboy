@@ -176,7 +176,7 @@ func TestTooSmallCell(t *testing.T) {
 	req := &plugin.Request{Language: "de"}
 	w := plugin.WidgetRequest{Layout: plugin.Layout{Cell: plugin.CellSize{Width: 10, Height: 10}, PaddingPx: 8, RulePx: 1, BodyPx: 16},
 		Args: map[string]any{"text": "x"}}
-	for _, name := range []string{"text", "status-bar", "clock", "logo"} {
+	for _, name := range []string{"text", "banner", "status-bar", "clock", "logo"} {
 		w.Widget = name
 		err := (Plugin{}).Render(req, w, render.NewCanvas(10, 10, 2))
 		if !errors.Is(err, plugin.ErrTooSmall) {

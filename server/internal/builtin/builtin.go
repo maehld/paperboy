@@ -1,7 +1,7 @@
 // Package builtin is Paperboy's own plugin "paperboy" (ADR 0049). It runs in
 // the Paperboy process and offers the widgets that need no data source: free
-// text, a clock, the Paperboy logo, readings, the device status of ADR 0115
-// and the fixed status bar of ADR 0168 and ADR 0195.
+// text, a banner, a clock, the Paperboy logo, readings, the device status of
+// ADR 0115 and the fixed status bar of ADR 0168 and ADR 0195.
 package builtin
 
 import (
@@ -106,6 +106,13 @@ func (Plugin) Describe() plugin.Description {
 					"size":  {Type: "float", Default: 0.5, Description: "text height as a fraction of the line height"},
 					"bold":  {Type: "bool", Default: false},
 				}},
+			{Widget: "banner", Title: "Banner", Kinds: image, Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}},
+				Args: map[string]plugin.Arg{
+					"emoji":    {Type: "string", Description: "large emoji above the title; unsupported sequences are removed"},
+					"title":    {Type: "string", Required: true, Description: "lines separated by \\n"},
+					"subtitle": {Type: "string", Description: "lines separated by \\n"},
+					"invert":   {Type: "bool", Default: false, Description: "white ink on a black cell"},
+				}},
 			{Widget: "clock", Title: "Clock", Kinds: image, Sizes: []plugin.Span{{Columns: 2, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
 					"format": {Type: "string", Default: "time", Description: "time, date, datetime or auto: the longest date form that fits plus the time", Enum: []any{"time", "date", "datetime", "auto"}},
@@ -170,6 +177,8 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 		return p.statusBar(req, w, img)
 	case "text":
 		return p.text(w, img)
+	case "banner":
+		return p.banner(req, w, img)
 	case "clock":
 		return p.clock(req, w, img)
 	case "logo":

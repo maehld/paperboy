@@ -130,7 +130,7 @@ func TestPluginsListsBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(out.Plugins) != 1 || out.Plugins[0].Name != "paperboy" || out.Plugins[0].Description == nil ||
-		len(out.Plugins[0].Description.Widgets) != 6 {
+		len(out.Plugins[0].Description.Widgets) != 7 {
 		t.Fatalf("plugins: %s", rec.Body)
 	}
 	// The status bar is internal chrome; the old header and title widgets are gone.

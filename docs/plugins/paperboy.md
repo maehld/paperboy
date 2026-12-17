@@ -10,6 +10,14 @@ gauges and the room as large values:
 
 ![The status page](../images/plugins/paperboy/page-status.png)
 
+The example page `geburtstag` with the banner filling the panel:
+
+![The birthday page](../images/plugins/paperboy/page-geburtstag.png)
+
+| `banner` |
+|---|
+| ![banner](../images/plugins/paperboy/banner.png) |
+
 | `battery` | `device-status` | `reading` |
 |---|---|---|
 | ![battery](../images/plugins/paperboy/battery.png) | ![device-status](../images/plugins/paperboy/device-status.png) | ![reading](../images/plugins/paperboy/reading.png) |
@@ -109,10 +117,12 @@ Regenerate the images with `./scripts/status-bar-shots.sh`.
 - `device-status`: one row per device with battery, estimated runtime and the time since the last contact. Args: `devices` (ids; default the device that shows the page), `battery`, `runtime` and `seen` (each `bool`, default `true`). A device that is overdue carries `!`; a device that never contacted Paperboy or has no device file carries `?`. The stalest device comes first.
 - `reading`: one measured value of a device, for example the room temperature. Args: `name` (`temperature` or `humidity`, default `temperature`; the keys of the reading catalog), `device` (id; default the device that shows the page), `label` (default `false`: the catalog title above the value, e.g. „Temperatur“), `unit` (default `true`), `age` (default `true`: the time since the measurement in the caption once it is older than an hour) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1`, `3x1` and `3x2`; a short cell drops the label before the value. The number and the label follow the page language, so a German page writes „21,5 °C“. A device without the reading shows „keine Messung“ in its cell ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
 - `text`: fixed text. Args: `text` (with `\n` for line breaks; a real line break works too, and one trailing line break adds no empty line), `align` (`left`, `center` or `right`, default `center`), `size`, `bold`.
+- `banner`: a full-cell banner with an optional large `emoji`, a required `title` and an optional `subtitle`. Each text takes `\n` for line breaks. The title uses the `Hero` role and the subtitle the `Title` role of the display scale. Both shrink when the cell is too narrow or short. The emoji is cleaned like every text and fits its ink to the room above the text. An unsupported emoji disappears. `invert` (`bool`, default `false`) draws white ink on a black cell ([ADR 0227](../adr/0227-a-banner-widget-for-large-emoji.md)). Image displays only.
 - `clock`: the current time. Args: `format` (`time`, `date`, `datetime` or `auto`, default `time`) and `align` (`left`, `center` or `right`, default `center`). `auto` takes the longest date form that fits and adds the time; it fits the status bar.
 - `logo`: the Paperboy mark — the page of four by three cells with one cell drawn and the top-right corner turned down ([docs/logo](../logo/README.md)) — centered in the cell and as large as the cell allows. Arg `wordmark` (default `false`) adds the wordmark in Go Mono Bold, so the cell shows the lockup. Image displays only.
 
 ```yaml
+- { at: [0, 0], span: [6, 8], widget: paperboy/banner, args: { emoji: "🎂", title: "Happy Birthday", subtitle: "Anna" } }
 - { at: [0, 0], span: [4, 3], widget: paperboy/logo, args: { wordmark: true } }
 - { at: [0, 1], span: [6, 2], widget: paperboy/device-status }
 - { at: [0, 3], span: [6, 2], widget: paperboy/device-status, args: { devices: [wohnzimmer, flur] } }
