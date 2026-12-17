@@ -39,6 +39,7 @@ type servedPage struct {
 	statusBar bool             // the image contains the status bar, also when the page hides it
 	stale     []string         // widgets that answered from an older result
 	err       error            // render error that turned the page into a notice
+	expose    bool             // the full-screen expose view (ADR 0226)
 }
 
 // renderedPage is a page template rendered for one profile and page.
@@ -739,8 +740,9 @@ func (s *Server) announceSkippedLocked(d *Device, r planResolution) {
 // waits for the next sync (ADR 0161). timed marks a timed refresh, which is
 // when a trigger with alert: refresh alerts again (ADR 0131). Button input
 // keeps the trigger decision; next and previous page the extended list, a long
-// press jumps to its first or last page (ADR 0158, 0170).
-func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, quiet bool) planChoice {
+// press jumps to its first or last page (ADR 0158, 0170). takeQueue is false
+// while the expose view is open, so a queued page waits for the next sync.
+func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, quiet, takeQueue bool) planChoice {
 	p, err := res.plan, res.err
 	if p == nil {
 		if !quiet {
@@ -851,7 +853,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	// cycle applies it after the rotation step above. The page is served
 	// once; the cursor stays on the rotation, so the next sync returns to
 	// the plan. The text poll peeks with quiet and leaves it queued.
-	if !quiet {
+	if !quiet && takeQueue {
 		switch {
 		case len(buttons) > 0:
 			dropQueuedPage(d, st, now, "page button")

@@ -10,12 +10,16 @@ func TestWakeDaysCountAndCondense(t *testing.T) {
 	start := time.Date(2026, time.October, 1, 10, 0, 0, 0, time.UTC)
 	recordWake(st, "timer", true, start, time.UTC)
 	recordWake(st, "button", false, start.Add(time.Minute), time.UTC)
+	recordWake(st, "expose", false, start.Add(2*time.Minute), time.UTC)
 	if len(st.WakeDays) != 1 {
 		t.Fatalf("days: %+v", st.WakeDays)
 	}
 	day := st.WakeDays[0]
-	if day.Wakes != 2 || day.Redraws != 1 || day.Reasons["timer"] != 1 || day.Reasons["button"] != 1 {
+	if day.Wakes != 3 || day.Redraws != 1 || day.Reasons["timer"] != 1 || day.Reasons["button"] != 1 || day.Reasons["expose"] != 1 {
 		t.Fatalf("day: %+v", day)
+	}
+	if day.Reasons["other"] != 0 {
+		t.Fatalf("the expose wake must not fall back to other: %+v", day.Reasons)
 	}
 
 	// Forty days later the old day leaves the month window and folds into its
@@ -29,8 +33,8 @@ func TestWakeDaysCountAndCondense(t *testing.T) {
 		t.Fatalf("months: %+v", st.WakeMonths)
 	}
 	month := st.WakeMonths[0]
-	if month.Month != "2026-10" || month.Wakes != 2 || month.Redraws != 1 ||
-		month.Reasons["timer"] != 1 || month.Reasons["button"] != 1 {
+	if month.Month != "2026-10" || month.Wakes != 3 || month.Redraws != 1 ||
+		month.Reasons["timer"] != 1 || month.Reasons["button"] != 1 || month.Reasons["expose"] != 1 {
 		t.Fatalf("month: %+v", month)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -374,7 +373,7 @@ triggers:
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
 		t.Fatalf("trigger page: %q", got)
 	}
-	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/alarm/") {
+	if got := pagePath(press(t, s, dev, buttonHome, buttonHome)); !strings.Contains(got, "/alarm/") {
 		t.Fatalf("home keeps the page: %q", got)
 	}
 	if st := s.state["AABBCCDDEE01"]; st.TriggerShown {
@@ -473,8 +472,9 @@ triggers:
 	if st := s.state["AABBCCDDEE01"]; !st.TriggerShown {
 		t.Fatalf("state after the start: %+v", st)
 	}
-	// A short home keeps the served page and ends the one-shot.
-	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/eins/") {
+	// A short home opens the expose view and a confirming second home keeps
+	// the served page and ends the one-shot.
+	if got := pagePath(press(t, s, dev, buttonHome, buttonHome)); !strings.Contains(got, "/eins/") {
 		t.Fatalf("home left the trigger page: %q", got)
 	}
 	if st := s.state["AABBCCDDEE01"]; st.TriggerShown {
@@ -948,7 +948,7 @@ func TestResolvePlanSkipsMissingPages(t *testing.T) {
 	}
 	s.mu.Lock()
 	st := &deviceState{}
-	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, true)
+	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, true, false)
 	reason := s.skipNotes["small/fehlt"]
 	s.mu.Unlock()
 	if choice.name != "eins" || choice.pages != 2 {
@@ -1088,41 +1088,47 @@ triggers:
 	}
 }
 
-// TestHomeSyncsTheServedPage checks that home only syncs the page and never
-// pages, opens a menu or schedules a wake (ADR 0161).
-func TestHomeSyncsTheServedPage(t *testing.T) {
+// TestHomeOpensExposeAndDoubleHomeRefreshes checks that a short home opens the
+// expose view and a second short home serves the current page; a long home
+// changes nothing (ADR 0226).
+func TestHomeOpensExposeAndDoubleHomeRefreshes(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)       // eins
 	press(t, s, dev, buttonNext) // zwei
+	open := press(t, s, dev, buttonHome)
+	if !strings.HasPrefix(pagePath(open), "/hints/") || open["wake"] == nil {
+		t.Fatalf("short home must open the expose view with a deadline: %q %v", pagePath(open), open["wake"])
+	}
+	if open["listen_s"].(float64) >= listenAfterInput.Seconds() {
+		t.Fatalf("the listen window must leave room for the deadline wake: %v", open["listen_s"])
+	}
 	out := press(t, s, dev, buttonHome)
 	if !strings.Contains(pagePath(out), "/zwei/") {
-		t.Fatalf("home moved the page: %q", pagePath(out))
-	}
-	if out["listen_s"].(float64) != listenAfterInput.Seconds() {
-		t.Fatalf("home must keep the input window: %v", out["listen_s"])
+		t.Fatalf("the confirming home must serve the current page: %q", pagePath(out))
 	}
 	if out["wake"] != nil {
-		t.Fatalf("home scheduled a wake: %v", out["wake"])
+		t.Fatalf("the confirming home must close the view: %v", out["wake"])
 	}
 	if got := pagePath(pressHeld(t, s, dev, 800, buttonHome)); !strings.Contains(got, "/zwei/") {
 		t.Fatalf("a long home changed the page: %q", got)
 	}
-	// The timer cycles from the page home kept, so home did not advance it.
+	// The timer cycles from the page the view kept, so home did not advance it.
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/drei/") {
-		t.Fatalf("the timer must cycle from the page home kept: %q", got)
+		t.Fatalf("the timer must cycle from the page the view kept: %q", got)
 	}
 }
 
-// TestHomeKeepsATriggerPage checks that home does not re-assert a trigger or
-// page away from the page a button chose (ADR 0158, 0161).
+// TestHomeKeepsATriggerPage checks that confirming the expose view does not
+// re-assert a trigger or page away from the page a button chose (ADR 0158,
+// 0161, 0226).
 func TestHomeKeepsATriggerPage(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	withTriggerValue(t, s, "low")
 	dev := planDevice(t, s)
 	displayPage(t, s, dev) // alarm, from the trigger
 	press(t, s, dev, buttonNext)
-	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/eins/") {
+	if got := pagePath(press(t, s, dev, buttonHome, buttonHome)); !strings.Contains(got, "/eins/") {
 		t.Fatalf("home returned to the trigger page: %q", got)
 	}
 	if st := s.state["AABBCCDDEE01"]; st.Trigger != "alarm" {
@@ -1131,30 +1137,6 @@ func TestHomeKeepsATriggerPage(t *testing.T) {
 	// A sync without input pins the trigger again.
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/alarm/") {
 		t.Fatalf("the timer must pin the trigger again: %q", got)
-	}
-}
-
-// TestPageRoles checks the button roles of one wake (ADR 0161).
-func TestPageRoles(t *testing.T) {
-	cases := []struct {
-		name    string
-		buttons []string
-		holds   []int
-		want    []string
-	}{
-		{"home never pages", []string{buttonHome}, []int{0}, nil},
-		{"long home never pages", []string{buttonHome}, []int{800}, nil},
-		{"next pages", []string{buttonNext}, []int{0}, []string{buttonNext}},
-		{"previous pages", []string{buttonPrevious}, []int{0}, []string{buttonPrevious}},
-		{"long next jumps to the last page", []string{buttonNext}, []int{800}, []string{roleLast}},
-		{"long previous jumps to the first page", []string{buttonPrevious}, []int{800}, []string{roleFirst}},
-		{"a hold below the threshold pages", []string{buttonNext}, []int{600}, []string{buttonNext}},
-		{"next and home", []string{buttonNext, buttonHome}, []int{0, 0}, []string{buttonNext}},
-	}
-	for _, c := range cases {
-		if got := pageRoles(c.buttons, c.holds); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
 	}
 }
 

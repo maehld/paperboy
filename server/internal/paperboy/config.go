@@ -112,8 +112,8 @@ type Device struct {
 	FirmwarePin string
 	Power       string // auto, battery or mains; empty = the display type's (ADR 0051)
 	// Touch marks whether the device has a digitiser. Empty = use what the
-	// firmware reported (ADR 0082). Paperboy keeps the property for a later
-	// input feature.
+	// firmware reported (ADR 0082). A tap chooses a tile in the expose view
+	// (ADR 0226).
 	Touch *bool
 	// AlertMethods lists the methods an alert may use: beep, blink or both
 	// (ADR 0132). nil or an empty list keeps the device silent.

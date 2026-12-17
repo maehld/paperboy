@@ -150,15 +150,29 @@ type syncResponse struct {
 	Beep     bool           `json:"beep,omitempty"`
 	Blink    bool           `json:"blink,omitempty"`
 	Firmware *firmwareOffer `json:"firmware"` // update offer (ADR 0043); null when none
+	// Wake names the reason of the next wake and how long to sleep until then
+	// (ADR 0064). It overrides refresh_s for exactly one sleep. The expose view
+	// asks for it at its deadline (ADR 0226).
+	Wake *syncWake `json:"wake,omitempty"`
 }
+
+// syncWake is a one-shot wake instruction. The firmware keeps the mechanism of
+// ADR 0064; the expose view uses it with reason expose (ADR 0226).
+type syncWake struct {
+	Reason string `json:"reason"`  // expose, or an old menu, result or action
+	AfterS int    `json:"after_s"` // seconds until the wake
+}
+
+// wakeReasonExpose is the one-shot wake that closes an open expose view.
+const wakeReasonExpose = "expose"
 
 // validate checks the parts of a sync that change device state; anything the
 // firmware gets wrong is answered with 400 instead of being guessed.
 func (r *syncRequest) validate() error {
 	switch r.Reason {
-	case "timer", "button", "touch", "powercycle", "menu", "result", "action":
+	case "timer", "button", "touch", "powercycle", "menu", "result", "action", wakeReasonExpose:
 	default:
-		return fmt.Errorf("reason %q: expected timer, button, touch, powercycle, menu, result or action", r.Reason)
+		return fmt.Errorf("reason %q: expected timer, button, touch, powercycle, menu, result, action or expose", r.Reason)
 	}
 	for i, e := range r.Events {
 		if e.ID < 0 {
@@ -627,7 +641,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 		// stored by the next sync. The copy also keeps a queued manual alert,
 		// because only a sync consumes one (ADR 0142).
 		peek := *st
-		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, true)
+		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, true, false)
 	default:
 		choice.title, choice.text = cfg.texts().noPlan()
 	}

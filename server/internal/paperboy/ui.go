@@ -720,6 +720,8 @@ func contentText(st deviceState) string {
 		return st.LastPage
 	case st.LastPageKind == "notice":
 		return "notice"
+	case st.LastPageKind == "expose":
+		return "expose"
 	case st.LastPageKind == "battery":
 		return "battery warning"
 	}

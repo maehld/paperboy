@@ -25,6 +25,8 @@ type deviceState struct {
 	// PageBeforeTrigger is the page the trigger displaced, for on_refresh:
 	// current when the trigger page leaves the list again (ADR 0158).
 	PageBeforeTrigger string `json:"page_before_trigger,omitempty"`
+	// Expose holds an open expose view (ADR 0226).
+	Expose *exposeState `json:"expose,omitempty"`
 	// TriggerShown marks a show: once trigger whose page waits for its restore
 	// on the next sync without a button role (ADR 0200).
 	TriggerShown    bool      `json:"trigger_shown,omitempty"`
@@ -81,7 +83,7 @@ type deviceState struct {
 	// What the device was last pointed at; set after rendering, so a failed
 	// render shows up as a notice instead of a page that was never drawn.
 	LastPage     string    `json:"last_page,omitempty"`      // page template; empty for a notice or the battery warning
-	LastPageKind string    `json:"last_page_kind,omitempty"` // "page", "notice" or "battery"
+	LastPageKind string    `json:"last_page_kind,omitempty"` // "page", "notice", "battery" or "expose"
 	LastPageHash string    `json:"last_page_hash,omitempty"` // content hash, the same as the sync response's image hash
 	LastPagePath string    `json:"last_page_path,omitempty"` // image path of the last page, for a stale answer
 	LastPages    int       `json:"last_pages,omitempty"`     // pages in the active rule, 0 when unknown
