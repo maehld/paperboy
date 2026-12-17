@@ -56,6 +56,8 @@ The arg `limit` caps the entries shown; `0` (default) shows all that fit. It
 does not force a row count or a size; the list lays out the entries it shows.
 The former `count` is now `limit`.
 
+The arg `direction` selects one or more derived directions of the stop. It is a multi-select list of the direction descriptions. An empty value shows all directions. The plugin groups the departures by platform. Each group gets a description from the locality that only this group serves and that lies farthest from the stop. The plugin appends the 8-sector compass direction in short form (`N`, `NO`, `O`, `SO`, `S`, `SW`, `W`, `NW`). Without a unique locality, or with only one platform, the description is the stop name. The departures keep one merged time order unless `groups: true` is set. Then each selected direction gets a section with its description as heading. With `header: true` the header shows the stop name. A single selected direction without `groups` follows it after `·`.
+
 The widget is for image displays. Each line shows the line number, the destination, the minutes until departure (a clock time from one hour on; `time`: `auto` (default), `minutes` or `clock`) and the delay as `+N`. Cancelled trips are struck through with „Ausfall“. `header: true` adds the stop name.
 
 EFA names stops and destinations `<town>, <stop>` (e.g. „Bielefeld, Sieker“). The arg `locality_order` decides where the town sits, both in the header and in the destinations:
@@ -82,7 +84,7 @@ On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-
 
 ## Values
 
-A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop and the format like the widget's arguments: `stop` (one of the configured stops by name, default the first), `time`, `locality` and `locality_order`. Without `stop` they describe the first configured stop.
+A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, the direction and the format like the widget's arguments. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more derived direction descriptions. `time`, `locality` and `locality_order` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument.
 
 | Value | Type | Meaning |
 |---|---|---|
@@ -95,8 +97,9 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 The plugin reports a change when a departure, a delay or a cancellation changes
 at any stop.
 
-A direction is EFA's `transportation.destination.name`, the headsign of the
-trip; the API has no separate direction field. `directions` therefore filters
-on the destination.
+EFA has no separate direction field. The plugin requests the complete stop
+sequence (`includeCompleteStopSeq=1`) with every departure. It groups the
+departures by platform and derives the direction descriptions from the
+destination localities and coordinates ([ADR 0226](../adr/0226-derive-travel-directions-from-efa-stop-sequences.md)). The config key `directions` still filters on words in the destination name, including the locality.
 
 The Westfalenfahrplan publishes no terms of use for this interface. Keep the refresh moderate and check the terms of any other installation you point it at.

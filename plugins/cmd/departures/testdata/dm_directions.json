@@ -1,0 +1,209 @@
+{
+  "version": "11.0.6.72",
+  "systemMessages": [],
+  "locations": [
+    {
+      "id": "de:00000:1001",
+      "isGlobalId": true,
+      "name": "Beispielstadt, Marktplatz",
+      "disassembledName": "Marktplatz",
+      "coord": [50.0, 8.0],
+      "type": "stop",
+      "parent": {"id": "placeID:0:1", "name": "Beispielstadt", "type": "locality"}
+    }
+  ],
+  "stopEvents": [
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:35:00Z",
+      "departureTimeEstimated": "2026-11-07T11:35:00Z",
+      "location": {
+        "id": "de:00000:1001:0:1",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0001, 8.0001],
+        "properties": {"platform": "1", "platformName": "Gleis 1"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2001:0:1",
+          "name": "Nordstadt, Fern",
+          "type": "platform",
+          "coord": [51.2, 8.0],
+          "parent": {
+            "id": "de:00000:2001",
+            "name": "Nordstadt, Fern",
+            "type": "stop",
+            "parent": {"name": "Nordstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "1",
+        "disassembledName": "1",
+        "name": "Bus 1",
+        "destination": {"id": "2001", "name": "Nordstadt, Fern", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:36:00Z",
+      "departureTimeEstimated": "2026-11-07T11:36:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0002, 8.0002],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2003:0:1",
+          "name": "Südstadt, Fern",
+          "type": "platform",
+          "coord": [48.8, 8.0],
+          "parent": {
+            "id": "de:00000:2003",
+            "name": "Südstadt, Fern",
+            "type": "stop",
+            "parent": {"name": "Südstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "3",
+        "disassembledName": "3",
+        "name": "Bus 3",
+        "destination": {"id": "2003", "name": "Südstadt, Fern", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:40:00Z",
+      "departureTimeEstimated": "2026-11-07T11:40:00Z",
+      "location": {
+        "id": "de:00000:1001:0:1",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0001, 8.0001],
+        "properties": {"platform": "1", "platformName": "Gleis 1"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2005:0:1",
+          "name": "Gemeindeland, Weit",
+          "type": "platform",
+          "coord": [52.0, 8.0],
+          "parent": {
+            "id": "de:00000:2005",
+            "name": "Gemeindeland, Weit",
+            "type": "stop",
+            "parent": {"name": "Gemeindeland", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "1",
+        "disassembledName": "1",
+        "name": "Bus 1",
+        "destination": {"id": "2005", "name": "Gemeindeland, Weit", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:42:00Z",
+      "departureTimeEstimated": "2026-11-07T11:42:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0002, 8.0002],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2004:0:1",
+          "name": "Oststadt, Nah",
+          "type": "platform",
+          "coord": [50.0, 8.5],
+          "parent": {
+            "id": "de:00000:2004",
+            "name": "Oststadt, Nah",
+            "type": "stop",
+            "parent": {"name": "Oststadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "4",
+        "disassembledName": "4",
+        "name": "Bus 4",
+        "destination": {"id": "2004", "name": "Oststadt, Nah", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:45:00Z",
+      "departureTimeEstimated": "2026-11-07T11:45:00Z",
+      "location": {
+        "id": "de:00000:1001:0:1",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0001, 8.0001],
+        "properties": {"platform": "1", "platformName": "Gleis 1"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2002:0:1",
+          "name": "Mittelstadt, Nah",
+          "type": "platform",
+          "coord": [50.5, 8.0],
+          "parent": {
+            "id": "de:00000:2002",
+            "name": "Mittelstadt, Nah",
+            "type": "stop",
+            "parent": {"name": "Mittelstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "2",
+        "disassembledName": "2",
+        "name": "Bus 2",
+        "destination": {"id": "2002", "name": "Mittelstadt, Nah", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:50:00Z",
+      "departureTimeEstimated": "2026-11-07T11:50:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0002, 8.0002],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2005:0:1",
+          "name": "Gemeindeland, Weit",
+          "type": "platform",
+          "coord": [52.0, 8.0],
+          "parent": {
+            "id": "de:00000:2005",
+            "name": "Gemeindeland, Weit",
+            "type": "stop",
+            "parent": {"name": "Gemeindeland", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "3",
+        "disassembledName": "3",
+        "name": "Bus 3",
+        "destination": {"id": "2005", "name": "Gemeindeland, Weit", "type": "stop"}
+      }
+    }
+  ]
+}

@@ -77,29 +77,40 @@ type stop struct {
 	only     string // the stop without its locality, e.g. "Marktplatz"
 	locality string // the locality of the stop, e.g. "City"
 
-	data    []departure
-	err     error
-	lastLog string // last error written to stderr
+	data       []departure
+	coord      point
+	hasCoord   bool
+	directions []direction
+	err        error
+	lastLog    string // last error written to stderr
 }
 
 // stopView is one stop as a request shows it.
 type stopView struct {
-	list     []departure
-	err      error
-	loaded   bool // data arrived at least once
-	name     string
-	only     string
-	locality string
+	list       []departure // filtered and capped by max
+	all        []departure // filtered, without the max cap
+	directions []direction
+	dirs       []string // selected direction labels; empty means all
+	err        error
+	loaded     bool // data arrived at least once
+	name       string
+	only       string
+	locality   string
 }
 
 // departure is one stop event, already reduced to what the widget shows.
 type departure struct {
-	Line        string
-	Destination string
-	Planned     time.Time
-	Expected    time.Time // zero without real-time data
-	Cancelled   bool
-	Platform    string
+	Line                string
+	Destination         string
+	DestinationLocality string
+	DestinationCoord    point
+	HasDestinationCoord bool
+	Planned             time.Time
+	Expected            time.Time // zero without real-time data
+	Cancelled           bool
+	Platform            string
+	PlatformKey         string
+	PlatformName        string
 }
 
 // when is the time the vehicle really leaves.
@@ -145,6 +156,7 @@ func (p *departures) Describe() plugin.Description {
 	timeArg := valueArgs["time"]
 	localityArg := valueArgs["locality"]
 	orderArg := valueArgs["locality_order"]
+	dirArg := valueArgs["direction"]
 	return plugin.Description{
 		Title:   "Departures",
 		Version: version(),
@@ -153,8 +165,8 @@ func (p *departures) Describe() plugin.Description {
 			{Name: "stop", Title: "Stop", Type: plugin.ValueText, Args: map[string]plugin.Arg{"stop": stopArg}},
 			{Name: "departures", Title: "Departures", Type: plugin.ValueText, Args: valueArgs},
 			{Name: "next", Title: "Next departure", Type: plugin.ValueText, Args: valueArgs},
-			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: map[string]plugin.Arg{"stop": stopArg}},
-			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: map[string]plugin.Arg{"stop": stopArg}},
+			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}},
+			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}},
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 60,
@@ -166,6 +178,8 @@ func (p *departures) Describe() plugin.Description {
 					"time":           timeArg,
 					"locality":       localityArg,
 					"locality_order": orderArg,
+					"direction":      dirArg,
+					"groups":         {Type: "bool", Default: false, Description: "group the departures by platform with the direction descriptions as headings"},
 				}},
 		},
 	}
@@ -190,7 +204,57 @@ func (p *departures) valueArgs() map[string]plugin.Arg {
 			Enum: []any{"auto", "always", "never"}},
 		"locality_order": {Type: "string", Default: "after", Description: "where the locality sits: after the stop (\"Stop, City\"), before it (\"City, Stop\") or nowhere; for the header and the destinations",
 			Enum: []any{"after", "before", "none"}},
+		"direction": p.directionArg(),
 	}
+}
+
+// directionArg is the shared multi-select argument for the derived direction
+// descriptions. Before the first load it has no enum, so editors keep a text
+// field; loaded labels fill the choices like the calendar plugin does.
+func (p *departures) directionArg() plugin.Arg {
+	a := plugin.Arg{Type: "list", Description: "only these directions (platform groups); default all"}
+	if choices := p.directionChoices(); len(choices) > 0 {
+		a.Enum = choices
+	}
+	return a
+}
+
+// directionChoices lists the derived labels of all configured stops in stop
+// order. It waits for the first load when no direction is known yet.
+func (p *departures) directionChoices() []any {
+	p.mu.Lock()
+	ready := p.ready
+	var labels []string
+	seen := map[string]bool{}
+	add := func() {
+		for _, s := range p.stops {
+			for _, d := range s.directions {
+				if d.Label != "" && !seen[d.Label] {
+					seen[d.Label] = true
+					labels = append(labels, d.Label)
+				}
+			}
+		}
+	}
+	add()
+	p.mu.Unlock()
+	if len(labels) == 0 && ready != nil {
+		select {
+		case <-ready:
+		case <-time.After(10 * time.Second):
+		}
+		p.mu.Lock()
+		add()
+		p.mu.Unlock()
+	}
+	if len(labels) == 0 {
+		return nil
+	}
+	out := make([]any, len(labels))
+	for i, label := range labels {
+		out[i] = label
+	}
+	return out
 }
 
 func (p *departures) Configure(cfg plugin.Values, req *plugin.Request) error {
@@ -341,6 +405,11 @@ func (p *departures) poll(ctx context.Context, s *stop) {
 		return
 	}
 	s.data, s.err, s.lastLog = deps, nil, ""
+	name := s.name
+	if name == "" {
+		name = s.spec.Query
+	}
+	s.directions = deriveDirections(deps, s.coord, s.hasCoord, name)
 }
 
 // errorText names the stop when there is more than one.
@@ -368,9 +437,9 @@ func fingerprint(deps []departure) string {
 	return b.String()
 }
 
-// visible applies the line, direction and walking-time filters and the
-// maximum. Departures that already left are dropped.
-func (p *departures) visible(all []departure, now time.Time) []departure {
+// filtered applies the line, direction and walking-time filters. Departures
+// that already left are dropped.
+func (p *departures) filtered(all []departure, now time.Time) []departure {
 	var out []departure
 	for _, d := range all {
 		if d.when().Before(now.Add(-30 * time.Second)) {
@@ -387,6 +456,12 @@ func (p *departures) visible(all []departure, now time.Time) []departure {
 		}
 		out = append(out, d)
 	}
+	return out
+}
+
+// visible applies the filters and the maximum.
+func (p *departures) visible(all []departure, now time.Time) []departure {
+	out := p.filtered(all, now)
 	if len(out) > p.max {
 		out = out[:p.max]
 	}
@@ -450,11 +525,12 @@ func (p *departures) resolve(ctx context.Context, s *stop) (string, error) {
 }
 
 type location struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	DisassembledName string `json:"disassembledName"` // name without the locality, e.g. "Marktplatz"
-	Type             string `json:"type"`
-	Best             bool   `json:"isBest"`
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	DisassembledName string    `json:"disassembledName"` // name without the locality, e.g. "Marktplatz"
+	Coord            []float64 `json:"coord"`
+	Type             string    `json:"type"`
+	Best             bool      `json:"isBest"`
 	// Parent is the locality of a stop: {"name":"Bielefeld","type":"locality"}.
 	Parent struct {
 		Name string `json:"name"`
@@ -533,6 +609,7 @@ func (p *departures) fetch(ctx context.Context, s *stop) ([]departure, error) {
 		"outputFormat": {"rapidJSON"}, "coordOutputFormat": {"WGS84[dd.ddddd]"},
 		"type_dm": {"stop"}, "name_dm": {id}, "mode": {"direct"},
 		"useRealtime": {"1"}, "useProxFootSearch": {"0"}, "language": {"de"},
+		"depType": {"stopEvents"}, "includeCompleteStopSeq": {"1"},
 		"limit": {strconv.Itoa(max(p.max*3, 20))},
 	}
 	body, err := p.get(ctx, "/XML_DM_REQUEST", q)
@@ -551,8 +628,29 @@ func (p *departures) fetch(ctx context.Context, s *stop) ([]departure, error) {
 	if loc.Parent.Type == "locality" && loc.Parent.Name != "" {
 		s.locality = loc.Parent.Name
 	}
+	if pt, ok := pointFrom(loc.Coord); ok {
+		s.coord, s.hasCoord = pt, true
+	}
 	p.mu.Unlock()
 	return deps, nil
+}
+
+// sequenceStop is one entry of the complete stop sequence EFA returns with
+// includeCompleteStopSeq=1. The platform coordinate and the stop's locality
+// (parent.parent) name the destination.
+type sequenceStop struct {
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Coord  []float64 `json:"coord"`
+	Parent struct {
+		ID     string    `json:"id"`
+		Name   string    `json:"name"`
+		Coord  []float64 `json:"coord"`
+		Parent struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"parent"`
+	} `json:"parent"`
 }
 
 // stopEvent is the part of an XML_DM_REQUEST event the widget uses.
@@ -561,11 +659,18 @@ type stopEvent struct {
 	Planned        time.Time `json:"departureTimePlanned"`
 	Estimated      time.Time `json:"departureTimeEstimated"`
 	Location       struct {
+		ID     string    `json:"id"`
+		Coord  []float64 `json:"coord"`
+		Parent struct {
+			Name string `json:"name"`
+		} `json:"parent"`
 		Properties struct {
-			Platform string `json:"platform"`
+			Platform     string `json:"platform"`
+			PlatformName string `json:"platformName"`
 		} `json:"properties"`
 	} `json:"location"`
-	Transportation struct {
+	OnwardLocations []sequenceStop `json:"onwardLocations"`
+	Transportation  struct {
 		Number           string `json:"number"`
 		DisassembledName string `json:"disassembledName"`
 		Name             string `json:"name"`
@@ -603,8 +708,34 @@ func parseDepartures(body []byte) ([]departure, location, error) {
 		}
 		t := e.Transportation
 		line := firstNonEmpty(t.Number, t.DisassembledName, t.Name)
-		d := departure{Line: line, Destination: t.Destination.Name, Planned: e.Planned,
-			Expected: e.Estimated, Platform: e.Location.Properties.Platform}
+		platform := firstNonEmpty(e.Location.Properties.PlatformName, e.Location.Properties.Platform)
+		key := e.Location.ID
+		if key == "" && e.Location.Properties.Platform != "" {
+			key = "platform:" + e.Location.Properties.Platform
+		}
+		destName := t.Destination.Name
+		destLocality := ""
+		var destCoord point
+		hasDestCoord := false
+		if n := len(e.OnwardLocations); n > 0 {
+			last := e.OnwardLocations[n-1]
+			if destName == "" {
+				destName = last.Name
+			}
+			if pt, ok := pointFrom(last.Coord); ok {
+				destCoord, hasDestCoord = pt, true
+			} else if pt, ok := pointFrom(last.Parent.Coord); ok {
+				destCoord, hasDestCoord = pt, true
+			}
+			destLocality = strings.TrimSpace(last.Parent.Parent.Name)
+		}
+		if destLocality == "" {
+			destLocality = localityFromName(destName)
+		}
+		d := departure{Line: line, Destination: destName, DestinationLocality: destLocality,
+			DestinationCoord: destCoord, HasDestinationCoord: hasDestCoord,
+			Planned: e.Planned, Expected: e.Estimated, Platform: e.Location.Properties.Platform,
+			PlatformKey: key, PlatformName: platform}
 		for _, s := range e.RealtimeStatus {
 			if strings.Contains(strings.ToUpper(s), "CANCEL") {
 				d.Cancelled = true
@@ -629,6 +760,16 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
+// localityFromName falls back to EFA's "Town, Stop" spelling when the stop
+// sequence has no locality.
+func localityFromName(name string) string {
+	name = strings.TrimSpace(name)
+	if city, _, ok := strings.Cut(name, ", "); ok && city != "" {
+		return city
+	}
+	return name
+}
+
 func (p *departures) Prepare(req *plugin.Request) error {
 	select {
 	case <-p.ready:
@@ -647,19 +788,27 @@ func (p *departures) Prepare(req *plugin.Request) error {
 
 // view builds what one request shows of a stop; p.mu must be held.
 func (p *departures) view(s *stop, now time.Time) *stopView {
+	all := p.filtered(s.data, now)
+	list := all
+	if len(list) > p.max {
+		list = list[:p.max]
+	}
 	v := &stopView{
-		list:     p.visible(s.data, now),
-		err:      s.err,
-		loaded:   s.data != nil,
-		name:     s.name,
-		only:     s.only,
-		locality: s.locality,
+		list:       list,
+		all:        all,
+		directions: append([]direction(nil), s.directions...),
+		err:        s.err,
+		loaded:     s.data != nil,
+		name:       s.name,
+		only:       s.only,
+		locality:   s.locality,
 	}
 	v.fill(s.spec)
 	return v
 }
 
 // selected is the stop the widget picks, the first configured one by default.
+// It applies the direction argument to a request-local copy of the view.
 func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	name := w.Arg().String("stop", "")
 	if name == "" && len(p.stops) > 0 {
@@ -672,7 +821,31 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if v.err != nil && !v.loaded {
 		return nil, v.err
 	}
-	return v, nil
+	dirs, err := directionSelection(w, v.directions)
+	if err != nil {
+		return nil, err
+	}
+	out := *v
+	out.dirs = dirs
+	if len(dirs) > 0 {
+		keys := map[string]bool{}
+		for _, dir := range v.directions {
+			if slices.Contains(dirs, dir.Label) {
+				keys[dir.Key] = true
+			}
+		}
+		list := make([]departure, 0, len(v.all))
+		for _, d := range v.all {
+			if keys[d.PlatformKey] {
+				list = append(list, d)
+			}
+		}
+		if len(list) > p.max {
+			list = list[:p.max]
+		}
+		out.list = list
+	}
+	return &out, nil
 }
 
 // fill completes what EFA did not say: the name itself, the stop without its
