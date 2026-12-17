@@ -81,20 +81,30 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	}
 
 	times := make([]string, len(used))
-	delays := make([]string, len(used))
+	detailFull := make([]string, len(used))
+	detailBase := make([]string, len(used))
 	full := make([]string, len(used))
 	short := make([]string, len(used))
 	hasDelay := false
 	for i, d := range used {
 		times[i] = p.timeText(d, req.Now, mode)
-		if delay := delayText(d); delay != "" && !d.Cancelled {
-			delays[i] = delay
+		if v.target != nil {
+			if arr, ok := d.targetStop(*v.target); ok {
+				base := p.arrivalText(arr, d.Cancelled)
+				detailBase[i] = base
+				detailFull[i] = p.arrivalDetail(arr, d.Cancelled, true)
+				if detailFull[i] != base {
+					hasDelay = true
+				}
+			}
+		} else if delay := delayText(d); delay != "" && !d.Cancelled {
+			detailFull[i] = delay
 			hasDelay = true
 		}
 		full[i] = v.destination(d, locMode, order)
 		short[i] = v.destination(d, "always", order)
 	}
-	rows := func(names []string, withDelays bool) []design.Row {
+	rows := func(names, details []string) []design.Row {
 		out := make([]design.Row, len(items))
 		for i, item := range items {
 			if item.isHeading {
@@ -110,9 +120,9 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 				RightBold: true,
 				Strike:    d.Cancelled,
 			}
-			if withDelays && delays[item.dep] != "" {
-				row.RightDetail = delays[item.dep]
-				row.Alarm = true
+			if detail := details[item.dep]; detail != "" {
+				row.RightDetail = detail
+				row.Alarm = v.target == nil
 			}
 			out[i] = row
 		}
@@ -123,16 +133,20 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 		modeRule = design.RuleHeadings
 	}
 	opts := design.RowOptions{Rule: rule, Role: size, Mode: modeRule, Fixed: true}
-	withDelay, ok := design.MeasureRows(area, rows(full, true), scale, opts)
+	withDelay, ok := design.MeasureRows(area, rows(full, detailFull), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
 	}
-	withoutDelay, ok := design.MeasureRows(area, rows(full, false), scale, opts)
+	withoutDelay, ok := design.MeasureRows(area, rows(full, detailBase), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
 	}
 	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, locMode != "never", area.Dx())
-	if drawTopRows(img, area, rows(names, useDelay), scale, opts) == 0 {
+	details := detailBase
+	if useDelay {
+		details = detailFull
+	}
+	if drawTopRows(img, area, rows(names, details), scale, opts) == 0 {
 		return plugin.TooSmall(w)
 	}
 	return nil

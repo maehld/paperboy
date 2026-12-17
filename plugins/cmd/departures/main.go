@@ -53,7 +53,7 @@ var configKeys = map[string]plugin.Arg{
 	"backend":      {Type: "string", Default: "efa", Description: "data source; only efa (rapidJSON interface of an EFA installation) exists", Enum: []any{"efa"}},
 	"base":         {Type: "string", Default: defaultBase, Description: "EFA base URL, without /XML_DM_REQUEST"},
 	"stops":        {Type: "list", Required: true, Description: "the stops a widget can pick, as {name, stop} entries; a plain string uses itself as the name, and a name or ID is resolved once"},
-	"targets":      {Type: "list", Description: "optional destination stops for the target arg of the next widget, as {name, stop} entries like stops; resolved once"},
+	"targets":      {Type: "list", Description: "optional destination stops for the target arg of widgets and values, as {name, stop} entries like stops; resolved once"},
 	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
 	"directions":   {Type: "list", Description: "only destinations containing one of these words; default all"},
 	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
@@ -91,7 +91,8 @@ type stopView struct {
 	list       []departure // filtered and capped by max
 	all        []departure // filtered, without the max cap
 	directions []direction
-	dirs       []string // selected direction labels; empty means all
+	dirs       []string    // selected direction labels; empty means all
+	target     *targetStop // selected destination stop; nil means no target
 	err        error
 	loaded     bool // data arrived at least once
 	name       string
@@ -160,7 +161,9 @@ func (p *departures) Describe() plugin.Description {
 	localityArg := valueArgs["locality"]
 	orderArg := valueArgs["locality_order"]
 	dirArg := valueArgs["direction"]
+	targetArg := valueArgs["target"]
 	nextStopArg := p.nextStopArg()
+	arrivalArgs := map[string]plugin.Arg{"stop": stopArg, "direction": dirArg, "target": targetArg}
 	return plugin.Description{
 		Title:   "Departures",
 		Version: version(),
@@ -169,8 +172,10 @@ func (p *departures) Describe() plugin.Description {
 			{Name: "stop", Title: "Stop", Type: plugin.ValueText, Args: map[string]plugin.Arg{"stop": stopArg}},
 			{Name: "departures", Title: "Departures", Type: plugin.ValueText, Args: valueArgs},
 			{Name: "next", Title: "Next departure", Type: plugin.ValueText, Args: valueArgs},
-			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}},
-			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}},
+			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: arrivalArgs},
+			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: arrivalArgs},
+			{Name: "arrival-at", Title: "Arrival at target", Type: plugin.ValueTimestamp, Args: arrivalArgs},
+			{Name: "arrival-in", Title: "Arrival in", Type: plugin.ValueDuration, Args: arrivalArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 60,
@@ -184,6 +189,7 @@ func (p *departures) Describe() plugin.Description {
 					"locality_order": orderArg,
 					"direction":      dirArg,
 					"groups":         {Type: "bool", Default: false, Description: "group the departures by platform with the direction descriptions as headings"},
+					"target":         targetArg,
 				}},
 			{Widget: "next", Title: "Next departure", Kinds: []string{plugin.KindImage}, MinWidth: 160, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
@@ -216,9 +222,9 @@ func (p *departures) nextStopArg() plugin.Arg {
 	return a
 }
 
-// targetArg is the optional destination stop of the next widget.
+// targetArg is the optional destination stop of the widgets and values.
 func (p *departures) targetArg() plugin.Arg {
-	a := plugin.Arg{Type: "string", Default: "", Description: "configured target stop by name; empty shows the next departure instead of an arrival"}
+	a := plugin.Arg{Type: "string", Default: "", Description: "configured target stop by name; empty keeps all departures without an arrival"}
 	if len(p.targets) > 0 {
 		choices := make([]any, 0, len(p.targets)+1)
 		choices = append(choices, "")
@@ -251,6 +257,7 @@ func (p *departures) valueArgs() map[string]plugin.Arg {
 		"locality_order": {Type: "string", Default: "after", Description: "where the locality sits: after the stop (\"Stop, City\"), before it (\"City, Stop\") or nowhere; for the header and the destinations",
 			Enum: []any{"after", "before", "none"}},
 		"direction": p.directionArg(),
+		"target":    p.targetArg(),
 	}
 }
 
@@ -925,7 +932,9 @@ func (p *departures) view(s *stop, now time.Time) *stopView {
 }
 
 // selected is the stop the widget picks, the first configured one by default.
-// It applies the direction argument to a request-local copy of the view.
+// It applies the direction and target arguments to a request-local copy of the
+// view. A target keeps only departures whose route reaches it, before max caps
+// the list.
 func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	name := w.Arg().String("stop", "")
 	if name == "" && len(p.stops) > 0 {
@@ -942,9 +951,14 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if err != nil {
 		return nil, err
 	}
+	target, err := p.selectionTarget(w)
+	if err != nil {
+		return nil, err
+	}
 	out := *v
 	out.dirs = dirs
-	if len(dirs) > 0 {
+	out.target = target
+	if len(dirs) > 0 || target != nil {
 		keys := map[string]bool{}
 		for _, dir := range v.directions {
 			if slices.Contains(dirs, dir.Label) {
@@ -953,9 +967,15 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 		}
 		list := make([]departure, 0, len(v.all))
 		for _, d := range v.all {
-			if keys[d.PlatformKey] {
-				list = append(list, d)
+			if len(dirs) > 0 && !keys[d.PlatformKey] {
+				continue
 			}
+			if target != nil {
+				if _, ok := d.targetStop(*target); !ok {
+					continue
+				}
+			}
+			list = append(list, d)
 		}
 		out.all = list
 		out.list = balancedDepartures(out.sections(list), p.max)

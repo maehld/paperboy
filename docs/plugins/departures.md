@@ -24,7 +24,7 @@ S 5 Zentralstation +
 | Key | Description |
 |---|---|
 | `stops` | Required: the stops a widget can pick, as `{name, stop}` entries. `stop` is a stop name (resolved once) or a stop ID like `de:00000:1001`, `name` is what the widget selects; a plain string entry uses itself as the name. Names must be unique |
-| `targets` | Optional destination stops for the `target` argument of `next`, as `{name, stop}` entries like `stops`. A name is resolved once through the stop finder; an ID needs no request. Names must be unique |
+| `targets` | Optional destination stops for the `target` argument of widgets and values, as `{name, stop}` entries like `stops`. A name is resolved once through the stop finder; an ID needs no request. Names must be unique |
 | `lines`, `directions` | Filters; `directions` matches words in the destination |
 | `max` | Number of departures the plugin keeps per stop, default 8 |
 | `refresh` | Default `60s`, at least `30s` |
@@ -61,6 +61,8 @@ The former `count` is now `limit`.
 
 The arg `direction` selects one or more derived directions of the stop. It is a multi-select list of the direction descriptions. An empty value shows all directions. The plugin groups the departures by platform. Each group gets a description from the locality that only this group serves and that lies farthest from the stop. The plugin appends the 8-sector compass direction in short form (`N`, `NO`, `O`, `SO`, `S`, `SW`, `W`, `NW`). Without a unique locality, or with only one platform, the description is the stop name. The selection balances the departures across direction groups. Each group gets its next departure first when the rows allow. Remaining rows go to the earliest next departure across the groups. With fewer rows than groups, the groups with the earliest next departure come first. This applies to the merged list and to `groups: true`. The merged list keeps one time order. With `groups: true`, each selected direction gets a section with its description as heading. Each heading uses one row. All groups appear when a heading and one departure fit. The selection respects `limit`, `max` and the rows of the cell. With `header: true` the header shows the stop name. A single selected direction without `groups` follows it after `·`.
 
+The arg `target` picks one of the configured targets by name. The list keeps only departures whose complete stop sequence reaches that target. It matches the target's global stop id or numeric `stopId`. The target filter runs before `max` caps the list.
+
 The widget is for image displays. Each line shows the line number, the destination, the minutes until departure (a clock time from one hour on; `time`: `auto` (default), `minutes` or `clock`) and the delay as `+N`. Cancelled trips are struck through with „Ausfall“. `header: true` adds the stop name.
 
 EFA names stops and destinations `<town>, <stop>` (e.g. „Bielefeld, Sieker“). The arg `locality_order` decides where the town sits, both in the header and in the destinations:
@@ -84,6 +86,8 @@ The arg `locality` decides whether a destination shows its town at all:
 `locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
 On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-shared-list-row.md)). All rows use the display type's row size ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). The widget shows as many departures as fit; a short block keeps its natural pitch and aligns to the top. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
+
+With `target`, the right detail shows the arrival at the target as `an 14:52` (`at 14:52` in English). It is always a clock time. The arrival is `arrivalTimeEstimated` when present, else `arrivalTimePlanned`. A real arrival delay follows as `+3`. The right column keeps the departure time. The arrival delay drops first, then the town, and only then the destination ends with an ellipsis. A cancelled departure keeps its strike and the `Ausfall` mark, shows the planned arrival and no delay. Without `target` the list is unchanged.
 
 ## Widget `next`
 
@@ -114,11 +118,13 @@ The arrival is `arrivalTimeEstimated` when present, else `arrivalTimePlanned`. I
 `minutes` both are relative (`ab in 5 min · an in 20 min`). When the headsign
 differs from the target name, the hero shows it as the first detail line. The
 departure delay and the platform follow. A cancelled departure keeps the
-`Ausfall` note.
+`Ausfall` note and shows the planned arrival.
 
 ## Values
 
-A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, the direction and the format like the widget's arguments. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more derived direction descriptions. `time`, `locality` and `locality_order` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
+A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, the direction, the target and the format like the widget's arguments. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more derived direction descriptions. `target` picks one of the configured targets by name. `time`, `locality` and `locality_order` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
+
+With `target`, every value uses only departures whose route reaches the target. The `departures` and `next` values append the arrival as `an 14:52` and the arrival delay as `+3` when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the target and return `–` without a target or matching departure.
 
 | Value | Type | Meaning |
 |---|---|---|
@@ -127,6 +133,8 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `next` | text | line and destination of the next departure |
 | `next-at` | timestamp | time of the next departure |
 | `next-in` | duration | seconds until the next departure |
+| `arrival-at` | timestamp | time of arrival at the target of the next matching departure |
+| `arrival-in` | duration | seconds until the arrival at the target of the next matching departure |
 
 The plugin reports a change when a departure, a delay or a cancellation changes
 at any stop.
