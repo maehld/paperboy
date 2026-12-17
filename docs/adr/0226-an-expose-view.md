@@ -33,10 +33,11 @@ page in memory is therefore a good preview, even when it is old.
    title.
 
 3. **The grid uses the display size.** Paperboy places as many columns and
-   rows as fit tiles of at least seven base-text widths or about 0.9 inch at
-   the panel density. Pages that fit share one balanced grid, so three pages
-   share one row. More pages form windows of that capacity. The bottom of the
-   view carries one square per window, with the current window filled.
+   rows as fit tiles of at least six caption widths or about 0.8 inch at the
+   panel density. The caption uses the `Tiny` role (0.55 × base text). Pages
+   that fit share one balanced grid, so three pages share one row. More pages
+   form windows of that capacity. The bottom of the view carries one square
+   per window, with the current window filled.
 
 4. **Previews come from the last rendered page in memory.** Paperboy looks up
    the newest cached render of that page for the device and its status bar
@@ -74,8 +75,9 @@ page in memory is therefore a good preview, even when it is old.
    full-screen and has no status bar.
 
 9. **The view has one drawing.** Each tile is a framed preview with its title
-   below, without a box around the tile. The selected title strip is inverted.
-   Tiles use the display's palette and text scale.
+   below in the `Tiny` role, without a box around the tile. The selected title
+   strip is inverted. Tiles and captions use the display's palette; the
+   caption stays small because the operator stands at the touch display.
 
 10. **Swipe is a firmware step.** The firmware sends one tap per contact and
     drops later touch reports until the finger lifts. A swipe event needs
