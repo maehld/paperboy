@@ -52,9 +52,9 @@ func exposeBasePx(p Profile) float64 {
 	return base
 }
 
-// exposeTitlePx is the label size of a tile; it follows the display's title
-// role.
-func exposeTitlePx(p Profile) float64 { return exposeBasePx(p) * 1.25 }
+// exposeTitlePx is the label size of a tile. The caption is chrome for the
+// touch display, not page content: it uses the Tiny role.
+func exposeTitlePx(p Profile) float64 { return exposeBasePx(p) * 0.55 }
 
 // exposeTitleHeight is the height of the title strip of a tile.
 func exposeTitleHeight(p Profile) int {
@@ -78,11 +78,11 @@ func exposeMargin(p Profile) int { return max(min(p.Width, p.Height)/48, 2) }
 func exposeGap(p Profile) int    { return max(min(p.Width, p.Height)/72, 2) }
 
 // exposeMinTileWidth is the smallest tile width that still shows a readable
-// preview: seven base-text widths or about 0.9 inch at the panel density.
+// preview: six caption widths or about 0.8 inch at the panel density.
 func exposeMinTileWidth(p Profile) float64 {
-	minW := exposeBasePx(p) * 7
+	minW := exposeTitlePx(p) * 6
 	if p.PPI > 0 {
-		if physical := p.PPI * 0.9; physical > minW {
+		if physical := p.PPI * 0.8; physical > minW {
 			minW = physical
 		}
 	}

@@ -319,10 +319,10 @@ An image display with a plan shows the visible pages as tiles after a short
 `home` ([ADR 0226](../adr/0226-an-expose-view.md)). Paperboy draws the view, so
 every device looks the same:
 
-- the grid holds as many columns and rows as fit tiles of at least seven
-  base-text widths or about 0.9 inch; pages that fit share a balanced grid;
-- a tile is a framed preview with its title below, without a frame around the
-  tile;
+- the grid holds as many columns and rows as fit tiles of at least six
+  caption widths or about 0.8 inch; pages that fit share a balanced grid;
+- a tile is a framed preview with its title below in the `Tiny` role, without
+  a frame around the tile;
 - the selected title strip is inverted;
 - a page without a rendered preview shows a shaded frame and its title;
 - more pages than fit use windows of the same grid. A row of squares at the

@@ -24,6 +24,7 @@ func exposeServer(t *testing.T, touch bool, planYAML string) (*Server, *testDevi
 	titles := map[string]string{
 		"eins": "Eins", "zwei": "Zwei", "drei": "Drei", "vier": "Vier",
 		"fuenf": "Fuenf", "sechs": "Sechs", "sieben": "Sieben", "acht": "Acht",
+		"neun": "Neun", "zehn": "Zehn", "elf": "Elf", "zwoelf": "Zwoelf",
 		"alarm": "Alarm",
 	}
 	for name, title := range titles {
@@ -280,35 +281,45 @@ func TestExposeLayoutFillsTheWidth(t *testing.T) {
 	if three.cols != 3 || three.rows != 1 || three.viewports != 1 {
 		t.Fatalf("three pages must share one row: %+v", three)
 	}
-	eight := []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht"}
-	first := exposeLayout(p, eight, "eins")
-	if first.viewports != 2 || len(first.boxes) != first.capacity || first.page != 1 {
-		t.Fatalf("eight pages must page on 400x300: %+v", first)
+	// The Sticky at text scale 3.0 still holds four columns and two rows.
+	sticky := Profile{Width: 800, Height: 480, PPI: 236, Levels: 4, TextScale: 3}
+	stickyView := exposeLayout(sticky, []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht"}, "eins")
+	if stickyView.cols != 4 || stickyView.rows != 2 || stickyView.capacity != 8 || stickyView.viewports != 1 {
+		t.Fatalf("Sticky at text scale 3.0: %+v", stickyView)
 	}
-	second := exposeLayout(p, eight, "sieben")
-	if second.page != 2 || len(second.boxes) != 8-first.capacity || second.offset != first.capacity {
+	twelve := []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwoelf"}
+	first := exposeLayout(p, twelve, "eins")
+	if first.viewports != 2 || len(first.boxes) != first.capacity || first.page != 1 {
+		t.Fatalf("twelve pages must page on 400x300: %+v", first)
+	}
+	nextOfFirst := twelve[first.capacity]
+	second := exposeLayout(p, twelve, nextOfFirst)
+	if second.page != 2 || len(second.boxes) != 12-first.capacity || second.offset != first.capacity {
 		t.Fatalf("selected page must show its window: %+v", second)
 	}
-	if second.boxes[0].page != "sieben" {
-		t.Fatalf("second window starts at sieben: %+v", second.boxes)
+	if second.boxes[0].page != nextOfFirst {
+		t.Fatalf("second window starts at %s: %+v", nextOfFirst, second.boxes)
 	}
 }
 
 // TestExposePagingFollowsSelection checks that next and previous move through
 // the windows when the visible pages do not fit.
 func TestExposePagingFollowsSelection(t *testing.T) {
-	plan := "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht]\n"
+	plan := "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht, neun, zehn, elf, zwoelf]\n"
 	s, dev, _ := exposeServer(t, false, plan)
+	twelve := []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwoelf"}
 	displayPage(t, s, dev)
 	firstOut := press(t, s, dev, buttonHome)
 	first := exposeViewNow(t, s)
 	if first.viewports != 2 || first.page != 1 {
 		t.Fatalf("first window: %+v", first)
 	}
-	for i := 0; i < 5; i++ {
+	lastOfFirst := twelve[first.capacity-1]
+	nextOfFirst := twelve[first.capacity]
+	for i := 0; i < first.capacity-1; i++ {
 		press(t, s, dev, buttonNext)
 	}
-	if state := exposeStateOf(t, s); state == nil || state.Selected != "sechs" {
+	if state := exposeStateOf(t, s); state == nil || state.Selected != lastOfFirst {
 		t.Fatalf("selection before the window edge: %+v", state)
 	}
 	sameWindow := exposeViewNow(t, s)
@@ -319,7 +330,7 @@ func TestExposePagingFollowsSelection(t *testing.T) {
 	if view := exposeViewNow(t, s); view.page != 2 {
 		t.Fatalf("crossing the edge must switch the window: %+v", view)
 	}
-	if state := exposeStateOf(t, s); state == nil || state.Selected != "sieben" {
+	if state := exposeStateOf(t, s); state == nil || state.Selected != nextOfFirst {
 		t.Fatalf("selection in window two: %+v", state)
 	}
 	if pagePath(edge) == pagePath(firstOut) {
