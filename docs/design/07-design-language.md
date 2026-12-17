@@ -322,7 +322,8 @@ every device looks the same:
 - the grid holds as many columns and rows as fit tiles of at least six
   caption widths or about 0.8 inch; pages that fit share a balanced grid;
 - a tile is a framed preview with its title below in the `Tiny` role, without
-  a frame around the tile;
+  a frame around the tile; Paperboy caches each scaled preview per render and
+  tile size;
 - the selected title strip is inverted;
 - a page without a rendered preview shows a shaded frame and its title;
 - more pages than fit use windows of the same grid. A row of squares at the
