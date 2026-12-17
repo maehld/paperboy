@@ -25,6 +25,8 @@ type deviceState struct {
 	// PageBeforeTrigger is the page the trigger displaced, for on_refresh:
 	// current when the trigger page leaves the list again (ADR 0158).
 	PageBeforeTrigger string `json:"page_before_trigger,omitempty"`
+	// Expose holds an open expose view on a touch device (ADR 0226).
+	Expose *exposeState `json:"expose,omitempty"`
 	// TriggerShown marks a show: once trigger whose page waits for its restore
 	// on the next sync without a button role (ADR 0200).
 	TriggerShown    bool      `json:"trigger_shown,omitempty"`

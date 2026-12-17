@@ -150,7 +150,7 @@ power: mains            # optional, overrides the display type (E1001 on USB, AD
 rotation: 0             # optional, overrides the display type (ADR 0102)
 status_bar: footer     # optional: header (default) or footer (ADR 0195)
 firmware: v1.2.3        # optional: hold, or pin an image of this hardware (ADR 0188)
-touch: false            # optional: the device has a digitiser (ADR 0224)
+touch: false            # optional: the device has a digitiser and uses the expose view (ADR 0226)
 ```
 
 - `protocol` accepts only `paperboy` (the default): devices running the Paperboy firmware ([ADR 0042](adr/0042-device-protocol.md)). Paperboy rejects `trmnl` and `opendisplay` (both removed) and `text-http`/`image-http` (the device API replaced them, [ADR 0044](adr/0044-text-displays-on-the-device-api.md)).
@@ -160,6 +160,6 @@ touch: false            # optional: the device has a digitiser (ADR 0224)
 - Pages and notice pages go only to a device that identifies itself with its key ([ADR 0097](adr/0097-page-downloads-take-the-device-key.md)); the firmware sends it with the image download. A key only reaches pages of its own display type. The device card shows the last served image through the UI route `/api/devices/<id>/image`, which needs `ui.password` like the rest of the operator UI.
 - A display that registers without a key shows a six-character code on its panel. Press *Pair* in the device editor and type the code; the display takes its key within seconds while its setup screen is up ([ADR 0109](adr/0109-pair-a-display.md)). The display repeats its register, so no reset is needed. The code is valid for ten minutes and five attempts. A display that is forgotten with *Forget* pairs again.
 - `firmware` accepts `hold` or a version like `v1.2.3`. A version pins the image of the device's own hardware, so a newer image in `bin/firmware/` is not offered. An empty field offers the newest image. A pin whose image is missing offers nothing and logs a line ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)).
-- `touch` marks whether the device has a digitiser ([ADR 0224](adr/0224-remove-widget-actions.md)). Paperboy keeps the setting for later input features. If the key is absent, the value the firmware reported counts.
+- `touch` marks whether the device has a digitiser and enables the expose view ([ADR 0226](adr/0226-an-expose-view-on-touch-devices.md)). If the key is absent, the value the firmware reported counts.
 - `rotation: 0|90|180|270` overrides the rotation of the display type for one mounting ([ADR 0102](adr/0102-rotate-pages-onto-the-panel.md)): the same `sticky-portrait` type serves a panel that hangs the other way up with `rotation: 270` on its device file. Absent inherits the display type's value; text displays reject a rotation. The firmware applies it while painting and maps touches into the same page, so a tap lands on the point it shows.
 - `status_bar: header|footer` places the display type's status bar above or below the grid ([ADR 0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). `header` is the default. A text display has no status bar. The old `status_line` key stays readable.

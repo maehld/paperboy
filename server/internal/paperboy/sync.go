@@ -3,6 +3,7 @@ package paperboy
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ type syncSession struct {
 	critical                          bool
 	stale                             bool
 	offer                             *firmwareOffer
+	events                            []syncEvent
 	buttons                           []string
 	input                             bool
 	textDisplay                       bool
@@ -40,6 +42,10 @@ type syncSession struct {
 	choice                            planChoice
 	alert                             bool
 	alertSource                       string
+	exposeShow                        bool
+	exposePages                       []string
+	exposeSelected                    string
+	wake                              *syncWake
 
 	served               servedPage
 	refresh              time.Duration
@@ -302,6 +308,7 @@ func (x *syncSession) apply() {
 			}
 			st.LastEventID = e.ID
 		}
+		x.events = append(x.events, e)
 		x.input = true
 		if e.Type == "button" {
 			x.buttons = append(x.buttons, e.Button)
@@ -312,6 +319,15 @@ func (x *syncSession) apply() {
 	x.power = cfg.power(d, st.ReportedPower)
 	x.floor = cfg.minRefresh(d, st.ReportedPower)
 	x.textDisplay = cfg.Profiles[d.Profile].text()
+	// The expose view belongs to the visible pages of the plan at this moment
+	// (ADR 0226). The input handling runs under the state lock like the page
+	// cursor.
+	var base []string
+	if x.plan.plan != nil {
+		base = x.plan.effective("", now)
+	}
+	expose := x.applyExpose(cfg, d, st, base)
+	x.exposeShow, x.exposePages, x.exposeSelected = expose.open, expose.pages, expose.selected
 	// Button input keeps the trigger decision and the alert quiet, even when
 	// home does not page (ADR 0158, 0161).
 	buttonInput := len(x.buttons) > 0
@@ -324,16 +340,32 @@ func (x *syncSession) apply() {
 		st.Page, st.PageName = 0, ""
 	case d.Plan != "":
 		planDone := x.s.phaseTimer(x.opt.trace, "sync.plan", "plan")
-		x.choice = s.choosePlanPage(x.plan, cfg, d, st, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false)
+		planState := st
+		if expose.open {
+			// A tap on the overlay only changes the selection. Plan values,
+			// cursor and trigger stay as they are until home confirms (ADR 0226).
+			peek := *st
+			planState = &peek
+		}
+		x.choice = s.choosePlanPage(x.plan, cfg, d, planState, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false, !expose.open)
 		planDone()
 	default:
 		x.choice.title, x.choice.text = cfg.texts().noPlan()
+	}
+	if expose.open && x.exposeSelected == "" && slices.Contains(base, x.choice.name) {
+		x.exposeSelected = x.choice.name
+		if st.Expose != nil {
+			st.Expose.Selected = x.exposeSelected
+		}
 	}
 	// The rule or the operator asks for a signal (ADR 0131, 0142). The request
 	// is consumed here, before the snapshot, so it is one-shot and stored with
 	// the rest of this sync.
 	x.alert, x.alertSource = x.choice.alert, "rule"
-	if !opt.virtual && takeManualAlert(d, st, now, x.critical) {
+	if expose.open {
+		x.alert, x.alertSource = false, ""
+	}
+	if !opt.virtual && !expose.open && takeManualAlert(d, st, now, x.critical) {
 		x.alertSource = "manual"
 		if x.alert {
 			x.alertSource = "rule+manual"
@@ -382,6 +414,11 @@ func (x *syncSession) render() {
 			x.served = s.notice(d.Profile, criticalBatteryImage(p, cfg.texts(), x.logged.BatteryPercent))
 		}
 		x.served.refresh = d.refresh()
+	case x.exposeShow:
+		x.served = s.renderExpose(cfg, d, x.exposePages, x.exposeSelected)
+		x.served.name = ""
+		x.served.page, x.served.pages = x.choice.page, x.choice.pages
+		x.served.refresh, x.served.interval = x.choice.refresh, x.choice.interval
 	case d.Plan != "":
 		purpose := "sync"
 		if x.opt.virtual {
@@ -412,6 +449,8 @@ func (x *syncSession) render() {
 	switch {
 	case x.critical:
 		x.shownKind, x.shownPage = "battery", ""
+	case x.served.expose:
+		x.shownKind, x.shownPage = "expose", ""
 	case x.served.name == "":
 		x.shownKind = "notice"
 	}
@@ -440,6 +479,12 @@ func (x *syncSession) finish() syncResponse {
 		st.LastText = x.served.lines
 		st.LastError = x.errText
 		st.LastStale = strings.Join(x.served.stale, ", ")
+		if x.served.expose && st.Expose != nil {
+			st.Expose.Screen = x.served.hash
+			x.wake = exposeWake(st.Expose, now, x.critical)
+		} else {
+			x.wake = nil
+		}
 		if x.textDisplay {
 			x.textPart, st.ScrollHash = textResponse(x.served, cfg.Profiles[d.Profile], st.ScrollHash)
 		}
@@ -462,6 +507,7 @@ func (x *syncSession) finish() syncResponse {
 		// The input window keeps the device awake for the next key press.
 		listen = listenAfterInput
 	}
+	listen, x.wake = fitWakeToListen(listen, x.wake)
 	x.logSync()
 	resp := syncResponse{
 		RefreshS: int(x.refresh.Seconds()),
@@ -470,6 +516,7 @@ func (x *syncSession) finish() syncResponse {
 		Time:     now.Unix(),
 		Rotation: cfg.rotation(d),
 		Firmware: x.offer,
+		Wake:     x.wake,
 	}
 	// The rule or the operator decides whether to signal; the device file
 	// decides which methods it may use (ADR 0132). The firmware ignores a
@@ -523,6 +570,8 @@ func (x *syncSession) logSync() {
 	switch {
 	case x.critical:
 		pageName = "battery"
+	case x.served.expose:
+		pageName = "expose"
 	case pageName == "":
 		pageName = "notice"
 	}

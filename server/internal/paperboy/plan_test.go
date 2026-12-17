@@ -948,7 +948,7 @@ func TestResolvePlanSkipsMissingPages(t *testing.T) {
 	}
 	s.mu.Lock()
 	st := &deviceState{}
-	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, true)
+	choice := s.choosePlanPage(res, cfg, d, st, *now, true, false, nil, false, true, false)
 	reason := s.skipNotes["small/fehlt"]
 	s.mu.Unlock()
 	if choice.name != "eins" || choice.pages != 2 {

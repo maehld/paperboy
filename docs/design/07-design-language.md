@@ -313,6 +313,23 @@ child-friendly smileys stay custom
 The Pokédex card and xkcd keep their own drawing where the components do not
 fit.
 
+## The expose view
+
+An image display with a digitiser shows the visible pages of its plan as tiles
+after a short `home` ([ADR 0226](../adr/0226-an-expose-view-on-touch-devices.md)).
+Paperboy draws the view, so every device looks the same:
+
+- the tiles fill the display in a centered grid that gives the largest
+  preview area for the panel and page aspect;
+- each tile has a one-pixel frame, a preview of the last rendered page and a
+  title strip in the display's title role;
+- the selected tile has a two-pixel frame and an inverted title strip;
+- a page without a rendered preview shows a shaded area and its title;
+- the view is full-screen and draws no status bar.
+
+The image is a notice image (`last_page_kind: expose`). A tap selects a tile
+and a second short `home` closes the view with the selected page.
+
 ## What the design language does not change
 
 - The design language stays a Go SDK package. Protocol 13 passes the layout to it.
@@ -335,4 +352,4 @@ values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0216](../adr/0216-list-rows-use-space-for-more-rows.md) (rows use space for more rows) ·
 [0218](../adr/0218-the-display-type-sets-the-list-density.md) (the display type sets the list density) ·
 [0210](../adr/0210-a-prominent-value-grows-with-its-cell.md) (a prominent value grows with its cell) ·
-[0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`).
+[0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (the logical layout, `body_px` and `design.Pen`) · [0226](../adr/0226-an-expose-view-on-touch-devices.md) (the expose view).
