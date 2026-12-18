@@ -185,7 +185,12 @@ func deriveDirections(deps []departure, stopCoord point, hasStopCoord bool, stop
 // labels in their given order. An empty result means all directions. Unknown
 // labels fail loudly.
 func directionSelection(w plugin.WidgetRequest, dirs []direction) ([]string, error) {
-	raw := w.Arg().Strings("direction")
+	return parseDirectionSelection(w.Arg().Strings("direction"), dirs)
+}
+
+// parseDirectionSelection cleans the direction labels and checks them against
+// the known descriptions. An empty result means all directions.
+func parseDirectionSelection(raw []string, dirs []direction) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}

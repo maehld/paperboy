@@ -297,7 +297,8 @@ The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
 `reading` widget, so a room value reads like any other large value.
 [`github`](../plugins/github.md), [`rss`](../plugins/rss.md) and
 [`departures`](../plugins/departures.md) use the type scale for their dense
-lists. [`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
+lists; `departures` uses `DrawHero` for its `next` widget.
+[`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
 secondary ink. [`prusalink`](../plugins/prusalink.md) uses the scale, the
 progress ring, the meter and the secondary ink.
 [`vicare`](../plugins/vicare.md) uses the scale and `Values`.

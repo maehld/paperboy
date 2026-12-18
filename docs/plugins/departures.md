@@ -24,14 +24,15 @@ S 5 Zentralstation +
 | Key | Description |
 |---|---|
 | `stops` | Required: the stops a widget can pick, as `{name, stop}` entries. `stop` is a stop name (resolved once) or a stop ID like `de:00000:1001`, `name` is what the widget selects; a plain string entry uses itself as the name. Names must be unique |
+| `targets` | Optional destination stops for the `target` argument of `next`, as `{name, stop}` entries like `stops`. A name is resolved once through the stop finder; an ID needs no request. Names must be unique |
 | `lines`, `directions` | Filters; `directions` matches words in the destination |
 | `max` | Number of departures the plugin keeps per stop, default 8 |
 | `refresh` | Default `60s`, at least `30s` |
-
-**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request.
 | `walk_minutes` | Hide departures you can no longer reach |
 | `base` | Another EFA installation, e.g. `https://efa.vrr.de/standard` |
 | `backend` | Only `efa` |
+
+**Demand:** Paperboy names the next moment a display needs the departures and the plugin polls then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display polls costs no request.
 
 ```yaml
 plugins:
@@ -41,6 +42,8 @@ plugins:
       stops:
         - { name: Marktplatz, stop: "Beispielstadt, Marktplatz" }
         - { name: Hauptbahnhof, stop: "Beispielstadt, Hauptbahnhof" }
+      targets:
+        - { name: Zentralstation, stop: "Beispielstadt, Zentralstation" }
 ```
 
 One plugin polls every configured stop in parallel and keeps a failing stop's
@@ -81,6 +84,37 @@ The arg `locality` decides whether a destination shows its town at all:
 `locality_order: none` suppresses the town in every destination, whatever `locality` says. The widget and the values follow the same rules, and `directions` still matches the full name including the town.
 
 On image displays the list uses the shared list row ([ADR 0214](../adr/0214-one-shared-list-row.md)). All rows use the display type's row size ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). The widget shows as many departures as fit; a short block keeps its natural pitch and aligns to the top. The town is detail: a narrow cell drops the delay first, then the town, and only then shortens the destination with an ellipsis. With `locality: never` the town stays; a long destination ends with an ellipsis. The line, the destination and the time always stay.
+
+## Widget `next`
+
+The image widget `next` shows one departure prominently with `DrawHero`.
+It is left-aligned. The line is the label (`Linie 4`), the destination the
+large value, and the caption reads `in 5 min · 14:35`. Muted details show the
+delay and the platform when present. A cancelled departure stays visible and
+gets the bold note `Ausfall`. Without a matching departure the widget shows
+`Keine Abfahrten`. A cell too small for the hero answers `ErrTooSmall`.
+
+The arguments:
+
+| Arg | Effect |
+|---|---|
+| `stop` | Optional origin stop by name. Empty picks the earliest next departure across all configured stops |
+| `direction` | One or more derived direction descriptions, like the list. Empty selects all |
+| `header` | Show the stop name above the hero. With one selected direction, the header appends it after `·`, like the departures header |
+| `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and the clock time from one hour on; `minutes` shows relative minutes only; `clock` shows the clock time only. A cancelled departure shows its clock time |
+| `locality`, `locality_order` | Format the destination like the list and the header |
+| `target` | Optional configured target stop by name |
+
+With `target`, the widget picks the next departure whose complete stop sequence
+reaches that target. It matches the target's global stop id or numeric
+`stopId`. The large value is the target name from the config. The caption shows
+the departure and the arrival at the target, such as `ab 14:35 · an 14:52`.
+The arrival is `arrivalTimeEstimated` when present, else `arrivalTimePlanned`. In
+`auto` the departure is relative below one hour (`ab in 5 min · an 14:52`). In
+`minutes` both are relative (`ab in 5 min · an in 20 min`). When the headsign
+differs from the target name, the hero shows it as the first detail line. The
+departure delay and the platform follow. A cancelled departure keeps the
+`Ausfall` note.
 
 ## Values
 

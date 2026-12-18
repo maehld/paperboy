@@ -1,0 +1,204 @@
+{
+  "version": "11.0.6.72",
+  "systemMessages": [],
+  "locations": [
+    {
+      "id": "de:00000:1001",
+      "isGlobalId": true,
+      "name": "Beispielstadt, Marktplatz",
+      "disassembledName": "Marktplatz",
+      "coord": [50.0, 8.0],
+      "type": "stop",
+      "parent": {"id": "placeID:0:1", "name": "Beispielstadt", "type": "locality"},
+      "properties": {"stopId": "20001001"}
+    }
+  ],
+  "stopEvents": [
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:32:00Z",
+      "departureTimeEstimated": "2026-11-07T11:32:00Z",
+      "location": {
+        "id": "de:00000:1001:0:1",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0, 8.0],
+        "properties": {"platform": "1", "platformName": "Gleis 1"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:3001:0:1",
+          "name": "Beispielstadt, Rathaus",
+          "type": "platform",
+          "coord": [50.1, 8.1],
+          "arrivalTimePlanned": "2026-11-07T11:36:00Z",
+          "arrivalTimeEstimated": "2026-11-07T11:36:00Z",
+          "parent": {
+            "id": "de:00000:3001",
+            "name": "Beispielstadt, Rathaus",
+            "type": "stop",
+            "properties": {"stopId": "20003001"},
+            "parent": {"name": "Beispielstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "M1",
+        "disassembledName": "M1",
+        "name": "Bus M1",
+        "destination": {"id": "3001", "name": "Beispielstadt, Rathaus", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:35:00Z",
+      "departureTimeEstimated": "2026-11-07T11:37:00Z",
+      "location": {
+        "id": "de:00000:1001:0:1",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0, 8.0],
+        "properties": {"platform": "1", "platformName": "Gleis 1"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2001:0:1",
+          "name": "Beispielstadt, Zwischen",
+          "type": "platform",
+          "coord": [50.2, 8.0],
+          "arrivalTimePlanned": "2026-11-07T11:42:00Z",
+          "arrivalTimeEstimated": "2026-11-07T11:44:00Z",
+          "parent": {
+            "id": "de:00000:2001",
+            "name": "Beispielstadt, Zwischen",
+            "type": "stop",
+            "properties": {"stopId": "20002001"},
+            "parent": {"name": "Beispielstadt", "type": "locality"}
+          }
+        },
+        {
+          "id": "de:00000:2002:0:1",
+          "name": "Beispielstadt, Hauptbahnhof",
+          "type": "platform",
+          "coord": [50.5, 8.0],
+          "arrivalTimePlanned": "2026-11-07T11:47:00Z",
+          "arrivalTimeEstimated": "2026-11-07T11:50:00Z",
+          "parent": {
+            "id": "de:00000:2002",
+            "name": "Beispielstadt, Hauptbahnhof",
+            "type": "stop",
+            "properties": {"stopId": "20002002"},
+            "parent": {"name": "Beispielstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "4",
+        "disassembledName": "4",
+        "name": "Bus 4",
+        "destination": {"id": "2002", "name": "Beispielstadt, Hauptbahnhof", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["TRIP_CANCELLED"],
+      "departureTimePlanned": "2026-11-07T11:40:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0, 8.1],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2002:0:2",
+          "name": "Beispielstadt, Hauptbahnhof",
+          "type": "platform",
+          "coord": [50.5, 8.0],
+          "arrivalTimePlanned": "2026-11-07T11:55:00Z",
+          "parent": {
+            "id": "de:00000:2002",
+            "name": "Beispielstadt, Hauptbahnhof",
+            "type": "stop",
+            "properties": {"stopId": "20002002"},
+            "parent": {"name": "Beispielstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "S 5",
+        "disassembledName": "S 5",
+        "name": "S-Bahn 5",
+        "destination": {"id": "2006", "name": "Beispielstadt, Zentralstation", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:45:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0, 8.1],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:4004:0:1",
+          "name": "Nachbarstadt, Bahnhof",
+          "type": "platform",
+          "coord": [49.0, 8.0],
+          "arrivalTimePlanned": "2026-11-07T11:58:00Z",
+          "arrivalTimeEstimated": "2026-11-07T11:59:00Z",
+          "properties": {"stopId": "20004004"},
+          "parent": {
+            "id": "de:00000:4004",
+            "name": "Nachbarstadt, Bahnhof",
+            "type": "stop",
+            "properties": {"stopId": "20004004"},
+            "parent": {"name": "Nachbarstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "N 2",
+        "disassembledName": "N 2",
+        "name": "Nachtbus 2",
+        "destination": {"id": "4004", "name": "Nachbarstadt, Bahnhof", "type": "stop"}
+      }
+    },
+    {
+      "realtimeStatus": ["MONITORED"],
+      "departureTimePlanned": "2026-11-07T11:50:00Z",
+      "location": {
+        "id": "de:00000:1001:0:2",
+        "name": "Beispielstadt, Marktplatz",
+        "type": "platform",
+        "coord": [50.0, 8.1],
+        "properties": {"platform": "2", "platformName": "Gleis 2"}
+      },
+      "onwardLocations": [
+        {
+          "id": "de:00000:2002:0:3",
+          "name": "Beispielstadt, Hauptbahnhof",
+          "type": "platform",
+          "coord": [50.5, 8.0],
+          "arrivalTimePlanned": "2026-11-07T12:05:00Z",
+          "parent": {
+            "id": "de:00000:2002",
+            "name": "Beispielstadt, Hauptbahnhof",
+            "type": "stop",
+            "properties": {"stopId": "20002002"},
+            "parent": {"name": "Beispielstadt", "type": "locality"}
+          }
+        }
+      ],
+      "transportation": {
+        "number": "3",
+        "disassembledName": "3",
+        "name": "Bus 3",
+        "destination": {"id": "2002", "name": "Beispielstadt, Hauptbahnhof", "type": "stop"}
+      }
+    }
+  ]
+}

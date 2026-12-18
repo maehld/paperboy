@@ -1,0 +1,17 @@
+{
+  "version": "11.0.6.72",
+  "systemMessages": [],
+  "locations": [
+    {
+      "id": "de:00000:2002",
+      "isGlobalId": true,
+      "name": "Beispielstadt, Hauptbahnhof",
+      "disassembledName": "Hauptbahnhof",
+      "coord": [50.0, 8.0],
+      "type": "stop",
+      "isBest": true,
+      "parent": {"id": "placeID:0:1", "name": "Beispielstadt", "type": "locality"},
+      "properties": {"stopId": "20002002"}
+    }
+  ]
+}

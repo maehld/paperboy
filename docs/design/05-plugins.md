@@ -133,7 +133,7 @@ Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in 
 | [`weather`](../plugins/weather.md) | Open-Meteo | `current`, `days`, `hours`, `sun`, `moon` |
 | [`fuel`](../plugins/fuel.md) | Tankerkönig (MTS-K) | `prices`, `cheapest`, `history`, values `price`, `station`, `distance`, `open`, `list`, `updated` |
 | [`evcc`](../plugins/evcc.md) | evcc `/api/state` and its energy history | `site`, `flow` and `balance` (with `period`), `loadpoint`, `forecast`, `history`, `chart`, `values` |
-| [`departures`](../plugins/departures.md) | EFA rapidJSON | `departures` |
+| [`departures`](../plugins/departures.md) | EFA rapidJSON | `departures`, `next` |
 | [`myskoda`](../plugins/myskoda.md) | MyŠkoda Public API | `battery`, `charging`, `profiles`, `location`, `climate`, `card`, `car` |
 | [`dexcom`](../plugins/dexcom.md) | Dexcom Share | `glucose` (with the child-friendly `sign` smiley, outline or solid), `graph`, `values`, value `state` with the keys `normal`, `low`, `high`, `urgent` |
 | [`vicare`](../plugins/vicare.md) | ViCare cloud API | `heating`, `values`, `dhw`, `burner`, `overview`, `curve` |
