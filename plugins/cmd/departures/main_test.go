@@ -113,7 +113,7 @@ func TestDeriveDirectionsFromPool(t *testing.T) {
 	if len(dirs) != 3 {
 		t.Fatalf("directions = %+v", dirs)
 	}
-	if dirs[0].Label != "Universität" || dirs[1].Label != "Klinikum" || dirs[2].Label != "Nord" {
+	if dirs[0].Label != "Beispielstadt, Universität" || dirs[1].Label != "Beispielstadt, Klinikum" || dirs[2].Label != "Beispielstadt, Nord" {
 		t.Errorf("direction labels = %+v", dirs)
 	}
 	if dirs[0].Key != "p1" || dirs[1].Key != "p2" || dirs[2].Key != "p3" {
@@ -155,9 +155,14 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 	if list == nil {
 		t.Fatal("no departures widget")
 	}
-	dest := list.Args["destination"]
-	if dest.Type != "string" || dest.Default != "all" || !dest.Allows("all") || !dest.Allows("X") || !dest.Allows("Hbf") {
-		t.Errorf("destination arg = %+v", dest)
+	loc := list.Args["locality"]
+	if loc.Type != "string" || loc.Default != "city_stop" || !loc.Allows("city_stop") || !loc.Allows("stop_city") || !loc.Allows("stop") ||
+		loc.Allows("auto") || loc.EnumLabels["city_stop"] != "City, Stop" || loc.EnumLabels["stop_city"] != "Stop, City" || loc.EnumLabels["stop"] != "Stop" {
+		t.Errorf("locality arg = %+v", loc)
+	}
+	dir := list.Args["direction"]
+	if dir.Type != "list" || dir.Default != nil {
+		t.Errorf("direction arg = %+v", dir)
 	}
 	via := list.Args["via"]
 	if via.Type != "list" || !via.Allows("X") || !via.Allows("Hbf") || via.Allows("all") {
@@ -167,28 +172,28 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 	if groups.Type != "bool" || groups.Default != false {
 		t.Errorf("groups arg = %+v", groups)
 	}
-	for _, removed := range []string{"direction", "target"} {
+	for _, removed := range []string{"destination", "locality_order", "target"} {
 		if _, ok := list.Args[removed]; ok {
 			t.Errorf("departures still declares %q", removed)
 		}
 	}
 	for _, v := range d.Values {
 		if v.Name == "stop" {
-			if _, ok := v.Args["destination"]; ok {
-				t.Error("stop value has a destination arg")
+			if _, ok := v.Args["direction"]; ok {
+				t.Error("stop value has a direction arg")
 			}
 			if _, ok := v.Args["via"]; ok {
 				t.Error("stop value has a via arg")
 			}
 			continue
 		}
-		if _, ok := v.Args["destination"]; !ok {
-			t.Errorf("%s value has no destination arg", v.Name)
+		if _, ok := v.Args["direction"]; !ok {
+			t.Errorf("%s value has no direction arg", v.Name)
 		}
 		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
 			t.Errorf("%s value has no via arg", v.Name)
 		}
-		for _, removed := range []string{"direction", "target"} {
+		for _, removed := range []string{"destination", "locality_order", "target"} {
 			if _, ok := v.Args[removed]; ok {
 				t.Errorf("%s value still declares %q", v.Name, removed)
 			}
@@ -198,11 +203,17 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 
 func TestGroupsRender(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm_directions.json")
+	dirs := p.directionLabelsLocked()
+	if len(dirs) == 0 {
+		t.Fatal("no direction labels")
+	}
 	for _, args := range []map[string]any{
 		{"groups": true},
 		{"groups": true, "header": true},
-		{"destination": "all"},
-		{"destination": "all", "header": true},
+		{"direction": []any{dirs[0]}},
+		{"direction": []any{dirs[0]}, "header": true},
+		{"direction": []any{dirs[0]}, "locality": "stop"},
+		{"direction": []any{dirs[0]}, "locality": "stop_city"},
 	} {
 		img := render.NewCanvas(400, 300, 2)
 		w := plugin.WidgetRequest{Widget: "departures", Args: args,
@@ -216,8 +227,8 @@ func TestGroupsRender(t *testing.T) {
 		}
 	}
 	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
-		ValueArgs: plugin.Values{"destination": "Nope"}}); err == nil {
-		t.Error("an unknown destination was accepted")
+		ValueArgs: plugin.Values{"direction": []any{"Nope"}}}); err == nil {
+		t.Error("an unknown direction was accepted")
 	}
 	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
 		ValueArgs: plugin.Values{"via": []any{"Nope"}}}); err == nil {
@@ -341,7 +352,7 @@ func TestMultipleStops(t *testing.T) {
 	if v := values["stop"]; v.Text == nil || *v.Text != "Beispielstadt, Marktplatz" {
 		t.Errorf("stop = %+v", v)
 	}
-	if v := values["departures"]; v.Text == nil || !strings.HasPrefix(*v.Text, "355 Depot") {
+	if v := values["departures"]; v.Text == nil || !strings.HasPrefix(*v.Text, "355 Beispielstadt, Depot") {
 		t.Errorf("departures = %+v", v)
 	}
 	if v := p.views["Hbf"]; v.name != "Beispielstadt, Hauptbahnhof" {
@@ -384,13 +395,13 @@ func TestResolveOnceAndValues(t *testing.T) {
 		t.Errorf("stop = %+v", v)
 	}
 	lines := strings.Split(*values["departures"].Text, "\n")
-	if len(lines) != 8 || lines[0] != "355 Depot +7 11" || lines[1] != "R82 Neustadt 20" {
+	if len(lines) != 8 || lines[0] != "355 Beispielstadt, Depot +7 11" || lines[1] != "R82 Neustadt 20" {
 		t.Fatalf("departures = %q", lines)
 	}
-	if !strings.HasSuffix(lines[2], "Ausf.") || lines[3] != "355 Depot +1 14:05" {
+	if !strings.HasSuffix(lines[2], "Ausf.") || lines[3] != "355 Beispielstadt, Depot +1 14:05" {
 		t.Errorf("departures = %q", lines)
 	}
-	if v := values["next"]; v.Text == nil || *v.Text != "355 Depot" {
+	if v := values["next"]; v.Text == nil || *v.Text != "355 Beispielstadt, Depot" {
 		t.Errorf("next = %+v", v)
 	}
 	if v := values["next-at"]; v.Timestamp == nil {
@@ -578,37 +589,42 @@ func TestConfigure(t *testing.T) {
 	}
 }
 
-func TestDestinationLocalities(t *testing.T) {
+func TestLocalityFormats(t *testing.T) {
 	p, _, _ := configured(t, plugin.Values{}, "dm_locality.json")
 	v := first(t, p)
 	for _, c := range []struct {
-		mode, order string
-		want        []string
+		mode string
+		want []string
 	}{
-		// default locality_order: after
-		{"auto", "", []string{"1 Depot", "355 Bahnhof, Nachbarstadt", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		{"always", "", []string{"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		{"never", "", []string{"1 Depot, Beispielstadt", "355 Bahnhof, Nachbarstadt", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife, Beispielstadt"}},
-		// locality_order: before restores EFA's order
-		{"auto", "before", []string{"1 Depot", "355 Nachbarstadt, Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		{"never", "before", []string{"1 Beispielstadt, Depot", "355 Nachbarstadt, Bahnhof", "RE6 Fernstadt Hbf", "4 Beispielstadt, Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		// locality_order: none suppresses the town in every destination
-		{"auto", "none", []string{"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		{"always", "none", []string{"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
-		{"never", "none", []string{"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
+		{"city_stop", []string{"1 Beispielstadt, Depot", "355 Nachbarstadt, Bahnhof", "RE6 Fernstadt Hbf", "4 Beispielstadt, Universität Westfriedhof Lohmannshof Wendeschleife"}},
+		{"stop_city", []string{"1 Depot, Beispielstadt", "355 Bahnhof, Nachbarstadt", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife, Beispielstadt"}},
+		{"stop", []string{"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"}},
 	} {
 		for i, d := range v.list {
-			got := d.Line + " " + v.destination(d, c.mode, c.order)
+			got := d.Line + " " + v.destination(d, c.mode)
 			if !strings.HasPrefix(got, c.want[i]) {
-				t.Errorf("%s/%s: %q does not start with %q", c.mode, c.order, got, c.want[i])
+				t.Errorf("%s: %q does not start with %q", c.mode, got, c.want[i])
 			}
 		}
 	}
-	if _, err := localityMode(plugin.WidgetRequest{Args: map[string]any{"locality": "x"}}); err == nil {
-		t.Error("bad locality accepted")
+	// The narrow form drops the last element of the chosen format.
+	short := map[string][]string{
+		"city_stop": {"1 Beispielstadt", "355 Nachbarstadt", "RE6 Fernstadt Hbf", "4 Beispielstadt"},
+		"stop_city": {"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"},
+		"stop":      {"1 Depot", "355 Bahnhof", "RE6 Fernstadt Hbf", "4 Universität Westfriedhof Lohmannshof Wendeschleife"},
 	}
-	if _, err := localityOrder(plugin.WidgetRequest{Args: map[string]any{"locality_order": "x"}}); err == nil {
-		t.Error("bad locality_order accepted")
+	for mode, want := range short {
+		for i, d := range v.list {
+			got := d.Line + " " + v.destinationShort(d, mode)
+			if !strings.HasPrefix(got, want[i]) {
+				t.Errorf("%s short: %q does not start with %q", mode, got, want[i])
+			}
+		}
+	}
+	for _, bad := range []string{"x", "auto", "before", "never"} {
+		if _, err := localityMode(plugin.WidgetRequest{Args: map[string]any{"locality": bad}}); err == nil {
+			t.Errorf("bad locality %q accepted", bad)
+		}
 	}
 }
 
@@ -836,8 +852,8 @@ func chooseStyle(t *testing.T, width int, delay bool) design.RowStyle {
 	return st
 }
 
-// A narrow cell drops the delay, then the locality, before the row shortens
-// the destination.
+// A narrow cell drops the delay, then the last element of the place format,
+// before the row shortens the destination.
 func TestChooseDeparturesDropsDetailFirst(t *testing.T) {
 	full := []string{"Bahnhof, Nachbarstadt"}
 	short := []string{"Bahnhof"}
@@ -872,25 +888,19 @@ func TestChooseDeparturesDropsDetailFirst(t *testing.T) {
 	}
 
 	names, delay := chooseDepartures(chooseStyle(t, keepDelay, true), chooseStyle(t, keepDelay, false),
-		full, short, true, true, keepDelay)
+		full, short, true, keepDelay)
 	if !delay || names[0] != full[0] {
 		t.Errorf("full fit = %v %v, want the full name with the delay", names, delay)
 	}
 	names, delay = chooseDepartures(chooseStyle(t, dropDelay, true), chooseStyle(t, dropDelay, false),
-		full, short, true, true, dropDelay)
+		full, short, true, dropDelay)
 	if delay || names[0] != full[0] {
 		t.Errorf("delay drop = %v %v, want the full name without a delay", names, delay)
 	}
 	names, delay = chooseDepartures(chooseStyle(t, dropLocality, true), chooseStyle(t, dropLocality, false),
-		full, short, true, true, dropLocality)
+		full, short, true, dropLocality)
 	if delay || names[0] != short[0] {
 		t.Errorf("locality drop = %v %v, want %q", names, delay, short[0])
-	}
-	// locality: never keeps the town; the row shortens it instead.
-	names, delay = chooseDepartures(chooseStyle(t, dropLocality, true), chooseStyle(t, dropLocality, false),
-		full, short, true, false, dropLocality)
-	if delay || names[0] != full[0] {
-		t.Errorf("locality never = %v %v, want the full name", names, delay)
 	}
 }
 
@@ -997,7 +1007,7 @@ func TestDeparturesNarrowDestination(t *testing.T) {
 	v.list = []departure{{Line: "1", Destination: "Nachbarstadt, Universität Westfriedhof Lohmannshof Wendeschleife",
 		Planned: req.Now.Add(5 * time.Minute)}}
 	v.all = v.list
-	for _, locality := range []string{"auto", "never"} {
+	for _, locality := range []string{"city_stop", "stop_city", "stop"} {
 		img := render.NewCanvas(200, 240, 4)
 		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
 			Cell: plugin.CellSize{Width: 200, Height: 240}, PaddingPx: 8, RulePx: 1, BodyPx: 16},

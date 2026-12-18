@@ -12,30 +12,23 @@ import (
 )
 
 // nextSelection is the chosen next departure with the stop view it came from.
-// Without a departure it still keeps the explicit stop, the destination and
-// the via stops, so the header and empty state can use them.
+// Without a departure it still keeps the explicit stop and via stops, so the
+// header and empty state can use them.
 type nextSelection struct {
-	view        *stopView
-	dep         departure
-	ok          bool
-	arrival     onwardStop
-	destination *stopRef
-	vias        []stopRef
+	view *stopView
+	dep  departure
+	ok   bool
 }
 
 // chooseNext picks the earliest departure of the selected stop, or across all
-// configured stops when stop is empty. With a destination, only departures
-// whose route reaches it are candidates. Via stops attribute the route and
-// never filter.
+// configured stops when stop is empty. The direction argument keeps only the
+// selected platform groups. Via stops attribute the route and never filter.
 func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSelection, error) {
-	destination, err := p.selectionDestination(w)
-	if err != nil {
-		return nextSelection{}, err
-	}
 	vias, err := p.selectionVias(w)
 	if err != nil {
 		return nextSelection{}, err
 	}
+	labels := selectedDirectionLabels(w)
 
 	rawStop := strings.TrimSpace(w.Arg().String("stop", ""))
 	var views []*stopView
@@ -69,30 +62,36 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 			if firstErr != nil {
 				return nextSelection{}, firstErr
 			}
-			return nextSelection{destination: destination, vias: vias}, nil
+			if err := checkDirectionLabels(labels, map[string]bool{}); err != nil {
+				return nextSelection{}, err
+			}
+			return nextSelection{}, nil
 		}
 	}
 
-	best := nextSelection{view: explicit, destination: destination, vias: vias}
+	knownAll := map[string]bool{}
+	best := nextSelection{view: explicit}
 	for _, v := range views {
+		keys, known := matchDirectionLabels(labels, v.directions)
+		for label := range known {
+			knownAll[label] = true
+		}
+		if len(labels) > 0 && len(keys) == 0 {
+			continue
+		}
 		vv := *v
-		vv.dest = destination
 		vv.vias = vias
 		for _, d := range vv.all {
-			if destination != nil {
-				arrival, ok := d.routeStop(*destination)
-				if !ok {
-					continue
-				}
-				if !best.ok || d.when().Before(best.dep.when()) {
-					best = nextSelection{view: &vv, dep: d, ok: true, arrival: arrival, destination: destination, vias: vias}
-				}
+			if len(keys) > 0 && !keys[d.PlatformKey] {
 				continue
 			}
 			if !best.ok || d.when().Before(best.dep.when()) {
-				best = nextSelection{view: &vv, dep: d, ok: true, destination: nil, vias: vias}
+				best = nextSelection{view: &vv, dep: d, ok: true}
 			}
 		}
+	}
+	if err := checkDirectionLabels(labels, knownAll); err != nil {
+		return nextSelection{}, err
 	}
 	return best, nil
 }
@@ -114,17 +113,13 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	if err != nil {
 		return nextSlide{}, err
 	}
-	order, err := localityOrder(w)
-	if err != nil {
-		return nextSlide{}, err
-	}
 	sel, err := p.chooseNext(w, now)
 	if err != nil {
 		return nextSlide{}, err
 	}
 	slide := nextSlide{}
 	if w.Arg().Bool("header", false) && sel.view != nil {
-		slide.header = sel.view.header(order)
+		slide.header = sel.view.header(locMode)
 	}
 	if !sel.ok {
 		return slide, nil
@@ -136,23 +131,10 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	if d.Line != "" {
 		hero.Label = p.t("Linie ", "Line ") + d.Line
 	}
-	destination := v.destination(d, locMode, order)
 	var details []string
-	if sel.destination != nil {
-		destName := v.stopName(*sel.destination, sel.arrival.Name, locMode, order)
-		if destName == "" {
-			destName = destination
-		}
-		hero.Value = destName
-		if !strings.EqualFold(strings.TrimSpace(destination), strings.TrimSpace(destName)) {
-			details = append(details, p.t("Richtung ", "towards ")+destination)
-		}
-		hero.Caption = p.destinationCaption(d, sel.arrival.arrivalOn(d.Cancelled), now, mode)
-	} else {
-		hero.Value = destination
-		hero.Caption = p.nextCaption(d, now, mode)
-	}
-	if viaText, _ := p.viaLabel(v, d, locMode, order); viaText != "" {
+	hero.Value = v.destination(d, locMode)
+	hero.Caption = p.nextCaption(d, now, mode)
+	if viaText, _ := p.viaLabel(v, d, locMode); viaText != "" {
 		details = append(details, viaText)
 	}
 	if d.Cancelled {
@@ -215,39 +197,6 @@ func (p *departures) nextCaption(d departure, now time.Time, mode string) string
 		}
 		return p.relativeIn(d.when(), now) + " · " + clock
 	}
-}
-
-// destinationCaption is the hero caption with a destination: departure and
-// arrival at the destination. The arrival is the real or planned onward stop
-// time.
-func (p *departures) destinationCaption(d departure, arrival, now time.Time, mode string) string {
-	clock := func(t time.Time) string { return t.In(p.location).Format("15:04") }
-	depClock, arrClock := clock(d.when()), clock(arrival)
-	if d.Cancelled || mode == "clock" {
-		return fmt.Sprintf(p.t("ab %s · an %s", "from %s · to %s"), depClock, arrClock)
-	}
-	depMins := int(d.when().Sub(now) / time.Minute)
-	arrMins := int(arrival.Sub(now) / time.Minute)
-	if mode == "minutes" {
-		if depMins <= 0 {
-			if arrMins <= 0 {
-				return p.t("ab jetzt · an jetzt", "now")
-			}
-			return fmt.Sprintf(p.t("ab jetzt · an in %d min", "now · in %d min"), arrMins)
-		}
-		if arrMins <= 0 {
-			return fmt.Sprintf(p.t("ab in %d min · an jetzt", "in %d min · now"), depMins)
-		}
-		return fmt.Sprintf(p.t("ab in %d min · an in %d min", "in %d min · in %d min"), depMins, arrMins)
-	}
-	// auto: relative departure below one hour, clock times otherwise.
-	if depMins < 60 {
-		if depMins <= 0 {
-			return fmt.Sprintf(p.t("ab jetzt · an %s", "now · at %s"), arrClock)
-		}
-		return fmt.Sprintf(p.t("ab in %d min · an %s", "in %d min · at %s"), depMins, arrClock)
-	}
-	return fmt.Sprintf(p.t("ab %s · an %s", "from %s · to %s"), depClock, arrClock)
 }
 
 // renderNext draws the next widget: optional header, then the hero or the

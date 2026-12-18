@@ -77,12 +77,11 @@ type stop struct {
 	only     string // the stop without its locality, e.g. "Marktplatz"
 	locality string // the locality of the stop, e.g. "City"
 
-	data       []departure
-	coord      point
-	hasCoord   bool
-	directions []direction // precomputed platform groups; nil derives them
-	err        error
-	lastLog    string // last error written to stderr
+	data     []departure
+	coord    point
+	hasCoord bool
+	err      error
+	lastLog  string // last error written to stderr
 }
 
 // stopView is one stop as a request shows it.
@@ -90,7 +89,6 @@ type stopView struct {
 	list       []departure // filtered and capped by max
 	all        []departure // filtered, without the max cap
 	directions []direction
-	dest       *stopRef // selected destination stop; nil means all
 	vias       []stopRef
 	err        error
 	loaded     bool // data arrived at least once
@@ -156,11 +154,10 @@ func (p *departures) Describe() plugin.Description {
 	stopArg := valueArgs["stop"]
 	timeArg := valueArgs["time"]
 	localityArg := valueArgs["locality"]
-	orderArg := valueArgs["locality_order"]
-	destinationArg := valueArgs["destination"]
+	dirArg := valueArgs["direction"]
 	viaArg := valueArgs["via"]
 	nextStopArg := p.nextStopArg()
-	arrivalArgs := map[string]plugin.Arg{"stop": stopArg, "destination": destinationArg}
+	nextArgs := map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}
 	return plugin.Description{
 		Title:   "Departures",
 		Version: version(),
@@ -169,35 +166,33 @@ func (p *departures) Describe() plugin.Description {
 			{Name: "stop", Title: "Stop", Type: plugin.ValueText, Args: map[string]plugin.Arg{"stop": stopArg}},
 			{Name: "departures", Title: "Departures", Type: plugin.ValueText, Args: valueArgs},
 			{Name: "next", Title: "Next departure", Type: plugin.ValueText, Args: valueArgs},
-			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: arrivalArgs},
-			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: arrivalArgs},
-			{Name: "arrival-at", Title: "Arrival at destination", Type: plugin.ValueTimestamp, Args: arrivalArgs},
-			{Name: "arrival-in", Title: "Arrival in", Type: plugin.ValueDuration, Args: arrivalArgs},
+			{Name: "next-at", Title: "Next departure at", Type: plugin.ValueTimestamp, Args: nextArgs},
+			{Name: "next-in", Title: "Next departure in", Type: plugin.ValueDuration, Args: nextArgs},
+			{Name: "arrival-at", Title: "Arrival at route end", Type: plugin.ValueTimestamp, Args: nextArgs},
+			{Name: "arrival-in", Title: "Arrival in", Type: plugin.ValueDuration, Args: nextArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 60,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}},
 				Args: map[string]plugin.Arg{
-					"stop":           stopArg,
-					"header":         {Type: "bool", Default: false, Description: "show the stop name above the departures"},
-					"limit":          {Type: "int", Default: 0, Description: "most departures to show; 0 shows all that fit"},
-					"time":           timeArg,
-					"locality":       localityArg,
-					"locality_order": orderArg,
-					"groups":         {Type: "bool", Default: false, Description: "group the departures by platform with the direction labels as headings"},
-					"destination":    destinationArg,
-					"via":            viaArg,
+					"stop":      stopArg,
+					"header":    {Type: "bool", Default: false, Description: "show the stop name above the departures"},
+					"limit":     {Type: "int", Default: 0, Description: "most departures to show; 0 shows all that fit"},
+					"time":      timeArg,
+					"locality":  localityArg,
+					"groups":    {Type: "bool", Default: false, Description: "group the departures by platform with the direction labels as headings"},
+					"direction": dirArg,
+					"via":       viaArg,
 				}},
 			{Widget: "next", Title: "Next departure", Kinds: []string{plugin.KindImage}, MinWidth: 160, MinHeight: 80,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
-					"stop":           nextStopArg,
-					"header":         {Type: "bool", Default: false, Description: "show the stop name above the departure"},
-					"time":           timeArg,
-					"locality":       localityArg,
-					"locality_order": orderArg,
-					"destination":    destinationArg,
-					"via":            viaArg,
+					"stop":      nextStopArg,
+					"header":    {Type: "bool", Default: false, Description: "show the stop name above the departure"},
+					"time":      timeArg,
+					"locality":  localityArg,
+					"direction": dirArg,
+					"via":       viaArg,
 				}},
 		},
 	}
@@ -219,18 +214,58 @@ func (p *departures) nextStopArg() plugin.Arg {
 	return a
 }
 
-// destinationArg is the optional destination stop of the widgets and values.
-func (p *departures) destinationArg() plugin.Arg {
-	choices := make([]any, 0, len(p.stops)+1)
-	choices = append(choices, "all")
+// directionArg is the shared multi-select argument for the direction labels
+// of the platform groups. Before the first load it has no enum, so editors
+// keep a text field; loaded labels fill the choices.
+func (p *departures) directionArg() plugin.Arg {
+	a := plugin.Arg{Type: "list", Description: "only these directions (platform groups); default all"}
+	if choices := p.directionChoices(); len(choices) > 0 {
+		a.Enum = choices
+	}
+	return a
+}
+
+// directionChoices lists the direction labels of all configured stops in stop
+// order. It waits for the first load when no direction is known yet.
+func (p *departures) directionChoices() []any {
+	p.mu.Lock()
+	ready := p.ready
+	labels := p.directionLabelsLocked()
+	p.mu.Unlock()
+	if len(labels) == 0 && ready != nil {
+		select {
+		case <-ready:
+		case <-time.After(10 * time.Second):
+		}
+		p.mu.Lock()
+		labels = p.directionLabelsLocked()
+		p.mu.Unlock()
+	}
+	if len(labels) == 0 {
+		return nil
+	}
+	out := make([]any, len(labels))
+	for i, label := range labels {
+		out[i] = label
+	}
+	return out
+}
+
+// directionLabelsLocked collects the canonical direction labels of every
+// configured stop; p.mu must be held.
+func (p *departures) directionLabelsLocked() []string {
+	pool := p.stopRefsLocked()
+	var labels []string
+	seen := map[string]bool{}
 	for _, s := range p.stops {
-		choices = append(choices, s.spec.Name)
+		for _, dir := range deriveDirections(s.data, p.stopRefLocked(s), pool) {
+			if dir.Label != "" && !seen[dir.Label] {
+				seen[dir.Label] = true
+				labels = append(labels, dir.Label)
+			}
+		}
 	}
-	return plugin.Arg{
-		Type: "string", Default: "all", Enum: choices,
-		EnumLabels:  map[string]string{"all": "all stops"},
-		Description: "configured destination stop by name; all shows all departures",
-	}
+	return labels
 }
 
 // viaArg is the optional list of configured via stops named in the route
@@ -262,12 +297,12 @@ func (p *departures) valueArgs() map[string]plugin.Arg {
 	return map[string]plugin.Arg{
 		"stop": {Type: "string", Default: first, Enum: names, Description: "one of the configured stops by name; default the first"},
 		"time": {Type: "string", Default: "auto", Description: "auto: minutes, a clock time from one hour on; minutes; clock", Enum: []any{"auto", "minutes", "clock"}},
-		"locality": {Type: "string", Default: "auto", Description: "locality of a destination (\"City, Stop\"): auto drops it when it is the monitored stop's locality; always drops it; never keeps it and shortens the destination in a narrow cell",
-			Enum: []any{"auto", "always", "never"}},
-		"locality_order": {Type: "string", Default: "after", Description: "where the locality sits: after the stop (\"Stop, City\"), before it (\"City, Stop\") or nowhere; for the header and the destinations",
-			Enum: []any{"after", "before", "none"}},
-		"destination": p.destinationArg(),
-		"via":         p.viaArg(),
+		"locality": {Type: "string", Default: defaultLocality,
+			Description: "place format: City, Stop; Stop, City; or Stop; a narrow row drops the last part first",
+			Enum:        []any{localityCityStop, localityStopCity, localityStop},
+			EnumLabels:  map[string]string{localityCityStop: "City, Stop", localityStopCity: "Stop, City", localityStop: "Stop"}},
+		"direction": p.directionArg(),
+		"via":       p.viaArg(),
 	}
 }
 
@@ -282,7 +317,7 @@ func (p *departures) Configure(cfg plugin.Values, req *plugin.Request) error {
 		return errors.New("targets is no longer a config key, list those stops under stops: stops: [{name: \"<name>\", stop: \"<stop>\"}]")
 	}
 	if _, ok := cfg["directions"]; ok {
-		return errors.New("directions is no longer a config key, select a destination or via stop instead")
+		return errors.New("directions is no longer a config key, select a direction on the widget instead")
 	}
 	if err := cfg.Check(configKeys); err != nil {
 		return err
@@ -874,14 +909,10 @@ func (p *departures) Prepare(req *plugin.Request) error {
 // view builds what one request shows of a stop; p.mu must be held.
 func (p *departures) view(s *stop, now time.Time) *stopView {
 	all := p.filtered(s.data, now)
-	ref := p.stopRefLocked(s)
-	dirs := s.directions
-	if len(dirs) == 0 {
-		dirs = deriveDirections(s.data, ref, p.stopRefsLocked())
-	}
+	dirs := deriveDirections(s.data, p.stopRefLocked(s), p.stopRefsLocked())
 	v := &stopView{
 		all:        all,
-		directions: append([]direction(nil), dirs...),
+		directions: dirs,
 		err:        s.err,
 		loaded:     s.data != nil,
 		name:       s.name,
@@ -894,8 +925,8 @@ func (p *departures) view(s *stop, now time.Time) *stopView {
 }
 
 // selected is the stop the widget picks, the first configured one by default.
-// It applies the destination and via arguments to a request-local copy of the
-// view. A destination keeps only departures whose route reaches it, before max
+// It applies the direction and via arguments to a request-local copy of the
+// view. A direction filter keeps only the selected platform groups before max
 // caps the list. Via stops attribute the route and never filter.
 func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	name := w.Arg().String("stop", "")
@@ -909,25 +940,24 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if v.err != nil && !v.loaded {
 		return nil, v.err
 	}
-	destination, err := p.selectionDestination(w)
-	if err != nil {
-		return nil, err
-	}
 	vias, err := p.selectionVias(w)
 	if err != nil {
 		return nil, err
 	}
 	out := *v
 	out.directions = append([]direction(nil), v.directions...)
-	out.dest = destination
 	out.vias = vias
-	if destination != nil {
+	labels := selectedDirectionLabels(w)
+	keys, known := matchDirectionLabels(labels, v.directions)
+	if err := checkDirectionLabels(labels, known); err != nil {
+		return nil, err
+	}
+	if len(keys) > 0 {
 		list := make([]departure, 0, len(v.all))
 		for _, d := range v.all {
-			if _, ok := d.routeStop(*destination); !ok {
-				continue
+			if keys[d.PlatformKey] {
+				list = append(list, d)
 			}
-			list = append(list, d)
 		}
 		out.all = list
 		out.list = balancedDepartures(out.sections(list), p.max)

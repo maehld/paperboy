@@ -31,11 +31,11 @@ type direction struct {
 	Label    string
 }
 
-// labelFor builds the direction label with the widget's locality rules.
-func (d direction) labelFor(selfLocality, mode, order string) string {
+// labelFor builds the direction label with a place format.
+func (d direction) labelFor(mode string) string {
 	base := d.Raw
 	if d.Only != "" {
-		base = formatPlace(d.Only, d.Locality, selfLocality, mode, order)
+		base = formatPlace(d.Only, d.Locality, mode)
 	}
 	if base == "" {
 		base = d.Platform
@@ -46,12 +46,33 @@ func (d direction) labelFor(selfLocality, mode, order string) string {
 	return base
 }
 
-// applyDirectionLocality updates the labels for the locality options of one
+// applyDirectionLocality updates the labels for the locality format of one
 // request.
-func (v *stopView) applyDirectionLocality(mode, order string) {
+func (v *stopView) applyDirectionLocality(mode string) {
 	for i := range v.directions {
-		v.directions[i].Label = v.directions[i].labelFor(v.locality, mode, order)
+		v.directions[i].Label = v.directions[i].labelFor(mode)
 	}
+}
+
+// matchDirectionLabels maps selected direction labels to the platform keys of
+// the stop. It returns the selected keys and every known label.
+func matchDirectionLabels(labels []string, dirs []direction) (keys, known map[string]bool) {
+	keys, known = map[string]bool{}, map[string]bool{}
+	byLabel := make(map[string]string, len(dirs))
+	for _, d := range dirs {
+		if d.Label != "" {
+			known[d.Label] = true
+			if _, ok := byLabel[d.Label]; !ok {
+				byLabel[d.Label] = d.Key
+			}
+		}
+	}
+	for _, label := range labels {
+		if key, ok := byLabel[label]; ok {
+			keys[key] = true
+		}
+	}
+	return keys, known
 }
 
 // distanceKm is the great-circle distance between two coordinates.
@@ -150,17 +171,17 @@ func deriveDirections(deps []departure, self stopRef, pool []stopRef) []directio
 		if src.only == "" {
 			dir.Raw = src.sortKey
 		}
-		if counts[baseKey(src)] > 1 || taken[dir.labelFor(self.locality, "auto", "after")] {
+		if counts[baseKey(src)] > 1 || taken[dir.labelFor(defaultLocality)] {
 			suffix := strings.TrimSpace(g.platform)
 			if suffix == "" {
 				suffix = key
 			}
 			dir.Suffix = suffix
-			for n := 2; suffix != "" && taken[dir.labelFor(self.locality, "auto", "after")]; n++ {
+			for n := 2; suffix != "" && taken[dir.labelFor(defaultLocality)]; n++ {
 				dir.Suffix = suffix + " " + strconv.Itoa(n)
 			}
 		}
-		label := dir.labelFor(self.locality, "auto", "after")
+		label := dir.labelFor(defaultLocality)
 		taken[label] = true
 		dir.Label = label
 		out = append(out, dir)
