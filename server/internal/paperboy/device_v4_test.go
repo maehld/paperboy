@@ -330,4 +330,15 @@ func TestSyncAcceptsMenuAndResultReasons(t *testing.T) {
 	if err := (&syncRequest{Reason: "timer", Events: []syncEvent{{ID: -1, Type: "button", Button: buttonNext}}}).validate(); err == nil {
 		t.Fatal("negative event id accepted")
 	}
+	for _, direction := range []string{swipeLeft, swipeRight} {
+		if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: 1, Direction: direction}}}).validate(); err != nil {
+			t.Fatalf("swipe %s: %v", direction, err)
+		}
+	}
+	if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: -1, Direction: swipeLeft}}}).validate(); err == nil {
+		t.Fatal("negative swipe id accepted")
+	}
+	if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: 1, Direction: "up"}}}).validate(); err == nil {
+		t.Fatal("unknown swipe direction accepted")
+	}
 }

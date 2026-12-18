@@ -102,6 +102,16 @@ func exposeStateOf(t *testing.T, s *Server) *exposeState {
 	return nil
 }
 
+// swipeExpose sends one horizontal swipe in the open expose view.
+func swipeExpose(t *testing.T, s *Server, dev *testDevice, direction string) map[string]any {
+	t.Helper()
+	dev.req.Reason = "touch"
+	dev.req.Swipes = append(dev.req.Swipes, syncSwipe{Direction: direction})
+	out := displayPage(t, s, dev)
+	dev.req.Reason = "timer"
+	return out
+}
+
 // TestExposeTapConfirmsPage checks the touch path: short home opens the
 // overview, a tap chooses the page directly, and the cursor moves only then
 // (ADR 0226).
@@ -252,6 +262,129 @@ func TestExposeDoubleHomeRefreshesCurrentPage(t *testing.T) {
 	if st := s.state["AABBCCDDEE01"]; st.PageName != "eins" {
 		t.Fatalf("double home must keep the cursor: %+v", st)
 	}
+}
+
+// TestExposeSwipeMovesBetweenWindows checks that a horizontal swipe moves the
+// expose view to the next or previous page window and wraps around, keeping
+// the tile position and extending the deadline (ADR 0227).
+func TestExposeSwipeMovesBetweenWindows(t *testing.T) {
+	twelve := []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwoelf"}
+	plan := "pages: [" + strings.Join(twelve, ", ") + "]\n"
+	s, dev, now := exposeServer(t, true, plan)
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	first := exposeViewNow(t, s)
+	if first.viewports != 2 || first.page != 1 || first.capacity <= 0 {
+		t.Fatalf("first window: %+v", first)
+	}
+	deadline := exposeStateOf(t, s).Deadline
+	*now = now.Add(5 * time.Second)
+	out := swipeExpose(t, s, dev, swipeLeft)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != twelve[first.capacity] {
+		t.Fatalf("swipe left must select the first tile of the next window: %+v", state)
+	}
+	if view := exposeViewNow(t, s); view.page != 2 || view.offset != first.capacity {
+		t.Fatalf("swipe left must show window two: %+v", view)
+	}
+	if !strings.HasPrefix(pagePath(out), "/hints/") {
+		t.Fatalf("swipe inside the view must keep it open: %q", pagePath(out))
+	}
+	if got := exposeStateOf(t, s).Deadline; !got.After(deadline) || got.Sub(deadline) != 5*time.Second {
+		t.Fatalf("swipe must extend the deadline: %v -> %v", deadline, got)
+	}
+	// The next tile in the window stays the selected position.
+	press(t, s, dev, buttonNext)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != twelve[first.capacity+1] {
+		t.Fatalf("next must move inside the second window: %+v", state)
+	}
+	if out := swipeExpose(t, s, dev, swipeRight); !strings.HasPrefix(pagePath(out), "/hints/") {
+		t.Fatalf("swipe right must keep the view open: %q", pagePath(out))
+	}
+	if state := exposeStateOf(t, s); state == nil || state.Selected != twelve[1] {
+		t.Fatalf("swipe right must keep the tile position in window one: %+v", state)
+	}
+	// A swipe right in the first window wraps to the last window.
+	swipeExpose(t, s, dev, swipeRight)
+	if view := exposeViewNow(t, s); view.page != first.viewports {
+		t.Fatalf("swipe right must wrap to the last window: %+v", view)
+	}
+}
+
+// TestExposeSwipeOutsideViewDoesNothing checks that a swipe outside the expose
+// view neither changes the page nor the cursor (ADR 0227).
+func TestExposeSwipeOutsideViewDoesNothing(t *testing.T) {
+	s, dev, _ := exposeServer(t, true, exposePlan)
+	first := displayPage(t, s, dev)
+	out := swipeExpose(t, s, dev, swipeLeft)
+	if pagePath(out) != pagePath(first) {
+		t.Fatalf("a swipe outside the expose view must keep the page: %q vs %q", pagePath(out), pagePath(first))
+	}
+	if exposeStateOf(t, s) != nil {
+		t.Fatal("a swipe outside the expose view must not open it")
+	}
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.PageName != "eins" {
+		t.Fatalf("a swipe outside the expose view must not move the cursor: %+v", st)
+	}
+}
+
+// TestExposeSwipeNeedsTouchAndShown checks that a device without enabled touch
+// ignores swipes and a swipe for a stale overlay changes nothing.
+func TestExposeSwipeNeedsTouchAndShown(t *testing.T) {
+	s, dev, _ := exposeServer(t, false, exposePlan)
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	swipeExpose(t, s, dev, swipeLeft)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != "eins" {
+		t.Fatalf("a device without touch controls must ignore a swipe: %+v", state)
+	}
+	if view := exposeViewNow(t, s); view.page != 1 {
+		t.Fatalf("a device without touch controls must stay in window one: %+v", view)
+	}
+
+	s2, dev2, _ := exposeServer(t, true, "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht, neun, zehn, elf, zwoelf]\n")
+	displayPage(t, s2, dev2)
+	press(t, s2, dev2, buttonHome)
+	dev2.req.Shown = "stale"
+	dev2.req.Reason = "touch"
+	dev2.req.Swipes = []syncSwipe{{Direction: swipeLeft}}
+	displayPage(t, s2, dev2)
+	dev2.req.Reason = "timer"
+	if state := exposeStateOf(t, s2); state == nil || state.Selected != "eins" {
+		t.Fatalf("a swipe for a stale overlay must not move the selection: %+v", state)
+	}
+}
+
+// TestExposeSwipeDeduplicatesByID checks that a repeated swipe ID is ignored
+// like every other input event.
+func TestExposeSwipeDeduplicatesByID(t *testing.T) {
+	s, dev, _ := exposeServer(t, true, "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht, neun, zehn, elf, zwoelf]\n")
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	dev.req.Reason = "touch"
+	dev.req.Swipes = []syncSwipe{{ID: 7, Direction: swipeLeft}}
+	displayPage(t, s, dev)
+	dev.req.Reason = "timer"
+	first := stateOfExposeSelected(t, s)
+	if first == "eins" {
+		t.Fatalf("the first swipe must move the selection: %q", first)
+	}
+	dev.req.Reason = "touch"
+	dev.req.Swipes = []syncSwipe{{ID: 7, Direction: swipeLeft}}
+	displayPage(t, s, dev)
+	dev.req.Reason = "timer"
+	if got := stateOfExposeSelected(t, s); got != first {
+		t.Fatalf("a repeated swipe ID moved the selection: %q -> %q", first, got)
+	}
+}
+
+// stateOfExposeSelected returns the selected page of the expose state.
+func stateOfExposeSelected(t *testing.T, s *Server) string {
+	t.Helper()
+	state := exposeStateOf(t, s)
+	if state == nil {
+		t.Fatal("the expose view is closed")
+	}
+	return state.Selected
 }
 
 // TestExposeShowsOnlyVisiblePages checks that a page outside its visibility

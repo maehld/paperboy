@@ -440,8 +440,29 @@ script:
                 then:
                   - script.execute: sync_and_show
 
-  # Touches are handled by the hardware file that has a digitiser (sticky.yaml):
-  # it knows the compiled orientation the touch transform was measured in.
+  # Touches are handled by the hardware file that has a digitiser (sticky.yaml,
+  # e1003.yaml): it knows the compiled orientation the touch transform was
+  # measured in. The release script decides between tap and swipe and queues
+  # one event, then syncs unless a cycle is already running (ADR 0227).
+  - id: touch_released
+    mode: queued
+    then:
+      - lambda: |-
+          if (!id(setup_mode) && !id(api_key).state.empty()) {
+            pb_touch_release();
+          }
+      - if:
+          condition:
+            lambda: "return !id(setup_mode) && !id(api_key).state.empty() && pb_has_events();"
+          then:
+            - lambda: |-
+                if (id(wake_reason) != "button") id(wake_reason) = "touch";
+            - script.execute: awake_limit
+            - if:
+                condition:
+                  lambda: "return !id(busy);"
+                then:
+                  - script.execute: sync_and_show
 
   # ---------------------------------------------------------------- setup
 

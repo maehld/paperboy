@@ -95,6 +95,28 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 	return resp
 }
 
+// allEvents merges the events and swipes of a request in event-ID order. The
+// firmware shares one counter for buttons, taps and swipes, so the IDs keep
+// the order of inputs (ADR 0064, 0227).
+func (r *syncRequest) allEvents() []syncEvent {
+	all := make([]syncEvent, 0, len(r.Events)+len(r.Swipes))
+	all = append(all, r.Events...)
+	for _, sw := range r.Swipes {
+		all = append(all, syncEvent{ID: sw.ID, Type: "swipe", Direction: sw.Direction})
+	}
+	slices.SortStableFunc(all, func(a, b syncEvent) int {
+		switch {
+		case a.ID < b.ID:
+			return -1
+		case a.ID > b.ID:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return all
+}
+
 // highestEventID returns the highest positive event ID of a request, or 0 when
 // it carries none. The deduplication uses it to tell a restarted counter from a
 // retry: a retry of the request that set last_event_id carries that same ID.
@@ -113,7 +135,7 @@ func highestEventID(events []syncEvent) int64 {
 // whether a new run started. The run counter is monotonic, so a lower session
 // is stale and a higher one resets the event ID. Callers hold the state lock.
 func applyEventSession(st *deviceState, req *syncRequest, device string) (stale, newRun bool) {
-	highest := highestEventID(req.Events)
+	highest := highestEventID(req.allEvents())
 	switch {
 	case req.Session == 0:
 		// An older firmware omits the session, or the firmware lost its NVS
@@ -296,7 +318,7 @@ func (x *syncSession) apply() {
 	}
 
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
-	for _, e := range req.Events {
+	for _, e := range req.allEvents() {
 		// A retried sync resends the same event IDs; anything at or below the
 		// last applied ID is a repeat (ADR 0064).
 		if e.ID > 0 {
@@ -400,12 +422,16 @@ func (x *syncSession) persist() {
 	s.saveState(d.stateKey(), x.stateData)
 	writeDone()
 	s.logDevice(d.ID, req.Log)
-	for _, e := range req.Events {
-		// Touches and long presses carry no meaning yet; they are only recorded.
-		if e.Type == "touch" {
+	for _, e := range x.events {
+		switch e.Type {
+		case "touch":
 			slog.Info("display touch", "device", d.ID, "x", e.X, "y", e.Y)
-		} else if e.HoldMS > 0 {
-			slog.Info("display button held", "device", d.ID, "button", e.Button, "hold_ms", e.HoldMS)
+		case "swipe":
+			slog.Info("display swipe", "device", d.ID, "direction", e.Direction)
+		case "button":
+			if e.HoldMS > 0 {
+				slog.Info("display button held", "device", d.ID, "button", e.Button, "hold_ms", e.HoldMS)
+			}
 		}
 	}
 }

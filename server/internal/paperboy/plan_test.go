@@ -130,6 +130,7 @@ func displayPage(t *testing.T, s *Server, dev *testDevice) map[string]any {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
 	}
 	dev.req.Events = nil
+	dev.req.Swipes = nil
 	content, ok := out["image"].(map[string]any)
 	if !ok {
 		content, _ = out["text"].(map[string]any)

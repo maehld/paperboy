@@ -24,7 +24,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **value** | One piece of data a plugin declares by name, for example `evcc/pv`; a text cell shows it | reading, datum, key |
 | **reading** | One measured number a device reports in its sync, named by Paperboy's catalog, for example `temperature` | value, sensor, measurement |
 | **wake** | One sync of a device, named by its reason: `timer`, `button`, `touch`, `powercycle` or the one-shot `expose`; old one-shot reasons stay accepted | wake-up, cycle |
-| **expose** | The full-screen overview of the visible plan pages on an image device: short `home` opens and confirms it, a tap chooses a tile, `next` and `previous` move the selection | overview, dashboard, menu |
+| **expose** | The full-screen overview of the visible plan pages on an image device: short `home` opens and confirms it, a tap chooses a tile, a swipe moves between page windows, `next` and `previous` move the selection | overview, dashboard, menu |
 | **redraw** | A wake of an image display whose served page differs from the hash the device reports as shown, so the panel paints | refresh, repaint |
 | **battery history** | The hourly battery samples of the last 30 days and the daily averages of the last year; not the configuration history | history, chart |
 | **enum value** | A value that answers one declared key, e.g. `dexcom/state` with `normal`, `low`, `high` and `urgent` | state, choice |

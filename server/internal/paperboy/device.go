@@ -22,6 +22,13 @@ const (
 	buttonHome     = "home"
 )
 
+// Swipe directions of the device API (ADR 0227). A swipe event moves the
+// expose view to another page window.
+const (
+	swipeLeft  = "left"
+	swipeRight = "right"
+)
+
 // listenAfterInput is how long a device stays awake for further input after a
 // button press or touch before it goes back to deep sleep.
 const listenAfterInput = 20 * time.Second
@@ -39,12 +46,21 @@ type registerRequest struct {
 }
 
 type syncEvent struct {
-	ID     int64  `json:"id"`     // monotonically increasing per device (ADR 0064); 0 = no deduplication
-	Type   string `json:"type"`   // "button" or "touch"
-	Button string `json:"button"` // button role
-	HoldMS int    `json:"hold_ms"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
+	ID        int64  `json:"id"`     // monotonically increasing per device (ADR 0064); 0 = no deduplication
+	Type      string `json:"type"`   // "button", "touch" or "swipe" after merging the swipes list
+	Button    string `json:"button"` // button role
+	HoldMS    int    `json:"hold_ms"`
+	X         int    `json:"x"`
+	Y         int    `json:"y"`
+	Direction string `json:"direction"` // swipe direction: left or right
+}
+
+// syncSwipe is a horizontal swipe of the expose view (ADR 0227). Firmware
+// sends swipes in their own top-level list, because older servers ignore
+// unknown fields but reject unknown event types.
+type syncSwipe struct {
+	ID        int64  `json:"id"`
+	Direction string `json:"direction"` // left or right
 }
 
 type syncBattery struct {
@@ -64,6 +80,7 @@ type syncRequest struct {
 	Session  uint32           `json:"session"`
 	Reason   string           `json:"reason"`
 	Events   []syncEvent      `json:"events"`
+	Swipes   []syncSwipe      `json:"swipes"`
 	Shown    string           `json:"shown"`
 	Battery  *syncBattery     `json:"battery"`
 	Readings []syncReading    `json:"readings"` // measured values of this wake (ADR 0134)
@@ -191,6 +208,16 @@ func (r *syncRequest) validate() error {
 		case "touch":
 		default:
 			return fmt.Errorf("event %d: type %q: expected button or touch", i, e.Type)
+		}
+	}
+	for i, sw := range r.Swipes {
+		if sw.ID < 0 {
+			return fmt.Errorf("swipe %d: id must not be negative", i)
+		}
+		switch sw.Direction {
+		case swipeLeft, swipeRight:
+		default:
+			return fmt.Errorf("swipe %d: direction %q: expected left or right", i, sw.Direction)
 		}
 	}
 	if r.Battery != nil && (r.Battery.Volts <= 0 || r.Battery.Volts > 10) {
