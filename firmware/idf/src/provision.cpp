@@ -1,0 +1,230 @@
+#include "provision.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include <driver/uart.h>
+#include <esp_log.h>
+#include <nvs.h>
+
+namespace {
+
+constexpr const char *TAG = "provision";
+constexpr const char *NVS_NAMESPACE = "paperboy";
+constexpr size_t MAX_VALUE = 200;
+
+Provision g_prov;
+char g_line[256];
+size_t g_line_len = 0;
+bool g_uart_ready = false;
+bool g_cr_pending = false;
+
+std::string trim(const std::string &s) {
+  size_t a = 0;
+  while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) {
+    a++;
+  }
+  size_t b = s.size();
+  while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) {
+    b--;
+  }
+  return s.substr(a, b - a);
+}
+
+bool nvs_read(const char *key, std::string &out) {
+  out.clear();
+  nvs_handle_t handle;
+  if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+    return false;
+  }
+  size_t len = 0;
+  esp_err_t err = nvs_get_str(handle, key, nullptr, &len);
+  if (err == ESP_OK && len > 0 && len <= MAX_VALUE) {
+    char buf[MAX_VALUE + 1] = {};
+    err = nvs_get_str(handle, key, buf, &len);
+    if (err == ESP_OK) {
+      out = buf;
+    }
+  }
+  nvs_close(handle);
+  return !out.empty();
+}
+
+bool nvs_write(const char *key, const std::string &value) {
+  nvs_handle_t handle;
+  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "nvs_open failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  if (value.empty()) {
+    err = nvs_erase_key(handle, key);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+      err = ESP_OK;
+    }
+  } else {
+    err = nvs_set_str(handle, key, value.c_str());
+  }
+  if (err == ESP_OK) {
+    err = nvs_commit(handle);
+  }
+  nvs_close(handle);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "saving %s failed: %s", key, esp_err_to_name(err));
+    return false;
+  }
+  return true;
+}
+
+void print_usage() {
+  printf(
+      "commands:\n"
+      "  wifi <ssid> <password>  save Wi-Fi credentials\n"
+      "  url <paperboy-url>      save the Paperboy base URL\n"
+      "  show                    show the stored settings\n"
+      "  clear                   erase Wi-Fi, URL and device key\n");
+  fflush(stdout);
+}
+
+void print_show() {
+  Provision p = provision_get();
+  printf("wifi_ssid: %s\n", p.wifi_ssid.c_str());
+  printf("wifi_password: %s\n", p.wifi_pass.c_str());
+  printf("url: %s\n", p.url.c_str());
+  printf("key: %s\n", p.key.empty() ? "(none)" : p.key.c_str());
+  fflush(stdout);
+}
+
+bool handle_line(const std::string &raw) {
+  std::string line = trim(raw);
+  if (line.empty()) {
+    return false;
+  }
+  if (line == "show") {
+    print_show();
+    return false;
+  }
+  if (line == "clear") {
+    provision_clear_all();
+    printf("cleared\n");
+    fflush(stdout);
+    return true;
+  }
+  if (line.rfind("wifi ", 0) == 0) {
+    std::string rest = trim(line.substr(5));
+    const size_t sep = rest.find(' ');
+    if (sep == std::string::npos) {
+      printf("usage: wifi <ssid> <password>\n");
+      fflush(stdout);
+      return false;
+    }
+    std::string ssid = rest.substr(0, sep);
+    std::string pass = trim(rest.substr(sep + 1));
+    if (ssid.empty() || pass.empty()) {
+      printf("usage: wifi <ssid> <password>\n");
+      fflush(stdout);
+      return false;
+    }
+    g_prov.wifi_ssid = ssid;
+    g_prov.wifi_pass = pass;
+    nvs_write("wifi_ssid", ssid);
+    nvs_write("wifi_pass", pass);
+    printf("saved wifi %s\n", ssid.c_str());
+    fflush(stdout);
+    return true;
+  }
+  if (line.rfind("url ", 0) == 0) {
+    std::string url = trim(line.substr(4));
+    if (url.empty()) {
+      printf("usage: url <paperboy-url>\n");
+      fflush(stdout);
+      return false;
+    }
+    g_prov.url = url;
+    nvs_write("url", url);
+    printf("saved url %s\n", url.c_str());
+    fflush(stdout);
+    return true;
+  }
+  printf("unknown command\n");
+  print_usage();
+  return false;
+}
+
+}  // namespace
+
+void provision_init() {
+  nvs_read("wifi_ssid", g_prov.wifi_ssid);
+  nvs_read("wifi_pass", g_prov.wifi_pass);
+  nvs_read("url", g_prov.url);
+  nvs_read("key", g_prov.key);
+
+  if (!g_uart_ready) {
+    esp_err_t err = uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0);
+    if (err == ESP_OK || err == ESP_ERR_INVALID_STATE) {
+      g_uart_ready = true;
+    } else {
+      ESP_LOGW(TAG, "UART0 driver install failed: %s", esp_err_to_name(err));
+    }
+  }
+  ESP_LOGI(TAG, "provisioning on UART0: wifi <ssid> <password>, url <url>, show, clear");
+}
+
+Provision provision_get() { return g_prov; }
+
+bool provision_poll() {
+  if (!g_uart_ready) {
+    return false;
+  }
+  bool changed = false;
+  uint8_t c = 0;
+  while (uart_read_bytes(UART_NUM_0, &c, 1, 0) == 1) {
+    if (c == '\r') {
+      if (g_line_len > 0) {
+        g_line[g_line_len] = 0;
+        changed |= handle_line(g_line);
+        g_line_len = 0;
+      }
+      g_cr_pending = true;
+      continue;
+    }
+    if (c == '\n') {
+      if (g_cr_pending) {
+        g_cr_pending = false;
+        continue;
+      }
+      if (g_line_len > 0) {
+        g_line[g_line_len] = 0;
+        changed |= handle_line(g_line);
+        g_line_len = 0;
+      }
+      continue;
+    }
+    g_cr_pending = false;
+    if (g_line_len + 1 < sizeof(g_line)) {
+      g_line[g_line_len++] = static_cast<char>(c);
+    }
+  }
+  return changed;
+}
+
+bool provision_set_key(const std::string &key) {
+  g_prov.key = key;
+  return nvs_write("key", key);
+}
+
+void provision_clear_key() {
+  g_prov.key.clear();
+  nvs_write("key", "");
+}
+
+void provision_clear_all() {
+  g_prov.wifi_ssid.clear();
+  g_prov.wifi_pass.clear();
+  g_prov.url.clear();
+  g_prov.key.clear();
+  nvs_write("wifi_ssid", "");
+  nvs_write("wifi_pass", "");
+  nvs_write("url", "");
+  nvs_write("key", "");
+}

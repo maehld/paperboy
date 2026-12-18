@@ -1,0 +1,36 @@
+idf_component_register(
+    SRCS
+        "main.cpp"
+        "board.cpp"
+        "display.cpp"
+        "touch.cpp"
+        "sensors.cpp"
+        "proto.cpp"
+        "provision.cpp"
+        "net.cpp"
+        "ota.cpp"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        app_update
+        bq27220
+        debug_logging
+        esp_adc
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_ledc
+        esp_driver_spi
+        esp_driver_uart
+        esp_http_client
+        esp_netif
+        esp_timer
+        esp_wifi
+        freertos
+        gt911
+        json
+        lwip
+        mbedtls
+        nvs_flash
+        seeed_epaper
+        spi_flash
+)
