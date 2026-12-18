@@ -336,7 +336,8 @@ follows a community measurement of the E1003's deep-sleep current and still has
 to be verified on the device.
 
 The first image uses `it8951` with `force_temperature: 16`, paints QOI pages
-with `pb_paint_qoi_gray16` and reads 1 MiB per download. Paperboy supports
+with `pb_paint_qoi_gray16` through row-wise `draw_pixels_at` spans and reads
+1 MiB per download. Paperboy supports
 16-level display types since [ADR 0105](../../docs/adr/0105-sixteen-gray-levels.md):
 
 ```yaml
@@ -365,8 +366,12 @@ also lets a larger `qoi_buffer` work later.
 
 Measured on the device (0.1.2, 2026-11-14): sync 0.7 s, image 0.4-0.9 s for a
 75-204 KB page, and paint 1.9-2.7 s from `paint start` to a finished GC16 —
-all nine example pages cycled without a reset. `wait_paint` waits 4 s, which
-covers that with a margin because the driver exposes no completion state.
+all nine example pages cycled without a reset. Since 1.11.0
+`pb_paint_qoi_gray16` decodes rows and paints non-white spans through
+`draw_pixels_at`. The wait starts after that loop, so the refresh phase stays
+below the measured 2.7 s and `wait_paint` waits 3 s. The row-wise write path
+still needs a measurement on the device. The driver exposes no completion
+state.
 
 Battery and charger: the voltage divider is on ADC GPIO1 (enable GPIO40,
 1:2, five samples) with Seeed's E10xx curve, and the SY6974B charger on I2C
