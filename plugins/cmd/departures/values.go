@@ -50,7 +50,7 @@ func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error
 			if meta := p.routeMeta(v, d, locality, order); meta != "" {
 				text += " " + meta
 			}
-			if v.dest != nil && d.Cancelled {
+			if d.Cancelled {
 				text += " " + p.t("Ausfall", "cancelled")
 			}
 			out[name] = plugin.TextValue(text)

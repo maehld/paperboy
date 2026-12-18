@@ -168,7 +168,7 @@ arrival.
 
 ## Values
 
-A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, the destination, the via stops and the format like the widget's arguments. `stop` picks one of the configured stops by name; the default is the first. `destination` picks one of the configured stops by name or `all`. `via` names configured via stops for the route detail. `time`, `locality` and `locality_order` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
+A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, destination and format like the widget's arguments. The `departures` and `next` values also take `via`, the configured stops for the route detail. `stop` picks one of the configured stops by name; the default is the first. `destination` picks one of the configured stops by name or `all`. `time`, `locality` and `locality_order` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
 
 With a destination, every value uses only departures whose route reaches the
 destination. The `departures` and `next` values append the route detail as

@@ -918,6 +918,7 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 		return nil, err
 	}
 	out := *v
+	out.directions = append([]direction(nil), v.directions...)
 	out.dest = destination
 	out.vias = vias
 	if destination != nil {

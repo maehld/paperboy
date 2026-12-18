@@ -179,9 +179,9 @@ func bestPoolStop(g *directionGroup, self stopRef, pool []stopRef) (directionSou
 				if sameStop(ref, self) || !o.matches(ref) {
 					continue
 				}
-				pt, hasCoord := o.Coord, o.HasCoord
+				pt, hasCoord := ref.coord, ref.hasCoord
 				if !hasCoord {
-					pt, hasCoord = ref.coord, ref.hasCoord
+					pt, hasCoord = o.Coord, o.HasCoord
 				}
 				if !hasCoord {
 					continue

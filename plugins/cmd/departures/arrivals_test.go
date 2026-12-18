@@ -307,6 +307,16 @@ func TestDestinationValues(t *testing.T) {
 		t.Errorf("cancelled arrival-in = %+v", v)
 	}
 
+	// Without a destination, a cancelled next value still names the
+	// cancellation.
+	values, err = cancelled.Values(&plugin.Request{Values: []string{"next"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := values["next"]; v.Text == nil || *v.Text != "S 5 Zentralstation direkt · an 12:55 Ausfall" {
+		t.Errorf("cancelled next without destination = %+v", v)
+	}
+
 	// Without a destination the arrival values return a dash, and the route
 	// detail still names the terminus arrival.
 	values, err = p.Values(&plugin.Request{
