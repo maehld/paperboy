@@ -43,7 +43,8 @@ page in memory is therefore a good preview, even when it is old.
    the newest cached render of that page for the device and its status bar
    position. A shared render is the fallback. It ignores renders of other
    devices and never composes the page again. A page without a render shows
-   its title over a shaded frame.
+   its title over a shaded frame. Paperboy scales a preview once per render
+   and tile size and keeps the thumbnail in memory.
 
 5. **A short `home` opens the view and confirms the selection.** When the view
    is closed, a short `home` opens it on the visible current page. A tap on a

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -229,8 +230,8 @@ func (s *Server) renderExpose(cfg *Config, d *Device, pages []string, selected s
 		if tmpl, err := s.pages.get(cfg.Pages, box.page, d.Profile); err == nil && tmpl.Title != "" {
 			title = tmpl.Title
 		}
-		preview := s.lastRenderedPage(d.Profile, box.page, d.ID, d.StatusBar == statusBarFooter, p.Levels)
-		drawExposeTile(img, box.rect, title, preview, box.page == selected, p)
+		preview := s.lastRenderedPreview(d.Profile, box.page, d.ID, d.StatusBar == statusBarFooter, p.Levels)
+		s.drawExposeTile(img, box.rect, title, preview, box.page == selected, p)
 	}
 	if view.viewports > 1 {
 		drawExposeIndicator(img, p, view.page, view.viewports)
@@ -240,11 +241,23 @@ func (s *Server) renderExpose(cfg *Config, d *Device, pages []string, selected s
 	return sp
 }
 
-// lastRenderedPage finds the newest cached render of one page for a device.
+// exposePreview is a cached page render with a stable identity for the
+// thumbnail cache.
+type exposePreview struct {
+	img    image.Image
+	source string
+}
+
+// lastRenderedPage is lastRenderedPreview without the cache identity.
+func (s *Server) lastRenderedPage(profile, name, device string, footer bool, levels int) image.Image {
+	return s.lastRenderedPreview(profile, name, device, footer, levels).img
+}
+
+// lastRenderedPreview finds the newest cached render of one page for a device.
 // It prefers this device's render over a shared render and ignores render
 // caches of other devices. It takes no lock while drawing; the returned image
 // reads the cached pixels.
-func (s *Server) lastRenderedPage(profile, name, device string, footer bool, levels int) image.Image {
+func (s *Server) lastRenderedPreview(profile, name, device string, footer bool, levels int) exposePreview {
 	prefix := profile + "/" + name
 	s.mu.Lock()
 	var best *renderedPage
@@ -297,15 +310,74 @@ func (s *Server) lastRenderedPage(profile, name, device string, footer bool, lev
 	}
 	s.mu.Unlock()
 	if best == nil {
-		return nil
+		return exposePreview{}
 	}
 	palette := render.NewCanvas(1, 1, levels).Palette
-	return &image.Paletted{Pix: best.pix, Stride: best.rect.Dx(), Rect: best.rect, Palette: palette}
+	source := ""
+	if best.key != "" || best.hash != "" {
+		source = best.key + "\x00" + best.hash
+	}
+	return exposePreview{img: &image.Paletted{Pix: best.pix, Stride: best.rect.Dx(), Rect: best.rect, Palette: palette}, source: source}
+}
+
+// exposeThumbnail returns a scaled copy of one page preview for the thumbnail
+// cache. The source preview is a large page image; scaling it once per render
+// and size keeps moving through the expose view fast (ADR 0226).
+type exposeThumbKey struct {
+	source       string
+	w, h, levels int
+}
+type exposeThumb struct {
+	img  *image.Paletted
+	used time.Time
+}
+
+const maxExposeThumbs = 128
+
+func (s *Server) exposeThumbnail(source string, w, h, levels int, src *image.Paletted) *image.Paletted {
+	if source == "" || w < 1 || h < 1 {
+		return nil
+	}
+	key := exposeThumbKey{source: source, w: w, h: h, levels: levels}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	s.exposeThumbMu.Lock()
+	if t, ok := s.exposeThumbs[key]; ok {
+		t.used = now
+		s.exposeThumbs[key] = t
+		s.exposeThumbMu.Unlock()
+		return t.img
+	}
+	s.exposeThumbMu.Unlock()
+	thumb := render.NewCanvas(w, h, levels)
+	if srcPal, ok := image.Image(src).(*image.Paletted); ok && len(srcPal.Palette) == len(thumb.Palette) {
+		scalePaletted(thumb, thumb.Rect, srcPal)
+	} else {
+		xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, src, src.Bounds(), xdraw.Src, nil)
+	}
+	s.exposeThumbMu.Lock()
+	if s.exposeThumbs == nil {
+		s.exposeThumbs = map[exposeThumbKey]exposeThumb{}
+	}
+	if len(s.exposeThumbs) >= maxExposeThumbs {
+		oldestKey, oldest := exposeThumbKey{}, time.Time{}
+		for k, t := range s.exposeThumbs {
+			if oldest.IsZero() || t.used.Before(oldest) {
+				oldestKey, oldest = k, t.used
+			}
+		}
+		delete(s.exposeThumbs, oldestKey)
+	}
+	s.exposeThumbs[key] = exposeThumb{img: thumb, used: now}
+	s.exposeThumbMu.Unlock()
+	return thumb
 }
 
 // drawExposeTile draws one tile: a framed preview and its title below. The
 // selected title strip is inverted. There is no frame around the whole tile.
-func drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, preview image.Image, selected bool, p Profile) {
+func (s *Server) drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, preview exposePreview, selected bool, p Profile) {
 	if r.Dx() < 2 || r.Dy() < 2 {
 		return
 	}
@@ -319,10 +391,19 @@ func drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, previe
 	}
 	titleRect := image.Rect(r.Min.X, r.Max.Y-titleH, r.Max.X, r.Max.Y)
 	previewArea := image.Rect(r.Min.X, r.Min.Y, r.Max.X, max(titleRect.Min.Y-titleGap, r.Min.Y))
-	if preview != nil && !previewArea.Empty() {
-		pr := fitExposeRect(previewArea, preview.Bounds())
+	if preview.img != nil && !previewArea.Empty() {
+		pr := fitExposeRect(previewArea, preview.img.Bounds())
 		if !pr.Empty() {
-			xdraw.ApproxBiLinear.Scale(dst, pr, preview, preview.Bounds(), xdraw.Src, nil)
+			draw := preview.img
+			if pal, ok := preview.img.(*image.Paletted); ok {
+				if thumb := s.exposeThumbnail(preview.source, pr.Dx(), pr.Dy(), p.Levels, pal); thumb != nil {
+					blitPaletted(dst, pr, thumb)
+					draw = nil
+				}
+			}
+			if draw != nil {
+				drawExposePreview(dst, pr, draw)
+			}
 			drawExposeFrame(dst, pr, 1)
 		}
 	} else if !previewArea.Empty() {
@@ -338,6 +419,86 @@ func drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, previe
 	baseline := titleRect.Min.Y + titleRect.Dy()/2 + int(math.Round(size*0.35))
 	render.Text(dst, title, titleRect.Min.X+titleRect.Dx()/2, baseline,
 		render.Style{Size: size, Bold: true, Shrink: true}, max(titleRect.Dx()-2, 1), ink, render.Center)
+}
+
+// blitPaletted copies a thumbnail of the same palette and size into dst at pr.
+func blitPaletted(dst *image.Paletted, pr image.Rectangle, src *image.Paletted) {
+	db := dst.Bounds()
+	for y := 0; y < pr.Dy(); y++ {
+		dy := pr.Min.Y + y
+		if dy < db.Min.Y || dy >= db.Max.Y {
+			continue
+		}
+		drow := dst.Pix[(dy-db.Min.Y)*dst.Stride:]
+		srow := src.Pix[y*src.Stride:]
+		copy(drow[pr.Min.X-db.Min.X:pr.Min.X-db.Min.X+src.Stride], srow[:min(src.Stride, pr.Dx())])
+	}
+}
+
+// drawExposePreview scales a preview into the target rectangle. Rendered
+// pages are grayscale paletted images with the same palette as the overlay, so
+// box-averaging their palette indexes is fast and keeps thin text readable.
+// Other images fall back to the general scaler.
+func drawExposePreview(dst *image.Paletted, pr image.Rectangle, preview image.Image) {
+	if src, ok := preview.(*image.Paletted); ok && len(src.Palette) == len(dst.Palette) && len(src.Palette) > 1 {
+		scalePaletted(dst, pr, src)
+		return
+	}
+	xdraw.ApproxBiLinear.Scale(dst, pr, preview, preview.Bounds(), xdraw.Src, nil)
+}
+
+// scalePaletted box-averages the palette index of every destination pixel over
+// its source area. One tile of an E1003 page reads 2.6 MP once; ApproxBiLinear
+// with its color conversions cost about 60 ms per tile, while the byte loop
+// stays near the memory bandwidth (ADR 0226).
+func scalePaletted(dst *image.Paletted, dr image.Rectangle, src *image.Paletted) {
+	sb := src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	dw, dh := dr.Dx(), dr.Dy()
+	if sw < 1 || sh < 1 || dw < 1 || dh < 1 || dr.Empty() {
+		return
+	}
+	db := dst.Bounds()
+	levels := len(dst.Palette) - 1
+	for y := 0; y < dh; y++ {
+		sy0 := sb.Min.Y + y*sh/dh
+		sy1 := sb.Min.Y + (y+1)*sh/dh
+		if sy1 <= sy0 {
+			sy1 = min(sy0+1, sb.Max.Y)
+		}
+		dy := dr.Min.Y + y
+		if dy < db.Min.Y || dy >= db.Max.Y {
+			continue
+		}
+		drow := dst.Pix[(dy-db.Min.Y)*dst.Stride:]
+		for x := 0; x < dw; x++ {
+			dx := dr.Min.X + x
+			if dx < db.Min.X || dx >= db.Max.X {
+				continue
+			}
+			sx0 := sb.Min.X + x*sw/dw
+			sx1 := sb.Min.X + (x+1)*sw/dw
+			if sx1 <= sx0 {
+				sx1 = min(sx0+1, sb.Max.X)
+			}
+			sum, count := 0, 0
+			for sy := sy0; sy < sy1; sy++ {
+				row := src.Pix[(sy-sb.Min.Y)*src.Stride:]
+				for sx := sx0; sx < sx1; sx++ {
+					sum += int(row[sx-sb.Min.X])
+					count++
+				}
+			}
+			idx := 0
+			if count > 0 {
+				idx = (sum + count/2) / count
+			}
+			if idx > levels {
+				idx = levels
+			}
+			drow[dx-db.Min.X] = uint8(idx)
+		}
+	}
 }
 
 // drawExposeIndicator draws one square per window at the bottom; the current

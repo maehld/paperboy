@@ -366,6 +366,21 @@ func TestNoticePageStaysSmall(t *testing.T) {
 	}
 }
 
+// TestQOIPalettedMatchesGeneric checks that the pixel-byte fast path writes
+// the same QOI bytes as the generic color path.
+func TestQOIPalettedMatchesGeneric(t *testing.T) {
+	img := render.NewCanvas(32, 24, 4)
+	for x := 0; x < 32; x += 3 {
+		render.FillSolid(img, image.Rect(x, 4, x+1, 20))
+	}
+	type generic struct{ image.Image }
+	fast := encodeQOI(img)
+	slow := encodeQOI(generic{img})
+	if !bytes.Equal(fast, slow) {
+		t.Fatalf("paletted QOI differs from generic (%d vs %d bytes)", len(fast), len(slow))
+	}
+}
+
 // TestWorstPageOverHTTP covers the server path: the largest page Paperboy can
 // draw is served as the QOI it is, not simplified (ADR 0088).
 func TestWorstPageOverHTTP(t *testing.T) {

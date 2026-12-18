@@ -28,6 +28,13 @@ const (
 func encodeQOI(img image.Image) []byte {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
+	if p, ok := img.(*image.Paletted); ok {
+		colors := make([]color.RGBA, len(p.Palette))
+		for i, c := range p.Palette {
+			colors[i] = qoiColor(c)
+		}
+		return encodeQOIPaletted(p, colors)
+	}
 	out := make([]byte, 0, 14+4*w*h)
 	out = append(out, 'q', 'o', 'i', 'f')
 	out = binary.BigEndian.AppendUint32(out, uint32(w))
@@ -77,6 +84,64 @@ func encodeQOI(img image.Image) []byte {
 	}
 	flushRun()
 	return append(out, 0, 0, 0, 0, 0, 0, 0, 1) // end marker
+}
+
+// encodeQOIPaletted encodes a paletted page through its pixel bytes and
+// precomputed palette colors, avoiding a color conversion per pixel. An E1003
+// page has 2.6 MP, so this shortens the QOI answer of the device (ADR 0226).
+func encodeQOIPaletted(p *image.Paletted, colors []color.RGBA) []byte {
+	b := p.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := make([]byte, 0, 14+4*w*h)
+	out = append(out, 'q', 'o', 'i', 'f')
+	out = binary.BigEndian.AppendUint32(out, uint32(w))
+	out = binary.BigEndian.AppendUint32(out, uint32(h))
+	out = append(out, 4, 0)
+
+	var index [64]color.RGBA
+	prev := color.RGBA{0, 0, 0, 255}
+	run := 0
+	flushRun := func() {
+		for run > 0 {
+			n := min(run, 62)
+			out = append(out, byte(qoiOpRun|(n-1)))
+			run -= n
+		}
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		row := p.Pix[(y-b.Min.Y)*p.Stride:]
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := colors[int(row[x-b.Min.X])]
+			if c == prev {
+				run++
+				if run == 62 {
+					flushRun()
+				}
+				continue
+			}
+			flushRun()
+			slot := qoiSlot(c)
+			if index[slot] == c {
+				out = append(out, byte(qoiOpIndex|slot))
+			} else {
+				index[slot] = c
+				dr, dg, db := int(c.R)-int(prev.R), int(c.G)-int(prev.G), int(c.B)-int(prev.B)
+				switch {
+				case c.A != prev.A:
+					out = append(out, qoiOpRGBA, c.R, c.G, c.B, c.A)
+				case dr >= -2 && dr <= 1 && dg >= -2 && dg <= 1 && db >= -2 && db <= 1:
+					out = append(out, byte(qoiOpDiff|(dr+2)<<4|(dg+2)<<2|(db+2)))
+				case dg >= -32 && dg <= 31 && dr-dg >= -8 && dr-dg <= 7 && db-dg >= -8 && db-dg <= 7:
+					out = append(out, byte(qoiOpLuma|(dg+32)), byte((dr-dg+8)<<4|(db-dg+8)))
+				default:
+					out = append(out, qoiOpRGB, c.R, c.G, c.B)
+				}
+			}
+			prev = c
+		}
+	}
+	flushRun()
+	return append(out, 0, 0, 0, 0, 0, 0, 0, 1)
 }
 
 // qoiSlot is the hash of the specification: (r*3 + g*5 + b*7 + a*11) % 64.

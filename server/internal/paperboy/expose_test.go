@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maehld/paperboy/sdk/render"
 )
 
 const exposePlan = `
@@ -556,6 +558,32 @@ triggers:
 	}
 	if got := pagePath(press(t, s, dev, buttonHome)); !strings.Contains(got, "/alarm/") {
 		t.Fatalf("confirming without a visible selection must keep the trigger page: %q", got)
+	}
+}
+
+// TestExposeThumbnailCache checks that a scaled preview is cached for its
+// render and size, and that the box average keeps black and white areas.
+func TestExposeThumbnailCache(t *testing.T) {
+	s := &Server{now: time.Now}
+	src := render.NewCanvas(4, 4, 4)
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			src.SetColorIndex(x, y, 0)
+		}
+	}
+	first := s.exposeThumbnail("render-1", 2, 2, 4, src)
+	if first == nil || first.Bounds() != image.Rect(0, 0, 2, 2) {
+		t.Fatalf("thumbnail: %v", first)
+	}
+	if first.Pix[0] != 0 || first.Pix[1] != 3 || first.Pix[2] != 3 || first.Pix[3] != 3 {
+		t.Fatalf("box averaged pixels: %v", first.Pix)
+	}
+	second := s.exposeThumbnail("render-1", 2, 2, 4, src)
+	if second != first {
+		t.Fatal("the same render and size must reuse the thumbnail")
+	}
+	if other := s.exposeThumbnail("render-2", 2, 2, 4, src); other == first {
+		t.Fatal("a different render must not reuse the thumbnail")
 	}
 }
 
