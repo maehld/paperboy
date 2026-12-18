@@ -45,8 +45,9 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   statistics as lists, without a graph.
 - `werte-kurz.yaml` - weather and evcc values as tiles: two wide cells of four
   values each, with a heading per source.
-- `abfahrten.yaml` - real-time departures; `abfahrten.lcd2004.yaml` lists the
-  stop and the departures with clock times on 20×4.
+- `abfahrten.yaml` - real-time departures with the route detail and arrival;
+  `abfahrten.lcd2004.yaml` lists the stop and the departures with clock times
+  on 20×4.
 - `glukose.yaml` - the glucose reading next to the day with the numbers of the
   day below; `glukose.lcd2004.yaml` puts the reading, the trend, the change,
   the age and the labelled state on 20×4.

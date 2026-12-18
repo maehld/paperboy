@@ -4,8 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"github.com/maehld/paperboy/sdk/plugin"
 )
 
 // point is a WGS84 coordinate from EFA: latitude and longitude in degrees.
@@ -25,19 +23,35 @@ func pointFrom(coord []float64) (point, bool) {
 // label is what the widget and the editors show.
 type direction struct {
 	Key      string
-	Label    string
 	Platform string
+	Only     string // display stop name of the label source
+	Locality string // display locality of the label source
+	Raw      string // fixed label when Only is empty
+	Suffix   string // platform suffix for colliding labels
+	Label    string
 }
 
-// compass8 maps a bearing in degrees to the short German 8-sector compass
-// name: N, NO, O, SO, S, SW, W, NW.
-func compass8(deg float64) string {
-	names := [...]string{"N", "NO", "O", "SO", "S", "SW", "W", "NW"}
-	deg = math.Mod(deg, 360)
-	if deg < 0 {
-		deg += 360
+// labelFor builds the direction label with the widget's locality rules.
+func (d direction) labelFor(selfLocality, mode, order string) string {
+	base := d.Raw
+	if d.Only != "" {
+		base = formatPlace(d.Only, d.Locality, selfLocality, mode, order)
 	}
-	return names[int(math.Floor((deg+22.5)/45))%len(names)]
+	if base == "" {
+		base = d.Platform
+	}
+	if d.Suffix != "" {
+		base += " (" + d.Suffix + ")"
+	}
+	return base
+}
+
+// applyDirectionLocality updates the labels for the locality options of one
+// request.
+func (v *stopView) applyDirectionLocality(mode, order string) {
+	for i := range v.directions {
+		v.directions[i].Label = v.directions[i].labelFor(v.locality, mode, order)
+	}
 }
 
 // distanceKm is the great-circle distance between two coordinates.
@@ -51,185 +65,172 @@ func distanceKm(a, b point) float64 {
 	return earthKm * 2 * math.Asin(math.Sqrt(min(1, h)))
 }
 
-// bearingDeg is the initial bearing from a to b in degrees, 0 = north.
-func bearingDeg(a, b point) float64 {
-	lat1, lat2 := a.Lat*math.Pi/180, b.Lat*math.Pi/180
-	dLon := (b.Lon - a.Lon) * math.Pi / 180
-	y := math.Sin(dLon) * math.Cos(lat2)
-	x := math.Cos(lat1)*math.Sin(lat2) - math.Sin(lat1)*math.Cos(lat2)*math.Cos(dLon)
-	return math.Mod(math.Atan2(y, x)*180/math.Pi+360, 360)
-}
-
-type localityInfo struct {
-	name     string // EFA's spelling
-	dist     float64
-	coord    point
-	hasCoord bool
-}
-
 type directionGroup struct {
-	key        string
-	platform   string
-	localities map[string]localityInfo
+	key      string
+	platform string
+	deps     []departure
 }
 
-// deriveDirections groups departures by platform and builds one description
-// per group. A locality qualifies only when exactly one group serves it; the
-// farthest qualifying locality names the group, followed by the 8-sector
-// compass direction. Without a qualifying locality, or with only one group,
-// the stop name is the fallback description.
-func deriveDirections(deps []departure, stopCoord point, hasStopCoord bool, stopName string) []direction {
+// directionSource is a candidate name for a platform group, with the distance
+// from the monitored stop.
+type directionSource struct {
+	only     string
+	locality string
+	dist     float64
+	sortKey  string
+}
+
+// deriveDirections groups departures by platform. The label comes from the
+// configured stop pool: the farthest configured stop that the group's routes
+// pass names the group. Short-turners on the same platform inherit the label.
+// Without a passed configured stop, the farthest EFA terminus names the group.
+// A single platform group or missing coordinates fall back to the stop name.
+func deriveDirections(deps []departure, self stopRef, pool []stopRef) []direction {
 	var order []string
 	groups := map[string]*directionGroup{}
 	for _, d := range deps {
 		key := d.PlatformKey
 		g := groups[key]
 		if g == nil {
-			g = &directionGroup{key: key, platform: d.PlatformName, localities: map[string]localityInfo{}}
+			g = &directionGroup{key: key, platform: d.PlatformName}
 			groups[key] = g
 			order = append(order, key)
 		}
 		if g.platform == "" {
 			g.platform = d.PlatformName
 		}
-		loc := strings.TrimSpace(d.DestinationLocality)
-		if loc == "" {
+		g.deps = append(g.deps, d)
+	}
+
+	stopName := strings.TrimSpace(self.name)
+	if stopName == "" {
+		stopName = self.spec.Query
+	}
+	neutral := len(order) <= 1 || !self.hasCoord
+
+	raw := make([]directionSource, len(order))
+	for i, key := range order {
+		raw[i] = directionSource{only: "", locality: "", sortKey: stopName}
+		if neutral {
+			raw[i] = directionSource{only: "", locality: "", dist: -1, sortKey: stopName}
 			continue
 		}
-		nk := strings.ToLower(loc)
-		dist := -1.0
-		if hasStopCoord && d.HasDestinationCoord {
-			dist = distanceKm(stopCoord, d.DestinationCoord)
-		}
-		cur, ok := g.localities[nk]
-		if !ok || (dist >= 0 && dist > cur.dist) || (cur.dist < 0 && d.HasDestinationCoord) {
-			g.localities[nk] = localityInfo{name: loc, dist: dist, coord: d.DestinationCoord, hasCoord: d.HasDestinationCoord}
-		}
-	}
-
-	// Count in how many platform groups each locality occurs.
-	uses := map[string]int{}
-	for _, g := range groups {
-		for nk := range g.localities {
-			uses[nk]++
-		}
-	}
-
-	raw := make([]string, len(order))
-	counts := map[string]int{}
-	for i, key := range order {
 		g := groups[key]
-		label := ""
-		if len(order) > 1 {
-			best, found := localityInfo{}, false
-			for nk, info := range g.localities {
-				if uses[nk] != 1 || !info.hasCoord {
-					continue
-				}
-				if !found {
-					best, found = info, true
-					continue
-				}
-				if hasStopCoord {
-					if info.dist > best.dist || (info.dist == best.dist && info.name < best.name) {
-						best = info
-					}
-				} else if info.name < best.name {
-					best = info
-				}
-			}
-			if found {
-				label = best.name
-				if hasStopCoord {
-					label += " (" + compass8(bearingDeg(stopCoord, best.coord)) + ")"
-				}
-			}
+		if best, ok := bestPoolStop(g, self, pool); ok {
+			raw[i] = best
+			continue
 		}
-		if label == "" {
-			label = strings.TrimSpace(stopName)
-			if label == "" {
-				label = g.platform
-			}
+		if best, ok := bestTerminus(g, self); ok {
+			raw[i] = best
+			continue
 		}
-		raw[i] = label
-		counts[label]++
+		raw[i] = directionSource{only: "", locality: "", dist: -1, sortKey: stopName}
+	}
+
+	baseKey := func(d directionSource) string {
+		if d.only != "" {
+			return "stop\x00" + strings.ToLower(d.only) + "\x00" + strings.ToLower(d.locality)
+		}
+		return "raw\x00" + d.sortKey
+	}
+	counts := map[string]int{}
+	for _, src := range raw {
+		counts[baseKey(src)]++
 	}
 
 	out := make([]direction, 0, len(order))
 	taken := map[string]bool{}
 	for i, key := range order {
 		g := groups[key]
-		label := raw[i]
-		if counts[label] > 1 {
-			// Keep fallback labels distinct when several groups share the same
-			// stop name: add the platform name or key.
-			base := label
+		src := raw[i]
+		dir := direction{
+			Key: key, Platform: g.platform,
+			Only: src.only, Locality: src.locality,
+		}
+		if src.only == "" {
+			dir.Raw = src.sortKey
+		}
+		if counts[baseKey(src)] > 1 || taken[dir.labelFor(self.locality, "auto", "after")] {
 			suffix := strings.TrimSpace(g.platform)
 			if suffix == "" {
 				suffix = key
 			}
-			if suffix != "" {
-				label = base + " (" + suffix + ")"
-			}
-			for n := 2; taken[label]; n++ {
-				label = base + " (" + suffix + " " + strconv.Itoa(n) + ")"
+			dir.Suffix = suffix
+			for n := 2; suffix != "" && taken[dir.labelFor(self.locality, "auto", "after")]; n++ {
+				dir.Suffix = suffix + " " + strconv.Itoa(n)
 			}
 		}
+		label := dir.labelFor(self.locality, "auto", "after")
 		taken[label] = true
-		out = append(out, direction{Key: key, Label: label, Platform: g.platform})
+		dir.Label = label
+		out = append(out, dir)
 	}
 	return out
 }
 
-// directionSelection reads the direction argument and returns the selected
-// labels in their given order. An empty result means all directions. Unknown
-// labels fail loudly.
-func directionSelection(w plugin.WidgetRequest, dirs []direction) ([]string, error) {
-	return parseDirectionSelection(w.Arg().Strings("direction"), dirs)
+// bestPoolStop returns the farthest configured pool stop passed by any route
+// of the group. The monitored stop itself never names a direction.
+func bestPoolStop(g *directionGroup, self stopRef, pool []stopRef) (directionSource, bool) {
+	var best directionSource
+	found := false
+	for _, d := range g.deps {
+		for _, o := range d.Onward {
+			for _, ref := range pool {
+				if sameStop(ref, self) || !o.matches(ref) {
+					continue
+				}
+				pt, hasCoord := ref.coord, ref.hasCoord
+				if !hasCoord {
+					pt, hasCoord = o.Coord, o.HasCoord
+				}
+				if !hasCoord {
+					continue
+				}
+				dist := distanceKm(self.coord, pt)
+				only, locality := ref.displayParts()
+				if only == "" {
+					if city, stop, ok := splitLocality(o.Name); ok {
+						only, locality = stop, city
+					} else {
+						only, locality = o.Name, ""
+					}
+				}
+				if only == "" {
+					continue
+				}
+				src := directionSource{only: only, locality: locality, dist: dist, sortKey: only + "\x00" + locality}
+				if !found || src.dist > best.dist ||
+					(src.dist == best.dist && src.sortKey < best.sortKey) {
+					best, found = src, true
+				}
+			}
+		}
+	}
+	return best, found
 }
 
-// parseDirectionSelection cleans the direction labels and checks them against
-// the known descriptions. An empty result means all directions.
-func parseDirectionSelection(raw []string, dirs []direction) ([]string, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	known := make(map[string]bool, len(dirs))
-	for _, d := range dirs {
-		known[d.Label] = true
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, label := range raw {
-		label = strings.TrimSpace(label)
-		if label == "" || seen[label] {
+// bestTerminus returns the farthest EFA terminus among the group's routes.
+func bestTerminus(g *directionGroup, self stopRef) (directionSource, bool) {
+	var best directionSource
+	found := false
+	for _, d := range g.deps {
+		if !d.HasDestinationCoord {
 			continue
 		}
-		if !known[label] {
-			names := make([]string, 0, len(dirs))
-			for _, d := range dirs {
-				names = append(names, d.Label)
-			}
-			return nil, errUnknownDirection(label, names)
+		name := strings.TrimSpace(d.Destination)
+		if name == "" {
+			continue
 		}
-		seen[label] = true
-		out = append(out, label)
+		only, locality := name, ""
+		if city, stop, ok := splitLocality(name); ok {
+			only, locality = stop, city
+		}
+		dist := distanceKm(self.coord, d.DestinationCoord)
+		src := directionSource{only: only, locality: locality, dist: dist, sortKey: only + "\x00" + locality}
+		if !found || src.dist > best.dist ||
+			(src.dist == best.dist && src.sortKey < best.sortKey) {
+			best, found = src, true
+		}
 	}
-	return out, nil
-}
-
-type directionError struct {
-	label string
-	known []string
-}
-
-func (e directionError) Error() string {
-	if len(e.known) == 0 {
-		return "direction: " + e.label + " is not available at this stop"
-	}
-	return "direction: " + e.label + " is not one of " + strings.Join(e.known, ", ")
-}
-
-func errUnknownDirection(label string, known []string) error {
-	return directionError{label: label, known: known}
+	return best, found
 }

@@ -762,29 +762,58 @@ func (m *mock) vcards() string {
 
 func (m *mock) efa(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	type stopInfo struct {
+		name, short, stopID string
+		coord               []float64
+	}
+	pool := map[string]stopInfo{
+		"de:00000:1001": {"Demo, Marktplatz", "Marktplatz", "20001001", []float64{50.0, 8.0}},
+		"de:00000:1002": {"Demo, Hauptbahnhof", "Hauptbahnhof", "20001002", []float64{50.2, 8.2}},
+	}
+	related := map[string]stopInfo{
+		"Hauptbahnhof":   {"Demo, Hauptbahnhof", "Hauptbahnhof", "20001002", []float64{50.2, 8.2}},
+		"Rathaus":        {"Demo, Rathaus", "Rathaus", "20003001", []float64{50.1, 8.1}},
+		"Zentralstation": {"Demo, Zentralstation", "Zentralstation", "20003002", []float64{50.3, 8.3}},
+		"Flughafen":      {"Demo, Flughafen", "Flughafen", "20003003", []float64{50.4, 8.4}},
+		"Stadtpark":      {"Demo, Stadtpark", "Stadtpark", "20003004", []float64{50.5, 8.5}},
+	}
+	locationJSON := func(info stopInfo, id string) map[string]any {
+		return map[string]any{
+			"id": id, "isGlobalId": true, "name": info.name, "disassembledName": info.short,
+			"coord": info.coord, "type": "stop", "isBest": true,
+			"parent":     map[string]any{"name": "Demo", "type": "locality"},
+			"properties": map[string]any{"stopId": info.stopID},
+		}
+	}
 	switch filepath.Base(r.URL.Path) {
 	case "XML_STOPFINDER_REQUEST":
-		writeJSON(w, map[string]any{"version": "11.0.6.72", "locations": []any{map[string]any{
-			"id": "de:00000:1001", "isGlobalId": true, "name": "Demo, Marktplatz",
-			"disassembledName": "Marktplatz", "type": "stop", "isBest": true,
-			"parent": map[string]any{"name": "Demo", "type": "locality"},
-		}}})
+		query := r.URL.Query().Get("name_sf")
+		id := "de:00000:1001"
+		if strings.Contains(strings.ToLower(query), "hauptbahnhof") {
+			id = "de:00000:1002"
+		}
+		writeJSON(w, map[string]any{"version": "11.0.6.72", "locations": []any{locationJSON(pool[id], id)}})
 	case "XML_DM_REQUEST":
 		loc := berlin()
 		now := m.now.In(loc)
+		type leg struct {
+			name    string
+			minutes int
+		}
 		lines := []struct {
 			line, dest string
 			minutes    int
 			delay      int
 			platform   string
+			legs       []leg
 		}{
-			{"4", "Hauptbahnhof", 3, 1, "1"},
-			{"1", "Rathaus", 6, 0, "2"},
-			{"S 5", "Zentralstation", 11, 2, "3"},
-			{"4", "Hauptbahnhof", 14, 0, "1"},
-			{"R 82", "Flughafen", 19, 0, "4"},
-			{"1", "Rathaus", 23, 3, "2"},
-			{"N 2", "Stadtpark", 27, 0, "1"},
+			{"4", "Hauptbahnhof", 3, 1, "1", []leg{{"Hauptbahnhof", 12}}},
+			{"1", "Rathaus", 6, 0, "2", []leg{{"Hauptbahnhof", 9}, {"Rathaus", 15}}},
+			{"S 5", "Zentralstation", 11, 2, "3", []leg{{"Hauptbahnhof", 17}, {"Zentralstation", 24}}},
+			{"4", "Hauptbahnhof", 14, 0, "1", []leg{{"Hauptbahnhof", 23}}},
+			{"R 82", "Flughafen", 19, 0, "4", []leg{{"Hauptbahnhof", 26}, {"Flughafen", 34}}},
+			{"1", "Rathaus", 23, 3, "2", []leg{{"Hauptbahnhof", 30}, {"Rathaus", 36}}},
+			{"N 2", "Stadtpark", 27, 0, "1", []leg{{"Stadtpark", 39}}},
 		}
 		var events []any
 		for _, l := range lines {
@@ -792,7 +821,11 @@ func (m *mock) efa(w http.ResponseWriter, r *http.Request) {
 			event := map[string]any{
 				"realtimeStatus":       []string{"MONITORED"},
 				"departureTimePlanned": planned.Format(time.RFC3339),
-				"location":             map[string]any{"properties": map[string]any{"platform": l.platform}},
+				"location": map[string]any{
+					"id": "de:00000:1001:0:" + l.platform, "name": "Demo, Marktplatz",
+					"coord":      pool["de:00000:1001"].coord,
+					"properties": map[string]any{"platform": l.platform, "platformName": "Steig " + l.platform},
+				},
 				"transportation": map[string]any{
 					"number": l.line, "disassembledName": l.line,
 					"destination": map[string]any{"name": "Demo, " + l.dest},
@@ -801,14 +834,32 @@ func (m *mock) efa(w http.ResponseWriter, r *http.Request) {
 			if l.delay > 0 {
 				event["departureTimeEstimated"] = planned.Add(time.Duration(l.delay) * time.Minute).Format(time.RFC3339)
 			}
+			var onward []any
+			for i, leg := range l.legs {
+				info := related[leg.name]
+				arrival := now.Add(time.Duration(leg.minutes) * time.Minute).Truncate(time.Minute)
+				onward = append(onward, map[string]any{
+					"id": fmt.Sprintf("de:00000:%s:0:%d", info.stopID[4:], i+1), "name": info.name,
+					"type": "platform", "coord": info.coord,
+					"arrivalTimePlanned":   arrival.Format(time.RFC3339),
+					"arrivalTimeEstimated": arrival.Format(time.RFC3339),
+					"parent": map[string]any{
+						"id": "de:00000:" + info.stopID[4:], "name": info.name, "type": "stop",
+						"properties": map[string]any{"stopId": info.stopID},
+						"parent":     map[string]any{"name": "Demo", "type": "locality"},
+					},
+				})
+			}
+			event["onwardLocations"] = onward
 			events = append(events, event)
 		}
+		id := r.URL.Query().Get("name_dm")
+		if _, ok := pool[id]; !ok {
+			id = "de:00000:1001"
+		}
 		writeJSON(w, map[string]any{
-			"version": "11.0.6.72",
-			"locations": []any{map[string]any{
-				"id": "de:00000:1001", "name": "Demo, Marktplatz", "disassembledName": "Marktplatz",
-				"type": "stop", "parent": map[string]any{"name": "Demo", "type": "locality"},
-			}},
+			"version":    "11.0.6.72",
+			"locations":  []any{locationJSON(pool[id], id)},
 			"stopEvents": events,
 		})
 	default:

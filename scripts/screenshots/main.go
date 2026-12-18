@@ -76,16 +76,18 @@ var widgetAltShots = map[string]string{
 }
 
 var widgetArgs = map[string]map[string]string{
-	"countdown/countdown": {"label": "Weihnachten", "date": "12-24", "since": "01-01", "style": "marks"},
-	"dexcom/graph":        {"mark": "both"},
-	"dexcom/glucose":      {"sign": "outline"},
-	"fuel/history":        {"span": "24h", "mark": "both"},
-	"paperboy/banner":     {"emoji": "🎂", "title": "Happy Birthday", "subtitle": "Anna"},
-	"paperboy/header":     {"title": "Übersicht"},
-	"paperboy/title":      {"title": "Übersicht"},
-	"timetable/week":      {"child": "anna"},
-	"weather/hours":       {"mark": "both"},
-	"weather/values":      {"title": "Wetter"},
+	"countdown/countdown":   {"label": "Weihnachten", "date": "12-24", "since": "01-01", "style": "marks"},
+	"departures/departures": {"via": `["Hauptbahnhof"]`},
+	"departures/next":       {"destination": "Hauptbahnhof"},
+	"dexcom/graph":          {"mark": "both"},
+	"dexcom/glucose":        {"sign": "outline"},
+	"fuel/history":          {"span": "24h", "mark": "both"},
+	"paperboy/banner":       {"emoji": "🎂", "title": "Happy Birthday", "subtitle": "Anna"},
+	"paperboy/header":       {"title": "Übersicht"},
+	"paperboy/title":        {"title": "Übersicht"},
+	"timetable/week":        {"child": "anna"},
+	"weather/hours":         {"mark": "both"},
+	"weather/values":        {"title": "Wetter"},
 }
 
 // plugins are the shipped plugins: the directories under plugins/cmd/ with a
