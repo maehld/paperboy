@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -45,6 +46,7 @@ type syncSession struct {
 	exposeShow                        bool
 	exposePages                       []string
 	exposeSelected                    string
+	exposePatchRects                  []image.Rectangle
 	wake                              *syncWake
 
 	served               servedPage
@@ -349,8 +351,19 @@ func (x *syncSession) apply() {
 	if x.plan.plan != nil {
 		base = x.plan.effective("", now)
 	}
+	prevExposeSelected, prevExposeScreen, prevExposePages := "", "", false
+	if st.Expose != nil {
+		prevExposeSelected, prevExposeScreen = st.Expose.Selected, st.Expose.Screen
+		prevExposePages = slices.Equal(st.Expose.Pages, base)
+	}
 	expose := x.applyExpose(cfg, d, st, base)
 	x.exposeShow, x.exposePages, x.exposeSelected = expose.open, expose.pages, expose.selected
+	x.exposePatchRects = nil
+	if expose.open && x.req.Partial && x.req.Buffer && st.Expose != nil && prevExposePages && prevExposeScreen != "" &&
+		x.req.Shown == prevExposeScreen && prevExposeSelected != "" && expose.selected != "" &&
+		prevExposeSelected != expose.selected {
+		x.exposePatchRects = exposePatchRects(cfg.Profiles[d.Profile], base, prevExposeSelected, expose.selected)
+	}
 	// Button input keeps the trigger decision and the alert quiet, even when
 	// home does not page (ADR 0158, 0161). A tap that confirms a page acts the
 	// same way.
@@ -454,7 +467,7 @@ func (x *syncSession) render() {
 		}
 		x.served.refresh = d.refresh()
 	case x.exposeShow:
-		x.served = s.renderExpose(cfg, d, x.exposePages, x.exposeSelected)
+		x.served = s.renderExpose(cfg, d, x.exposePages, x.exposeSelected, x.exposePatchRects)
 		x.served.name = ""
 		x.served.page, x.served.pages = x.choice.page, x.choice.pages
 		x.served.refresh, x.served.interval = x.choice.refresh, x.choice.interval
@@ -520,6 +533,7 @@ func (x *syncSession) finish() syncResponse {
 		st.LastStale = strings.Join(x.served.stale, ", ")
 		if x.served.expose && st.Expose != nil {
 			st.Expose.Screen = x.served.hash
+			st.Expose.Pages = append([]string(nil), x.exposePages...)
 			x.wake = exposeWake(st.Expose, now, x.critical)
 		} else {
 			x.wake = nil
@@ -570,6 +584,9 @@ func (x *syncSession) finish() syncResponse {
 		resp.Text = x.textPart
 	} else {
 		resp.Image = &syncImage{Path: x.served.path, Hash: x.served.hash}
+		if !opt.virtual && x.req.Partial && x.req.Buffer && len(x.served.patches) > 0 && x.served.hash != x.req.Shown {
+			resp.Patches = x.served.patches
+		}
 	}
 	return resp
 }

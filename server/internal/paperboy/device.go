@@ -88,6 +88,12 @@ type syncRequest struct {
 	Log      []deviceLogEntry `json:"log"`
 	Power    string           `json:"power"` // battery or mains, if the hardware knows (ADR 0051)
 	Touch    *bool            `json:"touch"` // the hardware has a digitiser (ADR 0082)
+	// Partial and Buffer come from the E1003 expose view (ADR 0229): Partial
+	// says the firmware paints partial overlay patches, Buffer that its local
+	// framebuffer still holds the image named by Shown. Older firmware omits
+	// both, so Paperboy sends the full overlay.
+	Partial bool `json:"partial"`
+	Buffer  bool `json:"buffer"`
 }
 
 // syncReading is one measured value of this wake. The name is the key of the
@@ -100,6 +106,18 @@ type syncReading struct {
 type syncImage struct {
 	Path string `json:"path"`
 	Hash string `json:"hash"`
+}
+
+// syncPatch is one rectangle of an overlay image that differs from the shown
+// overlay. The firmware paints it opaquely into its framebuffer and updates
+// only the dirty area (ADR 0229). Patches are additive: older firmware ignores
+// them and downloads Image instead.
+type syncPatch struct {
+	Path   string `json:"path"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
 // syncText is the content of a text display (ADR 0044).
@@ -171,6 +189,11 @@ type syncResponse struct {
 	// (ADR 0064). It overrides refresh_s for exactly one sleep. The expose view
 	// asks for it at its deadline (ADR 0226).
 	Wake *syncWake `json:"wake,omitempty"`
+	// Patches replaces the full image download with the changed rectangles of
+	// an open expose view when the device asked for partial updates and still
+	// holds the overlay in its framebuffer (ADR 0229). Image always carries
+	// the complete overlay as the fallback.
+	Patches []syncPatch `json:"patches,omitempty"`
 }
 
 // syncWake is a one-shot wake instruction. The firmware keeps the mechanism of

@@ -740,6 +740,194 @@ triggers:
 	}
 }
 
+// TestExposeSelectionUsesPartialPatches checks that moving the selection in
+// one window sends two title-strip patches next to the full overlay fallback
+// (ADR 0229).
+func TestExposeSelectionUsesPartialPatches(t *testing.T) {
+	s, dev, _ := exposeServer(t, false, exposePlan)
+	displayPage(t, s, dev)
+	open := press(t, s, dev, buttonHome)
+	oldHash := imageOf(open)["hash"].(string)
+	dev.req.Partial = true
+	dev.req.Buffer = true
+	next := press(t, s, dev, buttonNext)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != "zwei" {
+		t.Fatalf("next must move the selection: %+v", state)
+	}
+	if got := imageOf(next)["hash"].(string); got == oldHash {
+		t.Fatal("the overlay hash must change with the selection")
+	}
+	patches, ok := next["patches"].([]any)
+	if !ok || len(patches) != 2 {
+		t.Fatalf("a selection move must send two title patches: %v", next["patches"])
+	}
+	profile := s.config().Profiles["small"]
+	pages := []string{"eins", "zwei", "drei"}
+	boxOf := func(view exposeView, page string) exposeBox {
+		for _, box := range view.boxes {
+			if box.page == page {
+				return box
+			}
+		}
+		t.Fatalf("no tile for %s", page)
+		return exposeBox{}
+	}
+	oldRect, _ := exposeTitleRect(profile, boxOf(exposeLayout(profile, pages, "eins"), "eins").rect)
+	newRect, _ := exposeTitleRect(profile, boxOf(exposeLayout(profile, pages, "zwei"), "zwei").rect)
+	wantRects := map[image.Rectangle]bool{oldRect: true, newRect: true}
+	full := decodeImage(t, s, pagePath(next))
+	for _, raw := range patches {
+		patch := raw.(map[string]any)
+		rect := image.Rect(int(patch["x"].(float64)), int(patch["y"].(float64)),
+			int(patch["x"].(float64))+int(patch["width"].(float64)),
+			int(patch["y"].(float64))+int(patch["height"].(float64)))
+		if !wantRects[rect] {
+			t.Fatalf("unexpected patch rectangle %v, want %v and %v", rect, oldRect, newRect)
+		}
+		delete(wantRects, rect)
+		path, ok := patch["path"].(string)
+		if !ok || !strings.HasPrefix(path, "/hints/") {
+			t.Fatalf("patch path: %q", path)
+		}
+		qoiRec := fetchImage(t, s, path+"?format=qoi")
+		if qoiRec.Code != 200 || qoiRec.Header().Get("Content-Type") != "image/qoi" ||
+			!strings.HasPrefix(qoiRec.Body.String(), "qoif") {
+			t.Fatalf("patch QOI download %q: %d %q", path, qoiRec.Code, qoiRec.Header().Get("Content-Type"))
+		}
+		img := decodeImage(t, s, path)
+		if img.Bounds() != image.Rect(0, 0, rect.Dx(), rect.Dy()) {
+			t.Fatalf("patch %v has bounds %v", rect, img.Bounds())
+		}
+		for y := 0; y < rect.Dy(); y++ {
+			for x := 0; x < rect.Dx(); x++ {
+				wr, wg, wb, wa := full.At(rect.Min.X+x, rect.Min.Y+y).RGBA()
+				gr, gg, gb, ga := img.At(x, y).RGBA()
+				if wr != gr || wg != gg || wb != gb || wa != ga {
+					t.Fatalf("patch %v differs at %d,%d", rect, x, y)
+				}
+			}
+		}
+	}
+	if len(wantRects) != 0 {
+		t.Fatalf("missing patches for rectangles: %v", wantRects)
+	}
+	if got := exposeStateOf(t, s).Screen; got != imageOf(next)["hash"].(string) {
+		t.Fatalf("expose screen hash %q, want %q", got, imageOf(next)["hash"])
+	}
+}
+
+// TestExposePatchesNeedBufferAndShown checks that a missing partial capability,
+// an invalid framebuffer or a stale shown hash falls back to the full overlay.
+func TestExposePatchesNeedBufferAndShown(t *testing.T) {
+	cases := []struct {
+		name    string
+		partial bool
+		buffer  bool
+		stale   bool
+		layout  bool
+	}{
+		{"no partial capability", false, true, false, false},
+		{"framebuffer lost", true, false, false, false},
+		{"stale shown hash", true, true, true, false},
+		{"changed visible pages", true, true, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, dev, _ := exposeServer(t, false, exposePlan)
+			displayPage(t, s, dev)
+			press(t, s, dev, buttonHome)
+			dev.req.Partial, dev.req.Buffer = tc.partial, tc.buffer
+			if tc.stale {
+				dev.req.Shown = "stale"
+			}
+			if tc.layout {
+				s.mu.Lock()
+				s.state["AABBCCDDEE01"].Expose.Pages = []string{"eins", "zwei"}
+				s.mu.Unlock()
+			}
+			out := press(t, s, dev, buttonNext)
+			if _, ok := out["patches"]; ok {
+				t.Fatalf("fallback must not carry patches: %v", out["patches"])
+			}
+			if !strings.HasPrefix(pagePath(out), "/hints/") {
+				t.Fatalf("fallback must still serve the overlay: %q", pagePath(out))
+			}
+		})
+	}
+}
+
+// TestExposeWindowChangeStaysFull checks that crossing a window boundary has
+// no title patch because the whole grid changes.
+func TestExposeWindowChangeStaysFull(t *testing.T) {
+	plan := "pages: [eins, zwei, drei, vier, fuenf, sechs, sieben, acht, neun, zehn, elf, zwoelf]\n"
+	s, dev, _ := exposeServer(t, false, plan)
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	view := exposeViewNow(t, s)
+	dev.req.Partial = true
+	dev.req.Buffer = true
+	for i := 0; i < view.capacity; i++ {
+		out := press(t, s, dev, buttonNext)
+		got := exposeViewNow(t, s)
+		crossed := i == view.capacity-1
+		if got.page != view.page+1 {
+			if crossed {
+				t.Fatalf("the last press must cross the window: %+v", got)
+			}
+			continue
+		}
+		if !crossed {
+			t.Fatalf("unexpected window change after %d presses: %+v", i+1, got)
+		}
+		if _, ok := out["patches"]; ok {
+			t.Fatalf("a window change must send no patches: %v", out["patches"])
+		}
+		return
+	}
+	t.Fatal("expected a window change")
+}
+
+// TestExposePatchLimits checks the count and union-area fallback bounds.
+func TestExposePatchLimits(t *testing.T) {
+	p := Profile{Width: 1000, Height: 1000, Levels: 4}
+	small := image.Rect(0, 0, 10, 10)
+	four := []image.Rectangle{small, image.Rect(20, 0, 31, 10), image.Rect(40, 0, 51, 10), image.Rect(60, 0, 71, 10)}
+	if !exposePatchesFit(p, four) {
+		t.Fatal("four nearby small patches must fit")
+	}
+	five := append(append([]image.Rectangle(nil), four...), image.Rect(80, 0, 91, 10))
+	if exposePatchesFit(p, five) {
+		t.Fatal("more than four patches must fall back")
+	}
+	if exposePatchesFit(p, []image.Rectangle{small, image.Rect(990, 990, 1000, 1000)}) {
+		t.Fatal("a union above one third of the panel must fall back")
+	}
+	if exposePatchesFit(p, nil) {
+		t.Fatal("an empty patch list is not a partial update")
+	}
+}
+
+// TestExposeLongJumpAcrossRowsStaysFull checks that two title strips in far
+// rows exceed the union-area bound and download the full overlay instead.
+func TestExposeLongJumpAcrossRowsStaysFull(t *testing.T) {
+	plan := "pages: [eins, zwei, drei, vier, fuenf, sechs]\n"
+	s, dev, _ := exposeServer(t, false, plan)
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	dev.req.Partial = true
+	dev.req.Buffer = true
+	out := pressHeld(t, s, dev, 800, buttonNext)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != "sechs" {
+		t.Fatalf("long next must jump to the last visible page: %+v", state)
+	}
+	if view := exposeViewNow(t, s); view.page != 1 || view.viewports != 1 {
+		t.Fatalf("the jump must stay in one window: %+v", view)
+	}
+	if _, ok := out["patches"]; ok {
+		t.Fatalf("a union above one third of the panel must send no patches: %v", out["patches"])
+	}
+}
+
 // TestExposeThumbnailCache checks that a scaled preview is cached for its
 // render and size, and that the box average keeps black and white areas.
 func TestExposeThumbnailCache(t *testing.T) {

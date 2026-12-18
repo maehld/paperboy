@@ -19,6 +19,7 @@ const exposeLifetime = listenAfterInput
 type exposeState struct {
 	Selected string    `json:"selected,omitempty"` // page of the selected tile; empty keeps the current page
 	Screen   string    `json:"screen,omitempty"`   // hash of the served overlay, guards a stale tap
+	Pages    []string  `json:"pages,omitempty"`    // visible pages of the shown overlay, guards partial patches
 	Deadline time.Time `json:"deadline,omitzero"`  // last input plus the input window
 }
 
