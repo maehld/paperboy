@@ -423,7 +423,7 @@ DecodeResult display_decode_raw(const uint8_t *data, size_t len, int total_rotat
   if (len != expected_len) {
     ESP_LOGE(TAG, "raw gray4 frame is %u bytes, expected %u for %dx%d", static_cast<unsigned>(len),
              static_cast<unsigned>(expected_len), expected_w, expected_h);
-    return DecodeResult::DoesNotFit;
+    return DecodeResult::RawSize;
   }
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   const int rotation = normalize_rotation(total_rotation);

@@ -9,6 +9,7 @@ enum class DecodeResult {
   Ok = 0,
   NotQoi,
   DoesNotFit,
+  RawSize,
 };
 
 bool display_init();

@@ -102,10 +102,13 @@ func TestPageDownloadsNeedTheDeviceKey(t *testing.T) {
 			t.Errorf("%s: a page download must not ask for the UI password", c.name)
 		}
 	}
-	// The QOI the firmware asks for is behind the same check.
-	rec := imageRequest(t, s, "", "/pages/small/eins/"+rp.hash+".png?format=qoi")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("qoi without a key: %d", rec.Code)
+	// The QOI and raw gray4 frames the firmware asks for are behind the same
+	// check.
+	for _, format := range []string{"qoi", "gray4"} {
+		rec := imageRequest(t, s, "", "/pages/small/eins/"+rp.hash+".png?format="+format)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without a key: %d", format, rec.Code)
+		}
 	}
 }
 

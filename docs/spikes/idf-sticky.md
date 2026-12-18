@@ -71,13 +71,13 @@ compile with the pin in `platformio.ini`:
 
 | Environment | RAM | Flash image | Result |
 |---|---|---|---|
-| `sticky` | 41,212 B (12.6 %) | 1,141,209 B | builds |
-| `sticky-raw` | 41,212 B (12.6 %) | 1,140,313 B | builds |
-| `sticky-selftest` | 18,472 B (5.6 %) | 361,425 B | builds |
+| `sticky` | 41,212 B (12.6 %) | 1,142,113 B | builds |
+| `sticky-raw` | 41,212 B (12.6 %) | 1,141,205 B | builds |
+| `sticky-selftest` | 18,472 B (5.6 %) | 361,509 B | builds |
 | `sticky-broken` | 17,600 B (5.4 %) | 231,697 B | builds |
 
-The firmware sources under `src/` total 4,067 lines; the vendored Seeed
-components are 5,289 lines and are not maintained by Paperboy.
+The firmware sources under `src/` total 4,019 lines; the vendored Seeed
+driver and header files are 5,350 lines and are not maintained by Paperboy.
 
 ### Server change on the same spike branch
 
@@ -120,7 +120,10 @@ cover the frame path and refresh timing on the same plan.
 
 The ESPHome numbers come from the existing firmware notes in
 `firmware/esphome/README.md` and ADR 0072. The spike column is filled on real Sticky
-units with the same pages, plan and server.
+units with the same pages, plan and server. On ESPHome, `timing image` ends after the
+download and `timing paint` includes decode plus refresh. On the spike, `timing image`
+includes download, decode and rotation and `timing paint` is the panel refresh only.
+Compare the total or read both boundaries with this difference in mind.
 
 | Metric | ESPHome 2.16.x | own firmware | Note |
 |---|---|---|---|
@@ -144,7 +147,7 @@ units with the same pages, plan and server.
 | OTA broken rollback and next `log` | untested | pending | `sticky-broken` then good image |
 | Binary and free heap | ESPHome app | 1.14 MB app, RAM table above | boot log and `idf.py size` |
 | Build time and toolchain weight in CI | ESPHome + ESP-IDF | pending | measure cold and warm builds |
-| Lines of firmware code | about 2.1 k | 4,067 plus 5,289 vendor lines | maintenance cost |
+| Lines of firmware code | about 2.1 k | 4,019 plus 5,350 vendor lines | maintenance cost |
 
 ## Hardware checks still open
 
@@ -195,3 +198,5 @@ battery life or OTA rollback. The decision needs one outcome:
   the ESP-IDF image SHA-256 only.
 - Tools and builds on Python 3.14 needed extra IDF Python packages in the local
   PlatformIO environment; CI cost needs a clean measurement on the supported matrix.
+- An unprovisioned device stays awake for serial provisioning. This is a bring-up
+  choice and would not be acceptable battery behaviour in production.

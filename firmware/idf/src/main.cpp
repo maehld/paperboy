@@ -186,27 +186,14 @@ bool wait_setup_slice(uint32_t ms) {
   }
 }
 
-bool ensure_clock(const std::string &base, const std::string &mac) {
+bool ensure_clock(const std::string &base) {
   if (!pb_needs_clock(base) || pb_clock_valid()) {
     return true;
   }
-  for (;;) {
-    provision_poll();
-    Provision p = provision_get();
-    if (p.wifi_ssid.empty() || pb_base(p.url) != base) {
-      return false;
-    }
-    if (!net_connected()) {
-      return false;
-    }
-    show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", p, base, mac));
-    if (net_wait_for_clock(base, 10000)) {
-      return true;
-    }
-    if (wait_setup_slice(5000)) {
-      return false;
-    }
+  if (!net_connected()) {
+    return false;
   }
+  return net_wait_for_clock(base, 10000);
 }
 
 [[maybe_unused]] bool register_until_key(const std::string &base, Provision &prov, const std::string &mac, std::string &detail) {
@@ -226,7 +213,7 @@ bool ensure_clock(const std::string &base, const std::string &mac) {
       return true;
     }
     if (pb_needs_clock(b) && !pb_clock_valid()) {
-      if (!ensure_clock(b, mac)) {
+      if (!ensure_clock(b)) {
         return false;
       }
     }
@@ -488,6 +475,12 @@ int do_sync_attempts(const std::string &base) {
     g_busy = false;
     return CycleOutcome::SleepNow;
   }
+  if (decode == DecodeResult::RawSize) {
+    pb_note_for_next_wake("raw frame does not fit the rotated display; check rotation");
+    ESP_LOGE(TAG, "raw gray4 frame size does not fit the rotated display");
+    g_busy = false;
+    return CycleOutcome::SleepNow;
+  }
   if (decode == DecodeResult::DoesNotFit) {
     pb_note_for_next_wake("page does not fit the rotated display; check rotation");
     ESP_LOGE(TAG, "page size does not fit the rotated display");
@@ -585,6 +578,18 @@ extern "C" void app_main() {
 
   pb_init();
   provision_init();
+#if !PAPERBOY_SELFTEST
+  // Start polling the buttons before display, touch and network init, so the
+  // hold measurement of a wake button ends at the real release. touch_poll is
+  // a no-op until touch_init() finishes.
+  {
+    const Provision p = provision_get();
+    const bool enable_inputs = !p.wifi_ssid.empty() && !pb_base(p.url).empty() && !p.key.empty();
+    touch_set_enabled(enable_inputs);
+    g_input_enabled.store(enable_inputs);
+    xTaskCreate(input_task, "input", 6144, nullptr, 5, &g_input_task);
+  }
+#endif
   const bool display_ok = display_init();
   sensors_init();
 
@@ -617,13 +622,6 @@ extern "C" void app_main() {
 
   g_wake_reason = board_wake_reason();
   const std::string mac = pb_mac_pretty();
-  {
-    const Provision p = provision_get();
-    const bool enable_inputs = !p.wifi_ssid.empty() && !pb_base(p.url).empty() && !p.key.empty();
-    touch_set_enabled(enable_inputs);
-    g_input_enabled.store(enable_inputs);
-    xTaskCreate(input_task, "input", 6144, nullptr, 5, &g_input_task);
-  }
 
   for (;;) {
     provision_poll();
@@ -637,61 +635,31 @@ extern "C" void app_main() {
       continue;
     }
 
-    bool config_changed = false;
     if (!net_connected()) {
-      uint32_t next_try = 0;
-      bool noted = false;
-      for (;;) {
-        provision_poll();
-        Provision p = provision_get();
-        const std::string b = pb_base(p.url);
-        if (p.wifi_ssid.empty() || b.empty() || p.wifi_ssid != prov.wifi_ssid || p.wifi_pass != prov.wifi_pass ||
-            b != base) {
-          config_changed = true;
-          break;
+      if (!net_connect(prov, true, 15000)) {
+        pb_note_for_next_wake("no Wi-Fi connection");
+        ESP_LOGW(TAG, "no Wi-Fi connection");
+        // Keep an existing page on the panel. Only a device that has never
+        // shown a page gets the diagnostic text for bring-up.
+        if (pb_shown_hash().empty()) {
+          show_diagnostic(setup_text("NO WIFI CONNECTION\nSLEEPING", prov, base, mac));
         }
-        if (net_connected()) {
-          break;
-        }
-        const uint32_t now = pb_millis();
-        if (now >= next_try) {
-          show_diagnostic(setup_text("CONNECTING TO WIFI...", p, base, mac));
-          if (net_connect(p, true, 15000)) {
-            g_diag_shown.clear();
-            break;
-          }
-          if (!noted) {
-            pb_note_for_next_wake("no Wi-Fi connection");
-            ESP_LOGW(TAG, "no Wi-Fi connection");
-            noted = true;
-          }
-          show_diagnostic(setup_text("NO WIFI CONNECTION\nRETRYING EVERY 5 S", p, base, mac));
-          next_try = pb_millis() + 5000;
-        }
-        const uint32_t left = next_try > now ? next_try - now : 100;
-        if (wait_setup_slice(left < 100 ? left : 100)) {
-          config_changed = true;
-          break;
-        }
+        display_sleep();
+        board_enter_deep_sleep(pb_sleep_seconds());
       }
-    }
-    if (config_changed) {
-      g_setup_mode = true;
-      set_input_enabled(false);
-      continue;
-    }
-    if (!net_connected()) {
-      g_setup_mode = true;
-      set_input_enabled(false);
-      continue;
+      g_diag_shown.clear();
     }
 
     prov = provision_get();
     base = pb_base(prov.url);
-    if (!ensure_clock(base, mac)) {
-      g_setup_mode = true;
-      set_input_enabled(false);
-      continue;
+    if (!ensure_clock(base)) {
+      pb_note_for_next_wake("no clock for https");
+      ESP_LOGW(TAG, "no clock for https; sleeping");
+      if (pb_shown_hash().empty()) {
+        show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
+      }
+      display_sleep();
+      board_enter_deep_sleep(pb_sleep_seconds());
     }
 
     if (provision_get().key.empty()) {

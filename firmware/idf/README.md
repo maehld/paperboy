@@ -67,13 +67,13 @@ clear                     erase Wi-Fi, URL and device key
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`, `key`, `session`). The device key is not typed by hand: `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes the next cycle register again; a configured display gets its key back for the same MAC after pairing if needed.
 
-When Wi-Fi or the URL is missing, or the Wi-Fi connection fails, the panel shows a diagnostic screen with the MAC, the current settings and the serial commands, and the firmware keeps polling UART0. During registration the panel shows the pairing code from `403` and the register retries every 15 seconds. Wi-Fi connection retries every 5 seconds while the diagnostic is shown.
+When Wi-Fi or the URL is missing, the panel shows a diagnostic screen with the MAC, the current settings and the serial commands, and the firmware keeps polling UART0. A configured device that cannot connect to Wi-Fi, or cannot get an HTTPS clock, logs a warning note, keeps the current page on the panel (showing the diagnostic text only when no page was ever shown), puts the panel to sleep and enters deep sleep for `refresh_s`. It retries on the next wake instead of staying awake. During registration the panel shows the pairing code from `403` and the register retries every 15 seconds.
 
 ## Cycle
 
 1. **Boot and time** — `board_init` releases GPIO45/46/39 holds, drives the power latch and charge enable, powers the panel rails and decodes the wake cause/pin. A boot `timing boot: N ms (+0)` line is emitted after panel, sensor, touch and network initialisation. The RTC memory block has a magic; a layout mismatch clears the shown hash, event queue, log ring and one-shot wake, and obtains a new session counter from NVS.
 2. **Wake button** — EXT1 pins decode to `home` (GPIO4), `previous` (GPIO5) or `next` (GPIO6). The press is measured until release or the five-second timeout (capped at 60 s) and queued as a button event with `hold_ms`. All three buttons are also polled while awake (20 ms polling task), including during sync, download and panel refresh.
-3. **Wi-Fi** — station connect from NVS. After a successful connect the firmware stores BSSID and channel in RTC memory and uses a fast reconnect attempt (6 s) next wake, then falls back to a scan (20 s total). For `https://` URLs SNTP (`pool.ntp.org`, `time.cloudflare.com`) provides the clock the certificate check needs; the sync answer also sets the clock. HTTP uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
+3. **Wi-Fi** — station connect from NVS. After a successful connect the firmware stores BSSID and channel in RTC memory and uses a fast reconnect attempt (6 s) next wake, then falls back to a scan within the 15 s cycle budget. For `https://` URLs SNTP (`pool.ntp.org`, `time.cloudflare.com`) provides the clock the certificate check needs; the sync answer also sets the clock. HTTP uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware: "sticky"`, `firmware` and `session`. HTTP 200 stores the key in NVS. HTTP 403 with `code` shows the pairing code and retries every 15 s; HTTP 403 without a code shows the unclaimed-screen message. Other failures retry three times with 2 s spacing.
 5. **Sync** — `POST <url>/api/device/sync` with `Authorization: Bearer <key>`, `firmware`, `hardware`, `reason`, `shown`, `session`, `events` (buttons/taps), top-level `swipes` (ADR 0227), `battery`, `readings`, `rssi`, `power` and the RTC `log` ring (24 lines × 80 characters, each with `id`, `time`, `level`, `message`, `source: "firmware"`). The sync body is rebuilt for each attempt; the queue and log ring are dropped only after HTTP 200 with a valid answer. Three attempts are made; HTTP 401 drops the NVS key, registers again and repeats the sync.
 6. **Answer parsing** — `image.path/hash`, `refresh_s` (default 600 s), `listen_s`, `sleep` (missing = true), `time`, `rotation`, `beep`, `blink`, `firmware {version,path,md5}` and one-shot `wake {reason,after_s}`.
@@ -103,7 +103,7 @@ The page frame arrives in page orientation. The firmware applies `rotation = (co
 
 The QOI decoder matches `paperboy.h`: `pb_qoi_level` uses luma `(r*77 + g*150 + b*29) >> 8` and thresholds `43/128/213` for the four levels, and the stream is validated by decoder iteration (`qoif`, channels 3/4, colorspace ≤ 1, complete pixel count). Raw gray4 is copied and rotated directly without QOI decoding (96,000 bytes for either 800 × 480 or 480 × 800).
 
-The `timing image` boundary ends after download, decode and rotation into the panel buffer; `timing paint` covers `seeed_epaper_panel_write_bitmap_gray4` and `seeed_epaper_panel_commit(..., SEEED_EPAPER_REFRESH_GRAY4)`.
+The `timing image` boundary ends after download, decode and rotation into the panel buffer; `timing paint` covers `seeed_epaper_panel_write_bitmap_gray4` and `seeed_epaper_panel_commit(..., SEEED_EPAPER_REFRESH_GRAY4)`. On ESPHome, `timing image` ends after download and `timing paint` includes decode plus panel refresh. Compare the total or read both boundaries with this difference in mind.
 
 The SHT40 temperature is passed to `seeed_epaper_panel_set_external_temperature` when a reading succeeds. Note that the vendored SSD1677 gray4 refresh currently writes fixed temperature compensation (`0x67 0x00`) and does not consume the external value; the API call is in place for the panel component, and this is a hardware/component point to verify in the spike.
 
@@ -123,7 +123,7 @@ Partitions in `partitions.csv` are two 4 MB app slots `ota_0` and `ota_1`, `otad
 
 Before restarting, the firmware stores the offered version in RTC memory. On boot:
 
-- If a pending version matches the running version and the basic health check succeeds (NVS/RTC init and panel init), the new app calls `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v> ok` to the log ring.
+- If a pending version matches the running version and the basic health check succeeds (NVS/RTC init and panel init), the new app calls `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v> ok` to the log ring. A failing mark writes an error line to the log ring and clears the pending version.
 - If the health check fails, it restarts without confirming, so the bootloader rolls back.
 - If the pending version differs from the running version (the old image booted after rollback), or the running partition state is invalid/aborted, it writes `firmware update to <v> failed` to the RTC log ring and clears the pending version. The next sync carries that line in `log`.
 
@@ -156,7 +156,7 @@ Flash each image over USB-C or serve it as an OTA offer. For each wake, compare 
 - For the unchanged case, `timing unchanged` replaces both.
 - QOI pages are typically 22–50 KB; the raw frame is always 96,000 bytes. A page with much structure is the worst case for QOI size and decode work; a mostly white page is the opposite.
 
-`sticky-raw` requires the spike server change that serves `?format=gray4`; with a server that ignores the parameter the decoder sees a PNG/QOI-and-raw mismatch and keeps the old picture while logging a warning. Use the same page/plan for both runs and record battery/power from the sync log for the comparison table.
+`sticky-raw` requires the spike server change that serves `?format=gray4`; with a server that ignores the parameter the raw decoder rejects the wrong byte count and keeps the old picture while logging a warning. Use the same page/plan for both runs and record battery/power from the sync log for the comparison table.
 
 ## OTA rollback demonstration without USB
 

@@ -859,27 +859,46 @@ func (s *Server) handleHint(w http.ResponseWriter, r *http.Request) {
 // (ADR 0088, 0105).
 const qoiLimit = 1024 * 1024
 
-// writePageImage serves a rendered page as PNG (browsers, the dashboard) or, on
-// ?format=qoi, as QOI for the firmware, which decodes that far faster
-// (ADR 0072). The device's shown hash stays the hash of the PNG, so the
-// encoding is the device's business only, including a page that had to be
-// simplified to fit the firmware's buffer (ADR 0088).
+// writePageImage serves a rendered page as PNG (browsers, the dashboard) or,
+// on ?format=qoi, as QOI for the firmware, which decodes that far faster
+// (ADR 0072). The spike branch also answers ?format=gray4 with a raw 2 bpp
+// panel frame for the issue #754 frame-path experiment. The device's shown
+// hash stays the hash of the PNG, so the encoding is the device's business
+// only, including a page that had to be simplified to fit the firmware's
+// buffer (ADR 0088).
 func (s *Server) writePageImage(w http.ResponseWriter, r *http.Request, data []byte) {
-	if r.URL.Query().Get("format") != "qoi" {
+	switch r.URL.Query().Get("format") {
+	case "qoi":
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			slog.Error("qoi encoding failed", "error", err)
+			writePNG(w, data)
+			return
+		}
+		qoi := qoiWithin(img, qoiLimit)
+		s.noteQOI(r.URL.Path, qoi)
+		w.Header().Set("Content-Type", "image/qoi")
+		w.Header().Set("Content-Length", strconv.Itoa(len(qoi.data)))
+		w.Write(qoi.data)
+	case "gray4":
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			slog.Error("gray4 encoding failed", "error", err)
+			writePNG(w, data)
+			return
+		}
+		raw, err := encodeGray4(img)
+		if err != nil {
+			slog.Error("gray4 encoding failed", "error", err)
+			writePNG(w, data)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+		w.Write(raw)
+	default:
 		writePNG(w, data)
-		return
 	}
-	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		slog.Error("qoi encoding failed", "error", err)
-		writePNG(w, data)
-		return
-	}
-	qoi := qoiWithin(img, qoiLimit)
-	s.noteQOI(r.URL.Path, qoi)
-	w.Header().Set("Content-Type", "image/qoi")
-	w.Header().Set("Content-Length", strconv.Itoa(len(qoi.data)))
-	w.Write(qoi.data)
 }
 
 // noteQOI reports a page that Paperboy could not send as it is, once per page

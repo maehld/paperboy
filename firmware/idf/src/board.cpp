@@ -94,11 +94,10 @@ void configure_buzzer() {
   g_ledc_ready = true;
 }
 
-void decode_wake() {
+void decode_wake(uint32_t boot_ms) {
   const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   g_wake_reason = "powercycle";
   g_wake_gpio = 0;
-  uint32_t now = pb_millis();
   int wake_pin = 0;
   if (cause == ESP_SLEEP_WAKEUP_EXT1) {
     g_wake_reason = "button";
@@ -119,7 +118,9 @@ void decode_wake() {
       if (b.gpio == wake_pin) {
         b.down = true;
         b.queued = false;
-        b.start_ms = now;
+        // Start at the boot timestamp, not after the board delay, so the
+        // initialisation time is not counted as part of the press.
+        b.start_ms = boot_ms;
         ESP_LOGI(TAG, "wake reason: button (%s, GPIO%d)", role, wake_pin);
       }
     }
@@ -134,6 +135,7 @@ void decode_wake() {
 }  // namespace
 
 void board_init() {
+  const uint32_t boot_ms = pb_millis();
   const bool woke_from_sleep = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;
 
   // Power first: preload the power latch before releasing the deep-sleep holds
@@ -172,10 +174,10 @@ void board_init() {
   configure_input_pullup(PIN_CHARGER_STAT);
   configure_buzzer();
 
+  decode_wake(boot_ms);
+
   // Let the rails and the panel supply settle (Seeed example waits 100 ms).
   vTaskDelay(pdMS_TO_TICKS(100));
-
-  decode_wake();
 }
 
 const char *board_wake_reason() { return g_wake_reason; }
@@ -304,8 +306,7 @@ bool board_usb_power() {
       static_cast<gpio_num_t>(PIN_BUTTON_PREVIOUS),
       static_cast<gpio_num_t>(PIN_BUTTON_NEXT),
   };
-  const uint32_t wait_start = pb_millis();
-  while (pb_millis() - wait_start < 5000) {
+  for (;;) {
     bool any_low = false;
     for (gpio_num_t pin : wake_pins) {
       if (gpio_get_level(pin) == 0) {
