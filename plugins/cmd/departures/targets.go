@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/maehld/paperboy/sdk/plugin"
 )
 
 // targetStop is one configured destination stop of the target argument. It is
@@ -56,6 +58,15 @@ func (s onwardStop) arrival() time.Time {
 		return s.ArrivalEstimated
 	}
 	return s.ArrivalPlanned
+}
+
+// arrivalOn is the arrival shown for a departure: the planned arrival when the
+// departure is cancelled, otherwise estimated when present, else planned.
+func (s onwardStop) arrivalOn(cancelled bool) time.Time {
+	if cancelled {
+		return s.ArrivalPlanned
+	}
+	return s.arrival()
 }
 
 // arrivalDelay is the real-time arrival delay in whole minutes; zero without
@@ -171,6 +182,43 @@ func (p *departures) resolveTarget(ctx context.Context, t *targetStop) error {
 		return fmt.Errorf("target %q: stop finder returned no id", query)
 	}
 	return nil
+}
+
+// selectionTarget reads the optional target argument of a widget or value
+// request. An empty value means no target.
+func (p *departures) selectionTarget(w plugin.WidgetRequest) (*targetStop, error) {
+	raw := strings.TrimSpace(w.Arg().String("target", ""))
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := p.lookupTarget(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// arrivalText formats the arrival shown for a departure as a clock time, such
+// as "an 12:50".
+func (p *departures) arrivalText(s onwardStop, cancelled bool) string {
+	t := s.arrivalOn(cancelled)
+	if t.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf(p.t("an %s", "at %s"), t.In(p.location).Format("15:04"))
+}
+
+// arrivalDetail appends the arrival delay when real-time data exists, showDelay
+// is true and the departure is not cancelled.
+func (p *departures) arrivalDetail(s onwardStop, cancelled, showDelay bool) string {
+	text := p.arrivalText(s, cancelled)
+	if text == "" || cancelled || !showDelay {
+		return text
+	}
+	if n := s.arrivalDelay(); n != 0 {
+		return text + fmt.Sprintf(" %+d", n)
+	}
+	return text
 }
 
 // lookupTarget returns a copy of the named configured target with its

@@ -28,14 +28,9 @@ type nextSelection struct {
 // configured stops when stop is empty. Directions filter the platform groups.
 // With a target, only departures whose route reaches it are candidates.
 func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSelection, error) {
-	rawTarget := strings.TrimSpace(w.Arg().String("target", ""))
-	var target *targetStop
-	if rawTarget != "" {
-		t, err := p.lookupTarget(rawTarget)
-		if err != nil {
-			return nextSelection{}, err
-		}
-		target = &t
+	target, err := p.selectionTarget(w)
+	if err != nil {
+		return nextSelection{}, err
 	}
 
 	rawStop := strings.TrimSpace(w.Arg().String("stop", ""))
@@ -194,7 +189,7 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 		if !strings.EqualFold(strings.TrimSpace(destination), strings.TrimSpace(targetName)) {
 			details = append(details, p.t("Richtung ", "towards ")+destination)
 		}
-		hero.Caption = p.targetCaption(d, sel.arrival.arrival(), now, mode)
+		hero.Caption = p.targetCaption(d, sel.arrival.arrivalOn(d.Cancelled), now, mode)
 	} else {
 		hero.Value = destination
 		hero.Caption = p.nextCaption(d, now, mode)

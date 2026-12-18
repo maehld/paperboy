@@ -128,8 +128,9 @@ func TestNextDescribe(t *testing.T) {
 			next = &p.Describe().Widgets[i]
 		}
 		if p.Describe().Widgets[i].Widget == "departures" {
-			if _, ok := p.Describe().Widgets[i].Args["target"]; ok {
-				t.Error("the departures widget declares the target argument")
+			target, ok := p.Describe().Widgets[i].Args["target"]
+			if !ok || !target.Allows("") || !target.Allows("Hauptbahnhof") || !target.Allows("Ziel") {
+				t.Errorf("departures target arg = %+v", target)
 			}
 		}
 	}
@@ -153,8 +154,15 @@ func TestNextDescribe(t *testing.T) {
 		t.Errorf("target arg = %+v", targetArg)
 	}
 	for _, v := range p.Describe().Values {
-		if _, ok := v.Args["target"]; ok {
-			t.Errorf("value %s declares the target argument", v.Name)
+		target, ok := v.Args["target"]
+		if v.Name == "stop" {
+			if ok {
+				t.Error("stop value declares the target argument")
+			}
+			continue
+		}
+		if !ok || !target.Allows("") || !target.Allows("Hauptbahnhof") || !target.Allows("Ziel") {
+			t.Errorf("value %s target arg = %+v", v.Name, target)
 		}
 	}
 }
