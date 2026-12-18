@@ -218,6 +218,11 @@ inline void pb_time(const char *step) {
 // after the panel painted it (ADR 0064).
 static bool pb_paint_pending = false;
 
+// True while the local panel buffer still holds the image named by
+// pb_shown_hash since this boot. A deep-sleep wake starts with a white buffer,
+// so partial overlay patches are only valid while this is true (ADR 0229).
+static bool pb_buffer_valid = false;
+
 // True while the power-on splash shows the mark instead of a page: the display
 // lambda draws it then, and no page may be painted meanwhile (ADR 0095).
 static bool pb_splash = false;
@@ -566,10 +571,13 @@ template<typename Bus> inline bool pb_read_sht4x(Bus *bus, float &temperature, f
 // IDs. Swipes leave events for a top-level swipes list, because older
 // servers ignore unknown fields but reject unknown event types (ADR 0227).
 inline std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason,
-                                int rssi) {
+                                int rssi, bool partial = false) {
   std::string b = "{\"firmware\":" + pb_json_string(firmware) + ",\"hardware\":" + pb_json_string(hardware) +
                   ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_shown_hash) +
                   ",\"session\":" + std::to_string(pb_session);
+  if (partial) {
+    b += std::string(",\"partial\":true,\"buffer\":") + (pb_buffer_valid ? "true" : "false");
+  }
   b += ",\"events\":[";
   std::string swipes;
   bool firstEvent = true;
@@ -1047,6 +1055,57 @@ inline bool pb_qoi_fits(const std::string &data, int width, int height) {
   return pb_qoi_size(data, w, h) && w == width && h == height;
 }
 
+// A partial overlay patch (ADR 0229): a rectangle of the full overlay image.
+// The server sends a bounded list; the firmware validates each patch, draws
+// it opaquely into the persistent framebuffer and then calls one update for
+// the union dirty box. PB_MAX_PATCHES bounds only the metadata; the QOI body
+// reuses one HTTP response buffer at a time.
+constexpr int PB_MAX_PATCHES = 8;
+
+struct PbPatch {
+  int x;
+  int y;
+  int width;
+  int height;
+  std::string path;
+};
+
+static PbPatch pb_patches[PB_MAX_PATCHES];
+static int pb_patch_count = 0;
+static int pb_patch_index = 0;
+static bool pb_patch_ready = false;
+static bool pb_patch_ok = false;
+static bool pb_patches_invalid = false;
+static bool pb_patch_active = false;
+
+inline void pb_clear_patches() {
+  pb_patch_count = 0;
+  pb_patch_index = 0;
+  pb_patch_ready = false;
+  pb_patch_ok = false;
+  pb_patches_invalid = false;
+  pb_patch_active = false;
+}
+
+inline void pb_add_patch(int x, int y, int width, int height, int display_width, int display_height,
+                         const std::string &path) {
+  if (pb_patches_invalid) {
+    return;
+  }
+  if (pb_patch_count >= PB_MAX_PATCHES || x < 0 || y < 0 || width <= 0 || height <= 0 ||
+      width > display_width || height > display_height || x > display_width - width ||
+      y > display_height - height || path.empty()) {
+    pb_patches_invalid = true;
+    pb_patch_count = 0;
+    return;
+  }
+  pb_patches[pb_patch_count++] = PbPatch{x, y, width, height, path};
+}
+
+inline std::string pb_patch_path(int index) {
+  return index >= 0 && index < pb_patch_count ? pb_patches[index].path : std::string();
+}
+
 // A page the firmware cannot show becomes a full-screen notice in the layout of
 // the setup screen, so the device says what is wrong instead of keeping a stale
 // picture. The text is set by the display lambda or by a failed download.
@@ -1130,7 +1189,7 @@ template<typename D> inline bool pb_paint_qoi_gray16_rect(D &it, const std::stri
         rgb[x * 3 + 2] = v;
       }
       it.draw_pixels_at(left, top + y, width, 1, rgb.data(), esphome::display::COLOR_ORDER_RGB,
-                        esphome::display::COLOR_BITNESS_888, false);
+                        esphome::display::COLOR_BITNESS_888, false, 0, 0, 0);
       return;
     }
     int x = 0;
@@ -1154,7 +1213,7 @@ template<typename D> inline bool pb_paint_qoi_gray16_rect(D &it, const std::stri
         rgb[k * 3 + 2] = v;
       }
       it.draw_pixels_at(left + start, top + y, len, 1, rgb.data(), esphome::display::COLOR_ORDER_RGB,
-                        esphome::display::COLOR_BITNESS_888, false);
+                        esphome::display::COLOR_BITNESS_888, false, 0, 0, 0);
     }
   };
   return pb_qoi_each(data, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
@@ -1167,6 +1226,21 @@ template<typename D> inline bool pb_paint_qoi_gray16_rect(D &it, const std::stri
 
 template<typename D> inline bool pb_paint_qoi_gray16(D &it, const std::string &data) {
   return pb_paint_qoi_gray16_rect(it, data, 0, 0, true);
+}
+
+// Validates and paints one partial overlay patch opaquely into the persistent
+// framebuffer. The caller sets the display rotation before this call; the
+// final component.update turns the accumulated dirty box into one panel
+// refresh (ADR 0229).
+template<typename D> inline bool pb_paint_patch(D &it, std::string &body, int index) {
+  if (index < 0 || index >= pb_patch_count) {
+    return false;
+  }
+  const PbPatch &patch = pb_patches[index];
+  if (!pb_qoi_fits(body, patch.width, patch.height) || !pb_qoi_valid(body)) {
+    return false;
+  }
+  return pb_paint_qoi_gray16_rect(it, body, patch.x, patch.y, false);
 }
 
 // Black-and-white panel: dark gray as 3 of 4 pixels black, light gray as 1 of

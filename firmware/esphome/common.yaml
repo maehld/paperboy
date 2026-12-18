@@ -24,6 +24,9 @@ substitutions:
   # Response buffer for the QOI page (ADR 0088). A hardware type overrides it
   # when its pages are larger, e.g. the E1003's 2.6 MP panel.
   qoi_buffer: "524288"
+  # Hardware whose panel can update a dirty rectangle of the expose overlay
+  # (ADR 0229). The E1003 overrides it to true.
+  partial: "false"
 
 esphome:
   # Network name paperboy-<last three MAC bytes>; the build directory is per
@@ -738,7 +741,7 @@ script:
             Authorization: !lambda "return id(auth_header).c_str();"
           body: !lambda |-
             return pb_sync_body("${fw_version}", "${hardware}", id(wake_reason),
-                                (int) wifi::global_wifi_component->wifi_rssi());
+                                (int) wifi::global_wifi_component->wifi_rssi(), ${partial});
           on_response:
             then:
               - lambda: |-
@@ -754,7 +757,17 @@ script:
                     pb_note_for_next_wake(str_sprintf("sync answered HTTP %d", status));
                     return;
                   }
+                  pb_clear_patches();
                   bool ok = json::parse_json(body, [&](JsonObject root) -> bool {
+                    if (${partial}) {
+                      JsonArray patches = root["patches"].as<JsonArray>();
+                      for (JsonVariant entry : patches) {
+                        JsonObject p = entry.as<JsonObject>();
+                        std::string path = p["path"] | "";
+                        pb_add_patch(p["x"] | 0, p["y"] | 0, p["width"] | 0, p["height"] | 0,
+                                     id(epaper_display)->get_width(), id(epaper_display)->get_height(), path);
+                      }
+                    }
                     id(image_path) = root["image"]["path"] | "";
                     id(image_hash) = root["image"]["hash"] | "";
                     int refresh = root["refresh_s"] | 600;
@@ -814,6 +827,8 @@ script:
           id(sync_result) = 0;
           id(image_path) = "";
           id(image_hash) = "";
+          pb_clear_patches();
+          pb_paint_pending = false;
           id(beep_pending) = false;
           id(blink_pending) = false;
       - script.stop: do_sync
@@ -878,8 +893,71 @@ script:
                   - lambda: "pb_time(\"unchanged\");"
                   - script.execute: after_paint
                 else:
-                  - script.execute: fetch_page
-                  - script.wait: fetch_page
+                  - if:
+                      condition:
+                        lambda: "return ${partial} && pb_patch_count > 0;"
+                      then:
+                        - script.execute: fetch_patches
+                        - script.wait: fetch_patches
+                      else:
+                        - script.execute: fetch_page
+                        - script.wait: fetch_page
+
+  # Fetches and paints the partial overlay patches of one sync (ADR 0229).
+  # Each patch is drawn into the persistent buffer without a fill; a failed
+  # patch falls back to the full image download.
+  - id: fetch_patches
+    mode: single
+    then:
+      - lambda: "pb_patch_index = 0; pb_patch_ok = true;"
+      - while:
+          condition:
+            lambda: "return pb_patch_ok && pb_patch_index < pb_patch_count;"
+          then:
+            - lambda: "pb_patch_ready = false;"
+            - script.execute: fetch_patch_once
+            - script.wait: fetch_patch_once
+            - if:
+                condition:
+                  lambda: "return pb_patch_ready;"
+                then:
+                  - lambda: "pb_patch_index++;"
+                else:
+                  - lambda: "pb_patch_ok = false;"
+      - if:
+          condition:
+            lambda: "return pb_patch_ok && pb_patch_index >= pb_patch_count;"
+          then:
+            - lambda: "pb_patch_active = true;"
+            - component.update: epaper_display
+            - script.execute: after_paint
+          else:
+            - lambda: "pb_clear_patches();"
+            - script.execute: fetch_page
+            - script.wait: fetch_page
+
+  - id: fetch_patch_once
+    mode: single
+    then:
+      - http_request.get:
+          url: !lambda "return pb_base(id(paperboy_url).state) + pb_patch_path(pb_patch_index) + \"?format=qoi\";"
+          capture_response: true
+          max_response_buffer_size: ${qoi_buffer}
+          request_headers:
+            Authorization: !lambda "return id(auth_header).c_str();"
+          on_response:
+            then:
+              - lambda: |-
+                  pb_rotate_display(*id(epaper_display), ${compiled_rotation});
+                  if (pb_paint_patch(*id(epaper_display), body, pb_patch_index)) {
+                    pb_time("image");
+                    pb_patch_ready = true;
+                  } else {
+                    pb_note_for_next_wake("patch invalid " + pb_patch_path(pb_patch_index));
+                  }
+          on_error:
+            then:
+              - lambda: 'pb_note_for_next_wake("patch download failed");'
 
   # Fetches the page as QOI (ADR 0072) and repaints the panel with it. The
   # display lambda decodes it straight into the panel buffer, which is what
@@ -940,8 +1018,10 @@ script:
           // describe what the display really shows (ADR 0064).
           if (pb_paint_pending) {
             pb_remember(id(image_hash));
+            pb_buffer_valid = true;
             pb_paint_pending = false;
           }
+          pb_clear_patches();
           // The panel shows a page now: a later setup screen paints again,
           // even with the same text as an older one.
           pb_setup_slow = false;

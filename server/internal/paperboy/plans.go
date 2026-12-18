@@ -40,6 +40,7 @@ type servedPage struct {
 	stale     []string         // widgets that answered from an older result
 	err       error            // render error that turned the page into a notice
 	expose    bool             // the full-screen expose view (ADR 0226)
+	patches   []syncPatch      // changed rectangles of the expose overlay (ADR 0229)
 }
 
 // renderedPage is a page template rendered for one profile and page.

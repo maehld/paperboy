@@ -30,7 +30,7 @@ installation, nothing installation-specific is compiled in.
 | Pairing needed | the register answers `403` with a `code` ([ADR 0109](../../docs/adr/0109-pair-a-display.md)) | the panel shows `Pairing code` and the code instead of the setup instructions; the operator enters it in the device editor, and the next retry takes the key. A repeated identical code does not repaint |
 | Unchanged content | `image.hash` equals the hash on the panel | no download, no paint |
 | Firmware offer | `firmware` in the sync answer ([ADR 0043](../../docs/adr/0043-firmware-distribution.md)) | the panel shows the update screen — the lockup, the new version and *Installing update…* — flash `<Paperboy URL><path>` with its MD5 and reboot; a failure is reported in the next sync's `log` |
-| Changed content | `GET <Paperboy URL><image.path>?format=qoi` with the device key ([ADR 0097](../../docs/adr/0097-page-downloads-take-the-device-key.md)) | QOI, decoded into the panel buffer and painted with the panel's gray mapping ([ADR 0072](../../docs/adr/0072-pages-as-qoi.md)) |
+| Changed content | `GET <Paperboy URL><image.path>?format=qoi` with the device key ([ADR 0097](../../docs/adr/0097-page-downloads-take-the-device-key.md)) | QOI, decoded into the panel buffer and painted with the panel's gray mapping ([ADR 0072](../../docs/adr/0072-pages-as-qoi.md)); an E1003 open expose view receives up to two `patches` instead and falls back to `image` ([ADR 0229](../../docs/adr/0229-partial-overlay-updates-on-the-e1003.md)) |
 | After painting | the shown hash is stored only now, and input that arrived meanwhile is sent in one more sync | a confirmation screen can only be confirmed after the panel really shows it |
 | Beep / Blink | `beep: true` and `blink: true` in the sync answer ([ADR 0131](../../docs/adr/0131-a-plan-rule-alerts-the-device.md)) | runs the matching script after the paint, also when the content did not change; the beep is a triple tone of 90 ms with 70 ms gaps; the cycle waits for the signal before it sleeps; the Sticky beeps, the E1001 and E1003 beep and blink, the LCD2004 blinks its backlight; a repeated signal arrives on every timed refresh |
 | Settle | presses that arrived during a paint wait 150 ms before that follow-up sync | a burst of presses becomes one sync instead of two cycles (issue #136) |
@@ -337,7 +337,12 @@ to be verified on the device.
 
 The first image uses `it8951` with `force_temperature: 16`, paints QOI pages
 with `pb_paint_qoi_gray16` through row-wise `draw_pixels_at` spans and reads
-1 MiB per download. Paperboy supports
+1 MiB per download. Since 1.12.0 it advertises `partial`, disables
+`auto_clear_enabled`, sets `full_update_every: 30` for ghosting and paints
+expose-view title-strip patches opaquely without a fill. It validates and
+draws each patch directly into the persistent framebuffer, then runs one
+update for their union. A failed patch downloads the full image ([ADR 0229](../../docs/adr/0229-partial-overlay-updates-on-the-e1003.md)).
+Paperboy supports
 16-level display types since [ADR 0105](../../docs/adr/0105-sixteen-gray-levels.md):
 
 ```yaml
@@ -370,8 +375,8 @@ all nine example pages cycled without a reset. Since 1.11.0
 `pb_paint_qoi_gray16` decodes rows and paints non-white spans through
 `draw_pixels_at`. The wait starts after that loop, so the refresh phase stays
 below the measured 2.7 s and `wait_paint` waits 3 s. The row-wise write path
-still needs a measurement on the device. The driver exposes no completion
-state.
+still needs a measurement on the device. The partial expose patch timing also
+needs a device measurement. The driver exposes no completion state.
 
 Battery and charger: the voltage divider is on ADC GPIO1 (enable GPIO40,
 1:2, five samples) with Seeed's E10xx curve, and the SY6974B charger on I2C

@@ -24,7 +24,7 @@
 
 substitutions:
   hardware: e1003
-  fw_version: "1.11.0"
+  fw_version: "1.12.0"
   # Buzzer of the reTerminal E series on LEDC PWM (ADR 0131). GPIO48 is the
   # touch reset here, so the buzzer keeps its own pin.
   buzzer_pin: GPIO45
@@ -45,6 +45,7 @@ substitutions:
   # 190-205 KB; a dithered photograph is ~1.5 MB and is simplified by the
   # server's qoiLimit to fit.
   qoi_buffer: "1048576"
+  partial: "true"
 
 packages:
   paperboy: !include common.yaml
@@ -210,11 +211,15 @@ display:
     id: epaper_display
     model: Seeed-reTerminal-E1003
     update_interval: never
+    # The firmware clears full screens itself before painting, so a partial
+    # overlay patch can keep the rest of the framebuffer (ADR 0229).
+    auto_clear_enabled: false
     # Full 16-level refresh on every page. The driver's reduced grayscale
     # modes render incorrectly on the supported panels, so GC16 is the only
-    # waveform Paperboy may use.
+    # waveform Paperboy may use. full_update_every keeps a periodic full GC16
+    # clean of ghosting between partial overlay patches.
     update_mode: GC16
-    full_update_every: 1
+    full_update_every: 30
     # Seeed's own driver forces 16 °C before every update; the preset's 25 °C
     # leaves visibly worse grays and more ghosting (esphome/esphome#22307).
     force_temperature: 16
@@ -224,7 +229,14 @@ display:
       // A device adds its quarter turn to the compiled orientation (ADR 0102);
       // re-applied here because each wake starts from the compiled rotation.
       pb_rotate_display(it, ${compiled_rotation});
-      if (pb_installing) {
+      pb_buffer_valid = false;
+      if (pb_patch_active && pb_patch_count > 0) {
+        // The patches were drawn opaquely into the persistent framebuffer while
+        // they were downloaded; this update refreshes their union box (ADR 0229).
+        pb_panel_notice.clear();
+        pb_time("paint start");
+        pb_paint_pending = true;
+      } else if (pb_installing) {
         // The panel keeps this while the device downloads and flashes the
         // image (ADR 0043).
         pb_panel_notice.clear();

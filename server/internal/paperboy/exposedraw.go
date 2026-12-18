@@ -215,8 +215,10 @@ func exposeHit(boxes []exposeBox, x, y int) (exposeBox, bool) {
 // renderExpose draws the overlay of the visible pages and registers it as a
 // notice image, because it is not a page of the plan. Previews come from the
 // last rendered page in memory; a page without one shows its title only, so
-// opening the view never calls a plugin (ADR 0226).
-func (s *Server) renderExpose(cfg *Config, d *Device, pages []string, selected string) servedPage {
+// opening the view never calls a plugin (ADR 0226). patchRects names the changed
+// title strips for a selection move; each becomes a small registered patch so
+// the device can update only those areas (ADR 0229).
+func (s *Server) renderExpose(cfg *Config, d *Device, pages []string, selected string, patchRects []image.Rectangle) servedPage {
 	p, ok := cfg.Profiles[d.Profile]
 	if !ok {
 		sp := s.hint(cfg, d.Profile, cfg.texts().pageError(d.Plan), "unknown display type")
@@ -238,7 +240,94 @@ func (s *Server) renderExpose(cfg *Config, d *Device, pages []string, selected s
 	}
 	sp := s.notice(d.Profile, img)
 	sp.expose = true
+	if !exposePatchesFit(p, patchRects) {
+		patchRects = nil
+	}
+	for _, rect := range patchRects {
+		rect = rect.Intersect(img.Bounds())
+		if rect.Empty() {
+			sp.patches = nil
+			break
+		}
+		crop := exposeCrop(img, rect)
+		ps := s.notice(d.Profile, crop)
+		sp.patches = append(sp.patches, syncPatch{
+			Path: ps.path, X: rect.Min.X, Y: rect.Min.Y, Width: rect.Dx(), Height: rect.Dy(),
+		})
+	}
 	return sp
+}
+
+// maxSyncPatches bounds the patch list in one sync answer. The firmware's sync
+// response buffer is 1 KiB and a patch entry needs about 90-110 bytes, so four
+// entries leave room for the rest of the answer (ADR 0229). The firmware keeps
+// room for eight metadata entries so a later higher server limit needs no
+// firmware update.
+const maxSyncPatches = 4
+
+// exposePatchesFit reports whether a patch list stays within the sync answer
+// and whether the dirty union box is at most a third of the panel. The driver
+// updates one bounding box per call, so far scattered rectangles fall back to
+// the full image (ADR 0229).
+func exposePatchesFit(p Profile, rects []image.Rectangle) bool {
+	if len(rects) == 0 || len(rects) > maxSyncPatches || p.Width < 1 || p.Height < 1 {
+		return false
+	}
+	var union image.Rectangle
+	for _, r := range rects {
+		if r.Empty() {
+			return false
+		}
+		if union.Empty() {
+			union = r
+		} else {
+			union = union.Union(r)
+		}
+	}
+	return int64(union.Dx())*int64(union.Dy())*3 <= int64(p.Width)*int64(p.Height)
+}
+
+// exposePatchRects returns the two title strips that change when the selection
+// moves inside one expose window: the old strip loses its inversion and the new
+// strip gains it. A window change or a missing tile returns nil, so the device
+// gets the full overlay (ADR 0229).
+func exposePatchRects(p Profile, pages []string, previous, selected string) []image.Rectangle {
+	if previous == "" || selected == "" || previous == selected {
+		return nil
+	}
+	oldView := exposeLayout(p, pages, previous)
+	newView := exposeLayout(p, pages, selected)
+	if oldView.offset != newView.offset {
+		return nil
+	}
+	var oldRect, newRect image.Rectangle
+	for _, box := range oldView.boxes {
+		if box.page == previous {
+			oldRect, _ = exposeTitleRect(p, box.rect)
+		}
+	}
+	for _, box := range newView.boxes {
+		if box.page == selected {
+			newRect, _ = exposeTitleRect(p, box.rect)
+		}
+	}
+	if oldRect.Empty() || newRect.Empty() || oldRect == newRect {
+		return nil
+	}
+	return []image.Rectangle{oldRect, newRect}
+}
+
+// exposeCrop copies a rectangle of the overlay into a new palette image.
+func exposeCrop(src *image.Paletted, r image.Rectangle) *image.Paletted {
+	dst := render.NewCanvas(r.Dx(), r.Dy(), len(src.Palette)-1)
+	sr := src.Bounds()
+	for y := 0; y < r.Dy(); y++ {
+		sy := r.Min.Y + y - sr.Min.Y
+		sx := r.Min.X - sr.Min.X
+		row := src.Pix[sy*src.Stride:]
+		copy(dst.Pix[y*dst.Stride:y*dst.Stride+r.Dx()], row[sx:sx+r.Dx()])
+	}
+	return dst
 }
 
 // exposePreview is a cached page render with a stable identity for the
@@ -375,12 +464,8 @@ func (s *Server) exposeThumbnail(source string, w, h, levels int, src *image.Pal
 	return thumb
 }
 
-// drawExposeTile draws one tile: a framed preview and its title below. The
-// selected title strip is inverted. There is no frame around the whole tile.
-func (s *Server) drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, preview exposePreview, selected bool, p Profile) {
-	if r.Dx() < 2 || r.Dy() < 2 {
-		return
-	}
+// exposeTitleRect returns the title strip of a tile and the gap above it.
+func exposeTitleRect(p Profile, r image.Rectangle) (image.Rectangle, int) {
 	titleH := exposeTitleHeight(p)
 	titleGap := exposeTitleGap(p)
 	if titleH+titleGap >= r.Dy() {
@@ -389,7 +474,16 @@ func (s *Server) drawExposeTile(dst *image.Paletted, r image.Rectangle, title st
 	} else if titleH > r.Dy()/2 {
 		titleH = max(r.Dy()/2, 1)
 	}
-	titleRect := image.Rect(r.Min.X, r.Max.Y-titleH, r.Max.X, r.Max.Y)
+	return image.Rect(r.Min.X, r.Max.Y-titleH, r.Max.X, r.Max.Y), titleGap
+}
+
+// drawExposeTile draws one tile: a framed preview and its title below. The
+// selected title strip is inverted. There is no frame around the whole tile.
+func (s *Server) drawExposeTile(dst *image.Paletted, r image.Rectangle, title string, preview exposePreview, selected bool, p Profile) {
+	if r.Dx() < 2 || r.Dy() < 2 {
+		return
+	}
+	titleRect, titleGap := exposeTitleRect(p, r)
 	previewArea := image.Rect(r.Min.X, r.Min.Y, r.Max.X, max(titleRect.Min.Y-titleGap, r.Min.Y))
 	if preview.img != nil && !previewArea.Empty() {
 		pr := fitExposeRect(previewArea, preview.img.Bounds())
