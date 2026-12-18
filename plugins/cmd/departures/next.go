@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,22 +12,27 @@ import (
 )
 
 // nextSelection is the chosen next departure with the stop view it came from.
-// Without a departure it still keeps the explicit stop and selected
-// directions, so the header and empty state can use them.
+// Without a departure it still keeps the explicit stop, the destination and
+// the via stops, so the header and empty state can use them.
 type nextSelection struct {
-	view    *stopView
-	dep     departure
-	ok      bool
-	arrival onwardStop
-	target  *targetStop
-	dirs    []string
+	view        *stopView
+	dep         departure
+	ok          bool
+	arrival     onwardStop
+	destination *stopRef
+	vias        []stopRef
 }
 
 // chooseNext picks the earliest departure of the selected stop, or across all
-// configured stops when stop is empty. Directions filter the platform groups.
-// With a target, only departures whose route reaches it are candidates.
+// configured stops when stop is empty. With a destination, only departures
+// whose route reaches it are candidates. Via stops attribute the route and
+// never filter.
 func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSelection, error) {
-	target, err := p.selectionTarget(w)
+	destination, err := p.selectionDestination(w)
+	if err != nil {
+		return nextSelection{}, err
+	}
+	vias, err := p.selectionVias(w)
 	if err != nil {
 		return nextSelection{}, err
 	}
@@ -65,78 +69,32 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 			if firstErr != nil {
 				return nextSelection{}, firstErr
 			}
-			return nextSelection{target: target}, nil
+			return nextSelection{destination: destination, vias: vias}, nil
 		}
 	}
 
-	// An explicit stop validates the direction against its own groups; across
-	// all stops the selection is checked against the union of their labels.
-	known := viewDirections(views)
-	if explicit != nil {
-		known = explicit.directions
-	}
-	dirs, err := parseDirectionSelection(w.Arg().Strings("direction"), known)
-	if err != nil {
-		return nextSelection{}, err
-	}
-
-	best := nextSelection{view: explicit, target: target, dirs: dirs}
+	best := nextSelection{view: explicit, destination: destination, vias: vias}
 	for _, v := range views {
-		deps := filterDirection(v.all, v.directions, dirs)
-		for _, d := range deps {
-			if target != nil {
-				arrival, ok := d.targetStop(*target)
+		vv := *v
+		vv.dest = destination
+		vv.vias = vias
+		for _, d := range vv.all {
+			if destination != nil {
+				arrival, ok := d.routeStop(*destination)
 				if !ok {
 					continue
 				}
 				if !best.ok || d.when().Before(best.dep.when()) {
-					best = nextSelection{view: v, dep: d, ok: true, arrival: arrival, target: target, dirs: dirs}
+					best = nextSelection{view: &vv, dep: d, ok: true, arrival: arrival, destination: destination, vias: vias}
 				}
 				continue
 			}
 			if !best.ok || d.when().Before(best.dep.when()) {
-				best = nextSelection{view: v, dep: d, ok: true, target: nil, dirs: dirs}
+				best = nextSelection{view: &vv, dep: d, ok: true, destination: nil, vias: vias}
 			}
 		}
 	}
 	return best, nil
-}
-
-// viewDirections collects the distinct direction labels of the loaded views.
-func viewDirections(views []*stopView) []direction {
-	seen := map[string]bool{}
-	var out []direction
-	for _, v := range views {
-		for _, d := range v.directions {
-			if d.Label == "" || seen[d.Label] {
-				continue
-			}
-			seen[d.Label] = true
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-// filterDirection keeps the departures of the selected platform groups. An
-// empty selection keeps all.
-func filterDirection(deps []departure, dirs []direction, selected []string) []departure {
-	if len(selected) == 0 {
-		return deps
-	}
-	keys := map[string]bool{}
-	for _, d := range dirs {
-		if slices.Contains(selected, d.Label) {
-			keys[d.Key] = true
-		}
-	}
-	out := make([]departure, 0, len(deps))
-	for _, d := range deps {
-		if keys[d.PlatformKey] {
-			out = append(out, d)
-		}
-	}
-	return out
 }
 
 // nextSlide is the resolved content of the next widget before drawing.
@@ -167,9 +125,6 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	slide := nextSlide{}
 	if w.Arg().Bool("header", false) && sel.view != nil {
 		slide.header = sel.view.header(order)
-		if len(sel.dirs) == 1 {
-			slide.header += " · " + sel.dirs[0]
-		}
 	}
 	if !sel.ok {
 		return slide, nil
@@ -183,16 +138,22 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	}
 	destination := v.destination(d, locMode, order)
 	var details []string
-	if sel.target != nil {
-		targetName := sel.target.spec.Name
-		hero.Value = targetName
-		if !strings.EqualFold(strings.TrimSpace(destination), strings.TrimSpace(targetName)) {
+	if sel.destination != nil {
+		destName := v.stopName(*sel.destination, sel.arrival.Name, locMode, order)
+		if destName == "" {
+			destName = destination
+		}
+		hero.Value = destName
+		if !strings.EqualFold(strings.TrimSpace(destination), strings.TrimSpace(destName)) {
 			details = append(details, p.t("Richtung ", "towards ")+destination)
 		}
-		hero.Caption = p.targetCaption(d, sel.arrival.arrivalOn(d.Cancelled), now, mode)
+		hero.Caption = p.destinationCaption(d, sel.arrival.arrivalOn(d.Cancelled), now, mode)
 	} else {
 		hero.Value = destination
 		hero.Caption = p.nextCaption(d, now, mode)
+	}
+	if viaText, _ := p.viaLabel(v, d, locMode, order); viaText != "" {
+		details = append(details, viaText)
 	}
 	if d.Cancelled {
 		hero.Note = p.t("Ausfall", "cancelled")
@@ -236,7 +197,7 @@ func (p *departures) relativeIn(t, now time.Time) string {
 	return fmt.Sprintf(p.t("in %d min", "in %d min"), mins)
 }
 
-// nextCaption is the hero caption without a target. A cancelled departure
+// nextCaption is the hero caption without a destination. A cancelled departure
 // shows its clock time and the note carries the cancellation.
 func (p *departures) nextCaption(d departure, now time.Time, mode string) string {
 	clock := d.when().In(p.location).Format("15:04")
@@ -256,9 +217,10 @@ func (p *departures) nextCaption(d departure, now time.Time, mode string) string
 	}
 }
 
-// targetCaption is the hero caption with a target: departure and arrival at
-// the target. The arrival is the real or planned onward stop time.
-func (p *departures) targetCaption(d departure, arrival, now time.Time, mode string) string {
+// destinationCaption is the hero caption with a destination: departure and
+// arrival at the destination. The arrival is the real or planned onward stop
+// time.
+func (p *departures) destinationCaption(d departure, arrival, now time.Time, mode string) string {
 	clock := func(t time.Time) string { return t.In(p.location).Format("15:04") }
 	depClock, arrClock := clock(d.when()), clock(arrival)
 	if d.Cancelled || mode == "clock" {

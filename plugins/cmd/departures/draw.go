@@ -39,6 +39,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	if err != nil {
 		return err
 	}
+	v.applyDirectionLocality(locMode, order)
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
 		return plugin.TooSmall(w)
@@ -49,9 +50,6 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	header := ""
 	if w.Arg().Bool("header", false) && v.name != "" {
 		header = v.header(order)
-		if !groups && len(v.dirs) == 1 {
-			header += " · " + v.dirs[0]
-		}
 	}
 	top := design.RowHeader(img, inner, header, scale, rule)
 	area := image.Rect(inner.Min.X, top, inner.Max.X, inner.Max.Y)
@@ -60,47 +58,53 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	}
 
 	// limit caps the entries; the display type's row role and the cell decide
-	// the count.
+	// the count. A route detail adds the meta line and its larger pitch.
 	limit := max(w.Arg().Int("limit", 0), 0)
 	role := req.RowPx(w)
 	pitch := design.RowPitch(role, rule)
+	opts := design.RowOptions{Rule: rule, Role: role, Mode: design.RuleBetween, Fixed: true}
+	if groups {
+		opts.Mode = design.RuleHeadings
+	}
+	if p.anyMeta(v, locMode, order) {
+		probe := design.RowOptions{Rule: rule, Role: role, Mode: opts.Mode, Fixed: true}
+		if st, ok := design.MeasureRows(image.Rect(0, 0, max(area.Dx(), 1), 1<<20),
+			[]design.Row{{Lead: "1", Title: "x", Right: "5 min", RightDetail: "+1", Meta: "x"}}, scale, probe); ok {
+			pitch = st.Pitch()
+		}
+	}
 	if area.Dy() < pitch {
 		return plugin.TooSmall(w)
 	}
-	visible, size := area.Dy()/pitch, role
+	visible := area.Dy() / pitch
+	if visible < 1 {
+		return plugin.TooSmall(w)
+	}
 
 	// Only the rows that fit take part: a long name below the fold must not
 	// drop the delay or the locality of the visible rows.
 	items, used := p.layout(v, visible, limit, groups)
 	if len(used) == 0 {
-		rowH, blockTop := design.PlaceRows(area.Dy(), 1, size, rule)
-		base := area.Min.Y + blockTop + rowH/2 + int(size*0.36)
+		rowH, blockTop := design.PlaceRows(area.Dy(), 1, role, rule)
+		base := area.Min.Y + blockTop + rowH/2 + int(role*0.36)
 		render.Text(img, p.t("Keine Abfahrten", "No departures"), area.Min.X, base,
-			render.Style{Size: size, Shrink: true}, area.Dx(), color.Black, render.Left)
+			render.Style{Size: role, Shrink: true}, area.Dx(), color.Black, render.Left)
 		return nil
 	}
 
 	times := make([]string, len(used))
-	detailFull := make([]string, len(used))
-	detailBase := make([]string, len(used))
+	delays := make([]string, len(used))
+	meta := make([]string, len(used))
 	full := make([]string, len(used))
 	short := make([]string, len(used))
 	hasDelay := false
 	for i, d := range used {
 		times[i] = p.timeText(d, req.Now, mode)
-		if v.target != nil {
-			if arr, ok := d.targetStop(*v.target); ok {
-				base := p.arrivalText(arr, d.Cancelled)
-				detailBase[i] = base
-				detailFull[i] = p.arrivalDetail(arr, d.Cancelled, true)
-				if detailFull[i] != base {
-					hasDelay = true
-				}
-			}
-		} else if delay := delayText(d); delay != "" && !d.Cancelled {
-			detailFull[i] = delay
+		if delay := delayText(d); delay != "" && !d.Cancelled {
+			delays[i] = delay
 			hasDelay = true
 		}
+		meta[i] = p.routeMeta(v, d, locMode, order)
 		full[i] = v.destination(d, locMode, order)
 		short[i] = v.destination(d, "always", order)
 	}
@@ -115,6 +119,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 			row := design.Row{
 				Lead:      d.Line,
 				Title:     names[item.dep],
+				Meta:      meta[item.dep],
 				Right:     times[item.dep],
 				LeadBold:  true,
 				RightBold: true,
@@ -122,34 +127,40 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 			}
 			if detail := details[item.dep]; detail != "" {
 				row.RightDetail = detail
-				row.Alarm = v.target == nil
+				row.Alarm = true
 			}
 			out[i] = row
 		}
 		return out
 	}
-	modeRule := design.RuleBetween
-	if groups {
-		modeRule = design.RuleHeadings
-	}
-	opts := design.RowOptions{Rule: rule, Role: size, Mode: modeRule, Fixed: true}
-	withDelay, ok := design.MeasureRows(area, rows(full, detailFull), scale, opts)
+	withDelay, ok := design.MeasureRows(area, rows(full, delays), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
 	}
-	withoutDelay, ok := design.MeasureRows(area, rows(full, detailBase), scale, opts)
+	empty := make([]string, len(used))
+	withoutDelay, ok := design.MeasureRows(area, rows(full, empty), scale, opts)
 	if !ok {
 		return plugin.TooSmall(w)
 	}
 	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, locMode != "never", area.Dx())
-	details := detailBase
+	details := empty
 	if useDelay {
-		details = detailFull
+		details = delays
 	}
 	if drawTopRows(img, area, rows(names, details), scale, opts) == 0 {
 		return plugin.TooSmall(w)
 	}
 	return nil
+}
+
+// anyMeta reports whether any departure has a second route line.
+func (p *departures) anyMeta(v *stopView, mode, order string) bool {
+	for _, d := range v.all {
+		if p.routeMeta(v, d, mode, order) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // drawTopRows draws the rows top-aligned at their natural pitch. A short block
@@ -252,29 +263,13 @@ func (v *stopView) layoutItems(deps []departure, rows, limit, maxDeps int, group
 	return items, used
 }
 
-// sections collects the departures of each selected direction in display
-// order. Without an explicit direction selection, the derived order applies.
+// sections collects the departures of each direction in display order.
 func (v *stopView) sections(deps []departure) []directionSection {
-	order := v.dirs
-	if len(order) == 0 {
-		for _, d := range v.directions {
-			order = append(order, d.Label)
-		}
-	}
-	out := make([]directionSection, 0, len(order))
+	out := make([]directionSection, 0, len(v.directions))
 	known := make(map[string]bool, len(v.directions))
 	for _, dir := range v.directions {
 		known[dir.Key] = true
-	}
-	for _, label := range order {
-		var sec directionSection
-		sec.label = label
-		for _, dir := range v.directions {
-			if dir.Label == label {
-				sec.key = dir.Key
-				break
-			}
-		}
+		sec := directionSection{label: dir.Label, key: dir.Key}
 		for _, d := range deps {
 			if d.PlatformKey == sec.key {
 				sec.deps = append(sec.deps, d)
@@ -384,17 +379,7 @@ func (v *stopView) destination(d departure, mode, order string) string {
 	if !ok {
 		return d.Destination
 	}
-	keep := mode == "never"
-	if mode == "auto" {
-		keep = v.locality == "" || !strings.EqualFold(city, v.locality)
-	}
-	if !keep || order == "none" {
-		return stop
-	}
-	if order == "before" {
-		return city + ", " + stop
-	}
-	return stop + ", " + city
+	return formatPlace(stop, city, v.locality, mode, order)
 }
 
 // chooseDepartures picks the delay and the destination names. The delay drops

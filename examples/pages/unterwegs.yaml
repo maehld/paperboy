@@ -5,4 +5,4 @@ grid: [6, 8]
 style: { divider: true }
 cells:
   - { at: [0, 0], span: [6, 3], widget: weather/current }
-  - { at: [0, 3], span: [6, 5], widget: departures/departures, args: { header: true } }
+  - { at: [0, 3], span: [6, 5], widget: departures/departures, args: { header: true, via: [Hauptbahnhof] } }

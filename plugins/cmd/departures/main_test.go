@@ -71,105 +71,138 @@ func TestParseDepartures(t *testing.T) {
 	}
 }
 
-func TestDirections(t *testing.T) {
-	p, _, _ := configured(t, plugin.Values{}, "dm_directions.json")
-	v := first(t, p)
-	if len(v.directions) != 2 {
-		t.Fatalf("directions = %+v", v.directions)
+func TestDeriveDirectionsFromPool(t *testing.T) {
+	self := stopRef{
+		spec: stopSpec{Name: "Markt"}, name: "Beispielstadt, Marktplatz",
+		only: "Marktplatz", locality: "Beispielstadt",
+		coord: point{Lat: 50, Lon: 8}, hasCoord: true,
 	}
-	if v.directions[0].Label != "Nordstadt (N)" || v.directions[1].Label != "Südstadt (S)" {
-		t.Errorf("direction labels = %+v", v.directions)
+	uni := stopRef{
+		spec: stopSpec{Name: "Uni"}, id: "de:00000:2001",
+		name: "Beispielstadt, Universität", only: "Universität", locality: "Beispielstadt",
+		coord: point{Lat: 50.5, Lon: 8}, hasCoord: true,
 	}
-	// The shared destination Gemeindeland is skipped: both platforms serve it.
-	for _, d := range v.directions {
-		if strings.Contains(d.Label, "Gemeindeland") {
-			t.Errorf("shared locality named a direction: %+v", d)
-		}
+	klinik := stopRef{
+		spec: stopSpec{Name: "Klinik"}, id: "de:00000:2002",
+		name: "Beispielstadt, Klinikum", only: "Klinikum", locality: "Beispielstadt",
+		coord: point{Lat: 51, Lon: 8}, hasCoord: true,
 	}
-	if d := v.directions[0]; d.Key != "de:00000:1001:0:1" || d.Platform != "Gleis 1" {
-		t.Errorf("first direction = %+v", d)
+	pool := []stopRef{self, uni, klinik}
+	deps := []departure{
+		{Line: "1", PlatformKey: "p1", PlatformName: "Gleis 1", Onward: []onwardStop{
+			{ParentID: "de:00000:2001", Name: "Beispielstadt, Universität", Coord: point{Lat: 50.5, Lon: 8}, HasCoord: true},
+		}},
+		// Short-turner on the same platform before Universität inherits the
+		// group label.
+		{Line: "2", PlatformKey: "p1", PlatformName: "Gleis 1",
+			Destination: "Beispielstadt, Rathaus", DestinationCoord: point{Lat: 50.1, Lon: 8}, HasDestinationCoord: true,
+			Onward: []onwardStop{{ParentID: "de:00000:9001", Name: "Beispielstadt, Rathaus", Coord: point{Lat: 50.1, Lon: 8}, HasCoord: true}}},
+		{Line: "3", PlatformKey: "p2", PlatformName: "Gleis 2", Onward: []onwardStop{
+			{ParentID: "de:00000:2002", Name: "Beispielstadt, Klinikum", Coord: point{Lat: 51, Lon: 8}, HasCoord: true},
+		}},
+		// No configured stop on this route: the farthest terminus names the
+		// group.
+		{Line: "4", PlatformKey: "p3", PlatformName: "Gleis 3",
+			Destination: "Beispielstadt, Süd", DestinationCoord: point{Lat: 49.5, Lon: 8}, HasDestinationCoord: true,
+			Onward: []onwardStop{{ParentID: "de:00000:9002", Name: "Beispielstadt, Süd", Coord: point{Lat: 49.5, Lon: 8}, HasCoord: true}}},
+		{Line: "5", PlatformKey: "p3", PlatformName: "Gleis 3",
+			Destination: "Beispielstadt, Nord", DestinationCoord: point{Lat: 52, Lon: 8}, HasDestinationCoord: true,
+			Onward: []onwardStop{{ParentID: "de:00000:9003", Name: "Beispielstadt, Nord", Coord: point{Lat: 52, Lon: 8}, HasCoord: true}}},
+	}
+	dirs := deriveDirections(deps, self, pool)
+	if len(dirs) != 3 {
+		t.Fatalf("directions = %+v", dirs)
+	}
+	if dirs[0].Label != "Universität" || dirs[1].Label != "Klinikum" || dirs[2].Label != "Nord" {
+		t.Errorf("direction labels = %+v", dirs)
+	}
+	if dirs[0].Key != "p1" || dirs[1].Key != "p2" || dirs[2].Key != "p3" {
+		t.Errorf("direction keys = %+v", dirs)
+	}
+	if dirs[0].Platform != "Gleis 1" || dirs[1].Platform != "Gleis 2" {
+		t.Errorf("direction platforms = %+v", dirs)
 	}
 
-	// One platform has no split: the stop name is the description.
-	one := deriveDirections([]departure{{PlatformKey: "a", PlatformName: "1"}}, point{}, false, "Oesterholz, Schule")
-	if len(one) != 1 || one[0].Label != "Oesterholz, Schule" {
+	// One platform group has the stop name as the neutral label.
+	one := deriveDirections([]departure{{PlatformKey: "a", PlatformName: "1"}}, self, pool)
+	if len(one) != 1 || one[0].Label != "Beispielstadt, Marktplatz" {
 		t.Errorf("one platform directions = %+v", one)
 	}
 
-	// Fallback descriptions stay distinct when several platforms have no
-	// unique locality.
-	fallback := deriveDirections([]departure{
-		{PlatformKey: "a", PlatformName: "Gleis 1", DestinationLocality: "Ort"},
-		{PlatformKey: "b", PlatformName: "Gleis 2", DestinationLocality: "Ort"},
-	}, point{}, false, "Halt")
-	if len(fallback) != 2 || fallback[0].Label != "Halt (Gleis 1)" || fallback[1].Label != "Halt (Gleis 2)" {
+	// Missing coordinates fall back to the stop name and keep colliding
+	// labels distinct with the platform.
+	noCoord := self
+	noCoord.hasCoord = false
+	fallback := deriveDirections([]departure{{PlatformKey: "a", PlatformName: "Gleis 1"}, {PlatformKey: "b", PlatformName: "Gleis 2"}}, noCoord, pool)
+	if len(fallback) != 2 || fallback[0].Label != "Beispielstadt, Marktplatz (Gleis 1)" ||
+		fallback[1].Label != "Beispielstadt, Marktplatz (Gleis 2)" {
 		t.Errorf("fallback directions = %+v", fallback)
 	}
 }
 
-func TestCompass8(t *testing.T) {
-	for _, c := range []struct {
-		deg  float64
-		want string
-	}{
-		{0, "N"}, {22.4, "N"}, {22.5, "NO"}, {45, "NO"}, {90, "O"},
-		{135, "SO"}, {180, "S"}, {225, "SW"}, {270, "W"}, {315, "NW"},
-		{359.9, "N"}, {-45, "NW"}, {360, "N"},
-	} {
-		if got := compass8(c.deg); got != c.want {
-			t.Errorf("compass8(%v) = %q, want %q", c.deg, got, c.want)
+func TestDescribeStopPoolArgs(t *testing.T) {
+	p := &departures{}
+	if err := p.Configure(plugin.Values{"stops": []any{"X", map[string]any{"name": "Hbf", "stop": "Y"}}}, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	d := p.Describe()
+	var list *plugin.WidgetInfo
+	for i := range d.Widgets {
+		if d.Widgets[i].Widget == "departures" {
+			list = &d.Widgets[i]
 		}
 	}
-}
-
-func TestDescribeDirections(t *testing.T) {
-	p, _, _ := configured(t, plugin.Values{}, "dm_directions.json")
-	d := p.Describe()
-	dir := d.Widgets[0].Args["direction"]
-	if dir.Type != "list" || len(dir.Enum) != 2 || dir.Enum[0] != "Nordstadt (N)" || dir.Enum[1] != "Südstadt (S)" {
-		t.Errorf("direction arg = %+v", dir)
+	if list == nil {
+		t.Fatal("no departures widget")
 	}
-	groups := d.Widgets[0].Args["groups"]
+	dest := list.Args["destination"]
+	if dest.Type != "string" || dest.Default != "all" || !dest.Allows("all") || !dest.Allows("X") || !dest.Allows("Hbf") {
+		t.Errorf("destination arg = %+v", dest)
+	}
+	via := list.Args["via"]
+	if via.Type != "list" || !via.Allows("X") || !via.Allows("Hbf") || via.Allows("all") {
+		t.Errorf("via arg = %+v", via)
+	}
+	groups := list.Args["groups"]
 	if groups.Type != "bool" || groups.Default != false {
 		t.Errorf("groups arg = %+v", groups)
 	}
+	for _, removed := range []string{"direction", "target"} {
+		if _, ok := list.Args[removed]; ok {
+			t.Errorf("departures still declares %q", removed)
+		}
+	}
 	for _, v := range d.Values {
 		if v.Name == "stop" {
-			if _, ok := v.Args["direction"]; ok {
-				t.Error("stop value has a direction arg")
+			if _, ok := v.Args["destination"]; ok {
+				t.Error("stop value has a destination arg")
+			}
+			if _, ok := v.Args["via"]; ok {
+				t.Error("stop value has a via arg")
 			}
 			continue
 		}
-		if _, ok := v.Args["direction"]; !ok {
-			t.Errorf("%s value has no direction arg", v.Name)
+		if _, ok := v.Args["destination"]; !ok {
+			t.Errorf("%s value has no destination arg", v.Name)
+		}
+		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
+			t.Errorf("%s value has no via arg", v.Name)
+		}
+		for _, removed := range []string{"direction", "target"} {
+			if _, ok := v.Args[removed]; ok {
+				t.Errorf("%s value still declares %q", v.Name, removed)
+			}
 		}
 	}
 }
 
-func TestDirectionFilter(t *testing.T) {
+func TestGroupsRender(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm_directions.json")
-	values, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
-		ValueArgs: plugin.Values{"direction": []any{"Südstadt (S)"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := values["next"]; v.Text == nil || !strings.HasPrefix(*v.Text, "3 ") {
-		t.Errorf("next = %+v", v)
-	}
-	lines := strings.Split(*values["departures"].Text, "\n")
-	if len(lines) != 3 || lines[0][0] != '3' || lines[1][0] != '4' || lines[2][0] != '3' {
-		t.Errorf("filtered departures = %q", lines)
-	}
-	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
-		ValueArgs: plugin.Values{"direction": []any{"Nope (X)"}}}); err == nil {
-		t.Error("an unknown direction was accepted")
-	}
-
-	// Render accepts direction and groups.
 	for _, args := range []map[string]any{
-		{"direction": []any{"Südstadt (S)"}},
 		{"groups": true},
-		{"groups": true, "direction": []any{"Südstadt (S)", "Nordstadt (N)"}, "header": true},
+		{"groups": true, "header": true},
+		{"destination": "all"},
+		{"destination": "all", "header": true},
 	} {
 		img := render.NewCanvas(400, 300, 2)
 		w := plugin.WidgetRequest{Widget: "departures", Args: args,
@@ -182,27 +215,31 @@ func TestDirectionFilter(t *testing.T) {
 			t.Errorf("%v: empty widget", args)
 		}
 	}
+	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
+		ValueArgs: plugin.Values{"destination": "Nope"}}); err == nil {
+		t.Error("an unknown destination was accepted")
+	}
+	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
+		ValueArgs: plugin.Values{"via": []any{"Nope"}}}); err == nil {
+		t.Error("an unknown via stop was accepted")
+	}
 }
 
 func TestDirectionSections(t *testing.T) {
-	p, _, _ := configured(t, plugin.Values{}, "dm_directions.json")
-	v, err := p.selected(plugin.WidgetRequest{Widget: "departures",
-		Args: map[string]any{"direction": []any{"Südstadt (S)", "Nordstadt (N)"}}})
-	if err != nil {
-		t.Fatal(err)
+	v := &stopView{
+		directions: []direction{{Key: "a", Label: "A"}, {Key: "b", Label: "B"}},
+		name:       "Stop",
 	}
-	if len(v.list) != 6 {
-		t.Fatalf("selected list = %d, want all 6", len(v.list))
+	deps := []departure{
+		{Line: "1", PlatformKey: "b"},
+		{Line: "2", PlatformKey: "a"},
+		{Line: "3", PlatformKey: "c", PlatformName: "Gleis 3"},
 	}
-	secs := v.sections(v.list)
-	if len(secs) != 2 || secs[0].label != "Südstadt (S)" || len(secs[0].deps) != 3 ||
-		secs[1].label != "Nordstadt (N)" || len(secs[1].deps) != 3 {
+	secs := v.sections(deps)
+	if len(secs) != 3 || secs[0].label != "A" || len(secs[0].deps) != 1 || secs[0].deps[0].Line != "2" ||
+		secs[1].label != "B" || len(secs[1].deps) != 1 || secs[1].deps[0].Line != "1" ||
+		secs[2].label != "Gleis 3" || secs[2].deps[0].Line != "3" {
 		t.Errorf("sections = %+v", secs)
-	}
-	for _, d := range secs[0].deps {
-		if d.PlatformKey != "de:00000:1001:0:2" {
-			t.Errorf("south section contains %+v", d)
-		}
 	}
 }
 
@@ -372,10 +409,6 @@ func TestFilters(t *testing.T) {
 	if list := first(t, p).list; len(list) != 1 || list[0].Line != "R82" {
 		t.Fatalf("lines: %+v", list)
 	}
-	p, _, _ = configured(t, plugin.Values{"directions": []any{"dorf"}, "max": 2}, "dm_disruption.json")
-	if list := first(t, p).list; len(list) != 2 || !strings.Contains(list[0].Destination, "Musterdorf") {
-		t.Fatalf("directions: %+v", list)
-	}
 	// The delayed 355 leaves at 11:41, the R82 at 11:50: 15 minutes of
 	// walking hide the first only.
 	p, req, _ := configured(t, plugin.Values{"walk_minutes": 15}, "dm_disruption.json")
@@ -516,7 +549,7 @@ func TestDeparturesRowRoleComesFromTheLayout(t *testing.T) {
 func TestConfigure(t *testing.T) {
 	for _, bad := range []plugin.Values{{"backend": "hafas"}, {"base": "westfalenfahrplan.de"}, {"refresh": "5s"},
 		{"max": 0}, {"max": 99}, {"walk_minutes": -1}, {}, {"token": "x"},
-		{"stop": "X"}, {"stops": []any{}}, {"stops": "X"}, {"stops": []any{""}},
+		{"stop": "X"}, {"stops": []any{"X"}, "targets": []any{"Y"}}, {"stops": []any{"X"}, "directions": []any{"Y"}}, {"stops": []any{}}, {"stops": "X"}, {"stops": []any{""}},
 		{"stops": []any{map[string]any{"name": "x"}}},
 		{"stops": []any{map[string]any{"stop": "X", "id": "Y"}}},
 		{"stops": []any{"X", map[string]any{"name": "X", "stop": "Y"}}}} {
@@ -576,11 +609,6 @@ func TestDestinationLocalities(t *testing.T) {
 	}
 	if _, err := localityOrder(plugin.WidgetRequest{Args: map[string]any{"locality_order": "x"}}); err == nil {
 		t.Error("bad locality_order accepted")
-	}
-	// The filter matches the full name, including the dropped locality.
-	p, _, _ = configured(t, plugin.Values{"directions": []any{"beispielstadt"}}, "dm_locality.json")
-	if list := first(t, p).list; len(list) != 2 {
-		t.Errorf("directions on the locality: %+v", list)
 	}
 }
 

@@ -279,54 +279,32 @@ func TestViewBalancesConfiguredMaximum(t *testing.T) {
 			t.Errorf("max=%d: all = %d, want %d", tc.max, len(v.all), tc.allWant)
 		}
 	}
-	// A config filter runs before the balance: the filtered-out direction
-	// does not keep a row.
-	p, s, _ := balanceStop(3)
-	p.dirs = []string{"A"}
-	if got := departureLines(p.view(s, now).list); !slices.Equal(got, []string{"A1", "A2", "A3"}) {
-		t.Errorf("directions filter = %v, want only A", got)
-	}
 }
 
-func TestSelectedDirectionSelectionAndBalance(t *testing.T) {
+func TestSelectedBalance(t *testing.T) {
 	p, s, _ := balanceStop(3)
 	p.stops = []*stop{s}
 	p.views = map[string]*stopView{s.spec.Name: p.view(s, now)}
-	sections := func(w plugin.WidgetRequest) (*stopView, error) {
-		return p.selected(w)
-	}
-	v, err := sections(plugin.WidgetRequest{Widget: "departures"})
+	v, err := p.selected(plugin.WidgetRequest{Widget: "departures"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := departureLines(v.list); !slices.Equal(got, []string{"A1", "A2", "B10"}) {
 		t.Errorf("all directions = %v", got)
 	}
-	v, err = sections(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"direction": []any{"B (S)"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := departureLines(v.list); !slices.Equal(got, []string{"B10", "B20"}) {
-		t.Errorf("B only = %v", got)
-	}
-	v, err = sections(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"direction": []any{"A (N)"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := departureLines(v.list); !slices.Equal(got, []string{"A1", "A2", "A3"}) {
-		t.Errorf("A only = %v", got)
-	}
-	v, err = sections(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{
-		"direction": []any{"B (S)", "A (N)"},
-	}})
+	// Via is an attribution and never filters or changes the balance.
+	v, err = p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"via": []any{"Stop"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := departureLines(v.list); !slices.Equal(got, []string{"A1", "A2", "B10"}) {
-		t.Errorf("A and B maximum = %v", got)
+		t.Errorf("via list = %v", got)
 	}
-	if got := v.sections(v.all); len(got) != 2 || got[0].label != "B (S)" || got[1].label != "A (N)" {
-		t.Errorf("selected direction order = %+v", got)
+	if len(v.sections(v.all)) != 2 || v.sections(v.all)[0].label != "A (N)" || v.sections(v.all)[1].label != "B (S)" {
+		t.Errorf("section order = %+v", v.sections(v.all))
+	}
+	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"destination": "Nope"}}); err == nil {
+		t.Error("an unknown destination was accepted")
 	}
 }
 
@@ -399,16 +377,15 @@ func TestValuesUseBalancedList(t *testing.T) {
 	}
 
 	values, err = p.Values(&plugin.Request{Values: []string{"departures", "next"},
-		ValueArgs: plugin.Values{"direction": []any{"B (S)"}}})
+		ValueArgs: plugin.Values{"via": []any{"Stop"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := values["departures"].Text; got == nil ||
-		!slices.Equal(splitLines(*got), []string{"B10 B10 Ziel 10", "B20 B20 Ziel 20"}) {
-		t.Errorf("filtered departures = %v", got)
+	if got := values["departures"].Text; got == nil || !slices.Equal(splitLines(*got), want) {
+		t.Errorf("via departures = %v", got)
 	}
-	if got := values["next"].Text; got == nil || *got != "B10 B10 Ziel" {
-		t.Errorf("filtered next = %v", got)
+	if got := values["next"].Text; got == nil || *got != "A1 A1 Ziel" {
+		t.Errorf("via next = %v", got)
 	}
 }
 
