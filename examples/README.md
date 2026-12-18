@@ -85,6 +85,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `geburtstage.yaml` - the next birthdays with the age next to a short agenda
   limited to the private calendar; `geburtstage.lcd2004.yaml` scrolls through
   the birthday lines of the next 30 days on 20×4.
+- `geburtstag.yaml` - a full-screen birthday banner with the `paperboy/banner`
+  widget: a large emoji, a title and a subtitle. It hides the status bar.
 - `uebersicht.lcd2004.yaml` - boxes on a 20×4 character display with the
   built-in title and the values of weather, evcc and calendar
   ([ADR 0118](../docs/adr/0118-text-boxes-and-overflow.md)).

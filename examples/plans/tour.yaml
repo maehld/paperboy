@@ -38,6 +38,7 @@ pages:
   - wow
   - countdown
   - geburtstage
+  - geburtstag
   - drucker
   - { page: glukose, visible: never }
   - { page: glukose-profil, visible: never }
