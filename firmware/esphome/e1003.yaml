@@ -24,7 +24,7 @@
 
 substitutions:
   hardware: e1003
-  fw_version: "1.10.0"
+  fw_version: "1.11.0"
   # Buzzer of the reTerminal E series on LEDC PWM (ADR 0131). GPIO48 is the
   # touch reset here, so the buzzer keeps its own pin.
   buzzer_pin: GPIO45
@@ -399,11 +399,12 @@ script:
 
   # The IT8951 driver transfers and refreshes asynchronously and exposes no
   # completion state, so after_paint waits a fixed time. Measured on the device:
-  # 1.9-2.7 s from the paint start to the finished GC16 (1.3 MB at 20 MHz plus
-  # the 3 s refresh); 4 s keeps a margin for a slower panel.
+  # 1.9-2.7 s from the paint start to the finished GC16. The wait starts after
+  # the write loop, so the refresh phase stays below that bound and 3 s covers
+  # it. The row-wise write path still needs a measurement on the device.
   - id: wait_paint
     then:
-      - delay: 4s
+      - delay: 3s
 
   # No fuel gauge: the voltage, mapped to a percentage with Seeed's E10xx
   # discharge curve (3.27 V = 0 %, 4.15 V = 100 %).

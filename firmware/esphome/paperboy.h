@@ -936,10 +936,14 @@ template<typename F> inline bool pb_qoi_each(const std::string &data, F &&put) {
   uint8_t index[64][4];
   std::memset(index, 0, sizeof(index));
   uint8_t r = 0, g = 0, b = 0, a = 255;
-  size_t i = 14, n = 0;
+  size_t i = 14, n = 0, x = 0, y = 0;
   auto pixel = [&]() {
-    put(n % width, n / width, r, g, b);
+    put(static_cast<int>(x), static_cast<int>(y), r, g, b);
     n++;
+    if (++x == width) {
+      x = 0;
+      y++;
+    }
   };
   while (n < total) {
     if (i >= size) {
@@ -1103,15 +1107,66 @@ template<typename D> inline bool pb_paint_qoi_gray4(D &it, const std::string &da
 // 16-level panel, used by the E1003's IT8951 controller (issue #192). The
 // driver turns the luma of a pixel into one of 16 nibbles, so a page with the
 // four levels Paperboy composes today draws at 0, 85, 170 and 255, and a page
-// with more levels keeps them. White is left alone: the caller starts from a
-// white buffer.
-template<typename D> inline bool pb_paint_qoi_gray16(D &it, const std::string &data) {
-  return pb_qoi_each(data, [&it](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
-    const uint8_t luma = static_cast<uint8_t>((r * 77 + g * 150 + b * 29) >> 8);
-    if (luma != 255) {
-      it.draw_pixel_at(x, y, esphome::Color(luma, luma, luma));
+// with more levels keeps them. The decoder builds luma rows and paints their
+// non-white spans through draw_pixels_at, so the driver updates the dirty box
+// once per span instead of once per pixel. Skip-white leaves the white
+// framebuffer of the caller alone; opaque writes every pixel, as a patch must.
+template<typename D> inline bool pb_paint_qoi_gray16_rect(D &it, const std::string &data, int left, int top,
+                                                         bool skip_white) {
+  int width = 0, height = 0;
+  if (!pb_qoi_size(data, width, height) || width <= 0 || height <= 0) {
+    return false;
+  }
+  std::vector<uint8_t> luma(static_cast<size_t>(width), 255);
+  std::vector<uint8_t> rgb;
+  rgb.reserve(static_cast<size_t>(width) * 3);
+  auto flush = [&](int y) {
+    if (!skip_white) {
+      rgb.resize(static_cast<size_t>(width) * 3);
+      for (int x = 0; x < width; x++) {
+        const uint8_t v = luma[x];
+        rgb[x * 3] = v;
+        rgb[x * 3 + 1] = v;
+        rgb[x * 3 + 2] = v;
+      }
+      it.draw_pixels_at(left, top + y, width, 1, rgb.data(), esphome::display::COLOR_ORDER_RGB,
+                        esphome::display::COLOR_BITNESS_888, false);
+      return;
+    }
+    int x = 0;
+    while (x < width) {
+      while (x < width && luma[x] == 255) {
+        x++;
+      }
+      const int start = x;
+      while (x < width && luma[x] != 255) {
+        x++;
+      }
+      const int len = x - start;
+      if (len <= 0) {
+        continue;
+      }
+      rgb.resize(static_cast<size_t>(len) * 3);
+      for (int k = 0; k < len; k++) {
+        const uint8_t v = luma[start + k];
+        rgb[k * 3] = v;
+        rgb[k * 3 + 1] = v;
+        rgb[k * 3 + 2] = v;
+      }
+      it.draw_pixels_at(left + start, top + y, len, 1, rgb.data(), esphome::display::COLOR_ORDER_RGB,
+                        esphome::display::COLOR_BITNESS_888, false);
+    }
+  };
+  return pb_qoi_each(data, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+    luma[x] = static_cast<uint8_t>((r * 77 + g * 150 + b * 29) >> 8);
+    if (x == width - 1) {
+      flush(y);
     }
   });
+}
+
+template<typename D> inline bool pb_paint_qoi_gray16(D &it, const std::string &data) {
+  return pb_paint_qoi_gray16_rect(it, data, 0, 0, true);
 }
 
 // Black-and-white panel: dark gray as 3 of 4 pixels black, light gray as 1 of
