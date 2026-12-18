@@ -492,6 +492,7 @@ func TestDeparturesRowRoleComesFromTheLayout(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	v := first(t, p)
 	v.list = departureList(req.Now, 5)
+	v.all = v.list
 	inner := image.Rect(8, 8, 362, 392)
 	render := func(role float64) *image.Paletted {
 		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
@@ -666,6 +667,7 @@ func TestDeparturesFillTheCell(t *testing.T) {
 		for _, n := range []int{4, 8, 20} {
 			t.Run(fmt.Sprintf("%s/%d", d.name, n), func(t *testing.T) {
 				v.list = departureList(req.Now, n)
+				v.all = v.list
 				w, h := d.cell(6, 8)
 				img := render.NewCanvas(w, h, d.levels)
 				widget := plugin.WidgetRequest{Widget: "departures", Layout: d.layout(w, h),
@@ -717,6 +719,7 @@ func TestDeparturesScaleWithTheBody(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	v := first(t, p)
 	v.list = departureList(req.Now, 8)
+	v.all = v.list
 
 	var rowSizes []float64
 	for _, tc := range []struct {
@@ -894,6 +897,7 @@ func TestDeparturesLimitIsAMaximum(t *testing.T) {
 func TestDeparturesShortCellIsTooSmall(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = nil
+	first(t, p).all = nil
 	w := plugin.WidgetRequest{Widget: "departures",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 20},
 			RulePx: 2, BodyPx: 52.4}}
@@ -911,6 +915,7 @@ func TestDeparturesShortCellIsTooSmall(t *testing.T) {
 func TestDeparturesShortBlockTopAligns(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm.json")
 	first(t, p).list = departureList(req.Now, 2)
+	first(t, p).all = first(t, p).list
 	w := plugin.WidgetRequest{Widget: "departures",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 600},
 			PaddingPx: 8, RulePx: 1, BodyPx: 28}}
@@ -942,6 +947,7 @@ func TestHiddenDeparturesDoNotChangeTheVisibleRows(t *testing.T) {
 	draw := func(list []departure) *image.Paletted {
 		t.Helper()
 		v.list = list
+		v.all = list
 		img := render.NewCanvas(400, 160, 4)
 		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
 			Cell: plugin.CellSize{Width: 400, Height: 160}, PaddingPx: 8, RulePx: 1, BodyPx: 16}}
@@ -962,6 +968,7 @@ func TestDeparturesNarrowDestination(t *testing.T) {
 	v := first(t, p)
 	v.list = []departure{{Line: "1", Destination: "Nachbarstadt, Universität Westfriedhof Lohmannshof Wendeschleife",
 		Planned: req.Now.Add(5 * time.Minute)}}
+	v.all = v.list
 	for _, locality := range []string{"auto", "never"} {
 		img := render.NewCanvas(200, 240, 4)
 		w := plugin.WidgetRequest{Widget: "departures", Layout: plugin.Layout{
