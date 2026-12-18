@@ -5,7 +5,7 @@
 
 substitutions:
   hardware: sticky
-  fw_version: "2.16.1"
+  fw_version: "2.17.0"
   # Buzzer of the Sticky: a passive piezo on LEDC PWM (ADR 0131).
   buzzer_pin: GPIO48
   # The mounting this image is built for; a device adds its quarter turn to it
@@ -225,12 +225,21 @@ touchscreen:
       mirror_x: true
       mirror_y: true
     # The panel reports a position continuously while a finger rests on it.
-    # pb_touch takes the first report of a contact and drops the rest until
-    # on_release, so one tap is one event and a second tap is not swallowed.
+    # on_touch starts a contact, on_update feeds movement, and on_release
+    # queues one tap or swipe event (ADR 0227).
     on_touch:
       - script.execute: { id: touched, x: !lambda "return touch.x;", y: !lambda "return touch.y;" }
+    on_update:
+      - if:
+          condition:
+            lambda: "return !touches.empty() && !id(setup_mode) && !id(api_key).state.empty();"
+          then:
+            - lambda: |-
+                pb_touch_update(touches[0].x, touches[0].y,
+                                id(epaper_display)->get_native_width(),
+                                id(epaper_display)->get_native_height());
     on_release:
-      - lambda: "pb_touch_release();"
+      - script.execute: touch_released
 
 script:
   # A signal is a beep or a blink; the Sticky has a buzzer but no user LED in
@@ -261,9 +270,10 @@ script:
     then:
       - lambda: "// the Sticky has no user LED"
 
-  # A tap becomes a touch event in page coordinates (ADR 0102). The touch
-  # transform is measured in the compiled orientation, so pb_touch turns it by
-  # the device's relative rotation; the display is painted the same way.
+  # A contact starts in page coordinates (ADR 0102). The touch transform is
+  # measured in the compiled orientation, so pb_touch turns it by the device's
+  # relative rotation; on_update feeds moving points and the display is painted
+  # the same way. The release script queues the tap or swipe (ADR 0227).
   - id: touched
     mode: queued
     parameters:
@@ -277,13 +287,6 @@ script:
             - lambda: |-
                 pb_touch(x, y, id(epaper_display)->get_native_width(),
                          id(epaper_display)->get_native_height());
-                if (id(wake_reason) != "button") id(wake_reason) = "touch";
-            - script.execute: awake_limit
-            - if:
-                condition:
-                  lambda: "return !id(busy);"
-                then:
-                  - script.execute: sync_and_show
 
   # The panel paints asynchronously, so after_paint waits until it is idle
   # before it stores the shown hash.

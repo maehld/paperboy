@@ -352,30 +352,34 @@ template<typename D> inline void pb_rotate_display(D &it, int built_deg) {
   }
 }
 
-// One contact is one event. The panel reports a position continuously while a
-// finger rests on it, so a tap is the first report of a contact and every
-// further report is dropped until the finger lifts (on_release). The old
-// 800 ms gap also swallowed a deliberate second tap (issue #136). A contact
-// that reports nothing for ten seconds counts as lifted, so a missed release
-// cannot mute the panel.
+// One contact produces one event at release (ADR 0227). on_touch starts the
+// contact with pb_touch, on_update feeds moving points to pb_touch_update, and
+// on_release decides with pb_touch_release. A short contact without movement is
+// a tap and sends the existing touch event. Horizontal movement beyond the
+// threshold is a swipe left or right. A contact that reports nothing for ten
+// seconds counts as lifted and is dropped, so a missed release cannot mute the
+// panel.
 //
 // The touch transform was measured in the compiled orientation; the event
 // carries page coordinates, so the relative rotation turns it the same way the
 // display turns the pixels (ADR 0102). width/height are the dimensions of the
 // compiled space (the panel's native size for the shipped hardware).
+constexpr int PB_TOUCH_SWIPE_PX = 48;
+constexpr uint32_t PB_TOUCH_TAP_MAX_MS = 800;
+
 static bool pb_touch_down = false;
 static uint32_t pb_touch_last_ms = 0;
+static uint32_t pb_touch_start_ms = 0;
+static int pb_touch_start_x = 0;
+static int pb_touch_start_y = 0;
+static int pb_touch_page_x = 0;
+static int pb_touch_page_y = 0;
+static int pb_touch_swipe = 0;  // -1 left, +1 right, 0 none
+static bool pb_touch_moved = false;
 
-inline void pb_touch(int x, int y, int width, int height) {
-  uint32_t now_ms = esphome::millis();
-  if (pb_touch_down && now_ms - pb_touch_last_ms < 10000) {
-    pb_touch_last_ms = now_ms;
-    return;
-  }
-  pb_touch_down = true;
-  pb_touch_last_ms = now_ms;
-  int page_x = x;
-  int page_y = y;
+inline void pb_touch_page(int x, int y, int width, int height, int &page_x, int &page_y) {
+  page_x = x;
+  page_y = y;
   switch (pb_rotation) {
     case 90:
       page_x = y;
@@ -390,14 +394,91 @@ inline void pb_touch(int x, int y, int width, int height) {
       page_y = x;
       break;
   }
-  pb_event_seq++;
-  if (!pb_queue_event(esphome::str_sprintf("{\"id\":%lu,\"type\":\"touch\",\"x\":%d,\"y\":%d}",
-                                           (unsigned long) pb_event_seq, page_x, page_y))) {
-    pb_note_for_next_wake("event queue full");
+}
+
+// pb_touch starts a new contact at its first point (on_touch).
+inline void pb_touch(int x, int y, int width, int height) {
+  const uint32_t now_ms = esphome::millis();
+  pb_touch_down = true;
+  pb_touch_last_ms = now_ms;
+  pb_touch_start_ms = now_ms;
+  pb_touch_moved = false;
+  pb_touch_swipe = 0;
+  int page_x, page_y;
+  pb_touch_page(x, y, width, height, page_x, page_y);
+  pb_touch_start_x = page_x;
+  pb_touch_start_y = page_y;
+  pb_touch_page_x = page_x;
+  pb_touch_page_y = page_y;
+}
+
+// pb_touch_update follows a moving contact (on_update). A gap of ten seconds
+// drops the contact without an event.
+inline void pb_touch_update(int x, int y, int width, int height) {
+  if (!pb_touch_down) {
+    return;
+  }
+  const uint32_t now_ms = esphome::millis();
+  if (now_ms - pb_touch_last_ms >= 10000) {
+    pb_touch_down = false;
+    pb_touch_swipe = 0;
+    pb_touch_moved = false;
+    return;
+  }
+  pb_touch_last_ms = now_ms;
+  int page_x, page_y;
+  pb_touch_page(x, y, width, height, page_x, page_y);
+  pb_touch_page_x = page_x;
+  pb_touch_page_y = page_y;
+  const int dx = page_x - pb_touch_start_x;
+  const int dy = page_y - pb_touch_start_y;
+  const int adx = dx < 0 ? -dx : dx;
+  const int ady = dy < 0 ? -dy : dy;
+  if (adx >= PB_TOUCH_SWIPE_PX && adx > ady) {
+    pb_touch_moved = true;
+    if (pb_touch_swipe == 0) {
+      pb_touch_swipe = dx < 0 ? -1 : 1;
+    }
+  } else if (adx >= PB_TOUCH_SWIPE_PX || ady >= PB_TOUCH_SWIPE_PX) {
+    pb_touch_moved = true;
   }
 }
 
-inline void pb_touch_release() { pb_touch_down = false; }
+// pb_touch_release queues the event of the finished contact and reports
+// whether one was queued. Swipes travel in the top-level swipes list of the
+// sync body; older servers ignore that unknown field (ADR 0227).
+inline bool pb_touch_release() {
+  if (!pb_touch_down) {
+    return false;
+  }
+  const uint32_t now_ms = esphome::millis();
+  pb_touch_down = false;
+  const bool expired = now_ms - pb_touch_last_ms >= 10000;
+  const bool swipe = !expired && pb_touch_swipe != 0;
+  const int direction = pb_touch_swipe;
+  const bool tap = !expired && !swipe && !pb_touch_moved &&
+                   now_ms - pb_touch_start_ms <= PB_TOUCH_TAP_MAX_MS;
+  pb_touch_swipe = 0;
+  pb_touch_moved = false;
+  if (!swipe && !tap) {
+    return false;
+  }
+  pb_event_seq++;
+  bool queued = false;
+  if (swipe) {
+    queued = pb_queue_event(esphome::str_sprintf("{\"id\":%lu,\"direction\":\"%s\"}",
+                                                 (unsigned long) pb_event_seq,
+                                                 direction < 0 ? "left" : "right"));
+  } else {
+    queued = pb_queue_event(esphome::str_sprintf("{\"id\":%lu,\"type\":\"touch\",\"x\":%d,\"y\":%d}",
+                                                 (unsigned long) pb_event_seq,
+                                                 pb_touch_page_x, pb_touch_page_y));
+  }
+  if (!queued) {
+    pb_note_for_next_wake("event queue full");
+  }
+  return queued;
+}
 
 inline const char *pb_log_level_name(uint8_t level) {
   switch (level) {
@@ -482,15 +563,46 @@ template<typename Bus> inline bool pb_read_sht4x(Bus *bus, float &temperature, f
 // pb_sync_body builds the sync body from the queued events and the log ring;
 // both are only dropped by pb_sync_done after Paperboy accepted the request
 // (ADR 0064, 0171), so a failed request resends the same entries with the same
-// IDs.
+// IDs. Swipes leave events for a top-level swipes list, because older
+// servers ignore unknown fields but reject unknown event types (ADR 0227).
 inline std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason,
                                 int rssi) {
   std::string b = "{\"firmware\":" + pb_json_string(firmware) + ",\"hardware\":" + pb_json_string(hardware) +
                   ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_shown_hash) +
                   ",\"session\":" + std::to_string(pb_session);
   b += ",\"events\":[";
-  b += pb_event_queue;
+  std::string swipes;
+  bool firstEvent = true;
+  for (const char *p = pb_event_queue; p != nullptr && *p;) {
+    const char *end = std::strchr(p, '}');
+    if (end == nullptr) {
+      break;
+    }
+    const size_t len = (size_t) (end - p) + 1;
+    const std::string event(p, len);
+    if (event.find("\"direction\":") != std::string::npos) {
+      if (!swipes.empty()) {
+        swipes += ',';
+      }
+      swipes += event;
+    } else {
+      if (!firstEvent) {
+        b += ',';
+      }
+      firstEvent = false;
+      b += event;
+    }
+    p = end + 1;
+    if (*p == ',') {
+      p++;
+    }
+  }
   b += "]";
+  if (!swipes.empty()) {
+    b += ",\"swipes\":[";
+    b += swipes;
+    b += "]";
+  }
   // Remember what this request carries: a press that arrives while it is in
   // flight gets a higher ID and must survive the answer (issue #136).
   pb_event_sent = pb_event_seq;

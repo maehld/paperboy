@@ -234,6 +234,12 @@ func TestSyncTouchAndHoldOnlyLogged(t *testing.T) {
 	if lines := logLines(logs(), "display touch"); len(lines) != 1 || !strings.Contains(lines[0], "x=412") {
 		t.Fatalf("touch not logged: %q", lines)
 	}
+	dev.req.Reason = "touch"
+	dev.req.Swipes = []syncSwipe{{ID: 2, Direction: swipeLeft}}
+	displayPage(t, s, dev)
+	if lines := logLines(logs(), "display swipe"); len(lines) != 1 || !strings.Contains(lines[0], "direction=left") {
+		t.Fatalf("swipe not logged: %q", lines)
+	}
 	dev.req.Reason = "button"
 	dev.req.Events = []syncEvent{{Type: "button", Button: buttonNext, HoldMS: 1500}}
 	displayPage(t, s, dev)

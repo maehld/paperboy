@@ -71,6 +71,26 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 	}
 	confirmed := false
 	for _, e := range x.events {
+		if e.Type == "swipe" {
+			if st.Expose == nil || !touch || !shown {
+				continue
+			}
+			step := 0
+			switch e.Direction {
+			case swipeLeft:
+				step = 1
+			case swipeRight:
+				step = -1
+			}
+			if step == 0 {
+				continue
+			}
+			if next := moveExposeWindow(profile, base, st.Expose.Selected, step); next != st.Expose.Selected {
+				st.Expose.Selected = next
+			}
+			deadline()
+			continue
+		}
 		if e.Type == "touch" {
 			if st.Expose == nil || !touch {
 				continue
@@ -180,6 +200,32 @@ func moveExposeSelection(pages []string, selected string, step int) string {
 		return pages[len(pages)-1]
 	}
 	return pages[(idx+step+len(pages))%len(pages)]
+}
+
+// moveExposeWindow moves the selection by one page window in step direction
+// and wraps around the windows. It keeps the tile position in the window, so
+// a swipe changes the window without moving the selected spot inside it.
+func moveExposeWindow(p Profile, pages []string, selected string, step int) string {
+	view := exposeLayout(p, pages, selected)
+	if view.viewports <= 1 || view.capacity <= 0 {
+		return selected
+	}
+	idx := slices.Index(pages, selected)
+	window := view.offset / view.capacity
+	pos := 0
+	if idx >= view.offset && idx < view.offset+view.capacity {
+		pos = idx - view.offset
+	}
+	target := (window + step%view.viewports + view.viewports) % view.viewports
+	offset := target * view.capacity
+	count := min(view.capacity, len(pages)-offset)
+	if pos >= count {
+		pos = count - 1
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	return pages[offset+pos]
 }
 
 // initialExposeSelection picks the current page when it is one of the visible
