@@ -7,12 +7,12 @@
 
 ## Context
 
-The firmware turned a touch contact into one tap with the first report and
+The firmware turned a touch contact into one tap with the first report. It
 dropped all later reports until the finger lifted (ADR 0226 point 10). The
-digitiser reports a continuous stream, so the firmware can tell a contact
+digitiser reports a stream of points. The firmware can therefore tell a contact
 without movement from a horizontal swipe. The expose view shows pages that do
-not fit in one window as several windows, and a touch user needs a gesture to
-move between them.
+not fit in one window as several windows. A touch user needs a gesture to move
+between them.
 
 The device API rejects an unknown event type with `400`. An event of a new
 type in `events` would stay in the RTC queue on an older server and fail every
@@ -21,14 +21,15 @@ additive path for older servers.
 
 ## Decision
 
-1. **The firmware decides one event at release.** `pb_touch` tracks each
-   contact in page coordinates after the existing rotation ([ADR 0102](0102-rotate-pages-onto-the-panel.md)).
-   `pb_touch_release` queues a tap or one swipe. A tap is a contact of at most
-   800 ms without movement of 48 pixels and sends the existing `touch` event.
-   A horizontal movement of at least 48 pixels with a larger horizontal than
+1. **The firmware decides one event at release.** `on_touch` starts a contact
+   with `pb_touch` and `on_update` feeds movement to `pb_touch_update`. Both
+   use page coordinates after the existing rotation ([ADR 0102](0102-rotate-pages-onto-the-panel.md)).
+   `pb_touch_release` queues a tap or one swipe. A tap is at most 800 ms
+   without movement of 48 pixels and sends the existing `touch` event. A
+   horizontal movement of at least 48 pixels with a larger horizontal than
    vertical part is a swipe `left` or `right`. A vertical movement above the
-   threshold sends no event. A contact without reports for ten seconds is
-   dropped.
+   threshold sends no event. Update or release drops a contact without reports
+   for ten seconds.
 
 2. **Swipes travel in a top-level `swipes` list.** Each entry has an `id` from
    the shared event counter and a `direction` of `left` or `right`. The

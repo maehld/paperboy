@@ -308,6 +308,52 @@ func TestExposeSwipeMovesBetweenWindows(t *testing.T) {
 	if view := exposeViewNow(t, s); view.page != first.viewports {
 		t.Fatalf("swipe right must wrap to the last window: %+v", view)
 	}
+	// A swipe left in the last window wraps back to the first window.
+	swipeExpose(t, s, dev, swipeLeft)
+	if view := exposeViewNow(t, s); view.page != 1 {
+		t.Fatalf("swipe left must wrap to the first window: %+v", view)
+	}
+}
+
+// TestExposeSwipeSingleWindowKeepsSelection checks that a swipe in a view
+// with one window changes nothing but still extends the deadline.
+func TestExposeSwipeSingleWindowKeepsSelection(t *testing.T) {
+	s, dev, now := exposeServer(t, true, exposePlan)
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	if view := exposeViewNow(t, s); view.viewports != 1 {
+		t.Fatalf("the plan must fit in one window: %+v", view)
+	}
+	deadline := exposeStateOf(t, s).Deadline
+	*now = now.Add(5 * time.Second)
+	swipeExpose(t, s, dev, swipeLeft)
+	if state := exposeStateOf(t, s); state == nil || state.Selected != "eins" {
+		t.Fatalf("a swipe with one window must keep the selection: %+v", state)
+	}
+	if got := exposeStateOf(t, s).Deadline; got.Sub(deadline) != 5*time.Second {
+		t.Fatalf("a swipe with one window must extend the deadline: %v -> %v", deadline, got)
+	}
+}
+
+// TestExposeSwipeAndHomeApplyInIDOrder checks that a swipe and a button in
+// one sync keep the order of their event IDs.
+func TestExposeSwipeAndHomeApplyInIDOrder(t *testing.T) {
+	twelve := []string{"eins", "zwei", "drei", "vier", "fuenf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwoelf"}
+	s, dev, _ := exposeServer(t, true, "pages: ["+strings.Join(twelve, ", ")+"]\n")
+	displayPage(t, s, dev)
+	press(t, s, dev, buttonHome)
+	capacity := exposeViewNow(t, s).capacity
+	dev.req.Reason = "touch"
+	dev.req.Swipes = []syncSwipe{{ID: 1, Direction: swipeLeft}}
+	dev.req.Events = []syncEvent{{ID: 2, Type: "button", Button: buttonHome}}
+	out := displayPage(t, s, dev)
+	dev.req.Reason = "timer"
+	if !strings.Contains(pagePath(out), "/pages/small/"+twelve[capacity]+"/") {
+		t.Fatalf("swipe then home must confirm the next window selection: %q", pagePath(out))
+	}
+	if exposeStateOf(t, s) != nil {
+		t.Fatal("home must close the expose view")
+	}
 }
 
 // TestExposeSwipeOutsideViewDoesNothing checks that a swipe outside the expose

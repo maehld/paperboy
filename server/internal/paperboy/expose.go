@@ -87,8 +87,8 @@ func (x *syncSession) applyExpose(cfg *Config, d *Device, st *deviceState, base 
 			}
 			if next := moveExposeWindow(profile, base, st.Expose.Selected, step); next != st.Expose.Selected {
 				st.Expose.Selected = next
-				deadline()
 			}
+			deadline()
 			continue
 		}
 		if e.Type == "touch" {

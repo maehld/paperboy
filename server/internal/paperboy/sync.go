@@ -99,6 +99,9 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 // firmware shares one counter for buttons, taps and swipes, so the IDs keep
 // the order of inputs (ADR 0064, 0227).
 func (r *syncRequest) allEvents() []syncEvent {
+	if len(r.Swipes) == 0 {
+		return r.Events
+	}
 	all := make([]syncEvent, 0, len(r.Events)+len(r.Swipes))
 	all = append(all, r.Events...)
 	for _, sw := range r.Swipes {

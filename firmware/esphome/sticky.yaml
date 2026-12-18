@@ -225,10 +225,19 @@ touchscreen:
       mirror_x: true
       mirror_y: true
     # The panel reports a position continuously while a finger rests on it.
-    # pb_touch tracks the contact until on_release; the release queues one
-    # tap or swipe event (ADR 0227).
+    # on_touch starts a contact, on_update feeds movement, and on_release
+    # queues one tap or swipe event (ADR 0227).
     on_touch:
       - script.execute: { id: touched, x: !lambda "return touch.x;", y: !lambda "return touch.y;" }
+    on_update:
+      - if:
+          condition:
+            lambda: "return !touches.empty() && !id(setup_mode) && !id(api_key).state.empty();"
+          then:
+            - lambda: |-
+                pb_touch_update(touches[0].x, touches[0].y,
+                                id(epaper_display)->get_native_width(),
+                                id(epaper_display)->get_native_height());
     on_release:
       - script.execute: touch_released
 
@@ -261,10 +270,10 @@ script:
     then:
       - lambda: "// the Sticky has no user LED"
 
-  # A contact is tracked in page coordinates (ADR 0102). The touch transform
-  # is measured in the compiled orientation, so pb_touch turns it by the
-  # device's relative rotation; the display is painted the same way. The
-  # release script queues the tap or swipe (ADR 0227).
+  # A contact starts in page coordinates (ADR 0102). The touch transform is
+  # measured in the compiled orientation, so pb_touch turns it by the device's
+  # relative rotation; on_update feeds moving points and the display is painted
+  # the same way. The release script queues the tap or swipe (ADR 0227).
   - id: touched
     mode: queued
     parameters:

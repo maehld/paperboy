@@ -100,7 +100,7 @@ events that request carried are dropped from the answer — a press made during
 the sync is not swallowed (issue #136). A press is queued when the button is
 released or after five seconds while it is held, with the measured `hold_ms`
 ([ADR 0172](../../docs/adr/0172-the-firmware-measures-a-press-for-five-seconds.md)).
-Paperboy decides what counts as a long press ([ADR 0067](../../docs/adr/0067-buttons-and-the-menu.md)). The touch digitiser reports a continuous stream of points: `pb_touch` tracks the contact until `on_release`, which queues exactly one event. A short contact without movement is a tap and sends the existing `touch` event. A horizontal movement above the threshold sends a swipe left or right in the separate `swipes` list ([ADR 0227](../../docs/adr/0227-swipe-gestures-on-the-expose-view.md)). A deliberate second tap is not swallowed; Paperboy logs each touch and swipe. A failed download, sync or
+Paperboy decides what counts as a long press ([ADR 0067](../../docs/adr/0067-buttons-and-the-menu.md)). The touch digitiser reports a continuous stream of points: `on_touch` starts a contact with `pb_touch`, `on_update` feeds movement to `pb_touch_update`, and `on_release` queues exactly one event. A short contact without movement is a tap and sends the existing `touch` event. A horizontal movement above the threshold sends a swipe left or right in the separate `swipes` list ([ADR 0227](../../docs/adr/0227-swipe-gestures-on-the-expose-view.md)). A deliberate second tap is not swallowed; Paperboy logs each touch and swipe. A failed download, sync or
 Wi-Fi connection is kept in RTC memory and reported in the next sync's `log`.
 After power-on the device stays awake 3 minutes so its web UI can be used; a
 limit of 120 s after the last input forces deep sleep otherwise.
@@ -115,10 +115,10 @@ turn on top of the compiled orientation. The display lambda calls
 E1001 and E1003) before every paint, because the display component starts from
 the compiled rotation after each wake and the firmware deep-sleeps.
 
-The touch transform is measured in the compiled orientation, so `pb_touch`
-turns every point by the same relative rotation into page coordinates before
-the release decides between tap and swipe; the Sticky passes the panel's native dimensions to it. The
-E1003's GT911 uses `mirror_x` (the display preset mirrors the panel too) and
+The touch transform is measured in the compiled orientation, so `pb_touch` and
+`pb_touch_update` turn every point by the same relative rotation into page
+coordinates before the release decides between tap and swipe. The Sticky passes
+the panel's native dimensions to them. The E1003's GT911 uses no transform and
 currently assumes rotation 0. The splash and setup screens appear before the
 first sync and stay in the compiled orientation. A QOI whose dimensions do not match the rotated display is refused
 with a note (`pb_qoi_fits`) instead of being clipped over the previous picture.

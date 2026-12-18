@@ -352,13 +352,13 @@ template<typename D> inline void pb_rotate_display(D &it, int built_deg) {
   }
 }
 
-// One contact produces one event at release (ADR 0227). The panel reports a
-// position continuously while a finger rests on it, so pb_touch tracks the
-// contact down, its movement and its last point; pb_touch_release decides.
-// A short contact without movement is a tap and sends the existing touch
-// event. Horizontal movement beyond the threshold is a swipe left or right.
-// A contact that reports nothing for ten seconds counts as lifted and is
-// dropped, so a missed release cannot mute the panel.
+// One contact produces one event at release (ADR 0227). on_touch starts the
+// contact with pb_touch, on_update feeds moving points to pb_touch_update, and
+// on_release decides with pb_touch_release. A short contact without movement is
+// a tap and sends the existing touch event. Horizontal movement beyond the
+// threshold is a swipe left or right. A contact that reports nothing for ten
+// seconds counts as lifted and is dropped, so a missed release cannot mute the
+// panel.
 //
 // The touch transform was measured in the compiled orientation; the event
 // carries page coordinates, so the relative rotation turns it the same way the
@@ -396,28 +396,9 @@ inline void pb_touch_page(int x, int y, int width, int height, int &page_x, int 
   }
 }
 
+// pb_touch starts a new contact at its first point (on_touch).
 inline void pb_touch(int x, int y, int width, int height) {
-  uint32_t now_ms = esphome::millis();
-  if (pb_touch_down && now_ms - pb_touch_last_ms < 10000) {
-    pb_touch_last_ms = now_ms;
-    int page_x, page_y;
-    pb_touch_page(x, y, width, height, page_x, page_y);
-    pb_touch_page_x = page_x;
-    pb_touch_page_y = page_y;
-    const int dx = page_x - pb_touch_start_x;
-    const int dy = page_y - pb_touch_start_y;
-    const int adx = dx < 0 ? -dx : dx;
-    const int ady = dy < 0 ? -dy : dy;
-    if (adx >= PB_TOUCH_SWIPE_PX && adx > ady) {
-      pb_touch_moved = true;
-      if (pb_touch_swipe == 0) {
-        pb_touch_swipe = dx < 0 ? -1 : 1;
-      }
-    } else if (adx >= PB_TOUCH_SWIPE_PX || ady >= PB_TOUCH_SWIPE_PX) {
-      pb_touch_moved = true;
-    }
-    return;
-  }
+  const uint32_t now_ms = esphome::millis();
   pb_touch_down = true;
   pb_touch_last_ms = now_ms;
   pb_touch_start_ms = now_ms;
@@ -431,6 +412,38 @@ inline void pb_touch(int x, int y, int width, int height) {
   pb_touch_page_y = page_y;
 }
 
+// pb_touch_update follows a moving contact (on_update). A gap of ten seconds
+// drops the contact without an event.
+inline void pb_touch_update(int x, int y, int width, int height) {
+  if (!pb_touch_down) {
+    return;
+  }
+  const uint32_t now_ms = esphome::millis();
+  if (now_ms - pb_touch_last_ms >= 10000) {
+    pb_touch_down = false;
+    pb_touch_swipe = 0;
+    pb_touch_moved = false;
+    return;
+  }
+  pb_touch_last_ms = now_ms;
+  int page_x, page_y;
+  pb_touch_page(x, y, width, height, page_x, page_y);
+  pb_touch_page_x = page_x;
+  pb_touch_page_y = page_y;
+  const int dx = page_x - pb_touch_start_x;
+  const int dy = page_y - pb_touch_start_y;
+  const int adx = dx < 0 ? -dx : dx;
+  const int ady = dy < 0 ? -dy : dy;
+  if (adx >= PB_TOUCH_SWIPE_PX && adx > ady) {
+    pb_touch_moved = true;
+    if (pb_touch_swipe == 0) {
+      pb_touch_swipe = dx < 0 ? -1 : 1;
+    }
+  } else if (adx >= PB_TOUCH_SWIPE_PX || ady >= PB_TOUCH_SWIPE_PX) {
+    pb_touch_moved = true;
+  }
+}
+
 // pb_touch_release queues the event of the finished contact and reports
 // whether one was queued. Swipes travel in the top-level swipes list of the
 // sync body; older servers ignore that unknown field (ADR 0227).
@@ -438,11 +451,13 @@ inline bool pb_touch_release() {
   if (!pb_touch_down) {
     return false;
   }
+  const uint32_t now_ms = esphome::millis();
   pb_touch_down = false;
-  const bool swipe = pb_touch_swipe != 0;
+  const bool expired = now_ms - pb_touch_last_ms >= 10000;
+  const bool swipe = !expired && pb_touch_swipe != 0;
   const int direction = pb_touch_swipe;
-  const bool tap = !swipe && !pb_touch_moved &&
-                   esphome::millis() - pb_touch_start_ms <= PB_TOUCH_TAP_MAX_MS;
+  const bool tap = !expired && !swipe && !pb_touch_moved &&
+                   now_ms - pb_touch_start_ms <= PB_TOUCH_TAP_MAX_MS;
   pb_touch_swipe = 0;
   pb_touch_moved = false;
   if (!swipe && !tap) {

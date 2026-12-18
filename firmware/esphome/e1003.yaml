@@ -286,10 +286,17 @@ touchscreen:
     # x=1820, without it as x=53; y was correct either way. Assumes the
     # compiled orientation (rotation 0).
     # The panel reports a position continuously while a finger rests on it.
-    # pb_touch tracks the contact until on_release; the release queues one
-    # tap or swipe event (ADR 0227).
+    # on_touch starts a contact, on_update feeds movement, and on_release
+    # queues one tap or swipe event (ADR 0227).
     on_touch:
       - script.execute: { id: touched, x: !lambda "return touch.x;", y: !lambda "return touch.y;" }
+    on_update:
+      - if:
+          condition:
+            lambda: "return !touches.empty() && !id(setup_mode) && !id(api_key).state.empty();"
+          then:
+            - lambda: |-
+                pb_touch_update(touches[0].x, touches[0].y, 1872, 1404);
     on_release:
       - script.execute: touch_released
 
@@ -357,12 +364,12 @@ script:
       - delay: 150ms
       - output.turn_off: led
 
-  # A contact is tracked in page coordinates (ADR 0102). The GT911 transform
-  # is measured in the compiled orientation, so pb_touch turns it by the
-  # device's relative rotation; the display is painted the same way. The
-  # native dimensions are passed because the panel is landscape (1872x1404)
-  # and the compiled orientation is 0. The release script queues the tap or
-  # swipe (ADR 0227).
+  # A contact starts in page coordinates (ADR 0102). The GT911 transform is
+  # measured in the compiled orientation, so pb_touch turns it by the device's
+  # relative rotation; on_update feeds moving points and the display is painted
+  # the same way. The native dimensions are passed because the panel is
+  # landscape (1872x1404) and the compiled orientation is 0. The release script
+  # queues the tap or swipe (ADR 0227).
   - id: touched
     mode: queued
     parameters:
