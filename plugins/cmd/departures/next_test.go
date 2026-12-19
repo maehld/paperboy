@@ -153,7 +153,8 @@ func TestNextDescribe(t *testing.T) {
 			markt := dir.EnumBy["Markt"]
 			if !ok || dir.Type != "list" || dir.DependsOn != "stop" || len(dir.Enum) != 2 ||
 				len(markt) != 2 || fmt.Sprint(markt) != fmt.Sprint([]any{dirHbf, dirNachbar}) ||
-				dir.EnumBy["Hauptbahnhof"] != nil || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
+				dir.EnumBy["Hauptbahnhof"] == nil || len(dir.EnumBy["Hauptbahnhof"]) != 0 ||
+				!dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
 				t.Errorf("departures direction arg = %+v", dir)
 			}
 			via, ok := d.Widgets[i].Args["via"]

@@ -164,8 +164,20 @@ try {
     if (!condition) problems.push(message);
   };
   const names = Array.from(box.querySelectorAll(".arg .name")).map((n) => n.textContent);
-  check(names.indexOf("stop") < names.indexOf("direction") && names.indexOf("stop") < names.indexOf("target"),
-    "the dependent fields do not follow the stop: " + names.join(","));
+  check(names.join(",") === "stop,direction,target",
+    "the dependent fields do not follow the stop in stable order: " + names.join(","));
+  const chainBox = window.document.createElement("div");
+  window.document.body.appendChild(chainBox);
+  window.pbArgs.render(chainBox, { args: {} }, {
+    a: { type: "string", depends_on: "b" },
+    apple: { type: "string", depends_on: "c" },
+    b: { type: "string", depends_on: "c" },
+    banana: { type: "string", depends_on: "c" },
+    c: { type: "string" },
+  }, {});
+  const chainNames = Array.from(chainBox.querySelectorAll(".arg .name")).map((n) => n.textContent);
+  check(chainNames.join(",") === "c,b,a,apple,banana",
+    "chained or sibling dependencies lost their order: " + chainNames.join(","));
   const argOf = (name) => Array.from(box.querySelectorAll(".arg"))
     .find((arg) => arg.querySelector(".name").textContent === name);
   const stopSelect = () => argOf("stop").querySelector("select");

@@ -13,8 +13,8 @@ The departures plugin offers a `direction` multi-select. Its choices are the dir
 
 ## Decision
 
-1. `plugin.Arg` gains two optional fields. `depends_on` names a sibling argument. `enum_by` maps each value of that sibling, keyed by `fmt.Sprint`, to the allowed values of this argument. A `list` argument maps to the allowed elements.
-2. `enum_by` takes precedence over `enum`. When the dependency is absent, its declared default selects the entry. An absent or empty entry allows no value except an empty list. A plugin may still fill `enum` with the union as a fallback for older clients.
+1. `plugin.Arg` gains two optional fields. `depends_on` names a scalar sibling argument. `enum_by` maps each value of that sibling, keyed by `fmt.Sprint`, to the allowed values of this argument. A `list` argument maps to the allowed elements.
+2. `enum_by` takes precedence over `enum`. When the dependency is absent, its declared default selects the entry. An absent or empty entry allows no value except an empty list. A non-nil empty map is constrained the same way and a nil map falls back to `enum`. A plugin may still fill `enum` with the union as a fallback for older clients.
 3. `Values.CheckEnums` validates an argument with `enum_by` against the choices of the sibling value, using the sibling default when it is absent.
 4. The argument editor renders the choices for the current sibling value. A change of the sibling rerenders the fields. The dependency field sorts before its dependent fields. Stored values outside the current choices stay visible and marked as not available (ADR 0123).
 5. The protocol rises additively to version 14. The minimum stays version 13. Older hosts ignore the new fields; newer hosts still accept older plugins.

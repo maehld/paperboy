@@ -483,14 +483,16 @@ type Arg struct {
 	// value. The stored value stays the key, so a missing or renamed label
 	// never changes the page; without labels the editor shows the key.
 	EnumLabels map[string]string `json:"enum_labels,omitempty"`
-	// DependsOn names another argument of the same widget or value. When it is
-	// set, EnumBy maps each value of that argument, keyed by fmt.Sprint, to the
-	// allowed values of this argument (ADR 0231). An absent dependency uses the
-	// default of its declaration.
+	// DependsOn names another scalar argument (string, int, float, bool or
+	// duration) of the same widget or value. When it is set, EnumBy maps each
+	// value of that argument, keyed by fmt.Sprint, to the allowed values of
+	// this argument (ADR 0231). An absent dependency uses the default of its
+	// declaration.
 	DependsOn string `json:"depends_on,omitempty"`
 	// EnumBy holds the allowed values per value of DependsOn. For a list, each
-	// entry lists the allowed elements. An entry that is absent or empty allows
-	// no value except an empty list.
+	// entry lists the allowed elements. A non-nil map without an entry for the
+	// dependency value allows no value except an empty list. A nil map falls
+	// back to Enum.
 	EnumBy map[string][]any `json:"enum_by,omitempty"`
 }
 
@@ -520,7 +522,7 @@ func (a Arg) Allows(value any) bool {
 // choicesFor returns the choices of an argument for the sibling values v. A
 // nil, false result means the arg declares no choices and any value is allowed.
 func (a Arg) choicesFor(v Values, known map[string]Arg) ([]any, bool, any) {
-	if len(a.EnumBy) > 0 {
+	if a.EnumBy != nil {
 		dep := a.DependsOn
 		value, ok := v[dep]
 		if !ok {

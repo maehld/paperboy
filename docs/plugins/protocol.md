@@ -339,7 +339,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 | `description` | Help text for an editor |
 | `enum` | Allowed values, or allowed elements of a list ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); with `enum_by`, a fallback for older clients |
 | `enum_labels` | Display text per enum value, keyed by `fmt.Sprint` of the value; the stored value stays the key |
-| `depends_on` | Name of a sibling argument whose value selects this argument's choices ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)) |
+| `depends_on` | Name of a scalar sibling argument whose value selects this argument's choices ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)) |
 | `enum_by` | Allowed values per value of `depends_on`, keyed by `fmt.Sprint`; takes precedence over `enum` |
 
 `Values.Check(known)` rejects unknown keys, missing required keys and values
@@ -351,10 +351,12 @@ names as check boxes. Paperboy validates against the answer current at that
 moment.
 
 An argument with `enum_by` uses the entry for the sibling argument's value; an
-absent sibling uses its declared default. An absent or empty entry allows no
-value except an empty list. The editor shows the dependency field before its
-dependents. It rerenders when that value changes. A stored value outside the
-current choices stays marked as not available.
+absent sibling uses its declared default. The sibling must have a scalar type:
+`string`, `int`, `float`, `bool` or `duration`. An absent entry or an empty
+list allows no value except an empty list. A non-nil empty `enum_by` map is
+constrained the same way; a nil map falls back to `enum`. The editor shows the
+dependency field before its dependents. It rerenders when that value changes.
+A stored value outside the current choices stays marked as not available.
 
 ## State between restarts
 

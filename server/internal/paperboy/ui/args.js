@@ -116,20 +116,24 @@
     const change = (opts && opts.change) || (() => {});
     const rerender = (opts && opts.rerender) || (() => {});
     c.args = c.args || {};
-    // A dependent argument follows the field it depends on.
+    // A dependent argument follows the field it depends on. DFS keeps every
+    // dependency before its dependents and siblings in alphabetical order.
     const isDependency = (name) => Object.keys(args).some((key) => args[key] && args[key].depends_on === name);
     const argChanged = (name) => { if (rebuild || isDependency(name)) rerender(); };
-    const names = Object.keys(args).sort();
-    for (const name of [...names]) {
+    const sorted = Object.keys(args).sort();
+    const names = [];
+    const seen = new Set();
+    const visiting = new Set();
+    const visit = (name) => {
+      if (seen.has(name) || visiting.has(name)) return;
+      visiting.add(name);
       const dep = args[name] && args[name].depends_on;
-      if (!dep || !args[dep]) continue;
-      const from = names.indexOf(name);
-      const to = names.indexOf(dep);
-      if (from >= 0 && to >= 0 && from < to) {
-        names.splice(from, 1);
-        names.splice(names.indexOf(dep) + 1, 0, name);
-      }
-    }
+      if (dep && dep !== name && Object.prototype.hasOwnProperty.call(args, dep)) visit(dep);
+      visiting.delete(name);
+      seen.add(name);
+      names.push(name);
+    };
+    for (const name of sorted) visit(name);
     if (names.length && !(opts && opts.heading === false)) {
       const h = document.createElement('h4');
       h.textContent = (opts && opts.heading) || 'Arguments';

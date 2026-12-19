@@ -272,9 +272,6 @@ func (p *departures) directionChoicesLocked() (map[string][]any, []any) {
 				labels = append(labels, dir.Label)
 			}
 		}
-		if len(labels) == 0 {
-			continue
-		}
 		choices := make([]any, len(labels))
 		for i, label := range labels {
 			choices[i] = label

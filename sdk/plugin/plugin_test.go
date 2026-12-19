@@ -191,6 +191,19 @@ func TestDependentEnums(t *testing.T) {
 	if err := (Values{"direction": []any{"a1"}}).CheckEnums(noDefault); err == nil {
 		t.Error("a direction without a selected stop was accepted")
 	}
+	// A declared but empty map is constrained too, unlike a nil map.
+	emptyMap := map[string]Arg{
+		"stop": {Type: "string", Default: "A"},
+		"direction": {Type: "list", DependsOn: "stop",
+			Enum:   []any{"a1"},
+			EnumBy: map[string][]any{}},
+	}
+	if err := (Values{"direction": []any{"a1"}}).CheckEnums(emptyMap); err == nil {
+		t.Error("an empty enum_by map still allowed a value")
+	}
+	if err := (Values{"direction": []any{}}).CheckEnums(emptyMap); err != nil {
+		t.Errorf("an empty list was rejected by an empty enum_by map: %v", err)
+	}
 	m := Handle(&dependentEnumHandler{}, &Request{Action: ActionRender, Levels: 2, Widgets: []WidgetRequest{
 		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"stop": "B", "direction": []any{"a1"}}},
 		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"stop": "B", "direction": []any{"b1"}}},
