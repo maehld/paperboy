@@ -62,11 +62,11 @@ struct PbRtcState {
   uint8_t wifi_bssid[6];
   uint8_t wifi_channel;
   uint8_t wifi_fast_valid;
-
-  char pending_ota_version[32];
 };
 
-constexpr uint32_t PB_RTC_MAGIC = 0x49444631;  // "IDF1"
+// The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
+// resets the RTC block. "IDF2" bumps the RTC layout after the moved field.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444632;  // "IDF2"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -674,13 +674,56 @@ void pb_wifi_cache_set(const uint8_t bssid[6], uint8_t channel) {
 
 void pb_wifi_cache_clear() { pb_rtc.wifi_fast_valid = 0; }
 
-void pb_set_pending_ota(const std::string &version) {
-  std::strncpy(pb_rtc.pending_ota_version, version.c_str(), sizeof(pb_rtc.pending_ota_version) - 1);
-  pb_rtc.pending_ota_version[sizeof(pb_rtc.pending_ota_version) - 1] = 0;
+bool pending_ota_read(std::string &out) {
+  out.clear();
+  nvs_handle_t handle;
+  if (nvs_open("paperboy", NVS_READONLY, &handle) != ESP_OK) {
+    return false;
+  }
+  size_t len = 0;
+  esp_err_t err = nvs_get_str(handle, "pending_ota", nullptr, &len);
+  if (err == ESP_OK && len > 0 && len < 64) {
+    char buf[64] = {};
+    if (nvs_get_str(handle, "pending_ota", buf, &len) == ESP_OK) {
+      out = buf;
+    }
+  }
+  nvs_close(handle);
+  return !out.empty();
 }
 
-bool pb_has_pending_ota() { return pb_rtc.pending_ota_version[0] != 0; }
+bool pending_ota_write(const std::string &version) {
+  nvs_handle_t handle;
+  if (nvs_open("paperboy", NVS_READWRITE, &handle) != ESP_OK) {
+    return false;
+  }
+  esp_err_t err;
+  if (version.empty()) {
+    err = nvs_erase_key(handle, "pending_ota");
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+      err = ESP_OK;
+    }
+  } else {
+    err = nvs_set_str(handle, "pending_ota", version.c_str());
+  }
+  if (err == ESP_OK) {
+    err = nvs_commit(handle);
+  }
+  nvs_close(handle);
+  return err == ESP_OK;
+}
 
-std::string pb_pending_ota() { return std::string(pb_rtc.pending_ota_version); }
+void pb_set_pending_ota(const std::string &version) { pending_ota_write(version); }
 
-void pb_clear_pending_ota() { pb_rtc.pending_ota_version[0] = 0; }
+bool pb_has_pending_ota() {
+  std::string version;
+  return pending_ota_read(version);
+}
+
+std::string pb_pending_ota() {
+  std::string version;
+  pending_ota_read(version);
+  return version;
+}
+
+void pb_clear_pending_ota() { pending_ota_write(""); }

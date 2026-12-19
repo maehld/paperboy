@@ -59,7 +59,7 @@ for the Sticky only. It has no ESPHome dependency.
 - **OTA:** `partitions.csv` defines two 4 MB app slots and the ESP-IDF rollback flag.
   The device verifies the offer MD5 over the streamed image and the ESP-IDF app
   validation (magic and appended SHA-256) in `esp_ota_end`. It stores the pending
-  version in RTC memory, restarts into the new slot and confirms only after its basic
+  version in NVS, restarts into the new slot and confirms only after its basic
   health check. The `sticky-broken` environment fails before confirmation to test
   rollback; the old image writes `firmware update to <version> failed` to its log
   ring for the next sync. The verification decision is plain SHA-256/ESP image
@@ -71,12 +71,12 @@ compile with the pin in `platformio.ini`:
 
 | Environment | RAM | Flash image | Result |
 |---|---|---|---|
-| `sticky` | 41,212 B (12.6 %) | 1,142,525 B | builds |
-| `sticky-raw` | 41,212 B (12.6 %) | 1,141,613 B | builds |
+| `sticky` | 41,212 B (12.6 %) | 1,142,749 B | builds |
+| `sticky-raw` | 41,212 B (12.6 %) | 1,141,821 B | builds |
 | `sticky-selftest` | 18,472 B (5.6 %) | 361,897 B | builds |
 | `sticky-broken` | 17,600 B (5.4 %) | 231,697 B | builds |
 
-The firmware sources under `src/` total 4,070 lines; the vendored Seeed
+The firmware sources under `src/` total 4,113 lines; the vendored Seeed
 driver and header files are 5,350 lines and are not maintained by Paperboy.
 
 ### Server change on the same spike branch
@@ -147,7 +147,7 @@ Compare the total or read both boundaries with this difference in mind.
 | OTA broken rollback and next `log` | untested | pending | `sticky-broken` then good image |
 | Binary and free heap | ESPHome app | 1.14 MB app, RAM table above | boot log and `idf.py size` |
 | Build time and toolchain weight in CI | ESPHome + ESP-IDF | pending | measure cold and warm builds |
-| Lines of firmware code | about 2.1 k | 4,070 plus 5,350 vendor lines | maintenance cost |
+| Lines of firmware code | about 2.1 k | 4,113 plus 5,350 vendor lines | maintenance cost |
 
 ## Hardware checks still open
 

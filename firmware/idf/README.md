@@ -31,12 +31,12 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app ima
 
 | Environment | Build defines | Purpose |
 |---|---|---|
-| `sticky` | `PAPERBOY_FW_VERSION="0.1.0"` | QOI page path, self-confirm, deep sleep |
-| `sticky-raw` | `PAPERBOY_FW_VERSION="0.1.0"`, `PAPERBOY_FRAME_RAW=1` | Raw 2 bpp gray4 frame (`?format=gray4`) |
-| `sticky-selftest` | `PAPERBOY_FW_VERSION="0.1.0"`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
-| `sticky-broken` | `PAPERBOY_FW_VERSION="0.1.1-broken"`, `PAPERBOY_SPIKE_BROKEN_OTA=1` | Deliberately broken OTA image for rollback testing |
+| `sticky` | `PAPERBOY_FW_VERSION="0.2.0"` | QOI page path, self-confirm, deep sleep |
+| `sticky-raw` | `PAPERBOY_FW_VERSION="0.2.2"`, `PAPERBOY_FRAME_RAW=1` | Raw 2 bpp gray4 frame (`?format=gray4`) |
+| `sticky-selftest` | `PAPERBOY_FW_VERSION="0.2.0"`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
+| `sticky-broken` | `PAPERBOY_FW_VERSION="0.2.1-broken"`, `PAPERBOY_SPIKE_BROKEN_OTA=1` | Deliberately broken OTA image for rollback testing |
 
-`PAPERBOY_FW_VERSION` is a build define with a default `"0.1.0"` in `src/version.h`. `platformio.ini` sets it explicitly per environment. To build another version, change `-DPAPERBOY_FW_VERSION=\"0.1.0\"` in the environment (for example to `0.2.0`) and run `pio run -e sticky`. The reported firmware version, the register body, the sync body and the status/log text use that define. The broken environment keeps its distinct version `0.1.1-broken`.
+`PAPERBOY_FW_VERSION` is a build define with a default `"0.2.0"` in `src/version.h`. `platformio.ini` sets it explicitly per environment. To build another version, change `-DPAPERBOY_FW_VERSION=\"0.2.0\"` in the environment (for example to `0.3.0`) and run `pio run -e sticky`. The reported firmware version, the register body, the sync body and the status/log text use that define. The broken environment keeps its distinct version `0.2.1-broken`.
 
 ## Hardware map
 
@@ -79,7 +79,7 @@ When Wi-Fi or the URL is missing, the panel shows a diagnostic screen with the M
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware: "sticky"`, `firmware` and `session`. HTTP 200 stores the key in NVS. HTTP 403 with `code` shows the pairing code and retries every 15 s; HTTP 403 without a code shows the unclaimed-screen message. Other failures retry three times with 2 s spacing.
 5. **Sync** — `POST <url>/api/device/sync` with `Authorization: Bearer <key>`, `firmware`, `hardware`, `reason`, `shown`, `session`, `events` (buttons/taps), top-level `swipes` (ADR 0227), `battery`, `readings`, `rssi`, `power` and the RTC `log` ring (24 lines × 80 characters, each with `id`, `time`, `level`, `message`, `source: "firmware"`). The sync body is rebuilt for each attempt; the queue and log ring are dropped only after HTTP 200 with a valid answer. Three attempts are made; HTTP 401 drops the NVS key, registers again and repeats the sync.
 6. **Answer parsing** — `image.path/hash`, `refresh_s` (default 600 s), `listen_s`, `sleep` (missing = true), `time`, `rotation`, `beep`, `blink`, `firmware {version,path,md5}` and one-shot `wake {reason,after_s}`.
-7. **Firmware offer** — if the offer has path and MD5, the firmware paints a minimal update screen, downloads `<url><path>` with the same HTTP/TLS client, computes MD5 while streaming, flashes the next OTA partition, validates the ESP-IDF app image with `esp_ota_end`, sets the boot partition, stores the pending version in RTC memory, clears the shown hash and restarts.
+7. **Firmware offer** — if the offer has path and MD5, the firmware paints a minimal update screen, downloads `<url><path>` with the same HTTP/TLS client, computes MD5 while streaming, flashes the next OTA partition, validates the ESP-IDF app image with `esp_ota_end`, sets the boot partition, stores the pending version in NVS, clears the shown hash and restarts.
 8. **Unchanged page** — when `image.hash` equals the remembered shown hash, nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is logged instead of `image`/`paint`. Beep/blink and input still run.
 9. **Changed page** — downloads `<url><image.path>?format=qoi` (or `?format=gray4` for `sticky-raw`) with the device key, decodes/rotates into the 96 KiB PSRAM panel buffer, logs `timing image` (this includes download + decode + rotation), paints with gray4 and logs `timing paint`. The shown hash is stored only after a successful paint.
 10. **Signal and input** — `beep` plays the triple tone after the paint (or unchanged cycle); `blink` is a no-op because the Sticky has no user LED in this firmware. Input arriving during paint is queued in RTC memory and synced after a 150 ms settle.
@@ -123,7 +123,7 @@ Partitions in `partitions.csv` are two 4 MB app slots `ota_0` and `ota_1`, `otad
 
 **Verification decision:** the device verifies the offer's MD5 over the streamed image bytes and then relies on ESP-IDF's app image validation in `esp_ota_end` (image magic and the appended SHA-256). This is plain SHA-256/ESP image validation chosen for the spike. No Ed25519 signature is used yet because there is no key management for it in this spike; this decision does not change the device protocol.
 
-Before restarting, the firmware stores the offered version in RTC memory. On boot:
+Before restarting, the firmware stores the offered version in NVS, because a bootloader rollback resets the RTC block. On boot:
 
 - If a pending version matches the running version and the basic health check succeeds (NVS/RTC init and panel init), the new app calls `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v> ok` to the log ring. A failing mark writes an error line to the log ring and clears the pending version.
 - If the health check fails, it restarts without confirming, so the bootloader rolls back.
@@ -164,19 +164,19 @@ Flash each image over USB-C or serve it as an OTA offer. For each wake, compare 
 
 Use a charged Sticky (the server offers firmware only above the battery update gate, 30 % / 3.6 V) with `firmware: update: auto` in `config/paperboy.yaml` and the device registered with `protocol: paperboy`.
 
-1. **Base image:** build and flash `sticky` (reports `0.1.0`) once over USB-C. Provision Wi-Fi and URL over serial and verify a sync paints a page.
+1. **Base image:** build and flash `sticky` (reports `0.2.0`) once over USB-C. Provision Wi-Fi and URL over serial and verify a sync paints a page.
 2. **Broken offer:** build the broken image and place it in the instance firmware directory. For the format 5 instance layout this is `<instance>/bin/firmware/`; older instances may still read `<instance>/firmware/`.
    ```bash
    pio run -e sticky-broken
-   cp .pio/build/sticky-broken/firmware.bin <instance>/bin/firmware/sticky-v0.1.1-broken.bin
+   cp .pio/build/sticky-broken/firmware.bin <instance>/bin/firmware/sticky-v0.2.1-broken.bin
    ```
-   Paperboy computes the MD5 and offers `0.1.1-broken` on the next sync. The device shows the update screen, downloads, verifies MD5 and the app image, flashes, stores pending `0.1.1-broken` and restarts. The broken image fails immediately and rolls back to `0.1.0`. The old firmware sees pending `0.1.1-broken` != running `0.1.0`, logs `firmware update to 0.1.1-broken failed` in RTC memory, and sends it in the next sync's `log`. Check the Paperboy device journal/log for the failure line and the device editor log ring entry; the device still reports `0.1.0`.
-3. **Good offer again without USB:** remove the broken image (or leave it, since a final `0.2.0` is higher than `0.1.1-broken`). Edit `-DPAPERBOY_FW_VERSION=\"0.1.0\"` to `0.2.0` in the `sticky` environment of `platformio.ini`, build, and place the image:
+   Paperboy computes the MD5 and offers `0.2.1-broken` on the next sync. The device shows the update screen, downloads, verifies MD5 and the app image, flashes, stores pending `0.2.1-broken` in NVS and restarts. The broken image fails immediately and rolls back to `0.2.0`. The old firmware sees pending `0.2.1-broken` != running `0.2.0`, logs `firmware update to 0.2.1-broken failed` in the RTC log ring, and sends it in the next sync's `log`. Check the Paperboy device journal/log for the failure line and the device editor log ring entry; the device still reports `0.2.0`.
+3. **Good offer again without USB:** remove the broken image (or leave it, since a final `0.3.0` is higher than `0.2.1-broken`). Edit `-DPAPERBOY_FW_VERSION=\"0.2.0\"` to `0.3.0` in the `sticky` environment of `platformio.ini`, build, and place the image:
    ```bash
    pio run -e sticky
-   cp .pio/build/sticky/firmware.bin <instance>/bin/firmware/sticky-v0.2.0.bin
+   cp .pio/build/sticky/firmware.bin <instance>/bin/firmware/sticky-v0.3.0.bin
    ```
-   The next sync offers `0.2.0`; after reboot the new app passes the health check, marks itself valid, logs `firmware update to 0.2.0 ok`, and the next sync reports `0.2.0`.
+   The next sync offers `0.3.0`; after reboot the new app passes the health check, marks itself valid, logs `firmware update to 0.3.0 ok`, and the next sync reports `0.3.0`.
 4. Restore all Sticky units to the normal ESPHome firmware after the spike; none should stay on the spike image.
 
 ## Limitations of the spike

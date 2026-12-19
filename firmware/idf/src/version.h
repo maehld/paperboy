@@ -3,7 +3,7 @@
 // The Paperboy firmware version reported to register and sync. Override it
 // with -DPAPERBOY_FW_VERSION="x.y.z" in platformio.ini.
 #ifndef PAPERBOY_FW_VERSION
-#define PAPERBOY_FW_VERSION "0.1.0"
+#define PAPERBOY_FW_VERSION "0.2.0"
 #endif
 
 #ifndef PAPERBOY_FRAME_RAW
