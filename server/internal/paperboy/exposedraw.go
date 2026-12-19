@@ -399,7 +399,7 @@ func (s *Server) lastRenderedPreview(profile, name, device string, footer bool, 
 	}
 	s.mu.Unlock()
 	if best == nil {
-		return exposePreview{}
+		return s.loadExposePreview(profile, name, levels)
 	}
 	palette := render.NewCanvas(1, 1, levels).Palette
 	source := ""

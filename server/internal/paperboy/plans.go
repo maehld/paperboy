@@ -973,6 +973,9 @@ func (s *Server) renderPlan(cfg *Config, d *Device, c planChoice, now time.Time,
 		return s.pageFailed(cfg, d, c, err, quiet)
 	}
 	sp := s.storePage(d.Profile, c.name, rp)
+	if sharedExposeRender(d.Profile, c.name, rp.key) {
+		s.saveExposePreview(d.Profile, c.name, rp, cfg.Profiles[d.Profile].Levels)
+	}
 	sp.name, sp.page, sp.pages, sp.refresh, sp.interval = c.name, c.page, c.pages, c.refresh, c.interval
 	return sp
 }

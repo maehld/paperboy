@@ -52,6 +52,9 @@ type Server struct {
 
 	rendered      map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
 	renderedHash  map[string]*renderedPage // content hash → render, for the page download
+	previewMu     sync.Mutex
+	previews      map[string]exposePreview // "<profile>/<page>" → saved expose preview (ADR 0230)
+	previewsDir   string                   // cache/previews, empty without an instance directory
 	exposeThumbMu sync.Mutex
 	exposeThumbs  map[exposeThumbKey]exposeThumb // scaled previews for the expose view
 	hints         map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
@@ -122,7 +125,8 @@ func New(cfg *Config) (*Server, error) {
 		widgets:    &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
 		devicesDir: devicesDir, now: time.Now, state: state, virtual: map[string]*deviceState{},
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},
-		renderedHash: map[string]*renderedPage{}, hints: map[string]hintPage{},
+		renderedHash: map[string]*renderedPage{}, previews: map[string]exposePreview{},
+		previewsDir: cfg.PreviewsDir, hints: map[string]hintPage{},
 		logs: newLogSeen(), fwNotes: map[string]string{}, pages: newPageLoader(), skipNotes: map[string]string{},
 		started: time.Now(), stats: stats.NewRegistry(), pluginCPU: map[int]*stats.Gauge{},
 		warmPages: map[string]time.Time{}, warmed: map[string]warmMark{}}
@@ -159,6 +163,7 @@ func (s *Server) Start(ctx context.Context) {
 	go s.configLoop(ctx)
 	go s.downloadLoop(ctx)
 	go s.warmLoop(ctx)
+	go s.warmExposePreviews(ctx)
 }
 
 // route is one entry of a handler table: the method and path pattern of an

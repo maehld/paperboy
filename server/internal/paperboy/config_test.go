@@ -152,8 +152,9 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.PluginsDir != filepath.Join(dir, "bin", "plugins") || cfg.FirmwareDir != filepath.Join(dir, "bin", "firmware") {
 		t.Fatalf("bin directories: %q %q", cfg.PluginsDir, cfg.FirmwareDir)
 	}
-	if cfg.HistoryDir != filepath.Join(dir, "state", "history") || cfg.ReleasesDir != filepath.Join(dir, "cache", "releases") {
-		t.Fatalf("state and cache: %q %q", cfg.HistoryDir, cfg.ReleasesDir)
+	if cfg.HistoryDir != filepath.Join(dir, "state", "history") || cfg.ReleasesDir != filepath.Join(dir, "cache", "releases") ||
+		cfg.PreviewsDir != filepath.Join(dir, "cache", "previews") {
+		t.Fatalf("state and cache: %q %q %q", cfg.HistoryDir, cfg.ReleasesDir, cfg.PreviewsDir)
 	}
 	if len(cfg.Plugins) != 1 {
 		t.Fatalf("plugins: %+v", cfg.Plugins)

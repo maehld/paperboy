@@ -326,7 +326,8 @@ every device looks the same:
   a frame around the tile; Paperboy caches each scaled preview per render and
   tile size;
 - the selected title strip is inverted;
-- a page without a rendered preview shows a shaded frame and its title;
+- a tile uses the saved preview when no render exists; a page without any
+  preview shows a shaded frame and its title;
 - more pages than fit use windows of the same grid. A row of squares at the
   bottom marks the windows, with the current one filled;
 - the view is full-screen and draws no status bar.

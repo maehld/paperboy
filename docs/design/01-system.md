@@ -76,6 +76,7 @@ state/history/<kind>/<label>/               versions Paperboy wrote, with metada
 state/history/config/<version>              the manifest versions, without a label (ADR 0183)
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
 state/migrations/v4-<stamp>/               snapshot of a format 4 migration
+cache/previews/<display type>/<page>.png      saved previews for the expose view (ADR 0230)
 cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
 cache/tmp/                                 download staging, emptied at startup
 ```

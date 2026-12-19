@@ -158,17 +158,23 @@ func TestPageLogCountsCacheHitsAndMisses(t *testing.T) {
 	out := logs()
 
 	pageLines := logLines(out, "page rendered")
-	if len(pageLines) < 2 {
+	syncPages := make([]string, 0, len(pageLines))
+	for _, line := range pageLines {
+		if strings.Contains(line, "purpose=sync") {
+			syncPages = append(syncPages, line)
+		}
+	}
+	if len(syncPages) < 2 {
 		t.Fatalf("expected two page renders: %q", out)
 	}
 	for _, want := range []string{"purpose=sync", "outcome=encoded", "device=flur", "hits=0", "misses=1"} {
-		if !strings.Contains(pageLines[0], want) {
-			t.Fatalf("first page log misses %q: %s", want, pageLines[0])
+		if !strings.Contains(syncPages[0], want) {
+			t.Fatalf("first page log misses %q: %s", want, syncPages[0])
 		}
 	}
 	for _, want := range []string{"purpose=sync", "outcome=reused", "device=flur", "hits=1", "misses=0"} {
-		if !strings.Contains(pageLines[1], want) {
-			t.Fatalf("second page log misses %q: %s", want, pageLines[1])
+		if !strings.Contains(syncPages[1], want) {
+			t.Fatalf("second page log misses %q: %s", want, syncPages[1])
 		}
 	}
 	syncLines := logLines(out, "sync timing")
