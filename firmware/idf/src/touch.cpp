@@ -1,5 +1,15 @@
 #include "touch.h"
 
+#include "board.h"
+
+#if !BOARD_HAS_TOUCH
+
+void touch_init() {}
+void touch_set_enabled(bool enabled) { (void)enabled; }
+bool touch_poll() { return false; }
+
+#else
+
 #include <algorithm>
 #include <cstdint>
 
@@ -9,7 +19,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include "board.h"
 #include "gt911.h"
 #include "proto.h"
 
@@ -236,3 +245,5 @@ bool touch_poll() {
   cancel_contact();
   return false;
 }
+
+#endif  // BOARD_HAS_TOUCH

@@ -209,10 +209,12 @@ bool display_init() {
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   std::memset(g_work_buf, 0xFF, BOARD_FRAME_BYTES);
 
-  esp_err_t err = gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
-  if (err != ESP_OK) {
+#if BOARD_HAS_EPD_EN
+  esp_err_t power_err = gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
+  if (power_err != ESP_OK) {
     return cluster_panel("display power enable failed");
   }
+#endif
   vTaskDelay(pdMS_TO_TICKS(100));
 
   spi_bus_config_t bus_config = {};
@@ -227,7 +229,7 @@ bool display_init() {
   bus_config.data6_io_num = -1;
   bus_config.data7_io_num = -1;
   bus_config.max_transfer_sz = BOARD_WIDTH * BOARD_HEIGHT / 8;
-  err = spi_bus_initialize(static_cast<spi_host_device_t>(EPD_SPI_HOST), &bus_config, SPI_DMA_CH_AUTO);
+  esp_err_t err = spi_bus_initialize(static_cast<spi_host_device_t>(EPD_SPI_HOST), &bus_config, SPI_DMA_CH_AUTO);
   if (err != ESP_OK) {
     return cluster_panel("SPI2 init failed");
   }
@@ -259,7 +261,24 @@ bool display_init() {
   panel_config.enable_level = 1;
   panel_config.enable_level_valid = true;
   panel_config.manual_cs = false;
-  panel_config.mirror_x = true;
+  panel_config.mirror_x = BOARD_PANEL_MIRROR_X;
+#if BOARD_PANEL_UC8179
+  err = seeed_epaper_new_panel(SEEED_EPAPER_PANEL_UC8179, &panel_config, &g_panel);
+  if (err != ESP_OK) {
+    return cluster_panel("UC8179 panel init failed");
+  }
+  // The Seeed component configures BUSY as a floating input. The E1001 uses
+  // active-low BUSY on GPIO13 with an internal pull-up (e1001.yaml). The
+  // component's configure_gpio() runs in new_panel and disables the pull-up;
+  // UC8179 construction does not reset, probe or wait on BUSY, so enable the
+  // pull-up here before the first driver init/refresh and keep its input mode.
+  esp_err_t pull_err = gpio_set_pull_mode(static_cast<gpio_num_t>(PIN_EPD_BUSY), GPIO_PULLUP_ONLY);
+  if (pull_err != ESP_OK) {
+    return cluster_panel("UC8179 busy pull-up config failed");
+  }
+  ESP_LOGI(TAG, "e-paper controller: UC8179, %dx%d gray4, buffer %u KiB in PSRAM", BOARD_WIDTH, BOARD_HEIGHT,
+           static_cast<unsigned>(BOARD_FRAME_BYTES / 1024));
+#else
   err = seeed_epaper_new_panel(SEEED_EPAPER_PANEL_SSD1677, &panel_config, &g_panel);
   if (err != ESP_OK) {
     return cluster_panel("e-paper panel init failed");
@@ -269,6 +288,7 @@ bool display_init() {
   ESP_LOGI(TAG, "e-paper controller: %s, %dx%d gray4, buffer %u KiB in PSRAM",
            model == SEEED_EPAPER_PANEL_SSD2677 ? "SSD2677" : "SSD1677", BOARD_WIDTH, BOARD_HEIGHT,
            static_cast<unsigned>(BOARD_FRAME_BYTES / 1024));
+#endif
   if (g_temperature_valid) {
     seeed_epaper_panel_set_external_temperature(g_panel, g_temperature_c);
   }

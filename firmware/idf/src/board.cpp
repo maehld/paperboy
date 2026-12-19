@@ -35,13 +35,18 @@ ButtonState g_buttons[] = {
 
 const char *g_wake_reason = "powercycle";
 int g_wake_gpio = 0;
+#if BOARD_HAS_USB_POWER
 bool g_adc_ready = false;
 adc_oneshot_unit_handle_t g_adc_unit = nullptr;
 adc_cali_handle_t g_adc_cali = nullptr;
 bool g_adc_cali_ok = false;
+#endif
 bool g_ledc_ready = false;
 
 void configure_output(int pin, int level) {
+  if (pin < 0) {
+    return;
+  }
   gpio_config_t cfg = {};
   cfg.pin_bit_mask = 1ULL << pin;
   cfg.mode = GPIO_MODE_OUTPUT;
@@ -56,6 +61,9 @@ void configure_output(int pin, int level) {
 }
 
 void configure_input_pullup(int pin) {
+  if (pin < 0) {
+    return;
+  }
   gpio_config_t cfg = {};
   cfg.pin_bit_mask = 1ULL << pin;
   cfg.mode = GPIO_MODE_INPUT;
@@ -136,8 +144,10 @@ void decode_wake(uint32_t boot_ms) {
 
 void board_init() {
   const uint32_t boot_ms = pb_millis();
-  const bool woke_from_sleep = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;
+  [[maybe_unused]] const bool woke_from_sleep =
+      esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;
 
+#if BOARD_HAS_POWER_LATCH
   // Power first: preload the power latch before releasing the deep-sleep holds
   // so the board never briefly drops its own supply.
   if (woke_from_sleep) {
@@ -154,7 +164,9 @@ void board_init() {
       PIN_MIC_EN,
   };
   for (int pin : held_pins) {
-    gpio_hold_dis(static_cast<gpio_num_t>(pin));
+    if (pin >= 0) {
+      gpio_hold_dis(static_cast<gpio_num_t>(pin));
+    }
   }
 
   // Power latch high, BQ25616 charge enable low (active low), panel rail on,
@@ -167,11 +179,32 @@ void board_init() {
   configure_output(PIN_SD_CS, 1);
   configure_output(PIN_SD_EN, 0);
   configure_output(PIN_MIC_EN, 0);
+#else
+  gpio_deep_sleep_hold_dis();
+
+  // E1001: release any holds from a previous deep sleep, enable the battery
+  // divider, park the unused rails and keep the active-low LED off while
+  // awake.
+  const int held_pins[] = {
+      PIN_BATTERY_ENABLE, PIN_MIC_EN, PIN_BUZZER, PIN_LED,
+      PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT,
+  };
+  for (int pin : held_pins) {
+    if (pin >= 0) {
+      gpio_hold_dis(static_cast<gpio_num_t>(pin));
+    }
+  }
+  configure_output(PIN_BATTERY_ENABLE, 1);
+  configure_output(PIN_MIC_EN, 0);
+  configure_output(PIN_LED, 1);
+#endif
 
   for (auto &b : g_buttons) {
     configure_input_pullup(b.gpio);
   }
+#if BOARD_HAS_CHARGER_STAT
   configure_input_pullup(PIN_CHARGER_STAT);
+#endif
   configure_buzzer();
 
   decode_wake(boot_ms);
@@ -187,6 +220,9 @@ bool board_poll_buttons(bool queue_events) {
   bool queued_any = false;
   const uint32_t now = pb_millis();
   for (auto &b : g_buttons) {
+    if (b.gpio < 0) {
+      continue;
+    }
     const bool pressed = gpio_get_level(static_cast<gpio_num_t>(b.gpio)) == 0;
     if (!b.down && pressed) {
       b.down = true;
@@ -238,12 +274,33 @@ void board_beep() {
   }
 }
 
+void board_blink() {
+#if BOARD_HAS_LED
+  if (PIN_LED < 0) {
+    return;
+  }
+  for (int i = 0; i < 2; i++) {
+    gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 0);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 1);
+    if (i == 0) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+  }
+#endif
+}
+
 int board_charging_state() {
+#if BOARD_HAS_CHARGER_STAT
   // STAT is open-drain low while charging; the pull-up yields high otherwise.
   return gpio_get_level(static_cast<gpio_num_t>(PIN_CHARGER_STAT)) == 0 ? 1 : 0;
+#else
+  return -1;
+#endif
 }
 
 bool board_usb_power() {
+#if BOARD_HAS_USB_POWER
   if (!g_adc_ready) {
     adc_oneshot_unit_init_cfg_t unit_cfg = {};
     unit_cfg.unit_id = ADC_UNIT_1;
@@ -297,6 +354,10 @@ bool board_usb_power() {
   // PWR_IN_VOLT is a 5.1k/5.1k divider: battery-side voltage is twice the pin.
   const int supply_mv = pin_mv * 2;
   return supply_mv > 3000;
+#else
+  // The E1001 has no GPIO that sees USB power (ADR 0051).
+  return false;
+#endif
 }
 
 [[noreturn]] void board_enter_deep_sleep(uint32_t seconds) {
@@ -309,7 +370,7 @@ bool board_usb_power() {
   for (;;) {
     bool any_low = false;
     for (gpio_num_t pin : wake_pins) {
-      if (gpio_get_level(pin) == 0) {
+      if (pin >= 0 && gpio_get_level(pin) == 0) {
         any_low = true;
       }
     }
@@ -319,6 +380,7 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 
+#if BOARD_HAS_POWER_LATCH
   // Hold the board power latch and charge enable through deep sleep.
   configure_output(PIN_POWER_HOLD, 1);
   configure_output(PIN_POWER_LOCK, 1);
@@ -340,10 +402,33 @@ bool board_usb_power() {
 
   for (int pin : {PIN_POWER_HOLD, PIN_POWER_LOCK, PIN_CHARGE_ENABLE, PIN_EPD_EN, PIN_TOUCH_POWER, PIN_TOUCH_RST,
                   PIN_SD_CS, PIN_SD_EN, PIN_MIC_EN, PIN_BUZZER}) {
-    gpio_hold_en(static_cast<gpio_num_t>(pin));
+    if (pin >= 0) {
+      gpio_hold_en(static_cast<gpio_num_t>(pin));
+    }
   }
+#else
+  // E1001: switch the battery divider off, park the microphone rail, LED and
+  // buzzer, and hold them through deep sleep. The panel goes to sleep first in
+  // display_sleep().
+  if (g_ledc_ready) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+  }
+  configure_output(PIN_BATTERY_ENABLE, 0);
+  configure_output(PIN_MIC_EN, 0);
+  configure_output(PIN_LED, 1);
+  configure_output(PIN_BUZZER, 0);
+  for (int pin : {PIN_BATTERY_ENABLE, PIN_MIC_EN, PIN_LED, PIN_BUZZER}) {
+    if (pin >= 0) {
+      gpio_hold_en(static_cast<gpio_num_t>(pin));
+    }
+  }
+#endif
 
   for (gpio_num_t pin : wake_pins) {
+    if (pin < 0) {
+      continue;
+    }
     configure_input_pullup(pin);
     gpio_pullup_en(pin);
     gpio_pulldown_dis(pin);
@@ -360,7 +445,8 @@ bool board_usb_power() {
   }
 
   gpio_deep_sleep_hold_en();
-  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW)", static_cast<unsigned long>(seconds));
+  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO%d/%d/%d ANY_LOW)", static_cast<unsigned long>(seconds),
+           PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT);
   fflush(stdout);
   vTaskDelay(pdMS_TO_TICKS(50));
   esp_deep_sleep_start();

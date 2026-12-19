@@ -1,4 +1,5 @@
-// SSD1677 gray4 panel through the vendored Seeed seeed_epaper component.
+// Gray4 e-paper panel through the vendored Seeed seeed_epaper component:
+// SSD1677/SSD2677 on Sticky, UC8179 on E1001.
 #pragma once
 
 #include <cstddef>
@@ -22,9 +23,10 @@ void display_sleep();
 bool display_paint_panel();
 
 // Decodes a QOI page in page orientation into the panel buffer with
-// rotation = (compiled 180 + server rotation) % 360. Returns DoesNotFit for
-// dimensions that do not match the rotated display and NotQoi for a stream
-// that is not a complete QOI image. The panel is not touched on failure.
+// rotation = (board compiled rotation + server rotation) % 360 (Sticky 180,
+// E1001 0). Returns DoesNotFit for dimensions that do not match the rotated
+// display and NotQoi for a stream that is not a complete QOI image. The panel
+// is not touched on failure.
 DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotation);
 
 // Rotates a raw 2bpp gray4 page frame (page orientation) into the panel

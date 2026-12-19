@@ -1,4 +1,5 @@
-// BQ27220 fuel gauge, BQ25616 charger state and SHT40 room sensor.
+// Board sensors: BQ27220 fuel gauge + BQ25616 charger state on Sticky; ADC
+// battery voltage with the E10xx curve on E1001; SHT4x room sensor on both.
 #pragma once
 
 #include "proto.h"

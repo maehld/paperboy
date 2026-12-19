@@ -33,19 +33,27 @@ Copied from `examples/esp-idf/components/` into `firmware/idf/components/`:
 | `components/debug_logging/Kconfig` | `examples/esp-idf/components/debug_logging/Kconfig` |
 | `components/debug_logging/include/app_debug_log.h` | `examples/esp-idf/components/debug_logging/include/app_debug_log.h` |
 
-The Seeed `button` component (Apache-2.0) and `pcf8563` component were not needed for this spike and are not vendored.
+The Seeed `button` component (Apache-2.0) and `pcf8563` component were not needed for this spike and are not vendored. The same vendored `seeed_epaper` component (especially `epaper_panel.c` gray4 plane conversion and `driver/uc8179.c`) is used unmodified for the E1001 UC8179 gray4 panel path.
 
 ### Borrowed/adapted functions in `src/`
 
 | File | Function/section | Source in Seeed repository | Change |
 |---|---|---|---|
-| `src/touch.cpp` | `scale_coordinate`, `transform_touch_coordinate` | `examples/esp-idf/dashboard/main/devices/sticky_touch.cpp` | Kept the formulas, adapted constants to `board.h`; called from the input polling task instead of a Seeed FreeRTOS touch task |
+| `src/touch.cpp` | `scale_coordinate`, `transform_touch_coordinate` | `examples/esp-idf/dashboard/main/devices/sticky_touch.cpp` | Kept the formulas, adapted constants to the board headers (`board_sticky.h` for Sticky); called from the input polling task instead of a Seeed FreeRTOS touch task |
 | `src/display.cpp` | `rotate_page_buffer_to_panel` 180-degree byte/pixel reversal, panel initialisation structure | `examples/esp-idf/dashboard/main/devices/sticky_display.cpp` (`reverse_pixel_order`, `rotate_framebuffer_180`, `initialize_display`) | Reused convention and pin/SPI configuration; added general 0/90/180/270 rotation and QOI/raw decode |
 | `src/board.cpp` | Power-latch preload, deep-sleep pin holds, wake button release check | `examples/esp-idf/dashboard/main/board/board.cpp`, `examples/esp-idf/dashboard/main/devices/sticky_power.cpp` | Added BQ25616 charge enable hold and GPIO4/5/6 EXT1 wake; removed SD/mic/IMU handling |
 | `src/board.cpp` | Buzzer LEDC pattern structure | `examples/esp-idf/dashboard/main/devices/sticky_buzzer.cpp` | Uses the Paperboy triple-tone 90/70 ms pattern at 2700 Hz |
 | `src/sensors.cpp` | BQ27220 reads | Uses the vendored `components/bq27220` public functions (`bq27220_probe`, `read_voltage_mv`, `read_current_ma`, `read_remaining_capacity_mah`, `read_state_of_charge`) | Applies the `sticky.yaml` /10 scaling for current and capacity |
 | `src/sensors.cpp` | SHT40 command 0xFD, CRC-8 and conversion | Same Sensorion formula as `sticky.yaml` and `examples/esp-idf/dashboard/main/devices/sticky_sht40.cpp` | Reimplemented against ESP-IDF `i2c_master` device handle |
-| `src/board.h` | Pin constants | `examples/esp-idf/dashboard/main/pin_config.h` | Renamed and documented; values match |
+| `src/board_sticky.h` | Pin constants | `examples/esp-idf/dashboard/main/pin_config.h` | Renamed and documented; values match |
+| `src/board_e1001.h`, `src/board.cpp` (E1001 branch), `src/sensors.cpp` (ADC battery) | E1001 pin map, battery divider curve, sleep parks | Hardware facts and behaviour from Paperboy's `firmware/esphome/e1001.yaml`, `firmware/esphome/README.md`, `docs/design/03-devices.md`; mic rail GPIO38 note from Tesserae `boards/seeed_reterminal_e1001.h` (behaviour reference only) | New own MIT code: board selection header, ADC averaging and E10xx curve, E1001 power/button/LED/buzzer/deep-sleep handling |
+| `src/board.cpp` (shared refactor), `src/display.cpp` (UC8179 selection), `src/sensors.cpp` (SHT4x/battery split), `src/touch.cpp` (no-touch stub) | Shared board selection for Sticky and E1001 | Paperboy own refactor of the spike firmware; no new third-party code | Sticky defaults unchanged; E1001 selected with `-DPAPERBOY_BOARD_E1001=1` |
+
+### E1001 behaviour references (no code copied)
+
+- Seeed Studio `OSHW-reTerminal-Sticky` component `seeed_epaper` (MIT, commit `53b67d8536bb187f5a456912ef1a6912155e01d3`) already supplies the unmodified UC8179 driver and gray4 plane builder listed above.
+- Tesserae device firmware (`dmellok/tesserae-device-firmware`, commit `0b75050`, AGPL-3.0) was read only as behaviour reference for E1001 board rails/sleep and panel notes. No AGPL code, LUT tables or waveform data were copied.
+- `formorer/uc8179_gray4_esphome` (the pinned ESPHome component used by `firmware/esphome/e1001.yaml`) was consulted only as a behaviour reference; no code was copied because the repository has no license file. The spike uses the vendored MIT Seeed UC8179 backend instead.
 
 ## Paperboy own code
 

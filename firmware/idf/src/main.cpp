@@ -270,8 +270,8 @@ void signal_alerts() {
     board_beep();
   }
   if (g_blink_pending) {
-    // The Sticky has no user LED in this firmware.
     g_blink_pending = false;
+    board_blink();
   }
 }
 
