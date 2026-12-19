@@ -151,7 +151,7 @@ func TestPageLogCountsCacheHitsAndMisses(t *testing.T) {
 	s := configServer(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.Start(ctx)
+	s.widgets.Start(ctx)
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
 	displayPage(t, s, dev)

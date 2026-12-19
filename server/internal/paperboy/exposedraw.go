@@ -335,6 +335,7 @@ func exposeCrop(src *image.Paletted, r image.Rectangle) *image.Paletted {
 type exposePreview struct {
 	img    image.Image
 	source string
+	used   uint64 // access order in the bounded saved-preview cache
 }
 
 // lastRenderedPage is lastRenderedPreview without the cache identity.
@@ -399,7 +400,7 @@ func (s *Server) lastRenderedPreview(profile, name, device string, footer bool, 
 	}
 	s.mu.Unlock()
 	if best == nil {
-		return exposePreview{}
+		return s.loadExposePreview(profile, name, levels)
 	}
 	palette := render.NewCanvas(1, 1, levels).Palette
 	source := ""

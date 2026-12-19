@@ -28,6 +28,7 @@ const (
 	firmwareDirName = "firmware"
 	cacheDirName    = "cache"
 	releasesDirName = "releases"
+	previewsDirName = "previews"
 	tmpDirName      = "tmp"
 )
 
@@ -50,6 +51,7 @@ type Layout struct {
 	MigrationsDir   string // state/migrations: snapshots of a migration
 	CacheDir        string
 	ReleasesDir     string // cache/releases/<train>
+	PreviewsDir     string // cache/previews/<display type>/<page>.png (ADR 0230)
 	TmpDir          string // cache/tmp: download staging
 }
 
@@ -74,6 +76,7 @@ func layoutOf(dir string) Layout {
 		MigrationsDir:   filepath.Join(state, migrationsName),
 		CacheDir:        cache,
 		ReleasesDir:     filepath.Join(cache, releasesDirName),
+		PreviewsDir:     filepath.Join(cache, previewsDirName),
 		TmpDir:          filepath.Join(cache, tmpDirName),
 	}
 }
@@ -101,6 +104,7 @@ func (c *Config) useDefaultLayout() {
 	fill(&c.MigrationsDir, l.MigrationsDir)
 	fill(&c.CacheDir, l.CacheDir)
 	fill(&c.ReleasesDir, l.ReleasesDir)
+	fill(&c.PreviewsDir, l.PreviewsDir)
 	fill(&c.TmpDir, l.TmpDir)
 }
 

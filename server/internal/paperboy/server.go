@@ -50,21 +50,26 @@ type Server struct {
 	virtual map[string]*deviceState
 	plans   *planLoader // device plans (ADR 0025)
 
-	rendered      map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
-	renderedHash  map[string]*renderedPage // content hash → render, for the page download
-	exposeThumbMu sync.Mutex
-	exposeThumbs  map[exposeThumbKey]exposeThumb // scaled previews for the expose view
-	hints         map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
-	logs          *logSeen                       // delivered device log entries (own lock)
-	firmware      *firmwareStore                 // OTA images (ADR 0043; own lock)
-	fwNotes       map[string]string              // device ID → last logged reason for withholding an update
-	pages         *pageLoader                    // pages by file, reloaded on change (own lock)
-	skipNotes     map[string]string              // "<profile>/<page>" → last logged reason for skipping it
-	qoiNotes      map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
-	pageKeyNotes  map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
-	unknownNotes  map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
-	widgets       *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
-	download      *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
+	rendered       map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
+	renderedHash   map[string]*renderedPage // content hash → render, for the page download
+	previewMu      sync.Mutex
+	previewClock   uint64                   // access order for the bounded preview cache
+	previews       map[string]exposePreview // "<profile>/<page>" → saved expose preview (ADR 0230)
+	previewWriteMu sync.Mutex
+	previewsDir    string // cache/previews, empty without an instance directory
+	exposeThumbMu  sync.Mutex
+	exposeThumbs   map[exposeThumbKey]exposeThumb // scaled previews for the expose view
+	hints          map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
+	logs           *logSeen                       // delivered device log entries (own lock)
+	firmware       *firmwareStore                 // OTA images (ADR 0043; own lock)
+	fwNotes        map[string]string              // device ID → last logged reason for withholding an update
+	pages          *pageLoader                    // pages by file, reloaded on change (own lock)
+	skipNotes      map[string]string              // "<profile>/<page>" → last logged reason for skipping it
+	qoiNotes       map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
+	pageKeyNotes   map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
+	unknownNotes   map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
+	widgets        *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
+	download       *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
 
 	// Runtime numbers of the operator page (ADR 0104): the named timings of
 	// the device handlers, when the server started, and the CPU gauges that
@@ -122,7 +127,8 @@ func New(cfg *Config) (*Server, error) {
 		widgets:    &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
 		devicesDir: devicesDir, now: time.Now, state: state, virtual: map[string]*deviceState{},
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},
-		renderedHash: map[string]*renderedPage{}, hints: map[string]hintPage{},
+		renderedHash: map[string]*renderedPage{}, previews: map[string]exposePreview{},
+		previewsDir: cfg.PreviewsDir, hints: map[string]hintPage{},
 		logs: newLogSeen(), fwNotes: map[string]string{}, pages: newPageLoader(), skipNotes: map[string]string{},
 		started: time.Now(), stats: stats.NewRegistry(), pluginCPU: map[int]*stats.Gauge{},
 		warmPages: map[string]time.Time{}, warmed: map[string]warmMark{}}
@@ -159,6 +165,7 @@ func (s *Server) Start(ctx context.Context) {
 	go s.configLoop(ctx)
 	go s.downloadLoop(ctx)
 	go s.warmLoop(ctx)
+	go s.warmExposePreviews(ctx)
 }
 
 // route is one entry of a handler table: the method and path pattern of an
