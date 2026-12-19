@@ -3,9 +3,9 @@
 - Branch: `spike/idf-sticky` (not for `main` as is)
 - Date: 2026-12-19
 - Follows: the deferred broad spike in issue #135, limited to the reTerminal Sticky
-- Status: hardware bring-up, measurements, OTA rollback and an 11-hour battery run
-  are complete on one Sticky. The partial-update experiment and the final verdict are
-  open.
+- Status: hardware bring-up, measurements, OTA rollback, an 11-hour battery run and
+  the partial-overlay implementation are complete on one Sticky. The partial hardware
+  measurement and the final verdict are open.
 
 ## Question
 
@@ -72,13 +72,13 @@ compile with the pin in `platformio.ini`:
 
 | Environment | RAM | Flash image | Result |
 |---|---|---|---|
-| `sticky` | 41,212 B (12.6 %) | 1,142,865 B | builds |
-| `sticky-raw` | 41,212 B (12.6 %) | 1,141,941 B | builds |
-| `sticky-selftest` | 18,472 B (5.6 %) | 361,897 B | builds |
-| `sticky-broken` | 17,600 B (5.4 %) | 231,697 B | builds |
+| `sticky` | 41,572 B (12.7 %) | 1,151,545 B | builds |
+| `sticky-raw` | 41,572 B (12.7 %) | 1,150,997 B | builds |
+| `sticky-selftest` | 18,800 B (5.7 %) | 362,213 B | builds |
+| `sticky-broken` | 17,920 B (5.5 %) | 231,793 B | builds |
 
-The firmware sources under `src/` total 4,124 lines; the vendored Seeed
-driver and header files are 5,350 lines and are not maintained by Paperboy.
+The firmware sources under `src/` total 4,578 lines; the vendored Seeed
+driver and header files are 5,373 lines and are not maintained by Paperboy.
 
 ### Server change on the same spike branch
 
@@ -102,8 +102,9 @@ cover the frame path and refresh timing on the same plan.
   `https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky.git`, commit
   `53b67d8536bb187f5a456912ef1a6912155e01d3`, MIT licence. The vendored files are the
   `seeed_epaper`, `gt911`, `bq27220` and `debug_logging` components under
-  `firmware/idf/components/`. Their files stay unchanged. The MIT licence text is in
-  `firmware/idf/THIRD_PARTY.md`.
+  `firmware/idf/components/`. One documented local change fixes the software
+  framebuffer coordinates in `epaper_panel.c` per controller model. The MIT licence
+  text is in `firmware/idf/THIRD_PARTY.md`.
 - Adapted functions and their source files are listed in
   `firmware/idf/THIRD_PARTY.md`: display rotation and panel init from
   `sticky_display.cpp`, touch transform from `sticky_touch.cpp`, power and buzzer
@@ -148,8 +149,9 @@ source and licence itself.
 
 ## Reuse across the four display types
 
-The Sticky spike has 4,124 own lines. These estimates come from the current source;
-they are not a refactored layout.
+The Sticky spike has 4,578 own lines after the partial path. The reuse table was
+estimated on the 4,124-line base before it; the estimates are not a refactored
+layout.
 
 | Part | Lines | Sticky/E1001/E1003 | LCD2004 |
 |---|---:|---:|---:|
@@ -202,7 +204,7 @@ difference.
 | — paint | 2.0 s | 1.46–1.47 s | own panel refresh only |
 | Unchanged page | no download, no paint | no download, no paint | `timing unchanged`, 5–7 ms |
 | Gray ramp | clean four levels | clean four levels | operator visual check, no dither |
-| Ghosting and partial update | full refresh; partial not used for pages | full refresh; partial not implemented yet | selftest full passes |
+| Ghosting and partial update | full refresh; partial not used for pages | mono partial overlay path built; hardware check open | full gray4 pages keep old path |
 | Buttons: wake, hold, IDs, retry | works | works | all three wake roles, expose and page keys; no retry fault test |
 | Touch: tap, swipe, transform | works | works | taps, tile selection, swipe left and right |
 | Battery and sensors | BQ27220, STAT, SHT40 | BQ27220, STAT, SHT40 | 21.97 °C, 41.6 %, charging and idle verified |
@@ -212,9 +214,9 @@ difference.
 | Battery rate | pending | ~2.4 mAh/h, ~7–8 %/day | full redraw every ~4:57, rough estimate |
 | OTA good update | about 16 s | about 20 s | without USB, logs `ok` |
 | OTA broken rollback and next `log` | untested | verified | 3 attempts, each logged `failed`, then withheld |
-| Binary and free heap | 1,090,107 B app | 1,142,865 B app, 41,212 B static RAM | own is +4.8 % flash |
+| Binary and free heap | 1,090,107 B app | 1,151,545 B app, 41,572 B static RAM | own is +5.6 % flash |
 | Build time and toolchain weight | not re-measured | 105–118 s per env, 13–31 s incremental | toolchain cache 5.8 GB vs 1.9 GB |
-| Lines of firmware code | 3,076 (YAML/C++) | 4,124 own + 122 config + 5,350 vendor | raw line counts |
+| Lines of firmware code | 3,076 (YAML/C++) | 4,578 own + 122 config + 5,373 vendor | raw line counts |
 
 ## Hardware runs and open checks
 
@@ -231,8 +233,9 @@ Completed on one Sticky with the test instance on `10.1.1.2:8091` and plan `spik
 
 Open before the final verdict:
 
-1. **Partial update experiment:** implement and measure the partial path next. Tesserae
-   reports ~250–320 ms for short LUT pulses and ~620 ms for the native partial.
+1. **Partial update measurement:** the mono overlay/patch path is implemented and
+   reviewed. Measure its latency, ghosting and edges on real hardware next. Tesserae
+   reports ~250–320 ms for short LUT pulses and ~620 ms for native partials.
 2. **ESPHome same-page baseline:** flash ESPHome after the partial experiment and
    record its timing on the same three pages and plan.
 3. **Deep-sleep current:** measure with a meter if one becomes available.
@@ -245,8 +248,9 @@ Open before the final verdict:
 The operator rejects staying on ESPHome. The working direction is an own ESP-IDF
 firmware family. The Sticky spike proves the core path, OTA rollback, input, sensors
 and sleep work on real hardware. Raw frames reduce the image step but change the
-full wake only by ~0.2–0.5 s. Partial updates can cut an expose selection from the
-1.46 s gray4 refresh to ~0.25–0.65 s, according to Tesserae's measurements.
+full wake only by ~0.2–0.5 s. The mono partial overlay path is implemented for the
+expose view. Its hardware latency and quality are the next measurement. Tesserae's
+measurements suggest ~0.25–0.65 s instead of the 1.46 s gray4 refresh.
 
 Reuse makes the family practical. The shared core is ~45–55 % today and ~60–70 % of
 app code across the three image displays after a board and driver split. E1001 comes
@@ -260,9 +264,12 @@ Improv, device settings, signed OTA and CI. The partial experiment comes first.
 
 ## Open points
 
-- **Partial updates:** the spike uses full gray4 refresh only. Add the Seeed partial
-  path first and measure it on the real panel. A fast LUT pulse needs an independent
-  implementation and licence review.
+- **Partial updates:** the mono overlay path uses the Seeed partial refresh and needs
+  a hardware run. A fast LUT pulse needs an independent implementation and licence
+  review. Normal pages still use full gray4 refresh.
+- **Started family work:** the E1001 (#759) and E1003 (#760) spikes have compiling
+  ports on `spike/idf-e1001` and `spike/idf-e1003`. Both have only build checks and
+  no hardware verification.
 - **Ghosting:** define a hygiene rule after N partial updates. Tesserae uses 8 for
   E1003 rectangles and full refreshes after its partial counter. Measure Sticky too.
 - **Touch wake:** Tesserae bit-bangs GT911 in an RTC wake stub to catch quick taps.
