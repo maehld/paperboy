@@ -145,7 +145,7 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
   t += "URL: " + (base.empty() ? std::string("(NOT SET)") : base) + "\n";
   t += "MAC: " + mac + "\n\n";
   t += "SERIAL 115200 UART0:\n";
-  t += " WIFI <SSID> <PASSWORD>\n";
+  t += " WIFI \"SSID\" \"PASSWORD\"\n";
   t += " URL <PAPERBOY-URL>\n";
   t += " SHOW\n CLEAR\n";
   return t;

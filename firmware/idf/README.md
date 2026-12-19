@@ -59,11 +59,13 @@ All pins and geometry live in `src/board.h`:
 Provisioning is deliberately serial-only during the spike: no captive portal, no Improv, no web UI. Open the UART0 monitor at 115200 baud and type one command per line:
 
 ```text
-wifi <ssid> <password>    save Wi-Fi credentials (SSID has no space; password is the rest of the line)
+wifi <ssid> <password>    save Wi-Fi credentials; quote values with spaces, e.g. wifi "My WLAN" "secret"
 url <paperboy-url>        save the Paperboy base URL, e.g. url http://10.1.1.2:8090
 show                      print stored SSID, password, URL and device key
 clear                     erase Wi-Fi, URL and device key
 ```
+
+Quotes around the SSID allow spaces in the network name. Quotes around the password are optional unless the password itself needs them; an unquoted password takes the rest of the line. `\"` and `\\` escape a quote or backslash inside quoted values.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`, `key`, `session`). The device key is not typed by hand: `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes the next cycle register again; a configured display gets its key back for the same MAC after pairing if needed.
 

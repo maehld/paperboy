@@ -71,12 +71,12 @@ compile with the pin in `platformio.ini`:
 
 | Environment | RAM | Flash image | Result |
 |---|---|---|---|
-| `sticky` | 41,212 B (12.6 %) | 1,142,113 B | builds |
-| `sticky-raw` | 41,212 B (12.6 %) | 1,141,205 B | builds |
-| `sticky-selftest` | 18,472 B (5.6 %) | 361,509 B | builds |
+| `sticky` | 41,212 B (12.6 %) | 1,142,525 B | builds |
+| `sticky-raw` | 41,212 B (12.6 %) | 1,141,613 B | builds |
+| `sticky-selftest` | 18,472 B (5.6 %) | 361,897 B | builds |
 | `sticky-broken` | 17,600 B (5.4 %) | 231,697 B | builds |
 
-The firmware sources under `src/` total 4,019 lines; the vendored Seeed
+The firmware sources under `src/` total 4,070 lines; the vendored Seeed
 driver and header files are 5,350 lines and are not maintained by Paperboy.
 
 ### Server change on the same spike branch
@@ -147,7 +147,7 @@ Compare the total or read both boundaries with this difference in mind.
 | OTA broken rollback and next `log` | untested | pending | `sticky-broken` then good image |
 | Binary and free heap | ESPHome app | 1.14 MB app, RAM table above | boot log and `idf.py size` |
 | Build time and toolchain weight in CI | ESPHome + ESP-IDF | pending | measure cold and warm builds |
-| Lines of firmware code | about 2.1 k | 4,019 plus 5,350 vendor lines | maintenance cost |
+| Lines of firmware code | about 2.1 k | 4,070 plus 5,350 vendor lines | maintenance cost |
 
 ## Hardware checks still open
 

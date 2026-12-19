@@ -76,10 +76,46 @@ bool nvs_write(const char *key, const std::string &value) {
   return true;
 }
 
+// Reads one Wi-Fi argument: a quoted string may contain spaces; an unquoted
+// value ends at the next whitespace.
+bool read_wifi_token(const std::string &s, size_t &pos, std::string &out) {
+  out.clear();
+  while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) {
+    pos++;
+  }
+  if (pos >= s.size()) {
+    return false;
+  }
+  if (s[pos] == '"') {
+    pos++;
+    bool closed = false;
+    while (pos < s.size()) {
+      const char c = s[pos++];
+      if (c == '\\' && pos < s.size()) {
+        out += s[pos++];
+        continue;
+      }
+      if (c == '"') {
+        closed = true;
+        break;
+      }
+      out += c;
+    }
+    if (!closed) {
+      return false;
+    }
+  } else {
+    while (pos < s.size() && s[pos] != ' ' && s[pos] != '\t') {
+      out += s[pos++];
+    }
+  }
+  return !out.empty();
+}
+
 void print_usage() {
   printf(
       "commands:\n"
-      "  wifi <ssid> <password>  save Wi-Fi credentials\n"
+      "  wifi <ssid> <password>  save Wi-Fi credentials (quote values with spaces)\n"
       "  url <paperboy-url>      save the Paperboy base URL\n"
       "  show                    show the stored settings\n"
       "  clear                   erase Wi-Fi, URL and device key\n");
@@ -111,15 +147,30 @@ bool handle_line(const std::string &raw) {
     return true;
   }
   if (line.rfind("wifi ", 0) == 0) {
-    std::string rest = trim(line.substr(5));
-    const size_t sep = rest.find(' ');
-    if (sep == std::string::npos) {
+    const std::string rest = trim(line.substr(5));
+    std::string ssid, pass;
+    size_t pos = 0;
+    if (!read_wifi_token(rest, pos, ssid)) {
       printf("usage: wifi <ssid> <password>\n");
       fflush(stdout);
       return false;
     }
-    std::string ssid = rest.substr(0, sep);
-    std::string pass = trim(rest.substr(sep + 1));
+    const std::string remainder = trim(rest.substr(pos));
+    if (remainder.empty()) {
+      printf("usage: wifi <ssid> <password>\n");
+      fflush(stdout);
+      return false;
+    }
+    if (remainder.front() == '"') {
+      size_t pass_pos = 0;
+      if (!read_wifi_token(remainder, pass_pos, pass) || !trim(remainder.substr(pass_pos)).empty()) {
+        printf("usage: wifi <ssid> <password>\n");
+        fflush(stdout);
+        return false;
+      }
+    } else {
+      pass = remainder;
+    }
     if (ssid.empty() || pass.empty()) {
       printf("usage: wifi <ssid> <password>\n");
       fflush(stdout);
