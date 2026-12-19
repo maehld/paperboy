@@ -31,6 +31,9 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 	labels := selectedDirectionLabels(w)
 
 	rawStop := strings.TrimSpace(w.Arg().String("stop", ""))
+	if len(labels) > 0 && rawStop == "" {
+		return nextSelection{}, fmt.Errorf("direction: select a stop first")
+	}
 	var views []*stopView
 	var explicit *stopView
 	if rawStop != "" {

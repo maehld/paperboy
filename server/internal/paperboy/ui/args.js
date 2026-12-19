@@ -11,6 +11,21 @@
     return (arg && arg.enum_labels && arg.enum_labels[key]) || key;
   }
 
+  // argChoices returns the allowed values of an argument. An argument with
+  // depends_on and enum_by takes its choices from the sibling argument's
+  // current value (or its declared default). A missing entry means no choices,
+  // not every value.
+  function argChoices(arg, cell, args) {
+    if (arg && arg.enum_by && arg.depends_on) {
+      let value = cell.args ? cell.args[arg.depends_on] : undefined;
+      if (value === undefined && args[arg.depends_on]) value = args[arg.depends_on].default;
+      if (value === undefined || value === null) return [];
+      const list = arg.enum_by[String(value)];
+      return Array.isArray(list) ? list : [];
+    }
+    return Array.isArray(arg && arg.enum) ? arg.enum : [];
+  }
+
   function jsonOrString(s) {
     try {
       return JSON.parse(s);
@@ -100,9 +115,21 @@
     const rebuild = !!(opts && opts.rebuild);
     const change = (opts && opts.change) || (() => {});
     const rerender = (opts && opts.rerender) || (() => {});
-    const argChanged = () => { if (rebuild) rerender(); };
     c.args = c.args || {};
+    // A dependent argument follows the field it depends on.
+    const isDependency = (name) => Object.keys(args).some((key) => args[key] && args[key].depends_on === name);
+    const argChanged = (name) => { if (rebuild || isDependency(name)) rerender(); };
     const names = Object.keys(args).sort();
+    for (const name of [...names]) {
+      const dep = args[name] && args[name].depends_on;
+      if (!dep || !args[dep]) continue;
+      const from = names.indexOf(name);
+      const to = names.indexOf(dep);
+      if (from >= 0 && to >= 0 && from < to) {
+        names.splice(from, 1);
+        names.splice(names.indexOf(dep) + 1, 0, name);
+      }
+    }
     if (names.length && !(opts && opts.heading === false)) {
       const h = document.createElement('h4');
       h.textContent = (opts && opts.heading) || 'Arguments';
@@ -117,6 +144,9 @@
       label.textContent = name + (arg.required ? ' *' : '');
       wrap.appendChild(label);
       const current = c.args[name];
+      const dynamic = !!(arg.enum_by && arg.depends_on);
+      const choices = argChoices(arg, c, args);
+      const constrained = dynamic || (Array.isArray(arg.enum) && arg.enum.length > 0);
       let control;
       if (arg.type === 'bool') {
         control = document.createElement('input');
@@ -124,122 +154,131 @@
         control.checked = current === undefined ? arg.default === true : current === true;
         control.addEventListener('change', () => {
           setArg(c, name, control.checked, arg, change);
-          argChanged();
+          argChanged(name);
         });
-      } else if (Array.isArray(arg.enum) && arg.enum.length && arg.type !== 'list') {
-        control = document.createElement('select');
-        const none = document.createElement('option');
-        none.value = '';
-        // An argument may label its empty value, e.g. the device that shows
-        // the page (ADR 0123).
-        none.textContent = enumLabel(arg, '') ||
-          (arg.default === undefined || arg.default === null ? 'default' : 'default (' + arg.default + ')');
-        control.appendChild(none);
-        for (const value of arg.enum) {
-          const option = document.createElement('option');
-          option.value = String(value);
-          option.textContent = enumLabel(arg, value);
-          control.appendChild(option);
-        }
-        // A stored value that is no longer configured stays visible, so the
-        // select does not show the empty value for a page that names it.
-        const stored = current === undefined || current === null ? '' : String(current);
-        if (stored !== '' && !arg.enum.some((v) => String(v) === stored)) {
-          const option = document.createElement('option');
-          option.value = stored;
-          option.textContent = stored + ' (not configured)';
-          control.appendChild(option);
-        }
-        control.value = stored;
-        control.addEventListener('change', () => {
-          if (control.value === '') setArg(c, name, '', arg, change);
-          else {
-            const chosen = arg.enum.find((v) => String(v) === control.value);
-            c.args[name] = chosen === undefined ? control.value : chosen;
-            change();
+      } else if (constrained) {
+        if (arg.type !== 'list') {
+          control = document.createElement('select');
+          const none = document.createElement('option');
+          none.value = '';
+          // An argument may label its empty value, e.g. the device that shows
+          // the page (ADR 0123).
+          none.textContent = enumLabel(arg, '') ||
+            (arg.default === undefined || arg.default === null ? 'default' : 'default (' + arg.default + ')');
+          control.appendChild(none);
+          for (const value of choices) {
+            const option = document.createElement('option');
+            option.value = String(value);
+            option.textContent = enumLabel(arg, value);
+            control.appendChild(option);
           }
-          argChanged();
-        });
-      } else if (arg.type === 'list' && Array.isArray(arg.enum) && arg.enum.length) {
-        // A list with a fixed set: one check box per value in two columns,
-        // with a select all/none bar when the list is long enough to need it.
-        control = document.createElement('div');
-        control.className = 'checks';
-        control.setAttribute('role', 'group');
-        control.setAttribute('aria-label', name);
-        const chosen = (Array.isArray(current) ? current : Array.isArray(arg.default) ? arg.default : []).map(String);
-        // A stored value that is no longer configured keeps its box, so the
-        // page does not lose it unnoticed (ADR 0123).
-        const choices = arg.enum.map(String);
-        for (const value of chosen) {
-          if (value !== '' && !choices.includes(value)) choices.push(value);
-        }
-        const grid = document.createElement('div');
-        grid.className = 'checks-grid';
-        const boxes = [];
-        let count = null;
-        for (const value of choices) {
-          const item = document.createElement('label');
-          item.className = 'check';
-          const box2 = document.createElement('input');
-          box2.type = 'checkbox';
-          box2.value = String(value);
-          box2.checked = chosen.includes(String(value));
-          const text = document.createElement('span');
-          text.textContent = enumLabel(arg, value);
-          if (!arg.enum.some((v) => String(v) === String(value))) text.textContent += ' (not configured)';
-          text.title = String(value);
-          item.append(box2, text);
-          grid.appendChild(item);
-          boxes.push(box2);
-        }
-        const pick = () => {
-          const picked = boxes.filter((i) => i.checked).map((i) => i.value);
-          if (count) count.textContent = picked.length + ' of ' + boxes.length;
-          // An empty pick stays an empty list when the arg has a default, so
-          // "None" means none and not "show the defaults again".
-          if (picked.length === 0 && Array.isArray(arg.default)) {
-            c.args[name] = [];
-            change();
-            argChanged();
-            return;
+          // A stored value that is no longer configured stays visible, so the
+          // select does not show the empty value for a page that names it.
+          const stored = current === undefined || current === null ? '' : String(current);
+          if (stored !== '' && !choices.some((v) => String(v) === stored)) {
+            const option = document.createElement('option');
+            option.value = stored;
+            option.textContent = stored + (dynamic ? ' (not available)' : ' (not configured)');
+            control.appendChild(option);
           }
-          setArg(c, name, picked, arg, change);
-          argChanged();
-        };
-        if (choices.length > 3) {
-          const bar = document.createElement('div');
-          bar.className = 'checks-bar';
-          count = document.createElement('span');
-          count.className = 'checks-count';
-          count.textContent = chosen.length + ' of ' + choices.length;
-          const actions = document.createElement('span');
-          actions.className = 'checks-actions';
-          for (const [label, title, on] of [['All', 'Select all values', true], ['None', 'Clear the selection', false]]) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = label;
-            button.title = title;
-            button.addEventListener('click', () => {
-              for (const box2 of boxes) box2.checked = on;
-              pick();
-            });
-            actions.appendChild(button);
+          control.value = stored;
+          control.addEventListener('change', () => {
+            if (control.value === '') setArg(c, name, '', arg, change);
+            else {
+              const chosen = choices.find((v) => String(v) === control.value);
+              c.args[name] = chosen === undefined ? control.value : chosen;
+              change();
+            }
+            argChanged(name);
+          });
+        } else {
+          // A list with a fixed or dependent set: one check box per value in
+          // two columns, with a select all/none bar when the list is long
+          // enough to need it.
+          control = document.createElement('div');
+          control.className = 'checks';
+          control.setAttribute('role', 'group');
+          control.setAttribute('aria-label', name);
+          const chosen = (Array.isArray(current) ? current : Array.isArray(arg.default) ? arg.default : []).map(String);
+          // A stored value that is no longer configured keeps its box, so the
+          // page does not lose it unnoticed (ADR 0123).
+          const baseChoices = choices.map(String);
+          const list = baseChoices.slice();
+          for (const value of chosen) {
+            if (value !== '' && !list.includes(value)) list.push(value);
           }
-          bar.append(count, actions);
-          control.appendChild(bar);
+          const grid = document.createElement('div');
+          grid.className = 'checks-grid';
+          const boxes = [];
+          let count = null;
+          for (const value of list) {
+            const item = document.createElement('label');
+            item.className = 'check';
+            const box2 = document.createElement('input');
+            box2.type = 'checkbox';
+            box2.value = String(value);
+            box2.checked = chosen.includes(String(value));
+            const text = document.createElement('span');
+            text.textContent = enumLabel(arg, value);
+            if (!baseChoices.includes(String(value))) {
+              text.textContent += dynamic ? ' (not available)' : ' (not configured)';
+            }
+            text.title = String(value);
+            item.append(box2, text);
+            grid.appendChild(item);
+            boxes.push(box2);
+          }
+          const pick = () => {
+            const picked = boxes.filter((i) => i.checked).map((i) => i.value);
+            if (count) count.textContent = picked.length + ' of ' + boxes.length;
+            // An empty pick stays an empty list when the arg has a default, so
+            // "None" means none and not "show the defaults again".
+            if (picked.length === 0 && Array.isArray(arg.default)) {
+              c.args[name] = [];
+              change();
+              argChanged(name);
+              return;
+            }
+            setArg(c, name, picked, arg, change);
+            argChanged(name);
+          };
+          if (list.length > 3) {
+            const bar = document.createElement('div');
+            bar.className = 'checks-bar';
+            count = document.createElement('span');
+            count.className = 'checks-count';
+            count.textContent = chosen.length + ' of ' + list.length;
+            const actions = document.createElement('span');
+            actions.className = 'checks-actions';
+            for (const [label, title, on] of [['All', 'Select all values', true], ['None', 'Clear the selection', false]]) {
+              const button = document.createElement('button');
+              button.type = 'button';
+              button.textContent = label;
+              button.title = title;
+              button.addEventListener('click', () => {
+                for (const box2 of boxes) box2.checked = on;
+                pick();
+              });
+              actions.appendChild(button);
+            }
+            bar.append(count, actions);
+            control.appendChild(bar);
+          }
+          control.appendChild(grid);
+          // No checked box means the device that shows the page; the plugin's
+          // label for the empty value says so (ADR 0123).
+          if (arg.enum_labels && arg.enum_labels['']) {
+            const note = document.createElement('span');
+            note.className = 'desc';
+            note.textContent = 'none: ' + arg.enum_labels[''];
+            control.appendChild(note);
+          }
+          for (const box2 of boxes) box2.addEventListener('change', pick);
         }
-        control.appendChild(grid);
-        // No checked box means the device that shows the page; the plugin's
-        // label for the empty value says so (ADR 0123).
-        if (arg.enum_labels && arg.enum_labels['']) {
-          const note = document.createElement('span');
-          note.className = 'desc';
-          note.textContent = 'none: ' + arg.enum_labels[''];
-          control.appendChild(note);
-        }
-        for (const box2 of boxes) box2.addEventListener('change', pick);
       } else {
+        control = null;
+      }
+      if (!control) {
         control = document.createElement('input');
         control.type = 'text';
         control.autocomplete = 'off';
@@ -247,7 +286,7 @@
         if (Array.isArray(current)) control.value = current.join(', ');
         else if (current !== undefined) control.value = String(current);
         control.addEventListener('input', () => setArg(c, name, control.value, arg, change));
-        if (rebuild) control.addEventListener('change', argChanged);
+        if (rebuild || isDependency(name)) control.addEventListener('change', () => argChanged(name));
       }
       wrap.appendChild(control);
       if (arg.description) {
@@ -263,5 +302,5 @@
     if (opts && opts.known === true) renderUnknown(box, c, args, change, rerender);
   }
 
-  window.pbArgs = { render: render, argValue: argValue, setArg: setArg, enumLabel: enumLabel, jsonOrString: jsonOrString };
+  window.pbArgs = { render: render, argValue: argValue, setArg: setArg, enumLabel: enumLabel, argChoices: argChoices, jsonOrString: jsonOrString };
 })();

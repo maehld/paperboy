@@ -161,7 +161,7 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 		t.Errorf("locality arg = %+v", loc)
 	}
 	dir := list.Args["direction"]
-	if dir.Type != "list" || dir.Default != nil {
+	if dir.Type != "list" || dir.Default != nil || dir.DependsOn != "stop" {
 		t.Errorf("direction arg = %+v", dir)
 	}
 	via := list.Args["via"]
@@ -203,7 +203,7 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 
 func TestGroupsRender(t *testing.T) {
 	p, req, _ := configured(t, plugin.Values{}, "dm_directions.json")
-	dirs := p.directionLabelsLocked()
+	_, dirs := p.directionChoices()
 	if len(dirs) == 0 {
 		t.Fatal("no direction labels")
 	}

@@ -151,8 +151,67 @@ func TestEnums(t *testing.T) {
 	}
 }
 
+func TestDependentEnums(t *testing.T) {
+	known := map[string]Arg{
+		"stop": {Type: "string", Default: "A", Enum: []any{"A", "B"}},
+		"direction": {Type: "list", DependsOn: "stop",
+			Enum: []any{"a1", "a2", "b1"},
+			EnumBy: map[string][]any{
+				"A": {"a1", "a2"},
+				"B": {"b1"},
+			}},
+	}
+	for _, ok := range []Values{
+		{},
+		{"stop": "A"},
+		{"direction": []any{"a1", "a2"}},
+		{"stop": "B", "direction": []any{"b1"}},
+		{"direction": []any{}},
+		{"stop": "B", "direction": []any{}},
+	} {
+		if err := ok.CheckEnums(known); err != nil {
+			t.Errorf("%v: %v", ok, err)
+		}
+	}
+	for _, bad := range []Values{
+		{"direction": []any{"b1"}},
+		{"stop": "B", "direction": []any{"a1"}},
+		{"stop": "A", "direction": []any{"missing"}},
+	} {
+		if err := bad.CheckEnums(known); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+	// A dependency without a default and without a value has no choices.
+	noDefault := map[string]Arg{
+		"stop": {Type: "string"},
+		"direction": {Type: "list", DependsOn: "stop",
+			EnumBy: map[string][]any{"A": {"a1"}}},
+	}
+	if err := (Values{"direction": []any{"a1"}}).CheckEnums(noDefault); err == nil {
+		t.Error("a direction without a selected stop was accepted")
+	}
+	m := Handle(&dependentEnumHandler{}, &Request{Action: ActionRender, Levels: 2, Widgets: []WidgetRequest{
+		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"stop": "B", "direction": []any{"a1"}}},
+		{Widget: "w", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}, Args: map[string]any{"stop": "B", "direction": []any{"b1"}}},
+	}})
+	if len(m.Widgets) != 2 || m.Widgets[0].Error == "" || m.Widgets[1].Error != "" {
+		t.Errorf("handle dependent enums: %+v", m)
+	}
+}
+
+type dependentEnumHandler struct{ testHandler }
+
+func (dependentEnumHandler) Describe() Description {
+	return Description{Widgets: []WidgetInfo{{Widget: "w", Args: map[string]Arg{
+		"stop": {Type: "string", Default: "A", Enum: []any{"A", "B"}},
+		"direction": {Type: "list", DependsOn: "stop", Enum: []any{"a1", "b1"},
+			EnumBy: map[string][]any{"A": {"a1"}, "B": {"b1"}}},
+	}}}}
+}
+
 func TestVersion(t *testing.T) {
-	if Version != 13 {
+	if Version != 14 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }

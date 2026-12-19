@@ -68,7 +68,9 @@ does not force a row count or a size; the list lays out the entries it shows.
 The former `count` is now `limit`.
 
 The arg `direction` is a multi-select list of direction labels. It selects
-platform groups of the stop. An empty value shows all directions. The label of
+platform groups of the selected `stop`. The editor offers only the directions
+of that stop ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)).
+An empty value shows all directions. The label of
 a group is the farthest configured stop that the group's routes pass.
 Short-turners on the same platform inherit the label. Without a passed
 configured stop, the farthest EFA terminus names the group. A single platform
@@ -145,19 +147,19 @@ The arguments:
 | `header` | Show the stop name above the hero |
 | `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and the clock time from one hour on; `minutes` shows relative minutes only; `clock` shows the clock time only. A cancelled departure shows its clock time |
 | `locality` | Format the destination, via stops and header like the list |
-| `direction` | Optional multi-select list of direction labels; empty shows all directions |
+| `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
 | `via` | Configured via stops named in the details when the chosen departure passes them |
 
-Without `stop`, the `direction` filter applies to every configured stop. With
-`stop`, it applies to that stop. Passed via stops follow the destination. The
-departure delay and the platform follow. A cancelled departure keeps the
-`Ausfall` note.
+With `stop`, the `direction` filter applies to that stop. Without `stop` there
+are no direction choices, and a direction is an error. Passed via stops follow
+the destination. The departure delay and the platform follow. A cancelled
+departure keeps the `Ausfall` note.
 
 ## Values
 
 A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, direction and format like the widget's arguments. The `departures` and `next` values also take `via`, the configured stops for the route detail. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more direction labels. `time` and `locality` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
 
-The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure.
+The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure. The direction choices follow the selected stop like the widgets.
 
 | Value | Type | Meaning |
 |---|---|---|
@@ -176,6 +178,6 @@ EFA has no separate direction field. The plugin requests the complete stop
 sequence (`includeCompleteStopSeq=1`) with every departure. It groups the
 departures by platform and labels each group from the configured stop pool
 ([ADR 0228](../adr/0228-departures-use-the-configured-stop-pool.md)). The
-`direction` argument selects platform groups.
+`direction` argument selects platform groups of the selected stop.
 
 The Westfalenfahrplan publishes no terms of use for this interface. Keep the refresh moderate and check the terms of any other installation you point it at.
