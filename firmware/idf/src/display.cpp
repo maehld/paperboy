@@ -26,8 +26,16 @@ spi_device_handle_t g_spi = nullptr;
 bool g_spi_bus_initialized = false;
 uint8_t *g_panel_buf = nullptr;
 uint8_t *g_work_buf = nullptr;
+uint8_t *g_mono_buf = nullptr;
 float g_temperature_c = NAN;
 bool g_temperature_valid = false;
+int g_mono_partials = 0;
+bool g_mono_full_ready = false;
+bool g_mono_dirty_valid = false;
+int g_mono_dirty_x = 0;
+int g_mono_dirty_y = 0;
+int g_mono_dirty_w = 0;
+int g_mono_dirty_h = 0;
 
 int normalize_rotation(int rotation) {
   rotation = ((rotation % 360) + 360) % 360;
@@ -78,6 +86,67 @@ inline void set_panel_pixel(uint8_t *panel, int dx, int dy, uint8_t level) {
   panel[index] = static_cast<uint8_t>((panel[index] & ~(0x03U << shift)) | ((level & 0x03U) << shift));
 }
 
+inline void set_mono_pixel(uint8_t *mono, int dx, int dy, bool white) {
+  if (dx < 0 || dy < 0 || dx >= BOARD_WIDTH || dy >= BOARD_HEIGHT) {
+    return;
+  }
+  const size_t index = static_cast<size_t>(dy) * BOARD_MONO_STRIDE + (dx >> 3);
+  const uint8_t mask = static_cast<uint8_t>(0x80U >> (dx & 7));
+  if (white) {
+    mono[index] |= mask;
+  } else {
+    mono[index] = static_cast<uint8_t>(mono[index] & ~mask);
+  }
+}
+
+inline bool mono_pixel_white(const uint8_t *mono, int x, int y) {
+  const size_t index = static_cast<size_t>(y) * BOARD_MONO_STRIDE + (x >> 3);
+  return (mono[index] & static_cast<uint8_t>(0x80U >> (x & 7))) != 0;
+}
+
+void include_mono_dirty_rect(int page_x, int page_y, int page_w, int page_h, int expected_w, int expected_h,
+                             int rotation) {
+  const int xs[2] = {page_x, page_x + page_w - 1};
+  const int ys[2] = {page_y, page_y + page_h - 1};
+  int min_x = BOARD_WIDTH;
+  int min_y = BOARD_HEIGHT;
+  int max_x = -1;
+  int max_y = -1;
+  for (int ix = 0; ix < 2; ix++) {
+    for (int iy = 0; iy < 2; iy++) {
+      int dx = 0, dy = 0;
+      map_rotated(xs[ix], ys[iy], expected_w, expected_h, rotation, dx, dy);
+      min_x = std::min(min_x, dx);
+      min_y = std::min(min_y, dy);
+      max_x = std::max(max_x, dx);
+      max_y = std::max(max_y, dy);
+    }
+  }
+  if (max_x < min_x || max_y < min_y) {
+    return;
+  }
+  const int x1 = min_x;
+  const int y1 = min_y;
+  const int x2 = max_x + 1;
+  const int y2 = max_y + 1;
+  if (!g_mono_dirty_valid) {
+    g_mono_dirty_x = x1;
+    g_mono_dirty_y = y1;
+    g_mono_dirty_w = x2 - x1;
+    g_mono_dirty_h = y2 - y1;
+    g_mono_dirty_valid = true;
+    return;
+  }
+  const int ux1 = std::min(g_mono_dirty_x, x1);
+  const int uy1 = std::min(g_mono_dirty_y, y1);
+  const int ux2 = std::max(g_mono_dirty_x + g_mono_dirty_w, x2);
+  const int uy2 = std::max(g_mono_dirty_y + g_mono_dirty_h, y2);
+  g_mono_dirty_x = ux1;
+  g_mono_dirty_y = uy1;
+  g_mono_dirty_w = ux2 - ux1;
+  g_mono_dirty_h = uy2 - uy1;
+}
+
 void set_rotated_pixel(int x, int y, int w, int h, int rotation, uint8_t level) {
   if (level == 3) {
     return;  // panel buffer starts white (0xFF)
@@ -105,10 +174,116 @@ int qoi_slot(uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
   return static_cast<int>((r * 3 + g * 5 + b * 7 + a * 11) % 64);
 }
 
+inline bool dither_white(uint8_t r, uint8_t g, uint8_t b, int page_x, int page_y) {
+  const int level = qoi_level(r, g, b);
+  const int cell = ((page_y & 1) << 1) | (page_x & 1);
+  const bool black = level == 0 || (level == 1 && cell != 3) || (level == 2 && cell == 0);
+  return !black;
+}
+
+bool qoi_parse_header(const uint8_t *data, size_t len, uint32_t &width, uint32_t &height) {
+  if (data == nullptr || len < 14 || std::memcmp(data, "qoif", 4) != 0) {
+    return false;
+  }
+  width = (static_cast<uint32_t>(data[4]) << 24) | (static_cast<uint32_t>(data[5]) << 16) |
+          (static_cast<uint32_t>(data[6]) << 8) | data[7];
+  height = (static_cast<uint32_t>(data[8]) << 24) | (static_cast<uint32_t>(data[9]) << 16) |
+           (static_cast<uint32_t>(data[10]) << 8) | data[11];
+  return width != 0 && height != 0 && data[12] >= 3 && data[12] <= 4 && data[13] <= 1;
+}
+
+template <typename PixelFn>
+DecodeResult qoi_decode_body(const uint8_t *data, size_t len, uint32_t width, uint32_t height, PixelFn &&pixel) {
+  uint8_t index[64][4];
+  std::memset(index, 0, sizeof(index));
+  uint8_t r = 0, g = 0, b = 0, a = 255;
+  const uint8_t *p = data;
+  const size_t size = len;
+  const size_t total = static_cast<size_t>(width) * height;
+  size_t i = 14, n = 0;
+  uint32_t x = 0, y = 0;
+  auto emit = [&]() {
+    pixel(static_cast<int>(x), static_cast<int>(y), r, g, b);
+    n++;
+    if (++x == width) {
+      x = 0;
+      y++;
+    }
+  };
+  while (n < total) {
+    if (i >= size) {
+      return DecodeResult::NotQoi;
+    }
+    const uint8_t byte = p[i];
+    if (byte == 0xfe) {
+      if (i + 3 >= size) {
+        return DecodeResult::NotQoi;
+      }
+      r = p[i + 1];
+      g = p[i + 2];
+      b = p[i + 3];
+      i += 4;
+      emit();
+    } else if (byte == 0xff) {
+      if (i + 4 >= size) {
+        return DecodeResult::NotQoi;
+      }
+      r = p[i + 1];
+      g = p[i + 2];
+      b = p[i + 3];
+      a = p[i + 4];
+      i += 5;
+      emit();
+    } else if ((byte & 0xc0) == 0x00) {
+      const uint8_t *c = index[byte & 0x3f];
+      r = c[0];
+      g = c[1];
+      b = c[2];
+      a = c[3];
+      i++;
+      emit();
+    } else if ((byte & 0xc0) == 0x40) {
+      r = static_cast<uint8_t>(r + (((byte >> 4) & 0x03) - 2));
+      g = static_cast<uint8_t>(g + (((byte >> 2) & 0x03) - 2));
+      b = static_cast<uint8_t>(b + ((byte & 0x03) - 2));
+      i++;
+      emit();
+    } else if ((byte & 0xc0) == 0x80) {
+      if (i + 1 >= size) {
+        return DecodeResult::NotQoi;
+      }
+      const int dg = (byte & 0x3f) - 32;
+      r = static_cast<uint8_t>(r + dg - 8 + ((p[i + 1] >> 4) & 0x0f));
+      g = static_cast<uint8_t>(g + dg);
+      b = static_cast<uint8_t>(b + dg - 8 + (p[i + 1] & 0x0f));
+      i += 2;
+      emit();
+    } else {
+      const size_t run = (byte & 0x3f) + 1;
+      i++;
+      for (size_t k = 0; k < run && n < total; k++) {
+        emit();
+      }
+    }
+    uint8_t *slot = index[qoi_slot(r, g, b, a)];
+    slot[0] = r;
+    slot[1] = g;
+    slot[2] = b;
+    slot[3] = a;
+  }
+  return DecodeResult::Ok;
+}
+
 void ensure_work_buffer() {
   if (g_work_buf == nullptr) {
     g_work_buf = static_cast<uint8_t *>(heap_caps_malloc(BOARD_FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   }
+}
+
+void reset_mono_partial_state() {
+  g_mono_partials = 0;
+  g_mono_full_ready = false;
+  g_mono_dirty_valid = false;
 }
 
 // Rotate a packed 800x480 gray4 page buffer (stride 200) into the panel buffer.
@@ -193,6 +368,7 @@ uint8_t *display_panel_buffer() { return g_panel_buf; }
 bool display_ready() { return g_panel != nullptr && g_panel_buf != nullptr; }
 
 bool display_init() {
+  reset_mono_partial_state();
   if (g_panel != nullptr && g_panel_buf != nullptr) {
     return true;
   }
@@ -206,8 +382,15 @@ bool display_init() {
   if (g_work_buf == nullptr) {
     return cluster_panel("work buffer allocation in PSRAM failed");
   }
+  if (g_mono_buf == nullptr) {
+    g_mono_buf = static_cast<uint8_t *>(heap_caps_malloc(BOARD_MONO_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (g_mono_buf == nullptr) {
+      return cluster_panel("mono buffer allocation in PSRAM failed");
+    }
+  }
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   std::memset(g_work_buf, 0xFF, BOARD_FRAME_BYTES);
+  std::memset(g_mono_buf, 0xFF, BOARD_MONO_BYTES);
 
   esp_err_t err = gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
   if (err != ESP_OK) {
@@ -306,6 +489,9 @@ bool display_paint_panel() {
     ESP_LOGE(TAG, "panel refresh failed: %s", esp_err_to_name(err));
     return false;
   }
+  g_mono_partials = 0;
+  g_mono_full_ready = false;
+  g_mono_dirty_valid = false;
   return true;
 }
 
@@ -313,14 +499,8 @@ DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotat
   if (!display_ready() || data == nullptr) {
     return DecodeResult::NotQoi;
   }
-  if (len < 14 || std::memcmp(data, "qoif", 4) != 0) {
-    return DecodeResult::NotQoi;
-  }
-  const uint32_t width = (static_cast<uint32_t>(data[4]) << 24) | (static_cast<uint32_t>(data[5]) << 16) |
-                         (static_cast<uint32_t>(data[6]) << 8) | data[7];
-  const uint32_t height = (static_cast<uint32_t>(data[8]) << 24) | (static_cast<uint32_t>(data[9]) << 16) |
-                          (static_cast<uint32_t>(data[10]) << 8) | data[11];
-  if (width == 0 || height == 0 || data[12] < 3 || data[12] > 4 || data[13] > 1) {
+  uint32_t width = 0, height = 0;
+  if (!qoi_parse_header(data, len, width, height)) {
     return DecodeResult::NotQoi;
   }
   int expected_w = 0, expected_h = 0;
@@ -329,88 +509,145 @@ DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotat
     ESP_LOGE(TAG, "QOI %ux%u does not fit rotated panel %dx%d", width, height, expected_w, expected_h);
     return DecodeResult::DoesNotFit;
   }
-
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
-  uint8_t index[64][4];
-  std::memset(index, 0, sizeof(index));
-  uint8_t r = 0, g = 0, b = 0, a = 255;
-  const uint8_t *p = data;
-  const size_t size = len;
-  const size_t total = static_cast<size_t>(width) * height;
-  size_t i = 14, n = 0;
-  uint32_t x = 0, y = 0;
   const int rotation = normalize_rotation(total_rotation);
-  auto pixel = [&]() {
-    const uint8_t level = static_cast<uint8_t>(qoi_level(r, g, b));
-    set_rotated_pixel(static_cast<int>(x), static_cast<int>(y), expected_w, expected_h, rotation, level);
-    n++;
-    if (++x == width) {
-      x = 0;
-      y++;
-    }
-  };
-  while (n < total) {
-    if (i >= size) {
-      return DecodeResult::NotQoi;
-    }
-    const uint8_t byte = p[i];
-    if (byte == 0xfe) {
-      if (i + 3 >= size) {
-        return DecodeResult::NotQoi;
-      }
-      r = p[i + 1];
-      g = p[i + 2];
-      b = p[i + 3];
-      i += 4;
-      pixel();
-    } else if (byte == 0xff) {
-      if (i + 4 >= size) {
-        return DecodeResult::NotQoi;
-      }
-      r = p[i + 1];
-      g = p[i + 2];
-      b = p[i + 3];
-      a = p[i + 4];
-      i += 5;
-      pixel();
-    } else if ((byte & 0xc0) == 0x00) {
-      const uint8_t *c = index[byte & 0x3f];
-      r = c[0];
-      g = c[1];
-      b = c[2];
-      a = c[3];
-      i++;
-      pixel();
-    } else if ((byte & 0xc0) == 0x40) {
-      r = static_cast<uint8_t>(r + (((byte >> 4) & 0x03) - 2));
-      g = static_cast<uint8_t>(g + (((byte >> 2) & 0x03) - 2));
-      b = static_cast<uint8_t>(b + ((byte & 0x03) - 2));
-      i++;
-      pixel();
-    } else if ((byte & 0xc0) == 0x80) {
-      if (i + 1 >= size) {
-        return DecodeResult::NotQoi;
-      }
-      const int dg = (byte & 0x3f) - 32;
-      r = static_cast<uint8_t>(r + dg - 8 + ((p[i + 1] >> 4) & 0x0f));
-      g = static_cast<uint8_t>(g + dg);
-      b = static_cast<uint8_t>(b + dg - 8 + (p[i + 1] & 0x0f));
-      i += 2;
-      pixel();
-    } else {
-      const size_t run = (byte & 0x3f) + 1;
-      i++;
-      for (size_t k = 0; k < run && n < total; k++) {
-        pixel();
-      }
-    }
-    uint8_t *slot = index[qoi_slot(r, g, b, a)];
-    slot[0] = r;
-    slot[1] = g;
-    slot[2] = b;
-    slot[3] = a;
+  return qoi_decode_body(data, len, width, height,
+                         [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+                           const uint8_t level = static_cast<uint8_t>(qoi_level(r, g, b));
+                           set_rotated_pixel(x, y, expected_w, expected_h, rotation, level);
+                         });
+}
+
+DecodeResult display_decode_qoi_mono(const uint8_t *data, size_t len, int total_rotation) {
+  if (!display_ready() || g_mono_buf == nullptr || data == nullptr) {
+    return DecodeResult::NotQoi;
   }
-  return DecodeResult::Ok;
+  uint32_t width = 0, height = 0;
+  if (!qoi_parse_header(data, len, width, height)) {
+    return DecodeResult::NotQoi;
+  }
+  int expected_w = 0, expected_h = 0;
+  expected_dimensions(total_rotation, expected_w, expected_h);
+  if (width != static_cast<uint32_t>(expected_w) || height != static_cast<uint32_t>(expected_h)) {
+    ESP_LOGE(TAG, "QOI %ux%u does not fit rotated panel %dx%d", width, height, expected_w, expected_h);
+    return DecodeResult::DoesNotFit;
+  }
+  std::memset(g_mono_buf, 0xFF, BOARD_MONO_BYTES);
+  g_mono_dirty_valid = false;
+  const int rotation = normalize_rotation(total_rotation);
+  return qoi_decode_body(data, len, width, height,
+                         [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+                           int dx = 0, dy = 0;
+                           map_rotated(x, y, expected_w, expected_h, rotation, dx, dy);
+                           set_mono_pixel(g_mono_buf, dx, dy, dither_white(r, g, b, x, y));
+                         });
+}
+
+DecodeResult display_decode_qoi_mono_patch(const uint8_t *data, size_t len, int total_rotation, int x, int y,
+                                           int width, int height) {
+  if (!display_ready() || g_mono_buf == nullptr || data == nullptr) {
+    return DecodeResult::NotQoi;
+  }
+  int expected_w = 0, expected_h = 0;
+  expected_dimensions(total_rotation, expected_w, expected_h);
+  if (width <= 0 || height <= 0 || width > expected_w || height > expected_h || x < 0 || y < 0 ||
+      x > expected_w - width || y > expected_h - height) {
+    ESP_LOGE(TAG, "patch %dx%d at %d,%d does not fit rotated page %dx%d", width, height, x, y, expected_w, expected_h);
+    return DecodeResult::DoesNotFit;
+  }
+  uint32_t qw = 0, qh = 0;
+  if (!qoi_parse_header(data, len, qw, qh)) {
+    return DecodeResult::NotQoi;
+  }
+  if (qw != static_cast<uint32_t>(width) || qh != static_cast<uint32_t>(height)) {
+    ESP_LOGE(TAG, "patch QOI %ux%u does not fit rectangle %dx%d", qw, qh, width, height);
+    return DecodeResult::DoesNotFit;
+  }
+  const int rotation = normalize_rotation(total_rotation);
+  const DecodeResult result =
+      qoi_decode_body(data, len, qw, qh, [&](int px, int py, uint8_t r, uint8_t g, uint8_t b) {
+        const int page_x = x + px;
+        const int page_y = y + py;
+        int dx = 0, dy = 0;
+        map_rotated(page_x, page_y, expected_w, expected_h, rotation, dx, dy);
+        set_mono_pixel(g_mono_buf, dx, dy, dither_white(r, g, b, page_x, page_y));
+      });
+  if (result == DecodeResult::Ok) {
+    include_mono_dirty_rect(x, y, width, height, expected_w, expected_h, rotation);
+  }
+  return result;
+}
+
+bool display_paint_mono_full() {
+  if (!display_ready() || g_mono_buf == nullptr) {
+    return false;
+  }
+  const seeed_epaper_area_t full {0, 0, BOARD_WIDTH, BOARD_HEIGHT};
+  esp_err_t err = seeed_epaper_panel_refresh_area(g_panel, &full, g_mono_buf, BOARD_MONO_STRIDE,
+                                                  SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, SEEED_EPAPER_REFRESH_FULL);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "mono panel refresh failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  g_mono_partials = 0;
+  g_mono_full_ready = true;
+  g_mono_dirty_valid = false;
+  return true;
+}
+
+bool display_paint_mono_partial() {
+  if (!display_ready() || g_mono_buf == nullptr) {
+    return false;
+  }
+  if (!g_mono_full_ready || g_mono_partials >= BOARD_MONO_PARTIAL_LIMIT) {
+    ESP_LOGI(TAG, "mono full refresh after %d partial updates", g_mono_partials);
+    return display_paint_mono_full();
+  }
+  if (!g_mono_dirty_valid || g_mono_dirty_w <= 0 || g_mono_dirty_h <= 0) {
+    ESP_LOGW(TAG, "mono partial update without a decoded patch");
+    return false;
+  }
+  // The component aligns x to 8-pixel bounds and builds the native buffer
+  // from a source window that starts at bit 0. Expand the dirty rectangle to
+  // the same byte-aligned bounds and crop the real mono pixels, so the margins
+  // keep the current overlay instead of being filled white.
+  const int x0 = std::max(0, (g_mono_dirty_x / 8) * 8);
+  const int x1 = std::min(BOARD_WIDTH, ((g_mono_dirty_x + g_mono_dirty_w + 7) / 8) * 8);
+  const int y0 = std::max(0, g_mono_dirty_y);
+  const int y1 = std::min(BOARD_HEIGHT, g_mono_dirty_y + g_mono_dirty_h);
+  if (x0 >= x1 || y0 >= y1) {
+    ESP_LOGW(TAG, "mono partial update has an empty aligned rectangle");
+    return false;
+  }
+  const int width = x1 - x0;
+  const int height = y1 - y0;
+  const size_t row_bytes = static_cast<size_t>(width / 8);
+  const size_t crop_len = row_bytes * static_cast<size_t>(height);
+  uint8_t *crop = static_cast<uint8_t *>(heap_caps_malloc(crop_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (crop == nullptr) {
+    crop = static_cast<uint8_t *>(heap_caps_malloc(crop_len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (crop == nullptr) {
+    ESP_LOGE(TAG, "mono patch buffer allocation failed");
+    return false;
+  }
+  const size_t src_byte_x = static_cast<size_t>(x0 / 8);
+  for (int yy = 0; yy < height; yy++) {
+    const uint8_t *src_row = g_mono_buf + static_cast<size_t>(y0 + yy) * BOARD_MONO_STRIDE + src_byte_x;
+    std::memcpy(crop + static_cast<size_t>(yy) * row_bytes, src_row, row_bytes);
+  }
+  const seeed_epaper_area_t area {static_cast<uint16_t>(x0), static_cast<uint16_t>(y0),
+                                  static_cast<uint16_t>(width), static_cast<uint16_t>(height)};
+  esp_err_t err = seeed_epaper_panel_refresh_area(g_panel, &area, crop, row_bytes,
+                                                  SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB, SEEED_EPAPER_REFRESH_PARTIAL);
+  heap_caps_free(crop);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "mono partial refresh failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  g_mono_partials++;
+  g_mono_dirty_valid = false;
+  return true;
 }
 
 DecodeResult display_decode_raw(const uint8_t *data, size_t len, int total_rotation) {

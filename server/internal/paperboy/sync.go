@@ -570,6 +570,7 @@ func (x *syncSession) finish() syncResponse {
 		Rotation: cfg.rotation(d),
 		Firmware: x.offer,
 		Wake:     x.wake,
+		Expose:   x.served.expose,
 	}
 	// The rule or the operator decides whether to signal; the device file
 	// decides which methods it may use (ADR 0132). The firmware ignores a

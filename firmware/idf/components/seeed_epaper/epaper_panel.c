@@ -354,6 +354,17 @@ static seeed_epaper_area_t transform_area_for_io(const seeed_epaper_panel_t *pan
     return io_area;
 }
 
+// Local Paperboy fix: SSD1677 mirrors the window in the driver and keeps its
+// native pixels logical, so its software framebuffer uses the logical aligned
+// area. SSD2677 and other models mirror the crop locally in build_native_1bpp
+// and store their framebuffer in mirrored hardware order, so they keep io_area.
+static const seeed_epaper_area_t *software_framebuffer_area(const seeed_epaper_panel_t *panel,
+                                                            const seeed_epaper_area_t *logical,
+                                                            const seeed_epaper_area_t *io_area)
+{
+    return panel->model != SEEED_EPAPER_PANEL_SSD1677 ? io_area : logical;
+}
+
 static size_t pixel_format_stride(uint16_t width, seeed_epaper_pixel_format_t format)
 {
     switch (format) {
@@ -1422,7 +1433,10 @@ esp_err_t seeed_epaper_panel_write_bitmap(seeed_epaper_panel_handle_t panel,
              (unsigned)native_len);
 
     phase_start_ms = epaper_log_ms();
+    // Local Paperboy fix: the mirrored IO rectangle drives the hardware window.
+    // Software framebuffers use the model-dependent coordinate area.
     seeed_epaper_area_t io_area = transform_area_for_io(panel, &aligned);
+    const seeed_epaper_area_t *fb_area = software_framebuffer_area(panel, &aligned, &io_area);
     log_area("write_bitmap io", &io_area);
     err = panel->driver->set_window(panel, &io_area);
     if (err == ESP_OK) {
@@ -1440,7 +1454,7 @@ esp_err_t seeed_epaper_panel_write_bitmap(seeed_epaper_panel_handle_t panel,
                 err = ESP_ERR_NO_MEM;
                 APP_EPAPER_DEBUG_LOGE(TAG, "alloc previous buffer failed");
             } else {
-                err = copy_framebuffer_region(panel, &io_area, previous, native_len);
+                err = copy_framebuffer_region(panel, fb_area, previous, native_len);
                 if (err == ESP_OK) {
                     err = panel->driver->write_image(panel, previous, native_len, true);
                 }
@@ -1451,7 +1465,7 @@ esp_err_t seeed_epaper_panel_write_bitmap(seeed_epaper_panel_handle_t panel,
             }
         }
         if (err == ESP_OK) {
-            err = update_framebuffer_region(panel, &io_area, native, native_len);
+            err = update_framebuffer_region(panel, fb_area, native, native_len);
         }
     }
     APP_EPAPER_DEBUG_LOGI(TAG,
@@ -1576,6 +1590,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
     phase_start_ms = epaper_log_ms();
     {
         seeed_epaper_area_t io_area = transform_area_for_io(panel, &aligned);
+        const seeed_epaper_area_t *fb_area = software_framebuffer_area(panel, &aligned, &io_area);
         log_area("write_bitmap_diff io", &io_area);
         err = panel->driver->set_window(panel, &io_area);
         if (err == ESP_OK) {
@@ -1593,7 +1608,8 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
                 }
             }
             if (err == ESP_OK) {
-                err = update_framebuffer_region(panel, &io_area, current_native, current_len);
+                // Local Paperboy fix: software framebuffer uses the model-dependent area.
+                err = update_framebuffer_region(panel, fb_area, current_native, current_len);
             }
         }
     }
@@ -1803,6 +1819,7 @@ esp_err_t seeed_epaper_panel_commit(seeed_epaper_panel_handle_t panel,
              (unsigned long long)(epaper_log_ms() - phase_start_ms),
              refresh_mode_name(effective_mode));
     bool sync_partial_previous = false;
+    seeed_epaper_area_t partial_area = {};
     seeed_epaper_area_t partial_io_area = {};
 
     if (effective_mode == SEEED_EPAPER_REFRESH_PARTIAL) {
@@ -1823,6 +1840,9 @@ esp_err_t seeed_epaper_panel_commit(seeed_epaper_panel_handle_t panel,
         const uint16_t x2 = (uint16_t)((refresh_area.x + refresh_area.width + 7U) & ~0x7U);
         refresh_area.x = x1;
         refresh_area.width = (uint16_t)(x2 - x1);
+        // Local Paperboy fix: keep both the logical aligned rectangle and the
+        // mirrored rectangle; software framebuffer access picks by model.
+        partial_area = refresh_area;
         const seeed_epaper_area_t io_area = transform_area_for_io(panel, &refresh_area);
         log_area("commit partial refresh", &refresh_area);
         log_area("commit partial io", &io_area);
@@ -1849,8 +1869,9 @@ esp_err_t seeed_epaper_panel_commit(seeed_epaper_panel_handle_t panel,
 
     phase_start_ms = epaper_log_ms();
     if (sync_partial_previous) {
-        const size_t row_bytes = packed_mono_stride(partial_io_area.width);
-        const size_t sync_len = row_bytes * partial_io_area.height;
+        const seeed_epaper_area_t *fb_area = software_framebuffer_area(panel, &partial_area, &partial_io_area);
+        const size_t row_bytes = packed_mono_stride(fb_area->width);
+        const size_t sync_len = row_bytes * fb_area->height;
         uint8_t *current = (uint8_t *)alloc_temp_buffer(sync_len);
         if (current == NULL) {
             mark_panel_needs_reinit(panel);
@@ -1858,7 +1879,9 @@ esp_err_t seeed_epaper_panel_commit(seeed_epaper_panel_handle_t panel,
             return ESP_ERR_NO_MEM;
         }
 
-        err = copy_framebuffer_region(panel, &partial_io_area, current, sync_len);
+        // Local Paperboy fix: copy the software framebuffer in its model-dependent
+        // coordinates, but address the hardware window with the mirrored IO rectangle.
+        err = copy_framebuffer_region(panel, fb_area, current, sync_len);
         if (err == ESP_OK) {
             err = panel->driver->set_window(panel, &partial_io_area);
         }

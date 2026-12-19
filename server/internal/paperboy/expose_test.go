@@ -740,6 +740,24 @@ triggers:
 	}
 }
 
+// TestExposeAnswerCarriesExposeFlag checks that the sync answer marks the open
+// expose overlay and leaves the field out on a normal page.
+func TestExposeAnswerCarriesExposeFlag(t *testing.T) {
+	s, dev, _ := exposeServer(t, true, exposePlan)
+	normal := displayPage(t, s, dev)
+	if _, ok := normal["expose"]; ok {
+		t.Fatalf("a normal page must not carry expose: %v", normal["expose"])
+	}
+	open := press(t, s, dev, buttonHome)
+	if got, _ := open["expose"].(bool); !got {
+		t.Fatalf("the open overlay must answer expose: true: %v", open["expose"])
+	}
+	closed := press(t, s, dev, buttonHome)
+	if _, ok := closed["expose"]; ok {
+		t.Fatalf("a closed overlay page must not carry expose: %v", closed["expose"])
+	}
+}
+
 // TestExposeSelectionUsesPartialPatches checks that moving the selection in
 // one window sends two title-strip patches next to the full overlay fallback
 // (ADR 0229).

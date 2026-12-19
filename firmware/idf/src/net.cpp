@@ -366,10 +366,10 @@ SyncResult net_sync(const std::string &base, const std::string &key, const std::
 }
 
 ImageResult net_download_image(const std::string &base, const std::string &path, const std::string &key, uint8_t *buf,
-                               size_t cap, size_t &out_len, int &http_status) {
+                               size_t cap, size_t &out_len, int &http_status, bool force_qoi) {
   out_len = 0;
   http_status = 0;
-  const std::string url = base + path + (PAPERBOY_FRAME_RAW ? "?format=gray4" : "?format=qoi");
+  const std::string url = base + path + ((force_qoi || !PAPERBOY_FRAME_RAW) ? "?format=qoi" : "?format=gray4");
   esp_http_client_config_t cfg;
   configure_http(cfg, url.c_str(), HTTP_METHOD_GET, 20000);
   CaptureCtx ctx = {reinterpret_cast<char *>(buf), cap, 0, false, false};

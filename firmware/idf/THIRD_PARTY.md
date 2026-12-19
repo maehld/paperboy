@@ -8,9 +8,9 @@ This directory contains code copied from Seeed Studio's public reTerminal Sticky
 - Commit: `53b67d8536bb187f5a456912ef1a6912155e01d3`
 - Licence: MIT, Copyright (c) 2026 Seeed Studio (root `LICENSE`)
 
-### Vendored files (unmodified copies)
+### Vendored files
 
-Copied from `examples/esp-idf/components/` into `firmware/idf/components/`:
+Copied from `examples/esp-idf/components/` into `firmware/idf/components/`. `components/seeed_epaper/epaper_panel.c` has one local modification, documented below; all other files are unmodified copies.
 
 | Vendored file | Source path in Seeed repository |
 |---|---|
@@ -34,6 +34,12 @@ Copied from `examples/esp-idf/components/` into `firmware/idf/components/`:
 | `components/debug_logging/include/app_debug_log.h` | `examples/esp-idf/components/debug_logging/include/app_debug_log.h` |
 
 The Seeed `button` component (Apache-2.0) and `pcf8563` component were not needed for this spike and are not vendored.
+
+### Local modification to a vendored file
+
+| File | Original source | Change |
+|---|---|---|
+| `components/seeed_epaper/epaper_panel.c` | Seeed reTerminal Sticky repository, commit `53b67d8536bb187f5a456912ef1a6912155e01d3`, `examples/esp-idf/components/seeed_epaper/epaper_panel.c`, MIT, Copyright (c) 2026 Seeed Studio | On partial refreshes with `mirror_x = true`, the component used the mirrored IO rectangle for both the hardware window and its software framebuffer bookkeeping. The software framebuffers now use model-dependent coordinates in `write_bitmap`, `write_bitmap_diff` and the post-refresh previous/current plane sync. SSD1677 uses the logical aligned rectangle because its driver mirrors the window and keeps native pixels logical. SSD2677 and other locally mirrored models use the mirrored `io_area` coordinates. The mirrored `io_area` stays for the driver `set_window` calls on all models. Comments at the changed lines mark the local fix. |
 
 ### Borrowed/adapted functions in `src/`
 

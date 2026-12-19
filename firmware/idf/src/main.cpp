@@ -28,6 +28,7 @@ namespace {
 
 constexpr const char *TAG = "paperboy";
 constexpr size_t DOWNLOAD_BUF_SIZE = 512 * 1024;
+constexpr bool PARTIAL_SUPPORTED = true;
 
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
@@ -39,6 +40,13 @@ bool g_beep_pending = false;
 bool g_blink_pending = false;
 std::string g_image_path;
 std::string g_image_hash;
+bool g_expose = false;
+PbPatch g_patches[PB_MAX_PATCHES];
+int g_patch_count = 0;
+// True while the local persistent mono framebuffer holds the image named by
+// the shown hash since this boot. It resets on every wake and after any
+// non-mono paint.
+bool g_buffer_valid = false;
 std::string g_fw_version_offer;
 std::string g_fw_path;
 std::string g_fw_md5;
@@ -126,6 +134,7 @@ void show_diagnostic(const std::string &text) {
   if (text == g_diag_shown) {
     return;
   }
+  g_buffer_valid = false;
   if (display_show_text(text)) {
     g_diag_shown = text;
   } else {
@@ -297,7 +306,7 @@ int do_sync_once(const std::string &base) {
   }
   const std::string power = board_usb_power() ? "mains" : "battery";
   const std::string body = pb_sync_body(PAPERBOY_FW_VERSION, PAPERBOY_HARDWARE, g_wake_reason, net_rssi(), battery,
-                                        readings, power);
+                                        readings, power, PARTIAL_SUPPORTED, g_buffer_valid);
   std::string answer;
   int status = 0;
   const SyncResult result = net_sync(base, provision_get().key, body, answer, status);
@@ -325,6 +334,11 @@ int do_sync_once(const std::string &base) {
   }
   g_image_path = ans.image_path;
   g_image_hash = ans.image_hash;
+  g_expose = ans.expose;
+  g_patch_count = ans.expose ? ans.patch_count : 0;
+  for (int i = 0; i < g_patch_count; i++) {
+    g_patches[i] = ans.patches[i];
+  }
   g_listen_s = ans.listen_s;
   g_stay_awake = !ans.sleep;
   g_beep_pending = ans.beep;
@@ -374,6 +388,8 @@ int do_sync_attempts(const std::string &base) {
   g_busy = true;
   g_image_path.clear();
   g_image_hash.clear();
+  g_expose = false;
+  g_patch_count = 0;
   g_beep_pending = false;
   g_blink_pending = false;
   g_fw_path.clear();
@@ -419,6 +435,7 @@ int do_sync_attempts(const std::string &base) {
 
   if (!g_fw_path.empty() && !g_fw_md5.empty()) {
     ESP_LOGI(TAG, "firmware update %s -> %s", PAPERBOY_FW_VERSION, g_fw_version_offer.c_str());
+    g_buffer_valid = false;
     const bool ok = ota_install(base, g_fw_version_offer, g_fw_path, g_fw_md5);
     if (!ok) {
       // The next sync reports the failure; repaint the page over the update
@@ -448,56 +465,156 @@ int do_sync_attempts(const std::string &base) {
     g_busy = false;
     return CycleOutcome::SleepNow;
   }
-  size_t len = 0;
-  int status = 0;
-  const ImageResult ir =
-      net_download_image(base, g_image_path, provision_get().key, g_download_buf, DOWNLOAD_BUF_SIZE, len, status);
-  if (ir != ImageResult::Ok) {
-    if (ir == ImageResult::TooLarge) {
-      pb_note_for_next_wake("page not paintable: " + g_image_path);
-      ESP_LOGE(TAG, "page is too large for the image buffer");
-    } else {
-      pb_note_for_next_wake("image download failed: " + g_image_path);
-      ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
-    }
-    g_busy = false;
-    return CycleOutcome::SleepNow;
-  }
-
   // The page image is in page orientation; the panel buffer follows the
   // compiled 180 degree mounting plus the server rotation.
   const int total_rotation = (BOARD_COMPILED_ROTATION + pb_get_rotation()) % 360;
-  const DecodeResult decode = PAPERBOY_FRAME_RAW ? display_decode_raw(g_download_buf, len, total_rotation)
-                                                 : display_decode_qoi(g_download_buf, len, total_rotation);
-  if (decode == DecodeResult::NotQoi) {
-    pb_note_for_next_wake("page not paintable: " + g_image_path);
-    ESP_LOGE(TAG, "page is not a complete QOI image");
-    g_busy = false;
-    return CycleOutcome::SleepNow;
-  }
-  if (decode == DecodeResult::RawSize) {
-    pb_note_for_next_wake("raw frame does not fit the rotated display; check rotation");
-    ESP_LOGE(TAG, "raw gray4 frame size does not fit the rotated display");
-    g_busy = false;
-    return CycleOutcome::SleepNow;
-  }
-  if (decode == DecodeResult::DoesNotFit) {
-    pb_note_for_next_wake("page does not fit the rotated display; check rotation");
-    ESP_LOGE(TAG, "page size does not fit the rotated display");
-    g_busy = false;
-    return CycleOutcome::SleepNow;
-  }
-  // The spike timing boundary for "image" includes download, decode and
-  // rotation into the panel buffer (not the panel refresh).
-  pb_time("image");
+  bool painted = false;
 
-  if (!display_paint_panel()) {
-    pb_note_for_next_wake("panel refresh failed");
-    ESP_LOGE(TAG, "panel refresh failed");
-    g_busy = false;
-    return CycleOutcome::SleepNow;
+  if (g_expose && g_patch_count > 0 && g_buffer_valid) {
+    bool patches_ok = true;
+    for (int i = 0; i < g_patch_count; i++) {
+      const PbPatch &patch = g_patches[i];
+      size_t patch_len = 0;
+      int patch_status = 0;
+      const ImageResult pir = net_download_image(base, patch.path, provision_get().key, g_download_buf,
+                                                 DOWNLOAD_BUF_SIZE, patch_len, patch_status, true);
+      if (pir != ImageResult::Ok) {
+        if (pir == ImageResult::TooLarge) {
+          pb_note_for_next_wake("patch too large: " + patch.path);
+          ESP_LOGE(TAG, "patch is too large for the image buffer");
+        } else {
+          pb_note_for_next_wake("patch download failed: " + patch.path);
+          ESP_LOGE(TAG, "patch download failed (HTTP %d)", patch_status);
+        }
+        patches_ok = false;
+        break;
+      }
+      const DecodeResult pdec = display_decode_qoi_mono_patch(
+          g_download_buf, patch_len, total_rotation, patch.x, patch.y, patch.width, patch.height);
+      if (pdec != DecodeResult::Ok) {
+        pb_note_for_next_wake("patch invalid: " + patch.path);
+        ESP_LOGE(TAG, "patch is not a complete QOI image or does not fit the rotated display");
+        patches_ok = false;
+        break;
+      }
+    }
+    if (patches_ok) {
+      pb_time("image");
+      if (!display_paint_mono_partial()) {
+        pb_note_for_next_wake("panel refresh failed");
+        ESP_LOGE(TAG, "panel refresh failed");
+        g_buffer_valid = false;
+        g_busy = false;
+        return CycleOutcome::SleepNow;
+      }
+      pb_time("paint");
+      g_buffer_valid = true;
+      painted = true;
+    } else {
+      // A failed patch may have changed part of the mono buffer; the full
+      // overlay below clears and rewrites it.
+      g_buffer_valid = false;
+    }
   }
-  pb_time("paint");
+
+  if (!painted && g_expose) {
+    g_buffer_valid = false;
+    size_t len = 0;
+    int status = 0;
+    const ImageResult ir = net_download_image(base, g_image_path, provision_get().key, g_download_buf,
+                                              DOWNLOAD_BUF_SIZE, len, status, true);
+    if (ir != ImageResult::Ok) {
+      if (ir == ImageResult::TooLarge) {
+        pb_note_for_next_wake("page not paintable: " + g_image_path);
+        ESP_LOGE(TAG, "page is too large for the image buffer");
+      } else {
+        pb_note_for_next_wake("image download failed: " + g_image_path);
+        ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
+      }
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    const DecodeResult decode = display_decode_qoi_mono(g_download_buf, len, total_rotation);
+    if (decode == DecodeResult::NotQoi) {
+      pb_note_for_next_wake("page not paintable: " + g_image_path);
+      ESP_LOGE(TAG, "page is not a complete QOI image");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    if (decode == DecodeResult::DoesNotFit) {
+      pb_note_for_next_wake("page does not fit the rotated display; check rotation");
+      ESP_LOGE(TAG, "page size does not fit the rotated display");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    if (decode != DecodeResult::Ok) {
+      pb_note_for_next_wake("page not paintable: " + g_image_path);
+      ESP_LOGE(TAG, "overlay QOI decode failed");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    pb_time("image");
+    if (!display_paint_mono_full()) {
+      pb_note_for_next_wake("panel refresh failed");
+      ESP_LOGE(TAG, "panel refresh failed");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    pb_time("paint");
+    g_buffer_valid = true;
+    painted = true;
+  }
+
+  if (!painted) {
+    g_buffer_valid = false;
+    size_t len = 0;
+    int status = 0;
+    const ImageResult ir =
+        net_download_image(base, g_image_path, provision_get().key, g_download_buf, DOWNLOAD_BUF_SIZE, len, status);
+    if (ir != ImageResult::Ok) {
+      if (ir == ImageResult::TooLarge) {
+        pb_note_for_next_wake("page not paintable: " + g_image_path);
+        ESP_LOGE(TAG, "page is too large for the image buffer");
+      } else {
+        pb_note_for_next_wake("image download failed: " + g_image_path);
+        ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
+      }
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    const DecodeResult decode = PAPERBOY_FRAME_RAW ? display_decode_raw(g_download_buf, len, total_rotation)
+                                                   : display_decode_qoi(g_download_buf, len, total_rotation);
+    if (decode == DecodeResult::NotQoi) {
+      pb_note_for_next_wake("page not paintable: " + g_image_path);
+      ESP_LOGE(TAG, "page is not a complete QOI image");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    if (decode == DecodeResult::RawSize) {
+      pb_note_for_next_wake("raw frame does not fit the rotated display; check rotation");
+      ESP_LOGE(TAG, "raw gray4 frame size does not fit the rotated display");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    if (decode == DecodeResult::DoesNotFit) {
+      pb_note_for_next_wake("page does not fit the rotated display; check rotation");
+      ESP_LOGE(TAG, "page size does not fit the rotated display");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    // The spike timing boundary for "image" includes download, decode and
+    // rotation into the panel buffer (not the panel refresh).
+    pb_time("image");
+    if (!display_paint_panel()) {
+      pb_note_for_next_wake("panel refresh failed");
+      ESP_LOGE(TAG, "panel refresh failed");
+      g_busy = false;
+      return CycleOutcome::SleepNow;
+    }
+    pb_time("paint");
+    g_buffer_valid = false;
+    painted = true;
+  }
   pb_remember(g_image_hash);
   g_diag_shown.clear();
   g_busy = false;

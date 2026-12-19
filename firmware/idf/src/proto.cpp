@@ -457,7 +457,8 @@ std::string pb_json_string(const std::string &s) {
 }
 
 std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason,
-                         int rssi, const PbBattery &battery, const PbReadings &readings, const std::string &power) {
+                         int rssi, const PbBattery &battery, const PbReadings &readings, const std::string &power,
+                         bool partial, bool buffer) {
   PbLock lock;
   std::string b = "{\"firmware\":" + pb_json_string(firmware) + ",\"hardware\":" + pb_json_string(hardware) +
                   ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_rtc.shown_hash) +
@@ -533,6 +534,9 @@ std::string pb_sync_body(const std::string &firmware, const std::string &hardwar
   b += str_sprintf(",\"rssi\":%d", rssi);
   if (!power.empty()) {
     b += ",\"power\":" + pb_json_string(power);
+  }
+  if (partial) {
+    b += std::string(",\"partial\":true,\"buffer\":") + (buffer ? "true" : "false");
   }
 
   b += ",\"log\":[";
@@ -651,6 +655,57 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
     }
     out.wake_after_s = cJSON_IsNumber(after) ? after->valueint : 0;
     out.has_wake = !out.wake_reason.empty() && out.wake_after_s > 0;
+  }
+
+  cJSON *expose = cJSON_GetObjectItemCaseSensitive(root, "expose");
+  out.expose = cJSON_IsBool(expose) ? cJSON_IsTrue(expose) : false;
+
+  // Parse patches strictly into a bounded list. Any malformed entry clears the
+  // list so the firmware falls back to the full overlay image.
+  cJSON *patches = cJSON_GetObjectItemCaseSensitive(root, "patches");
+  if (patches != nullptr) {
+    bool patches_ok = cJSON_IsArray(patches);
+    if (patches_ok && cJSON_GetArraySize(patches) > PB_MAX_PATCHES) {
+      patches_ok = false;
+    }
+    for (cJSON *entry = patches_ok ? patches->child : nullptr; entry != nullptr && patches_ok; entry = entry->next) {
+      if (!cJSON_IsObject(entry) || out.patch_count >= PB_MAX_PATCHES) {
+        patches_ok = false;
+        break;
+      }
+      cJSON *path = cJSON_GetObjectItemCaseSensitive(entry, "path");
+      cJSON *x = cJSON_GetObjectItemCaseSensitive(entry, "x");
+      cJSON *y = cJSON_GetObjectItemCaseSensitive(entry, "y");
+      cJSON *width = cJSON_GetObjectItemCaseSensitive(entry, "width");
+      cJSON *height = cJSON_GetObjectItemCaseSensitive(entry, "height");
+      auto exact_int = [](cJSON *v, int &out_value) -> bool {
+        if (!cJSON_IsNumber(v) || !std::isfinite(v->valuedouble) ||
+            v->valuedouble != static_cast<double>(v->valueint)) {
+          return false;
+        }
+        out_value = v->valueint;
+        return true;
+      };
+      int px = 0, py = 0, pw = 0, ph = 0;
+      if (!cJSON_IsString(path) || path->valuestring == nullptr || path->valuestring[0] != '/' ||
+          !exact_int(x, px) || !exact_int(y, py) || !exact_int(width, pw) || !exact_int(height, ph) || px < 0 ||
+          py < 0 || pw <= 0 || ph <= 0) {
+        patches_ok = false;
+        break;
+      }
+      PbPatch &patch = out.patches[out.patch_count++];
+      patch.path = path->valuestring;
+      patch.x = px;
+      patch.y = py;
+      patch.width = pw;
+      patch.height = ph;
+    }
+    if (!patches_ok) {
+      for (int i = 0; i < PB_MAX_PATCHES; i++) {
+        out.patches[i] = PbPatch();
+      }
+      out.patch_count = 0;
+    }
   }
 
   cJSON_Delete(root);

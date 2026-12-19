@@ -27,6 +27,18 @@ struct PbBattery {
 
 using PbReadings = std::vector<std::pair<std::string, float>>;
 
+constexpr int PB_MAX_PATCHES = 8;
+
+// One changed rectangle of the open expose overlay (ADR 0229). The firmware
+// reads the QOI patch at path and paints it at x/y in page coordinates.
+struct PbPatch {
+  std::string path;
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
 struct PbSyncAnswer {
   std::string image_path;
   std::string image_hash;
@@ -44,6 +56,9 @@ struct PbSyncAnswer {
   bool has_wake = false;
   std::string wake_reason;
   int wake_after_s = 0;
+  bool expose = false;
+  PbPatch patches[PB_MAX_PATCHES];
+  int patch_count = 0;
 };
 
 // Lifetime.
@@ -91,9 +106,12 @@ void pb_set_refresh_s(int seconds);
 uint32_t pb_sleep_seconds();
 std::string pb_take_reason(const std::string &fallback);
 
-// Sync body and acknowledgement.
+// Sync body and acknowledgement. partial declares the partial overlay
+// capability; buffer tells whether the local mono framebuffer still holds the
+// image named by shown.
 std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason, int rssi,
-                         const PbBattery &battery, const PbReadings &readings, const std::string &power);
+                         const PbBattery &battery, const PbReadings &readings, const std::string &power, bool partial,
+                         bool buffer);
 void pb_sync_done();
 
 // JSON parsing of the device API answers (cJSON from ESP-IDF).

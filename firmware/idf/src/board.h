@@ -16,6 +16,12 @@ constexpr int BOARD_COMPILED_ROTATION = 180;
 // 800 * 480 pixels at 2 bpp.
 constexpr int BOARD_FRAME_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 4;
 constexpr int BOARD_FRAME_STRIDE = BOARD_WIDTH / 4;
+// 800 * 480 pixels at 1 bpp for mono partial overlay updates (1 = white).
+constexpr int BOARD_MONO_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 8;
+constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
+constexpr int BOARD_MONO_PARTIAL_LIMIT = 20;
+static_assert(BOARD_MONO_BYTES == 48000, "Sticky mono buffer must be 48000 bytes");
+static_assert(BOARD_MONO_STRIDE == 100, "Sticky mono stride must be 100 bytes");
 
 // Power and charger (same pins as firmware/esphome/sticky.yaml and Seeed's
 // board/pin_config.h).

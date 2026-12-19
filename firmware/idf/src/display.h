@@ -31,6 +31,25 @@ DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotat
 // buffer. Returns DoesNotFit for a wrong byte count.
 DecodeResult display_decode_raw(const uint8_t *data, size_t len, int total_rotation);
 
+// Decodes a QOI overlay in page orientation into the 48,000-byte 1-bpp mono
+// buffer with the ordered dither and rotation = (compiled 180 + server
+// rotation) % 360. The panel is not touched on failure.
+DecodeResult display_decode_qoi_mono(const uint8_t *data, size_t len, int total_rotation);
+
+// Decodes a QOI overlay patch into the mono buffer at x/y without clearing the
+// rest. Validates the patch bounds and QOI dimensions against the rotated page.
+DecodeResult display_decode_qoi_mono_patch(const uint8_t *data, size_t len, int total_rotation, int x, int y, int width,
+                                           int height);
+
+// Drives a full mono refresh of the mono buffer from the panel top-left. Resets
+// the partial hygiene counter on success.
+bool display_paint_mono_full();
+
+// Drives one partial mono refresh over the union of decoded patches. Before a
+// baseline full refresh or after BOARD_MONO_PARTIAL_LIMIT partials it performs
+// a full mono refresh instead.
+bool display_paint_mono_partial();
+
 // Diagnostic/setup screen and OTA update screen, drawn in the compiled
 // orientation with the 5x7 font. Clears the shown hash on success.
 bool display_show_text(const std::string &text);

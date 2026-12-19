@@ -40,5 +40,7 @@ enum class ImageResult {
   NetworkError,
 };
 
+// force_qoi requests ?format=qoi even in a raw gray4 build (expose overlays
+// and per-patch images are always QOI).
 ImageResult net_download_image(const std::string &base, const std::string &path, const std::string &key, uint8_t *buf,
-                               size_t cap, size_t &out_len, int &http_status);
+                               size_t cap, size_t &out_len, int &http_status, bool force_qoi = false);

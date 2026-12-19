@@ -88,10 +88,11 @@ type syncRequest struct {
 	Log      []deviceLogEntry `json:"log"`
 	Power    string           `json:"power"` // battery or mains, if the hardware knows (ADR 0051)
 	Touch    *bool            `json:"touch"` // the hardware has a digitiser (ADR 0082)
-	// Partial and Buffer come from the E1003 expose view (ADR 0229): Partial
-	// says the firmware paints partial overlay patches, Buffer that its local
-	// framebuffer still holds the image named by Shown. Older firmware omits
-	// both, so Paperboy sends the full overlay.
+	// Partial and Buffer come from image devices with an expose view (ADR 0229):
+	// Partial says the firmware paints partial overlay patches, Buffer that its
+	// local framebuffer still holds the image named by Shown. The E1003 and the
+	// Sticky spike send both. Older firmware omits both, so Paperboy sends the
+	// full overlay.
 	Partial bool `json:"partial"`
 	Buffer  bool `json:"buffer"`
 }
@@ -194,6 +195,9 @@ type syncResponse struct {
 	// holds the overlay in its framebuffer (ADR 0229). Image always carries
 	// the complete overlay as the fallback.
 	Patches []syncPatch `json:"patches,omitempty"`
+	// Expose marks the sync answer that serves the open expose overlay. The
+	// firmware uses it to keep the mono overlay buffer apart from normal pages.
+	Expose bool `json:"expose,omitempty"`
 }
 
 // syncWake is a one-shot wake instruction. The firmware keeps the mechanism of
