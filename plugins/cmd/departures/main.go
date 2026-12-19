@@ -215,57 +215,74 @@ func (p *departures) nextStopArg() plugin.Arg {
 }
 
 // directionArg is the shared multi-select argument for the direction labels
-// of the platform groups. Before the first load it has no enum, so editors
-// keep a text field; loaded labels fill the choices.
+// of the platform groups. The choices depend on the selected stop; EnumBy
+// holds one list per configured stop. Before the first load it has no choices,
+// so editors keep a text field; loaded labels fill the choices.
 func (p *departures) directionArg() plugin.Arg {
-	a := plugin.Arg{Type: "list", Description: "only these directions (platform groups); default all"}
-	if choices := p.directionChoices(); len(choices) > 0 {
-		a.Enum = choices
+	a := plugin.Arg{
+		Type:        "list",
+		DependsOn:   "stop",
+		Description: "only these directions for the selected stop (platform groups); default all",
 	}
+	byStop, all := p.directionChoices()
+	if len(all) == 0 {
+		return a
+	}
+	a.Enum = all
+	a.EnumBy = byStop
 	return a
 }
 
-// directionChoices lists the direction labels of all configured stops in stop
-// order. It waits for the first load when no direction is known yet.
-func (p *departures) directionChoices() []any {
+// directionChoices maps every configured stop to its direction labels and
+// collects the union in stop order for older hosts. It waits for the first
+// load when no direction is known yet.
+func (p *departures) directionChoices() (map[string][]any, []any) {
 	p.mu.Lock()
 	ready := p.ready
-	labels := p.directionLabelsLocked()
+	byStop, all := p.directionChoicesLocked()
 	p.mu.Unlock()
-	if len(labels) == 0 && ready != nil {
+	if len(all) == 0 && ready != nil {
 		select {
 		case <-ready:
 		case <-time.After(10 * time.Second):
 		}
 		p.mu.Lock()
-		labels = p.directionLabelsLocked()
+		byStop, all = p.directionChoicesLocked()
 		p.mu.Unlock()
 	}
-	if len(labels) == 0 {
-		return nil
+	if len(all) == 0 {
+		return nil, nil
 	}
-	out := make([]any, len(labels))
-	for i, label := range labels {
-		out[i] = label
-	}
-	return out
+	return byStop, all
 }
 
-// directionLabelsLocked collects the canonical direction labels of every
+// directionChoicesLocked collects the canonical direction labels of every
 // configured stop; p.mu must be held.
-func (p *departures) directionLabelsLocked() []string {
+func (p *departures) directionChoicesLocked() (map[string][]any, []any) {
 	pool := p.stopRefsLocked()
-	var labels []string
-	seen := map[string]bool{}
+	byStop := make(map[string][]any, len(p.stops))
+	var all []any
+	seenAll := map[string]bool{}
 	for _, s := range p.stops {
+		var labels []string
+		seen := map[string]bool{}
 		for _, dir := range deriveDirections(s.data, p.stopRefLocked(s), pool) {
 			if dir.Label != "" && !seen[dir.Label] {
 				seen[dir.Label] = true
 				labels = append(labels, dir.Label)
 			}
 		}
+		choices := make([]any, len(labels))
+		for i, label := range labels {
+			choices[i] = label
+			if !seenAll[label] {
+				seenAll[label] = true
+				all = append(all, label)
+			}
+		}
+		byStop[s.spec.Name] = choices
 	}
-	return labels
+	return byStop, all
 }
 
 // viaArg is the optional list of configured via stops named in the route

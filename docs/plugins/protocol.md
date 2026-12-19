@@ -4,9 +4,9 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **13** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md)).
+- Current version: **14** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)).
   The version history below lists the changes.
-  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -72,7 +72,7 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `13` |
+| `version` | Protocol version, currently `14` |
 | `action` | `configure`, `state`, `describe`, `render` or `values` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
@@ -96,7 +96,7 @@ rejects unknown keys and missing required keys, usually with
 the cells that use it.
 
 ```json
-{"id":"1","version":13,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
+{"id":"1","version":14,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
 ```
 
 ### `state`
@@ -108,7 +108,7 @@ request. The answer may return `state` and `blobs` to store; an empty answer is
 enough.
 
 ```json
-{"id":"2","version":13,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
+{"id":"2","version":14,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
 ```
 
 ### `describe`
@@ -192,7 +192,7 @@ and lines from `layout.padding_px` and `layout.rule_px`. `design.Pen` turns
 draws on a text display; text pages read values instead.
 
 ```json
-{"id":"3","version":13,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
+{"id":"3","version":14,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
 ```
 
 ```json
@@ -212,11 +212,11 @@ default of five minutes.
 Answers the values of a text page ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). One request covers every key of the page that belongs to this plugin and has the same arguments. It carries the usual `page`, optional `device`, `language`, `timezone` and `now`, the names in `values` and their arguments in `value_args`.
 
 ```json
-{"id":"7","version":13,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
+{"id":"7","version":14,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
 ```
 
 ```json
-{"id":"7","version":13,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3"}},"max_age":60}
+{"id":"7","version":14,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3"}},"max_age":60}
 ```
 
 - The answer is a map from the requested name to one value. Exactly one field carries the value:
@@ -337,8 +337,10 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 | `default` | Default value |
 | `required` | The key must be set |
 | `description` | Help text for an editor |
-| `enum` | Allowed values, or allowed elements of a list ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)) |
+| `enum` | Allowed values, or allowed elements of a list ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); with `enum_by`, a fallback for older clients |
 | `enum_labels` | Display text per enum value, keyed by `fmt.Sprint` of the value; the stored value stays the key |
+| `depends_on` | Name of a scalar sibling argument whose value selects this argument's choices ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)) |
+| `enum_by` | Allowed values per value of `depends_on`, keyed by `fmt.Sprint`; takes precedence over `enum` |
 
 `Values.Check(known)` rejects unknown keys, missing required keys and values
 outside `enum`. `Values.CheckEnums(known)` only checks the enums and leaves
@@ -347,6 +349,14 @@ unknown keys alone; `Handle` applies it per widget before calling `Render` or
 the data it has loaded. The calendar plugin offers the discovered calendar
 names as check boxes. Paperboy validates against the answer current at that
 moment.
+
+An argument with `enum_by` uses the entry for the sibling argument's value; an
+absent sibling uses its declared default. The sibling must have a scalar type:
+`string`, `int`, `float`, `bool` or `duration`. An absent entry or an empty
+list allows no value except an empty list. A non-nil empty `enum_by` map is
+constrained the same way; a nil map falls back to `enum`. The editor shows the
+dependency field before its dependents. It rerenders when that value changes.
+A stored value outside the current choices stays marked as not available.
 
 ## State between restarts
 
@@ -460,6 +470,7 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 11 | The logical `layout` block with `cell`, `body_px`, `padding_px`, `rule_px` and `units` replaces `style`; `page.ppi`, `Request.PtPx` and `Request.MMPx` are gone; `design.Pen` provides the line tokens; version 11 becomes the minimum ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)) |
 | 12 | The display's list row size arrives as `layout.row_px`, one role for every list of a display type; version 12 becomes the minimum ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)) |
 | 13 | Plugin actions are removed: `describe.actions`, the `actions`, `action_options` and `action` requests, `Answer.actions`/`options`/`result`, the `Actioner` and `ActionOptioner` interfaces and their types; version 13 becomes the minimum ([ADR 0224](../adr/0224-remove-widget-actions.md)) |
+| 14 | Argument choices that depend on another argument: `Arg.depends_on` and `Arg.enum_by` ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)); additive, the minimum stays 13 |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
 not equality: Paperboy requires version 13 and accepts newer ones.
@@ -467,6 +478,7 @@ Version 8 removed the text action. Version 9 adds the schedule event and the
 `enum` value type and removes conditions. Version 10 added the action options;
 version 13 removes plugin actions. Version 11 replaces `style` with `layout`.
 Version 12 adds `row_px` to the layout. Version 13 removes the action requests
-and interfaces. Paperboy rejects an older plugin at its first answer. Rebuild
+and interfaces. Version 14 adds argument choices that depend on another
+argument. Paperboy rejects an older plugin at its first answer. Rebuild
 every plugin against the current SDK. That version is the only thing a plugin
 has to announce; there is no separate capability list.

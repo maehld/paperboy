@@ -338,7 +338,7 @@ directly. `next` and `previous` move the selection and the window; a short
 
 ## What the design language does not change
 
-- The design language stays a Go SDK package. Protocol 13 passes the layout to it.
+- The design language stays a Go SDK package. The protocol passes the layout to it.
 - A widget still draws exactly its cell and still reports `ErrTooSmall`.
 - Plugins in other languages keep their own drawing.
 - The palette, the fonts and the gray levels stay those of `sdk/render`.

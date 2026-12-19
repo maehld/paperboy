@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -149,7 +150,11 @@ func TestNextDescribe(t *testing.T) {
 		}
 		if d.Widgets[i].Widget == "departures" {
 			dir, ok := d.Widgets[i].Args["direction"]
-			if !ok || dir.Type != "list" || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
+			markt := dir.EnumBy["Markt"]
+			if !ok || dir.Type != "list" || dir.DependsOn != "stop" || len(dir.Enum) != 2 ||
+				len(markt) != 2 || fmt.Sprint(markt) != fmt.Sprint([]any{dirHbf, dirNachbar}) ||
+				dir.EnumBy["Hauptbahnhof"] == nil || len(dir.EnumBy["Hauptbahnhof"]) != 0 ||
+				!dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
 				t.Errorf("departures direction arg = %+v", dir)
 			}
 			via, ok := d.Widgets[i].Args["via"]
@@ -188,7 +193,8 @@ func TestNextDescribe(t *testing.T) {
 		t.Errorf("stop arg = %+v", stopArg)
 	}
 	dirArg := next.Args["direction"]
-	if dirArg.Type != "list" || !dirArg.Allows(dirHbf) || !dirArg.Allows(dirNachbar) || dirArg.Allows("Nope") {
+	if dirArg.Type != "list" || dirArg.DependsOn != "stop" || len(dirArg.EnumBy["Markt"]) != 2 ||
+		!dirArg.Allows(dirHbf) || !dirArg.Allows(dirNachbar) || dirArg.Allows("Nope") {
 		t.Errorf("direction arg = %+v", dirArg)
 	}
 	for _, v := range d.Values {
@@ -202,7 +208,7 @@ func TestNextDescribe(t *testing.T) {
 			continue
 		}
 		dir, ok := v.Args["direction"]
-		if !ok || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
+		if !ok || dir.DependsOn != "stop" || len(dir.EnumBy["Markt"]) != 2 || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
 			t.Errorf("value %s direction arg = %+v", v.Name, dir)
 		}
 		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
@@ -213,6 +219,44 @@ func TestNextDescribe(t *testing.T) {
 				t.Errorf("value %s still declares %q", v.Name, removed)
 			}
 		}
+	}
+}
+
+func TestDirectionChoicesPerStop(t *testing.T) {
+	p, _, _ := configuredNext(t, plugin.Values{
+		"stops": []any{
+			map[string]any{"name": "Markt", "stop": "de:00000:1001"},
+			map[string]any{"name": "Hbf", "stop": "de:00000:2002"},
+		},
+	}, nil, map[string]string{
+		"de:00000:1001": "dm_next.json",
+		"de:00000:2002": "dm_locality.json",
+	})
+	d := p.Describe()
+	var known map[string]plugin.Arg
+	for _, w := range d.Widgets {
+		if w.Widget == "departures" {
+			known = w.Args
+		}
+	}
+	dir := known["direction"]
+	markt, hbf := dir.EnumBy["Markt"], dir.EnumBy["Hbf"]
+	if dir.DependsOn != "stop" || len(markt) != 2 || len(hbf) != 3 || len(dir.Enum) != 5 {
+		t.Fatalf("direction choices = %+v", dir)
+	}
+	marktLabel, hbfLabel := markt[0].(string), hbf[0].(string)
+	if marktLabel == hbfLabel {
+		t.Fatalf("both stops share the label %q", marktLabel)
+	}
+	if err := (plugin.Values{"stop": "Markt", "direction": []any{marktLabel}}).CheckEnums(known); err != nil {
+		t.Errorf("the Markt direction was rejected: %v", err)
+	}
+	if err := (plugin.Values{"stop": "Markt", "direction": []any{hbfLabel}}).CheckEnums(known); err == nil {
+		t.Errorf("the Hbf direction %q was accepted for Markt", hbfLabel)
+	}
+	if _, err := p.Values(&plugin.Request{Values: []string{"departures"},
+		ValueArgs: plugin.Values{"stop": "Markt", "direction": []any{hbfLabel}}}); err == nil {
+		t.Error("the Hbf direction was accepted for Markt by Values")
 	}
 }
 
@@ -315,8 +359,13 @@ func TestNextDirection(t *testing.T) {
 
 	p, req, finds := newPlugin(t, nil)
 
-	// The other direction starts with the cancelled S 5.
-	slide := slideOf(t, p, req, map[string]any{"direction": []any{dirNachbar}, "time": "clock"})
+	// The other direction starts with the cancelled S 5. Without a stop there
+	// are no direction choices and a direction is an error.
+	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
+		"direction": []any{dirNachbar}}}, req.Now); err == nil {
+		t.Error("a direction without a stop was accepted")
+	}
+	slide := slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirNachbar}, "time": "clock"})
 	if !slide.found || slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
 		slide.hero.Note != "Ausfall" || slide.hero.Caption != "12:40" {
 		t.Errorf("cancelled direction hero = %+v", slide.hero)
@@ -332,6 +381,7 @@ func TestNextDirection(t *testing.T) {
 	// and locality formats.
 	viaP, viaReq, _ := newPlugin(t, plugin.Values{"lines": []any{"4"}})
 	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"stop":      "Markt",
 		"direction": []any{dirHbf},
 		"via":       []any{"Zwischen"},
 		"time":      "clock",
@@ -350,6 +400,7 @@ func TestNextDirection(t *testing.T) {
 		t.Errorf("direction note = %q", slide.hero.Note)
 	}
 	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"stop":      "Markt",
 		"direction": []any{dirHbf},
 		"via":       []any{"Zwischen"},
 		"locality":  "stop_city",
@@ -361,6 +412,7 @@ func TestNextDirection(t *testing.T) {
 		t.Errorf("stop_city details = %v", slide.hero.Details)
 	}
 	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"stop":      "Markt",
 		"direction": []any{dirHbf},
 		"via":       []any{"Zwischen"},
 		"locality":  "stop",

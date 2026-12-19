@@ -134,6 +134,89 @@ try {
   dialogDom.window.close();
 }
 
+// args.js offers choices that depend on another argument (ADR 0231): the
+// dependency field comes first, the choices follow its current value, a stale
+// value stays visible, and a change of the dependency rerenders the fields.
+{
+  const argsScript = await readFile(join(root, "server/internal/paperboy/ui/args.js"), "utf8");
+  const dom = new JSDOM('<!doctype html><body><div id="box"></div></body>', { url: "http://localhost/ui", runScripts: "outside-only" });
+  const { window } = dom;
+  window.eval(argsScript);
+  const box = window.document.getElementById("box");
+  const specs = {
+    stop: { type: "string", default: "A", enum: ["A", "B"], enum_labels: { A: "Stop A", B: "Stop B" } },
+    direction: { type: "list", depends_on: "stop", enum: ["a1", "a2", "b1"], enum_by: { A: ["a1", "a2"], B: ["b1"] } },
+    target: { type: "string", depends_on: "stop", enum: ["ta", "tb"], enum_by: { A: ["ta"], B: ["tb"] } },
+  };
+  const cell = { args: { direction: ["a1"] } };
+  let rerenders = 0;
+  const draw = () => {
+    box.innerHTML = "";
+    window.pbArgs.render(box, cell, specs, {
+      change: () => {},
+      rerender: () => { rerenders++; draw(); },
+    });
+  };
+  draw();
+
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
+  const names = Array.from(box.querySelectorAll(".arg .name")).map((n) => n.textContent);
+  check(names.join(",") === "stop,direction,target",
+    "the dependent fields do not follow the stop in stable order: " + names.join(","));
+  const chainBox = window.document.createElement("div");
+  window.document.body.appendChild(chainBox);
+  window.pbArgs.render(chainBox, { args: {} }, {
+    a: { type: "string", depends_on: "b" },
+    apple: { type: "string", depends_on: "c" },
+    b: { type: "string", depends_on: "c" },
+    banana: { type: "string", depends_on: "c" },
+    c: { type: "string" },
+  }, {});
+  const chainNames = Array.from(chainBox.querySelectorAll(".arg .name")).map((n) => n.textContent);
+  check(chainNames.join(",") === "c,b,a,apple,banana",
+    "chained or sibling dependencies lost their order: " + chainNames.join(","));
+  const argOf = (name) => Array.from(box.querySelectorAll(".arg"))
+    .find((arg) => arg.querySelector(".name").textContent === name);
+  const stopSelect = () => argOf("stop").querySelector("select");
+  const directionBoxes = () => Array.from(argOf("direction").querySelectorAll("input[type=checkbox]")).map((b) => b.value);
+  check(JSON.stringify(directionBoxes()) === JSON.stringify(["a1", "a2"]), "the direction choices ignore the stop: " + directionBoxes());
+  check(argOf("direction").querySelector('input[value="a1"]').checked, "the stored direction is not checked");
+  const targetOptions = () => Array.from(argOf("target").querySelector("select").options).map((o) => o.value);
+  check(JSON.stringify(targetOptions()) === JSON.stringify(["", "ta"]), "the dependent select ignores the stop: " + targetOptions());
+  check(window.pbArgs.argChoices(specs.direction, { args: { stop: "C" } }, specs).length === 0,
+    "an unknown dependency value still shows choices");
+
+  stopSelect().value = "B";
+  stopSelect().dispatchEvent(new window.Event("change"));
+  check(rerenders === 1, "changing the stop did not rerender the fields");
+  const changed = directionBoxes();
+  check(changed.includes("b1") && changed.includes("a1") && !changed.includes("a2"),
+    "the choices did not follow the new stop: " + changed);
+  check(argOf("direction").textContent.includes("a1 (not available)"),
+    "a stale direction lost its unavailable mark");
+  const b1 = argOf("direction").querySelector('input[value="b1"]');
+  b1.checked = true;
+  b1.dispatchEvent(new window.Event("change"));
+  const stale = argOf("direction").querySelector('input[value="a1"]');
+  stale.checked = false;
+  stale.dispatchEvent(new window.Event("change"));
+  check(JSON.stringify(cell.args.direction) === JSON.stringify(["b1"]),
+    "picking the new direction did not store only it: " + JSON.stringify(cell.args.direction));
+  const targetSelect = argOf("target").querySelector("select");
+  check(JSON.stringify(Array.from(targetSelect.options).map((o) => o.value)) === JSON.stringify(["", "tb"]),
+    "the dependent select did not follow the new stop");
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("args.js rendered dependent choices and followed the stop");
+  }
+  dom.window.close();
+}
+
 // editor.js draws the widget palette of the Playground and of the page editor
 // (ADR 0152). The check clicks an entry in both, because a palette that names
 // its widgets wrongly still renders and only fails on the click (issue #391).

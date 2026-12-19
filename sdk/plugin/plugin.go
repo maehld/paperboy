@@ -42,7 +42,8 @@
 // 8 removed the text action; version 9 adds the schedule event, the enum value
 // type and removes plan conditions; version 11 replaces the style block with
 // the logical layout; version 12 adds the resolved row size; version 13 removes
-// plugin actions. Otherwise it grows additively. Paperboy accepts every plugin
+// plugin actions; version 14 adds argument choices that depend on another
+// argument. Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
 // actions without changing the meaning of the existing ones.
@@ -90,10 +91,12 @@ import (
 // page.ppi. Version 12 (ADR 0218) adds the resolved row size row_px to the
 // layout, so a display type's row density decides the size instead of the
 // cell. The device status inside server_status grows without a version change,
-// because only the built-in plugin receives it (ADR 0115, 0163).
+// because only the built-in plugin receives it (ADR 0115, 0163). Version 14
+// (ADR 0231) adds DependsOn and EnumBy to an argument, so the choices of one
+// argument follow the value of another.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 13
+const Version = 14
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -480,6 +483,17 @@ type Arg struct {
 	// value. The stored value stays the key, so a missing or renamed label
 	// never changes the page; without labels the editor shows the key.
 	EnumLabels map[string]string `json:"enum_labels,omitempty"`
+	// DependsOn names another scalar argument (string, int, float, bool or
+	// duration) of the same widget or value. When it is set, EnumBy maps each
+	// value of that argument, keyed by fmt.Sprint, to the allowed values of
+	// this argument (ADR 0231). An absent dependency uses the default of its
+	// declaration.
+	DependsOn string `json:"depends_on,omitempty"`
+	// EnumBy holds the allowed values per value of DependsOn. For a list, each
+	// entry lists the allowed elements. A non-nil map without an entry for the
+	// dependency value allows no value except an empty list. A nil map falls
+	// back to Enum.
+	EnumBy map[string][]any `json:"enum_by,omitempty"`
 }
 
 // Allows reports whether value (or, for a list, each element) is one of the
@@ -505,16 +519,65 @@ func (a Arg) Allows(value any) bool {
 	return false
 }
 
-func (a Arg) enumText() string {
-	parts := make([]string, len(a.Enum))
-	for i, e := range a.Enum {
+// choicesFor returns the choices of an argument for the sibling values v. A
+// nil, false result means the arg declares no choices and any value is allowed.
+func (a Arg) choicesFor(v Values, known map[string]Arg) ([]any, bool, any) {
+	if a.EnumBy != nil {
+		dep := a.DependsOn
+		value, ok := v[dep]
+		if !ok {
+			if da, found := known[dep]; found && da.Default != nil {
+				value, ok = da.Default, true
+			}
+		}
+		if !ok {
+			return nil, true, nil
+		}
+		return a.EnumBy[fmt.Sprint(value)], true, value
+	}
+	if len(a.Enum) > 0 {
+		return a.Enum, true, nil
+	}
+	return nil, false, nil
+}
+
+func allowsChoices(choices []any, value any) bool {
+	if list, ok := value.([]any); ok {
+		for _, e := range list {
+			if !allowsChoice(choices, e) {
+				return false
+			}
+		}
+		return true
+	}
+	return allowsChoice(choices, value)
+}
+
+func allowsChoice(choices []any, value any) bool {
+	s := fmt.Sprint(value)
+	for _, e := range choices {
+		if fmt.Sprint(e) == s {
+			return true
+		}
+	}
+	return false
+}
+
+func choicesText(choices []any) string {
+	parts := make([]string, len(choices))
+	for i, e := range choices {
 		parts[i] = fmt.Sprint(e)
 	}
 	return strings.Join(parts, ", ")
 }
 
-// CheckEnums rejects values outside the Enum of their arg; keys without a
-// description are left alone.
+func (a Arg) enumText() string {
+	return choicesText(a.Enum)
+}
+
+// CheckEnums rejects values outside the Enum of their arg or outside the
+// EnumBy choices for the sibling value. Keys without a description are left
+// alone.
 func (v Values) CheckEnums(known map[string]Arg) error {
 	names := make([]string, 0, len(v))
 	for k := range v {
@@ -522,9 +585,21 @@ func (v Values) CheckEnums(known map[string]Arg) error {
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		if a, ok := known[k]; ok && !a.Allows(v[k]) {
-			return fmt.Errorf("%s: %v is not one of %s", k, v[k], a.enumText())
+		a, ok := known[k]
+		if !ok {
+			continue
 		}
+		choices, constrained, dep := a.choicesFor(v, known)
+		if !constrained || allowsChoices(choices, v[k]) {
+			continue
+		}
+		if len(choices) == 0 && a.DependsOn != "" {
+			if dep == nil {
+				return fmt.Errorf("%s: %v is not available for %s", k, v[k], a.DependsOn)
+			}
+			return fmt.Errorf("%s: %v is not available for %s %v", k, v[k], a.DependsOn, dep)
+		}
+		return fmt.Errorf("%s: %v is not one of %s", k, v[k], choicesText(choices))
 	}
 	return nil
 }
