@@ -54,11 +54,9 @@ bool fail_update(const std::string &version, const std::string &why) {
 }  // namespace
 
 void ota_boot_check(bool healthy, const char *running_version) {
-  if (!pb_has_pending_ota()) {
-    return;
-  }
-  const std::string offered = pb_pending_ota();
-  if (offered != running_version) {
+  const bool has_pending = pb_has_pending_ota();
+  const std::string offered = has_pending ? pb_pending_ota() : std::string();
+  if (has_pending && offered != running_version) {
     pb_log("warn", "firmware update to " + offered + " failed");
     ESP_LOGW(TAG, "firmware update to %s failed; running %s", offered.c_str(), running_version);
     pb_clear_pending_ota();
@@ -69,23 +67,34 @@ void ota_boot_check(bool healthy, const char *running_version) {
   esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
   const esp_err_t err = running != nullptr ? esp_ota_get_state_partition(running, &state) : ESP_FAIL;
   if (err != ESP_OK || state == ESP_OTA_IMG_INVALID || state == ESP_OTA_IMG_ABORTED) {
-    pb_log("warn", "firmware update to " + offered + " failed");
-    ESP_LOGW(TAG, "firmware update to %s failed: invalid partition state", offered.c_str());
-    pb_clear_pending_ota();
+    if (has_pending) {
+      pb_log("warn", "firmware update to " + offered + " failed");
+      ESP_LOGW(TAG, "firmware update to %s failed: invalid partition state", offered.c_str());
+      pb_clear_pending_ota();
+    }
     return;
   }
 
   if (state == ESP_OTA_IMG_VALID) {
-    pb_log("info", "firmware update to " + offered + " ok");
-    ESP_LOGI(TAG, "firmware update to %s already marked valid", offered.c_str());
-    pb_clear_pending_ota();
+    if (has_pending) {
+      pb_log("info", "firmware update to " + offered + " ok");
+      ESP_LOGI(TAG, "firmware update to %s already marked valid", offered.c_str());
+      pb_clear_pending_ota();
+    }
+    return;
+  }
+  if (!has_pending && state != ESP_OTA_IMG_PENDING_VERIFY) {
     return;
   }
 
+  // A new image is always marked valid here, even when an older firmware
+  // flashed it without the NVS pending marker: its partition state is
+  // PENDING_VERIFY and the bootloader would otherwise roll it back.
+  const std::string version = has_pending ? offered : std::string(running_version);
   if (!healthy) {
     // Do not self-confirm: reset without marking valid so the bootloader rolls
     // back to the previous image.
-    ESP_LOGE(TAG, "health check failed for firmware %s; restarting for rollback", offered.c_str());
+    ESP_LOGE(TAG, "health check failed for firmware %s; restarting for rollback", version.c_str());
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
   }
@@ -93,13 +102,15 @@ void ota_boot_check(bool healthy, const char *running_version) {
   const esp_err_t mark = esp_ota_mark_app_valid_cancel_rollback();
   if (mark != ESP_OK) {
     ESP_LOGE(TAG, "esp_ota_mark_app_valid_cancel_rollback failed: %s", esp_err_to_name(mark));
-    pb_log("error", "firmware update to " + offered + " failed");
+    pb_log("error", "firmware update to " + version + " failed");
     pb_clear_pending_ota();
     return;
   }
-  ESP_LOGI(TAG, "firmware update to %s ok", offered.c_str());
-  pb_log("info", "firmware update to " + offered + " ok");
-  pb_clear_pending_ota();
+  ESP_LOGI(TAG, "firmware update to %s ok", version.c_str());
+  pb_log("info", "firmware update to " + version + " ok");
+  if (has_pending) {
+    pb_clear_pending_ota();
+  }
 }
 
 bool ota_install(const std::string &base_url, const std::string &version, const std::string &path,

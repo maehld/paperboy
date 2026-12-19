@@ -34,9 +34,9 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app ima
 | `sticky` | `PAPERBOY_FW_VERSION="0.2.0"` | QOI page path, self-confirm, deep sleep |
 | `sticky-raw` | `PAPERBOY_FW_VERSION="0.2.2"`, `PAPERBOY_FRAME_RAW=1` | Raw 2 bpp gray4 frame (`?format=gray4`) |
 | `sticky-selftest` | `PAPERBOY_FW_VERSION="0.2.0"`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
-| `sticky-broken` | `PAPERBOY_FW_VERSION="0.2.1-broken"`, `PAPERBOY_SPIKE_BROKEN_OTA=1` | Deliberately broken OTA image for rollback testing |
+| `sticky-broken` | `PAPERBOY_FW_VERSION="0.2.3-broken"`, `PAPERBOY_SPIKE_BROKEN_OTA=1` | Deliberately broken OTA image for rollback testing |
 
-`PAPERBOY_FW_VERSION` is a build define with a default `"0.2.0"` in `src/version.h`. `platformio.ini` sets it explicitly per environment. To build another version, change `-DPAPERBOY_FW_VERSION=\"0.2.0\"` in the environment (for example to `0.3.0`) and run `pio run -e sticky`. The reported firmware version, the register body, the sync body and the status/log text use that define. The broken environment keeps its distinct version `0.2.1-broken`.
+`PAPERBOY_FW_VERSION` is a build define with a default `"0.2.0"` in `src/version.h`. `platformio.ini` sets it explicitly per environment. To build another version, change `-DPAPERBOY_FW_VERSION=\"0.2.0\"` in the environment (for example to `0.3.0`) and run `pio run -e sticky`. The reported firmware version, the register body, the sync body and the status/log text use that define. The broken environment keeps its distinct version `0.2.3-broken`.
 
 ## Hardware map
 
@@ -168,10 +168,10 @@ Use a charged Sticky (the server offers firmware only above the battery update g
 2. **Broken offer:** build the broken image and place it in the instance firmware directory. For the format 5 instance layout this is `<instance>/bin/firmware/`; older instances may still read `<instance>/firmware/`.
    ```bash
    pio run -e sticky-broken
-   cp .pio/build/sticky-broken/firmware.bin <instance>/bin/firmware/sticky-v0.2.1-broken.bin
+   cp .pio/build/sticky-broken/firmware.bin <instance>/bin/firmware/sticky-v0.2.3-broken.bin
    ```
-   Paperboy computes the MD5 and offers `0.2.1-broken` on the next sync. The device shows the update screen, downloads, verifies MD5 and the app image, flashes, stores pending `0.2.1-broken` in NVS and restarts. The broken image fails immediately and rolls back to `0.2.0`. The old firmware sees pending `0.2.1-broken` != running `0.2.0`, logs `firmware update to 0.2.1-broken failed` in the RTC log ring, and sends it in the next sync's `log`. Check the Paperboy device journal/log for the failure line and the device editor log ring entry; the device still reports `0.2.0`.
-3. **Good offer again without USB:** remove the broken image (or leave it, since a final `0.3.0` is higher than `0.2.1-broken`). Edit `-DPAPERBOY_FW_VERSION=\"0.2.0\"` to `0.3.0` in the `sticky` environment of `platformio.ini`, build, and place the image:
+   Paperboy computes the MD5 and offers `0.2.3-broken` on the next sync. The device shows the update screen, downloads, verifies MD5 and the app image, flashes, stores pending `0.2.3-broken` in NVS and restarts. The broken image fails immediately and rolls back to `0.2.0`. The old firmware sees pending `0.2.3-broken` != running `0.2.0`, logs `firmware update to 0.2.3-broken failed` in the RTC log ring, and sends it in the next sync's `log`. Check the Paperboy device journal/log for the failure line and the device editor log ring entry; the device still reports `0.2.0`.
+3. **Good offer again without USB:** remove the broken image (or leave it, since a final `0.3.0` is higher than `0.2.3-broken`). Edit `-DPAPERBOY_FW_VERSION=\"0.2.0\"` to `0.3.0` in the `sticky` environment of `platformio.ini`, build, and place the image:
    ```bash
    pio run -e sticky
    cp .pio/build/sticky/firmware.bin <instance>/bin/firmware/sticky-v0.3.0.bin
