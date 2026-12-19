@@ -1,13 +1,18 @@
 package paperboy
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/maehld/paperboy/server/internal/page"
 )
 
 // TestWarmExposePreviewsRendersVisiblePlanPages checks that the startup pass
@@ -89,6 +94,113 @@ func TestExposePreviewUpdatesFromSharedRender(t *testing.T) {
 	}
 	if _, err := os.Stat(s.exposePreviewPath("small", "scoped")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a device-scoped render must not overwrite the shared preview: %v", err)
+	}
+}
+
+// TestExposePreviewIgnoresBrokenFile checks that an invalid saved file shows
+// no preview and is replaced by a successful render.
+func TestExposePreviewIgnoresBrokenFile(t *testing.T) {
+	s, _, _ := exposeServer(t, true, "pages: [eins]\n")
+	path := s.exposePreviewPath("small", "eins")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not a PNG"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if img := s.lastRenderedPage("small", "eins", "test", false, 4); img != nil {
+		t.Fatalf("a broken preview file must be ignored: %v", img)
+	}
+	s.warmExposePreviews(context.Background())
+	if img := s.lastRenderedPage("small", "eins", "test", false, 4); img == nil {
+		t.Fatal("the warm pass must replace the broken preview")
+	}
+}
+
+// TestExposeFooterRenderLeavesSavedPreview checks that a shared footer render
+// does not overwrite the saved header preview.
+func TestExposeFooterRenderLeavesSavedPreview(t *testing.T) {
+	s, _, _ := exposeServer(t, true, "pages: [eins]\n")
+	s.warmExposePreviews(context.Background())
+	path := s.exposePreviewPath("small", "eins")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.config()
+	profile := cfg.Profiles["small"]
+	profile.StatusBar = &page.StatusBar{Height: 24}
+	cfg.Profiles["small"] = profile
+	footer := *devicesByID(cfg)["test"]
+	footer.ID = "footer"
+	footer.StatusBar = statusBarFooter
+	sp := s.renderPlan(cfg, &footer, planChoice{name: "eins"}, s.now(), false, "sync", nil)
+	if sp.err != nil {
+		t.Fatalf("footer render: %v", sp.err)
+	}
+	if s.rendered["small/eins/footer"] == nil {
+		t.Fatalf("the footer render must use its own key: %v", s.rendered)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("a footer render must not overwrite the saved header preview")
+	}
+}
+
+// TestExposePreviewWritesOnlyChangedHash checks that saving the same render
+// again does not write the file, while a new hash does.
+func TestExposePreviewWritesOnlyChangedHash(t *testing.T) {
+	s, _, _ := exposeServer(t, true, "pages: [eins]\n")
+	oldWrite := atomicWrite
+	t.Cleanup(func() { atomicWrite = oldWrite })
+	writes := 0
+	atomicWrite = func(path string, data []byte, dirPerm, perm fs.FileMode) error {
+		writes++
+		return oldWrite(path, data, dirPerm, perm)
+	}
+	rp := func(data, hash string, value byte) *renderedPage {
+		pix := []byte{value, value, value, value}
+		return &renderedPage{data: []byte(data), hash: hash, pix: pix, rect: image.Rect(0, 0, 2, 2), key: "small/eins"}
+	}
+	levels := s.config().Profiles["small"].Levels
+	s.saveExposePreview("small", "eins", rp("one", "h1", 1), levels)
+	s.saveExposePreview("small", "eins", rp("one", "h1", 1), levels)
+	if writes != 1 {
+		t.Fatalf("an unchanged preview was written %d times", writes)
+	}
+	s.saveExposePreview("small", "eins", rp("two", "h2", 2), levels)
+	if writes != 2 {
+		t.Fatalf("a changed preview must be written once: %d", writes)
+	}
+}
+
+// TestExposePreviewCacheIsBounded checks the memory cap and LRU eviction.
+func TestExposePreviewCacheIsBounded(t *testing.T) {
+	s := &Server{previews: map[string]exposePreview{}}
+	add := func(key string) {
+		s.previewMu.Lock()
+		s.storeExposePreviewLocked(key, exposePreview{source: key})
+		s.previewMu.Unlock()
+	}
+	for i := 0; i < maxExposePreviews+5; i++ {
+		add(fmt.Sprintf("small/page-%02d", i))
+	}
+	if len(s.previews) != maxExposePreviews {
+		t.Fatalf("preview cache holds %d entries, want %d", len(s.previews), maxExposePreviews)
+	}
+	if _, ok := s.previews["small/page-00"]; ok {
+		t.Fatal("the oldest preview must be evicted")
+	}
+	add("small/page-05") // touch the entry that is now the oldest
+	add("small/new")
+	if _, ok := s.previews["small/page-05"]; !ok {
+		t.Fatal("a used preview must survive the next eviction")
+	}
+	if _, ok := s.previews["small/page-06"]; ok {
+		t.Fatal("the least recently used preview must be evicted")
 	}
 }
 

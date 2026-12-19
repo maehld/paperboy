@@ -335,6 +335,7 @@ func exposeCrop(src *image.Paletted, r image.Rectangle) *image.Paletted {
 type exposePreview struct {
 	img    image.Image
 	source string
+	used   uint64 // access order in the bounded saved-preview cache
 }
 
 // lastRenderedPage is lastRenderedPreview without the cache identity.

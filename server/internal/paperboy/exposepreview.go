@@ -19,9 +19,15 @@ import (
 
 // Expose previews are saved full-page renders of every image plan page, so the
 // expose view can show a tile before a device requests the page (ADR 0230).
-// They live under cache/previews/<display type>/<page>.png and stay in memory
-// after the first read. The rendered-page cache remains a separate, bounded
-// cache of live device renders.
+// They live under cache/previews/<display type>/<page>.png and stay in a
+// bounded memory cache after the first read. The rendered-page cache remains a
+// separate, bounded cache of live device renders.
+const (
+	maxExposePreviews      = 32       // memory entries; the disk file stays
+	maxExposePreviewFile   = 16 << 20 // bytes of one preview PNG
+	maxExposePreviewPixels = 16 << 20 // decoded pixels of one preview
+)
+
 type exposePreviewTarget struct {
 	profile string
 	name    string
@@ -48,6 +54,27 @@ func exposePreviewFromRender(profile, name string, rp *renderedPage, levels int)
 	}
 }
 
+// storeExposePreviewLocked inserts or touches one preview and drops the least
+// recently used entry above the cap. Callers hold previewMu.
+func (s *Server) storeExposePreviewLocked(key string, p exposePreview) {
+	s.previewClock++
+	p.used = s.previewClock
+	if s.previews == nil {
+		s.previews = map[string]exposePreview{}
+	}
+	s.previews[key] = p
+	for len(s.previews) > maxExposePreviews {
+		oldestKey := ""
+		var oldest uint64
+		for k, v := range s.previews {
+			if oldestKey == "" || v.used < oldest {
+				oldestKey, oldest = k, v.used
+			}
+		}
+		delete(s.previews, oldestKey)
+	}
+}
+
 // saveExposePreview updates the memory preview and writes the page PNG to
 // cache/previews. The file is written only when the content changed.
 func (s *Server) saveExposePreview(profile, name string, rp *renderedPage, levels int) {
@@ -57,11 +84,8 @@ func (s *Server) saveExposePreview(profile, name string, rp *renderedPage, level
 	}
 	key := profile + "/" + name
 	s.previewMu.Lock()
-	if s.previews == nil {
-		s.previews = map[string]exposePreview{}
-	}
 	prev, seen := s.previews[key]
-	s.previews[key] = p
+	s.storeExposePreviewLocked(key, p)
 	s.previewMu.Unlock()
 	if seen && prev.source == p.source {
 		return
@@ -70,8 +94,16 @@ func (s *Server) saveExposePreview(profile, name string, rp *renderedPage, level
 	if path == "" || len(rp.data) == 0 {
 		return
 	}
+	s.previewWriteMu.Lock()
+	defer s.previewWriteMu.Unlock()
+	s.previewMu.Lock()
+	current, ok := s.previews[key]
+	s.previewMu.Unlock()
+	if ok && current.source != p.source {
+		return // a newer render reached memory while this write waited
+	}
 	if err := writeAtomic(path, rp.data); err != nil {
-		slog.Warn("failed to store expose preview", "profile", profile, "page", name, "error", err)
+		slog.Debug("failed to store expose preview", "profile", profile, "page", name, "error", err)
 	}
 }
 
@@ -81,6 +113,7 @@ func (s *Server) loadExposePreview(profile, name string, levels int) exposePrevi
 	key := profile + "/" + name
 	s.previewMu.Lock()
 	if p, ok := s.previews[key]; ok {
+		s.storeExposePreviewLocked(key, p)
 		s.previewMu.Unlock()
 		return p
 	}
@@ -89,11 +122,28 @@ func (s *Server) loadExposePreview(profile, name string, levels int) exposePrevi
 	if path == "" {
 		return exposePreview{}
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Debug("expose preview unreadable", "profile", profile, "page", name, "error", err)
+		}
+		return exposePreview{}
+	}
+	if info.Size() > maxExposePreviewFile {
+		slog.Debug("ignoring oversized expose preview", "profile", profile, "page", name, "bytes", info.Size())
+		return exposePreview{}
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			slog.Debug("expose preview unreadable", "profile", profile, "page", name, "error", err)
 		}
+		return exposePreview{}
+	}
+	cfgImage, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfgImage.Width <= 0 || cfgImage.Height <= 0 ||
+		int64(cfgImage.Width)*int64(cfgImage.Height) > maxExposePreviewPixels {
+		slog.Debug("ignoring invalid expose preview", "profile", profile, "page", name, "error", err)
 		return exposePreview{}
 	}
 	img, err := png.Decode(bytes.NewReader(data))
@@ -107,14 +157,12 @@ func (s *Server) loadExposePreview(profile, name string, levels int) exposePrevi
 	}
 	p := exposePreview{img: pal, source: key + "\x00" + hashBytes(data)}
 	s.previewMu.Lock()
-	if s.previews == nil {
-		s.previews = map[string]exposePreview{}
-	}
 	if existing, ok := s.previews[key]; ok {
+		s.storeExposePreviewLocked(key, existing)
 		s.previewMu.Unlock()
 		return existing
 	}
-	s.previews[key] = p
+	s.storeExposePreviewLocked(key, p)
 	s.previewMu.Unlock()
 	return p
 }
@@ -195,7 +243,8 @@ func (s *Server) exposePreviewTargets(cfg *Config) []exposePreviewTarget {
 
 // warmExposePreviews loads saved previews after startup, then composes every
 // expose page once in the background and saves it. A failing page or plugin
-// keeps the previous preview and never stops the pass (ADR 0230).
+// keeps the previous preview and never stops the pass (ADR 0230). The pass
+// runs once with the configuration loaded at startup.
 func (s *Server) warmExposePreviews(ctx context.Context) {
 	cfg := s.config()
 	targets := s.exposePreviewTargets(cfg)
@@ -229,11 +278,9 @@ func (s *Server) warmExposePreviews(ctx context.Context) {
 }
 
 // sharedExposeRender reports whether a rendered-page cache key is the shared
-// render of a page, without a device, message or other variant.
+// header render of a page. Footer, device-scoped and message variants have
+// other keys and leave the saved preview alone.
 func sharedExposeRender(profile, name, key string) bool {
 	prefix := profile + "/" + name
-	if key == "" {
-		key = prefix
-	}
-	return key == prefix || key == prefix+"/footer"
+	return key == "" || key == prefix
 }

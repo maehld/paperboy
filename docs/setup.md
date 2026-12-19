@@ -24,6 +24,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
     history/         versions Paperboy wrote: <kind>/<label>/ with content and metadata (ADR 0183)
     migrations/      snapshot of a v3 or format 4 migration
   cache/             never back it up
+    previews/        saved full-page renders for the expose view, one PNG per display type and page (ADR 0230)
     releases/        cache per train: plugins/ and firmware/ with cache.json and one archive each, paperboy/ with cache.json only (ADR 0060, 0090, 0101)
     tmp/             download staging, emptied at startup
 ```
@@ -31,7 +32,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
 - `config/` is yours. Paperboy reads it, and the editor writes display types, pages, plans and devices through the API ([ADR 0066](adr/0066-page-and-plan-api.md), [0070](adr/0070-devices-in-their-own-files.md), [0071](adr/0071-display-types-in-files-of-their-own.md)). The download feature ([ADR 0060](adr/0060-download-from-releases.md)) writes into `bin/`, never into `config/`.
 - `bin/` is an installation: a release or a build creates it. The backup needs it only when it holds hand-built programs or images.
 - `state/` is created at startup. Back up `state/devices/`: it holds the API keys, page cursors, battery levels and history, the wake counters, the address of the last contact and last served pages. Without it, the devices get new keys on their next sync (401, then registration by MAC). A state file whose MAC no device file uses is unclaimed hardware. The devices tab of the editor shows it with *Claim* (asks first) and *Forget*. The state follows the MAC, so renaming or deleting a device file does not touch it.
-- `cache/` holds only time: release lists, archives and the staging of a download. Paperboy empties `cache/tmp/` at every start.
+- `cache/` holds only time: release lists, archives, saved previews and the staging of a download. Paperboy empties `cache/tmp/` at every start. The saved previews may be deleted at any time.
 - A v3 instance has no `config/` and no `format`. A format 4 instance carries `format: 4`. The start fails with a hint to run `paperboy migrate -instance <dir>`. The command needs the stopped server, prints a report and keeps the old config content under `state/migrations/`. It converts a v3 or format 4 instance to format 5. Add `--with-state` to copy `state/devices/` and `state/plugins/` into a v3 snapshot too; the migration itself does not change them. The steps are in [Upgrading to format 5](releases.md#upgrading-to-format-5).
 
 ## Configuration

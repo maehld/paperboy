@@ -50,24 +50,26 @@ type Server struct {
 	virtual map[string]*deviceState
 	plans   *planLoader // device plans (ADR 0025)
 
-	rendered      map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
-	renderedHash  map[string]*renderedPage // content hash → render, for the page download
-	previewMu     sync.Mutex
-	previews      map[string]exposePreview // "<profile>/<page>" → saved expose preview (ADR 0230)
-	previewsDir   string                   // cache/previews, empty without an instance directory
-	exposeThumbMu sync.Mutex
-	exposeThumbs  map[exposeThumbKey]exposeThumb // scaled previews for the expose view
-	hints         map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
-	logs          *logSeen                       // delivered device log entries (own lock)
-	firmware      *firmwareStore                 // OTA images (ADR 0043; own lock)
-	fwNotes       map[string]string              // device ID → last logged reason for withholding an update
-	pages         *pageLoader                    // pages by file, reloaded on change (own lock)
-	skipNotes     map[string]string              // "<profile>/<page>" → last logged reason for skipping it
-	qoiNotes      map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
-	pageKeyNotes  map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
-	unknownNotes  map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
-	widgets       *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
-	download      *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
+	rendered       map[string]*renderedPage // "<profile>/<page>[/footer][/<device>]" → last render
+	renderedHash   map[string]*renderedPage // content hash → render, for the page download
+	previewMu      sync.Mutex
+	previewClock   uint64                   // access order for the bounded preview cache
+	previews       map[string]exposePreview // "<profile>/<page>" → saved expose preview (ADR 0230)
+	previewWriteMu sync.Mutex
+	previewsDir    string // cache/previews, empty without an instance directory
+	exposeThumbMu  sync.Mutex
+	exposeThumbs   map[exposeThumbKey]exposeThumb // scaled previews for the expose view
+	hints          map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
+	logs           *logSeen                       // delivered device log entries (own lock)
+	firmware       *firmwareStore                 // OTA images (ADR 0043; own lock)
+	fwNotes        map[string]string              // device ID → last logged reason for withholding an update
+	pages          *pageLoader                    // pages by file, reloaded on change (own lock)
+	skipNotes      map[string]string              // "<profile>/<page>" → last logged reason for skipping it
+	qoiNotes       map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
+	pageKeyNotes   map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
+	unknownNotes   map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
+	widgets        *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
+	download       *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
 
 	// Runtime numbers of the operator page (ADR 0104): the named timings of
 	// the device handlers, when the server started, and the CPU gauges that

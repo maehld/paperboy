@@ -2,7 +2,7 @@
 
 - Status: Accepted, implemented
 - Date: 2026-12-19
-- Amends: [ADR 0226](0226-an-expose-view.md) point 4
+- Amends: [ADR 0226](0226-an-expose-view.md) point 4, [ADR 0139](0139-bound-the-page-caches.md) (adds a third bounded page cache)
 - Answers: issue #757
 
 ## Context
@@ -30,17 +30,19 @@ and is useful across restarts.
    from plans of image devices and fit their display type. A page with
    `visible: never` is a trigger target only and never gets a tile. The pass
    runs outside the state lock, never blocks startup and logs failures at debug
-   level. A failed page keeps its previous preview.
+   level. A failed page keeps its previous preview. The pass runs once with the
+   startup configuration and does not repeat on a reload.
 
 4. **The preview store is separate from the rendered-page cache.** It uses its
-   own lock, keeps every page in memory and has no TTL or eviction. Reading a
-   page checks the rendered-page cache first, then the preview store and then
-   the saved file. A live render of the device still wins over a preview.
+   own lock, keeps at most 32 pages in memory and drops the least recently used
+   entry. Reading a page checks the rendered-page cache first, then the preview
+   store and then the saved file. A dropped preview is read from its file
+   again. A live render of the device still wins over a preview.
 
-5. **A shared page render refreshes the saved preview.** A render without a
-   device-specific key writes the PNG when its hash changed. A device-scoped
-   render or a status message variant leaves the shared preview alone. A
-   preview never enters the rendered-page cache.
+5. **A shared device render refreshes the saved preview.** It writes the PNG
+   only when its hash changed. Operator previews write no cache. A footer
+   render, a device-scoped render and a status message variant leave the shared
+   preview alone. A preview never enters the rendered-page cache.
 
 ## Alternatives
 
@@ -58,6 +60,8 @@ and is useful across restarts.
 - The expose view shows a preview after a restart, also before plugins start.
 - The first start without saved previews and a running plugin still shows
   placeholders for those pages until a render succeeds.
+- The startup pass runs once. A page added by a configuration reload gets its
+  saved preview after its first device render or the next start.
 - `cache/previews/` grows with page variants that existed while the instance
   ran. It is not backed up and may be deleted at any time.
 - A page edited while Paperboy is down keeps its old preview until the warm
