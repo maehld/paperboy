@@ -241,10 +241,6 @@ func balanceStop(max int) (*departures, *stop, *plugin.Request) {
 	s := &stop{
 		spec: stopSpec{Name: "Stop"},
 		name: "Beispielstadt, Marktplatz",
-		directions: []direction{
-			{Key: "a", Label: "A (N)"},
-			{Key: "b", Label: "B (S)"},
-		},
 		data: []departure{
 			testDeparture("A1", start.Add(1*time.Minute), "a"),
 			testDeparture("A2", start.Add(2*time.Minute), "a"),
@@ -284,7 +280,9 @@ func TestViewBalancesConfiguredMaximum(t *testing.T) {
 func TestSelectedBalance(t *testing.T) {
 	p, s, _ := balanceStop(3)
 	p.stops = []*stop{s}
-	p.views = map[string]*stopView{s.spec.Name: p.view(s, now)}
+	view := p.view(s, now)
+	view.directions = []direction{{Key: "a", Label: "A (N)"}, {Key: "b", Label: "B (S)"}}
+	p.views = map[string]*stopView{s.spec.Name: view}
 	v, err := p.selected(plugin.WidgetRequest{Widget: "departures"})
 	if err != nil {
 		t.Fatal(err)
@@ -303,8 +301,24 @@ func TestSelectedBalance(t *testing.T) {
 	if len(v.sections(v.all)) != 2 || v.sections(v.all)[0].label != "A (N)" || v.sections(v.all)[1].label != "B (S)" {
 		t.Errorf("section order = %+v", v.sections(v.all))
 	}
-	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"destination": "Nope"}}); err == nil {
-		t.Error("an unknown destination was accepted")
+	// A direction filters by platform group before max and balancing; several
+	// directions may be selected.
+	v, err = p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"direction": []any{"B (S)"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := departureLines(v.list); !slices.Equal(got, []string{"B10", "B20"}) {
+		t.Errorf("selected direction = %v", got)
+	}
+	v, err = p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"direction": []any{"B (S)", "A (N)"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := departureLines(v.list); !slices.Equal(got, []string{"A1", "A2", "B10"}) {
+		t.Errorf("multiselect directions = %v", got)
+	}
+	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"direction": []any{"Nope"}}}); err == nil {
+		t.Error("an unknown direction was accepted")
 	}
 }
 
@@ -314,11 +328,6 @@ func TestLayoutGroupedAppliesMaxWithHeadings(t *testing.T) {
 	s := &stop{
 		spec: stopSpec{Name: "Stop"},
 		name: "Beispielstadt, Marktplatz",
-		directions: []direction{
-			{Key: "a", Label: "A (N)"},
-			{Key: "b", Label: "B (S)"},
-			{Key: "c", Label: "C (O)"},
-		},
 		data: []departure{
 			testDeparture("A1", start.Add(1*time.Minute), "a"),
 			testDeparture("A2", start.Add(2*time.Minute), "a"),
@@ -329,7 +338,13 @@ func TestLayoutGroupedAppliesMaxWithHeadings(t *testing.T) {
 		},
 	}
 	p.stops = []*stop{s}
-	p.views = map[string]*stopView{s.spec.Name: p.view(s, start)}
+	view := p.view(s, start)
+	view.directions = []direction{
+		{Key: "a", Label: "A (N)"},
+		{Key: "b", Label: "B (S)"},
+		{Key: "c", Label: "C (O)"},
+	}
+	p.views = map[string]*stopView{s.spec.Name: view}
 	w := plugin.WidgetRequest{Widget: "departures", Args: map[string]any{"groups": true}}
 	v, err := p.selected(w)
 	if err != nil {

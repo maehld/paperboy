@@ -31,15 +31,11 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	if err != nil {
 		return err
 	}
-	order, err := localityOrder(w)
-	if err != nil {
-		return err
-	}
 	v, err := p.selected(w)
 	if err != nil {
 		return err
 	}
-	v.applyDirectionLocality(locMode, order)
+	v.applyDirectionLocality(locMode)
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
 		return plugin.TooSmall(w)
@@ -49,7 +45,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	groups := w.Arg().Bool("groups", false)
 	header := ""
 	if w.Arg().Bool("header", false) && v.name != "" {
-		header = v.header(order)
+		header = v.header(locMode)
 	}
 	top := design.RowHeader(img, inner, header, scale, rule)
 	area := image.Rect(inner.Min.X, top, inner.Max.X, inner.Max.Y)
@@ -66,7 +62,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	if groups {
 		opts.Mode = design.RuleHeadings
 	}
-	if p.anyMeta(v, locMode, order) {
+	if p.anyMeta(v, locMode) {
 		probe := design.RowOptions{Rule: rule, Role: role, Mode: opts.Mode, Fixed: true}
 		if st, ok := design.MeasureRows(image.Rect(0, 0, max(area.Dx(), 1), 1<<20),
 			[]design.Row{{Lead: "1", Title: "x", Right: "5 min", RightDetail: "+1", Meta: "x"}}, scale, probe); ok {
@@ -104,9 +100,9 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 			delays[i] = delay
 			hasDelay = true
 		}
-		meta[i] = p.routeMeta(v, d, locMode, order)
-		full[i] = v.destination(d, locMode, order)
-		short[i] = v.destination(d, "always", order)
+		meta[i] = p.routeMeta(v, d, locMode)
+		full[i] = v.destination(d, locMode)
+		short[i] = v.destinationShort(d, locMode)
 	}
 	rows := func(names, details []string) []design.Row {
 		out := make([]design.Row, len(items))
@@ -142,7 +138,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	if !ok {
 		return plugin.TooSmall(w)
 	}
-	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, locMode != "never", area.Dx())
+	names, useDelay := chooseDepartures(withDelay, withoutDelay, full, short, hasDelay, area.Dx())
 	details := empty
 	if useDelay {
 		details = delays
@@ -154,9 +150,9 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 }
 
 // anyMeta reports whether any departure has a second route line.
-func (p *departures) anyMeta(v *stopView, mode, order string) bool {
+func (p *departures) anyMeta(v *stopView, mode string) bool {
 	for _, d := range v.all {
-		if p.routeMeta(v, d, mode, order) != "" {
+		if p.routeMeta(v, d, mode) != "" {
 			return true
 		}
 	}
@@ -339,63 +335,62 @@ func (p *departures) timeIn(d departure, now time.Time, mode string, compact boo
 	return fmt.Sprintf("%d min", mins)
 }
 
+const (
+	defaultLocality  = "city_stop"
+	localityCityStop = "city_stop"
+	localityStopCity = "stop_city"
+	localityStop     = "stop"
+)
+
 func localityMode(w plugin.WidgetRequest) (string, error) {
-	m := w.Arg().String("locality", "auto")
+	m := w.Arg().String("locality", defaultLocality)
 	switch m {
-	case "auto", "always", "never":
+	case localityCityStop, localityStopCity, localityStop:
 		return m, nil
 	}
-	return "", fmt.Errorf("locality: %q is not auto, always or never", m)
-}
-
-func localityOrder(w plugin.WidgetRequest) (string, error) {
-	o := w.Arg().String("locality_order", "after")
-	switch o {
-	case "after", "before", "none":
-		return o, nil
-	}
-	return "", fmt.Errorf("locality_order: %q is not after, before or none", o)
+	return "", fmt.Errorf("locality: %q is not city_stop, stop_city or stop", m)
 }
 
 // header is the selected stop as shown above the departures.
-func (v *stopView) header(order string) string {
+func (v *stopView) header(mode string) string {
 	if v.only == "" {
 		return v.name
 	}
-	if order == "none" || v.locality == "" {
-		return v.only
-	}
-	if order == "before" {
-		return v.locality + ", " + v.only
-	}
-	return v.only + ", " + v.locality
+	return formatPlace(v.only, v.locality, mode)
 }
 
 // destination is the name shown for a departure. EFA names destinations
-// "City, Stop"; locality decides whether the city stays, locality_order where
-// it sits.
-func (v *stopView) destination(d departure, mode, order string) string {
+// "City, Stop"; the locality format decides which part comes first and whether
+// the city stays.
+func (v *stopView) destination(d departure, mode string) string {
 	city, stop, ok := splitLocality(d.Destination)
 	if !ok {
 		return d.Destination
 	}
-	return formatPlace(stop, city, v.locality, mode, order)
+	return formatPlace(stop, city, mode)
+}
+
+// destinationShort is the narrow-cell form: the last element of the chosen
+// format is dropped first.
+func (v *stopView) destinationShort(d departure, mode string) string {
+	city, stop, ok := splitLocality(d.Destination)
+	if !ok {
+		return d.Destination
+	}
+	return formatPlaceShort(stop, city, mode)
 }
 
 // chooseDepartures picks the delay and the destination names. The delay drops
-// first, then the locality of the destination, unless locality never asked to
-// keep it. A name that still does not fit is shortened by the row.
-func chooseDepartures(withDelay, withoutDelay design.RowStyle, full, short []string, hasDelay, dropLocality bool, width int) ([]string, bool) {
+// first; then the last element of the locality format. A name that still does
+// not fit is shortened by the row.
+func chooseDepartures(withDelay, withoutDelay design.RowStyle, full, short []string, hasDelay bool, width int) ([]string, bool) {
 	if hasDelay && destinationsFit(full, withDelay.Role, withDelay.TitleWidth(width)) {
 		return full, true
 	}
 	if destinationsFit(full, withoutDelay.Role, withoutDelay.TitleWidth(width)) {
 		return full, false
 	}
-	if dropLocality {
-		return short, false
-	}
-	return full, false
+	return short, false
 }
 
 // destinationsFit reports whether every name fits the width at size.

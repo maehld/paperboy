@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,10 +78,10 @@ func TestParseOnwardStops(t *testing.T) {
 		t.Fatalf("no departure %q", name)
 		return departure{}
 	}
-	destination := stopRef{spec: stopSpec{Name: "Hauptbahnhof"}, id: "de:00000:2002", stopID: "20002002"}
-	stop, ok := line("4").routeStop(destination)
+	// The last onward stop carries the arrival times used for the route end.
+	stop, ok := routeEnd(line("4"))
 	if !ok {
-		t.Fatal("line 4 does not reach the destination")
+		t.Fatal("line 4 has no route end")
 	}
 	wantArrival := time.Date(2026, 11, 7, 11, 50, 0, 0, time.UTC)
 	if !stop.arrival().Equal(wantArrival) || stop.arrivalDelay() != 3 {
@@ -96,25 +95,39 @@ func TestParseOnwardStops(t *testing.T) {
 	}
 
 	// A departure without an estimated arrival falls back to the planned one.
-	cancelled, ok := line("S 5").routeStop(destination)
+	cancelled, ok := routeEnd(line("S 5"))
 	if !ok || !cancelled.arrival().Equal(time.Date(2026, 11, 7, 11, 55, 0, 0, time.UTC)) || cancelled.arrivalDelay() != 0 {
 		t.Errorf("cancelled arrival = %+v ok %v", cancelled, ok)
 	}
 
 	// A numeric stop matches the numeric stopId even without a global id.
 	numeric := stopRef{spec: stopSpec{Name: "Ziel"}, stopID: "20004004"}
-	stop, ok = line("N 2").routeStop(numeric)
+	stop, ok = routeEnd(line("N 2"))
 	if !ok || !stop.arrival().Equal(time.Date(2026, 11, 7, 11, 59, 0, 0, time.UTC)) {
-		t.Errorf("numeric destination = %+v ok %v", stop, ok)
+		t.Errorf("numeric route end = %+v ok %v", stop, ok)
 	}
-	if _, ok := line("4").routeStop(numeric); ok {
+	if !stop.matches(numeric) {
+		t.Error("a numeric stop did not match the onward stop")
+	}
+	if routeEndMatches(line("4"), numeric) {
 		t.Error("a departure without the numeric stopId matched")
 	}
 
 	// A global stop id matches a platform id below the stop id.
+	destination := stopRef{spec: stopSpec{Name: "Hauptbahnhof"}, id: "de:00000:2002", stopID: "20002002"}
 	if !(onwardStop{ID: "de:00000:2002:0:1"}).matches(destination) {
 		t.Error("a platform id below the stop id did not match")
 	}
+}
+
+// routeEndMatches reports whether any onward stop matches ref.
+func routeEndMatches(d departure, ref stopRef) bool {
+	for _, o := range d.Onward {
+		if o.matches(ref) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestNextDescribe(t *testing.T) {
@@ -135,15 +148,19 @@ func TestNextDescribe(t *testing.T) {
 			next = &d.Widgets[i]
 		}
 		if d.Widgets[i].Widget == "departures" {
-			dest, ok := d.Widgets[i].Args["destination"]
-			if !ok || dest.Default != "all" || !dest.Allows("all") || !dest.Allows("Hauptbahnhof") || !dest.Allows("Ziel") {
-				t.Errorf("departures destination arg = %+v", dest)
+			dir, ok := d.Widgets[i].Args["direction"]
+			if !ok || dir.Type != "list" || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
+				t.Errorf("departures direction arg = %+v", dir)
 			}
 			via, ok := d.Widgets[i].Args["via"]
 			if !ok || via.Type != "list" || !via.Allows("Hauptbahnhof") {
 				t.Errorf("departures via arg = %+v", via)
 			}
-			for _, removed := range []string{"direction", "target"} {
+			loc, ok := d.Widgets[i].Args["locality"]
+			if !ok || loc.Default != "city_stop" || !loc.Allows("city_stop") || !loc.Allows("stop_city") || !loc.Allows("stop") || loc.EnumLabels["city_stop"] != "City, Stop" {
+				t.Errorf("departures locality arg = %+v", loc)
+			}
+			for _, removed := range []string{"destination", "locality_order", "target"} {
 				if _, ok := d.Widgets[i].Args[removed]; ok {
 					t.Errorf("departures still declares %q", removed)
 				}
@@ -156,12 +173,12 @@ func TestNextDescribe(t *testing.T) {
 	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage || len(next.Sizes) != 4 {
 		t.Errorf("next declaration = %+v", next)
 	}
-	for _, name := range []string{"stop", "header", "time", "locality", "locality_order", "destination", "via"} {
+	for _, name := range []string{"stop", "header", "time", "locality", "direction", "via"} {
 		if _, ok := next.Args[name]; !ok {
 			t.Errorf("next misses arg %q", name)
 		}
 	}
-	for _, removed := range []string{"direction", "target"} {
+	for _, removed := range []string{"destination", "locality_order", "target"} {
 		if _, ok := next.Args[removed]; ok {
 			t.Errorf("next still declares %q", removed)
 		}
@@ -170,28 +187,28 @@ func TestNextDescribe(t *testing.T) {
 	if stopArg.Default != "" || !stopArg.Allows("") || !stopArg.Allows("Markt") || !stopArg.Allows("Hauptbahnhof") {
 		t.Errorf("stop arg = %+v", stopArg)
 	}
-	destArg := next.Args["destination"]
-	if destArg.Default != "all" || !destArg.Allows("all") || !destArg.Allows("Hauptbahnhof") || !destArg.Allows("Ziel") {
-		t.Errorf("destination arg = %+v", destArg)
+	dirArg := next.Args["direction"]
+	if dirArg.Type != "list" || !dirArg.Allows(dirHbf) || !dirArg.Allows(dirNachbar) || dirArg.Allows("Nope") {
+		t.Errorf("direction arg = %+v", dirArg)
 	}
 	for _, v := range d.Values {
 		if v.Name == "stop" {
-			if _, ok := v.Args["destination"]; ok {
-				t.Error("stop value declares the destination argument")
+			if _, ok := v.Args["direction"]; ok {
+				t.Error("stop value declares the direction argument")
 			}
 			if _, ok := v.Args["via"]; ok {
 				t.Error("stop value declares the via argument")
 			}
 			continue
 		}
-		dest, ok := v.Args["destination"]
-		if !ok || !dest.Allows("all") || !dest.Allows("Hauptbahnhof") || !dest.Allows("Ziel") {
-			t.Errorf("value %s destination arg = %+v", v.Name, dest)
+		dir, ok := v.Args["direction"]
+		if !ok || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
+			t.Errorf("value %s direction arg = %+v", v.Name, dir)
 		}
 		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
 			t.Errorf("value %s has no via arg", v.Name)
 		}
-		for _, removed := range []string{"direction", "target"} {
+		for _, removed := range []string{"destination", "locality_order", "target"} {
 			if _, ok := v.Args[removed]; ok {
 				t.Errorf("value %s still declares %q", v.Name, removed)
 			}
@@ -235,7 +252,7 @@ func TestNextSelection(t *testing.T) {
 	if !slide.found || slide.header != "" {
 		t.Errorf("slide = %+v", slide)
 	}
-	if slide.hero.Label != "Linie M1" || slide.hero.Value != "Rathaus" {
+	if slide.hero.Label != "Linie M1" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("hero = %+v", slide.hero)
 	}
 	if slide.hero.Caption != "in 2 min · 12:32" {
@@ -250,12 +267,12 @@ func TestNextSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slide.header != "Marktplatz, Beispielstadt" {
+	if slide.header != "Beispielstadt, Marktplatz" {
 		t.Errorf("header = %q", slide.header)
 	}
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
-		"destination": "Nope"}}, req.Now); err == nil {
-		t.Error("an unknown destination was accepted")
+		"direction": []any{"Nope"}}}, req.Now); err == nil {
+		t.Error("an unknown direction was accepted")
 	}
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
 		"via": []any{"Nope"}}}, req.Now); err == nil {
@@ -263,7 +280,7 @@ func TestNextSelection(t *testing.T) {
 	}
 }
 
-func TestNextDestination(t *testing.T) {
+func TestNextDirection(t *testing.T) {
 	newPlugin := func(t *testing.T, cfg plugin.Values) (*departures, *plugin.Request, *atomic.Int32) {
 		t.Helper()
 		base := plugin.Values{
@@ -297,44 +314,12 @@ func TestNextDestination(t *testing.T) {
 	}
 
 	p, req, finds := newPlugin(t, nil)
-	slide := slideOf(t, p, req, map[string]any{"destination": "Hauptbahnhof"})
-	if !slide.found || slide.hero.Label != "Linie 4" || slide.hero.Value != "Hauptbahnhof" {
-		t.Errorf("destination hero = %+v", slide.hero)
-	}
-	if slide.hero.Caption != "ab in 7 min · an 12:50" {
-		t.Errorf("auto destination caption = %q", slide.hero.Caption)
-	}
-	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "+2 min" || slide.hero.Details[1] != "Gleis 1" {
-		t.Errorf("destination details = %v", slide.hero.Details)
-	}
-	if slide.hero.Note != "" {
-		t.Errorf("destination note = %q", slide.hero.Note)
-	}
 
-	slide = slideOf(t, p, req, map[string]any{"destination": "Hauptbahnhof", "via": []any{"Zwischen"}, "time": "clock"})
-	if slide.hero.Caption != "ab 12:37 · an 12:50" {
-		t.Errorf("clock destination caption = %q", slide.hero.Caption)
-	}
-	if len(slide.hero.Details) != 3 || slide.hero.Details[0] != "über Zwischen 12:44" ||
-		slide.hero.Details[1] != "+2 min" || slide.hero.Details[2] != "Gleis 1" {
-		t.Errorf("via destination details = %v", slide.hero.Details)
-	}
-	slide = slideOf(t, p, req, map[string]any{"destination": "Hauptbahnhof", "time": "minutes"})
-	if slide.hero.Caption != "ab in 7 min · an in 20 min" {
-		t.Errorf("minutes destination caption = %q", slide.hero.Caption)
-	}
-
-	// The numeric destination matches the onward stop by its stopId. Its EFA
-	// display name replaces the configured enum key.
-	slide = slideOf(t, p, req, map[string]any{"destination": "Ziel", "time": "clock"})
-	if !slide.found || slide.hero.Label != "Linie N 2" || slide.hero.Value != "Bahnhof, Nachbarstadt" {
-		t.Errorf("numeric destination hero = %+v", slide.hero)
-	}
-	if slide.hero.Caption != "ab 12:45 · an 12:59" {
-		t.Errorf("numeric destination caption = %q", slide.hero.Caption)
-	}
-	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "Gleis 2" {
-		t.Errorf("numeric destination details = %v", slide.hero.Details)
+	// The other direction starts with the cancelled S 5.
+	slide := slideOf(t, p, req, map[string]any{"direction": []any{dirNachbar}, "time": "clock"})
+	if !slide.found || slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
+		slide.hero.Note != "Ausfall" || slide.hero.Caption != "12:40" {
+		t.Errorf("cancelled direction hero = %+v", slide.hero)
 	}
 
 	// The stop finder ran once for the name stops and not for the numeric
@@ -343,30 +328,48 @@ func TestNextDestination(t *testing.T) {
 		t.Errorf("stop finder asked %d times, want 2", got)
 	}
 
-	// Without an estimated arrival the planned arrival is shown.
-	p, req, _ = newPlugin(t, plugin.Values{"lines": []any{"3"}})
-	slide = slideOf(t, p, req, map[string]any{"destination": "Hauptbahnhof", "time": "clock"})
-	if !slide.found || slide.hero.Caption != "ab 12:50 · an 13:05" {
-		t.Errorf("planned destination arrival = %+v", slide.hero)
+	// A line filter leaves the Bus 4, which shows the direction, via stops
+	// and locality formats.
+	viaP, viaReq, _ := newPlugin(t, plugin.Values{"lines": []any{"4"}})
+	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"direction": []any{dirHbf},
+		"via":       []any{"Zwischen"},
+		"time":      "clock",
+	})
+	if !slide.found || slide.hero.Label != "Linie 4" || slide.hero.Value != "Beispielstadt, Hauptbahnhof" {
+		t.Errorf("direction hero = %+v", slide.hero)
 	}
-	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "Gleis 2" {
-		t.Errorf("planned destination details = %v", slide.hero.Details)
+	if slide.hero.Caption != "12:37" {
+		t.Errorf("direction caption = %q", slide.hero.Caption)
 	}
-
-	// A cancelled departure that reaches the destination stays visible with
-	// the cancellation note.
-	p, req, _ = newPlugin(t, plugin.Values{"lines": []any{"S 5"}})
-	slide = slideOf(t, p, req, map[string]any{"destination": "Hauptbahnhof", "time": "clock"})
-	if !slide.found || slide.hero.Label != "Linie S 5" || slide.hero.Note != "Ausfall" {
-		t.Errorf("cancelled destination hero = %+v", slide.hero)
+	if len(slide.hero.Details) != 3 || slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44" ||
+		slide.hero.Details[1] != "+2 min" || slide.hero.Details[2] != "Gleis 1" {
+		t.Errorf("direction details = %v", slide.hero.Details)
 	}
-	if slide.hero.Caption != "ab 12:40 · an 12:55" {
-		t.Errorf("cancelled destination caption = %q", slide.hero.Caption)
+	if slide.hero.Note != "" {
+		t.Errorf("direction note = %q", slide.hero.Note)
 	}
-	for _, detail := range slide.hero.Details {
-		if strings.HasPrefix(detail, "+") || strings.HasPrefix(detail, "-") {
-			t.Errorf("a cancelled departure shows a delay detail: %v", slide.hero.Details)
-		}
+	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"direction": []any{dirHbf},
+		"via":       []any{"Zwischen"},
+		"locality":  "stop_city",
+	})
+	if slide.hero.Value != "Hauptbahnhof, Beispielstadt" {
+		t.Errorf("stop_city hero = %+v", slide.hero)
+	}
+	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen, Beispielstadt 12:44" {
+		t.Errorf("stop_city details = %v", slide.hero.Details)
+	}
+	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"direction": []any{dirHbf},
+		"via":       []any{"Zwischen"},
+		"locality":  "stop",
+	})
+	if slide.hero.Value != "Hauptbahnhof" {
+		t.Errorf("stop hero = %+v", slide.hero)
+	}
+	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen 12:44" {
+		t.Errorf("stop details = %v", slide.hero.Details)
 	}
 }
 
@@ -383,7 +386,7 @@ func TestNextCancelledAndEmpty(t *testing.T) {
 	if !slide.found || slide.hero.Caption != "12:40" || slide.hero.Note != "Ausfall" {
 		t.Errorf("cancelled slide = %+v", slide)
 	}
-	if slide.hero.Label != "Linie S 5" || slide.hero.Value != "Zentralstation" {
+	if slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" {
 		t.Errorf("cancelled hero = %+v", slide.hero)
 	}
 
@@ -437,18 +440,18 @@ func TestNextStopFilter(t *testing.T) {
 	}
 	// Empty stop takes the earliest departure across both configured stops.
 	slide := slideOf(t, nil)
-	if !slide.found || slide.hero.Label != "Linie M1" || slide.hero.Value != "Rathaus" {
+	if !slide.found || slide.hero.Label != "Linie M1" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("all stops next = %+v", slide.hero)
 	}
 	// An explicit stop picks that stop's next departure and header.
 	slide = slideOf(t, map[string]any{"stop": "Hbf", "header": true})
-	if !slide.found || slide.hero.Label != "Linie 1" || slide.hero.Value != "Depot" {
+	if !slide.found || slide.hero.Label != "Linie 1" || slide.hero.Value != "Beispielstadt, Depot" {
 		t.Errorf("Hbf next = %+v", slide.hero)
 	}
 	if slide.hero.Caption != "in 4 min · 12:34" {
 		t.Errorf("Hbf caption = %q", slide.hero.Caption)
 	}
-	if slide.header != "Hauptbahnhof, Beispielstadt" {
+	if slide.header != "Beispielstadt, Hauptbahnhof" {
 		t.Errorf("Hbf header = %q", slide.header)
 	}
 	slide = slideOf(t, map[string]any{"stop": "Markt"})
@@ -471,12 +474,18 @@ func TestNextRender(t *testing.T) {
 	if err := p.Prepare(req); err != nil {
 		t.Fatal(err)
 	}
+	dirArg := p.Describe().Widgets[0].Args["direction"]
+	if len(dirArg.Enum) == 0 {
+		t.Fatal("no direction enum")
+	}
+	dir := dirArg.Enum[0].(string)
 	for _, args := range []map[string]any{
 		nil,
 		{"header": true},
-		{"destination": "Hauptbahnhof", "time": "clock"},
-		{"destination": "Hauptbahnhof", "via": []any{"Hauptbahnhof"}, "header": true},
-		{"destination": "all"},
+		{"stop": "Markt", "direction": []any{dir}, "time": "clock"},
+		{"stop": "Markt", "direction": []any{dir}, "via": []any{"Hauptbahnhof"}, "header": true},
+		{"locality": "stop_city"},
+		{"locality": "stop"},
 	} {
 		img := render.NewCanvas(640, 360, 4)
 		w := plugin.WidgetRequest{Widget: "next", Args: args, Layout: plugin.Layout{

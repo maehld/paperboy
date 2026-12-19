@@ -9,7 +9,7 @@ import (
 )
 
 // Values answers the declared values of a text page (ADR 0111). The page picks
-// the stop, the destination, the via stops and the format with the value
+// the stop, the direction, the via stops and the format with the value
 // arguments; without them the values describe the first configured stop
 // (ADR 0120). departures carries one line per departure.
 func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error) {
@@ -25,11 +25,7 @@ func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error
 	if err != nil {
 		return nil, err
 	}
-	locality, err := localityMode(w)
-	if err != nil {
-		return nil, err
-	}
-	order, err := localityOrder(w)
+	locMode, err := localityMode(w)
 	if err != nil {
 		return nil, err
 	}
@@ -39,15 +35,15 @@ func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error
 		case "stop":
 			out[name] = plugin.TextValue(v.name)
 		case "departures":
-			out[name] = plugin.TextValue(p.valueLines(v, mode, locality, order))
+			out[name] = plugin.TextValue(p.valueLines(v, mode, locMode))
 		case "next":
 			if len(v.list) == 0 {
 				out[name] = plugin.TextValue("–")
 				continue
 			}
 			d := v.list[0]
-			text := strings.TrimSpace(d.Line + " " + v.destination(d, locality, order))
-			if meta := p.routeMeta(v, d, locality, order); meta != "" {
+			text := strings.TrimSpace(d.Line + " " + v.destination(d, locMode))
+			if meta := p.routeMeta(v, d, locMode); meta != "" {
 				text += " " + meta
 			}
 			if d.Cancelled {
@@ -69,10 +65,9 @@ func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error
 		case "arrival-at", "arrival-in":
 			var arrival time.Time
 			ok := false
-			if v.dest != nil && len(v.list) > 0 {
-				d := v.list[0]
-				if arr, found := d.routeStop(*v.dest); found {
-					at := arr.arrivalOn(d.Cancelled)
+			if len(v.list) > 0 {
+				if end, found := routeEnd(v.list[0]); found {
+					at := end.arrivalOn(v.list[0].Cancelled)
 					if !at.IsZero() {
 						arrival, ok = at, true
 					}
@@ -96,15 +91,15 @@ func (p *departures) Values(req *plugin.Request) (map[string]plugin.Value, error
 
 // valueLines writes one line per departure: line, destination and the time
 // with the page's time mode, followed by the route detail when present.
-func (p *departures) valueLines(v *stopView, mode, locality, order string) string {
+func (p *departures) valueLines(v *stopView, mode, locMode string) string {
 	lines := make([]string, 0, len(v.list))
 	for _, d := range v.list {
 		right := p.timeIn(d, p.req.Now, mode, true)
 		if dl := delayText(d); dl != "" && !d.Cancelled {
 			right = dl + " " + right
 		}
-		line := strings.TrimSpace(d.Line + " " + v.destination(d, locality, order) + " " + right)
-		if meta := p.routeMeta(v, d, locality, order); meta != "" {
+		line := strings.TrimSpace(d.Line + " " + v.destination(d, locMode) + " " + right)
+		if meta := p.routeMeta(v, d, locMode); meta != "" {
 			line += " " + meta
 		}
 		lines = append(lines, line)

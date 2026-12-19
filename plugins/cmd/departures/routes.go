@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -138,28 +139,6 @@ func matchStopID(id, target string) bool {
 	return id == target || strings.HasPrefix(id, target+":")
 }
 
-// routeStop returns the first onward stop of this departure that matches the
-// configured stop.
-func (d departure) routeStop(t stopRef) (onwardStop, bool) {
-	for _, s := range d.Onward {
-		if s.matches(t) {
-			return s, true
-		}
-	}
-	return onwardStop{}, false
-}
-
-// routeIndex returns the index of the first onward stop that matches the
-// configured stop.
-func (d departure) routeIndex(t stopRef) (int, bool) {
-	for i, s := range d.Onward {
-		if s.matches(t) {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
 // viaMatch is one configured via stop that a departure passes, with the EFA
 // onward stop that matched it.
 type viaMatch struct {
@@ -227,18 +206,41 @@ func (p *departures) stopRefsLocked() []stopRef {
 	return out
 }
 
-// selectionDestination reads the optional destination argument of a widget
-// or value request. "all" or an empty value means no destination filter.
-func (p *departures) selectionDestination(w plugin.WidgetRequest) (*stopRef, error) {
-	raw := strings.TrimSpace(w.Arg().String("destination", "all"))
-	if raw == "" || raw == "all" {
-		return nil, nil
+// selectedDirectionLabels reads the optional direction argument of a widget or
+// value request as non-empty unique labels.
+func selectedDirectionLabels(w plugin.WidgetRequest) []string {
+	raw := w.Arg().Strings("direction")
+	var out []string
+	seen := map[string]bool{}
+	for _, label := range raw {
+		label = strings.TrimSpace(label)
+		if label == "" || seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, label)
 	}
-	ref, ok := p.lookupStop(raw)
-	if !ok {
-		return nil, fmt.Errorf("destination: %q is not one of the configured stops", raw)
+	return out
+}
+
+// checkDirectionLabels fails when a selected label is not one of the stop's
+// directions. An empty selection means all directions.
+func checkDirectionLabels(labels []string, known map[string]bool) error {
+	for _, label := range labels {
+		if known[label] {
+			continue
+		}
+		names := make([]string, 0, len(known))
+		for name := range known {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			return fmt.Errorf("direction: %q is not available at this stop", label)
+		}
+		return fmt.Errorf("direction: %q is not one of %s", label, strings.Join(names, ", "))
 	}
-	return &ref, nil
+	return nil
 }
 
 // selectionVias reads the optional list of configured via stops. They are an
@@ -287,23 +289,16 @@ func (p *departures) arrivalDetail(s onwardStop, cancelled, showDelay bool) stri
 
 // viaLabel returns the "über ..." ("via ...") attribution of the passed via
 // stops with their arrival times, and the index of the arrival stop in the
-// route. The arrival stop is the selected destination or the route terminus.
-func (p *departures) viaLabel(v *stopView, d departure, mode, order string) (string, int) {
+// route, which is the route terminus.
+func (p *departures) viaLabel(v *stopView, d departure, mode string) (string, int) {
 	if len(d.Onward) == 0 {
 		return "", -1
 	}
 	arrivalIdx := len(d.Onward) - 1
-	if v.dest != nil {
-		idx, ok := d.routeIndex(*v.dest)
-		if !ok {
-			return "", -1
-		}
-		arrivalIdx = idx
-	}
 	via := d.viaStops(v.vias, arrivalIdx)
 	var parts []string
 	for _, m := range via {
-		name := v.stopName(m.ref, m.stop.Name, mode, order)
+		name := v.stopName(m.ref, m.stop.Name, mode)
 		if t := m.stop.arrivalOn(d.Cancelled); !t.IsZero() {
 			name += " " + t.In(p.location).Format("15:04")
 		}
@@ -318,10 +313,10 @@ func (p *departures) viaLabel(v *stopView, d departure, mode, order string) (str
 }
 
 // routeMeta is the second line of a departure row: the passed via stops with
-// their arrival times, followed by the arrival at the destination. Without
+// their arrival times, followed by the arrival at the route end. Without
 // passed via stops it starts with "direkt" ("direct").
-func (p *departures) routeMeta(v *stopView, d departure, mode, order string) string {
-	viaText, arrivalIdx := p.viaLabel(v, d, mode, order)
+func (p *departures) routeMeta(v *stopView, d departure, mode string) string {
+	viaText, arrivalIdx := p.viaLabel(v, d, mode)
 	if arrivalIdx < 0 {
 		return ""
 	}
@@ -337,30 +332,42 @@ func (p *departures) routeMeta(v *stopView, d departure, mode, order string) str
 	return meta
 }
 
-// placeName formats a stop with EFA's "City, Stop" naming under the locality
-// rules of the widget.
-func formatPlace(only, locality, selfLocality, mode, order string) string {
+// formatPlace formats a stop with EFA's "City, Stop" naming under the chosen
+// locality format.
+func formatPlace(only, locality, mode string) string {
 	only, locality = strings.TrimSpace(only), strings.TrimSpace(locality)
 	if only == "" {
 		return ""
 	}
-	keep := mode == "never"
-	if mode == "auto" {
-		keep = selfLocality == "" || locality == "" || !strings.EqualFold(locality, selfLocality)
-	}
-	if !keep || order == "none" || locality == "" {
+	if locality == "" || mode == localityStop {
 		return only
 	}
-	if order == "before" {
+	if mode == localityCityStop {
 		return locality + ", " + only
 	}
 	return only + ", " + locality
 }
 
+// formatPlaceShort drops the last element of the chosen format for a narrow
+// row: "City" for city_stop, the stop for stop_city and stop.
+func formatPlaceShort(only, locality, mode string) string {
+	only, locality = strings.TrimSpace(only), strings.TrimSpace(locality)
+	if only == "" {
+		return ""
+	}
+	if locality == "" || mode == localityStop {
+		return only
+	}
+	if mode == localityCityStop {
+		return locality
+	}
+	return only
+}
+
 // stopName is the display name of a configured stop. It prefers EFA's
 // resolved name and falls back to the onward stop name when the configured
 // stop has no name yet.
-func (v *stopView) stopName(ref stopRef, fallback, mode, order string) string {
+func (v *stopView) stopName(ref stopRef, fallback, mode string) string {
 	only, locality := ref.displayParts()
 	if only == "" {
 		if city, stop, ok := splitLocality(fallback); ok {
@@ -369,5 +376,13 @@ func (v *stopView) stopName(ref stopRef, fallback, mode, order string) string {
 			only, locality = fallback, ref.locality
 		}
 	}
-	return formatPlace(only, locality, v.locality, mode, order)
+	return formatPlace(only, locality, mode)
+}
+
+// routeEnd is the last onward stop of the departure, if any.
+func routeEnd(d departure) (onwardStop, bool) {
+	if len(d.Onward) == 0 {
+		return onwardStop{}, false
+	}
+	return d.Onward[len(d.Onward)-1], true
 }
