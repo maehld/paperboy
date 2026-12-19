@@ -1,10 +1,11 @@
 # Spike: own ESP-IDF firmware for the Sticky
 
 - Branch: `spike/idf-sticky` (not for `main` as is)
-- Date: 2026-12-18
+- Date: 2026-12-19
 - Follows: the deferred broad spike in issue #135, limited to the reTerminal Sticky
-- Status: implementation and build checks complete; hardware measurements and the
-  verdict are open because no Sticky unit was attached to the development machine
+- Status: hardware bring-up, measurements, OTA rollback and an 11-hour battery run
+  are complete on one Sticky. The partial-update experiment and the final verdict are
+  open.
 
 ## Question
 
@@ -116,87 +117,171 @@ cover the frame path and refresh timing on the same plan.
   was copied.
 - `src/font5x7.h` is new for the spike and contains no third-party font data.
 
+## Other firmware survey
+
+I read these projects on 2026-12-19 as behaviour references only. No code from them
+was copied.
+
+- **Tesserae device firmware** (`dmellok/tesserae-device-firmware`, commit `0b75050`,
+  AGPL-3.0, ~58.6k lines in `src/`): one codebase drives 30+ boards. Board headers
+  hold pins and panel data, and a driver vtable binds the panel. Its Sticky driver
+  autodetects SSD1677 and SSD2677 and has measured partial refresh paths. The native
+  partial takes ~620 ms. Short custom LUT pulses take ~250–320 ms. Those pulses can
+  keep four gray levels, but they are not temperature compensated and can be uneven.
+  Tesserae uses local overlay partials for tap echo, patches and touch UI. It also
+  bit-bangs GT911 in an RTC wake stub to catch quick taps. It takes time from the
+  HTTP `Date` header. It verifies Ed25519 OTA manifests with pinned Monocypher.
+- **OpenDisplay Firmware_Unified** (`OpenDisplay/Firmware_Unified`, commit `136ac64`,
+  GPL-3.0): one codebase shares ~80 % of protocol and state logic across ESP32, nRF
+  and EFR32 targets. Panel capabilities, including rectangle partial support, are
+  configuration. Its verification notes record partial refreshes that erase areas
+  outside the rectangle on some panels. Host tests use ASan, UBSan and TSan.
+- **FrameOS** (`FrameOS/frameos`, commit `e4faab1`, AGPL-3.0, ~81k lines in its ESP32
+  tree): one ESP32-S3 image carries 120+ panel drivers and picks the panel at runtime.
+  Board presets and waveform options live in configuration. Its on-device scene
+  renderer and JavaScript runtime exceed Paperboy's thin-client model.
+
+The AGPL/GPL licences forbid copying into Paperboy's MIT firmware. The measurements
+and patterns are reference only. Tesserae names the MIT open-x4-epaper SDK as a source
+for its SSD1677 pulse waveform. A later Paperboy implementation must trace every
+source and licence itself.
+
+## Reuse across the four display types
+
+The Sticky spike has 4,124 own lines. These estimates come from the current source;
+they are not a refactored layout.
+
+| Part | Lines | Sticky/E1001/E1003 | LCD2004 |
+|---|---:|---:|---:|
+| `proto.cpp/h` – protocol, RTC queue, log ring, session, JSON | 843 | ~95–100 % | ~95 % |
+| `net.cpp/h` – Wi-Fi, HTTP, TLS, SNTP | 442 | ~100 % | ~100 % |
+| `provision.cpp/h` – serial NVS provisioning | 302 | ~100 % | ~100 % |
+| `ota.cpp/h` – OTA, NVS pending, rollback | 254 | ~80–90 % | ~80–90 % |
+| `font5x7.h` + `version.h` | 129 | 100 % | 100 % |
+| `main.cpp` – cycle, sync, retry, sleep | 734 | ~65–75 % | ~35–45 % |
+| `display.cpp/h` – QOI, rotation, diagnostics, panel | 573 | ~45–55 % | ~20 % |
+| `board.cpp/h` – pins, wake, buttons, power, buzzer | 458 | ~35–50 % | ~40 % |
+| `touch.cpp/h` – GT911, tap and swipe | 247 | ~55–65 % (Sticky/E1003) | 0 % |
+| `sensors.cpp/h` – BQ27220, SHT40, ADC, charger | 142 | ~40–60 % (SHT4x shared) | 0 % |
+
+- **Shared core for all four:** about 1,900–2,200 lines, or 45–55 %, carry protocol,
+  network, provisioning, OTA, logging and basic UI helpers.
+- **Image displays:** after a split into common, board and panel-driver layers,
+  roughly 60–70 % of the app code is reusable between Sticky, E1001 and E1003.
+- **New work per image display:** a board header of ~100–200 lines, a sensor and
+  charger adapter of ~60–150 lines, and a panel driver. `seeed_epaper` already carries
+  UC8179 for E1001 and SSD1677/SSD2677 for Sticky. `gt911` serves Sticky and E1003.
+  The IT8951 driver for E1003 is missing and is the largest new piece (~600–1,000
+  lines).
+- **LCD2004:** the protocol, network, provisioning and OTA core stays. The image path
+  disappears, and a text poll, scroll engine and HD44780/PCF8574 output take its place.
+  Reuse is roughly 45–55 %.
+- **Rough family size:** Sticky plus E1001, E1003 and LCD2004 would land near
+  7.5k–9.5k own lines plus panel drivers. Tesserae has ~58.6k lines for 30+ boards
+  and FrameOS ~81k lines, with larger feature sets.
+
 ## Measurements
 
-The ESPHome numbers come from the existing firmware notes in
-`firmware/esphome/README.md` and ADR 0072. The spike column is filled on real Sticky
-units with the same pages, plan and server. On ESPHome, `timing image` ends after the
-download and `timing paint` includes decode plus refresh. On the spike, `timing image`
-includes download, decode and rotation and `timing paint` is the panel refresh only.
-Compare the total or read both boundaries with this difference in mind.
+The ESPHome column uses the existing notes in `firmware/esphome/README.md` and ADR
+0072. They were not re-measured on these exact pages. The own column comes from one
+Sticky, test instance and plan `spike`.
+
+On ESPHome, `timing image` ends after the download and `timing paint` includes decode
+plus refresh. On the spike, `timing image` includes download, decode and rotation and
+`timing paint` is the panel refresh only. Compare the totals or account for this
+difference.
 
 | Metric | ESPHome 2.16.x | own firmware | Note |
 |---|---|---|---|
-| Wake to first painted pixel (changed) | about 3.7 s | pending | button wake |
-| — boot | 228 ms | pending | `timing boot` |
-| — Wi-Fi | 1.2 s | pending | `timing wifi` |
-| — sync | 0.1 s | pending | `timing sync` |
-| — image (QOI) | 0.07–0.11 s | pending | `timing image`, download and decode |
-| — image (raw gray4) | not available | pending | 96,000 bytes, no QOI decode |
-| — paint | 2.0 s | pending | physical panel refresh |
-| Unchanged page | no download, no paint | pending | `timing unchanged` |
-| Gray ramp | clean four levels | pending | photo and SHT40 temperature note |
-| Ghosting and partial update | full refresh; partial not used for pages | pending | selftest passes |
-| Buttons: wake, hold, IDs, retry | works | pending | real button press and failed sync |
-| Touch: tap, swipe, transform | works | pending | corners and expose-view swipe |
-| Battery and sensors | BQ27220, STAT, SHT40 | pending | compare sync body |
-| `power` detect | GPIO9, mains/battery | pending | USB and battery |
-| Deep-sleep current | pending | pending | if measurable |
-| Battery over 24 h | pending | pending | same plan |
-| OTA good update | about 16 s | pending | without USB |
-| OTA broken rollback and next `log` | untested | pending | `sticky-broken` then good image |
-| Binary and free heap | ESPHome app | 1.14 MB app, RAM table above | boot log and `idf.py size` |
-| Build time and toolchain weight in CI | ESPHome + ESP-IDF | pending | measure cold and warm builds |
-| Lines of firmware code | about 2.1 k | 4,124 plus 5,350 vendor lines | maintenance cost |
+| Wake to first painted pixel (changed) | about 3.7 s | 4.35 s QOI, 4.09–4.21 s raw | button wake, battery |
+| — boot | 228 ms | 0.87–0.92 s | `timing boot` after init |
+| — Wi-Fi | 1.2 s | 1.19–1.32 s | `timing wifi` |
+| — sync | 0.1 s | 0.07–0.25 s | `timing sync` |
+| — image (QOI) | 0.07–0.11 s | text 0.37–0.56 s, artwork 1.03–1.10 s, ramp 0.56–0.59 s | own includes decode and rotation |
+| — image (raw gray4) | not available | text 0.25–0.30 s, artwork 0.51 s, ramp 0.47 s | 96,000 bytes, no decode |
+| — paint | 2.0 s | 1.46–1.47 s | own panel refresh only |
+| Unchanged page | no download, no paint | no download, no paint | `timing unchanged`, 5–7 ms |
+| Gray ramp | clean four levels | clean four levels | operator visual check, no dither |
+| Ghosting and partial update | full refresh; partial not used for pages | full refresh; partial not implemented yet | selftest full passes |
+| Buttons: wake, hold, IDs, retry | works | works | all three wake roles, expose and page keys; no retry fault test |
+| Touch: tap, swipe, transform | works | works | taps, tile selection, swipe left and right |
+| Battery and sensors | BQ27220, STAT, SHT40 | BQ27220, STAT, SHT40 | 21.97 °C, 41.6 %, charging and idle verified |
+| `power` detect | GPIO9, mains/battery | GPIO9, mains/battery | USB and battery verified |
+| Deep-sleep current | pending | not measured | no ammeter |
+| Battery run | pending | 11 h 5 min tested | 99 % to 96 %, 4.11 V to 4.05 V |
+| Battery rate | pending | ~2.4 mAh/h, ~7–8 %/day | full redraw every ~4:57, rough estimate |
+| OTA good update | about 16 s | about 20 s | without USB, logs `ok` |
+| OTA broken rollback and next `log` | untested | verified | 3 attempts, each logged `failed`, then withheld |
+| Binary and free heap | 1,090,107 B app | 1,142,865 B app, 41,212 B static RAM | own is +4.8 % flash |
+| Build time and toolchain weight | not re-measured | 105–118 s per env, 13–31 s incremental | toolchain cache 5.8 GB vs 1.9 GB |
+| Lines of firmware code | 3,076 (YAML/C++) | 4,124 own + 122 config + 5,350 vendor | raw line counts |
 
-## Hardware checks still open
+## Hardware runs and open checks
 
-No Sticky unit was connected to the machine that prepared this branch. These steps
-need real hardware before the verdict:
+Completed on one Sticky with the test instance on `10.1.1.2:8091` and plan `spike`:
 
-1. **P0 baseline:** record the current ESPHome Sticky `timing` lines for a changed and
-   an unchanged wake, battery per wake, and deep-sleep current on the same plan.
-2. **P1/P2 bring-up:** flash `sticky-selftest` over USB-C, provision Wi-Fi and URL
-   over serial, then flash `sticky` and verify a real page, buttons, touch, sensors
-   and deep sleep. Take photos of the selftest ramp and the ESPHome page.
-3. **P3 frame path:** measure `sticky` (QOI) and `sticky-raw` (`?format=gray4`) on the
-   same pages and plan. Compare image time, bytes and paint output.
-4. **P4 OTA:** place `sticky-broken` in the instance firmware directory, verify the
-   rollback and the failure line in the next sync `log`, then offer a good higher
-   version and verify the update without USB.
-5. **P5 verdict:** fill the table, measure battery over 24 h and build cost, and
-   restore all four Sticky units to the working ESPHome firmware.
+- USB bring-up, serial provisioning and all three test pages.
+- Buttons: short and long next/previous, home, expose open and confirm.
+- Deep-sleep wake from all three buttons and timer wakes over many hours.
+- Touch: taps, tile selection and swipes left and right.
+- Sensors, battery, charging state and power-source detection on USB and battery.
+- QOI and raw gray4 paths on the same three pages.
+- OTA good updates to `0.2.0` and `0.2.2`, plus a three-attempt broken rollback.
+- Battery run from 01:45 to 12:50 on 2026-12-19, with a full redraw every ~4:57.
 
-## Verdict
+Open before the final verdict:
 
-Open until the hardware checks above produce numbers. The branch builds and passes
-the server tests, but build results are not a verdict on wake time, panel quality,
-battery life or OTA rollback. The decision needs one outcome:
+1. **Partial update experiment:** implement and measure the partial path next. Tesserae
+   reports ~250–320 ms for short LUT pulses and ~620 ms for the native partial.
+2. **ESPHome same-page baseline:** flash ESPHome after the partial experiment and
+   record its timing on the same three pages and plan.
+3. **Deep-sleep current:** measure with a meter if one becomes available.
+4. **Restore all units:** leave every Sticky on the working ESPHome firmware when the
+   spike closes. No unit may stay on the spike image.
+5. **Final verdict:** update this document with the partial numbers and the decision.
 
-- **Stay on ESPHome:** no firmware takeover. The spike numbers must show no material
-  gain in wake time, panel quality or maintainability.
-- **Own Sticky panel and input code as an ESPHome component:** keep the shared cycle
-  and only replace the Sticky hardware parts if the spike isolates a driver problem.
-- **Move to own ESP-IDF firmware:** only if the measured wake, panel, OTA and battery
-  results beat ESPHome enough to justify the additional code, toolchain and proof
-  work. That outcome needs an ADR that supersedes ADR 0041 and amends ADR 0043 and,
-  if raw frames win, ADR 0072. E1001, E1003 and LCD2004 stay separate decisions; no
-  E1001, E1003 or LCD2004 port is part of this spike.
+## Working verdict
+
+The operator rejects staying on ESPHome. The working direction is an own ESP-IDF
+firmware family. The Sticky spike proves the core path, OTA rollback, input, sensors
+and sleep work on real hardware. Raw frames reduce the image step but change the
+full wake only by ~0.2–0.5 s. Partial updates can cut an expose selection from the
+1.46 s gray4 refresh to ~0.25–0.65 s, according to Tesserae's measurements.
+
+Reuse makes the family practical. The shared core is ~45–55 % today and ~60–70 % of
+app code across the three image displays after a board and driver split. E1001 comes
+next because `uc8179.c` and the gray4 panel format are already present. E1003 follows
+as a larger step for IT8951, 16 grays and partial overlays. LCD2004 stays last or on
+ESPHome during the transition.
+
+That outcome needs an ADR. It supersedes ADR 0041 and amends ADR 0043, ADR 0051 and
+ADR 0072 if raw frames stay. Production work also includes captive portal, web UI,
+Improv, device settings, signed OTA and CI. The partial experiment comes first.
 
 ## Open points
 
-- The vendored Seeed SSD1677 gray4 driver writes fixed temperature compensation
-  (`0x67 0x00`); the SHT40 value is passed to the component but that backend does not
-  use it. Verify the waveform temperature and quality on hardware.
-- The GT911 component runs I2C0 at 400 kHz where the ESPHome Sticky uses 100 kHz.
-  Check touch reliability before trusting the rate.
-- No captive portal, Improv, web UI or device settings UI exists; production cost
-  includes those axes if the own firmware wins.
-- Touch does not wake from deep sleep. A production firmware may need it for the
-  expose view and menu.
-- Ed25519 over the OTA descriptor would add key management. The spike uses MD5 plus
-  the ESP-IDF image SHA-256 only.
-- Tools and builds on Python 3.14 needed extra IDF Python packages in the local
-  PlatformIO environment; CI cost needs a clean measurement on the supported matrix.
-- An unprovisioned device stays awake for serial provisioning. This is a bring-up
-  choice and would not be acceptable battery behaviour in production.
+- **Partial updates:** the spike uses full gray4 refresh only. Add the Seeed partial
+  path first and measure it on the real panel. A fast LUT pulse needs an independent
+  implementation and licence review.
+- **Ghosting:** define a hygiene rule after N partial updates. Tesserae uses 8 for
+  E1003 rectangles and full refreshes after its partial counter. Measure Sticky too.
+- **Touch wake:** Tesserae bit-bangs GT911 in an RTC wake stub to catch quick taps.
+  Our firmware wakes only from buttons today. Add this for Sticky and E1003.
+- **Waveform temperature:** the vendored Seeed SSD1677 driver writes fixed `0x67 00`
+  and ignores the SHT40 value. Tesserae uses temperature buckets for SSD2677 and
+  measured the compensation per glass. Verify both Sticky controllers.
+- **Late hardware:** Tesserae reports later Sticky units with SSD2677. Our vendored
+  Seeed component supports both, but measured partial and waveform data exist for
+  SSD1677 only. Test an SSD2677 unit if one is available.
+- **GT911 rate:** the vendored component runs I2C0 at 400 kHz where ESPHome uses
+  100 kHz. Touch worked in the spike, but long-term reliability needs a check.
+- **Production features:** captive portal, Improv, web UI, device settings and
+  diagnostics are missing. Price them in the firmware ADR.
+- **Signed OTA:** the spike uses MD5 plus ESP-IDF image SHA-256. Tesserae shows
+  Ed25519 manifests are practical, but key management is new work.
+- **Build weight:** local PlatformIO builds need 5.8 GB of cache and ~2 min per env
+  from scratch. CI time and matrix cost are not measured yet.
+- **Setup state:** an unprovisioned device stays awake for serial provisioning. This
+  is a bring-up choice, not a production battery behaviour.
+- **Reuse first:** split common, board and panel-driver layers before porting E1001.
+  Measure the real reuse instead of keeping the estimate above.
