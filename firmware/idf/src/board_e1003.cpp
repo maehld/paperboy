@@ -1,19 +1,21 @@
+// Seeed reTerminal E1003 board bring-up, buttons, buzzer, LED and deep sleep.
+// Pins and power behaviour follow firmware/esphome/e1003.yaml; Tesserae's
+// board header notes were read as a behaviour reference only.
 #include "board.h"
 
+#if PAPERBOY_BOARD_E1003
+
 #include <cstdio>
-#include <cstring>
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
-#include <esp_adc/adc_cali.h>
-#include <esp_adc/adc_cali_scheme.h>
-#include <esp_adc/adc_oneshot.h>
 #include <esp_log.h>
 #include <esp_sleep.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 #include "proto.h"
+#include "sensors.h"
 
 namespace {
 
@@ -35,10 +37,6 @@ ButtonState g_buttons[] = {
 
 const char *g_wake_reason = "powercycle";
 int g_wake_gpio = 0;
-bool g_adc_ready = false;
-adc_oneshot_unit_handle_t g_adc_unit = nullptr;
-adc_cali_handle_t g_adc_cali = nullptr;
-bool g_adc_cali_ok = false;
 bool g_ledc_ready = false;
 
 void configure_output(int pin, int level) {
@@ -136,47 +134,37 @@ void decode_wake(uint32_t boot_ms) {
 
 void board_init() {
   const uint32_t boot_ms = pb_millis();
-  const bool woke_from_sleep = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;
 
-  // Power first: preload the power latch before releasing the deep-sleep holds
-  // so the board never briefly drops its own supply.
-  if (woke_from_sleep) {
-    gpio_set_direction(static_cast<gpio_num_t>(PIN_POWER_HOLD), GPIO_MODE_OUTPUT);
-    gpio_set_level(static_cast<gpio_num_t>(PIN_POWER_HOLD), 1);
-    gpio_set_direction(static_cast<gpio_num_t>(PIN_POWER_LOCK), GPIO_MODE_OUTPUT);
-    gpio_set_level(static_cast<gpio_num_t>(PIN_POWER_LOCK), 1);
-  }
+  // Release the GPIO holds of the previous deep sleep (e1003.yaml on_boot),
+  // including the button inputs and the WLAN/I2C pads.
   gpio_deep_sleep_hold_dis();
-
   const int held_pins[] = {
-      PIN_POWER_HOLD, PIN_POWER_LOCK, PIN_CHARGE_ENABLE, PIN_EPD_EN, PIN_TOUCH_POWER, PIN_TOUCH_RST,
-      PIN_BUZZER,     PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT, PIN_SD_CS, PIN_SD_EN,
-      PIN_MIC_EN,
+      PIN_EPD_EN,       PIN_EPD_VCC_EN,    PIN_LED,       PIN_MIC_EN,
+      PIN_SD_EN,        PIN_BATTERY_ENABLE, PIN_BUZZER,   PIN_TOUCH_RST,
+      PIN_SENSOR_SCL,   PIN_SENSOR_SDA,    PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS,
+      PIN_BUTTON_NEXT,
   };
   for (int pin : held_pins) {
     gpio_hold_dis(static_cast<gpio_num_t>(pin));
   }
 
-  // Power latch high, BQ25616 charge enable low (active low), panel rail on,
-  // touch powered while awake.
-  configure_output(PIN_POWER_HOLD, 1);
-  configure_output(PIN_POWER_LOCK, 1);
-  configure_output(PIN_CHARGE_ENABLE, 0);
-  configure_output(PIN_EPD_EN, 1);
-  configure_output(PIN_TOUCH_POWER, 1);
-  configure_output(PIN_SD_CS, 1);
-  configure_output(PIN_SD_EN, 0);
+  // Battery divider enable on (e1003.yaml output battery_enable), rails off
+  // until the panel driver brings them up, LED off (active low), buzzer idle.
+  configure_output(PIN_BATTERY_ENABLE, 1);
+  configure_output(PIN_EPD_EN, 0);
+  configure_output(PIN_EPD_VCC_EN, 0);
   configure_output(PIN_MIC_EN, 0);
+  configure_output(PIN_SD_EN, 0);
+  configure_output(PIN_LED, 1);
+  configure_buzzer();
 
   for (auto &b : g_buttons) {
     configure_input_pullup(b.gpio);
   }
-  configure_input_pullup(PIN_CHARGER_STAT);
-  configure_buzzer();
 
   decode_wake(boot_ms);
 
-  // Let the rails and the panel supply settle (Seeed example waits 100 ms).
+  // Let the rails and the grid settle before the panel driver starts.
   vTaskDelay(pdMS_TO_TICKS(100));
 }
 
@@ -238,65 +226,33 @@ void board_beep() {
   }
 }
 
+void board_blink() {
+  // Green LED on GPIO16, active low: 150 ms on / 100 ms off / 150 ms on.
+  gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 0);
+  vTaskDelay(pdMS_TO_TICKS(150));
+  gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 1);
+  vTaskDelay(pdMS_TO_TICKS(100));
+  gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 0);
+  vTaskDelay(pdMS_TO_TICKS(150));
+  gpio_set_level(static_cast<gpio_num_t>(PIN_LED), 1);
+}
+
 int board_charging_state() {
-  // STAT is open-drain low while charging; the pull-up yields high otherwise.
-  return gpio_get_level(static_cast<gpio_num_t>(PIN_CHARGER_STAT)) == 0 ? 1 : 0;
+  bool mains = false;
+  int charging = -1;
+  if (!sensors_read_charger(mains, charging)) {
+    return -1;
+  }
+  return charging;
 }
 
 bool board_usb_power() {
-  if (!g_adc_ready) {
-    adc_oneshot_unit_init_cfg_t unit_cfg = {};
-    unit_cfg.unit_id = ADC_UNIT_1;
-    if (adc_oneshot_new_unit(&unit_cfg, &g_adc_unit) == ESP_OK) {
-      adc_oneshot_chan_cfg_t chan_cfg = {};
-      chan_cfg.atten = ADC_ATTEN_DB_12;
-      chan_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-      if (adc_oneshot_config_channel(g_adc_unit, ADC_CHANNEL_8, &chan_cfg) == ESP_OK) {
-        g_adc_ready = true;
-        adc_cali_curve_fitting_config_t cali_cfg = {};
-        cali_cfg.unit_id = ADC_UNIT_1;
-        cali_cfg.chan = ADC_CHANNEL_8;
-        cali_cfg.atten = ADC_ATTEN_DB_12;
-        cali_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-        if (adc_cali_create_scheme_curve_fitting(&cali_cfg, &g_adc_cali) == ESP_OK) {
-          g_adc_cali_ok = true;
-        }
-      } else {
-        ESP_LOGW(TAG, "USB power ADC channel config failed");
-      }
-    } else {
-      ESP_LOGW(TAG, "USB power ADC init failed");
-    }
-  }
-  if (!g_adc_ready) {
+  bool mains = false;
+  int charging = -1;
+  if (!sensors_read_charger(mains, charging)) {
     return false;
   }
-  int raw_sum = 0;
-  int samples = 0;
-  for (int i = 0; i < 8; i++) {
-    int raw = 0;
-    if (adc_oneshot_read(g_adc_unit, ADC_CHANNEL_8, &raw) == ESP_OK) {
-      raw_sum += raw;
-      samples++;
-    }
-  }
-  if (samples == 0) {
-    return false;
-  }
-  int raw = raw_sum / samples;
-  int pin_mv = 0;
-  if (g_adc_cali_ok) {
-    if (adc_cali_raw_to_voltage(g_adc_cali, raw, &pin_mv) != ESP_OK) {
-      g_adc_cali_ok = false;
-    }
-  }
-  if (!g_adc_cali_ok) {
-    // 12 dB attenuation, approximate full scale 3100 mV.
-    pin_mv = raw * 3100 / 4095;
-  }
-  // PWR_IN_VOLT is a 5.1k/5.1k divider: battery-side voltage is twice the pin.
-  const int supply_mv = pin_mv * 2;
-  return supply_mv > 3000;
+  return mains;
 }
 
 [[noreturn]] void board_enter_deep_sleep(uint32_t seconds) {
@@ -319,27 +275,26 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 
-  // Hold the board power latch and charge enable through deep sleep.
-  configure_output(PIN_POWER_HOLD, 1);
-  configure_output(PIN_POWER_LOCK, 1);
-  configure_output(PIN_CHARGE_ENABLE, 0);
-  // Keep the panel rail enabled after the panel sleep command (Seeed example),
-  // switch the touch panel off and hold its reset low.
-  configure_output(PIN_EPD_EN, 1);
-  configure_output(PIN_TOUCH_POWER, 0);
-  configure_output(PIN_TOUCH_RST, 0);
-  configure_output(PIN_SD_CS, 1);
-  configure_output(PIN_SD_EN, 0);
-  configure_output(PIN_MIC_EN, 0);
-
+  // Deep-sleep pin plan from e1003.yaml: cut the panel rails, touch reset, SD
+  // and mic rails, battery divider and buzzer; disable the shared I2C pads.
   if (g_ledc_ready) {
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
   }
+  configure_output(PIN_LED, 1);  // LED off, not held (e1003.yaml omits GPIO16)
+  configure_output(PIN_EPD_EN, 0);
+  configure_output(PIN_EPD_VCC_EN, 0);
+  configure_output(PIN_MIC_EN, 0);
+  configure_output(PIN_SD_EN, 0);
+  configure_output(PIN_BATTERY_ENABLE, 0);
   configure_output(PIN_BUZZER, 0);
+  configure_output(PIN_TOUCH_RST, 0);
 
-  for (int pin : {PIN_POWER_HOLD, PIN_POWER_LOCK, PIN_CHARGE_ENABLE, PIN_EPD_EN, PIN_TOUCH_POWER, PIN_TOUCH_RST,
-                  PIN_SD_CS, PIN_SD_EN, PIN_MIC_EN, PIN_BUZZER}) {
+  gpio_set_direction(static_cast<gpio_num_t>(PIN_SENSOR_SCL), GPIO_MODE_DISABLE);
+  gpio_set_direction(static_cast<gpio_num_t>(PIN_SENSOR_SDA), GPIO_MODE_DISABLE);
+
+  for (int pin : {PIN_EPD_EN, PIN_EPD_VCC_EN, PIN_MIC_EN, PIN_SD_EN, PIN_BATTERY_ENABLE,
+                  PIN_BUZZER, PIN_TOUCH_RST}) {
     gpio_hold_en(static_cast<gpio_num_t>(pin));
   }
 
@@ -350,7 +305,12 @@ bool board_usb_power() {
     gpio_hold_en(pin);
   }
 
-  const uint64_t mask = (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) | (1ULL << PIN_BUTTON_NEXT);
+  // The buttons wake the chip through EXT1, which needs the RTC peripherals
+  // powered (e1003.yaml).
+  esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+
+  const uint64_t mask = (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) |
+                        (1ULL << PIN_BUTTON_NEXT);
   esp_err_t err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "EXT1 wake config failed: %s", esp_err_to_name(err));
@@ -360,7 +320,7 @@ bool board_usb_power() {
   }
 
   gpio_deep_sleep_hold_en();
-  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW)", static_cast<unsigned long>(seconds));
+  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO3/4/5 ANY_LOW)", static_cast<unsigned long>(seconds));
   fflush(stdout);
   vTaskDelay(pdMS_TO_TICKS(50));
   esp_deep_sleep_start();
@@ -368,3 +328,5 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
+
+#endif  // PAPERBOY_BOARD_E1003

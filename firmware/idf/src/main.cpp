@@ -27,7 +27,7 @@
 namespace {
 
 constexpr const char *TAG = "paperboy";
-constexpr size_t DOWNLOAD_BUF_SIZE = 512 * 1024;
+constexpr size_t DOWNLOAD_BUF_SIZE = BOARD_DOWNLOAD_BUF_SIZE;
 
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
@@ -270,8 +270,8 @@ void signal_alerts() {
     board_beep();
   }
   if (g_blink_pending) {
-    // The Sticky has no user LED in this firmware.
     g_blink_pending = false;
+    board_blink();
   }
 }
 
@@ -465,7 +465,8 @@ int do_sync_attempts(const std::string &base) {
   }
 
   // The page image is in page orientation; the panel buffer follows the
-  // compiled 180 degree mounting plus the server rotation.
+  // board's compiled rotation (180 degrees for Sticky, 0 for E1003) plus the
+  // server rotation.
   const int total_rotation = (BOARD_COMPILED_ROTATION + pb_get_rotation()) % 360;
   const DecodeResult decode = PAPERBOY_FRAME_RAW ? display_decode_raw(g_download_buf, len, total_rotation)
                                                  : display_decode_qoi(g_download_buf, len, total_rotation);

@@ -1,8 +1,11 @@
 idf_component_register(
     SRCS
         "main.cpp"
-        "board.cpp"
+        "board_sticky.cpp"
+        "board_e1003.cpp"
         "display.cpp"
+        "panel_sticky.cpp"
+        "panel_e1003.cpp"
         "touch.cpp"
         "sensors.cpp"
         "proto.cpp"

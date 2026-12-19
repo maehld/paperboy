@@ -2,30 +2,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
-#include <driver/gpio.h>
-#include <driver/spi_master.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 #include "board.h"
-#include "epaper_panel.h"
 #include "font5x7.h"
+#include "panel.h"
 #include "proto.h"
 
 namespace {
 
 constexpr const char *TAG = "display";
 
-seeed_epaper_panel_handle_t g_panel = nullptr;
-spi_device_handle_t g_spi = nullptr;
-bool g_spi_bus_initialized = false;
 uint8_t *g_panel_buf = nullptr;
 uint8_t *g_work_buf = nullptr;
+bool g_panel_ready = false;
 float g_temperature_c = NAN;
 bool g_temperature_valid = false;
 
@@ -69,26 +66,51 @@ inline void map_rotated(int x, int y, int w, int h, int rotation, int &dx, int &
   }
 }
 
-inline void set_panel_pixel(uint8_t *panel, int dx, int dy, uint8_t level) {
-  if (dx < 0 || dy < 0 || dx >= BOARD_WIDTH || dy >= BOARD_HEIGHT) {
+// Framebuffer packing: Sticky 2 bpp (4 pixels/byte, high bits first), E1003
+// 4 bpp (2 pixels/byte, high nibble for the even x pixel).
+inline void set_pixel_in(uint8_t *buf, int x, int y, uint8_t level) {
+  if (x < 0 || y < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT) {
     return;
   }
-  const size_t index = static_cast<size_t>(dy) * BOARD_FRAME_STRIDE + (dx >> 2);
-  const uint8_t shift = static_cast<uint8_t>(6 - ((dx & 3) * 2));
-  panel[index] = static_cast<uint8_t>((panel[index] & ~(0x03U << shift)) | ((level & 0x03U) << shift));
+#if PAPERBOY_BOARD_E1003
+  const size_t index = static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 1);
+  const uint8_t shift = (x & 1) ? 0 : 4;
+  buf[index] = static_cast<uint8_t>((buf[index] & ~(0x0FU << shift)) | ((level & 0x0FU) << shift));
+#else
+  const size_t index = static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 2);
+  const uint8_t shift = static_cast<uint8_t>(6 - ((x & 3) * 2));
+  buf[index] = static_cast<uint8_t>((buf[index] & ~(0x03U << shift)) | ((level & 0x03U) << shift));
+#endif
+}
+
+inline uint8_t get_pixel_in(const uint8_t *buf, int x, int y) {
+  if (x < 0 || y < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT) {
+    return BOARD_WHITE_LEVEL;
+  }
+#if PAPERBOY_BOARD_E1003
+  const uint8_t byte = buf[static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 1)];
+  return static_cast<uint8_t>((byte >> ((x & 1) ? 0 : 4)) & 0x0FU);
+#else
+  const uint8_t byte = buf[static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 2)];
+  const uint8_t shift = static_cast<uint8_t>(6 - ((x & 3) * 2));
+  return static_cast<uint8_t>((byte >> shift) & 0x03U);
+#endif
 }
 
 void set_rotated_pixel(int x, int y, int w, int h, int rotation, uint8_t level) {
-  if (level == 3) {
-    return;  // panel buffer starts white (0xFF)
+  if (level == BOARD_WHITE_LEVEL) {
+    return;  // buffer starts white
   }
   int dx, dy;
   map_rotated(x, y, w, h, rotation, dx, dy);
-  set_panel_pixel(g_panel_buf, dx, dy, level);
+  set_pixel_in(g_panel_buf, dx, dy, level);
 }
 
 int qoi_level(uint8_t r, uint8_t g, uint8_t b) {
   const uint8_t luma = static_cast<uint8_t>((r * 77 + g * 150 + b * 29) >> 8);
+#if PAPERBOY_BOARD_E1003
+  return (luma * 15 + 127) / 255;
+#else
   if (luma < 43) {
     return 0;
   }
@@ -99,25 +121,22 @@ int qoi_level(uint8_t r, uint8_t g, uint8_t b) {
     return 2;
   }
   return 3;
+#endif
 }
 
 int qoi_slot(uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
   return static_cast<int>((r * 3 + g * 5 + b * 7 + a * 11) % 64);
 }
 
-void ensure_work_buffer() {
-  if (g_work_buf == nullptr) {
-    g_work_buf = static_cast<uint8_t *>(heap_caps_malloc(BOARD_FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  }
-}
-
-// Rotate a packed 800x480 gray4 page buffer (stride 200) into the panel buffer.
+// Rotate a packed page buffer into the panel buffer for diagnostic screens.
 void rotate_page_buffer_to_panel(const uint8_t *src, int rotation) {
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   rotation = normalize_rotation(rotation);
-  const int w = BOARD_WIDTH;
-  const int h = BOARD_HEIGHT;
-  const size_t stride = BOARD_FRAME_STRIDE;
+  if (rotation == 0) {
+    std::memcpy(g_panel_buf, src, BOARD_FRAME_BYTES);
+    return;
+  }
+#if !PAPERBOY_BOARD_E1003
   if (rotation == 180) {
     // Same convention as the Seeed dashboard: reverse byte order and the four
     // 2 bpp pixel groups inside every byte.
@@ -128,38 +147,37 @@ void rotate_page_buffer_to_panel(const uint8_t *src, int rotation) {
     }
     return;
   }
-  for (int y = 0; y < h; y++) {
-    for (int x = 0; x < w; x++) {
-      const uint8_t byte = src[static_cast<size_t>(y) * stride + (x >> 2)];
-      const uint8_t shift = static_cast<uint8_t>(6 - ((x & 3) * 2));
-      const uint8_t level = static_cast<uint8_t>((byte >> shift) & 0x03U);
-      if (level != 3) {
-        int dx, dy;
-        map_rotated(x, y, w, h, rotation, dx, dy);
-        set_panel_pixel(g_panel_buf, dx, dy, level);
+#endif
+  for (int y = 0; y < BOARD_HEIGHT; y++) {
+    for (int x = 0; x < BOARD_WIDTH; x++) {
+      const uint8_t level = get_pixel_in(src, x, y);
+      if (level == BOARD_WHITE_LEVEL) {
+        continue;
       }
+      int dx, dy;
+      map_rotated(x, y, BOARD_WIDTH, BOARD_HEIGHT, rotation, dx, dy);
+      set_pixel_in(g_panel_buf, dx, dy, level);
     }
   }
 }
 
 void fill_page(uint8_t *buf, uint8_t level) {
-  const uint8_t byte = static_cast<uint8_t>((level & 3) * 0x55);
+#if PAPERBOY_BOARD_E1003
+  const uint8_t byte = static_cast<uint8_t>(((level & 0x0F) << 4) | (level & 0x0F));
+#else
+  const uint8_t byte = static_cast<uint8_t>((level & 0x03) * 0x55);
+#endif
   std::memset(buf, byte, BOARD_FRAME_BYTES);
 }
 
-void page_pixel(uint8_t *buf, int x, int y, uint8_t level) {
-  if (x < 0 || y < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT) {
-    return;
-  }
-  const size_t idx = static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 2);
-  const uint8_t shift = static_cast<uint8_t>(6 - ((x & 3) * 2));
-  buf[idx] = static_cast<uint8_t>((buf[idx] & ~(0x03U << shift)) | ((level & 0x03U) << shift));
-}
-
 void fill_rect(uint8_t *buf, int x, int y, int w, int h, uint8_t level) {
-  for (int yy = y; yy < y + h; yy++) {
-    for (int xx = x; xx < x + w; xx++) {
-      page_pixel(buf, xx, yy, level);
+  const int x0 = std::max(0, x);
+  const int y0 = std::max(0, y);
+  const int x1 = std::min(BOARD_WIDTH, x + w);
+  const int y1 = std::min(BOARD_HEIGHT, y + h);
+  for (int yy = y0; yy < y1; yy++) {
+    for (int xx = x0; xx < x1; xx++) {
+      set_pixel_in(buf, xx, yy, level);
     }
   }
 }
@@ -182,95 +200,47 @@ void draw_text_line(uint8_t *buf, int x, int y, const std::string &text, int sca
   }
 }
 
-bool cluster_panel(const char *reason) {
-  ESP_LOGE(TAG, "%s", reason);
-  return false;
+bool paint_work_screen(const char *pass_log) {
+  rotate_page_buffer_to_panel(g_work_buf, BOARD_COMPILED_ROTATION);
+  ESP_LOGI(TAG, "%s", pass_log);
+  const bool ok = display_paint_panel();
+  if (ok) {
+    pb_clear_shown();
+  }
+  return ok;
 }
 
 }  // namespace
 
 uint8_t *display_panel_buffer() { return g_panel_buf; }
-bool display_ready() { return g_panel != nullptr && g_panel_buf != nullptr; }
+bool display_ready() { return g_panel_ready && g_panel_buf != nullptr && g_work_buf != nullptr; }
 
 bool display_init() {
-  if (g_panel != nullptr && g_panel_buf != nullptr) {
-    return true;
-  }
   if (g_panel_buf == nullptr) {
     g_panel_buf = static_cast<uint8_t *>(heap_caps_malloc(BOARD_FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (g_panel_buf == nullptr) {
-      return cluster_panel("panel buffer allocation in PSRAM failed");
+      ESP_LOGE(TAG, "panel buffer allocation in PSRAM failed");
+      return false;
     }
   }
-  ensure_work_buffer();
   if (g_work_buf == nullptr) {
-    return cluster_panel("work buffer allocation in PSRAM failed");
+    g_work_buf = static_cast<uint8_t *>(heap_caps_malloc(BOARD_FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (g_work_buf == nullptr) {
+      ESP_LOGE(TAG, "work buffer allocation in PSRAM failed");
+      return false;
+    }
   }
   std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   std::memset(g_work_buf, 0xFF, BOARD_FRAME_BYTES);
-
-  esp_err_t err = gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
-  if (err != ESP_OK) {
-    return cluster_panel("display power enable failed");
+  if (g_panel_ready) {
+    return true;
   }
-  vTaskDelay(pdMS_TO_TICKS(100));
-
-  spi_bus_config_t bus_config = {};
-  bus_config.mosi_io_num = PIN_EPD_MOSI;
-  bus_config.miso_io_num = PIN_EPD_MISO;
-  bus_config.sclk_io_num = PIN_EPD_CLK;
-  bus_config.quadwp_io_num = -1;
-  bus_config.quadhd_io_num = -1;
-  // Every unused SPI data pin must be -1; GPIO0 is the sensor I2C clock.
-  bus_config.data4_io_num = -1;
-  bus_config.data5_io_num = -1;
-  bus_config.data6_io_num = -1;
-  bus_config.data7_io_num = -1;
-  bus_config.max_transfer_sz = BOARD_WIDTH * BOARD_HEIGHT / 8;
-  err = spi_bus_initialize(static_cast<spi_host_device_t>(EPD_SPI_HOST), &bus_config, SPI_DMA_CH_AUTO);
-  if (err != ESP_OK) {
-    return cluster_panel("SPI2 init failed");
+  g_panel_ready = panel_init();
+  if (!g_panel_ready) {
+    return false;
   }
-  g_spi_bus_initialized = true;
-
-  spi_device_interface_config_t dev_config = {};
-  dev_config.clock_speed_hz = EPD_SPI_HZ;
-  dev_config.mode = 0;
-  dev_config.spics_io_num = PIN_EPD_CS;
-  dev_config.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE;
-  dev_config.queue_size = 4;
-  err = spi_bus_add_device(static_cast<spi_host_device_t>(EPD_SPI_HOST), &dev_config, &g_spi);
-  if (err != ESP_OK) {
-    return cluster_panel("SPI2 add panel device failed");
-  }
-
-  seeed_epaper_panel_config_t panel_config = {};
-  panel_config.spi_handle = g_spi;
-  panel_config.pin_cs = static_cast<gpio_num_t>(PIN_EPD_CS);
-  panel_config.pin_dc = static_cast<gpio_num_t>(PIN_EPD_DC);
-  panel_config.pin_rst = static_cast<gpio_num_t>(PIN_EPD_RST);
-  panel_config.pin_busy = static_cast<gpio_num_t>(PIN_EPD_BUSY);
-  panel_config.pin_enable = GPIO_NUM_NC;
-  panel_config.busy_timeout_ms = 30000;
-  panel_config.reset_low_ms = 20;
-  panel_config.reset_high_ms = 10;
-  panel_config.busy_level = 0;
-  panel_config.busy_level_valid = true;
-  panel_config.enable_level = 1;
-  panel_config.enable_level_valid = true;
-  panel_config.manual_cs = false;
-  panel_config.mirror_x = true;
-  err = seeed_epaper_new_panel(SEEED_EPAPER_PANEL_SSD1677, &panel_config, &g_panel);
-  if (err != ESP_OK) {
-    return cluster_panel("e-paper panel init failed");
-  }
-  seeed_epaper_panel_model_t model = SEEED_EPAPER_PANEL_SSD1677;
-  seeed_epaper_panel_get_model(g_panel, &model);
-  ESP_LOGI(TAG, "e-paper controller: %s, %dx%d gray4, buffer %u KiB in PSRAM",
-           model == SEEED_EPAPER_PANEL_SSD2677 ? "SSD2677" : "SSD1677", BOARD_WIDTH, BOARD_HEIGHT,
-           static_cast<unsigned>(BOARD_FRAME_BYTES / 1024));
   if (g_temperature_valid) {
-    seeed_epaper_panel_set_external_temperature(g_panel, g_temperature_c);
+    panel_set_temperature(g_temperature_c);
   }
   return true;
 }
@@ -278,18 +248,14 @@ bool display_init() {
 void display_set_temperature(float temperature_c) {
   g_temperature_c = temperature_c;
   g_temperature_valid = true;
-  if (g_panel != nullptr) {
-    seeed_epaper_panel_set_external_temperature(g_panel, temperature_c);
+  if (g_panel_ready) {
+    panel_set_temperature(temperature_c);
   }
 }
 
 void display_sleep() {
-  if (g_panel == nullptr) {
-    return;
-  }
-  esp_err_t err = seeed_epaper_panel_sleep(g_panel);
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "panel sleep failed: %s", esp_err_to_name(err));
+  if (g_panel_ready) {
+    panel_sleep();
   }
 }
 
@@ -297,16 +263,14 @@ bool display_paint_panel() {
   if (!display_ready()) {
     return false;
   }
-  const seeed_epaper_area_t full {0, 0, BOARD_WIDTH, BOARD_HEIGHT};
-  esp_err_t err = seeed_epaper_panel_write_bitmap_gray4(g_panel, &full, g_panel_buf, BOARD_FRAME_STRIDE);
-  if (err == ESP_OK) {
-    err = seeed_epaper_panel_commit(g_panel, &full, SEEED_EPAPER_REFRESH_GRAY4);
-  }
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "panel refresh failed: %s", esp_err_to_name(err));
+  return panel_paint_full(g_panel_buf);
+}
+
+bool display_paint_rect(int x, int y, int w, int h, DisplayRefreshMode mode) {
+  if (!display_ready()) {
     return false;
   }
-  return true;
+  return panel_paint_rect(g_panel_buf, x, y, w, h, mode);
 }
 
 DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotation) {
@@ -417,6 +381,12 @@ DecodeResult display_decode_raw(const uint8_t *data, size_t len, int total_rotat
   if (!display_ready() || data == nullptr) {
     return DecodeResult::DoesNotFit;
   }
+#if PAPERBOY_BOARD_E1003
+  (void)len;
+  (void)total_rotation;
+  ESP_LOGE(TAG, "raw gray4 frame is not supported on the E1003 (use ?format=qoi)");
+  return DecodeResult::RawSize;
+#else
   int expected_w = 0, expected_h = 0;
   expected_dimensions(total_rotation, expected_w, expected_h);
   const size_t expected_len = static_cast<size_t>(expected_w) * static_cast<size_t>(expected_h) / 4;
@@ -436,27 +406,31 @@ DecodeResult display_decode_raw(const uint8_t *data, size_t len, int total_rotat
       if (level != 3) {
         int dx, dy;
         map_rotated(x, y, expected_w, expected_h, rotation, dx, dy);
-        set_panel_pixel(g_panel_buf, dx, dy, level);
+        set_pixel_in(g_panel_buf, dx, dy, level);
       }
     }
   }
   return DecodeResult::Ok;
+#endif
 }
 
 bool display_show_text(const std::string &text) {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
-  fill_page(g_work_buf, 3);
-  int x = 32;
-  int y = 32;
+  const int scale = BOARD_TEXT_SCALE;
+  const int margin = BOARD_WIDTH > 1000 ? 48 : 32;
+  const size_t max_chars = static_cast<size_t>((BOARD_WIDTH - 2 * margin) / (6 * scale));
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  int x = margin;
+  int y = margin;
   std::string current;
   auto flush_line = [&]() {
-    if (y + 7 * 2 > BOARD_HEIGHT - 16) {
+    if (y + 7 * scale > BOARD_HEIGHT - margin) {
       return;
     }
-    draw_text_line(g_work_buf, x, y, current, 2, 0);
-    y += 9 * 2;
+    draw_text_line(g_work_buf, x, y, current, scale, 0);
+    y += 9 * scale;
   };
   for (size_t i = 0; i <= text.size(); i++) {
     const char c = i < text.size() ? text[i] : '\n';
@@ -465,7 +439,7 @@ bool display_show_text(const std::string &text) {
       current.clear();
       continue;
     }
-    if (current.size() >= 62) {
+    if (current.size() >= max_chars) {
       flush_line();
       current.clear();
     }
@@ -483,6 +457,71 @@ bool display_run_selftest() {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
+#if PAPERBOY_BOARD_E1003
+  // Pass 1: 16 vertical tone bars, black (0) to white (15), with labels.
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  draw_text_line(g_work_buf, 48, 32, "PAPERBOY E1003 SPIKE SELFTEST 1 - 16 LEVEL RAMP", 4, 0);
+  const int bar_w = BOARD_WIDTH / 16;
+  const int bar_y = 180;
+  const int bar_h = 1024;
+  for (int i = 0; i < 16; i++) {
+    fill_rect(g_work_buf, i * bar_w, bar_y, bar_w, bar_h, static_cast<uint8_t>(i));
+    char label[8];
+    std::snprintf(label, sizeof(label), "%d", i);
+    const int label_w = static_cast<int>(std::strlen(label)) * 6 * 2;
+    draw_text_line(g_work_buf, i * bar_w + (bar_w - label_w) / 2, 138, label, 2, 0);
+  }
+  draw_text_line(g_work_buf, 48, 1260, "0 BLACK  ..  7 MID  ..  15 WHITE", 3, 0);
+  bool ok = paint_work_screen("selftest pass 1: 16-level ramp");
+  vTaskDelay(pdMS_TO_TICKS(2000));
+
+  // Pass 2: 16 gray blocks, repeated ramp stripes, checker patch and a white
+  // block to expose migration/ghosting from pass 1.
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  draw_text_line(g_work_buf, 48, 32, "PAPERBOY E1003 SPIKE SELFTEST 2 - GRAY / GHOST", 4, 0);
+  for (int i = 0; i < 16; i++) {
+    fill_rect(g_work_buf, 64 + i * 108, 120, 108, 160, static_cast<uint8_t>(i));
+  }
+  for (int stripe = 0; stripe < 32; stripe++) {
+    fill_rect(g_work_buf, 64 + stripe * 54, 320, 54, 140, static_cast<uint8_t>(stripe % 16));
+  }
+  for (int y = 520; y < 760; y += 8) {
+    for (int x = 64; x < 760; x += 8) {
+      const bool ink = (((x / 8) + (y / 8)) & 1) == 0;
+      fill_rect(g_work_buf, x, y, 8, 8, ink ? 0 : 15);
+    }
+  }
+  fill_rect(g_work_buf, 900, 520, 800, 260, 15);
+  fill_rect(g_work_buf, 900, 520, 800, 4, 0);
+  fill_rect(g_work_buf, 900, 520, 4, 260, 0);
+  fill_rect(g_work_buf, 900, 776, 800, 4, 0);
+  fill_rect(g_work_buf, 1696, 520, 4, 260, 0);
+  ok = paint_work_screen("selftest pass 2: 16-level blocks and ghost pattern") && ok;
+  vTaskDelay(pdMS_TO_TICKS(2000));
+
+  // Pass 3: partial rectangle refresh from the persistent framebuffer. GC16 is
+  // the default partial policy; DU is explicit for a binary fast patch. The
+  // E1003 compiled rotation is 0, so framebuffer coordinates match the glass.
+  // The driver widens each box to 32-pixel controller boundaries: x=900,w=400
+  // becomes controller 544..992 (w=448), logical 880..1328; x=250,w=300
+  // becomes controller 1312..1632 (w=320), logical 240..560.
+  fill_rect(g_panel_buf, 900, 900, 400, 200, 0);
+  draw_text_line(g_panel_buf, 924, 960, "PARTIAL GC16", 4, 15);
+  ESP_LOGI(TAG, "selftest pass 3: partial GC16 rectangle");
+  const bool partial_gc16 = display_paint_rect(900, 900, 400, 200, DisplayRefreshMode::GC16);
+  ok = ok && partial_gc16;
+  vTaskDelay(pdMS_TO_TICKS(2000));
+
+  fill_rect(g_panel_buf, 250, 900, 300, 200, 0);
+  fill_rect(g_panel_buf, 258, 908, 284, 184, 15);
+  draw_text_line(g_panel_buf, 278, 960, "DU BIN", 4, 0);
+  ESP_LOGI(TAG, "selftest pass 3b: partial DU rectangle");
+  const bool partial_du = display_paint_rect(250, 900, 300, 200, DisplayRefreshMode::DU);
+  ok = ok && partial_du;
+  vTaskDelay(pdMS_TO_TICKS(2000));
+  ESP_LOGI(TAG, "selftest %s", ok ? "done" : "failed");
+  return ok;
+#else
   // Pass 1: four-level vertical color bars.
   fill_page(g_work_buf, 3);
   draw_text_line(g_work_buf, 32, 24, "PAPERBOY IDF SPIKE SELFTEST 1 - COLOR BARS", 2, 0);
@@ -491,12 +530,7 @@ bool display_run_selftest() {
     fill_rect(g_work_buf, bar * 100, 96, 100, 288, levels[bar % 4]);
   }
   draw_text_line(g_work_buf, 32, 412, "0 BLACK  1 DARK  2 LIGHT  3 WHITE", 2, 0);
-  rotate_page_buffer_to_panel(g_work_buf, BOARD_COMPILED_ROTATION);
-  ESP_LOGI(TAG, "selftest pass 1: color bars");
-  bool ok = display_paint_panel();
-  if (ok) {
-    pb_clear_shown();
-  }
+  bool ok = paint_work_screen("selftest pass 1: color bars");
   vTaskDelay(pdMS_TO_TICKS(2000));
 
   // Pass 2: four-level ramp with white areas and a checker patch to inspect
@@ -520,13 +554,9 @@ bool display_run_selftest() {
   fill_rect(g_work_buf, 400, 344, 368, 96, 3);
   fill_rect(g_work_buf, 400, 344, 2, 96, 0);
   fill_rect(g_work_buf, 400, 344, 368, 2, 0);
-  rotate_page_buffer_to_panel(g_work_buf, BOARD_COMPILED_ROTATION);
-  ESP_LOGI(TAG, "selftest pass 2: four-level ramp and ghosting pattern");
-  ok = display_paint_panel() && ok;
-  if (ok) {
-    pb_clear_shown();
-  }
+  ok = paint_work_screen("selftest pass 2: four-level ramp and ghosting pattern") && ok;
   vTaskDelay(pdMS_TO_TICKS(2000));
   ESP_LOGI(TAG, "selftest %s", ok ? "done" : "failed");
   return ok;
+#endif
 }
