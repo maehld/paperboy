@@ -28,7 +28,7 @@ namespace {
 
 constexpr const char *TAG = "paperboy";
 constexpr size_t DOWNLOAD_BUF_SIZE = BOARD_DOWNLOAD_BUF_SIZE;
-constexpr bool PARTIAL_SUPPORTED = true;
+constexpr bool PARTIAL_SUPPORTED = BOARD_MONO_PARTIAL_SUPPORTED;
 constexpr uint32_t SETUP_FAST_WINDOW_MS = 15U * 60U * 1000U;
 constexpr uint32_t SETUP_RETRY_INTERVAL_MS = 15U * 1000U;
 constexpr uint32_t SETUP_SLOW_SLEEP_S = 300U;

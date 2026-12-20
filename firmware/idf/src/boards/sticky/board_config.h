@@ -19,6 +19,7 @@ constexpr int BOARD_FRAME_STRIDE = BOARD_WIDTH / 4;
 // 800 * 480 pixels at 1 bpp for mono partial overlay updates (1 = white).
 constexpr int BOARD_MONO_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 8;
 constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
+constexpr bool BOARD_MONO_PARTIAL_SUPPORTED = true;
 constexpr int BOARD_MONO_PARTIAL_LIMIT = 20;
 // Response buffer for one QOI page, overlay or patch (ADR 0088).
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;

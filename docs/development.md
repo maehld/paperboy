@@ -56,7 +56,7 @@ sdk/                             Go module github.com/maehld/paperboy/sdk
 sdk/plugin/                      Plugin protocol and Go helper (public API)
 sdk/render/                      Fonts, palettes and drawing shared by Paperboy and plugins (public API)
 firmware/esphome/                Paperboy firmware on ESPHome for Sticky and E1001 (ADR 0041)
-firmware/idf/                    Own ESP-IDF firmware family, starting with Sticky (ADR 0232, 0234, 0235)
+firmware/idf/                    Own ESP-IDF firmware family for Sticky and E1001 (ADR 0232, 0234, 0235)
 docs/design/                     How the system works today, one document per area
 docs/glossary.md                 The terms that all documents use
 docs/adr/                        Architecture decisions

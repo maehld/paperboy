@@ -1,0 +1,4 @@
+# The E1001 SHT4x sits on GPIO19/20, the ESP32-S3 USB pair. The console and
+# provisioning stay on UART0, so disable the USB Serial/JTAG module to keep
+# its PHY pads off the I2C pins.
+# CONFIG_USJ_ENABLE_USB_SERIAL_JTAG is not set

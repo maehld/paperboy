@@ -79,8 +79,8 @@ jobs:
         run: |
           set -eu
           # The board environments of firmware/idf/platformio.ini without the
-          # -selftest suffix define the own-family matrix. Add the e1001 and
-          # e1003 environments when #759 and #760 land.
+          # -selftest suffix define the own-family matrix. Add the e1003
+          # environment when #760 lands.
           idf_boards=$(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$' || true)
           esphome_boards="sticky e1001 e1003 lcd2004"
           # A release and a manual run build every type.

@@ -4,10 +4,14 @@
 
 #include <cstdint>
 
-#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY && defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
+#error "Select exactly one board: -DPAPERBOY_BOARD_STICKY=1 or -DPAPERBOY_BOARD_E1001=1"
+#elif defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
+#include "boards/e1001/board_config.h"
+#elif defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "boards/sticky/board_config.h"
 #else
-#error "Select a board with -DPAPERBOY_BOARD_STICKY=1"
+#error "Select a board with -DPAPERBOY_BOARD_STICKY=1 or -DPAPERBOY_BOARD_E1001=1"
 #endif
 
 // Board bring-up and power.

@@ -1,4 +1,4 @@
-# Paperboy ESP-IDF defaults for the Sticky board.
+# Paperboy ESP-IDF defaults for the ESP32-S3 boards (Sticky and E1001).
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_IDF_TARGET_ESP32S3=y
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y

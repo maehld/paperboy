@@ -1,3 +1,25 @@
+# Select the board layer at compile time. extra_env.py derives the board
+# directory from the same -DPAPERBOY_BOARD_* build flag that selects the board
+# config in board.h, so only the chosen board's sources build.
+set(PAPERBOY_BOARD "$ENV{PAPERBOY_BOARD}")
+if(PAPERBOY_BOARD STREQUAL "e1001")
+    set(BOARD_SOURCES
+        "boards/e1001/board.cpp"
+        "boards/e1001/panel.cpp"
+        "boards/e1001/sensors.cpp"
+        "boards/e1001/touch.cpp"
+    )
+elseif(PAPERBOY_BOARD STREQUAL "sticky")
+    set(BOARD_SOURCES
+        "boards/sticky/board.cpp"
+        "boards/sticky/panel.cpp"
+        "boards/sticky/sensors.cpp"
+        "boards/sticky/touch.cpp"
+    )
+else()
+    message(FATAL_ERROR "unknown PAPERBOY_BOARD '$ENV{PAPERBOY_BOARD}'")
+endif()
+
 idf_component_register(
     SRCS
         "main.cpp"
@@ -14,10 +36,7 @@ idf_component_register(
         "core/provision.cpp"
         "core/qoi.cpp"
         "core/web.cpp"
-        "boards/sticky/board.cpp"
-        "boards/sticky/panel.cpp"
-        "boards/sticky/sensors.cpp"
-        "boards/sticky/touch.cpp"
+        ${BOARD_SOURCES}
     INCLUDE_DIRS
         "."
         "core"
