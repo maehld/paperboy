@@ -13,8 +13,8 @@ format: 5               # required; 5 is the current layout (ADR 0208)
 defaults:
   refresh: 5m
 
-# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-v<version>.bin;
-# the highest version is offered in the sync.
+# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-esphome-v<version>.bin
+# or <hardware>-idf-v<version>.bin; the highest version is offered in the sync.
 # firmware:
 #   update: auto            # auto or off; default off
 #   version: v1.0.0         # optional: exactly these images, also the rollback pin (ADR 0060)

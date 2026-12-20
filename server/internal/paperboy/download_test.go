@@ -194,9 +194,9 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 		"plugins/other-v0.1.0": "another plugin",
 	}))
 	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{
-		"firmware/e1001-v1.0.0.bin":      "image",
-		"firmware/sticky-v1.0.0.bin":     "not configured",
-		"firmware/sticky-idf-v0.8.0.bin": "own image",
+		"firmware/e1001-esphome-v1.0.0.bin": "image",
+		"firmware/sticky-v1.0.0.bin":        "not configured",
+		"firmware/sticky-idf-v0.8.0.bin":    "own image",
 	}))
 
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
@@ -208,7 +208,7 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	if !strings.HasSuffix(program, "testplugin-v2.1.0"+exeSuffix()) || version != "v2.1.0" {
 		t.Fatalf("plugin program: %q %q", program, version)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v1.0.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-esphome-v1.0.0.bin")); err != nil {
 		t.Fatalf("firmware image missing: %v", err)
 	}
 	// Every image of the bundle is installed: a display type's name says
@@ -233,13 +233,13 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	dev.req.Hardware = "e1001"
 	dev.req.Battery = &syncBattery{Volts: 3.9}
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "1.0.0" ||
-		offer["path"] != "/firmware/e1001-v1.0.0.bin" {
+		offer["path"] != "/firmware/e1001-esphome-v1.0.0.bin" {
 		t.Fatalf("firmware offer: %v", offer)
 	}
 	// The page says when the program and the image arrived: the file times of
 	// what Paperboy installed.
 	arrived := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC)
-	for _, file := range []string{program, filepath.Join(cfg.FirmwareDir, "e1001-v1.0.0.bin")} {
+	for _, file := range []string{program, filepath.Join(cfg.FirmwareDir, "e1001-esphome-v1.0.0.bin")} {
 		if err := os.Chtimes(file, arrived, arrived); err != nil {
 			t.Fatal(err)
 		}
@@ -252,11 +252,11 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 			t.Fatalf("plugins page lacks %q: %s", want, plugins)
 		}
 	}
-	if strings.Contains(plugins, "e1001-v1.0.0.bin") {
+	if strings.Contains(plugins, "e1001-esphome-v1.0.0.bin") {
 		t.Fatalf("the plugins page lists the firmware images: %s", plugins)
 	}
 	firmware := htmlRequest(t, s, "/ui/system/firmware").Body.String()
-	for _, want := range []string{"Release check", "e1001", "e1001-v1.0.0.bin", "2026-03-04 05:06"} {
+	for _, want := range []string{"Release check", "e1001", "e1001-esphome-v1.0.0.bin", "2026-03-04 05:06"} {
 		if !strings.Contains(firmware, want) {
 			t.Fatalf("firmware page lacks %q: %s", want, firmware)
 		}

@@ -27,7 +27,7 @@ type firmwareImage struct {
 	Hardware string
 	Family   string // firmwareFamilyESPHome or firmwareFamilyIDF (ADR 0232)
 	Version  string // without the leading v, e.g. 1.0.0 or 1.4.0-rc.1
-	File     string // <hardware>-v<version>.bin or <hardware>-idf-v<version>.bin
+	File     string // <hardware>-esphome-v<version>.bin, <hardware>-idf-v<version>.bin or legacy <hardware>-v<version>.bin
 	MD5      string
 	// Manifest is the validated signed manifest of an own-family image
 	// (ADR 0234); nil for ESPHome.
@@ -56,12 +56,14 @@ type firmwareName struct {
 	Ver      semver.Version
 }
 
-const firmwareFileHint = "firmware file ignored: expected <hardware>-v<version>.bin or <hardware>-idf-v<version>.bin"
+const firmwareFileHint = "firmware file ignored: expected <hardware>-esphome-v<version>.bin, <hardware>-idf-v<version>.bin or legacy <hardware>-v<version>.bin"
 
-// parseFirmwareFileName parses <hardware>-v<version>.bin for ESPHome and
-// <hardware>-idf-v<version>.bin for the own family (ADR 0232). The v is
-// optional so that hand-placed images of the old layout keep working
-// (ADR 0043, 0060); the version may carry a prerelease suffix (ADR 0089).
+// parseFirmwareFileName parses <hardware>-esphome-v<version>.bin and
+// <hardware>-idf-v<version>.bin (ADR 0232, 0236). A legacy
+// <hardware>-v<version>.bin stays ESPHome so installed files and old releases
+// keep working. The v is optional so that hand-placed images of the old layout
+// keep working (ADR 0043, 0060); the version may carry a prerelease suffix
+// (ADR 0089).
 func parseFirmwareFileName(name string) (firmwareName, bool) {
 	base, ok := strings.CutSuffix(name, ".bin")
 	if !ok {
@@ -79,6 +81,8 @@ func parseFirmwareFileName(name string) (firmwareName, bool) {
 		family := firmwareFamilyESPHome
 		if text, ok := strings.CutPrefix(rest, firmwareFamilyIDF+"-"); ok {
 			family = firmwareFamilyIDF
+			rest = text
+		} else if text, ok := strings.CutPrefix(rest, firmwareFamilyESPHome+"-"); ok {
 			rest = text
 		}
 		text := strings.TrimPrefix(rest, "v")
@@ -170,12 +174,12 @@ type hashEntry struct {
 	sha256 string
 }
 
-// firmwareStore reads the firmware directory: the flat
-// <hardware>-v<version>.bin and <hardware>-idf-v<version>.bin files and, for
-// older instances, the images below <hardware>/. Own-family images carry a
+// firmwareStore reads the firmware directory: <hardware>-esphome-v<version>.bin,
+// <hardware>-idf-v<version>.bin, legacy <hardware>-v<version>.bin files and,
+// for older instances, the images below <hardware>/. Own-family images carry a
 // signed <image>.manifest next to them (ADR 0234). Paperboy writes there too
-// when it downloads a release (ADR 0060, 0232); checksums are cached until a
-// file changes.
+// when it downloads a release (ADR 0060, 0232, 0236); checksums are cached
+// until a file changes.
 type firmwareStore struct {
 	dir string
 

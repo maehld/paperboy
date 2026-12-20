@@ -308,7 +308,7 @@ jobs:
                   version=$(grep -m1 -E '^[[:space:]]*fw_version:' "$file" |
                     sed -E 's/.*fw_version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
                   if [ -n "$version" ]; then
-                    echo "- \`$hardware-v$version.bin\`"
+                    echo "- \`$hardware-esphome-v$version.bin\`"
                   fi
                 done
                 if [ -f firmware/idf/VERSION ]; then

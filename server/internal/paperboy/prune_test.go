@@ -33,7 +33,7 @@ func pruneServer(t *testing.T) *Server {
 		"handmade")
 	writeFiles(t, cfg.FirmwareDir,
 		"e1001-v1.0.0.bin", "e1001-v1.1.0.bin", "e1001-v1.2.0.bin",
-		"sticky-v1.0.0.bin", "sticky-v1.1.0.bin", "sticky-v1.2.0.bin")
+		"sticky-esphome-v1.0.0.bin", "sticky-esphome-v1.1.0.bin", "sticky-esphome-v1.2.0.bin")
 	dev := planDevice(t, s)
 	dev.req.Hardware = "e1001"
 	dev.req.Firmware = "1.0.0"
@@ -53,7 +53,7 @@ func TestPrunePlanKeepsWhatIsInUse(t *testing.T) {
 	for _, f := range remove {
 		names = append(names, f.File)
 	}
-	want := []string{"other-v1.0.0", "sticky-v1.0.0.bin"}
+	want := []string{"other-v1.0.0", "sticky-esphome-v1.0.0.bin"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("prune plan: %v", names)
 	}
@@ -80,7 +80,7 @@ func TestPruneDeletesWhatThePreviewListed(t *testing.T) {
 		t.Fatalf("the page does not offer the preview: %s", body)
 	}
 	body := htmlRequest(t, s, "/ui/system/maintenance?preview=inventory").Body.String()
-	for _, want := range []string{"Delete 2 files", "other-v1.0.0", "sticky-v1.0.0.bin"} {
+	for _, want := range []string{"Delete 2 files", "other-v1.0.0", "sticky-esphome-v1.0.0.bin"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("preview lacks %q: %s", want, body)
 		}
@@ -99,7 +99,7 @@ func TestPruneDeletesWhatThePreviewListed(t *testing.T) {
 	if loc := rec.Header().Get("Location"); loc != "/ui/system/maintenance?done=inventory&removed=2&failed=0" {
 		t.Fatalf("prune redirect: %q", loc)
 	}
-	for _, gone := range []string{"other-v1.0.0", "sticky-v1.0.0.bin"} {
+	for _, gone := range []string{"other-v1.0.0", "sticky-esphome-v1.0.0.bin"} {
 		dir := cfg.PluginsDir
 		if strings.HasSuffix(gone, ".bin") {
 			dir = cfg.FirmwareDir
@@ -144,7 +144,7 @@ func TestPruneKeepsAPinnedImage(t *testing.T) {
 	cfg.Devices[0].FirmwarePin = "v1.0.0"
 	remove, _ := s.prunePlan(cfg)
 	for _, f := range remove {
-		if f.File == "sticky-v1.0.0.bin" {
+		if f.File == "sticky-esphome-v1.0.0.bin" {
 			t.Fatal("a pinned image must stay")
 		}
 	}

@@ -29,9 +29,9 @@ const (
 	swipeRight = "right"
 )
 
-// Firmware families (ADR 0232, 0233). New ESPHome firmware sends family
-// esphome and keeps the old <hardware>-v<version>.bin names. Older ESPHome
-// firmware omits the marker; own firmware sends idf and uses
+// Firmware families (ADR 0232, 0233, 0236). ESPHome images carry esphome and
+// the own family carries idf. Older ESPHome firmware omits the marker; legacy
+// <hardware>-v<version>.bin images stay ESPHome. Own firmware sends
 // <hardware>-idf-v<version>.bin.
 const (
 	firmwareFamilyESPHome = "esphome"
