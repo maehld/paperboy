@@ -161,6 +161,11 @@ func TestNextDescribe(t *testing.T) {
 			if !ok || via.Type != "list" || !via.Allows("Hauptbahnhof") {
 				t.Errorf("departures via arg = %+v", via)
 			}
+			to, ok := d.Widgets[i].Args["to"]
+			if !ok || to.Type != "string" || to.Default != "" || !to.Allows("") ||
+				!to.Allows("Hauptbahnhof") || to.Allows("Nope") || to.EnumLabels[""] != "all destinations" {
+				t.Errorf("departures to arg = %+v", to)
+			}
 			loc, ok := d.Widgets[i].Args["locality"]
 			if !ok || loc.Default != "city_stop" || !loc.Allows("city_stop") || !loc.Allows("stop_city") || !loc.Allows("stop") || loc.EnumLabels["city_stop"] != "City, Stop" {
 				t.Errorf("departures locality arg = %+v", loc)
@@ -178,7 +183,7 @@ func TestNextDescribe(t *testing.T) {
 	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage || len(next.Sizes) != 4 {
 		t.Errorf("next declaration = %+v", next)
 	}
-	for _, name := range []string{"stop", "header", "time", "locality", "direction", "via"} {
+	for _, name := range []string{"stop", "header", "time", "locality", "direction", "to", "via"} {
 		if _, ok := next.Args[name]; !ok {
 			t.Errorf("next misses arg %q", name)
 		}
@@ -197,10 +202,18 @@ func TestNextDescribe(t *testing.T) {
 		!dirArg.Allows(dirHbf) || !dirArg.Allows(dirNachbar) || dirArg.Allows("Nope") {
 		t.Errorf("direction arg = %+v", dirArg)
 	}
+	toArg := next.Args["to"]
+	if toArg.Type != "string" || toArg.Default != "" || !toArg.Allows("") ||
+		!toArg.Allows("Hauptbahnhof") || toArg.Allows("Nope") {
+		t.Errorf("to arg = %+v", toArg)
+	}
 	for _, v := range d.Values {
 		if v.Name == "stop" {
 			if _, ok := v.Args["direction"]; ok {
 				t.Error("stop value declares the direction argument")
+			}
+			if _, ok := v.Args["to"]; ok {
+				t.Error("stop value declares the to argument")
 			}
 			if _, ok := v.Args["via"]; ok {
 				t.Error("stop value declares the via argument")
@@ -210,6 +223,10 @@ func TestNextDescribe(t *testing.T) {
 		dir, ok := v.Args["direction"]
 		if !ok || dir.DependsOn != "stop" || len(dir.EnumBy["Markt"]) != 2 || !dir.Allows(dirHbf) || !dir.Allows(dirNachbar) {
 			t.Errorf("value %s direction arg = %+v", v.Name, dir)
+		}
+		to, ok := v.Args["to"]
+		if !ok || to.Type != "string" || to.Default != "" || !to.Allows("") || !to.Allows("Hauptbahnhof") {
+			t.Errorf("value %s to arg = %+v", v.Name, to)
 		}
 		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
 			t.Errorf("value %s has no via arg", v.Name)

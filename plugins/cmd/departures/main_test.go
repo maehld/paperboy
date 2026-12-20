@@ -168,6 +168,10 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 	if via.Type != "list" || !via.Allows("X") || !via.Allows("Hbf") || via.Allows("all") {
 		t.Errorf("via arg = %+v", via)
 	}
+	to := list.Args["to"]
+	if to.Type != "string" || to.Default != "" || !to.Allows("") || !to.Allows("X") || !to.Allows("Hbf") || to.Allows("Nope") {
+		t.Errorf("to arg = %+v", to)
+	}
 	groups := list.Args["groups"]
 	if groups.Type != "bool" || groups.Default != false {
 		t.Errorf("groups arg = %+v", groups)
@@ -182,6 +186,9 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 			if _, ok := v.Args["direction"]; ok {
 				t.Error("stop value has a direction arg")
 			}
+			if _, ok := v.Args["to"]; ok {
+				t.Error("stop value has a to arg")
+			}
 			if _, ok := v.Args["via"]; ok {
 				t.Error("stop value has a via arg")
 			}
@@ -189,6 +196,9 @@ func TestDescribeStopPoolArgs(t *testing.T) {
 		}
 		if _, ok := v.Args["direction"]; !ok {
 			t.Errorf("%s value has no direction arg", v.Name)
+		}
+		if _, ok := v.Args["to"]; !ok {
+			t.Errorf("%s value has no to arg", v.Name)
 		}
 		if _, ok := v.Args["via"]; !ok && (v.Name == "departures" || v.Name == "next") {
 			t.Errorf("%s value has no via arg", v.Name)
@@ -233,6 +243,10 @@ func TestGroupsRender(t *testing.T) {
 	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
 		ValueArgs: plugin.Values{"via": []any{"Nope"}}}); err == nil {
 		t.Error("an unknown via stop was accepted")
+	}
+	if _, err := p.Values(&plugin.Request{Values: []string{"next", "departures"}, Now: req.Now,
+		ValueArgs: plugin.Values{"to": "Nope"}}); err == nil {
+		t.Error("an unknown destination was accepted")
 	}
 }
 

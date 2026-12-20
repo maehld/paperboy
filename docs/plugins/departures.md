@@ -81,6 +81,11 @@ The arg `via` is a list of configured stop names. It attributes the route and
 never filters. The plugin mentions a via stop only when the departure passes
 it. It names the passed stops in route order and only before the route end.
 
+The arg `to` names a configured stop as the destination. It keeps only
+departures whose route passes or ends at that stop. The filter runs before
+`max` and the balancing. The `direction` and `to` filters combine. `via` stays
+an attribution.
+
 The plugin groups the departures by platform. The selection balances the
 departures across direction groups. Each group gets its next departure first
 when the rows allow. Remaining rows go to the earliest next departure across
@@ -148,18 +153,21 @@ The arguments:
 | `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and the clock time from one hour on; `minutes` shows relative minutes only; `clock` shows the clock time only. A cancelled departure shows its clock time |
 | `locality` | Format the destination, via stops and header like the list |
 | `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
+| `to` | Optional destination stop by name; keeps departures whose route reaches it |
 | `via` | Configured via stops named in the details when the chosen departure passes them |
 
 With `stop`, the `direction` filter applies to that stop. Without `stop` there
-are no direction choices, and a direction is an error. Passed via stops follow
-the destination. The departure delay and the platform follow. A cancelled
-departure keeps the `Ausfall` note.
+are no direction choices, and a direction is an error. The `to` filter keeps
+only departures whose route reaches that configured stop. It combines with
+`stop` and `direction`. Without `stop`, the widget searches all configured
+stops. Passed via stops follow the destination. The departure delay and the
+platform follow. A cancelled departure keeps the `Ausfall` note.
 
 ## Values
 
-A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, direction and format like the widget's arguments. The `departures` and `next` values also take `via`, the configured stops for the route detail. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more direction labels. `time` and `locality` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
+A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, direction, destination stop and format like the widget's arguments. The `departures` and `next` values also take `via`, the configured stops for the route detail. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more direction labels. `to` names a configured destination stop; every value except `stop` accepts it. `time` and `locality` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
 
-The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure. The direction choices follow the selected stop like the widgets.
+The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure. The direction choices follow the selected stop like the widgets. The `to` filter applies to every value except `stop`.
 
 | Value | Type | Meaning |
 |---|---|---|

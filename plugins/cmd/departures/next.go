@@ -22,9 +22,14 @@ type nextSelection struct {
 
 // chooseNext picks the earliest departure of the selected stop, or across all
 // configured stops when stop is empty. The direction argument keeps only the
-// selected platform groups. Via stops attribute the route and never filter.
+// selected platform groups, and to keeps only departures whose route reaches
+// the destination stop. Via stops attribute the route and never filter.
 func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSelection, error) {
 	vias, err := p.selectionVias(w)
+	if err != nil {
+		return nextSelection{}, err
+	}
+	to, hasTo, err := p.selectionTo(w)
 	if err != nil {
 		return nextSelection{}, err
 	}
@@ -86,6 +91,9 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 		vv.vias = vias
 		for _, d := range vv.all {
 			if len(keys) > 0 && !keys[d.PlatformKey] {
+				continue
+			}
+			if hasTo && !d.reaches(to) {
 				continue
 			}
 			if !best.ok || d.when().Before(best.dep.when()) {
