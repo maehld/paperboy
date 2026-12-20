@@ -480,16 +480,28 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if st.PairAuthorized {
 		usePairingLocked(st, now)
 		// A paired display may have lost its NVS run counter with a reflash.
-		// Keep the old run as the floor: a lower session starts the new run,
-		// while a late request from the old run stays above it and is stale.
+		// Keep the old run as the floor when the new session is missing or
+		// lower: a lower session starts the new run, while a late request from
+		// the old run stays above it and is stale. A reflash can also reuse the
+		// same session value because a fresh NVS counter starts at 1. Then the
+		// pairing starts the run with that value in place (ADR 0211, 0238).
 		// The generation keeps a sync that started before the pairing from
-		// applying afterwards (ADR 0211). The key stays the same, so a
-		// reflashed display keeps its state.
-		if st.EventSession != 0 && (req.Session == 0 || req.Session < st.EventSession) {
-			st.SessionFloor = st.EventSession
-			st.EventSession, st.LastEventID = 0, 0
-			st.Generation++
+		// applying afterwards. The key stays the same, so a reflashed display
+		// keeps its state.
+		floor := st.EventSession
+		if floor == 0 {
+			floor = st.SessionFloor
 		}
+		if floor != 0 && (req.Session == 0 || req.Session < floor) {
+			st.SessionFloor = floor
+			st.EventSession = 0
+		} else if req.Session != 0 {
+			st.EventSession = req.Session
+			st.SessionFloor = 0
+		}
+		st.LastEventID = 0
+		st.SessionLost = false
+		st.Generation++
 	}
 	if st.APIKey == "" {
 		newKey, err := newAPIKey()
