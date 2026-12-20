@@ -17,7 +17,7 @@ The top bar shows version, commit and commit date. The commit and its date come 
 
 The version name cannot come from VCS stamping. Go stamps any working-tree build with a pseudo-version derived from the commit (`v0.0.0-…`), even when the exact commit is tagged. Release builds therefore pass the tag in: `-ldflags "-X github.com/maehld/paperboy/server/internal/paperboy.version=v2.0.0"`. `release.yml`, the container image (`--build-arg VERSION=…`) and `scripts/build.ps1 -Version` do this. A build without it reports `dev` plus the short commit. A build without a repository or with `-buildvcs=false` reports `dev`. `go version -m <binary>` shows what was stamped.
 
-The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layout-and-release-trains.md), [ADR 0147](adr/0147-separate-server-plugin-and-firmware-releases.md)). *CI* runs formatting, vet, tests and a cross-build on every change. *Plugins* and *Firmware* build their artifacts only for changes in their sources. The firmware builds only the affected hardware types; a release builds all four. *Docker* checks the image on pull requests. *Release* builds the train of the pushed tag, publishes the image for a server release and attaches the assets to one GitHub release ([ADR 0148](adr/0148-the-container-image-is-the-primary-server-artifact.md)).
+The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layout-and-release-trains.md), [ADR 0147](adr/0147-separate-server-plugin-and-firmware-releases.md)). *CI* runs formatting, vet, tests and a cross-build on every change. *Plugins* and *Firmware* build their artifacts only for changes in their sources. *Firmware* builds the affected ESPHome types and IDF boards; a release builds all and signs the own-family images ([ADR 0235](adr/0235-build-and-release-the-own-idf-firmware.md)). *Docker* checks the image on pull requests. *Release* builds the train of the pushed tag, publishes the image for a server release and attaches the assets to one GitHub release ([ADR 0148](adr/0148-the-container-image-is-the-primary-server-artifact.md)).
 
 ## Repository layout
 
@@ -56,7 +56,7 @@ sdk/                             Go module github.com/maehld/paperboy/sdk
 sdk/plugin/                      Plugin protocol and Go helper (public API)
 sdk/render/                      Fonts, palettes and drawing shared by Paperboy and plugins (public API)
 firmware/esphome/                Paperboy firmware on ESPHome for Sticky and E1001 (ADR 0041)
-firmware/idf/                    Own ESP-IDF firmware family, starting with Sticky (ADR 0232, 0234)
+firmware/idf/                    Own ESP-IDF firmware family, starting with Sticky (ADR 0232, 0234, 0235)
 docs/design/                     How the system works today, one document per area
 docs/glossary.md                 The terms that all documents use
 docs/adr/                        Architecture decisions
@@ -89,7 +89,7 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 
 `go run ./scripts/shopicons/main.go` regenerates the shared Shopicons paths from the pinned Shopicons tarball. The generated file is committed, so a normal build needs no network.
 
-`cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234). `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c -o /tmp/test_ota_rules && /tmp/test_ota_rules` checks the manifest field rules against the Go parser.
+`cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234). `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c -o /tmp/test_ota_rules && /tmp/test_ota_rules` checks the manifest field rules against the Go parser. The own firmware version is `firmware/idf/VERSION`; `firmware/idf/extra_env.py` injects it into the PlatformIO build (ADR 0235).
 
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 
