@@ -132,7 +132,7 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
   // screen is not a page, so clear the shown hash to repaint after a reboot or
   // rollback.
   pb_clear_shown();
-  display_show_text("Paperboy\n\nInstalling update\nv" + version + "\n\nDo not power off");
+  display_show_update(version);
 
   const esp_partition_t *update = esp_ota_get_next_update_partition(nullptr);
   if (update == nullptr) {

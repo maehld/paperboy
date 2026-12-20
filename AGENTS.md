@@ -103,6 +103,7 @@ go vet ./server/... ./plugins/... ./sdk/...
 go run ./scripts/shopicons/main.go  # the shared Shopicons paths from the pinned tarball
 pio run -d firmware/idf -e sticky   # own ESP-IDF firmware for the Sticky (ADR 0232)
 pio run -d firmware/idf -e sticky-selftest  # own firmware panel selftest
+python3 scripts/gen-idf-fonts.py  # regenerate the own-firmware status fonts (needs freetype-py)
 ./scripts/build-idf-factory.sh    # merged Sticky factory image for USB or browser flashing
 npm install --no-save jsdom && node scripts/check-ui.mjs  # smoke-runs virtual.js, dialog.js and editor.js in jsdom
 npm install --no-save playwright jsdom && node scripts/ui-shots.mjs  # screenshots of every operator page

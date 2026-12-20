@@ -46,9 +46,12 @@ bool display_paint_mono_full();
 // a full mono refresh instead.
 bool display_paint_mono_partial();
 
-// Diagnostic/setup screen and OTA update screen, drawn in the compiled
-// orientation with the 5x7 font. Clears the shown hash on success.
-bool display_show_text(const std::string &text);
+// Status screens of the own firmware, drawn in the compiled orientation with
+// the lockup of docs/logo and the faces of ADR 0098. Each clears the shown hash
+// on success.
+bool display_show_splash();
+bool display_show_setup(const std::string &text);
+bool display_show_update(const std::string &version);
 
 // Bring-up selftest: color bars, then a four-level ramp/ghost pattern.
 bool display_run_selftest();

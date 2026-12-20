@@ -11,9 +11,12 @@
 
 #include "board.h"
 #include "font5x7.h"
+#include "font_go_mono_bold.h"
+#include "font_inter_medium.h"
 #include "panel.h"
 #include "proto.h"
 #include "qoi.h"
+#include "version.h"
 
 namespace {
 
@@ -228,6 +231,180 @@ void draw_text_line(uint8_t *buf, int x, int y, const std::string &text, int sca
       break;
     }
   }
+}
+
+const PbFontGlyph *font_glyph(const PbFont &font, unsigned char code) {
+  for (size_t i = 0; i < font.count; i++) {
+    if (font.glyphs[i].code == code) {
+      return &font.glyphs[i];
+    }
+  }
+  for (size_t i = 0; i < font.count; i++) {
+    if (font.glyphs[i].code == '?') {
+      return &font.glyphs[i];
+    }
+  }
+  return nullptr;
+}
+
+int font_text_width(const PbFont &font, const std::string &text) {
+  int width = 0;
+  for (unsigned char code : text) {
+    const PbFontGlyph *glyph = font_glyph(font, code);
+    if (glyph != nullptr) {
+      width += glyph->advance;
+    }
+  }
+  return width;
+}
+
+void draw_font_text(uint8_t *buf, const PbFont &font, int x, int baseline, const std::string &text) {
+  int pen = x;
+  for (unsigned char code : text) {
+    const PbFontGlyph *glyph = font_glyph(font, code);
+    if (glyph == nullptr) {
+      continue;
+    }
+    const int row_bytes = (glyph->width + 3) / 4;
+    for (int row = 0; row < glyph->height; row++) {
+      const uint8_t *row_data =
+          font.data + glyph->offset + static_cast<size_t>(row) * static_cast<size_t>(row_bytes);
+      for (int col = 0; col < glyph->width; col++) {
+        const uint8_t alpha =
+            static_cast<uint8_t>((row_data[col / 4] >> (6 - (col % 4) * 2)) & 0x03U);
+        if (alpha == 0) {
+          continue;
+        }
+        page_pixel(buf, pen + glyph->left + col, baseline - glyph->top + row,
+                   static_cast<uint8_t>(3 - alpha));
+      }
+    }
+    pen += glyph->advance;
+  }
+}
+
+void draw_font_centered(uint8_t *buf, const PbFont &font, int center_x, int baseline,
+                        const std::string &text) {
+  draw_font_text(buf, font, center_x - font_text_width(font, text) / 2, baseline, text);
+}
+
+void draw_font_right(uint8_t *buf, const PbFont &font, int right_x, int baseline,
+                     const std::string &text) {
+  draw_font_text(buf, font, right_x - font_text_width(font, text), baseline, text);
+}
+
+void draw_wrapped_font_text(uint8_t *buf, const PbFont &font, int x, int top, int max_width,
+                            int line_height, const std::string &text) {
+  int y = top;
+  size_t start = 0;
+  while (start <= text.size()) {
+    const size_t end = text.find('\n', start);
+    std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    if (line.empty()) {
+      y += line_height;
+    } else {
+      while (!line.empty()) {
+        if (y + font.ascent > BOARD_HEIGHT - 4) {
+          return;
+        }
+        int used = 0;
+        size_t fit = 0;
+        while (fit < line.size()) {
+          const PbFontGlyph *glyph =
+              font_glyph(font, static_cast<unsigned char>(line[fit]));
+          const int advance = glyph != nullptr ? glyph->advance : 0;
+          if (used + advance > max_width && fit > 0) {
+            break;
+          }
+          used += advance;
+          fit++;
+        }
+        if (fit == 0) {
+          fit = 1;
+        }
+        size_t cut = fit;
+        if (fit < line.size() && line[fit] != ' ') {
+          const size_t space = line.rfind(' ', fit);
+          if (space != std::string::npos && space > 0) {
+            cut = space;
+          }
+        }
+        draw_font_text(buf, font, x, y + font.ascent, line.substr(0, cut));
+        y += line_height;
+        size_t next = cut;
+        while (next < line.size() && line[next] == ' ') {
+          next++;
+        }
+        line.erase(0, next);
+      }
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+}
+
+// The mark of Paperboy's logo (docs/logo): a page of four by three cells of
+// 16 units, a frame of 3 units with the top-right corner turned down, dividers
+// of 2 units and one cell drawn by a widget. Same geometry as `pb_logo_ink`
+// (ADR 0095); every shape is filled and scales to any height.
+bool logo_ink(float x, float y) {
+  if (x < 0 || y < 0 || x >= 64.0f || y >= 48.0f) {
+    return false;
+  }
+  if (x - y > 48.0f) {
+    return false;
+  }
+  if (x >= 3.0f && x < 61.0f && y >= 3.0f && y < 45.0f && x - y <= 43.757f) {
+    if ((x >= 15.0f && x < 17.0f) || (x >= 31.0f && x < 33.0f) ||
+        (x >= 47.0f && x < 49.0f && y < 16.0f)) {
+      return true;
+    }
+    if ((y >= 15.0f && y < 17.0f) || (y >= 31.0f && y < 33.0f)) {
+      return true;
+    }
+    if (x < 16.0f && y >= 32.0f) {
+      return true;
+    }
+    return x >= 48.0f && y < 16.0f;
+  }
+  return true;
+}
+
+void draw_logo_mark(uint8_t *buf, int x, int y, int height) {
+  const int width = static_cast<int>(height * 64.0f / 48.0f + 0.5f);
+  if (width < 1 || height < 1) {
+    return;
+  }
+  for (int row = 0; row < height; row++) {
+    const float v = (row + 0.5f) * 48.0f / static_cast<float>(height);
+    for (int col = 0; col < width; col++) {
+      const float u = (col + 0.5f) * 64.0f / static_cast<float>(width);
+      if (logo_ink(u, v)) {
+        page_pixel(buf, x + col, y + row, 0);
+      }
+    }
+  }
+}
+
+void draw_logo_lockup(uint8_t *buf, int center_x, int y, int height, const PbFont &wordmark) {
+  const int mark_width = static_cast<int>(height * 64.0f / 48.0f + 0.5f);
+  const int gap = static_cast<int>(height * 16.66f / 48.0f + 0.5f);
+  const int word_width = font_text_width(wordmark, "paperboy");
+  const int x = center_x - (mark_width + gap + word_width) / 2;
+  draw_logo_mark(buf, x, y, height);
+  draw_font_text(buf, wordmark, x + mark_width + gap,
+                 y + static_cast<int>(height * 0.80f + 0.5f), "paperboy");
+}
+
+bool paint_status_screen() {
+  rotate_page_buffer_to_panel(g_work_buf, BOARD_COMPILED_ROTATION);
+  const bool ok = display_paint_panel();
+  if (ok) {
+    pb_clear_shown();
+  }
+  return ok;
 }
 
 }  // namespace
@@ -452,40 +629,44 @@ bool display_paint_mono_partial() {
   return true;
 }
 
-bool display_show_text(const std::string &text) {
+bool display_show_splash() {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
   fill_page(g_work_buf, 3);
-  int x = 32;
-  int y = 32;
-  std::string current;
-  auto flush_line = [&]() {
-    if (y + 7 * 2 > BOARD_HEIGHT - 16) {
-      return;
-    }
-    draw_text_line(g_work_buf, x, y, current, 2, 0);
-    y += 9 * 2;
-  };
-  for (size_t i = 0; i <= text.size(); i++) {
-    const char c = i < text.size() ? text[i] : '\n';
-    if (c == '\n') {
-      flush_line();
-      current.clear();
-      continue;
-    }
-    if (current.size() >= 62) {
-      flush_line();
-      current.clear();
-    }
-    current += c;
+  const int y = (BOARD_HEIGHT - 200) / 2;
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, 132, pb_font_wordmark_large);
+  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + 195,
+                     std::string("v") + PAPERBOY_FW_VERSION);
+  return paint_status_screen();
+}
+
+bool display_show_setup(const std::string &text) {
+  if (!display_ready() || g_work_buf == nullptr) {
+    return false;
   }
-  rotate_page_buffer_to_panel(g_work_buf, BOARD_COMPILED_ROTATION);
-  const bool ok = display_paint_panel();
-  if (ok) {
-    pb_clear_shown();
+  fill_page(g_work_buf, 3);
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, 16, 56, pb_font_wordmark_small);
+  draw_font_right(g_work_buf, pb_font_version_small, BOARD_WIDTH - 24, 48,
+                  std::string("v") + PAPERBOY_FW_VERSION);
+  draw_wrapped_font_text(g_work_buf, pb_font_setup, 24, 96, BOARD_WIDTH - 48, 32, text);
+  return paint_status_screen();
+}
+
+bool display_show_update(const std::string &version) {
+  if (!display_ready() || g_work_buf == nullptr) {
+    return false;
   }
-  return ok;
+  fill_page(g_work_buf, 3);
+  const int y = (BOARD_HEIGHT - 280) / 2;
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, 132, pb_font_wordmark_large);
+  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + 195,
+                     std::string("v") + version);
+  draw_font_centered(g_work_buf, pb_font_setup, BOARD_WIDTH / 2, y + 235 + pb_font_setup.ascent,
+                     "Installing update...");
+  draw_font_centered(g_work_buf, pb_font_setup, BOARD_WIDTH / 2,
+                     y + 235 + pb_font_setup.ascent + 32, "Do not power off");
+  return paint_status_screen();
 }
 
 bool display_run_selftest() {
