@@ -6,12 +6,15 @@ name: Firmware
 # firmware/<hardware>-esphome-v<version>.bin for ESPHome and
 # firmware/<hardware>-idf-v<version>.bin for the own family, with a signed
 # <image>.manifest next to the own-family image in a release (ADR 0043, 0059,
-# 0060, 0232, 0234, 0235, 0236). The zip itself is always
-# paperboy-firmware.zip; the tag carries the version (ADR 0063).
+# 0060, 0232, 0234, 0235, 0236). Each own-family board also merges its single
+# compile into a factory image <hardware>-idf-v<version>-factory.bin, with no
+# OTA manifest; those images ship in the separate flat
+# paperboy-factory-firmware.zip outside the OTA bundle (ADR 0237). The bundle
+# name is always paperboy-firmware.zip; the tag carries the version (ADR 0063).
 # A release build, a manual run and a release call build every hardware type.
 # Runs on firmware changes and as the builder for release.yml, which attaches
-# the bundle to a release (ADR 0056). Only a release call signs the own-family
-# images with the OTA_SIGNING_KEY secret.
+# the bundle and factory zip to a release (ADR 0056). Only a release call signs
+# the own-family images with the OTA_SIGNING_KEY secret.
 
 on:
   push:
@@ -21,6 +24,7 @@ on:
       - firmware/esphome/*.h
       - firmware/esphome/fonts/**
       - firmware/idf/**
+      - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
       - scripts/patch-platformio-idf.py
       - .github/workflows/firmware.yml
@@ -31,6 +35,7 @@ on:
       - firmware/esphome/*.h
       - firmware/esphome/fonts/**
       - firmware/idf/**
+      - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
       - scripts/patch-platformio-idf.py
       - .github/workflows/firmware.yml
@@ -96,7 +101,7 @@ jobs:
           if [ -n "$base" ] && ! printf '%s' "$base" | grep -Eq '^0+$'; then
             files=$(git diff --name-only "$base" HEAD)
           else
-            files=$(git ls-files firmware/esphome firmware/idf scripts/sign-idf-firmware.sh scripts/patch-platformio-idf.py)
+            files=$(git ls-files firmware/esphome firmware/idf scripts/build-idf-factory.sh scripts/sign-idf-firmware.sh scripts/patch-platformio-idf.py)
           fi
           want_esphome=""
           want_idf=""
@@ -113,7 +118,7 @@ jobs:
               firmware/esphome/fonts/*.ttf)      want_esphome="$want_esphome sticky e1001 e1003" ;;
               firmware/esphome/*.h)              all_esphome=true ;;
               .github/workflows/firmware.yml)    all_esphome=true; all_idf=true ;;
-              scripts/sign-idf-firmware.sh|scripts/patch-platformio-idf.py) all_idf=true ;;
+              scripts/build-idf-factory.sh|scripts/sign-idf-firmware.sh|scripts/patch-platformio-idf.py) all_idf=true ;;
               firmware/idf/src/boards/*)
                 board=${file#firmware/idf/src/boards/}
                 board=${board%%/*}
@@ -296,8 +301,14 @@ jobs:
             echo "no IDF app image at $image"
             exit 1
           fi
-          mkdir -p "$RUNNER_TEMP/dist"
+          mkdir -p "$RUNNER_TEMP/dist" "$RUNNER_TEMP/factory"
           cp "$image" "$RUNNER_TEMP/dist/$BOARD-idf-v$version.bin"
+          # Reuse the compile above and merge the bootloader, partition table,
+          # OTA data and app into the factory image (ADR 0237). Keep it out of
+          # dist: the bundle carries OTA images, and factory images get no
+          # signed manifest.
+          "$GITHUB_WORKSPACE/scripts/build-idf-factory.sh" --no-build \
+            -o "$RUNNER_TEMP/factory/$BOARD-idf-v$version-factory.bin" "$BOARD"
 
       - name: Set up Go
         if: inputs.release == true
@@ -329,6 +340,12 @@ jobs:
         with:
           name: firmware-image-idf-${{ matrix.board }}
           path: ${{ runner.temp }}/dist/*
+
+      - name: Upload factory image
+        uses: actions/upload-artifact@v5
+        with:
+          name: firmware-factory-idf-${{ matrix.board }}
+          path: ${{ runner.temp }}/factory/*-factory.bin
 
   bundle:
     needs: [changes, build, build-idf]
@@ -394,3 +411,51 @@ jobs:
         with:
           name: paperboy-firmware-bundle
           path: ${{ runner.temp }}/dist/*.zip
+
+  bundle-factory:
+    needs: [changes, build-idf]
+    if: >
+      always() && !cancelled() &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.idf != '[]' &&
+      needs.build-idf.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download factory images
+        uses: actions/download-artifact@v5
+        with:
+          pattern: firmware-factory-*
+          path: factory-images
+          merge-multiple: true
+
+      - name: Bundle factory images
+        run: |
+          shopt -s nullglob
+          images=(factory-images/*-factory.bin)
+          if [ ${#images[@]} -eq 0 ]; then
+            echo "no factory images downloaded"
+            exit 1
+          fi
+          for image in "${images[@]}"; do
+            case "$image" in
+              *-idf-v*-factory.bin) ;;
+              *)
+                echo "::error::unexpected factory image name: $(basename "$image")"
+                exit 1
+                ;;
+            esac
+          done
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage" "$RUNNER_TEMP/dist"
+          cp "${images[@]}" "$stage/"
+          zip_path="$RUNNER_TEMP/dist/paperboy-factory-firmware.zip"
+          (cd "$stage" && zip -qr "$zip_path" *.bin)
+          unzip -l "$zip_path"
+
+      # The paperboy-* name picks the factory zip into release.yml, which
+      # attaches it beside the OTA bundle (ADR 0237).
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: paperboy-factory-firmware
+          path: ${{ runner.temp }}/dist/paperboy-factory-firmware.zip

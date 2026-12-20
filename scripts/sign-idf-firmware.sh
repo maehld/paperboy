@@ -1,6 +1,7 @@
 #!/bin/sh
-# Signs the own-family firmware images in a directory with the Ed25519 release
-# key (ADR 0234). Each image gets <image>.manifest next to it.
+# Signs the own-family OTA images in a directory with the Ed25519 release key
+# (ADR 0234). Each image gets <image>.manifest next to it. Factory images need
+# no manifest and are skipped (ADR 0237).
 #
 #   scripts/sign-idf-firmware.sh <firmware-dir> [key-file]
 #
@@ -50,6 +51,11 @@ for image in "$dir"/*-idf-*.bin; do
 	if [ ! -f "$image" ]; then
 		continue
 	fi
+	# Factory images flash over USB or a browser and need no OTA manifest
+	# (ADR 0237).
+	case "$image" in
+	*-factory.bin) continue ;;
+	esac
 	go run ./server/cmd/ota-sign sign -key "$key" -image "$image"
 	signed=$((signed + 1))
 done
