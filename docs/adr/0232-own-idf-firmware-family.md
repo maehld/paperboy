@@ -83,26 +83,29 @@ This ADR amends ADR 0042 for the family marker. It also amends ADR 0043 and ADR
 0051 where they name ESPHome as the firmware or assume its OTA. The offer, pin,
 hold and refresh rules stay in force.
 
-The sync answer gains one additive generic marker `overlay: true` when the
-image belongs to an overlay buffer rather than the normal page. The expose
-view is its first producer. The firmware routes an overlay through its overlay
-buffer and the mono partial path. Normal pages omit the field and stay on
-gray4 QOI, the default of [ADR 0072](0072-pages-as-qoi.md).
+The sync answer's `image` object gains one additive `mode` field: `gray4`,
+`gray16` or `mono`. It names the pixel mode and therefore the buffer the
+firmware uses; it does not name a view. A missing field means the panel's
+normal mode, so older firmware ignores it and new firmware works with older
+servers. The expose view is the first producer of `mono`. A future mono page
+uses the same mode without a new protocol field.
 
-The two dimensions stay separate:
-
-| Situation | Target marker | Answer |
+| Situation | `image.mode` | Answer |
 |---|---|---|
-| Normal page | absent | full `image` into the page buffer |
-| Open or changed expose overlay | `overlay: true` | full `image` into the overlay buffer |
-| Selection move inside an expose window | `overlay: true` | `image` plus `patches` into the overlay buffer |
-| Future partial update of a normal page | absent | `image` plus `patches` into the page buffer |
+| Normal Sticky or E1001 page | `gray4` or omitted | full `image` into the gray4 page buffer |
+| Normal E1003 page | `gray16` or omitted | full `image` into the 16-level page buffer |
+| Open or changed expose overlay | `mono` | full `image` into the mono buffer and full mono refresh |
+| Selection move inside an expose window | `mono` | `image` plus `patches` into the mono buffer |
+| Future mono page | `mono` | full `image` or `patches` depending on `buffer` |
+| Future partial page in gray4 | `gray4` | `image` plus `patches` into the page buffer |
 
 `partial` and `buffer` stay request capabilities; `patches` names the update
-and the target marker names the buffer. `overlay: true` is not specific to the
-expose view. The mono overlay uses 1-bpp 2x2 dither. The `partial`, `buffer`
-and `patches` protocol of ADR 0229 stays generic: patches can later update
-normal pages or other overlays without an expose field.
+and `image.mode` names the pixel mode. The `mono` mode uses 1-bpp 2x2 dither
+and, where the panel supports it, the partial refresh path. Gray4 and gray16
+pages keep the panel's gray levels. QOI stays the image format
+([ADR 0072](0072-pages-as-qoi.md)); the mode only sets how the device paints
+it. The same patch protocol can later update normal pages or other views
+without an expose field.
 
 Raw gray4 stays spike-only because it saves only about 0.2–0.5 s of a full
 wake. A later winning raw format needs an ADR 0072 successor and a firmware
@@ -192,6 +195,6 @@ Every new driver traces its source and licence before it enters the repository.
 - Signed OTA, provisioning and diagnostics are new production work.
 - Sticky partial timing comes from one unit, and ghosting checks remain open.
 - The raw gray4 path is not adopted, and normal pages keep QOI.
-- The family marker and `overlay: true` need small additive server changes.
+- The family marker and `image.mode` need small additive server changes.
 - One source tree builds three hardware images; no universal runtime detection.
 - The own family replaces ADR 0041, while ADR 0043 and ADR 0051 stay in force.
