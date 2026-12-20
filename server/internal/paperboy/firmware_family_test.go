@@ -15,11 +15,11 @@ func TestFirmwareOffersByFamily(t *testing.T) {
 	dir := s.config().FirmwareDir
 	priv := testOTAKey(t)
 	writeSignedIDFImage(t, dir, "sticky", "0.10.0", "own image", priv)
-	writePageFile(t, filepath.Join(dir, "sticky-v0.10.0.bin"), "esphome image")
+	writePageFile(t, filepath.Join(dir, "sticky-esphome-v0.10.0.bin"), "esphome image")
 
-	// An ESPHome device without the marker keeps the old image name.
+	// An ESPHome device without the marker gets the esphome image.
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-v0.10.0.bin" ||
+	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" ||
 		offer["family"] != firmwareFamilyESPHome || offer["md5"] != md5Hex("esphome image") {
 		t.Fatalf("esphome offer: %v", offer)
 	}
@@ -47,7 +47,7 @@ func TestFirmwareOffersByFamily(t *testing.T) {
 	// A device that returns to ESPHome sends its own family and loses the idf offer.
 	dev.req.Family = firmwareFamilyESPHome
 	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-v0.10.0.bin" {
+	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" {
 		t.Fatalf("back to esphome: %v", offer)
 	}
 	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyESPHome {
@@ -56,7 +56,7 @@ func TestFirmwareOffersByFamily(t *testing.T) {
 	// Older ESPHome firmware omits the field and still gets the same offer.
 	dev.req.Family = ""
 	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-v0.10.0.bin" {
+	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" {
 		t.Fatalf("omitted family: %v", offer)
 	}
 }

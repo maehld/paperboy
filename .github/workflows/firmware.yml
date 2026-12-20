@@ -3,11 +3,11 @@ name: Firmware
 # Compiles the Paperboy firmware for the hardware types whose files changed:
 # the ESPHome family with the pinned ESPHome version and the own ESP-IDF family
 # with the pinned PlatformIO platform. The bundle unpacks as
-# firmware/<hardware>-v<version>.bin for ESPHome and
+# firmware/<hardware>-esphome-v<version>.bin for ESPHome and
 # firmware/<hardware>-idf-v<version>.bin for the own family, with a signed
 # <image>.manifest next to the own-family image in a release (ADR 0043, 0059,
-# 0060, 0232, 0234, 0235). The zip itself is always paperboy-firmware.zip; the
-# tag carries the version (ADR 0063).
+# 0060, 0232, 0234, 0235, 0236). The zip itself is always
+# paperboy-firmware.zip; the tag carries the version (ADR 0063).
 # A release build, a manual run and a release call build every hardware type.
 # Runs on firmware changes and as the builder for release.yml, which attaches
 # the bundle to a release (ADR 0056). Only a release call signs the own-family
@@ -216,7 +216,7 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/dist"
-          cp "$image" "$RUNNER_TEMP/dist/$HARDWARE-v$version.bin"
+          cp "$image" "$RUNNER_TEMP/dist/$HARDWARE-esphome-v$version.bin"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v5
@@ -377,8 +377,9 @@ jobs:
             esac
           done
           stage="$RUNNER_TEMP/stage"
-          # The flat layout Paperboy reads (ADR 0060): firmware/<hardware>-v<version>.bin
-          # or firmware/<hardware>-idf-v<version>.bin, with the signed
+          # The flat layout Paperboy reads (ADR 0060, 0236):
+          # firmware/<hardware>-esphome-v<version>.bin or
+          # firmware/<hardware>-idf-v<version>.bin, with the signed
           # <image>.manifest next to an own-family image (ADR 0234).
           mkdir -p "$stage/firmware"
           cp images/* "$stage/firmware/"

@@ -220,7 +220,7 @@ ESPHome is pinned to **2026.11.1** and runs through `uvx`, outside Paperboy.
 cd firmware/esphome
 .\build.ps1 -Hardware sticky                      # or e1001/e1003; image in .esphome/build/<hardware>/build/
 uvx esphome==2026.11.1 run sticky.yaml            # first flash over USB-C
-.\build.ps1 -Hardware sticky -Instance <dir>      # publish to <dir>/firmware/sticky-v<version>.bin (ADR 0043, 0060)
+.\build.ps1 -Hardware sticky -Instance <dir>      # publish to <dir>/firmware/sticky-esphome-v<version>.bin (ADR 0043, 0060, 0236)
 ```
 
 The build needs no secrets. Over the network the firmware only installs images
@@ -237,8 +237,8 @@ The *Firmware* workflow compiles all four hardware types with the same pinned
 version whenever `firmware/esphome/` changes, so a broken configuration fails on
 a pull request. A release tag attaches the images as one bundle,
 `paperboy-firmware.zip`: unpacked in the instance directory it creates
-`firmware/<hardware>-v<version>.bin` for every hardware type ([ADR 0043](../../docs/adr/0043-firmware-distribution.md), [0059](../../docs/adr/0059-firmware-bundle.md),
-0060, 0063). `fw_version` in `<hardware>.yaml` names the image inside the bundle,
+`firmware/<hardware>-esphome-v<version>.bin` for every hardware type ([ADR 0043](../../docs/adr/0043-firmware-distribution.md), [0059](../../docs/adr/0059-firmware-bundle.md),
+0060, 0063, 0236). `fw_version` in `<hardware>.yaml` names the image inside the bundle,
 the release tag names the release.
 
 A device that runs the TRMNL firmware is flashed over USB-C once. A device on

@@ -17,7 +17,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
     plugins/         one plugin configuration per file <name>.yaml
   bin/               installation; recreate it from a release or a build
     plugins/         plugin programs <plugin>-v<version>, e.g. from paperboy-plugins-<os>-<arch>.zip
-    firmware/        OTA images <hardware>-v<version>.bin (ESPHome) and <hardware>-idf-v<version>.bin (own firmware) (ADR 0043, 0060, 0232)
+    firmware/        OTA images <hardware>-esphome-v<version>.bin (ESPHome) and <hardware>-idf-v<version>.bin (own firmware) (ADR 0043, 0060, 0232, 0236)
   state/             written by Paperboy only; back it up
     devices/         state of every MAC: <MAC>.json with API key, page cursor, battery and the address of the last contact (ADR 0080, 0083)
     plugins/         plugin state <id>/state.json and the declared blobs <id>/blobs/<name> (ADR 0081)

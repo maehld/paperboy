@@ -126,7 +126,7 @@ func TestDeviceEditorListsFirmwareVersions(t *testing.T) {
 		"devices/a.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0A\"\n",
 	})
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky-v1.2.0.bin"), "image")
+	writePageFile(t, filepath.Join(dir, "sticky-esphome-v1.2.0.bin"), "image")
 	writePageFile(t, filepath.Join(dir, "e1001-v1.3.0.bin"), "image")
 	key, err := deviceStateKey("AA:BB:CC:DD:EE:0A")
 	if err != nil {

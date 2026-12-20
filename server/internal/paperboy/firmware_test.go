@@ -27,13 +27,13 @@ func TestFirmwareVersions(t *testing.T) {
 	if rc, _ := semver.Parse("0.10.0-rc.1"); semver.Compare(rc, a) >= 0 {
 		t.Fatal("0.10.0-rc.1 must be lower than 0.10.0")
 	}
-	for _, name := range []string{"sticky-0.4.0.ota.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old", "sticky-other-v1.0.0.bin", "sticky-idf-v.bin"} {
+	for _, name := range []string{"sticky-0.4.0.ota.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old", "sticky-other-v1.0.0.bin", "sticky-idf-v.bin", "sticky-esphome-v.bin"} {
 		if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, name); ok {
 			t.Fatalf("%s must be rejected", name)
 		}
 	}
-	// The version keeps the v of the tag; the old spelling without it stays valid.
-	for _, name := range []string{"sticky-v0.10.0.bin", "sticky-0.10.0.bin"} {
+	// The new family segment and the legacy name both read as ESPHome (ADR 0236).
+	for _, name := range []string{"sticky-esphome-v0.10.0.bin", "sticky-esphome-0.10.0.bin", "sticky-v0.10.0.bin", "sticky-0.10.0.bin"} {
 		info, ok := parseFirmwareFileName(name)
 		if !ok || info.Hardware != "sticky" || info.Family != firmwareFamilyESPHome || info.Version != "0.10.0" {
 			t.Fatalf("%s: %+v %v", name, info, ok)
@@ -51,6 +51,9 @@ func TestFirmwareVersions(t *testing.T) {
 	}
 	if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, "sticky-idf-v0.4.0.bin"); ok {
 		t.Fatal("an idf image is no ESPHome image")
+	}
+	if _, _, ok := parseFirmwareName("sticky", firmwareFamilyIDF, "sticky-esphome-v0.10.0.bin"); ok {
+		t.Fatal("an esphome image is no IDF image")
 	}
 	if info, ok := parseFirmwareFileName("notes.txt"); ok {
 		t.Fatalf("notes.txt is no image: %+v", info)
@@ -139,6 +142,29 @@ func TestFirmwareOfferAndDownload(t *testing.T) {
 	}
 	if !strings.Contains(logs(), "firmware updated") {
 		t.Fatal("successful update must be logged")
+	}
+}
+
+// TestFirmwareESPhomeFamilyName offers and downloads the esphome segment while
+// legacy filenames stay readable (ADR 0236).
+func TestFirmwareESPhomeFamilyName(t *testing.T) {
+	s, dev := firmwareServer(t)
+	dir := s.config().FirmwareDir
+	writePageFile(t, filepath.Join(dir, "sticky-esphome-v0.11.0.bin"), "family image")
+	offer := offerOf(displayPage(t, s, dev))
+	if offer == nil || offer["version"] != "0.11.0" || offer["path"] != "/firmware/sticky-esphome-v0.11.0.bin" ||
+		offer["family"] != firmwareFamilyESPHome {
+		t.Fatalf("esphome family offer: %v", offer)
+	}
+	if rec := fetchImage(t, s, "/firmware/sticky-esphome-v0.11.0.bin"); rec.Code != 200 || rec.Body.String() != "family image" {
+		t.Fatalf("esphome family download: %d %q", rec.Code, rec.Body)
+	}
+	// A legacy name remains selectable as ESPHome, for example by a pin.
+	s.config().Devices[0].FirmwarePin = "v0.10.0"
+	offer = offerOf(displayPage(t, s, dev))
+	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-v0.10.0.bin" ||
+		offer["family"] != firmwareFamilyESPHome {
+		t.Fatalf("legacy esphome offer: %v", offer)
 	}
 }
 

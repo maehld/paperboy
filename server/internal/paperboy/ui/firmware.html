@@ -69,7 +69,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <p class="empty">No images in <code>firmware/</code>.</p>
   {{end}}
   <dl class="foot"><dt>In firmware/</dt><dd>{{.Inventory}}</dd></dl>
-  {{if .Issues}}<p class="error">Ignored firmware files (expected &lt;hardware&gt;-v&lt;version&gt;.bin or &lt;hardware&gt;-idf-v&lt;version&gt;.bin): {{range $i, $f := .Issues}}{{if $i}}, {{end}}{{$f}}{{end}}</p>{{end}}
+  {{if .Issues}}<p class="error">Ignored firmware files (expected &lt;hardware&gt;-esphome-v&lt;version&gt;.bin, &lt;hardware&gt;-idf-v&lt;version&gt;.bin or legacy &lt;hardware&gt;-v&lt;version&gt;.bin): {{range $i, $f := .Issues}}{{if $i}}, {{end}}{{$f}}{{end}}</p>{{end}}
   <p class="hint">Own-family images need a signed <code>&lt;image&gt;.manifest</code> next to them. The cleanup of <code>firmware/</code> is on <a href="/ui/system/maintenance">Maintenance</a>.</p>
 </section>
 </div>
