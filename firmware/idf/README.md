@@ -54,7 +54,8 @@ The firmware signals its family and image mode as ADR 0232 defines:
 
 Paperboy accepts these additive fields and offers each device the images of
 its hardware and family (`<hardware>-v<version>.bin` for ESPHome and
-`<hardware>-idf-v<version>.bin` for the own family, ADR 0232).
+`<hardware>-idf-v<version>.bin` for the own family, ADR 0232). ESPHome
+firmware sends `family: esphome`; older ESPHome firmware omits it (ADR 0233).
 
 ## Build and flash
 

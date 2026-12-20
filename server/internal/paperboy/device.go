@@ -29,8 +29,9 @@ const (
 	swipeRight = "right"
 )
 
-// Firmware families (ADR 0232). ESPHome devices omit the marker and keep the
-// old <hardware>-v<version>.bin names. Own firmware reports idf and uses
+// Firmware families (ADR 0232, 0233). New ESPHome firmware sends family
+// esphome and keeps the old <hardware>-v<version>.bin names. Older ESPHome
+// firmware omits the marker; own firmware sends idf and uses
 // <hardware>-idf-v<version>.bin.
 const (
 	firmwareFamilyESPHome = "esphome"
@@ -46,15 +47,16 @@ const (
 )
 
 // reportedFirmwareFamily turns the optional request marker into an image
-// family. An ESPHome device omits the marker.
+// family. An older ESPHome firmware omits the marker; new ESPHome firmware
+// sends esphome (ADR 0233).
 func reportedFirmwareFamily(marker string) (string, error) {
 	switch marker {
-	case "":
+	case "", firmwareFamilyESPHome:
 		return firmwareFamilyESPHome, nil
 	case firmwareFamilyIDF:
 		return firmwareFamilyIDF, nil
 	default:
-		return "", fmt.Errorf("family %q: expected %s", marker, firmwareFamilyIDF)
+		return "", fmt.Errorf("family %q: expected %s or %s", marker, firmwareFamilyESPHome, firmwareFamilyIDF)
 	}
 }
 
@@ -85,7 +87,7 @@ const maxSyncBytes = 64 << 10
 type registerRequest struct {
 	MAC      string `json:"mac"`
 	Hardware string `json:"hardware"`
-	Family   string `json:"family"` // omitted by ESPHome firmware; idf for own firmware (ADR 0232)
+	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
 	Firmware string `json:"firmware"`
 	Session  uint32 `json:"session"` // the run counter of the RTC block (ADR 0211)
 	Power    string `json:"power"`   // battery or mains, if the hardware knows (ADR 0051)
@@ -121,7 +123,7 @@ type syncBattery struct {
 type syncRequest struct {
 	Firmware string `json:"firmware"`
 	Hardware string `json:"hardware"`
-	Family   string `json:"family"` // omitted by ESPHome firmware; idf for own firmware (ADR 0232)
+	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
 	// Session names one run of the firmware's RTC block and changes with the
 	// event counter. An older firmware omits it (0) and the server falls back
 	// to the ID order (ADR 0211).
