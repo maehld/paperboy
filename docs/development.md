@@ -91,6 +91,8 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 
 `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234). `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c -o /tmp/test_ota_rules && /tmp/test_ota_rules` checks the manifest field rules against the Go parser. The own firmware version is `firmware/idf/VERSION`; `firmware/idf/extra_env.py` injects it into the PlatformIO build (ADR 0235).
 
+`./scripts/build-idf-factory.sh [env]` merges the PlatformIO bootloader, partition table, OTA data and app into one factory image for USB or browser flashing. It writes `firmware/idf/.pio/build/<env>/<hardware>-idf-v<version>-factory.bin`; `--no-build` reuses the build and `-o <file>` chooses the output.
+
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 
 Each fact lives in exactly one place. The [design documents](design/README.md) keep the structure and the reason; the topic pages keep the steps; the [ADRs](adr/README.md) keep the history and are not rewritten.

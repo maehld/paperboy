@@ -104,6 +104,21 @@ Paperboy serves as an OTA image. The release asset name is
 `sticky-idf-v0.4.0.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
+The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
+USB or browser flashing. It puts the bootloader at `0x0`, the partition table
+at `0x8000`, `otadata` at its partition offset and the app at `ota_0`. The
+default output is
+`firmware/idf/.pio/build/<env>/<hardware>-idf-v<version>-factory.bin`.
+Use `--no-build` to reuse an existing build and `-o <file>` to choose another
+path. The script handles the ESP32-S3 boards of the own family. Flash the
+merged image at offset `0x0`:
+
+```sh
+./scripts/build-idf-factory.sh
+pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.4.0-factory.bin
+```
+
 ### Environments
 
 | Environment | Build defines | Purpose |
