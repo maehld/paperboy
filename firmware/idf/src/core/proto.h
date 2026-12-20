@@ -109,8 +109,9 @@ std::string pb_setup_reason();
 void pb_set_setup_reason(const std::string &reason);
 bool pb_setup_slow();
 void pb_set_setup_slow(bool slow);
-std::string pb_setup_shown();
+bool pb_setup_shown_matches(const std::string &text);
 void pb_set_setup_shown(const std::string &text);
+void pb_clear_setup_shown();
 void pb_clear_setup();
 
 // One-shot wake and sleep duration.

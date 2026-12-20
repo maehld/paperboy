@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include <esp_crt_bundle.h>
@@ -25,8 +26,10 @@ constexpr const char *TAG = "net";
 constexpr int BIT_STARTED = BIT0;
 constexpr int BIT_GOT_IP = BIT1;
 constexpr int BIT_DISCONNECTED = BIT2;
+constexpr int BIT_SCAN_DONE = BIT3;
 
 EventGroupHandle_t g_events = nullptr;
+std::mutex g_scan_mutex;
 esp_netif_t *g_netif = nullptr;
 esp_netif_t *g_ap_netif = nullptr;
 bool g_initialized = false;
@@ -68,6 +71,8 @@ void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id
   } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
     g_connected = false;
     xEventGroupSetBits(g_events, BIT_DISCONNECTED);
+  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_SCAN_DONE) {
+    xEventGroupSetBits(g_events, BIT_SCAN_DONE);
   } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
     auto *event = static_cast<ip_event_got_ip_t *>(event_data);
     char ip[16];
@@ -322,7 +327,9 @@ bool net_portal_start(const std::string &ssid) {
   }
   wifi_config_t ap_cfg = {};
   std::memcpy(ap_cfg.ap.ssid, ssid.data(), ssid.size());
-  ap_cfg.ap.ssid[ssid.size()] = 0;
+  if (ssid.size() < sizeof(ap_cfg.ap.ssid)) {
+    ap_cfg.ap.ssid[ssid.size()] = 0;
+  }
   ap_cfg.ap.ssid_len = static_cast<uint8_t>(ssid.size());
   ap_cfg.ap.channel = 1;
   ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
@@ -367,20 +374,34 @@ std::string net_portal_ip() {
 
 std::vector<NetScanEntry> net_scan_wifi(uint32_t timeout_ms) {
   std::vector<NetScanEntry> out;
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
   if (!g_initialized) {
     net_init();
   }
   if (!g_initialized) {
     return out;
   }
+  if (timeout_ms == 0) {
+    timeout_ms = 6000;
+  }
   wifi_scan_config_t scan_cfg = {};
   scan_cfg.show_hidden = false;
   scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
   scan_cfg.scan_time.active.min = 100;
   scan_cfg.scan_time.active.max = 300;
-  esp_err_t err = esp_wifi_scan_start(&scan_cfg, timeout_ms > 0);
+  xEventGroupClearBits(g_events, BIT_SCAN_DONE);
+  esp_err_t err = esp_wifi_scan_start(&scan_cfg, false);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(err));
+    return out;
+  }
+  const EventBits_t bits =
+      xEventGroupWaitBits(g_events, BIT_SCAN_DONE, pdTRUE, pdFALSE, pdMS_TO_TICKS(timeout_ms));
+  if ((bits & BIT_SCAN_DONE) == 0) {
+    esp_wifi_scan_stop();
+    vTaskDelay(pdMS_TO_TICKS(20));
+    xEventGroupClearBits(g_events, BIT_SCAN_DONE);
+    ESP_LOGW(TAG, "Wi-Fi scan timed out after %lu ms", static_cast<unsigned long>(timeout_ms));
     return out;
   }
   uint16_t count = 0;

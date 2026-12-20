@@ -38,7 +38,7 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 4,819 lines in the shared core, image layer and interfaces
+The Sticky port has 4,930 lines in the shared core, image layer and interfaces
 against 991 lines in its board layer. This keeps 83 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
@@ -169,8 +169,9 @@ same MAC after pairing if needed.
 When Wi-Fi or the URL is missing, the panel shows the setup screen with the
 hotspot name, address, MAC, current settings and commands. The firmware stays
 awake for 15 minutes and polls the portal and UART0. After that it shows
-`Retrying in 5 minutes` and retries on a five-minute wake. A new setup reason
-starts the fast window again. An unchanged setup text does not repaint.
+`Retrying in 5 minutes` and wakes every five minutes. Each wake keeps the
+portal and serial open for one minute. A new setup reason starts the fast
+window again. An unchanged setup text does not repaint.
 During registration the panel shows the pairing code from `403`. The register
 repeats every 15 seconds for 15 minutes, then the same five-minute retry
 applies. A power-on wake stays awake for 3 minutes after the paint for changes.

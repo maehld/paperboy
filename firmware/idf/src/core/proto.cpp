@@ -62,13 +62,13 @@ struct PbRtcState {
   uint8_t wifi_fast_valid;
 
   char setup_reason[16];
-  char setup_shown[200];
+  uint32_t setup_shown_hash;
   uint8_t setup_slow;
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF3" bumps the RTC layout for the setup window state.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444633;  // "IDF3"
+// resets the RTC block. "IDF4" bumps the RTC layout for the setup hash.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444634;  // "IDF4"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -186,6 +186,15 @@ std::string str_sprintf(const char *fmt, ...) {
   return std::string(buf);
 }
 
+uint32_t pb_hash_text(const std::string &text) {
+  uint32_t hash = 2166136261u;
+  for (unsigned char c : text) {
+    hash ^= c;
+    hash *= 16777619u;
+  }
+  return hash == 0 ? 1u : hash;
+}
+
 }  // namespace
 
 uint32_t pb_millis() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); }
@@ -210,7 +219,7 @@ void pb_init() {
     if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
       pb_rtc.setup_reason[0] = 0;
       pb_rtc.setup_slow = 0;
-      pb_rtc.setup_shown[0] = 0;
+      pb_rtc.setup_shown_hash = 0;
     }
     return;
   }
@@ -223,7 +232,7 @@ void pb_init() {
   pb_rtc.next_s = 0;
   pb_rtc.wifi_fast_valid = 0;
   pb_rtc.setup_reason[0] = 0;
-  pb_rtc.setup_shown[0] = 0;
+  pb_rtc.setup_shown_hash = 0;
   pb_rtc.setup_slow = 0;
   // The panel may show an image that this firmware layout does not know: let
   // the next sync repaint it.
@@ -447,17 +456,21 @@ bool pb_setup_slow() { return pb_rtc.setup_slow != 0; }
 
 void pb_set_setup_slow(bool slow) { pb_rtc.setup_slow = slow ? 1 : 0; }
 
-std::string pb_setup_shown() { return std::string(pb_rtc.setup_shown); }
+bool pb_setup_shown_matches(const std::string &text) {
+  const uint32_t hash = pb_hash_text(text);
+  return pb_rtc.setup_shown_hash != 0 && pb_rtc.setup_shown_hash == hash;
+}
 
 void pb_set_setup_shown(const std::string &text) {
-  std::strncpy(pb_rtc.setup_shown, text.c_str(), sizeof(pb_rtc.setup_shown) - 1);
-  pb_rtc.setup_shown[sizeof(pb_rtc.setup_shown) - 1] = 0;
+  pb_rtc.setup_shown_hash = text.empty() ? 0 : pb_hash_text(text);
 }
+
+void pb_clear_setup_shown() { pb_rtc.setup_shown_hash = 0; }
 
 void pb_clear_setup() {
   pb_rtc.setup_reason[0] = 0;
   pb_rtc.setup_slow = 0;
-  pb_rtc.setup_shown[0] = 0;
+  pb_rtc.setup_shown_hash = 0;
 }
 
 std::string pb_take_reason(const std::string &fallback) {

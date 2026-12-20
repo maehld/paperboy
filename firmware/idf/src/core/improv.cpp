@@ -96,6 +96,13 @@ void send_empty_result(uint8_t command) { send_rpc_result(command, nullptr, 0); 
 std::string device_name() { return std::string("paperboy-") + pb_mac_suffix(); }
 
 void handle_send_wifi(const uint8_t *payload, size_t len) {
+#if PAPERBOY_SELFTEST
+  (void) payload;
+  (void) len;
+  // The selftest environment never starts Wi-Fi or networking.
+  send_error(ERROR_UNABLE_TO_CONNECT);
+  send_current_state(STATE_READY);
+#else
   if (len < 2) {
     send_error(ERROR_INVALID_RPC);
     return;
@@ -131,6 +138,7 @@ void handle_send_wifi(const uint8_t *payload, size_t len) {
   provision_set_wifi(ssid, password);
   send_current_state(STATE_PROVISIONED);
   send_empty_result(CMD_SEND_WIFI);
+#endif
 }
 
 void handle_rpc_command(uint8_t command, const uint8_t *payload, size_t len) {
@@ -158,11 +166,13 @@ void handle_rpc_command(uint8_t command, const uint8_t *payload, size_t len) {
       break;
     }
     case CMD_GET_WIFI_NETWORKS: {
+#if !PAPERBOY_SELFTEST
       const std::vector<NetScanEntry> networks = net_scan_wifi();
       for (const auto &entry : networks) {
         std::string fields[3] = {entry.ssid, std::to_string(entry.rssi), entry.auth ? "YES" : "NO"};
         send_rpc_result(CMD_GET_WIFI_NETWORKS, fields, 3);
       }
+#endif
       send_empty_result(CMD_GET_WIFI_NETWORKS);
       break;
     }

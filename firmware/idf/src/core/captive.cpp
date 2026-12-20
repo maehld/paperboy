@@ -9,6 +9,7 @@
 #include <esp_http_server.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 
@@ -21,11 +22,14 @@ namespace {
 constexpr const char *TAG = "captive";
 constexpr uint16_t DNS_PORT = 53;
 constexpr size_t MAX_FORM = 512;
+constexpr uint32_t HTTP_BODY_TIMEOUT_MS = 5000U;
 
 httpd_handle_t g_server = nullptr;
 TaskHandle_t g_dns_task = nullptr;
+SemaphoreHandle_t g_dns_wake = nullptr;
+SemaphoreHandle_t g_dns_done = nullptr;
 std::atomic<bool> g_dns_stop {false};
-std::atomic<bool> g_dns_done {true};
+bool g_dns_running = false;
 bool g_active = false;
 
 std::string html_escape(const std::string &in) {
@@ -155,7 +159,12 @@ esp_err_t save_handler(httpd_req_t *req) {
   }
   char buf[MAX_FORM + 1] = {};
   size_t received = 0;
+  const uint32_t read_start = pb_millis();
   while (received < req->content_len) {
+    if (pb_millis() - read_start >= HTTP_BODY_TIMEOUT_MS) {
+      httpd_resp_set_status(req, "408 Request Timeout");
+      return httpd_resp_send(req, "Request timeout", HTTPD_RESP_USE_STRLEN);
+    }
     const int n = httpd_req_recv(req, buf + received, req->content_len - received);
     if (n == HTTPD_SOCK_ERR_TIMEOUT) {
       continue;
@@ -196,124 +205,147 @@ esp_err_t redirect_handler(httpd_req_t *req) {
 }
 
 void dns_task(void *) {
-  int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-  if (sock < 0) {
-    ESP_LOGE(TAG, "DNS socket failed");
-    g_dns_done.store(true);
-    g_dns_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
-  }
-  int reuse = 1;
-  setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-  struct timeval timeout = {};
-  timeout.tv_sec = 0;
-  timeout.tv_usec = 200000;
-  setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-  sockaddr_in addr = {};
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(DNS_PORT);
-  addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  if (bind(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
-    ESP_LOGW(TAG, "DNS bind port %u failed", static_cast<unsigned>(DNS_PORT));
-    close(sock);
-    g_dns_done.store(true);
-    g_dns_task = nullptr;
-    vTaskDelete(nullptr);
-    return;
-  }
-  unsigned int ip[4] = {192, 168, 4, 1};
-  const std::string ip_text = net_portal_ip();
-  unsigned int parsed[4] = {};
-  if (std::sscanf(ip_text.c_str(), "%u.%u.%u.%u", &parsed[0], &parsed[1], &parsed[2], &parsed[3]) == 4) {
-    for (int i = 0; i < 4; i++) {
-      ip[i] = parsed[i] & 0xFFU;
+  for (;;) {
+    if (xSemaphoreTake(g_dns_wake, portMAX_DELAY) != pdTRUE) {
+      continue;
     }
-  }
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+      ESP_LOGE(TAG, "DNS socket failed");
+      xSemaphoreGive(g_dns_done);
+      continue;
+    }
+    int reuse = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    struct timeval timeout = {};
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 200000;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(DNS_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(sock, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
+      ESP_LOGW(TAG, "DNS bind port %u failed", static_cast<unsigned>(DNS_PORT));
+      close(sock);
+      xSemaphoreGive(g_dns_done);
+      continue;
+    }
+    unsigned int ip[4] = {192, 168, 4, 1};
+    const std::string ip_text = net_portal_ip();
+    unsigned int parsed[4] = {};
+    if (std::sscanf(ip_text.c_str(), "%u.%u.%u.%u", &parsed[0], &parsed[1], &parsed[2], &parsed[3]) == 4) {
+      for (int i = 0; i < 4; i++) {
+        ip[i] = parsed[i] & 0xFFU;
+      }
+    }
 
-  uint8_t query[512];
-  uint8_t response[640];
-  while (!g_dns_stop.load()) {
-    sockaddr_in from = {};
-    socklen_t from_len = sizeof(from);
-    const int n = recvfrom(sock, query, sizeof(query), 0, reinterpret_cast<sockaddr *>(&from), &from_len);
-    if (n < 12) {
-      continue;
-    }
-    if ((query[2] & 0x80U) != 0 || query[4] != 0 || query[5] != 1) {
-      continue;
-    }
-    size_t off = 12;
-    bool valid = false;
-    while (off < static_cast<size_t>(n)) {
-      const uint8_t label = query[off];
-      if (label == 0) {
-        off++;
-        valid = true;
-        break;
+    uint8_t query[512];
+    uint8_t response[640];
+    while (!g_dns_stop.load()) {
+      sockaddr_in from = {};
+      socklen_t from_len = sizeof(from);
+      const int n = recvfrom(sock, query, sizeof(query), 0, reinterpret_cast<sockaddr *>(&from), &from_len);
+      if (n < 12) {
+        continue;
       }
-      if ((label & 0xC0U) != 0 || off + 1 + label > static_cast<size_t>(n)) {
-        break;
+      if ((query[2] & 0x80U) != 0 || query[4] != 0 || query[5] != 1) {
+        continue;
       }
-      off += 1 + label;
+      size_t off = 12;
+      bool valid = false;
+      while (off < static_cast<size_t>(n)) {
+        const uint8_t label = query[off];
+        if (label == 0) {
+          off++;
+          valid = true;
+          break;
+        }
+        if ((label & 0xC0U) != 0 || off + 1 + label > static_cast<size_t>(n)) {
+          break;
+        }
+        off += 1 + label;
+      }
+      if (!valid || off + 4 > static_cast<size_t>(n)) {
+        continue;
+      }
+      const uint16_t qtype = static_cast<uint16_t>((query[off] << 8) | query[off + 1]);
+      const size_t question_end = off + 4;
+      const bool answer = qtype == 1;
+      const size_t response_len = question_end + (answer ? 16 : 0);
+      if (response_len > sizeof(response)) {
+        continue;
+      }
+      std::memcpy(response, query, question_end);
+      response[2] = static_cast<uint8_t>(0x80U | (query[2] & 0x01U));
+      response[3] = 0x80;
+      response[4] = 0;
+      response[5] = 1;
+      response[6] = 0;
+      response[7] = answer ? 1 : 0;
+      response[8] = 0;
+      response[9] = 0;
+      response[10] = 0;
+      response[11] = 0;
+      if (answer) {
+        uint8_t *a = response + question_end;
+        a[0] = 0xC0;
+        a[1] = 0x0C;
+        a[2] = 0x00;
+        a[3] = 0x01;
+        a[4] = 0x00;
+        a[5] = 0x01;
+        a[6] = 0;
+        a[7] = 0;
+        a[8] = 0;
+        a[9] = 60;
+        a[10] = 0;
+        a[11] = 4;
+        a[12] = static_cast<uint8_t>(ip[0]);
+        a[13] = static_cast<uint8_t>(ip[1]);
+        a[14] = static_cast<uint8_t>(ip[2]);
+        a[15] = static_cast<uint8_t>(ip[3]);
+      }
+      sendto(sock, response, response_len, 0, reinterpret_cast<sockaddr *>(&from), from_len);
     }
-    if (!valid || off + 4 > static_cast<size_t>(n)) {
-      continue;
-    }
-    const uint16_t qtype = static_cast<uint16_t>((query[off] << 8) | query[off + 1]);
-    const size_t question_end = off + 4;
-    const bool answer = qtype == 1;
-    const size_t response_len = question_end + (answer ? 16 : 0);
-    if (response_len > sizeof(response)) {
-      continue;
-    }
-    std::memcpy(response, query, question_end);
-    response[2] = static_cast<uint8_t>(0x80U | (query[2] & 0x01U));
-    response[3] = 0x80;
-    response[4] = 0;
-    response[5] = 1;
-    response[6] = 0;
-    response[7] = answer ? 1 : 0;
-    response[8] = 0;
-    response[9] = 0;
-    response[10] = 0;
-    response[11] = 0;
-    if (answer) {
-      uint8_t *a = response + question_end;
-      a[0] = 0xC0;
-      a[1] = 0x0C;
-      a[2] = 0x00;
-      a[3] = 0x01;
-      a[4] = 0x00;
-      a[5] = 0x01;
-      a[6] = 0;
-      a[7] = 0;
-      a[8] = 0;
-      a[9] = 60;
-      a[10] = 0;
-      a[11] = 4;
-      a[12] = static_cast<uint8_t>(ip[0]);
-      a[13] = static_cast<uint8_t>(ip[1]);
-      a[14] = static_cast<uint8_t>(ip[2]);
-      a[15] = static_cast<uint8_t>(ip[3]);
-    }
-    sendto(sock, response, response_len, 0, reinterpret_cast<sockaddr *>(&from), from_len);
+    close(sock);
+    xSemaphoreGive(g_dns_done);
   }
-  close(sock);
-  g_dns_done.store(true);
-  g_dns_task = nullptr;
-  vTaskDelete(nullptr);
+}
+
+bool start_dns() {
+  if (g_dns_wake == nullptr || g_dns_done == nullptr) {
+    g_dns_wake = xSemaphoreCreateBinary();
+    g_dns_done = xSemaphoreCreateBinary();
+    if (g_dns_wake == nullptr || g_dns_done == nullptr) {
+      ESP_LOGW(TAG, "DNS semaphores failed");
+      return false;
+    }
+  }
+  if (g_dns_task == nullptr) {
+    if (xTaskCreate(dns_task, "portal_dns", 4096, nullptr, 4, &g_dns_task) != pdPASS) {
+      ESP_LOGW(TAG, "DNS task creation failed");
+      g_dns_task = nullptr;
+      return false;
+    }
+  }
+  while (xSemaphoreTake(g_dns_done, 0) == pdTRUE) {
+  }
+  g_dns_stop.store(false);
+  g_dns_running = true;
+  xSemaphoreGive(g_dns_wake);
+  return true;
 }
 
 void stop_dns() {
-  if (g_dns_task == nullptr) {
+  if (!g_dns_running) {
     return;
   }
   g_dns_stop.store(true);
-  for (int i = 0; i < 100 && !g_dns_done.load(); i++) {
-    vTaskDelay(pdMS_TO_TICKS(10));
+  if (xSemaphoreTake(g_dns_done, pdMS_TO_TICKS(3000)) != pdTRUE) {
+    ESP_LOGW(TAG, "DNS task did not stop in time");
   }
-  g_dns_task = nullptr;
+  g_dns_running = false;
 }
 
 }  // namespace
@@ -332,12 +364,7 @@ void captive_start() {
     return;
   }
 
-  g_dns_stop.store(false);
-  g_dns_done.store(false);
-  if (xTaskCreate(dns_task, "portal_dns", 4096, nullptr, 4, &g_dns_task) != pdPASS) {
-    ESP_LOGW(TAG, "DNS task creation failed");
-    g_dns_task = nullptr;
-    g_dns_done.store(true);
+  if (!start_dns()) {
     net_portal_stop();
     return;
   }
@@ -366,7 +393,7 @@ void captive_start() {
 }
 
 void captive_stop() {
-  if (!g_active && g_server == nullptr && g_dns_task == nullptr) {
+  if (!g_active && g_server == nullptr && !g_dns_running) {
     return;
   }
   g_active = false;

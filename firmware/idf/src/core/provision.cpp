@@ -11,6 +11,7 @@
 #include <nvs.h>
 
 #include "improv.h"
+#include "proto.h"
 
 namespace {
 
@@ -265,10 +266,15 @@ Provision provision_get() {
 }
 
 void provision_set_wifi(const std::string &ssid, const std::string &password) {
+  bool changed = false;
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
+    changed = g_prov.wifi_ssid != ssid || g_prov.wifi_pass != password;
     g_prov.wifi_ssid = ssid;
     g_prov.wifi_pass = password;
+  }
+  if (changed) {
+    pb_wifi_cache_clear();
   }
   nvs_write("wifi_ssid", ssid);
   nvs_write("wifi_pass", password);
@@ -329,12 +335,17 @@ void provision_clear_key() {
 }
 
 void provision_clear_all() {
+  bool had_wifi = false;
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
+    had_wifi = !g_prov.wifi_ssid.empty() || !g_prov.wifi_pass.empty();
     g_prov.wifi_ssid.clear();
     g_prov.wifi_pass.clear();
     g_prov.url.clear();
     g_prov.key.clear();
+  }
+  if (had_wifi) {
+    pb_wifi_cache_clear();
   }
   nvs_write("wifi_ssid", "");
   nvs_write("wifi_pass", "");

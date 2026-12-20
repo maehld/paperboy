@@ -31,6 +31,7 @@ constexpr bool PARTIAL_SUPPORTED = true;
 constexpr uint32_t SETUP_FAST_WINDOW_MS = 15U * 60U * 1000U;
 constexpr uint32_t SETUP_RETRY_INTERVAL_MS = 15U * 1000U;
 constexpr uint32_t SETUP_SLOW_SLEEP_S = 300U;
+constexpr uint32_t SETUP_SLOW_WINDOW_MS = 60U * 1000U;
 constexpr uint32_t POWER_ON_AWAKE_MS = 180U * 1000U;
 
 // State of the current wake / cycle.
@@ -184,14 +185,14 @@ void show_diagnostic(const std::string &text) {
   if (!display_ready()) {
     return;
   }
-  if (text == pb_setup_shown()) {
+  if (pb_setup_shown_matches(text)) {
     return;
   }
   g_buffer_valid = false;
   if (display_show_text(text)) {
     pb_set_setup_shown(text);
   } else {
-    pb_set_setup_shown("");
+    pb_clear_setup_shown();
   }
 }
 
@@ -518,7 +519,7 @@ int do_sync_attempts(const std::string &base) {
     ESP_LOGI(TAG, "content unchanged, not repainting");
     pb_time("unchanged");
     g_busy = false;
-    pb_set_setup_shown("");
+    pb_clear_setup_shown();
     signal_alerts();
     poll_inputs(true);
     if (pb_has_events()) {
@@ -677,7 +678,7 @@ int do_sync_attempts(const std::string &base) {
     painted = true;
   }
   pb_remember(g_image_hash);
-  pb_set_setup_shown("");
+  pb_clear_setup_shown();
   g_busy = false;
   signal_alerts();
   poll_inputs(true);
@@ -818,12 +819,41 @@ void app_run() {
       if (pb_setup_slow()) {
         const std::string detail = missing_detail(prov, base);
         show_diagnostic(setup_text(detail, prov, base, mac));
-        const bool changed = wait_setup_slice(200);
+        const uint32_t until = pb_millis() + SETUP_SLOW_WINDOW_MS;
+        bool changed = false;
+        while (static_cast<int32_t>(pb_millis() - until) < 0) {
+          const uint32_t left = until - pb_millis();
+          if (wait_setup_slice(left < 100 ? left : 100)) {
+            changed = true;
+            break;
+          }
+          Provision p = provision_get();
+          const std::string b = pb_base(p.url);
+          if (!p.wifi_ssid.empty() && !b.empty()) {
+            break;
+          }
+          if (p.wifi_ssid.empty()) {
+            captive_start();
+          } else {
+            captive_stop();
+          }
+          const std::string current_detail = missing_detail(p, b);
+          show_diagnostic(setup_text(current_detail, p, b, mac));
+        }
         if (changed) {
           pb_set_setup_slow(false);
           g_setup_fast_start = pb_millis();
           continue;
         }
+        prov = provision_get();
+        base = pb_base(prov.url);
+        if (!prov.wifi_ssid.empty() && !base.empty()) {
+          pb_clear_setup();
+          g_setup_detail.clear();
+          captive_stop();
+          continue;
+        }
+        show_diagnostic(setup_text(missing_detail(prov, base), prov, base, mac));
         captive_stop();
         display_sleep();
         board_enter_deep_sleep(SETUP_SLOW_SLEEP_S);
@@ -891,7 +921,7 @@ void app_run() {
         display_sleep();
         board_enter_deep_sleep(pb_sleep_seconds());
       }
-      pb_set_setup_shown("");
+      pb_clear_setup_shown();
     }
 
     prov = provision_get();
@@ -899,7 +929,9 @@ void app_run() {
     if (!ensure_clock(base)) {
       pb_note_for_next_wake("no clock for https");
       ESP_LOGW(TAG, "no clock for https; sleeping");
-      show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
+      if (pb_shown_hash().empty()) {
+        show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
+      }
       display_sleep();
       board_enter_deep_sleep(pb_sleep_seconds());
     }
