@@ -25,7 +25,9 @@ measurements that led to this firmware family.
 | `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
-| `src/core/ota.*` | Firmware offers, A/B slots, MD5 and ESP image validation, rollback |
+| `src/core/ota.*` | Firmware offers, A/B slots, MD5, SHA-256 and ESP image validation, rollback |
+| `src/core/ota_manifest.*`, `src/core/ota_keys.h` | Signed OTA manifest verification and pinned Ed25519 public keys (ADR 0234) |
+| `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, diagnostic font |
 | `src/display.cpp` | Shared image decode, rotation, mono patches, text screens and selftest |
@@ -49,8 +51,11 @@ shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 The firmware signals its family and image mode as ADR 0232 defines:
 
 - Every register and sync request carries `family: "idf"`.
-- The sync answer's `firmware` object carries the image family. The firmware
-  installs only an offer whose family is `idf` and refuses an offer without it.
+- The sync answer's `firmware` object carries the image family and, for the own
+  family, the signed `manifest` object with `schema`, `hardware`, `family`,
+  `version`, `sha256`, `key_id` and `signature` (ADR 0234). The firmware
+  installs only an offer whose family is `idf`, refuses an offer without valid
+  manifest fields, and verifies the manifest against its pinned public keys.
 - The sync answer's `image.mode` selects the pixel mode: `gray4` or empty for a
   normal page, `mono` for the open or changed expose overlay. `partial` and
   `buffer` stay request capabilities, and `patches` list the overlay updates.
@@ -242,14 +247,19 @@ URL change.
    sync.
 6. **Answer parsing** — `image.path/hash/mode`, `refresh_s` (default 600 s),
    `listen_s`, `sleep` (missing = true), `time`, `rotation`, `beep`, `blink`,
-   `firmware {version,path,md5,family}`, `patches [{path,x,y,width,height}]`
-   and one-shot `wake {reason,after_s}`.
-7. **Firmware offer** — an offer is accepted only with family `idf` and an
-   MD5. The firmware paints a minimal update screen and downloads `<url><path>`
-   with the same HTTP/TLS client. It computes MD5 while streaming and flashes
-   the next OTA partition. `esp_ota_end` validates the ESP-IDF app image. The
+   `firmware {version,path,md5,family,manifest}`,
+   `patches [{path,x,y,width,height}]` and one-shot `wake {reason,after_s}`.
+7. **Firmware offer** — an offer is accepted only with family `idf`, an MD5
+   and a valid signed manifest. The firmware checks the manifest schema,
+   hardware, family, version, pinned key id and Ed25519 signature before it
+   shows the update screen or downloads anything. It paints the minimal update
+   screen and downloads `<url><path>` with the same HTTP/TLS client. It computes
+   MD5 and SHA-256 while streaming and flashes the next OTA partition. Before
+   it sets the boot partition, it checks both digests against the offer and
+   the signed manifest and `esp_ota_end` validates the ESP-IDF app image. The
    firmware then sets the boot partition and stores the pending version in NVS.
-   It clears the shown hash and restarts.
+   It clears the shown hash and restarts. A failure logs the reason and reports
+   the failed update on the next wake.
 8. **Unchanged page** — when `image.hash` equals the remembered shown hash,
    nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is
    logged instead of `image`/`paint`. Beep/blink and input still run.
@@ -387,10 +397,36 @@ Partitions in `partitions.csv` are two 4 MB app slots `ota_0` and `ota_1`,
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` and
 `CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y`.
 
-The device verifies the offer's MD5 over the streamed image bytes. It then
-relies on ESP-IDF's app image validation in `esp_ota_end`: image magic and the
-appended SHA-256. It installs only an offer with family `idf`. Signed OTA with
-Ed25519 manifests is production work in issue #766.
+The device accepts only an offer with family `idf` and a valid signed manifest
+(ADR 0234). The manifest is a fixed LF text format. The signed bytes are the
+header and the lines `schema` through `key_id`, each terminated by one LF:
+
+```text
+paperboy-ota-v1
+schema: 1
+hardware: sticky
+family: idf
+version: 0.3.0
+sha256: <64 lowercase hex characters>
+key_id: <16 lowercase hex characters>
+signature: <128 lowercase hex characters>
+```
+
+The signature is a standard Ed25519 signature over the signed bytes. `key_id`
+is the first 8 bytes of SHA-256 of the public key as 16 lowercase hex
+characters. The device checks the schema, hardware, family, version, pinned key
+id in `src/core/ota_keys.h` and the signature before it starts the download.
+It refuses an unknown or revoked key id.
+
+During the download the firmware computes MD5 and SHA-256 over the streamed
+image. Before `esp_ota_set_boot_partition`, it checks both digests against the
+offer and the signed manifest, and `esp_ota_end` validates the ESP-IDF app
+image (magic and appended SHA-256). A failure aborts the update, logs the
+reason, stores no pending version and reports the failure on the next wake as
+before. The firmware uses its own RFC 8032 Ed25519 and SHA-512 implementation
+because ESP-IDF 5.5's mbedTLS 3.6 has no Ed25519. The Sticky build compiles and
+a host check covers RFC 8032 vectors; the OTA verification path has not run on
+hardware yet.
 
 Before restarting, the firmware stores the offered version in NVS, because a
 bootloader rollback resets the RTC block. On boot:
@@ -427,6 +463,8 @@ power-cycle to repeat.
   from the setup hotspot or serial paths.
 - The captive portal, Improv and device web UI build but have not run on
   hardware.
+- Signed OTA verification builds and passes the host RFC 8032 check, but the
+  signed update path has not run on hardware yet (#766).
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911
   runs at 400 kHz on I2C0; long-term reliability needs hardware verification
   (#769).
@@ -434,8 +472,21 @@ power-cycle to repeat.
 - The vendored Seeed SSD1677 gray4 driver writes fixed temperature
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
-- OTA verification is MD5 plus ESP image SHA-256 only; Ed25519 signatures are
-  open work (#766).
 - The build and release pipeline for the own family is open work (#771).
 - E1001 and E1003 board and panel ports follow after the Sticky core (#759,
   #760).
+
+## Signing key and manifests
+
+The private signing key stays outside the repository and the Paperboy server.
+The operator tool is `server/cmd/ota-sign`:
+
+```sh
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.3.0.bin
+scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
+```
+
+The public keys are pinned in `src/core/ota_keys.h`. The first operator key id
+is `bdd7adf57c8b93ab`. See [Releases and downloads](../../docs/releases.md#signing-own-firmware-images)
+for key storage, the GitHub Actions secret, rotation and revocation.

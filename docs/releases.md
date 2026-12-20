@@ -20,7 +20,7 @@ The tag names the release, not what is inside. Every plugin and every firmware i
 |---|---|
 | `paperboy-linux-amd64`, `paperboy-linux-arm64`, `paperboy-windows-amd64.exe` | the Paperboy binary for that platform |
 | `paperboy-plugins-<os>-<arch>.zip` | unpack in `<instance>/bin/`: creates `bin/plugins/` with `<plugin>-v<version>` of every shipped plugin |
-| `paperboy-firmware.zip` | unpack in `<instance>/bin/`: creates `bin/firmware/` with `<hardware>-v<version>.bin` of every hardware type, and later `<hardware>-idf-v<version>.bin` for the own family ([ADR 0043](adr/0043-firmware-distribution.md), [0059](adr/0059-firmware-bundle.md), [0060](adr/0060-download-from-releases.md), [0063](adr/0063-constant-firmware-bundle-name.md), [0232](adr/0232-own-idf-firmware-family.md)) |
+| `paperboy-firmware.zip` | unpack in `<instance>/bin/`: creates `bin/firmware/` with `<hardware>-v<version>.bin` of every hardware type, and later `<hardware>-idf-v<version>.bin` for the own family with its signed `<image>.manifest` ([ADR 0043](adr/0043-firmware-distribution.md), [0059](adr/0059-firmware-bundle.md), [0060](adr/0060-download-from-releases.md), [0063](adr/0063-constant-firmware-bundle-name.md), [0232](adr/0232-own-idf-firmware-family.md), [0234](adr/0234-signed-ota-manifests.md)) |
 | `SHA256SUMS` | checksums of all assets of the release |
 
 The container image is the primary server artifact. The `server-v*` release builds and pushes it, and the release waits for it. It is published as `ghcr.io/maehld/paperboy` (`X.Y.Z`, `X.Y` and `latest`; a prerelease gets only its full version, so it never replaces `X.Y` or `latest`). The binaries stay attached as secondary assets. No `main` build and no plugin or firmware release publishes an image.
@@ -94,10 +94,57 @@ A bare `download:` key is enough. It uses the official source and checks every 2
 
 - Each train checks at startup and then after its own interval (default 24 h) in the background ([ADR 0190](adr/0190-check-the-release-trains-separately.md)). The *Plugin binaries* and *Firmware* pages (`/ui/system/plugins`, `/ui/system/firmware`) have a **Check now** button that starts the check of that page's train at once. A failure of one train neither blocks nor hides the other. An instance without internet keeps working.
 - **Plugins**: a configured plugin without a program gets the newest one as `bin/plugins/<plugin>-v<version>` (`weather-v1.4.0`, `weather-v1.4.0.exe` on Windows). Paperboy updates a downloaded program when the plugin zip has a higher version of that plugin. An unchanged plugin stays as it is, however many releases pass ([ADR 0075](adr/0075-plugin-versions.md)); that is why shared plugin code raises every plugin version ([ADR 0107](adr/0107-plugin-builds-reach-installations.md)). The old file stays, and only that plugin restarts. A `version` pin names a plugin version (`v1.4.0`) and never moves.
-- **Firmware**: every image of the bundle lands in `bin/firmware/` as `<hardware>-v<version>.bin` or `<hardware>-idf-v<version>.bin` ([ADR 0061](adr/0061-install-every-bundle-image.md), [ADR 0232](adr/0232-own-idf-firmware-family.md)). A device file pins the image its sync offers with `firmware: v1.2.3`; that is also how you roll back one device. The download always takes the newest bundle, so a pin never selects a release ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)). Paperboy offers an update only with `firmware.update: auto`.
+- **Firmware**: every image of the bundle lands in `bin/firmware/` as `<hardware>-v<version>.bin` or `<hardware>-idf-v<version>.bin` ([ADR 0061](adr/0061-install-every-bundle-image.md), [ADR 0232](adr/0232-own-idf-firmware-family.md)). An own-family image brings its signed `<image>.manifest` next to it ([ADR 0234](adr/0234-signed-ota-manifests.md)). Paperboy withholds an own-family image whose manifest is missing or invalid and logs one line; the firmware page shows the manifest state. A device file pins the image its sync offers with `firmware: v1.2.3`; that is also how you roll back one device. The download always takes the newest bundle, so a pin never selects a release ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)). Paperboy offers an update only with `firmware.update: auto`.
 - **Channels** ([ADR 0089](adr/0089-release-channels.md)): `stable` (default) installs only releases that GitHub does not mark as a prerelease. It also refuses a version with a suffix inside an unflagged release. `latest` installs prereleases too. A version may carry a suffix (`weather-v1.4.0-rc.1`, `e1001-v1.4.0-rc.1.bin`), so an rc and the final are two files, and a plugin pin can name either. A channel never downgrades: after a switch from `latest` to `stable`, the newer program stays; use a pin for a rollback. A plugin pin bypasses the channel and can select an rc from a prerelease. A firmware pin names an image that is on disk ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)).
 - **Paperboy itself** is never updated by the check ([ADR 0101](adr/0101-a-hint-about-a-newer-paperboy.md)). It only names a newer release: the dashboard shows `2.14.0 is available` with the version as the link to the release, and both release pages add a `Paperboy` row with that text or `up to date`. The hint runs on `interval` as its own read-only check. The channel follows the running binary: a final release hears about finals only, a version with a prefix (`1.4.0-rc.1`) about prereleases too, so a stable instance is never pointed at an rc. A local build (`dev`, a commit without a tag) has no version to compare and says so. Replace the binary by hand; the hint downloads nothing.
 - A program **without** a version in `bin/plugins/` (`weather`) always wins. It is your build. Paperboy neither replaces nor pins it. Download such a plugin by hand, or delete the program to give the plugin back to the releases.
-- Programs and images are never overwritten, so they pile up. The *Maintenance* page shows the size of both inventories and a **Preview**. The preview lists what a cleanup would delete. It keeps the version in use and every version a pin names. It also keeps the firmware a device reports or is offered, files without a version, and the newest two versions of every plugin and hardware type ([ADR 0090](adr/0090-download-cache-and-inventory.md)). If you delete a newer plugin file, Paperboy rolls back to the older one for the rest of the run. A `version` pin keeps the older one across restarts, and a firmware pin keeps the older image on offer.
+- Programs and images are never overwritten, so they pile up. The *Maintenance* page shows the size of both inventories and a **Preview**. The preview lists what a cleanup would delete. It keeps the version in use and every version a pin names. It also keeps the firmware a device reports or is offered, files without a version, and the newest two versions of every plugin and hardware type ([ADR 0090](adr/0090-download-cache-and-inventory.md)). A manifest stays with its image and is removed with it ([ADR 0234](adr/0234-signed-ota-manifests.md)). If you delete a newer plugin file, Paperboy rolls back to the older one for the rest of the run. A `version` pin keeps the older one across restarts, and a firmware pin keeps the older image on offer.
 - Paperboy cleans the download cache under `cache/releases/`. It keeps one archive per train and asset, and drops the previous one after the next is verified and installed. The learned entry lists stay, so a pin costs no download.
-- Each release page shows its own source, interval, channel, last check, running check and the bundle that train's last check used. It shows the program and version behind every plugin, with the time each program and image arrived. A plugin version a pin selects carries `(pinned)`, so the pin needs no column of its own; a firmware image a device pins carries `(pinned by <id>)` ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)). The firmware page also shows the images in `bin/firmware/`, the ignored files and notes when a running version is not one the channel would deliver — not for a pinned plugin version, because a plugin pin bypasses the channel. The dashboard warns about each failing train with its error and a link to its page, and names a newer Paperboy release. Each page polls itself every five seconds and morphs its sections in place, so a running check appears without a reload; the cleanup preview keeps its list still and does not poll at all ([ADR 0106](adr/0106-self-updating-pages-with-htmx.md)).
+- Each release page shows its own source, interval, channel, last check, running check and the bundle that train's last check used. It shows the program and version behind every plugin, with the time each program and image arrived. A plugin version a pin selects carries `(pinned)`, so the pin needs no column of its own; a firmware image a device pins carries `(pinned by <id>)` ([ADR 0188](adr/0188-a-firmware-pin-per-device.md)). The firmware page also shows the images in `bin/firmware/`, their manifest state and key id for the own family, the ignored files and notes when a running version is not one the channel would deliver — not for a pinned plugin version, because a plugin pin bypasses the channel. The dashboard warns about each failing train with its error and a link to its page, and names a newer Paperboy release. Each page polls itself every five seconds and morphs its sections in place, so a running check appears without a reload; the cleanup preview keeps its list still and does not poll at all ([ADR 0106](adr/0106-self-updating-pages-with-htmx.md)).
+
+## Signing own-firmware images
+
+Own-family images need an Ed25519-signed manifest `<image>.manifest` next to the image ([ADR 0234](adr/0234-signed-ota-manifests.md)). The manifest is a fixed LF text format with schema, hardware, family, version, image SHA-256, key id and signature. Paperboy validates the format, fields, image SHA-256 and signature format; the firmware verifies the signature against the public keys pinned in `firmware/idf/src/core/ota_keys.h`.
+
+The private signing key is a 32-byte Ed25519 seed stored as 64 hex characters in a mode 0600 file outside the repository, for example `~/.config/paperboy/ota-signing-key`. Keep it out of the repository, build artifacts, logs and the Paperboy server. Back it up safely. Store the same file content as the GitHub Actions secret `OTA_SIGNING_KEY` for release automation.
+
+Generate a new key pair with the Go tool:
+
+```sh
+mkdir -p ~/.config/paperboy && chmod 700 ~/.config/paperboy
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
+```
+
+The command prints the key id, public key and a C++ table entry. It never prints the private seed. Add the entry to `firmware/idf/src/core/ota_keys.h` and build the firmware that should trust that key.
+
+Sign an image or a directory of images:
+
+```sh
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.3.0.bin
+scripts/sign-idf-firmware.sh bin/firmware ~/.config/paperboy/ota-signing-key
+```
+
+The manifest lands next to the image as `<image>.manifest`. A signed manifest placed by hand in `bin/firmware/` works the same way. Verify a manifest with `ota-sign verify -manifest <file> -image <image> -public-key <64 hex>`. Until the release workflow signs the bundle, sign the images locally before you serve or publish them.
+
+To store the key in GitHub Actions, set the secret from the key file without printing it:
+
+```sh
+gh secret set OTA_SIGNING_KEY < ~/.config/paperboy/ota-signing-key
+```
+
+The release workflow writes the secret to a mode 0600 file in the runner and passes that path to `scripts/sign-idf-firmware.sh`. It removes the file after signing.
+
+**Rotate a key** in this order:
+
+1. Generate a new key with `ota-sign keygen`.
+2. Add the new public key to `ota_keys.h` and build a firmware that trusts both the old and the new key.
+3. Sign that firmware with the old key, because devices in the field trust only the old key, and release it.
+4. After the rollout, sign new images with the new key and update the `OTA_SIGNING_KEY` secret.
+5. Remove the old public key in a later firmware once no device needs it.
+
+**Revoke a key** after a compromise:
+
+1. Remove the compromised key id from `ota_keys.h`.
+2. Build a firmware signed by a remaining trusted key and release it. Devices reject the removed key id as unknown or revoked.
+3. Replace the `OTA_SIGNING_KEY` secret with a new key and re-sign images.
+4. If no trusted key remains, restore devices over USB. A device with no pinned key cannot accept an OTA update.

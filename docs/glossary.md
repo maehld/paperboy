@@ -67,6 +67,8 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **bundle** | `paperboy-firmware.zip`, the archive with the image of every hardware type | package |
 | **pin** | A device file's `firmware: v<version>`: the image the sync offers for that device; a plugin file's `version:` is a plugin pin | hold |
 | **inventory** | The programs in `bin/plugins/` and the images in `bin/firmware/` | cache, store |
+| **OTA manifest** | The signed `<image>.manifest` next to an own-family firmware image: schema, hardware, family, version, image SHA-256, key id and Ed25519 signature ([ADR 0234](adr/0234-signed-ota-manifests.md)) | signed offer, signature file |
+| **OTA signing key** | The Ed25519 private seed that signs OTA manifests; it stays outside the repository and the Paperboy server | server key, firmware key |
 
 ## Where the code differs
 
