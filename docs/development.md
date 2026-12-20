@@ -89,7 +89,7 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 
 `go run ./scripts/shopicons/main.go` regenerates the shared Shopicons paths from the pinned Shopicons tarball. The generated file is committed, so a normal build needs no network.
 
-`cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234).
+`cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234). `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c -o /tmp/test_ota_rules && /tmp/test_ota_rules` checks the manifest field rules against the Go parser.
 
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 

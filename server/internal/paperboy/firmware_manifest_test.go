@@ -144,6 +144,11 @@ func TestIDFImageWithheldWithoutValidManifest(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "manifest invalid"},
+		{"oversized", func(t *testing.T, imagePath string, priv ed25519.PrivateKey) {
+			if err := os.WriteFile(imagePath+".manifest", []byte(strings.Repeat("x", otamanifest.MaxSize+1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "larger"},
 		{"bad signature format", func(t *testing.T, imagePath string, priv ed25519.PrivateKey) {
 			signed := writeSignedFirmwareManifest(t, imagePath, priv, otamanifest.Manifest{
 				Schema: otamanifest.Schema, Hardware: "sticky", Family: firmwareFamilyIDF,

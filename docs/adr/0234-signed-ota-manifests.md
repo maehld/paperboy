@@ -72,9 +72,9 @@ a log line or the Paperboy server. The firmware pins only public keys in
 `firmware/idf/src/core/ota_keys.h`, as a table of key id and 32-byte key. The
 first key id is `bdd7adf57c8b93ab`.
 
-Release automation writes the secret to a 0600 temporary file in the runner and
-calls the signing script before it packs `paperboy-firmware.zip`. Issue #771
-finalizes the workflow; the script and the manifest contract are ready for it.
+Release automation will write the secret to a 0600 temporary file in the runner
+and call the signing script before it packs `paperboy-firmware.zip`. Issue #771
+wires the workflow; the script and the manifest contract are ready for it.
 
 **Rotation.** Generate a new key with `keygen`. Add its public key to
 `ota_keys.h` and build a firmware that trusts both the old and the new key.

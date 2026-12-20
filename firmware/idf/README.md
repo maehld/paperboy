@@ -26,7 +26,7 @@ measurements that led to this firmware family.
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
 | `src/core/ota.*` | Firmware offers, A/B slots, MD5, SHA-256 and ESP image validation, rollback |
-| `src/core/ota_manifest.*`, `src/core/ota_keys.h` | Signed OTA manifest verification and pinned Ed25519 public keys (ADR 0234) |
+| `src/core/ota_manifest.*`, `src/core/ota_rules.*`, `src/core/ota_keys.h` | Signed OTA manifest verification, field rules and pinned Ed25519 public keys (ADR 0234) |
 | `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, diagnostic font |
@@ -41,8 +41,8 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 5,694 lines in the shared core, image layer and interfaces
-against 995 lines in its board layer. This keeps 85 % of the Sticky source in
+The Sticky port has 6,661 lines in the shared core, image layer and interfaces
+against 995 lines in its board layer. This keeps 87 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
 
@@ -54,8 +54,9 @@ The firmware signals its family and image mode as ADR 0232 defines:
 - The sync answer's `firmware` object carries the image family and, for the own
   family, the signed `manifest` object with `schema`, `hardware`, `family`,
   `version`, `sha256`, `key_id` and `signature` (ADR 0234). The firmware
-  installs only an offer whose family is `idf`, refuses an offer without valid
-  manifest fields, and verifies the manifest against its pinned public keys.
+  installs only an offer whose family is `idf`. It refuses an offer without
+  valid manifest fields. It verifies the manifest against its pinned public
+  keys.
 - The sync answer's `image.mode` selects the pixel mode: `gray4` or empty for a
   normal page, `mono` for the open or changed expose overlay. `partial` and
   `buffer` stay request capabilities, and `patches` list the overlay updates.

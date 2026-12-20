@@ -9,6 +9,7 @@ idf_component_register(
         "core/net.cpp"
         "core/ota.cpp"
         "core/ota_manifest.cpp"
+        "core/ota_rules.cpp"
         "core/proto.cpp"
         "core/provision.cpp"
         "core/qoi.cpp"

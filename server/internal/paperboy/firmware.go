@@ -267,7 +267,7 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 // hardware, family, version and the SHA-256 of the image bytes. The signature
 // itself is verified by the device against its pinned public keys.
 func (f *firmwareStore) validateManifest(path string, info firmwareName) (*otamanifest.Manifest, error) {
-	data, err := os.ReadFile(path + ".manifest")
+	data, err := otamanifest.ReadFile(path + ".manifest")
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.New("manifest missing")

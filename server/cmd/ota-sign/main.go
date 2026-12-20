@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/maehld/paperboy/server/internal/ident"
 	"github.com/maehld/paperboy/server/internal/otamanifest"
 	"github.com/maehld/paperboy/server/internal/semver"
 )
@@ -24,7 +26,7 @@ const usage = `usage:
   ota-sign keygen -out <private-key-file>
   ota-sign public-key -key <private-key-file> [-cpp]
   ota-sign sign -key <private-key-file> -image <image.bin> [-hardware H] [-version V] [-family idf] [-out manifest]
-  ota-sign verify -manifest <file> [-image <image.bin>] [-public-key <64-hex>]... [-hardware H] [-family F] [-version V]
+  ota-sign verify -manifest <file> -public-key <64-hex> [-public-key <64-hex>]... [-image <image.bin>] [-hardware H] [-family F] [-version V]
 `
 
 func main() {
@@ -54,21 +56,24 @@ func main() {
 	}
 }
 
-// readSeed reads a 32-byte Ed25519 seed stored as 64 hex characters.
+// readSeed reads a 32-byte Ed25519 seed stored as 64 hex characters. The
+// read buffer and seed copy are zeroed after use.
 func readSeed(path string) (ed25519.PrivateKey, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimSpace(string(data))
-	if len(text) != 64 {
+	defer clear(data)
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) != 64 {
 		return nil, fmt.Errorf("%s: expected a 64-character hex Ed25519 seed", path)
 	}
-	seed, err := hex.DecodeString(text)
-	if err != nil || len(seed) != ed25519.SeedSize {
+	var seed [ed25519.SeedSize]byte
+	defer clear(seed[:])
+	if _, err := hex.Decode(seed[:], trimmed); err != nil {
 		return nil, fmt.Errorf("%s: expected a 64-character hex Ed25519 seed", path)
 	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	return ed25519.NewKeyFromSeed(seed[:]), nil
 }
 
 func cppEntry(keyID string, pub ed25519.PublicKey) string {
@@ -103,13 +108,18 @@ func runKeygen(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(priv)
 	seed := priv.Seed()
-	text := hex.EncodeToString(seed) + "\n"
+	defer clear(seed)
+	var text [65]byte
+	hex.Encode(text[:64], seed)
+	text[64] = '\n'
+	defer clear(text[:])
 	file, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := file.WriteString(text); err != nil {
+	if _, err := file.Write(text[:]); err != nil {
 		file.Close()
 		os.Remove(*out)
 		return err
@@ -119,6 +129,7 @@ func runKeygen(args []string) error {
 		return err
 	}
 	if err := os.Chmod(*out, 0o600); err != nil {
+		os.Remove(*out)
 		return err
 	}
 	keyID := otamanifest.KeyID(pub)
@@ -144,6 +155,7 @@ func runPublicKey(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(priv)
 	pub := priv.Public().(ed25519.PublicKey)
 	keyID := otamanifest.KeyID(pub)
 	fmt.Printf("key_id: %s\n", keyID)
@@ -154,24 +166,34 @@ func runPublicKey(args []string) error {
 	return nil
 }
 
-// inferImageName reads <hardware>-idf-v<version>.bin or the old spelling
-// without v. The signer only handles own-family images.
+// inferImageName parses an own-family image name the same way as Paperboy's
+// parseFirmwareFileName: <hardware>-idf-v<version>.bin, with the old spelling
+// without v, scanning from the left so a prerelease that contains -idf- stays
+// part of the version.
 func inferImageName(path string) (hardware, version string, err error) {
-	base := strings.TrimSuffix(filepath.Base(path), ".bin")
-	if base == filepath.Base(path) {
+	base, ok := strings.CutSuffix(filepath.Base(path), ".bin")
+	if !ok {
 		return "", "", fmt.Errorf("%s: expected an IDF image named <hardware>-idf-v<version>.bin", path)
 	}
-	marker := "-idf-"
-	i := strings.LastIndex(base, marker)
-	if i <= 0 {
-		return "", "", fmt.Errorf("%s: expected an IDF image named <hardware>-idf-v<version>.bin", path)
+	for i := 1; i < len(base); i++ {
+		if base[i] != '-' {
+			continue
+		}
+		hw := base[:i]
+		if !ident.Valid(hw) {
+			continue
+		}
+		rest, found := strings.CutPrefix(base[i+1:], "idf-")
+		if !found {
+			continue
+		}
+		ver := strings.TrimPrefix(rest, "v")
+		if _, ok := semver.Parse(ver); !ok {
+			continue
+		}
+		return hw, ver, nil
 	}
-	hardware = base[:i]
-	version = strings.TrimPrefix(base[i+len(marker):], "v")
-	if _, ok := semver.Parse(version); !ok {
-		return "", "", fmt.Errorf("%s: invalid version %q", path, version)
-	}
-	return hardware, version, nil
+	return "", "", fmt.Errorf("%s: expected an IDF image named <hardware>-idf-v<version>.bin", path)
 }
 
 func runSign(args []string) error {
@@ -193,6 +215,7 @@ func runSign(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(priv)
 	inferredHW, inferredVersion, inferErr := inferImageName(*imagePath)
 	if *hardware == "" {
 		if inferErr != nil {
@@ -271,7 +294,10 @@ func runVerify(args []string) error {
 	if *manifestPath == "" {
 		return fmt.Errorf("verify needs -manifest")
 	}
-	raw, err := os.ReadFile(*manifestPath)
+	if len(publicKeys) == 0 {
+		return fmt.Errorf("verify needs at least one -public-key; a format and image check alone does not verify the signature")
+	}
+	raw, err := otamanifest.ReadFile(*manifestPath)
 	if err != nil {
 		return err
 	}
@@ -297,21 +323,19 @@ func runVerify(args []string) error {
 	if *version != "" && m.Version != *version {
 		return fmt.Errorf("manifest version %q does not match %q", m.Version, *version)
 	}
-	if len(publicKeys) > 0 {
-		trusted := map[string]ed25519.PublicKey{}
-		for _, text := range publicKeys {
-			rawKey, err := hex.DecodeString(strings.TrimSpace(text))
-			if err != nil || len(rawKey) != ed25519.PublicKeySize {
-				return fmt.Errorf("public key %q is not 64 hex characters", text)
-			}
-			pub := ed25519.PublicKey(rawKey)
-			trusted[otamanifest.KeyID(pub)] = pub
+	trusted := map[string]ed25519.PublicKey{}
+	for _, text := range publicKeys {
+		rawKey, err := hex.DecodeString(strings.TrimSpace(text))
+		if err != nil || len(rawKey) != ed25519.PublicKeySize {
+			return fmt.Errorf("public key %q is not 64 hex characters", text)
 		}
-		if err := otamanifest.Verify(m, trusted); err != nil {
-			return err
-		}
+		pub := ed25519.PublicKey(rawKey)
+		trusted[otamanifest.KeyID(pub)] = pub
 	}
-	fmt.Printf("manifest ok (hardware=%s family=%s version=%s key_id=%s sha256=%s)\n",
+	if err := otamanifest.Verify(m, trusted); err != nil {
+		return err
+	}
+	fmt.Printf("manifest ok (signature verified, hardware=%s family=%s version=%s key_id=%s sha256=%s)\n",
 		m.Hardware, m.Family, m.Version, m.KeyID, m.SHA256)
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -48,6 +49,23 @@ func KeyID(pub ed25519.PublicKey) string {
 func SHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// ReadFile reads a manifest file with a hard size bound of MaxSize bytes.
+func ReadFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxSize {
+		return nil, fmt.Errorf("manifest is larger than %d bytes", MaxSize)
+	}
+	return data, nil
 }
 
 // FileSHA256 returns the lowercase hex SHA-256 digest of a file.

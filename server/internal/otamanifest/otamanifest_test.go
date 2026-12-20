@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -177,6 +179,68 @@ func TestManifestParseStrict(t *testing.T) {
 	}
 	if _, err := Parse(bytes.Repeat([]byte("x"), MaxSize+1)); err == nil {
 		t.Fatal("oversized manifest must be rejected")
+	}
+}
+
+func TestReadFileBoundsManifest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "manifest")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), MaxSize), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := ReadFile(path); err != nil || len(data) != MaxSize {
+		t.Fatalf("MaxSize file: %d %v", len(data), err)
+	}
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), MaxSize+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFile(path); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Fatalf("oversized file must fail: %v", err)
+	}
+}
+
+func TestManifestShapeMatchesNameAndVersionRules(t *testing.T) {
+	priv, _ := testKey(t)
+	valid := signedManifest(t, priv, []byte("image"))
+	accept := []struct {
+		name   string
+		change func(*Manifest)
+	}{
+		{"version rc", func(m *Manifest) { m.Version = "1.4.0-rc.1" }},
+		{"version prerelease with hyphen", func(m *Manifest) { m.Version = "1.4.0-idf-rc.1" }},
+		{"version prerelease with inner hyphen", func(m *Manifest) { m.Version = "1.4.0-rc-1" }},
+		{"version double hyphen", func(m *Manifest) { m.Version = "1.4.0--" }},
+		{"version prerelease max length", func(m *Manifest) { m.Version = "1.0.0-" + strings.Repeat("a", 32) }},
+		{"version short", func(m *Manifest) { m.Version = "1" }},
+		{"hardware hyphen", func(m *Manifest) { m.Hardware = "e-paper-2" }},
+	}
+	for _, tc := range accept {
+		m := valid
+		tc.change(&m)
+		if err := ValidateShape(m); err != nil {
+			t.Fatalf("%s must be accepted: %v", tc.name, err)
+		}
+	}
+	reject := []struct {
+		name   string
+		change func(*Manifest)
+	}{
+		{"uppercase hardware", func(m *Manifest) { m.Hardware = "Sticky" }},
+		{"hardware underscore", func(m *Manifest) { m.Hardware = "sticky_1" }},
+		{"hardware too long", func(m *Manifest) { m.Hardware = strings.Repeat("a", 41) }},
+		{"version v prefix", func(m *Manifest) { m.Version = "v0.3.0" }},
+		{"version empty prerelease", func(m *Manifest) { m.Version = "0.3.0-" }},
+		{"version empty part", func(m *Manifest) { m.Version = "1..2" }},
+		{"version part too long", func(m *Manifest) { m.Version = "1234567890.1" }},
+		{"version prerelease too long", func(m *Manifest) { m.Version = "1.0.0-" + strings.Repeat("a", 33) }},
+		{"version bad character", func(m *Manifest) { m.Version = "1.0.0-rc_1" }},
+	}
+	for _, tc := range reject {
+		m := valid
+		tc.change(&m)
+		if err := ValidateShape(m); err == nil {
+			t.Fatalf("%s must be rejected", tc.name)
+		}
 	}
 }
 

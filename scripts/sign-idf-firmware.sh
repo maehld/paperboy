@@ -29,7 +29,14 @@ if [ ! -d "$dir" ]; then
 	exit 1
 fi
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+# Resolve both paths before changing to the repository root, so relative paths
+# from another working directory keep working.
+dir=$(cd "$dir" && pwd -P)
+key_dir=$(dirname "$key")
+key_base=$(basename "$key")
+key=$(cd "$key_dir" && pwd -P)/$key_base
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
 
 # The repository requires Go 1.27 (AGENTS.md); keep the toolchain explicit.
@@ -39,7 +46,7 @@ if [ -z "${GOTOOLCHAIN:-}" ]; then
 fi
 
 signed=0
-for image in "$dir"/*-idf-v*.bin; do
+for image in "$dir"/*-idf-*.bin; do
 	if [ ! -f "$image" ]; then
 		continue
 	fi

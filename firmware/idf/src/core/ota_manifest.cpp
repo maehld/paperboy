@@ -7,6 +7,7 @@
 
 #include "ed25519.h"
 #include "ota_keys.h"
+#include "ota_rules.h"
 
 namespace {
 
@@ -45,20 +46,6 @@ bool decode_hex(const std::string &s, uint8_t *out, size_t len) {
       return false;
     }
     out[i] = static_cast<uint8_t>((hi << 4) | lo);
-  }
-  return true;
-}
-
-bool valid_token(const std::string &s) {
-  if (s.empty() || s.size() > 64) {
-    return false;
-  }
-  for (char c : s) {
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                    c == '.' || c == '_' || c == '+' || c == '-';
-    if (!ok) {
-      return false;
-    }
   }
   return true;
 }
@@ -104,7 +91,9 @@ bool pb_ota_manifest_verify(const PbOtaManifest &m, const std::string &expected_
     why = "unsupported manifest schema";
     return false;
   }
-  if (!valid_token(m.hardware) || !valid_token(m.family) || !valid_token(m.version)) {
+  if (!pb_ota_valid_name(m.hardware.data(), m.hardware.size()) ||
+      !pb_ota_valid_name(m.family.data(), m.family.size()) ||
+      !pb_ota_valid_version(m.version.data(), m.version.size())) {
     why = "invalid manifest fields";
     return false;
   }
