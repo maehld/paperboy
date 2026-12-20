@@ -1,3 +1,4 @@
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "board.h"
 
 #include <cstdio>
@@ -372,3 +373,4 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
+#endif  // PAPERBOY_BOARD_STICKY

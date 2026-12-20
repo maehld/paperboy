@@ -28,7 +28,7 @@ namespace {
 
 constexpr const char *TAG = "paperboy";
 constexpr size_t DOWNLOAD_BUF_SIZE = BOARD_DOWNLOAD_BUF_SIZE;
-constexpr bool PARTIAL_SUPPORTED = BOARD_MONO_PARTIAL_SUPPORTED;
+constexpr bool PARTIAL_SUPPORTED = BOARD_PARTIAL_SUPPORTED;
 constexpr uint32_t SETUP_FAST_WINDOW_MS = 15U * 60U * 1000U;
 constexpr uint32_t SETUP_RETRY_INTERVAL_MS = 15U * 1000U;
 constexpr uint32_t SETUP_SLOW_SLEEP_S = 300U;
@@ -46,12 +46,13 @@ bool g_beep_pending = false;
 bool g_blink_pending = false;
 std::string g_image_path;
 std::string g_image_hash;
-bool g_mono_mode = false;
+bool g_overlay_mode = false;
 PbPatch g_patches[PB_MAX_PATCHES];
 int g_patch_count = 0;
-// True while the local persistent mono framebuffer holds the image named by
-// the shown hash since this boot. It resets on every wake and after any
-// non-mono paint.
+// True while the local persistent overlay/page framebuffer holds the image
+// named by the shown hash since this boot (ADR 0229). Sticky keeps a mono
+// overlay buffer; E1003 keeps its gray16 page buffer. It resets on every wake
+// and when a paint fails or a status screen replaces the shown page.
 bool g_buffer_valid = false;
 std::string g_fw_version_offer;
 std::string g_fw_path;
@@ -455,8 +456,12 @@ int do_sync_once(const std::string &base) {
   }
   g_image_path = ans.image_path;
   g_image_hash = ans.image_hash;
-  g_mono_mode = ans.image_mode == "mono";
-  g_patch_count = g_mono_mode ? ans.patch_count : 0;
+  // The server marks the expose overlay as "mono" for every image device.
+  // Sticky paints it through the dither to its 1 bpp mono buffer; E1003 keeps
+  // the 16-level overlay in its persistent gray16 page buffer and uses
+  // partial GC16 rectangles for patches (ADR 0229).
+  g_overlay_mode = ans.image_mode == "mono";
+  g_patch_count = g_overlay_mode ? ans.patch_count : 0;
   for (int i = 0; i < g_patch_count; i++) {
     g_patches[i] = ans.patches[i];
   }
@@ -521,7 +526,7 @@ int do_sync_attempts(const std::string &base) {
   g_busy = true;
   g_image_path.clear();
   g_image_hash.clear();
-  g_mono_mode = false;
+  g_overlay_mode = false;
   g_patch_count = 0;
   g_beep_pending = false;
   g_blink_pending = false;
@@ -606,11 +611,11 @@ int do_sync_attempts(const std::string &base) {
     return CycleOutcome::SleepNow;
   }
   // The page image is in page orientation; the panel buffer follows the
-  // compiled 180 degree mounting plus the server rotation.
+  // compiled board mounting plus the server rotation.
   const int total_rotation = (BOARD_COMPILED_ROTATION + pb_get_rotation()) % 360;
   bool painted = false;
 
-  if (g_mono_mode && g_patch_count > 0 && g_buffer_valid) {
+  if (g_overlay_mode && g_patch_count > 0 && g_buffer_valid) {
     bool patches_ok = true;
     for (int i = 0; i < g_patch_count; i++) {
       const PbPatch &patch = g_patches[i];
@@ -629,7 +634,7 @@ int do_sync_attempts(const std::string &base) {
         patches_ok = false;
         break;
       }
-      const DecodeResult pdec = display_decode_qoi_mono_patch(
+      const DecodeResult pdec = display_decode_qoi_patch(
           g_download_buf, patch_len, total_rotation, patch.x, patch.y, patch.width, patch.height);
       if (pdec != DecodeResult::Ok) {
         pb_note_for_next_wake("patch invalid: " + patch.path);
@@ -640,7 +645,7 @@ int do_sync_attempts(const std::string &base) {
     }
     if (patches_ok) {
       pb_time("image");
-      if (!display_paint_mono_partial()) {
+      if (!display_paint_overlay_partial()) {
         pb_note_for_next_wake("panel refresh failed");
         ESP_LOGE(TAG, "panel refresh failed");
         g_buffer_valid = false;
@@ -651,13 +656,13 @@ int do_sync_attempts(const std::string &base) {
       g_buffer_valid = true;
       painted = true;
     } else {
-      // A failed patch may have changed part of the mono buffer; the full
+      // A failed patch may have changed part of the overlay buffer; the full
       // overlay below clears and rewrites it.
       g_buffer_valid = false;
     }
   }
 
-  if (!painted && g_mono_mode) {
+  if (!painted && g_overlay_mode) {
     g_buffer_valid = false;
     size_t len = 0;
     int status = 0;
@@ -674,7 +679,7 @@ int do_sync_attempts(const std::string &base) {
       g_busy = false;
       return CycleOutcome::SleepNow;
     }
-    const DecodeResult decode = display_decode_qoi_mono(g_download_buf, len, total_rotation);
+    const DecodeResult decode = display_decode_qoi_overlay(g_download_buf, len, total_rotation);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
@@ -694,7 +699,7 @@ int do_sync_attempts(const std::string &base) {
       return CycleOutcome::SleepNow;
     }
     pb_time("image");
-    if (!display_paint_mono_full()) {
+    if (!display_paint_overlay_full()) {
       pb_note_for_next_wake("panel refresh failed");
       ESP_LOGE(TAG, "panel refresh failed");
       g_busy = false;
@@ -745,7 +750,13 @@ int do_sync_attempts(const std::string &base) {
       return CycleOutcome::SleepNow;
     }
     pb_time("paint");
+#if PAPERBOY_BOARD_E1003
+    // The persistent gray16 page buffer keeps the painted page for later
+    // expose overlay patches (ADR 0229).
+    g_buffer_valid = true;
+#else
     g_buffer_valid = false;
+#endif
     painted = true;
   }
   pb_remember(g_image_hash);

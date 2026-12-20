@@ -48,9 +48,12 @@ def read_board(env):
         boards.append("sticky")
     if "PAPERBOY_BOARD_E1001=1" in flags:
         boards.append("e1001")
+    if "PAPERBOY_BOARD_E1003=1" in flags:
+        boards.append("e1003")
     if len(boards) != 1:
         raise RuntimeError(
-            "select exactly one board with -DPAPERBOY_BOARD_STICKY=1 or -DPAPERBOY_BOARD_E1001=1"
+            "select exactly one board with -DPAPERBOY_BOARD_STICKY=1, "
+            "-DPAPERBOY_BOARD_E1001=1 or -DPAPERBOY_BOARD_E1003=1"
         )
     return boards[0]
 

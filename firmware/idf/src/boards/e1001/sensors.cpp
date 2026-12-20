@@ -193,6 +193,15 @@ PbBattery sensors_read_battery() {
   return b;
 }
 
+i2c_master_bus_handle_t sensors_i2c_bus() { return g_bus; }
+
+bool sensors_read_charger(bool &mains, int &charging) {
+  // The E1001 has no charger status pin or USB power detect.
+  mains = false;
+  charging = -1;
+  return false;
+}
+
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   std::lock_guard<std::mutex> lock(g_sensor_mutex);
   temperature_c = NAN;

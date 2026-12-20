@@ -9,6 +9,13 @@ if(PAPERBOY_BOARD STREQUAL "e1001")
         "boards/e1001/sensors.cpp"
         "boards/e1001/touch.cpp"
     )
+elseif(PAPERBOY_BOARD STREQUAL "e1003")
+    set(BOARD_SOURCES
+        "boards/e1003/board.cpp"
+        "boards/e1003/panel.cpp"
+        "boards/e1003/sensors.cpp"
+        "boards/e1003/touch.cpp"
+    )
 elseif(PAPERBOY_BOARD STREQUAL "sticky")
     set(BOARD_SOURCES
         "boards/sticky/board.cpp"

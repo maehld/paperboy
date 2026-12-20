@@ -1,3 +1,4 @@
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "sensors.h"
 
 #include <algorithm>
@@ -109,6 +110,14 @@ PbBattery sensors_read_battery() {
   return b;
 }
 
+i2c_master_bus_handle_t sensors_i2c_bus() { return g_bus; }
+
+bool sensors_read_charger(bool &mains, int &charging) {
+  mains = board_usb_power();
+  charging = board_charging_state();
+  return charging >= 0;
+}
+
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   std::lock_guard<std::mutex> lock(g_sensor_mutex);
   temperature_c = NAN;
@@ -136,3 +145,4 @@ bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   humidity_percent = std::max(0.0f, std::min(100.0f, humidity_percent));
   return true;
 }
+#endif  // PAPERBOY_BOARD_STICKY

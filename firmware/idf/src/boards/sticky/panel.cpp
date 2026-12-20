@@ -1,5 +1,6 @@
 // Seeed reTerminal Sticky panel backend: SSD1677/SSD2677 gray4 and mono
 // through the vendored MIT seeed_epaper component.
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "panel.h"
 
 #include <cmath>
@@ -165,3 +166,4 @@ bool panel_paint_mono_partial(const uint8_t *crop, int row_bytes, int x, int y, 
   }
   return true;
 }
+#endif  // PAPERBOY_BOARD_STICKY

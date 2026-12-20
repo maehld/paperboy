@@ -1,4 +1,4 @@
-# Paperboy ESP-IDF: two A/B OTA slots in the 32 MB Sticky flash.
+# Paperboy ESP-IDF: two A/B OTA slots in the 32 MB flash of the own-family boards.
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x6000,
 otadata,  data, ota,     0xf000,   0x2000,

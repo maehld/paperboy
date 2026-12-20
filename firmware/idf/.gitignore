@@ -3,5 +3,7 @@ sdkconfig.sticky
 sdkconfig.sticky-*
 sdkconfig.e1001
 sdkconfig.e1001-*
+sdkconfig.e1003
+sdkconfig.e1003-*
 __pycache__/
 *.pyc

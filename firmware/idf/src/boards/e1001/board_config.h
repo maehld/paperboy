@@ -13,6 +13,7 @@
 constexpr int BOARD_WIDTH = 800;
 constexpr int BOARD_HEIGHT = 480;
 constexpr int BOARD_GRAY_LEVELS = 4;
+constexpr uint8_t BOARD_WHITE_LEVEL = 3;
 constexpr int BOARD_COMPILED_ROTATION = 0;
 // 800 * 480 pixels at 2 bpp.
 constexpr int BOARD_FRAME_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 4;
@@ -22,7 +23,7 @@ constexpr int BOARD_MONO_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 8;
 constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
 // The E1001 has no partial overlay refresh (ADR 0086); a partial request falls
 // back to a full mono refresh in the shared display layer.
-constexpr bool BOARD_MONO_PARTIAL_SUPPORTED = false;
+constexpr bool BOARD_PARTIAL_SUPPORTED = false;
 constexpr int BOARD_MONO_PARTIAL_LIMIT = 0;
 // Response buffer for one QOI page, overlay or patch (ADR 0088).
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;

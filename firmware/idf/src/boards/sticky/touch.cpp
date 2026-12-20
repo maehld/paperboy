@@ -1,3 +1,4 @@
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "touch.h"
 
 #include <algorithm>
@@ -236,3 +237,4 @@ bool touch_poll() {
   cancel_contact();
   return false;
 }
+#endif  // PAPERBOY_BOARD_STICKY
