@@ -26,6 +26,15 @@ func TestWidgetEndpoint(t *testing.T) {
 	if img, _ := png.Decode(bytes.NewReader(rec.Body.Bytes())); img == nil || img.Bounds().Dx() != 20 || img.Bounds().Dy() != 5 {
 		t.Fatalf("span size: %d", rec.Code)
 	}
+	// Without a span the default is half of the grid the request names. A page
+	// grid smaller than half of the display type's default grid must not fail.
+	rec = preview(t, s, "/api/widget/paperboy/clock?display=small&grid=2x2")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("coarse page grid: %d %s", rec.Code, rec.Body)
+	}
+	if img, err := png.Decode(bytes.NewReader(rec.Body.Bytes())); err != nil || img.Bounds().Dx() != 20 || img.Bounds().Dy() != 10 {
+		t.Fatalf("coarse page grid size: %v %v", img, err)
+	}
 	rec = preview(t, s, "/api/widget/paperboy/text?display=lcd&arg.text=Grüße")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "no widgets") {
 		t.Fatalf("text display: %d %q", rec.Code, rec.Body)

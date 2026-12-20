@@ -105,16 +105,18 @@ func (s *Server) parseWidgetQuery(cfg *Config, pluginName, widgetName string, q 
 		}
 	default:
 		grid := gridOf(p)
-		span := [2]int{max(1, grid[0]/2), max(1, grid[1]/2)}
 		var err error
-		if v := q.Get("span"); v != "" {
-			if span, err = parseSize(v); err != nil {
-				return wq, fmt.Errorf("span %w", err)
-			}
-		}
 		if v := q.Get("grid"); v != "" {
 			if grid, err = parseSize(v); err != nil {
 				return wq, fmt.Errorf("grid %w", err)
+			}
+		}
+		// Without a span, preview half the grid in effect: half a page cell
+		// also fits a coarse page grid that is smaller than the type's default.
+		span := [2]int{max(1, grid[0]/2), max(1, grid[1]/2)}
+		if v := q.Get("span"); v != "" {
+			if span, err = parseSize(v); err != nil {
+				return wq, fmt.Errorf("span %w", err)
 			}
 		}
 		if span[0] > grid[0] || span[1] > grid[1] {
