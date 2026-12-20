@@ -254,62 +254,120 @@ BodyResult read_form_body(httpd_req_t *req, std::string &body) {
   return BodyResult::Ok;
 }
 
-esp_err_t send_body_error(httpd_req_t *req, BodyResult result) {
-  if (result == BodyResult::TooLarge) {
-    httpd_resp_set_status(req, "413 Payload Too Large");
-    return httpd_resp_send(req, "Form too large", HTTPD_RESP_USE_STRLEN);
-  }
-  if (result == BodyResult::Timeout) {
-    httpd_resp_set_status(req, "408 Request Timeout");
-    return httpd_resp_send(req, "Request timeout", HTTPD_RESP_USE_STRLEN);
-  }
-  httpd_resp_set_status(req, "400 Bad Request");
-  return httpd_resp_send(req, "Bad request", HTTPD_RESP_USE_STRLEN);
-}
+constexpr const char *DEVICE_CSS = R"CSS(:root{color-scheme:light dark;--pb-bg:light-dark(#f6f4ef,#1a1917);--pb-surface:light-dark(#ffffff,#232220);--pb-surface-sunken:light-dark(#efebe3,#171716);--pb-surface-hover:light-dark(#e7e2d8,#2c2a26);--pb-ink:light-dark(#16181c,#eceae3);--pb-ink-muted:light-dark(#5f6268,#a7a29a);--pb-ink-faint:light-dark(#6f6a61,#928d84);--pb-hairline:light-dark(#dcd8cf,#3a3731);--pb-hairline-strong:light-dark(#c6c0b4,#4e4a42);--pb-accent:light-dark(#1b4d8f,#7fa9e0);--pb-accent-hover:light-dark(#163e73,#a8c4f0);--pb-error:light-dark(#a8291e,#f08a80);--pb-error-bg:light-dark(#fbedeb,#2b1817);--pb-error-border:light-dark(#c97066,#7a3a34);--pb-font-body:system-ui,-apple-system,"Segoe UI",sans-serif;--pb-font-mono:ui-monospace,"Go Mono",Consolas,monospace;--pb-text-xs:.8125rem;--pb-text-sm:.875rem;--pb-text-md:.9375rem;--pb-text-lg:1.5rem;--pb-space-1:.25rem;--pb-space-2:.5rem;--pb-space-3:.75rem;--pb-space-4:1rem;--pb-space-5:1.5rem;--pb-radius-sm:4px;--pb-radius-md:6px;--pb-radius-lg:8px;--pb-motion:120ms}
+*{box-sizing:border-box}
+html{background:var(--pb-bg)}
+body{margin:0;background:var(--pb-bg);color:var(--pb-ink);font:var(--pb-text-md)/1.5 var(--pb-font-body);-webkit-text-size-adjust:100%}
+main.page{width:100%;max-width:46rem;margin:0 auto;padding:var(--pb-space-4)}
+.masthead{margin:0 0 var(--pb-space-4)}
+.eyebrow{margin:0 0 var(--pb-space-1);color:var(--pb-ink-muted);font-size:var(--pb-text-xs);letter-spacing:.06em;text-transform:uppercase}
+h1{margin:0 0 var(--pb-space-2);font-size:var(--pb-text-lg);line-height:1.25;letter-spacing:-.01em}
+h2{margin:0 0 var(--pb-space-3);font-size:1.0625rem;line-height:1.3}
+.card{margin:0 0 var(--pb-space-4);padding:var(--pb-space-4);background:var(--pb-surface);border:1px solid var(--pb-hairline);border-radius:var(--pb-radius-lg)}
+.card p{margin:0 0 var(--pb-space-3)}
+.card p:last-child{margin-bottom:0}
+.sub{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
+.hint{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-xs);line-height:1.4}
+.field{display:flex;flex-direction:column;gap:var(--pb-space-1);margin:0 0 var(--pb-space-3)}
+.field-label{color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
+code,.mono{font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+input{width:100%;min-height:2.5rem;padding:.5rem .75rem;font:inherit;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-sm)}
+input::placeholder{color:var(--pb-ink-faint)}
+.actions{display:flex;flex-wrap:wrap;gap:var(--pb-space-2);margin-top:var(--pb-space-4)}
+.btn{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:2.5rem;padding:.5rem 1rem;font:inherit;font-size:var(--pb-text-sm);font-weight:600;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-md);cursor:pointer;transition:background var(--pb-motion),border-color var(--pb-motion)}
+.btn:hover{background:var(--pb-surface-hover)}
+.btn.primary{color:var(--pb-surface);background:var(--pb-accent);border-color:var(--pb-accent)}
+.btn.primary:hover{background:var(--pb-accent-hover);border-color:var(--pb-accent-hover)}
+.btn.danger{color:var(--pb-error);border-color:var(--pb-error-border)}
+.btn.danger:hover{background:var(--pb-error-bg)}
+:focus-visible{outline:2px solid var(--pb-accent);outline-offset:2px}
+a{color:var(--pb-accent);text-underline-offset:2px}
+a:hover{color:var(--pb-accent-hover)}
+.diag{width:100%;display:block;border-collapse:collapse;font-size:var(--pb-text-sm)}
+.diag tbody,.diag tr,.diag th,.diag td{display:block}
+.diag tr{padding:var(--pb-space-2) 0;border-bottom:1px solid var(--pb-hairline)}
+.diag tr:last-child{border-bottom:0}
+.diag th{padding:0;color:var(--pb-ink-muted);font-size:var(--pb-text-xs);font-weight:500;text-align:left}
+.diag td{padding:var(--pb-space-1) 0 0;font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+pre.log{margin:0;padding:var(--pb-space-3);background:var(--pb-surface-sunken);border:1px solid var(--pb-hairline);border-radius:var(--pb-radius-sm);font-family:var(--pb-font-mono);font-size:var(--pb-text-xs);line-height:1.5;font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(min-width:40rem){main.page{padding:var(--pb-space-5)}.masthead{margin-bottom:var(--pb-space-5)}.card{padding:var(--pb-space-5)}.actions .btn{width:auto}.diag{display:table}.diag tbody{display:table-row-group}.diag tr{display:table-row;padding:0}.diag th,.diag td{display:table-cell;padding:.5rem .25rem;border-bottom:1px solid var(--pb-hairline);vertical-align:top}.diag th{width:12rem}.diag tr:last-child th,.diag tr:last-child td{border-bottom:0}})CSS";
 
-std::string page_head(const char *title) {
-  std::string html = "<!doctype html><html><head><meta charset=\"utf-8\">"
-                     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                     "<title>";
-  html += title;
-  html += "</title><style>"
-          "body{font-family:sans-serif;margin:1.5rem;max-width:46rem;line-height:1.4}"
-          "h1{font-size:1.5rem}h2{font-size:1.15rem;margin-top:1.5rem}"
-          "label{display:block;margin:.6rem 0}input{width:100%;max-width:28rem;padding:.5rem;font-size:1rem}"
-          "button{padding:.5rem 1rem;font-size:1rem}"
-          "table{border-collapse:collapse;width:100%;max-width:40rem}"
-          "th,td{text-align:left;padding:.25rem .5rem;border-bottom:1px solid #ccc;vertical-align:top}"
-          "th{width:11rem}pre{white-space:pre-wrap;word-break:break-word;background:#f4f4f4;padding:.6rem}"
-          "</style></head><body>";
+std::string page_head(const char *title, const char *heading, const std::string &lead = std::string()) {
+  std::string html =
+      "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+      "<meta name=\"color-scheme\" content=\"light dark\"><title>";
+  html += html_escape(title);
+  html += "</title><style>";
+  html += DEVICE_CSS;
+  html += "</style></head><body><main class=\"page\"><header class=\"masthead\">"
+          "<p class=\"eyebrow\">Paperboy</p><h1>";
+  html += html_escape(heading);
+  html += "</h1>";
+  html += lead;
+  html += "</header>";
   return html;
 }
 
-esp_err_t send_save_failure(httpd_req_t *req, const std::string &message) {
-  const std::string html =
-      page_head("Save failed") + "<h1>Save failed</h1><p>" + html_escape(message) + "</p></body></html>";
-  httpd_resp_set_status(req, "500 Internal Server Error");
+std::string page_foot() { return "</main></body></html>"; }
+
+std::string simple_page(const char *title, const char *heading, const std::string &body_html) {
+  return page_head(title, heading) + "<section class=\"card\">" + body_html + "</section>" + page_foot();
+}
+
+esp_err_t send_html_page(httpd_req_t *req, const char *status, const char *title, const char *heading,
+                         const std::string &body_html) {
+  const std::string html = simple_page(title, heading, body_html);
+  if (status != nullptr) {
+    httpd_resp_set_status(req, status);
+  }
   httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_send(req, html.c_str(), html.size());
 }
 
-std::string url_form_html(const std::string &current_url) {
-  std::string html = "<h2>Paperboy URL</h2>"
-                     "<form method=\"post\" action=\"/url\">"
-                     "<label>Paperboy base URL"
-                     "<input name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
-                     html_escape(current_url) +
-                     "\" placeholder=\"http://10.1.1.2:8090\"></label>"
-                     "<button type=\"submit\">Save Paperboy URL</button></form>";
-  return html;
+esp_err_t send_body_error(httpd_req_t *req, BodyResult result) {
+  if (result == BodyResult::TooLarge) {
+    return send_html_page(req, "413 Payload Too Large", "Form too large", "Form too large",
+                          "<p>Form too large</p>");
+  }
+  if (result == BodyResult::Timeout) {
+    return send_html_page(req, "408 Request Timeout", "Request timeout", "Request timeout",
+                          "<p>Request timeout</p>");
+  }
+  return send_html_page(req, "400 Bad Request", "Bad request", "Bad request", "<p>Bad request</p>");
+}
+
+esp_err_t send_save_failure(httpd_req_t *req, const std::string &message) {
+  return send_html_page(req, "500 Internal Server Error", "Save failed", "Save failed",
+                        "<p>" + html_escape(message) + "</p>");
+}
+
+std::string url_form_html(const std::string &current_url, bool primary = true) {
+  const std::string button = primary ? "<button class=\"btn primary\" type=\"submit\">Save Paperboy URL</button>"
+                                     : "<button class=\"btn\" type=\"submit\">Save Paperboy URL</button>";
+  return "<section class=\"card\"><h2>Paperboy URL</h2>"
+         "<form method=\"post\" action=\"/url\">"
+         "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
+         "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
+         html_escape(current_url) +
+         "\" placeholder=\"http://10.1.1.2:8090\">"
+         "<span class=\"hint\">Use an http:// or https:// address without a query or fragment.</span></label>"
+         "<div class=\"actions\">" + button + "</div>"
+         "</form></section>";
 }
 
 std::string portal_page() {
   const Provision prov = provision_get();
-  std::string html = page_head("Paperboy setup");
-  html += "<h1>Paperboy setup</h1>";
-  html += "<p>Device " + html_escape(captive_ssid()) + " (" + html_escape(pb_mac_pretty()) + ")</p>";
-  html += "<form method=\"post\" action=\"/save\">"
-          "<label>Wi-Fi network<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required></label>";
+  std::string html = page_head(
+      "Paperboy setup", "Paperboy setup",
+      "<p class=\"sub\">Device <code>" + html_escape(captive_ssid()) + "</code> (<code>" +
+          html_escape(pb_mac_pretty()) + "</code>)</p>");
+  html += "<section class=\"card\"><h2>Wi-Fi</h2>"
+          "<form method=\"post\" action=\"/save\">"
+          "<label class=\"field\"><span class=\"field-label\">Wi-Fi network</span>"
+          "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required>"
+          "<span class=\"hint\">Pick a scanned WLAN or type its SSID.</span></label>";
   const std::vector<NetScanEntry> networks = net_scan_wifi();
   if (!networks.empty()) {
     html += "<datalist id=\"networks\">";
@@ -322,13 +380,16 @@ std::string portal_page() {
     }
     html += "</datalist>";
   }
-  html += "<label>Password<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
-          "<button type=\"submit\">Save and connect</button></form>";
-  html += url_form_html(prov.url);
+  html += "<label class=\"field\"><span class=\"field-label\">Password</span>"
+          "<input type=\"password\" name=\"password\" maxlength=\"64\">"
+          "<span class=\"hint\">Leave empty for an open network.</span></label>"
+          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save and connect</button></div>"
+          "</form></section>";
+  html += url_form_html(prov.url, false);
   if (!prov.url.empty()) {
-    html += "<p>Current URL: " + html_escape(prov.url) + "</p>";
+    html += "<p class=\"sub\">Current URL: <code>" + html_escape(prov.url) + "</code></p>";
   }
-  html += "</body></html>";
+  html += page_foot();
   return html;
 }
 
@@ -376,7 +437,7 @@ std::string diagnostics_html() {
   float humidity = NAN;
   const bool room_ok = sensors_read_sht40(temperature, humidity);
 
-  std::string html = "<h2>Diagnostics</h2><table>";
+  std::string html = "<section class=\"card\"><h2>Diagnostics</h2><table class=\"diag\"><tbody>";
   auto row = [&html](const char *name, const std::string &value) {
     html += "<tr><th>" + html_escape(name) + "</th><td>" + html_escape(value) + "</td></tr>";
   };
@@ -405,9 +466,7 @@ std::string diagnostics_html() {
     row("Pairing code", pair_code);
   }
   row("Boot reason", pb_reset_reason());
-  html += "</table>";
-
-  html += "<h2>Log ring</h2><pre>";
+  html += "</tbody></table></section><section class=\"card\"><h2>Log ring</h2><pre class=\"log\">";
   const std::vector<PbLogEntry> entries = pb_log_entries();
   if (entries.empty()) {
     html += "(empty)";
@@ -419,23 +478,23 @@ std::string diagnostics_html() {
               html_escape(entry.message) + "\n";
     }
   }
-  html += "</pre>";
+  html += "</pre></section>";
   return html;
 }
 
 std::string device_page() {
   const Provision prov = provision_get();
-  std::string html = page_head("Paperboy device");
-  html += "<h1>Paperboy device</h1>";
-  html += "<p>MAC " + html_escape(pb_mac_pretty()) + "</p>";
+  std::string html = page_head(
+      "Paperboy device", "Paperboy device",
+      "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
   html += url_form_html(prov.url);
-  html += "<h2>Wi-Fi</h2><p>Configured network: ";
+  html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
-  html += "</p><form method=\"post\" action=\"/wifi/forget\">"
-          "<button type=\"submit\">Forget Wi-Fi and open setup</button></form>";
-  html += "<p>Forgetting Wi-Fi clears the credentials and opens the setup hotspot.</p>";
+  html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
+          "<div class=\"actions\"><button class=\"btn danger\" type=\"submit\">Forget Wi-Fi and open setup</button></div>"
+          "</form><p class=\"hint\">Forgetting Wi-Fi clears the credentials and opens the setup hotspot.</p></section>";
   html += diagnostics_html();
-  html += "</body></html>";
+  html += page_foot();
   return html;
 }
 
@@ -450,12 +509,11 @@ esp_err_t root_handler(httpd_req_t *req) {
 esp_err_t save_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    httpd_resp_set_status(req, "403 Forbidden");
-    return httpd_resp_send(req, "Cross-origin request rejected", HTTPD_RESP_USE_STRLEN);
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
   }
   if (!captive_active()) {
-    httpd_resp_set_status(req, "404 Not Found");
-    return httpd_resp_send(req, "Not found", HTTPD_RESP_USE_STRLEN);
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
@@ -466,20 +524,15 @@ esp_err_t save_wifi_handler(httpd_req_t *req) {
   std::string password;
   if (!form_field(body, "ssid", ssid) || !form_field(body, "password", password) || ssid.empty() ||
       ssid.size() > 32 || password.size() > 64) {
-    httpd_resp_set_status(req, "400 Bad Request");
-    return httpd_resp_send(req, "SSID or password is invalid", HTTPD_RESP_USE_STRLEN);
+    return send_html_page(req, "400 Bad Request", "Invalid Wi-Fi settings", "Invalid Wi-Fi settings",
+                          "<p>SSID or password is invalid</p>");
   }
   if (!provision_set_wifi(ssid, password, false)) {
     return send_save_failure(req, "Could not save Wi-Fi settings to NVS.");
   }
-  const std::string html =
-      "<!doctype html><html><head><meta charset=\"utf-8\">"
-      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-      "<title>Paperboy setup</title></head><body><h1>Saved</h1>"
-      "<p>Paperboy connects to " +
-      html_escape(ssid) + " and retries the device setup.</p></body></html>";
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  const esp_err_t err = httpd_resp_send(req, html.c_str(), html.size());
+  const esp_err_t err =
+      send_html_page(req, nullptr, "Paperboy setup", "Saved",
+                     "<p>Paperboy connects to " + html_escape(ssid) + " and retries the device setup.</p>");
   ESP_LOGI(TAG, "captive portal saved Wi-Fi %s", ssid.c_str());
   provision_notify_changed();
   return err;
@@ -488,8 +541,8 @@ esp_err_t save_wifi_handler(httpd_req_t *req) {
 esp_err_t save_url_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    httpd_resp_set_status(req, "403 Forbidden");
-    return httpd_resp_send(req, "Cross-origin request rejected", HTTPD_RESP_USE_STRLEN);
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
@@ -499,12 +552,9 @@ esp_err_t save_url_handler(httpd_req_t *req) {
   std::string raw_url;
   std::string url;
   if (!form_field(body, "url", raw_url) || !valid_paperboy_url(raw_url, url)) {
-    const std::string html = std::string("<!doctype html><html><head><meta charset=\"utf-8\"><title>Invalid URL</title>"
-                                         "</head><body><h1>Invalid Paperboy URL</h1>"
-                                         "<p>Enter an http:// or https:// URL without spaces, query or fragment.</p></body></html>");
-    httpd_resp_set_status(req, "400 Bad Request");
-    httpd_resp_set_type(req, "text/html; charset=utf-8");
-    return httpd_resp_send(req, html.c_str(), html.size());
+    return send_html_page(
+        req, "400 Bad Request", "Invalid URL", "Invalid Paperboy URL",
+        "<p>Enter an http:// or https:// URL without spaces, query or fragment.</p>");
   }
   if (!provision_set_url(url, false)) {
     return send_save_failure(req, "Could not save the Paperboy URL to NVS.");
@@ -520,21 +570,17 @@ esp_err_t save_url_handler(httpd_req_t *req) {
 esp_err_t forget_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    httpd_resp_set_status(req, "403 Forbidden");
-    return httpd_resp_send(req, "Cross-origin request rejected", HTTPD_RESP_USE_STRLEN);
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
   }
   if (!provision_clear_wifi(false)) {
     return send_save_failure(req, "Could not clear Wi-Fi settings in NVS.");
   }
-  const std::string html =
-      "<!doctype html><html><head><meta charset=\"utf-8\">"
-      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-      "<title>Wi-Fi forgotten</title></head><body><h1>Wi-Fi forgotten</h1>"
-      "<p>Join the setup hotspot " +
-      html_escape(captive_ssid()) + " and open <a href=\"http://" + html_escape(net_portal_ip()) + "/\">http://" +
-      html_escape(net_portal_ip()) + "/</a>.</p></body></html>";
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  const esp_err_t err = httpd_resp_send(req, html.c_str(), html.size());
+  const std::string ip = html_escape(net_portal_ip());
+  const esp_err_t err = send_html_page(
+      req, nullptr, "Wi-Fi forgotten", "Wi-Fi forgotten",
+      "<p>Join the setup hotspot <code>" + html_escape(captive_ssid()) +
+          "</code> and open <a href=\"http://" + ip + "/\">http://" + ip + "/</a>.</p>");
   ESP_LOGI(TAG, "device web UI cleared Wi-Fi settings");
   net_disconnect_station();
   provision_notify_changed();
@@ -549,8 +595,7 @@ esp_err_t redirect_handler(httpd_req_t *req) {
     httpd_resp_set_hdr(req, "Location", location.c_str());
     return httpd_resp_send(req, nullptr, 0);
   }
-  httpd_resp_set_status(req, "404 Not Found");
-  return httpd_resp_send(req, "Not found", HTTPD_RESP_USE_STRLEN);
+  return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
 }
 
 }  // namespace

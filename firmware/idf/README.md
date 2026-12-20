@@ -39,7 +39,7 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 5,649 lines in the shared core, image layer and interfaces
+The Sticky port has 5,694 lines in the shared core, image layer and interfaces
 against 995 lines in its board layer. This keeps 85 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
@@ -200,6 +200,8 @@ device UI on the station network. Open `http://<device-ip>/`.
   log ring.
 - The UI shows no device key, no Wi-Fi password and no upload or OTA route.
   Rotation, power and refresh stay server-driven.
+- The embedded stylesheet follows the operator UI tokens and loads no external
+  assets.
 
 With Wi-Fi configured and the URL missing, the device connects and the setup
 screen shows the web address `http://<ip>/`. The setup screen updates after a
