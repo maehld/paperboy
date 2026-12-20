@@ -801,12 +801,54 @@ WaitOutcome wait_until_sleepable() {
   return wait_window(ms, false, true);
 }
 
-[[noreturn]] void sleep_device(uint32_t seconds) {
-  web_stop();
-  captive_stop();
-  display_sleep();
-  board_enter_deep_sleep(seconds);
-  while (true) {
+WaitOutcome sleep_device(uint32_t seconds) {
+  for (;;) {
+    poll_provision_activity();
+    poll_web_activity();
+    if (poll_provision()) {
+      return WaitOutcome::Restart;
+    }
+    uint32_t activity_deadline = 0;
+    const uint32_t now = pb_millis();
+    const bool power_on_pending = g_power_on_deadline_ms != 0 &&
+                                   static_cast<int32_t>(g_power_on_deadline_ms - now) > 0;
+    if (power_on_pending || activity_deadline_ms(activity_deadline)) {
+      const WaitOutcome quiet = wait_until_sleepable();
+      if (quiet != WaitOutcome::Timeout) {
+        return quiet;
+      }
+      continue;
+    }
+    if (poll_inputs(true)) {
+      return WaitOutcome::Resync;
+    }
+    web_stop();
+    // A web request or config change can race with the server stop. Re-check
+    // before the panel and radio enter deep sleep.
+    poll_provision_activity();
+    poll_web_activity();
+    if (poll_provision()) {
+      web_start();
+      return WaitOutcome::Restart;
+    }
+    const uint32_t after_now = pb_millis();
+    const bool power_on_after = g_power_on_deadline_ms != 0 &&
+                                static_cast<int32_t>(g_power_on_deadline_ms - after_now) > 0;
+    if (power_on_after || activity_deadline_ms(activity_deadline)) {
+      web_start();
+      const WaitOutcome quiet = wait_until_sleepable();
+      if (quiet != WaitOutcome::Timeout) {
+        return quiet;
+      }
+      continue;
+    }
+    if (poll_inputs(true)) {
+      web_start();
+      return WaitOutcome::Resync;
+    }
+    captive_stop();
+    display_sleep();
+    board_enter_deep_sleep(seconds);
   }
 }
 
@@ -842,7 +884,7 @@ WaitOutcome wait_until_sleepable() {
   if (quiet != WaitOutcome::Timeout) {
     return quiet;
   }
-  sleep_device(pb_sleep_seconds());
+  return sleep_device(pb_sleep_seconds());
 }
 
 }  // namespace
@@ -919,10 +961,13 @@ void app_run() {
       const std::string reason = wifi_missing ? "wifi" : "url";
       start_setup_reason(reason);
       if (wifi_missing) {
-        captive_start();
+        if (!captive_active()) {
+          net_disconnect_station();
+          captive_start();
+        }
       } else {
         captive_stop();
-        if (!net_connected()) {
+        if (!net_connected() || !net_uses(prov)) {
           if (!net_connect(prov, true, 15000)) {
             pb_note_for_next_wake("no Wi-Fi connection");
             ESP_LOGW(TAG, "no Wi-Fi connection");
@@ -934,6 +979,9 @@ void app_run() {
               continue;
             }
             sleep_device(pb_sleep_seconds());
+            pb_set_setup_slow(false);
+            g_setup_fast_start = pb_millis();
+            continue;
           }
           pb_clear_setup_shown();
         }
@@ -963,6 +1011,9 @@ void app_run() {
           continue;
         }
         sleep_device(SETUP_SLOW_SLEEP_S);
+        pb_set_setup_slow(false);
+        g_setup_fast_start = pb_millis();
+        continue;
       }
 
       show_diagnostic(setup_text(missing_detail(prov, base), prov, base, mac));
@@ -997,11 +1048,13 @@ void app_run() {
         continue;
       }
       sleep_device(SETUP_SLOW_SLEEP_S);
+      pb_set_setup_slow(false);
+      g_setup_fast_start = pb_millis();
       continue;
     }
 
     captive_stop();
-    if (!net_connected()) {
+    if (!net_connected() || !net_uses(prov)) {
       if (!net_connect(prov, true, 15000)) {
         pb_note_for_next_wake("no Wi-Fi connection");
         ESP_LOGW(TAG, "no Wi-Fi connection");
@@ -1015,6 +1068,7 @@ void app_run() {
           continue;
         }
         sleep_device(pb_sleep_seconds());
+        continue;
       }
       pb_clear_setup_shown();
     }
@@ -1032,6 +1086,7 @@ void app_run() {
         continue;
       }
       sleep_device(pb_sleep_seconds());
+      continue;
     }
 
     if (provision_get().key.empty()) {
@@ -1054,6 +1109,9 @@ void app_run() {
             continue;
           }
           sleep_device(SETUP_SLOW_SLEEP_S);
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+          continue;
         } else {
           pb_set_setup_slow(false);
           g_setup_fast_start = pb_millis();
@@ -1106,7 +1164,14 @@ void app_run() {
         if (quiet == WaitOutcome::Resync) {
           continue;
         }
-        sleep_device(pb_sleep_seconds());
+        const WaitOutcome deep = sleep_device(pb_sleep_seconds());
+        if (deep == WaitOutcome::Restart) {
+          break;
+        }
+        if (deep == WaitOutcome::Resync) {
+          continue;
+        }
+        break;
       }
       // CycleOutcome::Done
       const WaitOutcome w = wait_after_paint();

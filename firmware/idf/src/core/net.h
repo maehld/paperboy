@@ -13,6 +13,8 @@ bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms
 // Drops an existing connection and connects with the given credentials.
 bool net_force_connect(const Provision &prov, uint32_t timeout_ms = 15000);
 bool net_connected();
+bool net_uses(const Provision &prov);
+void net_disconnect_station();
 int net_rssi();
 std::string net_ip();
 bool net_wait_for_clock(const std::string &base, uint32_t timeout_ms = 10000);

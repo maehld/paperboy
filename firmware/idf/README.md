@@ -39,8 +39,8 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 5,417 lines in the shared core, image layer and interfaces
-against 995 lines in its board layer. This keeps 84 % of the Sticky source in
+The Sticky port has 5,649 lines in the shared core, image layer and interfaces
+against 995 lines in its board layer. This keeps 85 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
 
@@ -134,12 +134,13 @@ All pins and geometry live in `src/boards/sticky/board_config.h`:
 
 ## Provisioning
 
-Provisioning uses the captive portal, Improv Serial over USB or UART0, and a
-UART0 line CLI fallback. In the setup window with missing `wifi_ssid`, the device opens the
-open hotspot `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open
-`http://192.168.4.1/` (other paths redirect there). The page scans WLANs and
-saves the SSID and password to NVS. The Paperboy URL comes from the `url`
-command; the device web UI follows in #765.
+Provisioning uses the captive portal, Improv Serial over USB or UART0, the
+device web UI and a UART0 line CLI fallback. In the setup window with missing
+`wifi_ssid`, the device opens the open hotspot `paperboy-<last three MAC bytes>`
+in lowercase hex. Join it and open `http://192.168.4.1/` (other paths redirect
+there). The page scans WLANs, saves the SSID and password and edits the
+Paperboy URL. The `url` command stays as a serial fallback. New Wi-Fi
+credentials clear the cached BSSID and channel.
 
 Open the UART0 monitor at 115200 baud for the serial paths and type one
 command per line:
@@ -170,12 +171,13 @@ same MAC after pairing if needed.
 When Wi-Fi or the URL is missing, the panel shows the setup screen with the
 hotspot name, address, MAC, current settings and commands. The firmware stays
 awake for 15 minutes and polls the portal and UART0. After that it shows
-`Retrying in 5 minutes` and wakes every five minutes. Each wake keeps the
-portal and serial open for one minute. A new setup reason starts the fast
-window again. An unchanged setup text does not repaint.
+`Retrying in 5 minutes` and wakes every five minutes. A missing-configuration
+five-minute wake keeps the portal and serial open for one minute. A new setup
+reason starts the fast window again. An unchanged setup text does not repaint.
 During registration the panel shows the pairing code from `403`. The register
-repeats every 15 seconds for 15 minutes, then the same five-minute retry
-applies. A power-on wake stays awake for 3 minutes after boot for the web UI.
+repeats every 15 seconds for 15 minutes. After that each five-minute wake sends
+one register attempt and then sleeps. A power-on wake stays awake for 3 minutes
+after boot for the web UI.
 Each local button, touch, serial command or web request keeps the device awake
 for 120 seconds after the last input. The HTTP server stops before deep sleep.
 A configured device that cannot connect to Wi-Fi logs a warning note. The same

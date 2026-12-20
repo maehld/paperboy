@@ -39,6 +39,8 @@ std::atomic<bool> g_connected {false};
 bool g_portal_active = false;
 bool g_sntp_started = false;
 std::string g_ip;
+std::string g_connected_ssid;
+std::string g_connected_pass;
 
 struct CaptureCtx {
   char *data;
@@ -66,12 +68,26 @@ esp_err_t http_event_handler(esp_http_client_event_t *evt) {
   return ESP_OK;
 }
 
+void mark_station_disconnected() {
+  g_connected = false;
+  std::lock_guard<std::mutex> lock(g_state_mutex);
+  g_ip.clear();
+  g_connected_ssid.clear();
+  g_connected_pass.clear();
+}
+
+bool station_credentials_match(const Provision &prov) {
+  std::lock_guard<std::mutex> lock(g_state_mutex);
+  return g_connected_ssid == prov.wifi_ssid && g_connected_pass == prov.wifi_pass;
+}
+
 void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   (void) arg;
   if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
     xEventGroupSetBits(g_events, BIT_STARTED);
-  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-    g_connected = false;
+  } else if (event_base == WIFI_EVENT &&
+             (event_id == WIFI_EVENT_STA_DISCONNECTED || event_id == WIFI_EVENT_STA_STOP)) {
+    mark_station_disconnected();
     xEventGroupSetBits(g_events, BIT_DISCONNECTED);
   } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_SCAN_DONE) {
     xEventGroupSetBits(g_events, BIT_SCAN_DONE);
@@ -210,7 +226,7 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
     return false;
   }
   if (g_connected) {
-    if (!force_reconnect) {
+    if (!force_reconnect && station_credentials_match(prov)) {
       return true;
     }
     g_connected = false;
@@ -219,6 +235,10 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
   }
   if (force_reconnect) {
     fast_reconnect = false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_ip.clear();
   }
   const uint32_t start = pb_millis();
   wifi_config_t cfg;
@@ -248,6 +268,11 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(50));
     xEventGroupClearBits(g_events, BIT_GOT_IP | BIT_DISCONNECTED);
+    {
+      std::lock_guard<std::mutex> lock(g_state_mutex);
+      g_connected_ssid = prov.wifi_ssid;
+      g_connected_pass = prov.wifi_pass;
+    }
     err = esp_wifi_connect();
     if (err != ESP_OK && err != ESP_ERR_WIFI_STATE) {
       ESP_LOGW(TAG, "Wi-Fi connect failed: %s", esp_err_to_name(err));
@@ -279,7 +304,7 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(100));
   }
-  g_connected = false;
+  mark_station_disconnected();
   return false;
 }
 
@@ -294,6 +319,25 @@ bool net_force_connect(const Provision &prov, uint32_t timeout_ms) {
 }
 
 bool net_connected() { return g_connected; }
+
+bool net_uses(const Provision &prov) {
+  return g_connected && station_credentials_match(prov);
+}
+
+void net_disconnect_station() {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
+  if (!g_initialized) {
+    return;
+  }
+  esp_wifi_disconnect();
+  wifi_config_t empty_cfg = {};
+  const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &empty_cfg);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi station config clear failed: %s", esp_err_to_name(err));
+  }
+  pb_wifi_cache_clear();
+  mark_station_disconnected();
+}
 
 bool net_portal_start(const std::string &ssid) {
   std::lock_guard<std::mutex> lock(g_scan_mutex);

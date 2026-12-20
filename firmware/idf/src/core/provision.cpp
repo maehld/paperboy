@@ -48,7 +48,7 @@ bool nvs_read(const char *key, std::string &out) {
   }
   size_t len = 0;
   esp_err_t err = nvs_get_str(handle, key, nullptr, &len);
-  if (err == ESP_OK && len > 0 && len <= MAX_VALUE) {
+  if (err == ESP_OK && len > 0 && len <= MAX_VALUE + 1) {
     char buf[MAX_VALUE + 1] = {};
     err = nvs_get_str(handle, key, buf, &len);
     if (err == ESP_OK) {
@@ -60,6 +60,10 @@ bool nvs_read(const char *key, std::string &out) {
 }
 
 bool nvs_write(const char *key, const std::string &value) {
+  if (value.size() > MAX_VALUE) {
+    ESP_LOGW(TAG, "saving %s failed: value too long", key);
+    return false;
+  }
   nvs_handle_t handle;
   esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
   if (err != ESP_OK) {
@@ -185,7 +189,11 @@ bool handle_line(const std::string &raw) {
       fflush(stdout);
       return false;
     }
-    provision_set_wifi(ssid, pass);
+    if (!provision_set_wifi(ssid, pass)) {
+      printf("saving wifi failed\n");
+      fflush(stdout);
+      return false;
+    }
     printf("saved wifi %s\n", ssid.c_str());
     fflush(stdout);
     return true;
@@ -197,7 +205,11 @@ bool handle_line(const std::string &raw) {
       fflush(stdout);
       return false;
     }
-    provision_set_url(url);
+    if (!provision_set_url(url)) {
+      printf("saving url failed\n");
+      fflush(stdout);
+      return false;
+    }
     printf("saved url %s\n", url.c_str());
     fflush(stdout);
     return true;
@@ -266,34 +278,46 @@ Provision provision_get() {
   return g_prov;
 }
 
-void provision_set_wifi(const std::string &ssid, const std::string &password) {
+bool provision_set_wifi(const std::string &ssid, const std::string &password, bool notify) {
   g_last_activity_ms.store(pb_millis());
-  bool changed = false;
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
-    changed = g_prov.wifi_ssid != ssid || g_prov.wifi_pass != password;
+    const bool ssid_saved = nvs_write("wifi_ssid", ssid);
+    const bool pass_saved = nvs_write("wifi_pass", password);
+    if (!ssid_saved || !pass_saved) {
+      return false;
+    }
+    const bool changed = g_prov.wifi_ssid != ssid || g_prov.wifi_pass != password;
     g_prov.wifi_ssid = ssid;
     g_prov.wifi_pass = password;
+    if (changed) {
+      pb_wifi_cache_clear();
+    }
   }
-  if (changed) {
-    pb_wifi_cache_clear();
+  if (notify) {
+    provision_notify_changed();
   }
-  nvs_write("wifi_ssid", ssid);
-  nvs_write("wifi_pass", password);
-  g_config_changed.store(true);
+  return true;
 }
 
-void provision_clear_wifi() { provision_set_wifi("", ""); }
+bool provision_clear_wifi(bool notify) { return provision_set_wifi("", "", notify); }
 
-void provision_set_url(const std::string &url) {
+bool provision_set_url(const std::string &url, bool notify) {
   g_last_activity_ms.store(pb_millis());
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
+    if (!nvs_write("url", url)) {
+      return false;
+    }
     g_prov.url = url;
   }
-  nvs_write("url", url);
-  g_config_changed.store(true);
+  if (notify) {
+    provision_notify_changed();
+  }
+  return true;
 }
+
+void provision_notify_changed() { g_config_changed.store(true); }
 
 bool provision_poll() {
   if (!g_uart_ready) {
