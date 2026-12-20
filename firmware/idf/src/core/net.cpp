@@ -1,6 +1,7 @@
 #include "net.h"
 
 #include <cstdio>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -30,10 +31,11 @@ constexpr int BIT_SCAN_DONE = BIT3;
 
 EventGroupHandle_t g_events = nullptr;
 std::mutex g_scan_mutex;
+std::mutex g_state_mutex;
 esp_netif_t *g_netif = nullptr;
 esp_netif_t *g_ap_netif = nullptr;
 bool g_initialized = false;
-bool g_connected = false;
+std::atomic<bool> g_connected {false};
 bool g_portal_active = false;
 bool g_sntp_started = false;
 std::string g_ip;
@@ -77,7 +79,10 @@ void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id
     auto *event = static_cast<ip_event_got_ip_t *>(event_data);
     char ip[16];
     esp_ip4addr_ntoa(&event->ip_info.ip, ip, sizeof(ip));
-    g_ip = ip;
+    {
+      std::lock_guard<std::mutex> lock(g_state_mutex);
+      g_ip = ip;
+    }
     g_connected = true;
     xEventGroupSetBits(g_events, BIT_GOT_IP);
   }
@@ -291,6 +296,7 @@ bool net_force_connect(const Provision &prov, uint32_t timeout_ms) {
 bool net_connected() { return g_connected; }
 
 bool net_portal_start(const std::string &ssid) {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
   if (g_portal_active) {
     return true;
   }
@@ -347,6 +353,7 @@ bool net_portal_start(const std::string &ssid) {
 }
 
 void net_portal_stop() {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
   if (!g_portal_active) {
     return;
   }
@@ -458,6 +465,7 @@ std::string net_ip() {
       return std::string(ip);
     }
   }
+  std::lock_guard<std::mutex> lock(g_state_mutex);
   return g_ip;
 }
 

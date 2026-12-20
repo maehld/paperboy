@@ -10,6 +10,7 @@ idf_component_register(
         "core/proto.cpp"
         "core/provision.cpp"
         "core/qoi.cpp"
+        "core/web.cpp"
         "boards/sticky/board.cpp"
         "boards/sticky/panel.cpp"
         "boards/sticky/sensors.cpp"

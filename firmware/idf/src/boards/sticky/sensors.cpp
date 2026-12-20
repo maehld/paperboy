@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
 
 #include <driver/i2c_master.h>
 #include <esp_log.h>
@@ -21,6 +22,7 @@ constexpr uint8_t SHT40_ADDR = 0x44;
 i2c_master_bus_handle_t g_bus = nullptr;
 i2c_master_dev_handle_t g_bq = nullptr;
 i2c_master_dev_handle_t g_sht = nullptr;
+std::mutex g_sensor_mutex;
 
 i2c_master_dev_handle_t add_device(uint8_t address) {
   i2c_device_config_t cfg = {};
@@ -78,6 +80,7 @@ void sensors_init() {
 }
 
 PbBattery sensors_read_battery() {
+  std::lock_guard<std::mutex> lock(g_sensor_mutex);
   PbBattery b;
   b.charging = board_charging_state();
   if (g_bq == nullptr) {
@@ -107,6 +110,7 @@ PbBattery sensors_read_battery() {
 }
 
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
+  std::lock_guard<std::mutex> lock(g_sensor_mutex);
   temperature_c = NAN;
   humidity_percent = NAN;
   if (g_sht == nullptr) {

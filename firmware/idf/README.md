@@ -22,7 +22,8 @@ measurements that led to this firmware family.
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
 | `src/core/net.*` | Wi-Fi station, SNTP, HTTP client and TLS verification |
 | `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
-| `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>`, DNS hijack and HTTP form |
+| `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
+| `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
 | `src/core/ota.*` | Firmware offers, A/B slots, MD5 and ESP image validation, rollback |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
@@ -38,8 +39,8 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 4,930 lines in the shared core, image layer and interfaces
-against 991 lines in its board layer. This keeps 83 % of the Sticky source in
+The Sticky port has 5,417 lines in the shared core, image layer and interfaces
+against 995 lines in its board layer. This keeps 84 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
 
@@ -174,12 +175,33 @@ portal and serial open for one minute. A new setup reason starts the fast
 window again. An unchanged setup text does not repaint.
 During registration the panel shows the pairing code from `403`. The register
 repeats every 15 seconds for 15 minutes, then the same five-minute retry
-applies. A power-on wake stays awake for 3 minutes after the paint for changes.
+applies. A power-on wake stays awake for 3 minutes after boot for the web UI.
+Each local button, touch, serial command or web request keeps the device awake
+for 120 seconds after the last input. The HTTP server stops before deep sleep.
 A configured device that cannot connect to Wi-Fi logs a warning note. The same
 happens without an HTTPS clock. The device keeps the current page on the panel.
 It shows the diagnostic text only when no page was ever shown. It then puts the
 panel to sleep and enters deep sleep for `refresh_s`. It retries on the next
 wake instead of staying awake.
+
+## Device web UI
+
+The shared HTTP server on port 80 serves the captive page in AP mode and the
+device UI on the station network. Open `http://<device-ip>/`.
+
+- **Paperboy URL:** validates an `http://` or `https://` URL, saves it to NVS
+  and starts a cycle at once when the device is connected and idle.
+- **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
+  hotspot.
+- **Diagnostics:** shows firmware version, hardware, MAC, IP, Wi-Fi SSID and
+  RSSI, battery, room readings, pairing code if present, boot reason and the
+  log ring.
+- The UI shows no device key, no Wi-Fi password and no upload or OTA route.
+  Rotation, power and refresh stay server-driven.
+
+With Wi-Fi configured and the URL missing, the device connects and the setup
+screen shows the web address `http://<ip>/`. The setup screen updates after a
+URL change.
 
 ## Cycle
 
@@ -237,13 +259,15 @@ wake instead of staying awake.
     unchanged cycle); `blink` is a no-op because the Sticky has no user LED.
     Input arriving during paint is queued in RTC memory and synced after a 150
     ms settle.
-11. **Listen and sleep** — after paint a power-on wake stays awake for 3
-    minutes for changes. Other wakes stay awake for `listen_s` and poll
-    touch/buttons/serial. A battery device then puts the panel to sleep, holds
-    the rails/pins, arms EXT1 on GPIO4/5/6 and deep-sleeps for `refresh_s` (or
-    the one-shot `wake.after_s`). A mains device with `sleep: false` stays awake
-    with Wi-Fi and syncs again after `refresh_s`. The next wake reports `timer`,
-    `button`, `powercycle` or the stored one-shot reason.
+11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
+    for the web UI. Any local input or web request keeps the device awake for
+    120 seconds after the last activity. Other wakes still wait for `listen_s`
+    and poll touch, buttons and serial. The HTTP server stops before deep sleep.
+    A battery device then puts the panel to sleep, holds the rails/pins, arms
+    EXT1 on GPIO4/5/6 and deep-sleeps for `refresh_s` (or the one-shot
+    `wake.after_s`). A mains device with `sleep: false` stays awake with Wi-Fi
+    and syncs again after `refresh_s`. The next wake reports `timer`, `button`,
+    `powercycle` or the stored one-shot reason.
 
 Timing lines have the ESPHome format:
 
@@ -395,9 +419,10 @@ power-cycle to repeat.
 
 ## Limitations and open work
 
-- No web UI, device settings UI or diagnostic pages beyond the provisioning
-  portal and setup screen (#765 Step 2).
-- The captive portal and Improv Serial path build but have not run on hardware.
+- The device UI has no Wi-Fi edit form beyond forget; new credentials come
+  from the setup hotspot or serial paths.
+- The captive portal, Improv and device web UI build but have not run on
+  hardware.
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911
   runs at 400 kHz on I2C0; long-term reliability needs hardware verification
   (#769).

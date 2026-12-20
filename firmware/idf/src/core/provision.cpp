@@ -22,6 +22,7 @@ constexpr size_t MAX_VALUE = 200;
 Provision g_prov;
 std::mutex g_prov_lock;
 std::atomic<bool> g_config_changed {false};
+std::atomic<uint32_t> g_last_activity_ms {0};
 char g_line[256];
 size_t g_line_len = 0;
 bool g_uart_ready = false;
@@ -266,6 +267,7 @@ Provision provision_get() {
 }
 
 void provision_set_wifi(const std::string &ssid, const std::string &password) {
+  g_last_activity_ms.store(pb_millis());
   bool changed = false;
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
@@ -281,7 +283,10 @@ void provision_set_wifi(const std::string &ssid, const std::string &password) {
   g_config_changed.store(true);
 }
 
+void provision_clear_wifi() { provision_set_wifi("", ""); }
+
 void provision_set_url(const std::string &url) {
+  g_last_activity_ms.store(pb_millis());
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
     g_prov.url = url;
@@ -295,8 +300,10 @@ bool provision_poll() {
     return false;
   }
   bool changed = false;
+  bool read_any = false;
   uint8_t c = 0;
   while (uart_read_bytes(UART_NUM_0, &c, 1, 0) == 1) {
+    read_any = true;
     std::string cli_out;
     bool improvised = false;
     const bool consumed = improv_feed_byte(c, g_line_len == 0, cli_out, improvised);
@@ -312,11 +319,16 @@ bool provision_poll() {
       feed_cli_byte(c, changed);
     }
   }
+  if (read_any) {
+    g_last_activity_ms.store(pb_millis());
+  }
   if (g_config_changed.exchange(false)) {
     changed = true;
   }
   return changed;
 }
+
+uint32_t provision_last_activity_ms() { return g_last_activity_ms.load(); }
 
 bool provision_set_key(const std::string &key) {
   {

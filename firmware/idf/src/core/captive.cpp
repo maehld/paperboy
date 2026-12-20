@@ -1,12 +1,12 @@
+// Captive portal support: provisioning SoftAP paperboy-<mac suffix> and DNS
+// hijack. The shared HTTP server serves the portal page while g_active is set.
 #include "captive.h"
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <vector>
 
-#include <esp_http_server.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -15,194 +15,18 @@
 
 #include "net.h"
 #include "proto.h"
-#include "provision.h"
 
 namespace {
 
 constexpr const char *TAG = "captive";
 constexpr uint16_t DNS_PORT = 53;
-constexpr size_t MAX_FORM = 512;
-constexpr uint32_t HTTP_BODY_TIMEOUT_MS = 5000U;
 
-httpd_handle_t g_server = nullptr;
 TaskHandle_t g_dns_task = nullptr;
 SemaphoreHandle_t g_dns_wake = nullptr;
 SemaphoreHandle_t g_dns_done = nullptr;
 std::atomic<bool> g_dns_stop {false};
 bool g_dns_running = false;
-bool g_active = false;
-
-std::string html_escape(const std::string &in) {
-  std::string out;
-  out.reserve(in.size() + 16);
-  for (char c : in) {
-    switch (c) {
-      case '&':
-        out += "&amp;";
-        break;
-      case '<':
-        out += "&lt;";
-        break;
-      case '>':
-        out += "&gt;";
-        break;
-      case '"':
-        out += "&quot;";
-        break;
-      case '\'':
-        out += "&#39;";
-        break;
-      default:
-        out += c;
-        break;
-    }
-  }
-  return out;
-}
-
-int hex_value(char c) {
-  if (c >= '0' && c <= '9') {
-    return c - '0';
-  }
-  if (c >= 'a' && c <= 'f') {
-    return c - 'a' + 10;
-  }
-  if (c >= 'A' && c <= 'F') {
-    return c - 'A' + 10;
-  }
-  return -1;
-}
-
-std::string url_decode(const std::string &in) {
-  std::string out;
-  out.reserve(in.size());
-  for (size_t i = 0; i < in.size(); i++) {
-    const char c = in[i];
-    if (c == '+') {
-      out += ' ';
-    } else if (c == '%' && i + 2 < in.size()) {
-      const int hi = hex_value(in[i + 1]);
-      const int lo = hex_value(in[i + 2]);
-      if (hi >= 0 && lo >= 0) {
-        out += static_cast<char>((hi << 4) | lo);
-        i += 2;
-      } else {
-        out += c;
-      }
-    } else {
-      out += c;
-    }
-  }
-  return out;
-}
-
-bool form_field(const std::string &body, const std::string &key, std::string &out) {
-  out.clear();
-  size_t pos = 0;
-  while (pos <= body.size()) {
-    size_t amp = body.find('&', pos);
-    if (amp == std::string::npos) {
-      amp = body.size();
-    }
-    const std::string pair = body.substr(pos, amp - pos);
-    const size_t eq = pair.find('=');
-    const std::string name = url_decode(eq == std::string::npos ? pair : pair.substr(0, eq));
-    if (name == key) {
-      out = url_decode(eq == std::string::npos ? std::string() : pair.substr(eq + 1));
-      return true;
-    }
-    pos = amp + 1;
-  }
-  return false;
-}
-
-std::string portal_page() {
-  std::string html =
-      "<!doctype html><html><head><meta charset=\"utf-8\">"
-      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-      "<title>Paperboy setup</title><style>"
-      "body{font-family:sans-serif;margin:1.5rem;max-width:28rem}"
-      "label{display:block;margin:.8rem 0}input,select{width:100%;padding:.5rem;font-size:1rem}"
-      "button{padding:.6rem 1.2rem;font-size:1rem}"
-      "</style></head><body><h1>Paperboy setup</h1>";
-  html += "<p>Device " + html_escape(captive_ssid()) + " (" + html_escape(pb_mac_pretty()) + ")</p>";
-  html += "<form method=\"post\" action=\"/save\">"
-          "<label>Wi-Fi network<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required></label>";
-  const std::vector<NetScanEntry> networks = net_scan_wifi();
-  if (!networks.empty()) {
-    html += "<datalist id=\"networks\">";
-    for (const auto &entry : networks) {
-      html += "<option value=\"" + html_escape(entry.ssid) + "\">";
-      if (entry.auth) {
-        html += " (secured)";
-      }
-      html += "</option>";
-    }
-    html += "</datalist>";
-  }
-  html += "<label>Password<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
-          "<button type=\"submit\">Save and connect</button></form></body></html>";
-  return html;
-}
-
-esp_err_t root_handler(httpd_req_t *req) {
-  const std::string html = portal_page();
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  return httpd_resp_send(req, html.c_str(), html.size());
-}
-
-esp_err_t save_handler(httpd_req_t *req) {
-  if (req->content_len == 0 || req->content_len > MAX_FORM) {
-    httpd_resp_set_status(req, "413 Payload Too Large");
-    return httpd_resp_send(req, "Form too large", HTTPD_RESP_USE_STRLEN);
-  }
-  char buf[MAX_FORM + 1] = {};
-  size_t received = 0;
-  const uint32_t read_start = pb_millis();
-  while (received < req->content_len) {
-    if (pb_millis() - read_start >= HTTP_BODY_TIMEOUT_MS) {
-      httpd_resp_set_status(req, "408 Request Timeout");
-      return httpd_resp_send(req, "Request timeout", HTTPD_RESP_USE_STRLEN);
-    }
-    const int n = httpd_req_recv(req, buf + received, req->content_len - received);
-    if (n == HTTPD_SOCK_ERR_TIMEOUT) {
-      continue;
-    }
-    if (n <= 0) {
-      httpd_resp_set_status(req, "400 Bad Request");
-      return httpd_resp_send(req, "Bad request", HTTPD_RESP_USE_STRLEN);
-    }
-    received += static_cast<size_t>(n);
-  }
-  buf[received] = 0;
-  const std::string body(buf, received);
-  std::string ssid;
-  std::string password;
-  if (!form_field(body, "ssid", ssid) || !form_field(body, "password", password) || ssid.empty() ||
-      ssid.size() > 32 || password.size() > 64) {
-    httpd_resp_set_status(req, "400 Bad Request");
-    return httpd_resp_send(req, "SSID or password is invalid", HTTPD_RESP_USE_STRLEN);
-  }
-  const std::string html =
-      "<!doctype html><html><head><meta charset=\"utf-8\">"
-      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-      "<title>Paperboy setup</title></head><body><h1>Saved</h1>"
-      "<p>Paperboy connects to " +
-      html_escape(ssid) + " and retries the device setup.</p></body></html>";
-  httpd_resp_set_type(req, "text/html; charset=utf-8");
-  const esp_err_t err = httpd_resp_send(req, html.c_str(), html.size());
-  ESP_LOGI(TAG, "captive portal saved Wi-Fi %s", ssid.c_str());
-  provision_set_wifi(ssid, password);
-  return err;
-}
-
-esp_err_t redirect_handler(httpd_req_t *req) {
-  const std::string location = "http://" + net_portal_ip() + "/";
-  httpd_resp_set_status(req, "302 Found");
-  httpd_resp_set_hdr(req, "Location", location.c_str());
-  return httpd_resp_send(req, nullptr, 0);
-}
+std::atomic<bool> g_active {false};
 
 void dns_task(void *) {
   for (;;) {
@@ -352,10 +176,10 @@ void stop_dns() {
 
 std::string captive_ssid() { return std::string("paperboy-") + pb_mac_suffix(); }
 
-bool captive_active() { return g_active; }
+bool captive_active() { return g_active.load(); }
 
 void captive_start() {
-  if (g_active) {
+  if (g_active.load()) {
     return;
   }
   const std::string ssid = captive_ssid();
@@ -363,44 +187,19 @@ void captive_start() {
     ESP_LOGW(TAG, "cannot start provisioning AP");
     return;
   }
-
   if (!start_dns()) {
     net_portal_stop();
     return;
   }
-
-  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.server_port = 80;
-  config.stack_size = 8192;
-  config.lru_purge_enable = true;
-  config.max_uri_handlers = 8;
-  config.uri_match_fn = httpd_uri_match_wildcard;
-  if (httpd_start(&g_server, &config) != ESP_OK) {
-    ESP_LOGW(TAG, "HTTP portal server start failed");
-    g_server = nullptr;
-    stop_dns();
-    net_portal_stop();
-    return;
-  }
-  const httpd_uri_t root_uri = {"/", HTTP_GET, root_handler, nullptr};
-  const httpd_uri_t save_uri = {"/save", HTTP_POST, save_handler, nullptr};
-  const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
-  httpd_register_uri_handler(g_server, &root_uri);
-  httpd_register_uri_handler(g_server, &save_uri);
-  httpd_register_uri_handler(g_server, &redirect_uri);
-  g_active = true;
-  ESP_LOGI(TAG, "captive portal at http://%s/ on %s", net_portal_ip().c_str(), ssid.c_str());
+  g_active.store(true);
+  ESP_LOGI(TAG, "captive portal AP started: %s at %s", ssid.c_str(), net_portal_ip().c_str());
 }
 
 void captive_stop() {
-  if (!g_active && g_server == nullptr && !g_dns_running) {
+  if (!g_active.load() && !g_dns_running) {
     return;
   }
-  g_active = false;
-  if (g_server != nullptr) {
-    httpd_stop(g_server);
-    g_server = nullptr;
-  }
+  g_active.store(false);
   stop_dns();
   net_portal_stop();
   ESP_LOGI(TAG, "captive portal stopped");

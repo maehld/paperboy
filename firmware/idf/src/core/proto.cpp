@@ -76,6 +76,7 @@ RTC_DATA_ATTR static uint32_t pb_rtc_magic;
 static bool s_nvs_ok = false;
 static int s_rotation = 0;
 static uint32_t s_time_last = 0;
+static char s_pair_code[16] = {};
 static SemaphoreHandle_t s_lock = nullptr;
 
 struct PbLock {
@@ -358,6 +359,23 @@ void pb_time(const char *step) {
   s_time_last = now;
 }
 
+std::vector<PbLogEntry> pb_log_entries() {
+  PbLock lock;
+  std::vector<PbLogEntry> out;
+  out.reserve(pb_rtc.log_count);
+  for (size_t i = 0; i < pb_rtc.log_count; i++) {
+    const size_t index = (pb_rtc.log_head + PB_LOG_LINES - 1 - i) % PB_LOG_LINES;
+    const PbLogLine &line = pb_rtc.log_lines[index];
+    PbLogEntry entry;
+    entry.id = line.id;
+    entry.time = line.time;
+    entry.level = line.level;
+    entry.message.assign(line.message);
+    out.push_back(entry);
+  }
+  return out;
+}
+
 bool pb_has_events() {
   PbLock lock;
   return pb_rtc.event_queue[0] != 0;
@@ -471,6 +489,17 @@ void pb_clear_setup() {
   pb_rtc.setup_reason[0] = 0;
   pb_rtc.setup_slow = 0;
   pb_rtc.setup_shown_hash = 0;
+}
+
+void pb_set_pair_code(const std::string &code) {
+  PbLock lock;
+  std::strncpy(s_pair_code, code.c_str(), sizeof(s_pair_code) - 1);
+  s_pair_code[sizeof(s_pair_code) - 1] = 0;
+}
+
+std::string pb_pair_code() {
+  PbLock lock;
+  return std::string(s_pair_code);
 }
 
 std::string pb_take_reason(const std::string &fallback) {
@@ -776,6 +805,7 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
 }
 
 bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel) {
+  PbLock lock;
   if (!pb_rtc.wifi_fast_valid) {
     return false;
   }
@@ -785,12 +815,16 @@ bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel) {
 }
 
 void pb_wifi_cache_set(const uint8_t bssid[6], uint8_t channel) {
+  PbLock lock;
   std::memcpy(pb_rtc.wifi_bssid, bssid, 6);
   pb_rtc.wifi_channel = channel;
   pb_rtc.wifi_fast_valid = 1;
 }
 
-void pb_wifi_cache_clear() { pb_rtc.wifi_fast_valid = 0; }
+void pb_wifi_cache_clear() {
+  PbLock lock;
+  pb_rtc.wifi_fast_valid = 0;
+}
 
 bool pending_ota_read(std::string &out) {
   out.clear();
