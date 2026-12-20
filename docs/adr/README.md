@@ -9,7 +9,7 @@ Every important decision is recorded here as a short ADR (format after Michael N
 
 An ADR records **why** a decision was made and what it replaced. It does not describe the system as it is today. For that, read the design documents under [`../design/`](../design/README.md); each section below names the document that carries its decisions.
 
-**Origin:** Paperboy grew out of the display service of [SolarAI](https://github.com/maehld/solarai). ADRs 0012–0031 are copies from SolarAI under their original numbers, so that cross references stay valid; "SolarAI", `displayd` and "display service" in them mean the state of that time. [ADR 0030](0030-englisch-fuer-logs-kommentare-commits.md) and [0031](0031-everything-in-english.md) apply to both repositories. New Paperboy ADRs start at 0032 and are English ([ADR 0031](0031-everything-in-english.md)), while 0012–0030 stay German. The numbers 0021–0023 exist only in SolarAI; 0052 was never written.
+**Origin:** Paperboy grew out of the display service of [SolarAI](https://github.com/maehld/solarai). ADRs 0012–0031 are copies from SolarAI under their original numbers, so that cross references stay valid. "SolarAI", `displayd` and "display service" in them mean the state of that time. [ADR 0030](0030-englisch-fuer-logs-kommentare-commits.md) and [0031](0031-everything-in-english.md) apply to both repositories. New Paperboy ADRs start at 0032 and are English ([ADR 0031](0031-everything-in-english.md)), while 0012–0030 stay German. The numbers 0021–0023 exist only in SolarAI; 0052 was never written.
 
 ## Origin and repository
 
@@ -101,11 +101,11 @@ Registration, sync, state and what a device receives. See [`03-devices.md`](../d
 | [0020](0020-akkuwarnung-trmnl.md) | Akkuwarnung für TRMNL-Geräte | Akzeptiert; the warning texts of its points 2 and 3 amended by [ADR-0184](0184-the-battery-warning-names-the-remaining-runtime.md) |
 | [0027](0027-textdisplays-und-http-geraete.md) | Textdisplays und einfache HTTP-Geräte | Akzeptiert; Textvorlagen umgesetzt mit [ADR-0044](0044-text-displays-on-the-device-api.md), `text-http` abgelöst durch [ADR-0044](0044-text-displays-on-the-device-api.md), `image-http` abgelöst durch [ADR-0042](0042-device-protocol.md) |
 | [0039](0039-device-status.md) | Device status in the devices API | Accepted, implemented |
-| [0042](0042-device-protocol.md) | Paperboy device protocol | Accepted, implemented |
-| [0043](0043-firmware-distribution.md) | Firmware distribution through Paperboy | Accepted, implemented |
+| [0042](0042-device-protocol.md) | Paperboy device protocol | Accepted, implemented; amended by [ADR-0232](0232-own-idf-firmware-family.md) for the firmware-family marker |
+| [0043](0043-firmware-distribution.md) | Firmware distribution through Paperboy | Accepted, implemented; amended by [ADR-0232](0232-own-idf-firmware-family.md) for the own firmware family, its version line and signed OTA |
 | [0044](0044-text-displays-on-the-device-api.md) | Text displays on the device API | Accepted, implemented (firmware not yet flashed); poll interval and 304 amended by [ADR-0045](0045-text-poll-interval-from-the-plan.md); text templates superseded by [ADR-0049](0049-plugin-widgets.md) |
 | [0045](0045-text-poll-interval-from-the-plan.md) | Text display poll interval from the plan | Accepted, implemented |
-| [0051](0051-power-source-refresh-policy.md) | Refresh policy by power source | Accepted, implemented (firmware not yet flashed) |
+| [0051](0051-power-source-refresh-policy.md) | Refresh policy by power source | Accepted, implemented (firmware not yet flashed); amended by [ADR-0232](0232-own-idf-firmware-family.md) for the own firmware family |
 | [0064](0064-device-protocol-v4.md) | Device protocol v4 – event identities and explicit wake reasons | Accepted, implemented; the reset of point 1 amended by [ADR-0211](0211-a-device-session-identifies-a-restarted-event-counter.md) |
 | [0072](0072-pages-as-qoi.md) | Pages as QOI for the firmware | Accepted, implemented |
 | [0080](0080-device-state-per-mac.md) | Device state in a file per MAC | Accepted, implemented; supersedes the `devices.json` layout of [ADR-0037](0037-instance-directory-layout.md) and the state move of [ADR-0079](0079-rename-config-items.md) |
@@ -142,11 +142,12 @@ The hardware side: what a panel can do and how the firmware talks to it. See [`0
 | [0015](0015-tastenbedienung-per-schalter.md) | Tastenbedienung nur per Schalter | Teilweise abgelöst durch [ADR-0017](0017-display-service-trmnl.md) und [ADR-0018](0018-opendisplay-im-display-service.md) |
 | [0016](0016-opendisplay-bluetooth.md) | OpenDisplay per Bluetooth über tinygo.org/x/bluetooth | Abgelöst durch [ADR-0119](0119-remove-opendisplay.md) |
 | [0018](0018-opendisplay-im-display-service.md) | OpenDisplay im Display-Service | Abgelöst durch [ADR-0119](0119-remove-opendisplay.md) |
-| [0041](0041-esphome-firmware.md) | Paperboy firmware built on ESPHome | Accepted, implemented (not yet flashed) |
+| [0041](0041-esphome-firmware.md) | Paperboy firmware built on ESPHome | Superseded by [ADR-0232](0232-own-idf-firmware-family.md) |
 | [0086](0086-four-gray-levels-on-the-e1001.md) | Four gray levels on the E1001 | Accepted, implemented; supersedes the dithered grays of [ADR-0041](0041-esphome-firmware.md) for that hardware; the panel settings moved to the device in [ADR-0087](0087-panel-settings-live-on-the-device.md) |
 | [0087](0087-panel-settings-live-on-the-device.md) | Panel settings live on the device | Accepted, implemented; amends the substitution decision of [ADR-0086](0086-four-gray-levels-on-the-e1001.md) |
 | [0105](0105-sixteen-gray-levels.md) | Sixteen gray levels on the panel | Accepted, implemented; replaces the `gray` bool of display types with `levels`, accepts `levels` 16 in the plugin protocol and keeps the 512 KiB QOI limit of [ADR-0088](0088-pages-that-do-not-fit-the-buffer.md), which follows the firmware buffer; its dither alternative amended by [ADR-0221](0221-one-shared-dither-for-photographs.md) |
 | [0108](0108-verify-the-tls-certificate.md) | Verify the TLS certificate in the firmware | Accepted, implemented (firmware not yet flashed); builds on the page key of [ADR-0097](0097-page-downloads-take-the-device-key.md) |
+| [0232](0232-own-idf-firmware-family.md) | An own ESP-IDF firmware family | Accepted, decision only; supersedes [ADR-0041](0041-esphome-firmware.md), amends [ADR-0042](0042-device-protocol.md), [ADR-0043](0043-firmware-distribution.md) and [ADR-0051](0051-power-source-refresh-policy.md), keeps QOI of [ADR-0072](0072-pages-as-qoi.md); implementation follows issues #759, #760 and #765–#771 |
 
 ## Operator UI and editors
 
