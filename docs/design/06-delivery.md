@@ -38,6 +38,8 @@ Only `release.yml` creates a GitHub release. The other workflows build for chang
 | *Docker* | Checks the container image on a pull request without pushing ([ADR 0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md)) |
 | *Release* | Starts from a tag or from the Actions UI, builds the server binaries, calls *Plugins* and *Firmware* for the train, builds and pushes the image for a server release, attaches the assets with `SHA256SUMS`, writes notes per train and sets the newest final server release as GitHub's latest |
 
+The *setup-go* steps key the Go module cache on `server/go.mod`, `plugins/go.mod` and `sdk/go.mod`. The repository root has no `go.mod`; `go.work` binds the three modules (ADR 0146).
+
 A change to `common.yaml` builds `sticky`, `e1001` and `e1003`. A change to `text-common.yaml` builds `lcd2004`. A header change builds all four. A change under `firmware/idf/` builds the affected IDF boards; a shared file builds all boards. The own-family board list is the set of `[env:<board>]` sections in `firmware/idf/platformio.ini` without the `-selftest` suffix. The list currently holds `sticky` only; the E1001 and E1003 ports (#759, #760) add their board directories and environments. A change to `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` or the workflow builds all IDF boards.
 
 Rules for the version stamping:
