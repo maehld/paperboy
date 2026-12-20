@@ -100,42 +100,42 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 		file    string
 		version semver.Version
 	}
-	byHardware := map[string][]image{}
+	type unit struct {
+		hardware string
+		family   string
+	}
+	byUnit := map[unit][]image{}
 	for _, e := range entries {
 		if e.IsDir() {
 			// The old <hardware>/ layout is still read and left alone (ADR 0060).
 			keep[e.Name()] = true
 			continue
 		}
-		hardware, ok := splitFirmwareName(e.Name())
+		info, ok := parseFirmwareFileName(e.Name())
 		if !ok {
 			keep[e.Name()] = true // an ignored name is not ours to delete
 			continue
 		}
-		_, parsed, ok := parseFirmwareName(hardware, e.Name())
-		if !ok {
-			keep[e.Name()] = true
-			continue
-		}
-		byHardware[hardware] = append(byHardware[hardware], image{e.Name(), parsed})
+		u := unit{hardware: info.Hardware, family: info.Family}
+		byUnit[u] = append(byUnit[u], image{e.Name(), info.Ver})
 	}
 	pins := deviceFirmwareVersions(cfg)
 	reported := s.reportedFirmware()
-	for hardware, images := range byHardware {
+	for u, images := range byUnit {
 		for _, img := range images {
 			for _, pin := range pins {
 				if semver.Compare(pin, img.version) == 0 {
 					keep[img.file] = true
 				}
 			}
-			for _, text := range reported[hardware] {
+			for _, text := range reported[firmwareUnitKey(u.hardware, u.family)] {
 				if version, ok := semver.Parse(text); ok && semver.Compare(version, img.version) == 0 {
 					keep[img.file] = true
 				}
 			}
 		}
-		// The image the store picks: the highest of the hardware (ADR 0060).
-		if img, _ := s.firmware.latest(hardware, ""); img != nil {
+		// The image the store picks: the highest of the hardware and family (ADR 0060).
+		if img, _ := s.firmware.latest(u.hardware, u.family, ""); img != nil {
 			keep[img.File] = true
 		}
 		sort.Slice(images, func(i, j int) bool {
@@ -151,8 +151,8 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 }
 
 // reportedFirmware collects the firmware versions the devices report and the
-// ones they are being offered, by hardware type: a device must not lose the
-// image in the middle of an update (ADR 0090).
+// ones they are being offered, by hardware type and family: a device must not
+// lose the image in the middle of an update (ADR 0090, 0232).
 func (s *Server) reportedFirmware() map[string][]string {
 	cfg := s.config()
 	s.mu.Lock()
@@ -163,7 +163,8 @@ func (s *Server) reportedFirmware() map[string][]string {
 		if st == nil || st.Hardware == "" {
 			continue
 		}
-		out[st.Hardware] = append(out[st.Hardware], st.Firmware, st.FirmwareOffered)
+		key := firmwareUnitKey(st.Hardware, deviceFirmwareFamily(*st))
+		out[key] = append(out[key], st.Firmware, st.FirmwareOffered)
 	}
 	return out
 }
@@ -195,10 +196,8 @@ func inventoryVersion(name string) string {
 	if _, version, ok := download.PluginEntry(name); ok {
 		return version
 	}
-	if hardware, ok := splitFirmwareName(name); ok {
-		if version, _, ok := parseFirmwareName(hardware, name); ok {
-			return version
-		}
+	if info, ok := parseFirmwareFileName(name); ok {
+		return info.Version
 	}
 	return ""
 }

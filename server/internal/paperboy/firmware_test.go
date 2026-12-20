@@ -27,22 +27,33 @@ func TestFirmwareVersions(t *testing.T) {
 	if rc, _ := semver.Parse("0.10.0-rc.1"); semver.Compare(rc, a) >= 0 {
 		t.Fatal("0.10.0-rc.1 must be lower than 0.10.0")
 	}
-	for _, name := range []string{"sticky-0.4.0.ota.bin", "e1001-1.0.bin", "sticky-.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old"} {
-		if _, _, ok := parseFirmwareName("sticky", name); ok {
+	for _, name := range []string{"sticky-0.4.0.ota.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old", "sticky-other-v1.0.0.bin", "sticky-idf-v.bin"} {
+		if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, name); ok {
 			t.Fatalf("%s must be rejected", name)
 		}
 	}
 	// The version keeps the v of the tag; the old spelling without it stays valid.
 	for _, name := range []string{"sticky-v0.10.0.bin", "sticky-0.10.0.bin"} {
-		if v, _, ok := parseFirmwareName("sticky", name); !ok || v != "0.10.0" {
-			t.Fatalf("%s: %q %v", name, v, ok)
+		info, ok := parseFirmwareFileName(name)
+		if !ok || info.Hardware != "sticky" || info.Family != firmwareFamilyESPHome || info.Version != "0.10.0" {
+			t.Fatalf("%s: %+v %v", name, info, ok)
 		}
 	}
-	if hw, ok := splitFirmwareName("sticky-v0.10.0.bin"); !ok || hw != "sticky" {
-		t.Fatalf("hardware split: %q %v", hw, ok)
+	// Own firmware images carry the family segment (ADR 0232).
+	for _, name := range []string{"sticky-idf-v0.4.0.bin", "sticky-idf-0.4.0.bin"} {
+		info, ok := parseFirmwareFileName(name)
+		if !ok || info.Hardware != "sticky" || info.Family != firmwareFamilyIDF || info.Version != "0.4.0" {
+			t.Fatalf("%s: %+v %v", name, info, ok)
+		}
 	}
-	if _, ok := splitFirmwareName("notes.txt"); ok {
-		t.Fatal("notes.txt is no image")
+	if v, _, ok := parseFirmwareName("sticky", firmwareFamilyIDF, "sticky-idf-v0.4.0.bin"); !ok || v != "0.4.0" {
+		t.Fatalf("family parse: %q %v", v, ok)
+	}
+	if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, "sticky-idf-v0.4.0.bin"); ok {
+		t.Fatal("an idf image is no ESPHome image")
+	}
+	if info, ok := parseFirmwareFileName("notes.txt"); ok {
+		t.Fatalf("notes.txt is no image: %+v", info)
 	}
 	// A pin names the version with or without the v, a prerelease included.
 	for _, pin := range []string{"v0.10.0", "0.10.0"} {

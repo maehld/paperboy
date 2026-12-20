@@ -69,7 +69,7 @@ config/pages/<page>.<label>.yaml           a layout that the page names for a di
 config/plans/<name>.yaml                   plans
 config/plugins/<name>.yaml                 one plugin: version, timeout, env, config
 bin/plugins/<plugin>[-v<version>]          plugin programs, optional
-bin/firmware/<hardware>-v<version>.bin     firmware images
+bin/firmware/<hardware>-v<version>.bin     ESPHome firmware images; <hardware>-idf-v<version>.bin for own firmware
 state/devices/<MAC>.json                   device state
 state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 0081)
 state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy

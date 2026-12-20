@@ -57,7 +57,7 @@ type downloadStatus struct {
 
 	mu         sync.Mutex
 	pluginsIn  map[string]string // plugin -> installed version
-	firmwareIn map[string]string // hardware -> installed version
+	firmwareIn map[string]string // hardware and family -> installed version
 	update     paperboyUpdate    // what the last hint check learned about Paperboy itself (ADR 0101)
 	notified   string            // version the journal already named, so a check does not repeat it
 }
@@ -701,12 +701,7 @@ func (s *Server) downloadFirmware(ctx context.Context, cfg *Config) error {
 // bundleHas reports whether the bundle carries an image at all.
 func bundleHas(entries []string) bool {
 	for _, entry := range entries {
-		name := filepath.Base(entry)
-		hw, ok := splitFirmwareName(name)
-		if !ok {
-			continue
-		}
-		if _, _, ok := parseFirmwareName(hw, name); ok {
+		if _, ok := parseFirmwareFileName(filepath.Base(entry)); ok {
 			return true
 		}
 	}
@@ -725,24 +720,19 @@ func (s *Server) installFirmwareFiles(ctx context.Context, cfg *Config, c *downl
 	}
 	installed := map[string]string{}
 	names, err := download.Extract(archive, cfg.FirmwareDir, func(name string) bool {
-		hw, ok := splitFirmwareName(name)
-		if !ok {
-			return false
-		}
-		imgVersion, _, ok := parseFirmwareName(hw, name)
-		if !ok {
-			return false
-		}
-		return channelAllowsVersion(channel, imgVersion)
+		info, ok := parseFirmwareFileName(name)
+		return ok && channelAllowsVersion(channel, info.Version)
 	})
 	if err != nil {
 		return err
 	}
 	for _, name := range names {
-		hw, _ := splitFirmwareName(name)
-		imgVersion, _, _ := parseFirmwareName(hw, name)
-		installed[hw] = imgVersion
-		slog.Info("firmware downloaded", "hardware", hw, "version", imgVersion)
+		info, ok := parseFirmwareFileName(name)
+		if !ok {
+			continue
+		}
+		installed[firmwareUnitKey(info.Hardware, info.Family)] = info.Version
+		slog.Info("firmware downloaded", "hardware", info.Hardware, "family", info.Family, "version", info.Version)
 	}
 	s.download.installed(nil, installed)
 	return nil

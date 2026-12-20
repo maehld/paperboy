@@ -22,7 +22,7 @@ installation, nothing installation-specific is compiled in.
 | Step | Request | Notes |
 |---|---|---|
 | Power-on | none | the lockup of the logo and the firmware version in the middle of the panel for 5 s ([ADR 0095](../../docs/adr/0095-the-logo-on-pages-and-devices.md), [0098](../../docs/adr/0098-the-device-shows-the-lockup-and-its-version.md)); a timer or button wake gets no splash, so a page change stays as fast as it is |
-| First contact | `POST /api/device/register` with `mac`, `hardware`, `firmware` | the key is kept in flash; `403` shows "Paperboy does not know this display" with the MAC and the claim route |
+| First contact | `POST /api/device/register` with `mac`, `hardware`, `family: esphome` and `firmware` | the key is kept in flash; `403` shows "Paperboy does not know this display" with the MAC and the claim route |
 | Every wake | `POST /api/device/sync` with `reason`, `events`, `shown`, `battery`, `readings`, `rssi`, `power`, `log` | `401` drops the key, registers again and repeats the sync; a failed request keeps the event queue and is retried up to three times ([ADR 0064](../../docs/adr/0064-device-protocol-v4.md)) |
 | Room sensor | one SHT4x measurement per wake, before the sync | the firmware sends `temperature` and `humidity` in `readings`; a failed read sends no value, so the last one stays ([ADR 0134](../../docs/adr/0134-readings-from-the-device.md)) |
 | No key | `POST /api/device/register` is retried three times as well | without a key and with an unreachable server the device shows the setup screen with its address and the URL it has, instead of sleeping silently |

@@ -3,6 +3,9 @@
 // lives here: the sync body, the event queue and the image bookkeeping.
 #pragma once
 
+// The firmware family marker sent with register and sync (ADR 0232, 0233).
+constexpr const char *PB_FIRMWARE_FAMILY = "esphome";
+
 #include "esphome.h"
 #include <algorithm>
 #include <cmath>
@@ -573,7 +576,8 @@ template<typename Bus> inline bool pb_read_sht4x(Bus *bus, float &temperature, f
 inline std::string pb_sync_body(const std::string &firmware, const std::string &hardware, const std::string &reason,
                                 int rssi, bool partial = false) {
   std::string b = "{\"firmware\":" + pb_json_string(firmware) + ",\"hardware\":" + pb_json_string(hardware) +
-                  ",\"reason\":" + pb_json_string(reason) + ",\"shown\":" + pb_json_string(pb_shown_hash) +
+                  ",\"family\":" + pb_json_string(PB_FIRMWARE_FAMILY) + ",\"reason\":" + pb_json_string(reason) +
+                  ",\"shown\":" + pb_json_string(pb_shown_hash) +
                   ",\"session\":" + std::to_string(pb_session);
   if (partial) {
     b += std::string(",\"partial\":true,\"buffer\":") + (pb_buffer_valid ? "true" : "false");

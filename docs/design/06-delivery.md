@@ -68,7 +68,7 @@ One check builds one client for its train and then:
 1. Reads the release list of the train. The list is cached with its ETag in `cache/releases/<train>/cache.json`, with its archive, so an unchanged answer costs no request and no rate limit ([ADR 0090](../adr/0090-download-cache-and-inventory.md)). A download is staged in `cache/tmp/` and renamed into the train directory when it is complete.
 2. Picks the newest release with a wanted asset. The tag prefix does not matter; the asset names the train. `latest` takes prereleases; `stable` skips them and also refuses a version with a suffix inside a release that is not flagged as a prerelease. A plugin pin bypasses the channel.
 3. Installs the program of a configured plugin that has none as `bin/plugins/<plugin>-v<version>`, and a newer version next to an older downloaded one. An unversioned program and a pin stay.
-4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
+4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-v<version>.bin` or `<hardware>-idf-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md), [ADR 0232](../adr/0232-own-idf-firmware-family.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)).
 5. Verifies each archive against the release's `SHA256SUMS`. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
 One asset may be at most 128 MiB, and one file inside an archive at most 32 MiB. A larger asset fails the check.
@@ -89,7 +89,7 @@ The inventory is never touched automatically. A check keeps one archive per asse
 
 ## Versions and names
 
-`server/internal/semver` parses the versions in program and image names: `1.4`, `1.4.0`, `1.4.0-rc.1`, `1.4.0-beta.3`. Missing parts count as zero, so `1.4` equals `1.4.0`. A final version ranks above every suffix, numeric identifiers compare as numbers, the rest lexically. The package is called `semver` because `paperboy` already has a `version` variable for the stamped build version.
+`server/internal/semver` parses the versions in program and image names: `1.4`, `1.4.0`, `1.4.0-rc.1`, `1.4.0-beta.3`. Missing parts count as zero, so `1.4` equals `1.4.0`. A final version ranks above every suffix, numeric identifiers compare as numbers, the rest lexically. The package is called `semver` because `paperboy` already has a `version` variable for the stamped build version. A firmware image carries an optional `idf-` family segment before the version (`sticky-idf-v0.4.0.bin`, [ADR 0232](../adr/0232-own-idf-firmware-family.md)); ESPHome images keep the old name.
 
 ## Pruning
 
@@ -97,9 +97,9 @@ The maintenance page lists what *Preview* would delete, and the button deletes e
 
 - the resolved program of every plugin,
 - every image a device pins,
-- what a device reports or is offered as firmware,
+- what a device of a hardware type and family reports or is offered as firmware,
 - names without a version,
-- the newest two versions per plugin and hardware type.
+- the newest two versions per plugin, hardware type and firmware family.
 
 ## Decisions
 

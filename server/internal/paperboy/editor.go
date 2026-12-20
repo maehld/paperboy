@@ -981,10 +981,12 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 // hardware exists (ADR 0188).
 func (s *Server) firmwareChoices(f deviceFile) (string, []firmwareChoice) {
 	hardware := ""
+	family := firmwareFamilyESPHome
 	if key, err := deviceStateKey(f.MAC); err == nil {
 		s.mu.Lock()
 		if st := s.state[key]; st != nil {
 			hardware = st.Hardware
+			family = deviceFirmwareFamily(*st)
 		}
 		s.mu.Unlock()
 	}
@@ -992,7 +994,7 @@ func (s *Server) firmwareChoices(f deviceFile) (string, []firmwareChoice) {
 	versions := map[string]semver.Version{}
 	for _, img := range s.firmware.installed() {
 		versions[img.Version] = img.ver
-		if hardware == "" || img.Hardware == hardware {
+		if hardware == "" || (img.Hardware == hardware && img.Family == family) {
 			hasImage[img.Version] = true
 		}
 	}

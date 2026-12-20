@@ -29,6 +29,54 @@ const (
 	swipeRight = "right"
 )
 
+// Firmware families (ADR 0232, 0233). New ESPHome firmware sends family
+// esphome and keeps the old <hardware>-v<version>.bin names. Older ESPHome
+// firmware omits the marker; own firmware sends idf and uses
+// <hardware>-idf-v<version>.bin.
+const (
+	firmwareFamilyESPHome = "esphome"
+	firmwareFamilyIDF     = "idf"
+)
+
+// Image modes of the sync answer (ADR 0232). Missing means the panel's normal
+// mode; mono drives the mono overlay buffer of an open expose view.
+const (
+	imageModeGray4  = "gray4"
+	imageModeGray16 = "gray16"
+	imageModeMono   = "mono"
+)
+
+// reportedFirmwareFamily turns the optional request marker into an image
+// family. An older ESPHome firmware omits the marker; new ESPHome firmware
+// sends esphome (ADR 0233).
+func reportedFirmwareFamily(marker string) (string, error) {
+	switch marker {
+	case "", firmwareFamilyESPHome:
+		return firmwareFamilyESPHome, nil
+	case firmwareFamilyIDF:
+		return firmwareFamilyIDF, nil
+	default:
+		return "", fmt.Errorf("family %q: expected %s or %s", marker, firmwareFamilyESPHome, firmwareFamilyIDF)
+	}
+}
+
+// deviceFirmwareFamily returns the stored family of a device state, defaulting
+// to ESPHome for old state files without the field.
+func deviceFirmwareFamily(st deviceState) string {
+	if st.FirmwareFamily == firmwareFamilyIDF {
+		return firmwareFamilyIDF
+	}
+	return firmwareFamilyESPHome
+}
+
+// imageModeForProfile is the normal pixel mode of an image display type.
+func imageModeForProfile(p Profile) string {
+	if p.Levels == 16 {
+		return imageModeGray16
+	}
+	return imageModeGray4
+}
+
 // listenAfterInput is how long a device stays awake for further input after a
 // button press or touch before it goes back to deep sleep.
 const listenAfterInput = 20 * time.Second
@@ -39,6 +87,7 @@ const maxSyncBytes = 64 << 10
 type registerRequest struct {
 	MAC      string `json:"mac"`
 	Hardware string `json:"hardware"`
+	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
 	Firmware string `json:"firmware"`
 	Session  uint32 `json:"session"` // the run counter of the RTC block (ADR 0211)
 	Power    string `json:"power"`   // battery or mains, if the hardware knows (ADR 0051)
@@ -74,6 +123,7 @@ type syncBattery struct {
 type syncRequest struct {
 	Firmware string `json:"firmware"`
 	Hardware string `json:"hardware"`
+	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
 	// Session names one run of the firmware's RTC block and changes with the
 	// event counter. An older firmware omits it (0) and the server falls back
 	// to the ID order (ADR 0211).
@@ -106,6 +156,9 @@ type syncReading struct {
 type syncImage struct {
 	Path string `json:"path"`
 	Hash string `json:"hash"`
+	// Mode names the pixel mode of the image (ADR 0232): gray4, gray16 or
+	// mono for the expose overlay. Missing means the panel's normal mode.
+	Mode string `json:"mode,omitempty"`
 }
 
 // syncPatch is one rectangle of an overlay image that differs from the shown
@@ -209,6 +262,9 @@ const wakeReasonExpose = "expose"
 // validate checks the parts of a sync that change device state; anything the
 // firmware gets wrong is answered with 400 instead of being guessed.
 func (r *syncRequest) validate() error {
+	if _, err := reportedFirmwareFamily(r.Family); err != nil {
+		return err
+	}
 	switch r.Reason {
 	case "timer", "button", "touch", "powercycle", "menu", "result", "action", wakeReasonExpose:
 	default:
@@ -343,6 +399,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	family, err := reportedFirmwareFamily(req.Family)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	cfg := s.config()
 	if cfg.degraded {
 		// A broken paperboy.yaml must not look like a forgotten device: a 401
@@ -380,6 +441,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		st.FirstSeen = now
 	}
 	st.Hardware, st.Firmware = req.Hardware, req.Firmware
+	st.FirmwareFamily = family
 	st.ClientIP = clientIP(r)
 	if req.Power != "" {
 		st.ReportedPower = req.Power
@@ -516,7 +578,11 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	var img *firmwareImage
 	firmwareDone := s.phaseTimer(trace, "sync.firmware", "firmware")
 	if req.Hardware != "" {
-		img, _ = s.firmware.latest(req.Hardware, s.deviceFirmwarePin(cfg, r))
+		family := firmwareFamilyESPHome
+		if req.Family == firmwareFamilyIDF {
+			family = firmwareFamilyIDF
+		}
+		img, _ = s.firmware.latest(req.Hardware, family, s.deviceFirmwarePin(cfg, r))
 	}
 	firmwareDone()
 	preflightDone := s.phaseTimer(trace, "sync.preflight", "preflight")
