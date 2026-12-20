@@ -207,6 +207,9 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.train == 'firmware'
     uses: ./.github/workflows/firmware.yml
+    secrets: inherit
+    with:
+      release: true
 
   release:
     needs: [prepare, server, docker, plugins, firmware]
@@ -308,6 +311,14 @@ jobs:
                     echo "- \`$hardware-v$version.bin\`"
                   fi
                 done
+                if [ -f firmware/idf/VERSION ]; then
+                  version=$(tr -d '[:space:]' < firmware/idf/VERSION)
+                  for board in $(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$'); do
+                    if [ -n "$version" ]; then
+                      echo "- \`$board-idf-v$version.bin\`"
+                    fi
+                  done
+                fi
                 echo
                 echo "Unpack \`paperboy-firmware.zip\` in the instance directory. It creates \`firmware/\`."
               } > "$RUNNER_TEMP/body.md"
