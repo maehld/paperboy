@@ -17,6 +17,7 @@ measurements that led to this firmware family.
 
 | Path | Responsibility |
 |---|---|
+| `VERSION` | Single SemVer version source of the family, injected as `PAPERBOY_FW_VERSION` (ADR 0235) |
 | `src/main.cpp` | Entry point: `board_init()` then the shared cycle |
 | `src/board.h`, `src/display.h`, `src/panel.h`, `src/touch.h`, `src/sensors.h` | Interfaces between the shared code and one board |
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
@@ -68,8 +69,8 @@ sends `family: esphome`. Older ESPHome firmware omits it (ADR 0233).
 
 ## Build and flash
 
-PlatformIO Core 6.2 or newer and a working ESP-IDF toolchain are required. The
-platform is pinned in `platformio.ini`:
+PlatformIO Core 6.2.0 and Python 3.12 are the CI pins; Python 3.12 and 3.13
+work with PlatformIO 6.2.0. The platform is pinned in `platformio.ini`:
 
 ```ini
 platform = platformio/espressif32 @ 6.13.0
@@ -77,7 +78,9 @@ framework = espidf
 ```
 
 Platform 6.13.0 supplies ESP-IDF 5.5.3. `extra_env.py` disables the ESP-IDF
-Python component manager because the project has no managed components.
+Python component manager because the project has no managed components. It
+also reads `VERSION`, validates the SemVer version and injects
+`PAPERBOY_FW_VERSION` into the build.
 
 ```bash
 cd firmware/idf
@@ -96,19 +99,58 @@ framework and the toolchain.
 
 The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
-Paperboy serves as an OTA image. The first flash from ESPHome to the own
+Paperboy serves as an OTA image. The release asset name is
+`<hardware>-idf-v<version>.bin`, for example
+`sticky-idf-v0.4.0-beta.1.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 ### Environments
 
 | Environment | Build defines | Purpose |
 |---|---|---|
-| `sticky` | `PAPERBOY_BOARD_STICKY=1`, `PAPERBOY_FW_VERSION="0.3.0"` | QOI page path, mono partial expose overlay, deep sleep |
+| `sticky` | `PAPERBOY_BOARD_STICKY=1` | QOI page path, mono partial expose overlay, deep sleep |
 | `sticky-selftest` | `PAPERBOY_BOARD_STICKY=1`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
 
-`PAPERBOY_FW_VERSION` is a build define with a default `"0.3.0"` in
-`src/version.h`. The reported firmware version, the register body, the sync
-body and the status/log text use that define.
+`VERSION` holds one SemVer version line, `0.4.0-beta.1` today. `extra_env.py`
+reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
+`platformio.ini` and `src/version.h` carry no second version; a build without
+the script reports `dev`. The reported firmware version, the register body, the
+sync body and the status/log text use that define.
+
+### CI, cache and release
+
+The *Firmware* workflow triggers on `firmware/idf/**`,
+`scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` and the
+workflow file. It detects ESPHome and IDF changes separately. The IDF matrix
+comes from the board environments in `platformio.ini` without the `-selftest`
+suffix; `sticky` is the only board today. Add the `e1001` and `e1003`
+environments and board directories when #759 and #760 land. A release or manual
+build compiles every IDF board and bundles its image with the ESPHome images.
+
+The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
+caches `~/.platformio/packages`, `~/.platformio/platforms` and
+`~/.platformio/penv`, not the download cache under `~/.platformio/.cache`.
+`scripts/patch-platformio-idf.py` sets the RISC-V toolchain to optional for a
+plain ESP32-S3 build without a `ulp/` directory. The script checks platform
+version 6.13.0 and the exact source block, and fails on a mismatch. A developer
+can run the script locally after the first platform install to skip the RISC-V
+download there too. The cache key includes the pins and the hashes of
+`platformio.ini` and the patch script.
+Local `~/.platformio` is 5.6 GB including a 1.2 GB download cache and a 2.4 GB
+unused RISC-V toolchain. The CI cache subset is about 2.1 GB uncompressed, or
+498 MiB as a local `zstd -3` archive. The GitHub Actions cache weight and the
+first CI build time are not yet measured. The
+measurement record and decision are in [ADR 0235](../../docs/adr/0235-build-and-release-the-own-idf-firmware.md);
+the operator steps are in [Releases and downloads](../../docs/releases.md).
+
+A release of the firmware train signs every own-family image with
+`OTA_SIGNING_KEY`. `release.yml` calls the *Firmware* workflow with
+`secrets: inherit` and `release: true`. The build writes the secret to a mode
+0600 temporary file in the runner, calls `scripts/sign-idf-firmware.sh` and
+removes the file. A missing secret fails the release; the bundle requires a
+signed manifest for every own-family image. Pull request, `main` and manual
+non-release builds compile without the secret and leave own-family images
+unsigned.
 
 ## Hardware map (Sticky)
 
@@ -407,7 +449,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.3.0
+version: 0.4.0-beta.1
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -473,7 +515,8 @@ power-cycle to repeat.
 - The vendored Seeed SSD1677 gray4 driver writes fixed temperature
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
-- The build and release pipeline for the own family is open work (#771).
+- The CI build, cache and signing path is defined and builds locally; the first
+  GitHub Actions run is pending.
 - E1001 and E1003 board and panel ports follow after the Sticky core (#759,
   #760).
 
@@ -484,7 +527,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.3.0.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.4.0-beta.1.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 
