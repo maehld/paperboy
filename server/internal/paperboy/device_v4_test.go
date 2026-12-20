@@ -288,6 +288,35 @@ func TestRegisterAfterPairingResetsTheEventSession(t *testing.T) {
 	}
 }
 
+// TestRegisterAfterPairingResetsAReusedSession covers a reflash whose fresh
+// NVS counter starts at the same value as the old run. The session cannot
+// order these runs, so the pairing itself resets the event high-water mark
+// (ADR 0238).
+func TestRegisterAfterPairingResetsAReusedSession(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	dev.req.Session = 111
+	for id := int64(1); id <= 3; id++ {
+		sendEvents(t, s, dev, "button", syncEvent{ID: id, Type: "button", Button: buttonNext})
+	}
+	if st := s.state["AABBCCDDEE01"]; st.Page != 3 || st.EventSession != 111 || st.LastEventID != 3 {
+		t.Fatalf("before the pairing: %+v", st)
+	}
+	pair(t, s, planDeviceMAC)
+	rec := register(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","firmware":"0.4.0","session":111}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register after pairing: %d %s", rec.Code, rec.Body)
+	}
+	if st := s.state["AABBCCDDEE01"]; st.EventSession != 111 || st.LastEventID != 0 || st.SessionFloor != 0 {
+		t.Fatalf("after the pairing: %+v", st)
+	}
+	sendEvents(t, s, dev, "button", syncEvent{ID: 1, Type: "button", Button: buttonNext})
+	if st := s.state["AABBCCDDEE01"]; st.Page != 0 || st.LastEventID != 1 {
+		t.Fatalf("the first event after the reflash did not apply: %+v", st)
+	}
+}
+
 // TestLockDeviceSerializesOneState keeps a second request of one device states
 // waiting for the first (ADR 0211).
 func TestLockDeviceSerializesOneState(t *testing.T) {
