@@ -738,6 +738,26 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
     if (cJSON_IsString(family) && family->valuestring != nullptr) {
       out.fw_family = family->valuestring;
     }
+    cJSON *manifest = cJSON_GetObjectItemCaseSensitive(fw, "manifest");
+    if (cJSON_IsObject(manifest)) {
+      out.fw_manifest.present = true;
+      cJSON *schema = cJSON_GetObjectItemCaseSensitive(manifest, "schema");
+      if (cJSON_IsNumber(schema) && schema->valuedouble == static_cast<double>(schema->valueint)) {
+        out.fw_manifest.schema = schema->valueint;
+      }
+      auto read_string = [&](const char *key, std::string &target) {
+        cJSON *item = cJSON_GetObjectItemCaseSensitive(manifest, key);
+        if (cJSON_IsString(item) && item->valuestring != nullptr) {
+          target = item->valuestring;
+        }
+      };
+      read_string("hardware", out.fw_manifest.hardware);
+      read_string("family", out.fw_manifest.family);
+      read_string("version", out.fw_manifest.version);
+      read_string("sha256", out.fw_manifest.sha256);
+      read_string("key_id", out.fw_manifest.key_id);
+      read_string("signature", out.fw_manifest.signature);
+    }
     out.has_firmware = !out.fw_path.empty() && !out.fw_md5.empty();
   }
 

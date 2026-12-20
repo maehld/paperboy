@@ -14,8 +14,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <mbedtls/md5.h>
+#include <mbedtls/sha256.h>
 
+#include "board.h"
 #include "display.h"
+#include "ota_manifest.h"
 #include "proto.h"
 #include "version.h"
 
@@ -114,8 +117,16 @@ void ota_boot_check(bool healthy, const char *running_version) {
 }
 
 bool ota_install(const std::string &base_url, const std::string &version, const std::string &path,
-                 const std::string &md5_hex) {
+                 const std::string &md5_hex, const PbOtaManifest &manifest) {
   ESP_LOGI(TAG, "firmware update %s -> %s", PAPERBOY_FW_VERSION, version.c_str());
+
+  // Refuse an own-family offer without a valid signed manifest before any
+  // download or flash. The signature covers the hardware, family, version and
+  // SHA-256 of the image.
+  std::string why;
+  if (!pb_ota_manifest_verify(manifest, PAPERBOY_HARDWARE, PB_FIRMWARE_FAMILY, version, why)) {
+    return fail_update(version, why);
+  }
 
   // The panel stays quiet through download and flash; say why. The update
   // screen is not a page, so clear the shown hash to repaint after a reboot or
@@ -135,10 +146,13 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
 
   mbedtls_md5_context md5;
   mbedtls_md5_init(&md5);
-  if (mbedtls_md5_starts(&md5) != 0) {
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  if (mbedtls_md5_starts(&md5) != 0 || mbedtls_sha256_starts(&sha, 0) != 0) {
     esp_ota_abort(handle);
     mbedtls_md5_free(&md5);
-    return fail_update(version, "MD5 init failed");
+    mbedtls_sha256_free(&sha);
+    return fail_update(version, "digest init failed");
   }
 
   const std::string url = base_url + path;
@@ -153,6 +167,7 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
   if (client == nullptr) {
     esp_ota_abort(handle);
     mbedtls_md5_free(&md5);
+    mbedtls_sha256_free(&sha);
     return fail_update(version, "http client init failed");
   }
 
@@ -160,6 +175,7 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     esp_http_client_cleanup(client);
     esp_ota_abort(handle);
     mbedtls_md5_free(&md5);
+    mbedtls_sha256_free(&sha);
     return fail_update(version, "download failed");
   }
   esp_http_client_fetch_headers(client);
@@ -171,6 +187,7 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     esp_http_client_cleanup(client);
     esp_ota_abort(handle);
     mbedtls_md5_free(&md5);
+    mbedtls_sha256_free(&sha);
     return fail_update(version, "HTTP " + std::to_string(status));
   }
 
@@ -186,7 +203,8 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     if (n == 0) {
       break;
     }
-    if (mbedtls_md5_update(&md5, buffer, static_cast<size_t>(n)) != 0) {
+    if (mbedtls_md5_update(&md5, buffer, static_cast<size_t>(n)) != 0 ||
+        mbedtls_sha256_update(&sha, buffer, static_cast<size_t>(n)) != 0) {
       failed = true;
       break;
     }
@@ -202,8 +220,11 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
   unsigned char digest[16] = {};
+  unsigned char sha_digest[32] = {};
   const bool md5_finished = !failed && complete && mbedtls_md5_finish(&md5, digest) == 0;
+  const bool sha_finished = !failed && complete && mbedtls_sha256_finish(&sha, sha_digest) == 0;
   mbedtls_md5_free(&md5);
+  mbedtls_sha256_free(&sha);
 
   if (failed || !complete) {
     esp_ota_abort(handle);
@@ -213,15 +234,25 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     esp_ota_abort(handle);
     return fail_update(version, "MD5 missing");
   }
+  if (!sha_finished) {
+    esp_ota_abort(handle);
+    return fail_update(version, "SHA-256 missing");
+  }
+  if (total == 0) {
+    esp_ota_abort(handle);
+    return fail_update(version, "empty image");
+  }
+  const std::string computed_sha = lower_hex(sha_digest, sizeof(sha_digest));
+  if (computed_sha != manifest.sha256) {
+    ESP_LOGW(TAG, "SHA-256 %s != manifest %s", computed_sha.c_str(), manifest.sha256.c_str());
+    esp_ota_abort(handle);
+    return fail_update(version, "SHA-256 mismatch");
+  }
   const std::string computed = lower_hex(digest, sizeof(digest));
   if (computed != normalize_md5(md5_hex)) {
     ESP_LOGW(TAG, "MD5 %s != offered %s", computed.c_str(), normalize_md5(md5_hex).c_str());
     esp_ota_abort(handle);
     return fail_update(version, "MD5 mismatch");
-  }
-  if (total == 0) {
-    esp_ota_abort(handle);
-    return fail_update(version, "empty image");
   }
 
   // esp_ota_end validates the ESP-IDF app image (magic and appended SHA-256).

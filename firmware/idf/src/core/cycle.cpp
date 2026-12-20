@@ -56,6 +56,7 @@ bool g_buffer_valid = false;
 std::string g_fw_version_offer;
 std::string g_fw_path;
 std::string g_fw_md5;
+PbOtaManifest g_fw_manifest;
 std::string g_setup_detail;
 uint8_t *g_download_buf = nullptr;
 std::atomic<bool> g_input_enabled {false};
@@ -474,11 +475,13 @@ int do_sync_once(const std::string &base) {
       g_fw_version_offer = ans.fw_version;
       g_fw_path = ans.fw_path;
       g_fw_md5 = ans.fw_md5;
+      g_fw_manifest = ans.fw_manifest;
     } else {
       // Own firmware accepts only an offer of its own family (ADR 0232).
       g_fw_version_offer.clear();
       g_fw_path.clear();
       g_fw_md5.clear();
+      g_fw_manifest = PbOtaManifest();
       ESP_LOGW(TAG, "firmware offer %s refused: family is not '%s'", ans.fw_version.c_str(), PB_FIRMWARE_FAMILY);
       pb_note_for_next_wake("firmware offer refused: not family idf");
     }
@@ -486,6 +489,7 @@ int do_sync_once(const std::string &base) {
     g_fw_version_offer.clear();
     g_fw_path.clear();
     g_fw_md5.clear();
+    g_fw_manifest = PbOtaManifest();
   }
   if (ans.has_wake) {
     pb_set_wake(ans.wake_reason, static_cast<uint32_t>(ans.wake_after_s));
@@ -527,6 +531,7 @@ int do_sync_attempts(const std::string &base) {
   g_fw_path.clear();
   g_fw_md5.clear();
   g_fw_version_offer.clear();
+  g_fw_manifest = PbOtaManifest();
   g_setup_detail.clear();
 
   int result = do_sync_attempts(base);
@@ -573,13 +578,14 @@ int do_sync_attempts(const std::string &base) {
   if (!g_fw_path.empty() && !g_fw_md5.empty()) {
     ESP_LOGI(TAG, "firmware update %s -> %s", PAPERBOY_FW_VERSION, g_fw_version_offer.c_str());
     g_buffer_valid = false;
-    const bool ok = ota_install(base, g_fw_version_offer, g_fw_path, g_fw_md5);
+    const bool ok = ota_install(base, g_fw_version_offer, g_fw_path, g_fw_md5, g_fw_manifest);
     if (!ok) {
       // The next sync reports the failure; repaint the page over the update
       // screen on this wake and keep going.
       g_fw_path.clear();
       g_fw_md5.clear();
       g_fw_version_offer.clear();
+      g_fw_manifest = PbOtaManifest();
     }
   }
 

@@ -4,6 +4,8 @@
 
 #include <string>
 
+#include "ota_manifest.h"
+
 void ota_boot_check(bool healthy, const char *running_version);
 bool ota_install(const std::string &base_url, const std::string &version, const std::string &path,
-                 const std::string &md5_hex);
+                 const std::string &md5_hex, const PbOtaManifest &manifest);
