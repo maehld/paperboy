@@ -146,6 +146,17 @@ type viaMatch struct {
 	stop onwardStop
 }
 
+// reaches reports whether the departure's route passes or ends at the
+// configured stop.
+func (d departure) reaches(t stopRef) bool {
+	for _, o := range d.Onward {
+		if o.matches(t) {
+			return true
+		}
+	}
+	return false
+}
+
 // viaStops returns the configured via stops that a departure passes before
 // until, in route order. A stop after the destination or the destination
 // itself is not a via stop.
@@ -241,6 +252,20 @@ func checkDirectionLabels(labels []string, known map[string]bool) error {
 		return fmt.Errorf("direction: %q is not one of %s", label, strings.Join(names, ", "))
 	}
 	return nil
+}
+
+// selectionTo reads the optional destination stop. It filters to departures
+// whose route reaches that configured stop. An unknown name fails loudly.
+func (p *departures) selectionTo(w plugin.WidgetRequest) (stopRef, bool, error) {
+	name := strings.TrimSpace(w.Arg().String("to", ""))
+	if name == "" {
+		return stopRef{}, false, nil
+	}
+	ref, ok := p.lookupStop(name)
+	if !ok {
+		return stopRef{}, false, fmt.Errorf("to: %q is not one of the configured stops", name)
+	}
+	return ref, true, nil
 }
 
 // selectionVias reads the optional list of configured via stops. They are an

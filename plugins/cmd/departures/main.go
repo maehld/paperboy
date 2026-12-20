@@ -155,9 +155,10 @@ func (p *departures) Describe() plugin.Description {
 	timeArg := valueArgs["time"]
 	localityArg := valueArgs["locality"]
 	dirArg := valueArgs["direction"]
+	toArg := valueArgs["to"]
 	viaArg := valueArgs["via"]
 	nextStopArg := p.nextStopArg()
-	nextArgs := map[string]plugin.Arg{"stop": stopArg, "direction": dirArg}
+	nextArgs := map[string]plugin.Arg{"stop": stopArg, "direction": dirArg, "to": toArg}
 	return plugin.Description{
 		Title:   "Departures",
 		Version: version(),
@@ -182,6 +183,7 @@ func (p *departures) Describe() plugin.Description {
 					"locality":  localityArg,
 					"groups":    {Type: "bool", Default: false, Description: "group the departures by platform with the direction labels as headings"},
 					"direction": dirArg,
+					"to":        toArg,
 					"via":       viaArg,
 				}},
 			{Widget: "next", Title: "Next departure", Kinds: []string{plugin.KindImage}, MinWidth: 160, MinHeight: 80,
@@ -192,6 +194,7 @@ func (p *departures) Describe() plugin.Description {
 					"time":      timeArg,
 					"locality":  localityArg,
 					"direction": dirArg,
+					"to":        toArg,
 					"via":       viaArg,
 				}},
 		},
@@ -285,6 +288,22 @@ func (p *departures) directionChoicesLocked() (map[string][]any, []any) {
 	return byStop, all
 }
 
+// toArg is the optional destination stop. It filters to departures whose
+// route reaches that configured stop. Empty takes all destinations.
+func (p *departures) toArg() plugin.Arg {
+	a := plugin.Arg{Type: "string", Default: "", Description: "destination stop by name; only departures whose route reaches it; empty takes all destinations"}
+	if len(p.stops) > 0 {
+		choices := make([]any, 0, len(p.stops)+1)
+		choices = append(choices, "")
+		for _, s := range p.stops {
+			choices = append(choices, s.spec.Name)
+		}
+		a.Enum = choices
+		a.EnumLabels = map[string]string{"": "all destinations"}
+	}
+	return a
+}
+
 // viaArg is the optional list of configured via stops named in the route
 // detail when a departure passes them.
 func (p *departures) viaArg() plugin.Arg {
@@ -319,6 +338,7 @@ func (p *departures) valueArgs() map[string]plugin.Arg {
 			Enum:        []any{localityCityStop, localityStopCity, localityStop},
 			EnumLabels:  map[string]string{localityCityStop: "City, Stop", localityStopCity: "Stop, City", localityStop: "Stop"}},
 		"direction": p.directionArg(),
+		"to":        p.toArg(),
 		"via":       p.viaArg(),
 	}
 }
@@ -961,6 +981,10 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if err != nil {
 		return nil, err
 	}
+	to, hasTo, err := p.selectionTo(w)
+	if err != nil {
+		return nil, err
+	}
 	out := *v
 	out.directions = append([]direction(nil), v.directions...)
 	out.vias = vias
@@ -969,12 +993,16 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if err := checkDirectionLabels(labels, known); err != nil {
 		return nil, err
 	}
-	if len(keys) > 0 {
+	if len(keys) > 0 || hasTo {
 		list := make([]departure, 0, len(v.all))
 		for _, d := range v.all {
-			if keys[d.PlatformKey] {
-				list = append(list, d)
+			if len(keys) > 0 && !keys[d.PlatformKey] {
+				continue
 			}
+			if hasTo && !d.reaches(to) {
+				continue
+			}
+			list = append(list, d)
 		}
 		out.all = list
 		out.list = balancedDepartures(out.sections(list), p.max)
