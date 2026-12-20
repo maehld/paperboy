@@ -58,10 +58,10 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <h2>Firmware images{{if .Firmware}} <span class="muted">{{len .Firmware}}</span>{{end}}</h2>
   {{if .Firmware}}
   <table class="cards">
-    <thead><tr><th>Hardware</th><th>Family</th><th>Version</th><th>Downloaded</th><th>File</th></tr></thead>
+    <thead><tr><th>Hardware</th><th>Family</th><th>Version</th><th>Manifest</th><th>Downloaded</th><th>File</th></tr></thead>
     <tbody>
     {{range .Firmware}}
-    <tr><td data-label="Hardware">{{.Hardware}}</td><td data-label="Family">{{.Family}}</td><td class="num" data-label="Version">{{.Version}}{{if .Pinned}} <span class="muted">(pinned by {{range $i, $d := .PinnedBy}}{{if $i}}, {{end}}{{$d}}{{end}})</span>{{end}}{{if .OutsideChannel}} <span class="muted">· not in the channel</span>{{end}}</td><td class="num" data-label="Downloaded">{{if .Downloaded}}{{.Downloaded}}{{else}}<span class="muted">–</span>{{end}}</td><td class="file" data-label="File">{{.File}}</td></tr>
+    <tr><td data-label="Hardware">{{.Hardware}}</td><td data-label="Family">{{.Family}}</td><td class="num" data-label="Version">{{.Version}}{{if .Pinned}} <span class="muted">(pinned by {{range $i, $d := .PinnedBy}}{{if $i}}, {{end}}{{$d}}{{end}})</span>{{end}}{{if .OutsideChannel}} <span class="muted">· not in the channel</span>{{end}}</td><td data-label="Manifest">{{if .Manifest}}{{.Manifest}}{{else}}<span class="muted">–</span>{{end}}</td><td class="num" data-label="Downloaded">{{if .Downloaded}}{{.Downloaded}}{{else}}<span class="muted">–</span>{{end}}</td><td class="file" data-label="File">{{.File}}</td></tr>
     {{end}}
     </tbody>
   </table>
@@ -70,7 +70,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   {{end}}
   <dl class="foot"><dt>In firmware/</dt><dd>{{.Inventory}}</dd></dl>
   {{if .Issues}}<p class="error">Ignored firmware files (expected &lt;hardware&gt;-v&lt;version&gt;.bin or &lt;hardware&gt;-idf-v&lt;version&gt;.bin): {{range $i, $f := .Issues}}{{if $i}}, {{end}}{{$f}}{{end}}</p>{{end}}
-  <p class="hint">The cleanup of <code>firmware/</code> is on <a href="/ui/system/maintenance">Maintenance</a>.</p>
+  <p class="hint">Own-family images need a signed <code>&lt;image&gt;.manifest</code> next to them. The cleanup of <code>firmware/</code> is on <a href="/ui/system/maintenance">Maintenance</a>.</p>
 </section>
 </div>
 {{template "chrome-end"}}</body>

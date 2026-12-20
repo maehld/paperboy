@@ -82,6 +82,7 @@ type downloadFirmwareRow struct {
 	PinnedBy       []string // device IDs that pin this version (ADR 0188)
 	Pinned         bool     // at least one device pins this image
 	OutsideChannel bool
+	Manifest       string // "valid (key <id>)", a problem, or empty for ESPHome (ADR 0234)
 }
 
 // handlePluginsPage shows the plugin train: the check, the configured plugins
@@ -139,6 +140,15 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		row.Pinned = len(row.PinnedBy) > 0
 		row.OutsideChannel = cfg.Download != nil && !row.Pinned &&
 			outsideChannel(cfg.Download.FirmwareChannel, row.Version)
+		if img.Family == firmwareFamilyIDF {
+			if img.Manifest != nil {
+				row.Manifest = "valid (key " + img.Manifest.KeyID + ")"
+			} else if img.ManifestError != "" {
+				row.Manifest = img.ManifestError
+			} else {
+				row.Manifest = "manifest missing"
+			}
+		}
 		v.Firmware = append(v.Firmware, row)
 	}
 	files, bytes := inventorySize(cfg.FirmwareDir)

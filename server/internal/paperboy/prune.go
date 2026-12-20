@@ -1,6 +1,8 @@
 package paperboy
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -105,10 +107,15 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 		family   string
 	}
 	byUnit := map[unit][]image{}
+	manifests := map[string]string{} // manifest file -> image file
 	for _, e := range entries {
 		if e.IsDir() {
 			// The old <hardware>/ layout is still read and left alone (ADR 0060).
 			keep[e.Name()] = true
+			continue
+		}
+		if image, isManifest := parseFirmwareManifestName(e.Name()); isManifest {
+			manifests[e.Name()] = image
 			continue
 		}
 		info, ok := parseFirmwareFileName(e.Name())
@@ -145,6 +152,15 @@ func (s *Server) keepFirmwareImages(cfg *Config) map[string]bool {
 			if i < pruneKeepVersions {
 				keep[img.file] = true
 			}
+		}
+	}
+	for manifest, image := range manifests {
+		if keep[image] {
+			keep[manifest] = true
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, image)); errors.Is(err, fs.ErrNotExist) {
+			keep[manifest] = true // an orphan manifest is not ours to delete
 		}
 	}
 	return keep
@@ -195,6 +211,11 @@ func scanInventory(dir, train string, keep map[string]bool) (remove []pruneFile,
 func inventoryVersion(name string) string {
 	if _, version, ok := download.PluginEntry(name); ok {
 		return version
+	}
+	if image, ok := parseFirmwareManifestName(name); ok {
+		if info, ok := parseFirmwareFileName(image); ok {
+			return info.Version
+		}
 	}
 	if info, ok := parseFirmwareFileName(name); ok {
 		return info.Version
