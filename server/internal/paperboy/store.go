@@ -41,12 +41,13 @@ type deviceState struct {
 	// Readings are the last measured values of the room, keyed by the name of
 	// the reading catalog (ADR 0134). At names the moment of the measurement, so
 	// a value a later sync did not bring does not look fresh.
-	Readings     map[string]deviceReading `json:"readings,omitempty"`
-	RSSI         string                   `json:"rssi,omitempty"`
-	Firmware     string                   `json:"firmware,omitempty"`
-	Hardware     string                   `json:"hardware,omitempty"` // firmware image type, e.g. "sticky"
-	WakeReason   string                   `json:"wake_reason,omitempty"`
-	BatteryLevel string                   `json:"battery_level,omitempty"` // "", "warn" or "critical"
+	Readings       map[string]deviceReading `json:"readings,omitempty"`
+	RSSI           string                   `json:"rssi,omitempty"`
+	Firmware       string                   `json:"firmware,omitempty"`
+	Hardware       string                   `json:"hardware,omitempty"`        // firmware image type, e.g. "sticky"
+	FirmwareFamily string                   `json:"firmware_family,omitempty"` // "esphome" or "idf" (ADR 0232)
+	WakeReason     string                   `json:"wake_reason,omitempty"`
+	BatteryLevel   string                   `json:"battery_level,omitempty"` // "", "warn" or "critical"
 	// LastStale lists the widgets of the last page that answered from an
 	// older result (ADR 0196). Empty when the page was fresh.
 	LastStale string `json:"last_stale,omitempty"`

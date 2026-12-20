@@ -75,6 +75,7 @@ type downloadPluginRow struct {
 // downloadFirmwareRow is one image in the firmware directory.
 type downloadFirmwareRow struct {
 	Hardware       string
+	Family         string
 	Version        string
 	File           string
 	Downloaded     string   // when the image arrived, empty when unknown
@@ -132,7 +133,7 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		Issues:     s.firmware.invalidNames()}
 	s.fillCheck(&v, cfg, loc, trainFirmware)
 	for _, img := range s.firmware.installed() {
-		row := downloadFirmwareRow{Hardware: img.Hardware, Version: img.Version, File: img.File,
+		row := downloadFirmwareRow{Hardware: img.Hardware, Family: img.Family, Version: img.Version, File: img.File,
 			Downloaded: fileTime(img.path, s.now(), loc),
 			PinnedBy:   devicesPinning(cfg, img.Version)}
 		row.Pinned = len(row.PinnedBy) > 0

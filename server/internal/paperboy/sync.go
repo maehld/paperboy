@@ -227,7 +227,11 @@ func staleSyncResponse(cfg *Config, d *Device, st *deviceState, now time.Time) s
 		Rotation: cfg.rotation(d),
 	}
 	if st.LastPagePath != "" && st.LastPageHash != "" {
-		resp.Image = &syncImage{Path: st.LastPagePath, Hash: st.LastPageHash}
+		mode := imageModeForProfile(cfg.Profiles[d.Profile])
+		if st.LastPageKind == "expose" {
+			mode = imageModeMono
+		}
+		resp.Image = &syncImage{Path: st.LastPagePath, Hash: st.LastPageHash, Mode: mode}
 	}
 	return resp
 }
@@ -272,6 +276,9 @@ func (x *syncSession) apply() {
 	}
 	if req.Hardware != "" {
 		st.Hardware = req.Hardware
+	}
+	if family, err := reportedFirmwareFamily(req.Family); err == nil {
+		st.FirmwareFamily = family
 	}
 	if req.RSSI != nil {
 		st.RSSI = strconv.Itoa(*req.RSSI)
@@ -583,7 +590,11 @@ func (x *syncSession) finish() syncResponse {
 		}
 		resp.Text = x.textPart
 	} else {
-		resp.Image = &syncImage{Path: x.served.path, Hash: x.served.hash}
+		mode := imageModeForProfile(cfg.Profiles[d.Profile])
+		if x.served.expose {
+			mode = imageModeMono
+		}
+		resp.Image = &syncImage{Path: x.served.path, Hash: x.served.hash, Mode: mode}
 		if !opt.virtual && x.req.Partial && x.req.Buffer && len(x.served.patches) > 0 && x.served.hash != x.req.Shown {
 			resp.Patches = x.served.patches
 		}

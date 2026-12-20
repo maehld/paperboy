@@ -52,8 +52,9 @@ The firmware signals its family and image mode as ADR 0232 defines:
   normal page, `mono` for the open or changed expose overlay. `partial` and
   `buffer` stay request capabilities, and `patches` list the overlay updates.
 
-Paperboy needs the matching additive server change before the first hardware
-run against the main server (issue #773).
+Paperboy accepts these additive fields and offers each device the images of
+its hardware and family (`<hardware>-v<version>.bin` for ESPHome and
+`<hardware>-idf-v<version>.bin` for the own family, ADR 0232).
 
 ## Build and flash
 

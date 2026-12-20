@@ -22,8 +22,9 @@ import (
 // firmwareImage is one OTA image in <instance>/firmware/ (ADR 0043, 0060).
 type firmwareImage struct {
 	Hardware string
+	Family   string // firmwareFamilyESPHome or firmwareFamilyIDF (ADR 0232)
 	Version  string // without the leading v, e.g. 1.0.0 or 1.4.0-rc.1
-	File     string // <hardware>-v<version>.bin
+	File     string // <hardware>-v<version>.bin or <hardware>-idf-v<version>.bin
 	MD5      string
 	path     string
 	ver      semver.Version
@@ -38,24 +39,56 @@ func (img *firmwareImage) URLPath() string {
 // dashboard; its images are still read (ADR 0060).
 const firmwareOldLayout = "old layout"
 
-// parseFirmwareName returns the version of <hardware>-v<version>.bin. The v is
-// optional so that hand-placed images of the old layout keep working (ADR 0043,
-// 0060); the version may carry a prerelease suffix (ADR 0089).
-func parseFirmwareName(hardware, name string) (string, semver.Version, bool) {
-	rest, ok := strings.CutPrefix(name, hardware+"-")
+// firmwareName is the parsed form of an image file name.
+type firmwareName struct {
+	Hardware string
+	Family   string
+	Version  string
+	Ver      semver.Version
+}
+
+const firmwareFileHint = "firmware file ignored: expected <hardware>-v<version>.bin or <hardware>-idf-v<version>.bin"
+
+// parseFirmwareFileName parses <hardware>-v<version>.bin for ESPHome and
+// <hardware>-idf-v<version>.bin for the own family (ADR 0232). The v is
+// optional so that hand-placed images of the old layout keep working
+// (ADR 0043, 0060); the version may carry a prerelease suffix (ADR 0089).
+func parseFirmwareFileName(name string) (firmwareName, bool) {
+	base, ok := strings.CutSuffix(name, ".bin")
 	if !ok {
+		return firmwareName{}, false
+	}
+	for i := 1; i < len(base); i++ {
+		if base[i] != '-' {
+			continue
+		}
+		hardware := base[:i]
+		if !validName(hardware) {
+			continue
+		}
+		rest := base[i+1:]
+		family := firmwareFamilyESPHome
+		if text, ok := strings.CutPrefix(rest, firmwareFamilyIDF+"-"); ok {
+			family = firmwareFamilyIDF
+			rest = text
+		}
+		text := strings.TrimPrefix(rest, "v")
+		ver, ok := semver.Parse(text)
+		if !ok {
+			continue
+		}
+		return firmwareName{Hardware: hardware, Family: family, Version: text, Ver: ver}, true
+	}
+	return firmwareName{}, false
+}
+
+// parseFirmwareName checks that name is an image of the hardware and family.
+func parseFirmwareName(hardware, family, name string) (string, semver.Version, bool) {
+	info, ok := parseFirmwareFileName(name)
+	if !ok || info.Hardware != hardware || info.Family != family {
 		return "", semver.Version{}, false
 	}
-	text, ok := strings.CutSuffix(rest, ".bin")
-	if !ok {
-		return "", semver.Version{}, false
-	}
-	text = strings.TrimPrefix(text, "v")
-	ver, ok := semver.Parse(text)
-	if !ok {
-		return "", semver.Version{}, false
-	}
-	return text, ver, true
+	return info.Version, info.Ver, true
 }
 
 // pinVersion normalizes a configured firmware version ("v1.0.0" and "1.0.0"
@@ -115,9 +148,10 @@ type md5Entry struct {
 }
 
 // firmwareStore reads the firmware directory: the flat
-// <hardware>-v<version>.bin files and, for older instances, the images below
-// <hardware>/. Paperboy writes there too when it downloads a release
-// (ADR 0060); checksums are cached until a file changes.
+// <hardware>-v<version>.bin and <hardware>-idf-v<version>.bin files and, for
+// older instances, the images below <hardware>/. Paperboy writes there too
+// when it downloads a release (ADR 0060, 0232); checksums are cached until a
+// file changes.
 type firmwareStore struct {
 	dir string
 
@@ -130,10 +164,13 @@ func newFirmwareStore(dir string) *firmwareStore {
 	return &firmwareStore{dir: dir, sums: map[string]md5Entry{}, reported: map[string]bool{}}
 }
 
-// latest returns the highest valid image for a hardware type, or nil. A pinned
-// version (ADR 0060) limits the answer to that image; higher files stay on disk
-// unused. Invalid file names are logged once.
-func (f *firmwareStore) latest(hardware, pin string) (*firmwareImage, []string) {
+func firmwareUnitKey(hardware, family string) string { return hardware + "\x00" + family }
+
+// latest returns the highest valid image for a hardware type and firmware
+// family, or nil (ADR 0232). A pinned version (ADR 0060) limits the answer to
+// that image; higher files stay on disk unused. Invalid file names are logged
+// once.
+func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []string) {
 	if f == nil || !validName(hardware) {
 		return nil, nil
 	}
@@ -152,17 +189,20 @@ func (f *firmwareStore) latest(hardware, pin string) (*firmwareImage, []string) 
 			if e.IsDir() || !strings.HasPrefix(e.Name(), hardware+"-") {
 				continue
 			}
-			imgVersion, ver, ok := parseFirmwareName(hardware, e.Name())
-			if !ok {
+			info, ok := parseFirmwareFileName(e.Name())
+			if !ok || info.Hardware != hardware {
 				invalid = append(invalid, label+e.Name())
 				continue
 			}
-			if pinned && semver.Compare(want, ver) != 0 {
+			if info.Family != family {
 				continue
 			}
-			if best == nil || semver.Compare(ver, best.ver) > 0 {
-				best = &firmwareImage{Hardware: hardware, Version: imgVersion, File: e.Name(),
-					path: filepath.Join(dir, e.Name()), ver: ver}
+			if pinned && semver.Compare(want, info.Ver) != 0 {
+				continue
+			}
+			if best == nil || semver.Compare(info.Ver, best.ver) > 0 {
+				best = &firmwareImage{Hardware: hardware, Family: family, Version: info.Version, File: e.Name(),
+					path: filepath.Join(dir, e.Name()), ver: info.Ver}
 			}
 		}
 	}
@@ -171,7 +211,7 @@ func (f *firmwareStore) latest(hardware, pin string) (*firmwareImage, []string) 
 	scan(f.dir, "")
 	scan(filepath.Join(f.dir, hardware), hardware+"/")
 	for _, name := range invalid {
-		f.note(name, "firmware file ignored: expected <hardware>-v<version>.bin")
+		f.note(name, firmwareFileHint)
 	}
 	if best == nil {
 		return nil, invalid
@@ -186,9 +226,9 @@ func (f *firmwareStore) latest(hardware, pin string) (*firmwareImage, []string) 
 }
 
 // installed lists the images in the firmware directory for the releases page:
-// the flat files of every hardware type and the images in the old <hardware>/
-// directories, which are still read (ADR 0060). Ignored names stay with
-// invalidNames. Newest version first per hardware type.
+// the flat files of every hardware type and firmware family, and the images in
+// the old <hardware>/ directories, which are still read (ADR 0060). Ignored
+// names stay with invalidNames. Newest version first per hardware and family.
 func (f *firmwareStore) installed() []firmwareImage {
 	if f == nil {
 		return nil
@@ -198,12 +238,9 @@ func (f *firmwareStore) installed() []firmwareImage {
 		return nil
 	}
 	var out []firmwareImage
-	add := func(hardware, file, path string) {
-		imgVersion, ver, ok := parseFirmwareName(hardware, file)
-		if !ok {
-			return
-		}
-		out = append(out, firmwareImage{Hardware: hardware, Version: imgVersion, File: file, path: path, ver: ver})
+	add := func(file, path string, info firmwareName) {
+		out = append(out, firmwareImage{Hardware: info.Hardware, Family: info.Family, Version: info.Version,
+			File: file, path: path, ver: info.Ver})
 	}
 	for _, e := range entries {
 		if e.IsDir() {
@@ -215,17 +252,26 @@ func (f *firmwareStore) installed() []firmwareImage {
 				if se.IsDir() {
 					continue
 				}
-				add(e.Name(), e.Name()+"/"+se.Name(), filepath.Join(f.dir, e.Name(), se.Name()))
+				info, ok := parseFirmwareFileName(se.Name())
+				if !ok || info.Hardware != e.Name() {
+					continue
+				}
+				add(e.Name()+"/"+se.Name(), filepath.Join(f.dir, e.Name(), se.Name()), info)
 			}
 			continue
 		}
-		if hardware, ok := splitFirmwareName(e.Name()); ok {
-			add(hardware, e.Name(), filepath.Join(f.dir, e.Name()))
+		info, ok := parseFirmwareFileName(e.Name())
+		if !ok {
+			continue
 		}
+		add(e.Name(), filepath.Join(f.dir, e.Name()), info)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Hardware != out[j].Hardware {
 			return out[i].Hardware < out[j].Hardware
+		}
+		if out[i].Family != out[j].Family {
+			return out[i].Family < out[j].Family
 		}
 		return semver.Compare(out[i].ver, out[j].ver) > 0
 	})
@@ -255,16 +301,20 @@ func (f *firmwareStore) invalidNames() []string {
 				continue
 			}
 			for _, se := range sub {
-				if _, _, ok := parseFirmwareName(name, se.Name()); !ok {
+				if se.IsDir() {
+					continue
+				}
+				info, ok := parseFirmwareFileName(se.Name())
+				if !ok || info.Hardware != name {
 					all = append(all, name+"/"+se.Name())
-					f.note(name+"/"+se.Name(), "firmware file ignored: expected <hardware>-v<version>.bin")
+					f.note(name+"/"+se.Name(), firmwareFileHint)
 				}
 			}
 			continue
 		}
-		if _, ok := splitFirmwareName(name); !ok {
+		if _, ok := parseFirmwareFileName(name); !ok {
 			all = append(all, name)
-			f.note(name, "firmware file ignored: expected <hardware>-v<version>.bin")
+			f.note(name, firmwareFileHint)
 		}
 	}
 	sort.Strings(all)
@@ -309,42 +359,24 @@ func (f *firmwareStore) checksum(path string) (string, error) {
 	return sum, nil
 }
 
-// splitFirmwareName returns the hardware part of an image name
-// <hardware>-v<version>.bin (or the old <hardware>-<version>.bin).
-func splitFirmwareName(name string) (string, bool) {
-	for i := 1; i < len(name); i++ {
-		if name[i] != '-' {
-			continue
-		}
-		hw := name[:i]
-		if !validName(hw) {
-			continue
-		}
-		if _, _, ok := parseFirmwareName(hw, name); ok {
-			return hw, true
-		}
-	}
-	return "", false
-}
-
 // handleFirmware serves an OTA image without a key: the firmware updates
 // itself before it has a device key, unlike page images (ADR 0043, 0060,
-// 0097). Only <hardware>-v<version>.bin names are served; an image in an old
-// <hardware>/ directory is still found.
+// 0097). Only image names of a hardware type and a known family are served; an
+// image in an old <hardware>/ directory is still found.
 func (s *Server) handleFirmware(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name != filepath.Base(name) || strings.HasPrefix(name, ".") {
 		http.NotFound(w, r)
 		return
 	}
-	hw, ok := splitFirmwareName(name)
+	parsed, ok := parseFirmwareFileName(name)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	path := filepath.Join(s.firmware.dir, name)
 	if _, err := os.Stat(path); err != nil {
-		path = filepath.Join(s.firmware.dir, hw, name)
+		path = filepath.Join(s.firmware.dir, parsed.Hardware, name)
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -366,6 +398,7 @@ type firmwareOffer struct {
 	Version string `json:"version"`
 	Path    string `json:"path"`
 	MD5     string `json:"md5"`
+	Family  string `json:"family"` // esphome or idf (ADR 0232)
 }
 
 // Firmware status values for the devices API and the dashboard.
@@ -477,5 +510,5 @@ func (s *Server) makeOfferLocked(d *Device, st *deviceState, img *firmwareImage,
 	st.FirmwarePending = true
 	s.fwNotes[d.ID] = ""
 	slog.Info("firmware offered", "device", d.ID, "running", st.Firmware, "offered", img.Version)
-	return &firmwareOffer{Version: img.Version, Path: img.URLPath(), MD5: img.MD5}
+	return &firmwareOffer{Version: img.Version, Path: img.URLPath(), MD5: img.MD5, Family: img.Family}
 }

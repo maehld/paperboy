@@ -615,10 +615,11 @@ func (s *Server) deviceInfos() []deviceInfo {
 	images := map[string]*firmwareImage{}
 	for i := range list {
 		hw := list[i].Hardware
-		key := hw + "\x00" + devices[i].FirmwarePin
+		family := deviceFirmwareFamily(list[i].deviceState)
+		key := hw + "\x00" + family + "\x00" + devices[i].FirmwarePin
 		img, ok := images[key]
 		if !ok {
-			img, _ = s.firmware.latest(hw, devices[i].FirmwarePin)
+			img, _ = s.firmware.latest(hw, family, devices[i].FirmwarePin)
 			images[key] = img
 		}
 		if img != nil {

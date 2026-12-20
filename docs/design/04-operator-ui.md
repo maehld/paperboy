@@ -105,7 +105,7 @@ Each train has a page of its own ([ADR 0154](../adr/0154-split-the-release-train
 
 The overview names each train whose last check failed, with its error and a link to its page. A running check links both train pages. A failure in one train therefore never reads as a failure of the other.
 
-The *Plugin binaries* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. An image a device pins carries `(pinned by <id>)` ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Each page names the size of its directory and links *Maintenance* for the cleanup.
+The *Plugin binaries* page adds every configured plugin with its resolved program and version. A version a pin selects carries `(pinned)`, and the row names when the program arrived. The *Firmware* page adds the images in `bin/firmware/`, including the old `<hardware>/` layout and the files that are ignored. Each row names the hardware, family, version and file. An image a device pins carries `(pinned by <id>)` ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Each page names the size of its directory and links *Maintenance* for the cleanup.
 
 ## Maintenance
 

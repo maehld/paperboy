@@ -194,8 +194,9 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 		"plugins/other-v0.1.0": "another plugin",
 	}))
 	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{
-		"firmware/e1001-v1.0.0.bin":  "image",
-		"firmware/sticky-v1.0.0.bin": "not configured",
+		"firmware/e1001-v1.0.0.bin":      "image",
+		"firmware/sticky-v1.0.0.bin":     "not configured",
+		"firmware/sticky-idf-v0.8.0.bin": "own image",
 	}))
 
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
@@ -214,6 +215,9 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	// nothing about the hardware a device reports (ADR 0061).
 	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-v1.0.0.bin")); err != nil {
 		t.Fatalf("image of an unconfigured hardware type missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-idf-v0.8.0.bin")); err != nil {
+		t.Fatalf("own firmware image missing: %v", err)
 	}
 	// The archives are staged in cache/tmp and leave nothing behind.
 	if entries, err := os.ReadDir(cfg.TmpDir); err != nil || len(entries) != 0 {
