@@ -1,5 +1,7 @@
 .pio/
 sdkconfig.sticky
 sdkconfig.sticky-*
+sdkconfig.e1001
+sdkconfig.e1001-*
 __pycache__/
 *.pyc

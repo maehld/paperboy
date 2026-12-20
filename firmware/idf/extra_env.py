@@ -37,6 +37,26 @@ def read_version(project_dir):
     return version
 
 
+def read_board(env):
+    # One -DPAPERBOY_BOARD_<BOARD>=1 build flag selects the board in the C++
+    # sources. The ESP-IDF CMake configure runs in a script context that does
+    # not see CMake cache variables, so pass the selected board directory to
+    # src/CMakeLists.txt through the environment as well.
+    flags = " ".join(env.get("BUILD_FLAGS", []))
+    boards = []
+    if "PAPERBOY_BOARD_STICKY=1" in flags:
+        boards.append("sticky")
+    if "PAPERBOY_BOARD_E1001=1" in flags:
+        boards.append("e1001")
+    if len(boards) != 1:
+        raise RuntimeError(
+            "select exactly one board with -DPAPERBOY_BOARD_STICKY=1 or -DPAPERBOY_BOARD_E1001=1"
+        )
+    return boards[0]
+
+
+os.environ["PAPERBOY_BOARD"] = read_board(env)
+
 env.Append(
     BUILD_FLAGS=['-DPAPERBOY_FW_VERSION=\\"%s\\"' % read_version(env.subst("$PROJECT_DIR"))]
 )

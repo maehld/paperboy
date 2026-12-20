@@ -1,6 +1,6 @@
 # Third-party sources and licences
 
-This directory contains code copied from Seeed Studio's public reTerminal Sticky repository and adapted helpers from Paperboy's own `firmware/esphome/paperboy.h`. No ESPHome GPL code was copied; `firmware/esphome/sticky.yaml`, `common.yaml`, `paperboy.h` and the README were used only as behaviour references (except the plain C++ helpers from `paperboy.h` noted below, which are Paperboy's own MIT-licensed code).
+This directory contains code copied from Seeed Studio's public reTerminal Sticky repository and adapted helpers from Paperboy's own `firmware/esphome/paperboy.h`. No ESPHome GPL code was copied; `firmware/esphome/sticky.yaml`, `e1001.yaml`, `common.yaml`, `paperboy.h` and the README were used only as behaviour references (except the plain C++ helpers from `paperboy.h` noted below, which are Paperboy's own MIT-licensed code).
 
 ## Seeed reTerminal Sticky repository
 
@@ -33,7 +33,7 @@ Copied from `examples/esp-idf/components/` into `firmware/idf/components/`. `com
 | `components/debug_logging/Kconfig` | `examples/esp-idf/components/debug_logging/Kconfig` |
 | `components/debug_logging/include/app_debug_log.h` | `examples/esp-idf/components/debug_logging/include/app_debug_log.h` |
 
-The Seeed `button` component (Apache-2.0) and `pcf8563` component are not used by the firmware and are not vendored.
+The Seeed `button` component (Apache-2.0) and `pcf8563` component are not used by the firmware and are not vendored. The E1001 uses the same vendored `seeed_epaper` component, including `driver/uc8179.c` and the `epaper_panel.c` gray4 path, unmodified.
 
 ### Local modification to a vendored file
 
@@ -53,6 +53,13 @@ The Seeed `button` component (Apache-2.0) and `pcf8563` component are not used b
 | `src/boards/sticky/sensors.cpp` | BQ27220 reads | Uses the vendored `components/bq27220` public functions (`bq27220_probe`, `read_voltage_mv`, `read_current_ma`, `read_remaining_capacity_mah`, `read_state_of_charge`) | Applies the `sticky.yaml` /10 scaling for current and capacity |
 | `src/boards/sticky/sensors.cpp` | SHT40 command 0xFD, CRC-8 and conversion | Same Sensorion formula as `sticky.yaml` and `examples/esp-idf/dashboard/main/devices/sticky_sht40.cpp` | Reimplemented against ESP-IDF `i2c_master` device handle |
 | `src/boards/sticky/board_config.h` | Pin constants | `examples/esp-idf/dashboard/main/pin_config.h` | Renamed and documented; values match |
+| `src/boards/e1001/panel.cpp` | Panel initialisation structure | `examples/esp-idf/dashboard/main/devices/sticky_display.cpp` (`initialize_display`) via `src/boards/sticky/panel.cpp` | Adapted the pin and SPI setup for the write-only UC8179 bus; selects UC8179, adds the BUSY pull-up and uses the fixed gray4 path |
+| `src/boards/e1001/board_config.h`, `src/boards/e1001/board.cpp`, `src/boards/e1001/sensors.cpp`, `src/boards/e1001/touch.cpp` | E1001 pin map, ADC battery curve, SHT4x read, button, buzzer, LED, sleep parks and no-op touch stubs | Hardware facts and behaviour from Paperboy's `firmware/esphome/e1001.yaml`, `firmware/esphome/README.md` and `docs/design/03-devices.md`; GPIO38 microphone rail note from Tesserae `boards/seeed_reterminal_e1001.h` (behaviour reference only) | New own MIT code: board selection header, ADC averaging and E10xx curve, E1001 power/button/LED/buzzer/deep-sleep handling; no AGPL code or LUT tables copied |
+
+### E1001 behaviour references (no code copied)
+
+- Tesserae device firmware (`dmellok/tesserae-device-firmware`, commit `0b75050`, AGPL-3.0) was read only as a behaviour reference for the E1001 board rails and sleep notes, including the GPIO38 microphone rail. No AGPL code, LUT tables or waveform data were copied.
+- `formorer/uc8179_gray4_esphome` (the pinned ESPHome component in `firmware/esphome/e1001.yaml`) was consulted only as a behaviour reference for the E1001 panel settings; no code was copied because the repository has no license file. The firmware uses the vendored MIT Seeed UC8179 backend instead.
 
 ## Paperboy own code
 
