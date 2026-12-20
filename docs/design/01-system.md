@@ -8,7 +8,7 @@ Paperboy is a display service for e-paper and text displays. It composes pages f
 
 The service holds no data of its own. Every value on a page comes from a plugin: a long-running program that draws a widget into exactly the size of its cell. Paperboy composes the pages, caches them and delivers them.
 
-The devices run Paperboy's own firmware on ESPHome ([ADR 0041](../adr/0041-esphome-firmware.md)). A device sleeps, wakes up for one cycle, asks for the next page, paints it and sleeps again.
+The devices run Paperboy's own firmware with deep sleep ([ADR 0041](../adr/0041-esphome-firmware.md), [ADR 0232](../adr/0232-own-idf-firmware-family.md)). The installed firmware uses ESPHome. The own ESP-IDF firmware family starts with the Sticky under `firmware/idf/`. A device sleeps, wakes up for one cycle, asks for the next page, paints it and sleeps again.
 
 Version 2 ([ADR 0049](../adr/0049-plugin-widgets.md)) replaced the data document of version 1: that document held values, and a layout put them on a page. Now a plugin draws its widget itself. The old ADRs stay as history; this documentation describes only version 2.
 
@@ -149,7 +149,8 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 | `sdk/plugin/` | Public plugin protocol and its Go helper |
 | `sdk/render/` | Fonts, palettes and drawing shared by Paperboy and plugins |
 | `sdk/shopicons/` | The Shopicons paths and rasterizer shared by the built-in plugin and evcc |
-| `firmware/esphome/` | The firmware for Sticky, E1001, E1003 and the LCD2004 |
+| `firmware/esphome/` | The installed ESPHome firmware for Sticky, E1001, E1003 and the LCD2004 |
+| `firmware/idf/` | The own ESP-IDF firmware family: shared core and the Sticky board and panel |
 | `docs/` | These documents, the ADRs, the topic pages and the plugin reference |
 
 ## Decisions

@@ -2,7 +2,7 @@
 
 ## Goal and communication
 
-Paperboy is a display service for ePaper and text displays (own firmware on ESPHome with deep sleep, ADR 0041). Since v2 (ADR 0049) a page is a grid of widgets, and every widget comes from a plugin: a long-running program configured in `paperboy.yaml` that draws the widget in exactly the size of its cell. Paperboy composes the pages and delivers them according to a plan per device. Evolved from SolarAI's display service `displayd` (ADR 0028, 0029).
+Paperboy is a display service for ePaper and text displays (own firmware with deep sleep, ADR 0041 and ADR 0232). Since v2 (ADR 0049) a page is a grid of widgets, and every widget comes from a plugin: a long-running program configured in `paperboy.yaml` that draws the widget in exactly the size of its cell. Paperboy composes the pages and delivers them according to a plan per device. Evolved from SolarAI's display service `displayd` (ADR 0028, 0029).
 
 - Communicate with the user in German.
 - Everything in the software is English: identifiers, comments, log messages, error messages, CLI help texts, commit messages and documentation (README, AGENTS.md, new ADRs) (ADR 0031). Paperboy must support multiple languages and number/date formats; the global `language` reaches the plugins with every request, and the built-in image texts (battery warning, status bar messages, notices) follow it. ADRs 0012–0030 stay German.
@@ -72,7 +72,7 @@ The structure is in `docs/design/`; these are the rules that a change must not b
 - **No upload endpoints and no data API:** pages are composed from plugin widgets and selected by plans.
 - **`home` syncs the served page** (ADR 0161, 0224). On an image device with a plan it opens the expose view and confirms the selected page ([ADR 0226](docs/adr/0226-an-expose-view.md)); a swipe moves between its page windows ([ADR 0227](docs/adr/0227-swipe-gestures-on-the-expose-view.md)). A long `home` does nothing. A long `next` or `previous` jumps to the first or last page of the plan.
 - **Device API (ADR 0042):** plain HTTP status codes; `401` makes the firmware drop its key and register again by MAC, so a lost `state/devices/` only costs the page cursor and the battery level. A device with a `Problem` answers 503, never 401 (ADR 0079). Image paths are relative; the device keeps the Paperboy URL it was configured with. Page and notice downloads carry the device key and only reach the device's own display type (ADR 0097).
-- **Firmware:** compiled for `sticky`, `e1001`, `e1003` and `lcd2004` with the pinned ESPHome. No secrets; the only update path is `ota: http_request` with Paperboy's offer (no native ESPHome OTA, no web UI upload; rescue over USB). A device file pins its own image with `firmware: v1.2.3` or `hold`; there is no instance-wide pin (ADR 0188).
+- **Firmware:** ESPHome remains the installed family during the transition and compiles for `sticky`, `e1001`, `e1003` and `lcd2004` with the pinned ESPHome. No secrets; the only update path is `ota: http_request` with Paperboy's offer (no native ESPHome OTA, no web UI upload; rescue over USB). A device file pins its own image with `firmware: v1.2.3` or `hold`; there is no instance-wide pin (ADR 0188). The own ESP-IDF family lives in `firmware/idf/` (ADR 0232): one source tree builds one image per board, starting with Sticky. Its shared core (`src/core/`) and image layer (`src/display.cpp`) use a board layer (`src/boards/sticky/`) for pins, power, panel, touch and sensors. It sends `family: idf` with register and sync, reads `image.mode`, and accepts only firmware offers of its own family; LCD2004 stays on ESPHome during the transition.
 - **A device sends readings, not sensors.** The sync carries `readings` as `{name, value}`; the catalog in `server/internal/reading` owns unit, precision and range. Paperboy discards an unknown name or an implausible value with a log line instead of failing the sync (ADR 0134). A page shows a reading with `paperboy/reading`, or with the values `paperboy/temperature` and `paperboy/humidity` on a text page (ADR 0163).
 
 ## Planned work
@@ -101,6 +101,7 @@ go vet ./server/... ./plugins/... ./sdk/...
 ./scripts/status-bar-shots.sh   # stale and low battery previews into docs/images/status-bar/
 ./scripts/design-preview.sh     # the gallery of the design language into docs/images/design/
 go run ./scripts/shopicons/main.go  # the shared Shopicons paths from the pinned tarball
+pio run -d firmware/idf -e sticky   # own ESP-IDF firmware for the Sticky (ADR 0232)
 npm install --no-save jsdom && node scripts/check-ui.mjs  # smoke-runs virtual.js, dialog.js and editor.js in jsdom
 npm install --no-save playwright jsdom && node scripts/ui-shots.mjs  # screenshots of every operator page
 ```
