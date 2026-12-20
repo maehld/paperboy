@@ -46,6 +46,11 @@ drivers. The shared core owns protocol, network, provisioning, OTA, logging and
 the wake cycle. The board layer owns pins, power, buttons, sensors, touch and
 the panel driver.
 
+We build three images from one source tree, one per hardware type. A universal
+image would need runtime board detection before it drives any pin. The boards
+differ in panel controller, power rails and sensors, and the spike tested no
+such detection. The three builds share the core and version line.
+
 The family covers Sticky, E1001 and E1003. Work proceeds in this order:
 Sticky first, then E1001, then E1003. LCD2004 stays on ESPHome during the
 transition. Production source belongs under `firmware/idf/` once ported. The
@@ -78,11 +83,13 @@ This ADR amends ADR 0042 for the family marker. It also amends ADR 0043 and ADR
 0051 where they name ESPHome as the firmware or assume its OTA. The offer, pin,
 hold and refresh rules stay in force.
 
-The sync answer gains one additive field, `expose: true`, when it serves the
-open expose overlay. The firmware uses this marker to draw the overlay through
-the mono partial path. Normal pages stay on QOI gray4, the default of
-[ADR 0072](0072-pages-as-qoi.md). The mono overlay uses 1-bpp 2x2 dither and
-the existing `partial`, `buffer` and `patches` protocol of ADR 0229.
+The sync answer gains one additive generic marker `overlay: true` for a
+full-screen temporary view. The expose view is its first producer. The
+firmware routes an overlay through its overlay buffer and the mono partial
+path. Normal pages omit the field and stay on gray4 QOI, the default of
+[ADR 0072](0072-pages-as-qoi.md). The mono overlay uses 1-bpp 2x2 dither. The
+`partial`, `buffer` and `patches` protocol of ADR 0229 stays generic: patches
+can later update normal pages or other overlays without an expose field.
 
 Raw gray4 stays spike-only because it saves only about 0.2–0.5 s of a full
 wake. A later winning raw format needs an ADR 0072 successor and a firmware
@@ -91,10 +98,12 @@ and a licence review.
 
 ### 3. Production requirements
 
-Production OTA must be signed before the family replaces ESPHome on installed
-devices. We use Ed25519 manifests with key management, rotation and revocation
-(issue #766). The spike used only the MD5 offer and the ESP-IDF image SHA-256.
-Ed25519 is production work, not a spike result.
+ESPHome images carry no signature today; ADR 0043 relies on the MD5 offer and
+LAN authenticity. Production OTA of the own family must be signed before it
+replaces ESPHome on installed devices. We use Ed25519 manifests with key
+management, rotation and revocation (issue #766). The spike verified only the
+MD5 offer and the ESP-IDF image SHA-256. Ed25519 is production work, not a
+spike result.
 
 The firmware keeps A/B slots, ESP-IDF rollback, the pending version in NVS and
 confirmation after a health check. The device verifies the MD5 of the offered
@@ -170,5 +179,6 @@ Every new driver traces its source and licence before it enters the repository.
 - Signed OTA, provisioning and diagnostics are new production work.
 - Sticky partial timing comes from one unit, and ghosting checks remain open.
 - The raw gray4 path is not adopted, and normal pages keep QOI.
-- The family marker and `expose: true` need small additive server changes.
+- The family marker and `overlay: true` need small additive server changes.
+- One source tree builds three hardware images; no universal runtime detection.
 - The own family replaces ADR 0041, while ADR 0043 and ADR 0051 stay in force.
