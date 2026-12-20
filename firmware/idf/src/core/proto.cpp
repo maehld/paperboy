@@ -60,11 +60,15 @@ struct PbRtcState {
   uint8_t wifi_bssid[6];
   uint8_t wifi_channel;
   uint8_t wifi_fast_valid;
+
+  char setup_reason[16];
+  char setup_shown[200];
+  uint8_t setup_slow;
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF2" bumps the RTC layout after the moved field.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444632;  // "IDF2"
+// resets the RTC block. "IDF3" bumps the RTC layout for the setup window state.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444633;  // "IDF3"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -201,6 +205,13 @@ void pb_init() {
   }
 
   if (pb_rtc_magic == PB_RTC_MAGIC) {
+    // A power-on or software reset starts the fast setup window again, while
+    // a deep-sleep wake keeps the five-minute retry state (ADR 0109).
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+      pb_rtc.setup_reason[0] = 0;
+      pb_rtc.setup_slow = 0;
+      pb_rtc.setup_shown[0] = 0;
+    }
     return;
   }
 
@@ -211,6 +222,9 @@ void pb_init() {
   pb_rtc.event_sent = 0;
   pb_rtc.next_s = 0;
   pb_rtc.wifi_fast_valid = 0;
+  pb_rtc.setup_reason[0] = 0;
+  pb_rtc.setup_shown[0] = 0;
+  pb_rtc.setup_slow = 0;
   // The panel may show an image that this firmware layout does not know: let
   // the next sync repaint it.
   pb_rtc.shown_hash[0] = 0;
@@ -227,6 +241,14 @@ std::string pb_mac_pretty() {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   char buf[18];
   std::snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return std::string(buf);
+}
+
+std::string pb_mac_suffix() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char buf[7];
+  std::snprintf(buf, sizeof(buf), "%02x%02x%02x", mac[3], mac[4], mac[5]);
   return std::string(buf);
 }
 
@@ -412,6 +434,30 @@ uint32_t pb_sleep_seconds() {
     return pb_rtc.next_s;
   }
   return pb_rtc.refresh_s > 0 ? static_cast<uint32_t>(pb_rtc.refresh_s) : 600U;
+}
+
+std::string pb_setup_reason() { return std::string(pb_rtc.setup_reason); }
+
+void pb_set_setup_reason(const std::string &reason) {
+  std::strncpy(pb_rtc.setup_reason, reason.c_str(), sizeof(pb_rtc.setup_reason) - 1);
+  pb_rtc.setup_reason[sizeof(pb_rtc.setup_reason) - 1] = 0;
+}
+
+bool pb_setup_slow() { return pb_rtc.setup_slow != 0; }
+
+void pb_set_setup_slow(bool slow) { pb_rtc.setup_slow = slow ? 1 : 0; }
+
+std::string pb_setup_shown() { return std::string(pb_rtc.setup_shown); }
+
+void pb_set_setup_shown(const std::string &text) {
+  std::strncpy(pb_rtc.setup_shown, text.c_str(), sizeof(pb_rtc.setup_shown) - 1);
+  pb_rtc.setup_shown[sizeof(pb_rtc.setup_shown) - 1] = 0;
+}
+
+void pb_clear_setup() {
+  pb_rtc.setup_reason[0] = 0;
+  pb_rtc.setup_slow = 0;
+  pb_rtc.setup_shown[0] = 0;
 }
 
 std::string pb_take_reason(const std::string &fallback) {

@@ -12,6 +12,7 @@
 #include <freertos/task.h>
 
 #include "board.h"
+#include "captive.h"
 #include "cycle.h"
 #include "display.h"
 #include "net.h"
@@ -27,6 +28,10 @@ namespace {
 constexpr const char *TAG = "paperboy";
 constexpr size_t DOWNLOAD_BUF_SIZE = BOARD_DOWNLOAD_BUF_SIZE;
 constexpr bool PARTIAL_SUPPORTED = true;
+constexpr uint32_t SETUP_FAST_WINDOW_MS = 15U * 60U * 1000U;
+constexpr uint32_t SETUP_RETRY_INTERVAL_MS = 15U * 1000U;
+constexpr uint32_t SETUP_SLOW_SLEEP_S = 300U;
+constexpr uint32_t POWER_ON_AWAKE_MS = 180U * 1000U;
 
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
@@ -48,7 +53,6 @@ bool g_buffer_valid = false;
 std::string g_fw_version_offer;
 std::string g_fw_path;
 std::string g_fw_md5;
-std::string g_diag_shown;
 std::string g_setup_detail;
 std::string g_pair_code;
 uint8_t *g_download_buf = nullptr;
@@ -56,6 +60,7 @@ std::atomic<bool> g_input_enabled {false};
 std::atomic<bool> g_pending_button {false};
 std::atomic<bool> g_pending_touch {false};
 [[maybe_unused]] TaskHandle_t g_input_task = nullptr;
+uint32_t g_setup_fast_start = 0;
 
 enum class CycleOutcome {
   Done,
@@ -71,12 +76,62 @@ enum class WaitOutcome {
   Timeout,
 };
 
+enum class SetupWait {
+  Done,
+  Changed,
+  Timeout,
+};
+
 std::string pb_base(const std::string &url) {
   std::string s = url;
   while (!s.empty() && (s.back() == '/' || s.back() == ' ')) {
     s.pop_back();
   }
   return s;
+}
+
+void start_setup_reason(const std::string &reason) {
+  if (pb_setup_reason() != reason) {
+    pb_set_setup_reason(reason);
+    pb_set_setup_slow(false);
+    g_setup_fast_start = pb_millis();
+  } else if (!pb_setup_slow() && g_setup_fast_start == 0) {
+    g_setup_fast_start = pb_millis();
+  }
+}
+
+uint32_t setup_deadline_ms() {
+  if (g_setup_fast_start == 0) {
+    g_setup_fast_start = pb_millis();
+  }
+  return g_setup_fast_start + SETUP_FAST_WINDOW_MS;
+}
+
+bool setup_fast_expired() {
+  if (pb_setup_slow()) {
+    return true;
+  }
+  const uint32_t deadline = setup_deadline_ms();
+  return static_cast<int32_t>(pb_millis() - deadline) >= 0;
+}
+
+uint32_t setup_fast_left_ms() {
+  if (pb_setup_slow()) {
+    return 0;
+  }
+  const uint32_t deadline = setup_deadline_ms();
+  const uint32_t now = pb_millis();
+  return static_cast<int32_t>(now - deadline) >= 0 ? 0 : deadline - now;
+}
+
+[[maybe_unused]] std::string missing_detail(const Provision &p, const std::string &base) {
+  if (p.wifi_ssid.empty() && base.empty()) {
+    return "WIFI AND PAPERBOY URL MISSING";
+  }
+  if (p.wifi_ssid.empty()) {
+    return "WIFI NOT CONFIGURED";
+  }
+  return "PAPERBOY URL NOT CONFIGURED";
 }
 
 [[maybe_unused]] void set_input_enabled(bool enabled) {
@@ -129,14 +184,14 @@ void show_diagnostic(const std::string &text) {
   if (!display_ready()) {
     return;
   }
-  if (text == g_diag_shown) {
+  if (text == pb_setup_shown()) {
     return;
   }
   g_buffer_valid = false;
   if (display_show_text(text)) {
-    g_diag_shown = text;
+    pb_set_setup_shown(text);
   } else {
-    g_diag_shown.clear();
+    pb_set_setup_shown("");
   }
 }
 
@@ -148,10 +203,17 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
     t += detail;
     t += "\n\n";
   }
+  if (pb_setup_slow()) {
+    t += "RETRYING IN 5 MINUTES\n\n";
+  }
   t += "WIFI: " + (p.wifi_ssid.empty() ? std::string("(NOT SET)") : p.wifi_ssid) + "\n";
   t += "URL: " + (base.empty() ? std::string("(NOT SET)") : base) + "\n";
   t += "MAC: " + mac + "\n\n";
-  t += "SERIAL 115200 UART0:\n";
+  if (p.wifi_ssid.empty() && captive_active()) {
+    t += "HOTSPOT: " + captive_ssid() + "\n";
+    t += "OPEN http://" + net_portal_ip() + "/\n\n";
+  }
+  t += "SERIAL 115200 UART0 / USB IMPROV:\n";
   t += " WIFI \"SSID\" \"PASSWORD\"\n";
   t += " URL <PAPERBOY-URL>\n";
   t += " SHOW\n CLEAR\n";
@@ -172,27 +234,6 @@ bool wait_setup_slice(uint32_t ms) {
   return provision_poll();
 }
 
-[[maybe_unused]] void run_setup_missing(const std::string &mac) {
-  for (;;) {
-    provision_poll();
-    Provision p = provision_get();
-    const std::string base = pb_base(p.url);
-    if (!p.wifi_ssid.empty() && !base.empty()) {
-      return;
-    }
-    std::string detail;
-    if (p.wifi_ssid.empty() && base.empty()) {
-      detail = "WIFI AND PAPERBOY URL MISSING";
-    } else if (p.wifi_ssid.empty()) {
-      detail = "WIFI NOT CONFIGURED";
-    } else {
-      detail = "PAPERBOY URL NOT CONFIGURED";
-    }
-    show_diagnostic(setup_text(detail, p, base, mac));
-    wait_setup_slice(100);
-  }
-}
-
 bool ensure_clock(const std::string &base) {
   if (!pb_needs_clock(base) || pb_clock_valid()) {
     return true;
@@ -203,36 +244,50 @@ bool ensure_clock(const std::string &base) {
   return net_wait_for_clock(base, 10000);
 }
 
-[[maybe_unused]] bool register_until_key(const std::string &base, Provision &prov, const std::string &mac, std::string &detail) {
-  uint32_t next_try = detail.empty() ? pb_millis() : pb_millis() + 15000;
+[[maybe_unused]] SetupWait register_until_key(const std::string &base, Provision &prov, const std::string &mac,
+                                             std::string &detail) {
+  uint32_t next_try = pb_millis();
+  bool first_attempt = true;
   for (;;) {
     provision_poll();
     Provision p = provision_get();
     const std::string b = pb_base(p.url);
     if (p.wifi_ssid.empty() || b.empty() || b != base || p.wifi_ssid != prov.wifi_ssid ||
         p.wifi_pass != prov.wifi_pass) {
-      return false;
+      return SetupWait::Changed;
     }
     if (!net_connected()) {
-      return false;
+      return SetupWait::Changed;
     }
     if (!p.key.empty()) {
-      return true;
+      g_setup_detail.clear();
+      pb_clear_setup();
+      return SetupWait::Done;
     }
     if (pb_needs_clock(b) && !pb_clock_valid()) {
       if (!ensure_clock(b)) {
-        return false;
+        return SetupWait::Changed;
       }
     }
-    if (!detail.empty()) {
-      show_diagnostic(setup_text(detail, p, b, mac));
-    }
-    if (pb_millis() < next_try) {
-      const uint32_t left = next_try - pb_millis();
-      if (wait_setup_slice(left < 100 ? left : 100)) {
-        return false;
+    const uint32_t now = pb_millis();
+    if (!first_attempt && static_cast<int32_t>(now - next_try) < 0) {
+      if (setup_fast_expired()) {
+        pb_set_setup_slow(true);
+        return SetupWait::Timeout;
+      }
+      uint32_t slice = next_try - now;
+      const uint32_t fast_left = setup_fast_left_ms();
+      if (fast_left < slice) {
+        slice = fast_left;
+      }
+      if (wait_setup_slice(slice < 100 ? slice : 100)) {
+        return SetupWait::Changed;
       }
       continue;
+    }
+    first_attempt = false;
+    if (!detail.empty()) {
+      show_diagnostic(setup_text(detail, p, b, mac));
     }
 
     std::string key;
@@ -243,31 +298,32 @@ bool ensure_clock(const std::string &base) {
       provision_set_key(key);
       g_pair_code.clear();
       g_setup_detail.clear();
-      g_diag_shown.clear();
+      pb_clear_setup();
       ESP_LOGI(TAG, "registered with Paperboy");
-      return true;
+      return SetupWait::Done;
     }
     if (result == RegisterResult::Pairing) {
       g_pair_code = code;
       detail = "PAIRING CODE\n" + code + "\nENTER IT IN THE DEVICE EDITOR";
+      start_setup_reason("pair");
       ESP_LOGW(TAG, "registration refused: HTTP 403, pairing code %s", code.c_str());
     } else if (result == RegisterResult::Unknown) {
       detail = "PAPERBOY DOES NOT KNOW THIS DISPLAY\nCLAIM IT IN THE DEVICES TAB";
+      start_setup_reason("unknown");
       ESP_LOGW(TAG, "registration refused: HTTP 403, unknown display");
     } else {
       detail = "SERVER UNREACHABLE " + (status > 0 ? std::string("HTTP ") + std::to_string(status) : "NO RESPONSE");
+      start_setup_reason("url");
       pb_note_for_next_wake("registration request failed");
       ESP_LOGW(TAG, "registration request failed");
     }
     g_setup_detail = detail;
     show_diagnostic(setup_text(detail, p, b, mac));
-    next_try = pb_millis() + 15000;
-    while (pb_millis() < next_try) {
-      const uint32_t left = next_try - pb_millis();
-      if (wait_setup_slice(left < 100 ? left : 100)) {
-        return false;
-      }
+    if (pb_setup_slow() || setup_fast_expired()) {
+      pb_set_setup_slow(true);
+      return SetupWait::Timeout;
     }
+    next_try = pb_millis() + SETUP_RETRY_INTERVAL_MS;
   }
 }
 
@@ -415,6 +471,7 @@ int do_sync_attempts(const std::string &base) {
     if (reg == RegisterResult::Registered && !key.empty()) {
       provision_set_key(key);
       g_pair_code.clear();
+      pb_clear_setup();
       result = do_sync_attempts(base);
     } else {
       result = 0;
@@ -422,10 +479,13 @@ int do_sync_attempts(const std::string &base) {
       if (reg == RegisterResult::Pairing) {
         g_pair_code = code;
         g_setup_detail = "PAIRING CODE\n" + code + "\nENTER IT IN THE DEVICE EDITOR";
+        start_setup_reason("pair");
       } else if (reg == RegisterResult::Unknown) {
         g_setup_detail = "PAPERBOY DOES NOT KNOW THIS DISPLAY\nCLAIM IT IN THE DEVICES TAB";
+        start_setup_reason("unknown");
       } else {
         g_setup_detail = "SERVER UNREACHABLE " + (status > 0 ? std::string("HTTP ") + std::to_string(status) : "NO RESPONSE");
+        start_setup_reason("url");
       }
     }
   }
@@ -439,6 +499,7 @@ int do_sync_attempts(const std::string &base) {
     g_busy = false;
     return CycleOutcome::SleepNow;
   }
+  pb_clear_setup();
 
   if (!g_fw_path.empty() && !g_fw_md5.empty()) {
     ESP_LOGI(TAG, "firmware update %s -> %s", PAPERBOY_FW_VERSION, g_fw_version_offer.c_str());
@@ -457,7 +518,7 @@ int do_sync_attempts(const std::string &base) {
     ESP_LOGI(TAG, "content unchanged, not repainting");
     pb_time("unchanged");
     g_busy = false;
-    g_diag_shown.clear();
+    pb_set_setup_shown("");
     signal_alerts();
     poll_inputs(true);
     if (pb_has_events()) {
@@ -616,7 +677,7 @@ int do_sync_attempts(const std::string &base) {
     painted = true;
   }
   pb_remember(g_image_hash);
-  g_diag_shown.clear();
+  pb_set_setup_shown("");
   g_busy = false;
   signal_alerts();
   poll_inputs(true);
@@ -661,7 +722,13 @@ WaitOutcome wait_window(uint32_t ms, bool check_wifi) {
     poll_inputs(true);
     return WaitOutcome::Resync;
   }
-  if (g_listen_s > 0) {
+  if (g_wake_reason == "powercycle") {
+    // Stay awake about three minutes after power-on for settings changes.
+    const WaitOutcome w = wait_window(POWER_ON_AWAKE_MS, false);
+    if (w != WaitOutcome::Timeout) {
+      return w;
+    }
+  } else if (g_listen_s > 0) {
     const WaitOutcome w = wait_window(static_cast<uint32_t>(g_listen_s) * 1000U, g_stay_awake);
     if (w != WaitOutcome::Timeout) {
       return w;
@@ -729,17 +796,89 @@ void app_run() {
   const std::string mac = pb_mac_pretty();
 
   for (;;) {
-    provision_poll();
+    const bool provision_changed = provision_poll();
+    if (provision_changed) {
+      pb_set_setup_slow(false);
+      g_setup_fast_start = pb_millis();
+    }
     Provision prov = provision_get();
     std::string base = pb_base(prov.url);
 
     if (prov.wifi_ssid.empty() || base.empty()) {
       g_setup_mode = true;
       set_input_enabled(false);
-      run_setup_missing(mac);
+      const std::string reason = prov.wifi_ssid.empty() ? "wifi" : "url";
+      start_setup_reason(reason);
+      if (prov.wifi_ssid.empty()) {
+        captive_start();
+      } else {
+        captive_stop();
+      }
+
+      if (pb_setup_slow()) {
+        const std::string detail = missing_detail(prov, base);
+        show_diagnostic(setup_text(detail, prov, base, mac));
+        const bool changed = wait_setup_slice(200);
+        if (changed) {
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+          continue;
+        }
+        captive_stop();
+        display_sleep();
+        board_enter_deep_sleep(SETUP_SLOW_SLEEP_S);
+        continue;
+      }
+
+      while (!setup_fast_expired()) {
+        const bool changed = provision_poll();
+        if (changed) {
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+        }
+        Provision p = provision_get();
+        const std::string b = pb_base(p.url);
+        if (!p.wifi_ssid.empty() && !b.empty()) {
+          break;
+        }
+        const std::string current_reason = p.wifi_ssid.empty() ? "wifi" : "url";
+        if (pb_setup_reason() != current_reason) {
+          start_setup_reason(current_reason);
+        }
+        if (p.wifi_ssid.empty()) {
+          captive_start();
+        } else {
+          captive_stop();
+        }
+        const std::string detail = missing_detail(p, b);
+        show_diagnostic(setup_text(detail, p, b, mac));
+        const uint32_t left = setup_fast_left_ms();
+        if (wait_setup_slice(left < 100 ? left : 100)) {
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+        }
+      }
+
+      prov = provision_get();
+      base = pb_base(prov.url);
+      if (!prov.wifi_ssid.empty() && !base.empty()) {
+        pb_clear_setup();
+        g_setup_detail.clear();
+        captive_stop();
+        continue;
+      }
+      pb_set_setup_slow(true);
+      prov = provision_get();
+      base = pb_base(prov.url);
+      const std::string detail = missing_detail(prov, base);
+      show_diagnostic(setup_text(detail, prov, base, mac));
+      captive_stop();
+      display_sleep();
+      board_enter_deep_sleep(SETUP_SLOW_SLEEP_S);
       continue;
     }
 
+    captive_stop();
     if (!net_connected()) {
       if (!net_connect(prov, true, 15000)) {
         pb_note_for_next_wake("no Wi-Fi connection");
@@ -752,7 +891,7 @@ void app_run() {
         display_sleep();
         board_enter_deep_sleep(pb_sleep_seconds());
       }
-      g_diag_shown.clear();
+      pb_set_setup_shown("");
     }
 
     prov = provision_get();
@@ -760,9 +899,7 @@ void app_run() {
     if (!ensure_clock(base)) {
       pb_note_for_next_wake("no clock for https");
       ESP_LOGW(TAG, "no clock for https; sleeping");
-      if (pb_shown_hash().empty()) {
-        show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
-      }
+      show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
       display_sleep();
       board_enter_deep_sleep(pb_sleep_seconds());
     }
@@ -773,9 +910,19 @@ void app_run() {
       std::string detail = g_setup_detail;
       prov = provision_get();
       base = pb_base(prov.url);
-      if (!register_until_key(base, prov, mac, detail)) {
-        g_setup_mode = true;
-        set_input_enabled(false);
+      if (pb_setup_reason().empty() || pb_setup_reason() == "wifi" || pb_setup_reason() == "clock") {
+        start_setup_reason("url");
+      }
+      const SetupWait w = register_until_key(base, prov, mac, detail);
+      if (w != SetupWait::Done) {
+        if (w == SetupWait::Timeout) {
+          show_diagnostic(setup_text(detail, prov, base, mac));
+          display_sleep();
+          board_enter_deep_sleep(SETUP_SLOW_SLEEP_S);
+        } else {
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+        }
         continue;
       }
       prov = provision_get();

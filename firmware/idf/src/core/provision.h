@@ -1,6 +1,5 @@
-// Serial provisioning: Wi-Fi, Paperboy URL and device key are stored in NVS
-// and written over UART0 as text lines. A captive portal, Improv or web UI is
-// later production work (#765).
+// Provisioning settings in NVS: Wi-Fi credentials, Paperboy URL and device
+// key. Serial CLI, Improv serial and the captive portal write the same keys.
 #pragma once
 
 #include <string>
@@ -14,8 +13,10 @@ struct Provision {
 
 void provision_init();
 Provision provision_get();
-bool provision_poll();  // true when a serial command changed the configuration
+bool provision_poll();  // true when a serial, Improv or portal command changed the configuration
 
 bool provision_set_key(const std::string &key);
 void provision_clear_key();
 void provision_clear_all();
+void provision_set_wifi(const std::string &ssid, const std::string &password);
+void provision_set_url(const std::string &url);

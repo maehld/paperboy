@@ -4,15 +4,30 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "provision.h"
 
 void net_init();
 bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms = 20000);
+// Drops an existing connection and connects with the given credentials.
+bool net_force_connect(const Provision &prov, uint32_t timeout_ms = 15000);
 bool net_connected();
 int net_rssi();
 std::string net_ip();
 bool net_wait_for_clock(const std::string &base, uint32_t timeout_ms = 10000);
+
+// Provisioning access point for the captive portal.
+struct NetScanEntry {
+  std::string ssid;
+  int rssi = -127;
+  bool auth = false;
+};
+bool net_portal_start(const std::string &ssid);
+void net_portal_stop();
+bool net_portal_active();
+std::string net_portal_ip();
+std::vector<NetScanEntry> net_scan_wifi(uint32_t timeout_ms = 6000);
 
 enum class RegisterResult {
   Registered,

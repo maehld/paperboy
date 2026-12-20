@@ -1,11 +1,16 @@
 #include "provision.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <string>
 
 #include <driver/uart.h>
 #include <esp_log.h>
 #include <nvs.h>
+
+#include "improv.h"
 
 namespace {
 
@@ -14,6 +19,8 @@ constexpr const char *NVS_NAMESPACE = "paperboy";
 constexpr size_t MAX_VALUE = 200;
 
 Provision g_prov;
+std::mutex g_prov_lock;
+std::atomic<bool> g_config_changed {false};
 char g_line[256];
 size_t g_line_len = 0;
 bool g_uart_ready = false;
@@ -176,10 +183,7 @@ bool handle_line(const std::string &raw) {
       fflush(stdout);
       return false;
     }
-    g_prov.wifi_ssid = ssid;
-    g_prov.wifi_pass = pass;
-    nvs_write("wifi_ssid", ssid);
-    nvs_write("wifi_pass", pass);
+    provision_set_wifi(ssid, pass);
     printf("saved wifi %s\n", ssid.c_str());
     fflush(stdout);
     return true;
@@ -191,8 +195,7 @@ bool handle_line(const std::string &raw) {
       fflush(stdout);
       return false;
     }
-    g_prov.url = url;
-    nvs_write("url", url);
+    provision_set_url(url);
     printf("saved url %s\n", url.c_str());
     fflush(stdout);
     return true;
@@ -202,13 +205,47 @@ bool handle_line(const std::string &raw) {
   return false;
 }
 
+void feed_cli_byte(uint8_t c, bool &changed) {
+  if (c == '\r') {
+    if (g_line_len > 0) {
+      g_line[g_line_len] = 0;
+      changed |= handle_line(g_line);
+      g_line_len = 0;
+    }
+    g_cr_pending = true;
+    return;
+  }
+  if (c == '\n') {
+    if (g_cr_pending) {
+      g_cr_pending = false;
+      return;
+    }
+    if (g_line_len > 0) {
+      g_line[g_line_len] = 0;
+      changed |= handle_line(g_line);
+      g_line_len = 0;
+    }
+    return;
+  }
+  g_cr_pending = false;
+  if (g_line_len + 1 < sizeof(g_line)) {
+    g_line[g_line_len++] = static_cast<char>(c);
+  }
+}
+
 }  // namespace
 
 void provision_init() {
-  nvs_read("wifi_ssid", g_prov.wifi_ssid);
-  nvs_read("wifi_pass", g_prov.wifi_pass);
-  nvs_read("url", g_prov.url);
-  nvs_read("key", g_prov.key);
+  Provision loaded;
+  nvs_read("wifi_ssid", loaded.wifi_ssid);
+  nvs_read("wifi_pass", loaded.wifi_pass);
+  nvs_read("url", loaded.url);
+  nvs_read("key", loaded.key);
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov = loaded;
+  }
+  g_config_changed.store(false);
 
   if (!g_uart_ready) {
     esp_err_t err = uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0);
@@ -218,10 +255,34 @@ void provision_init() {
       ESP_LOGW(TAG, "UART0 driver install failed: %s", esp_err_to_name(err));
     }
   }
-  ESP_LOGI(TAG, "provisioning on UART0: wifi <ssid> <password>, url <url>, show, clear");
+  improv_init();
+  ESP_LOGI(TAG, "provisioning on UART0 (serial CLI and Improv) and the captive portal");
 }
 
-Provision provision_get() { return g_prov; }
+Provision provision_get() {
+  std::lock_guard<std::mutex> lock(g_prov_lock);
+  return g_prov;
+}
+
+void provision_set_wifi(const std::string &ssid, const std::string &password) {
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov.wifi_ssid = ssid;
+    g_prov.wifi_pass = password;
+  }
+  nvs_write("wifi_ssid", ssid);
+  nvs_write("wifi_pass", password);
+  g_config_changed.store(true);
+}
+
+void provision_set_url(const std::string &url) {
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov.url = url;
+  }
+  nvs_write("url", url);
+  g_config_changed.store(true);
+}
 
 bool provision_poll() {
   if (!g_uart_ready) {
@@ -230,52 +291,54 @@ bool provision_poll() {
   bool changed = false;
   uint8_t c = 0;
   while (uart_read_bytes(UART_NUM_0, &c, 1, 0) == 1) {
-    if (c == '\r') {
-      if (g_line_len > 0) {
-        g_line[g_line_len] = 0;
-        changed |= handle_line(g_line);
-        g_line_len = 0;
-      }
-      g_cr_pending = true;
-      continue;
-    }
-    if (c == '\n') {
-      if (g_cr_pending) {
+    std::string cli_out;
+    bool improvised = false;
+    const bool consumed = improv_feed_byte(c, g_line_len == 0, cli_out, improvised);
+    changed |= improvised;
+    if (consumed) {
+      if (cli_out.empty()) {
         g_cr_pending = false;
-        continue;
       }
-      if (g_line_len > 0) {
-        g_line[g_line_len] = 0;
-        changed |= handle_line(g_line);
-        g_line_len = 0;
+      for (unsigned char ch : cli_out) {
+        feed_cli_byte(ch, changed);
       }
-      continue;
+    } else {
+      feed_cli_byte(c, changed);
     }
-    g_cr_pending = false;
-    if (g_line_len + 1 < sizeof(g_line)) {
-      g_line[g_line_len++] = static_cast<char>(c);
-    }
+  }
+  if (g_config_changed.exchange(false)) {
+    changed = true;
   }
   return changed;
 }
 
 bool provision_set_key(const std::string &key) {
-  g_prov.key = key;
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov.key = key;
+  }
   return nvs_write("key", key);
 }
 
 void provision_clear_key() {
-  g_prov.key.clear();
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov.key.clear();
+  }
   nvs_write("key", "");
 }
 
 void provision_clear_all() {
-  g_prov.wifi_ssid.clear();
-  g_prov.wifi_pass.clear();
-  g_prov.url.clear();
-  g_prov.key.clear();
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    g_prov.wifi_ssid.clear();
+    g_prov.wifi_pass.clear();
+    g_prov.url.clear();
+    g_prov.key.clear();
+  }
   nvs_write("wifi_ssid", "");
   nvs_write("wifi_pass", "");
   nvs_write("url", "");
   nvs_write("key", "");
+  g_config_changed.store(true);
 }

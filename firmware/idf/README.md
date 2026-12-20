@@ -3,7 +3,7 @@
 Own firmware for Paperboy's image displays, built directly on ESP-IDF with no
 ESPHome dependency ([ADR 0232](../../docs/adr/0232-own-idf-firmware-family.md)).
 The Seeed reTerminal **Sticky** is the first production board. The shared core,
-the image-display layer and the Sticky board live in one source tree; E1001 and
+the image-display layer and the Sticky board share one source tree. E1001 and
 E1003 add their own board and panel files later. LCD2004 stays on ESPHome.
 
 The build uses ESP-IDF through PlatformIO with the vendored MIT drivers from
@@ -21,7 +21,9 @@ measurements that led to this firmware family.
 | `src/board.h`, `src/display.h`, `src/panel.h`, `src/touch.h`, `src/sensors.h` | Interfaces between the shared code and one board |
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
 | `src/core/net.*` | Wi-Fi station, SNTP, HTTP client and TLS verification |
-| `src/core/provision.*` | Serial provisioning over UART0 into NVS |
+| `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
+| `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>`, DNS hijack and HTTP form |
+| `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
 | `src/core/ota.*` | Firmware offers, A/B slots, MD5 and ESP image validation, rollback |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, diagnostic font |
@@ -36,8 +38,8 @@ One source tree builds one image per hardware type. The build selects the board
 with `-DPAPERBOY_BOARD_STICKY=1`; the shared code uses only the interfaces
 above and no board pin directly.
 
-The Sticky port has 3,695 lines in the shared core, image layer and interfaces
-against 990 lines in its board layer. This keeps 79 % of the Sticky source in
+The Sticky port has 4,819 lines in the shared core, image layer and interfaces
+against 991 lines in its board layer. This keeps 83 % of the Sticky source in
 shared files; cross-board reuse is measured when E1001 and E1003 use this tree
 (#759, #760).
 
@@ -52,10 +54,10 @@ The firmware signals its family and image mode as ADR 0232 defines:
   normal page, `mono` for the open or changed expose overlay. `partial` and
   `buffer` stay request capabilities, and `patches` list the overlay updates.
 
-Paperboy accepts these additive fields and offers each device the images of
-its hardware and family (`<hardware>-v<version>.bin` for ESPHome and
-`<hardware>-idf-v<version>.bin` for the own family, ADR 0232). ESPHome
-firmware sends `family: esphome`; older ESPHome firmware omits it (ADR 0233).
+Paperboy accepts these additive fields. It offers each device the images of
+its hardware and family: `<hardware>-v<version>.bin` for ESPHome and
+`<hardware>-idf-v<version>.bin` for the own family (ADR 0232). ESPHome firmware
+sends `family: esphome`. Older ESPHome firmware omits it (ADR 0233).
 
 ## Build and flash
 
@@ -78,12 +80,12 @@ pio run -e sticky -t upload --upload-port /dev/ttyUSB0
 pio device monitor -b 115200              # UART0 serial console and provisioning
 ```
 
-If PlatformIO's IDF Python virtual environment fails to install on Python 3.14
-(`pydantic-core` is too old for Python 3.14), use Python 3.11–3.13 for
-PlatformIO, or install the IDF Python requirements (`cryptography`,
-`esp-idf-kconfig`, `pyparsing`) into PlatformIO's `.espidf-5.5.3` virtual
-environment. The C/C++ build itself only needs the ESP-IDF framework and the
-toolchain.
+If PlatformIO's IDF Python virtual environment fails to install on Python 3.14,
+use Python 3.11–3.13 for PlatformIO. The cause is an old `pydantic-core`.
+Alternatively, install the IDF Python requirements into PlatformIO's
+`.espidf-5.5.3` virtual environment. Those requirements are `cryptography`,
+`esp-idf-kconfig` and `pyparsing`. The C/C++ build needs only the ESP-IDF
+framework and the toolchain.
 
 The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
@@ -129,10 +131,17 @@ All pins and geometry live in `src/boards/sticky/board_config.h`:
 - MicroSD shares SPI2 and is kept deselected and powered down; microphone and
   SD rails are held low in deep sleep.
 
-## Serial provisioning
+## Provisioning
 
-Provisioning is serial-only for now: no captive portal, no Improv, no web UI.
-Open the UART0 monitor at 115200 baud and type one command per line:
+Provisioning uses the captive portal, Improv Serial over USB or UART0, and a
+UART0 line CLI fallback. In the setup window with missing `wifi_ssid`, the device opens the
+open hotspot `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open
+`http://192.168.4.1/` (other paths redirect there). The page scans WLANs and
+saves the SSID and password to NVS. The Paperboy URL comes from the `url`
+command; the device web UI follows in #765.
+
+Open the UART0 monitor at 115200 baud for the serial paths and type one
+command per line:
 
 ```text
 wifi <ssid> <password>    save Wi-Fi credentials; quote values with spaces, e.g. wifi "My WLAN" "secret"
@@ -146,64 +155,74 @@ password are optional unless the password itself needs them; an unquoted
 password takes the rest of the line. `\"` and `\\` escape a quote or backslash
 inside quoted values.
 
+UART0 also speaks Improv Serial version 1 for ESP Web Tools-style tools. It
+handles current state, device information, Wi-Fi scan and Send Wi-Fi. Send
+Wi-Fi connects before it saves the credentials. Unknown commands return error
+state 0x02. Text CLI lines keep working next to the binary frames.
+
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
 `key`, `session`, `pending_ota`). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
 
-When Wi-Fi or the URL is missing, the panel shows a diagnostic screen with the
-MAC, the current settings and the serial commands, and the firmware keeps
-polling UART0. A configured device that cannot connect to Wi-Fi, or cannot get
-an HTTPS clock, logs a warning note, keeps the current page on the panel
-(showing the diagnostic text only when no page was ever shown), puts the panel
-to sleep and enters deep sleep for `refresh_s`. It retries on the next wake
-instead of staying awake. During registration the panel shows the pairing code
-from `403` and the register retries every 15 seconds.
+When Wi-Fi or the URL is missing, the panel shows the setup screen with the
+hotspot name, address, MAC, current settings and commands. The firmware stays
+awake for 15 minutes and polls the portal and UART0. After that it shows
+`Retrying in 5 minutes` and retries on a five-minute wake. A new setup reason
+starts the fast window again. An unchanged setup text does not repaint.
+During registration the panel shows the pairing code from `403`. The register
+repeats every 15 seconds for 15 minutes, then the same five-minute retry
+applies. A power-on wake stays awake for 3 minutes after the paint for changes.
+A configured device that cannot connect to Wi-Fi logs a warning note. The same
+happens without an HTTPS clock. The device keeps the current page on the panel.
+It shows the diagnostic text only when no page was ever shown. It then puts the
+panel to sleep and enters deep sleep for `refresh_s`. It retries on the next
+wake instead of staying awake.
 
 ## Cycle
 
 1. **Boot and time** — `board_init` releases GPIO45/46/39 holds, drives the
    power latch and charge enable, powers the panel rails and decodes the wake
    cause/pin. A boot `timing boot: N ms (+0)` line is emitted after panel,
-   sensor, touch and network initialisation. The RTC memory block has a magic;
-   a layout mismatch clears the shown hash, event queue, log ring and one-shot
-   wake, and obtains a new session counter from NVS.
+   sensor, touch and network initialisation. The RTC memory block has a magic.
+   A layout mismatch clears the shown hash, event queue, log ring and one-shot
+   wake. It obtains a new session counter from NVS.
 2. **Wake button** — EXT1 pins decode to `home` (GPIO4), `previous` (GPIO5) or
    `next` (GPIO6). The press is measured until release or the five-second
    timeout (capped at 60 s) and queued as a button event with `hold_ms`. All
    three buttons are also polled while awake (20 ms polling task), including
    during sync, download and panel refresh.
 3. **Wi-Fi** — station connect from NVS. After a successful connect the
-   firmware stores BSSID and channel in RTC memory and uses a fast reconnect
-   attempt (6 s) next wake, then falls back to a scan within the 15 s cycle
-   budget. For `https://` URLs SNTP (`pool.ntp.org`, `time.cloudflare.com`)
-   provides the clock the certificate check needs; the sync answer also sets
-   the clock. HTTP uses `esp_http_client` with the ESP-IDF CA bundle for
-   `https://`.
+   firmware stores BSSID and channel in RTC memory. Next wake it tries a fast
+   reconnect (6 s). It then falls back to a scan within the 15 s cycle budget.
+   For `https://` URLs SNTP (`pool.ntp.org`, `time.cloudflare.com`) provides the
+   clock the certificate check needs. The sync answer also sets the clock. HTTP
+   uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware:
    "sticky"`, `family: "idf"`, `firmware` and `session`. HTTP 200 stores the
    key in NVS. HTTP 403 with `code` shows the pairing code and retries every 15
    seconds; HTTP 403 without a code shows the unclaimed-screen message. Other
    failures retry three times with 2 s spacing.
-5. **Sync** — `POST <url>/api/device/sync` with `Authorization: Bearer <key>`,
-   `firmware`, `hardware`, `family: "idf"`, `reason`, `shown`, `session`,
-   `events` (buttons/taps), top-level `swipes` (ADR 0227), `battery`,
-   `readings`, `rssi`, `power` and the RTC `log` ring (24 lines × 80
-   characters, each with `id`, `time`, `level`, `message`, `source:
-   "firmware"`). The sync body is rebuilt for each attempt; the queue and log
-   ring are dropped only after HTTP 200 with a valid answer. Three attempts are
-   made; HTTP 401 drops the NVS key, registers again and repeats the sync.
+5. **Sync** — `POST <url>/api/device/sync` with `Authorization: Bearer <key>`.
+   The body carries `firmware`, `hardware`, `family: "idf"`, `reason`, `shown`,
+   `session`, `events` (buttons/taps), top-level `swipes` (ADR 0227), `battery`,
+   `readings`, `rssi` and `power`. It also carries the RTC `log` ring: 24 lines ×
+   80 characters, each with `id`, `time`, `level`, `message` and `source:
+   "firmware"`. The sync body is rebuilt for each attempt. The queue and log
+   ring are dropped only after HTTP 200 with a valid answer. The firmware makes
+   three attempts. HTTP 401 drops the NVS key, registers again and repeats the
+   sync.
 6. **Answer parsing** — `image.path/hash/mode`, `refresh_s` (default 600 s),
    `listen_s`, `sleep` (missing = true), `time`, `rotation`, `beep`, `blink`,
    `firmware {version,path,md5,family}`, `patches [{path,x,y,width,height}]`
    and one-shot `wake {reason,after_s}`.
 7. **Firmware offer** — an offer is accepted only with family `idf` and an
-   MD5. The firmware paints a minimal update screen, downloads `<url><path>`
-   with the same HTTP/TLS client, computes MD5 while streaming, flashes the
-   next OTA partition, validates the ESP-IDF app image with `esp_ota_end`, sets
-   the boot partition, stores the pending version in NVS, clears the shown hash
-   and restarts.
+   MD5. The firmware paints a minimal update screen and downloads `<url><path>`
+   with the same HTTP/TLS client. It computes MD5 while streaming and flashes
+   the next OTA partition. `esp_ota_end` validates the ESP-IDF app image. The
+   firmware then sets the boot partition and stores the pending version in NVS.
+   It clears the shown hash and restarts.
 8. **Unchanged page** — when `image.hash` equals the remembered shown hash,
    nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is
    logged instead of `image`/`paint`. Beep/blink and input still run.
@@ -217,12 +236,13 @@ from `403` and the register retries every 15 seconds.
     unchanged cycle); `blink` is a no-op because the Sticky has no user LED.
     Input arriving during paint is queued in RTC memory and synced after a 150
     ms settle.
-11. **Listen and sleep** — after paint the device stays awake for `listen_s`
-    and polls touch/buttons/serial. A battery device then puts the panel to
-    sleep, holds the rails/pins, arms EXT1 on GPIO4/5/6 and deep-sleeps for
-    `refresh_s` (or the one-shot `wake.after_s`). A mains device with `sleep:
-    false` stays awake with Wi-Fi and syncs again after `refresh_s`. The next
-    wake reports `timer`, `button`, `powercycle` or the stored one-shot reason.
+11. **Listen and sleep** — after paint a power-on wake stays awake for 3
+    minutes for changes. Other wakes stay awake for `listen_s` and poll
+    touch/buttons/serial. A battery device then puts the panel to sleep, holds
+    the rails/pins, arms EXT1 on GPIO4/5/6 and deep-sleeps for `refresh_s` (or
+    the one-shot `wake.after_s`). A mains device with `sleep: false` stays awake
+    with Wi-Fi and syncs again after `refresh_s`. The next wake reports `timer`,
+    `button`, `powercycle` or the stored one-shot reason.
 
 Timing lines have the ESPHome format:
 
@@ -251,15 +271,15 @@ The page frame arrives in page orientation. The firmware applies `rotation =
 using the Seeed dashboard's 180-degree byte/pixel-reversal convention because
 the driver has `mirror_x = true`. For total 90°/270° the expected page is
 480 × 800; for 0°/180° it is 800 × 480. QOI dimensions are checked against the
-rotated display before decoding; a wrong size or a broken QOI leaves the old
-panel picture and writes a `warn` line to the RTC log ring. The panel is not
+rotated display before decoding. A wrong size or a broken QOI leaves the old
+panel picture. It writes a `warn` line to the RTC log ring. The panel is not
 touched on a rejected frame.
 
 The QOI decoder uses luma `(r*77 + g*150 + b*29) >> 8` and thresholds
-`43/128/213` for the four levels, and validates the stream by decoder
-iteration (`qoif`, channels 3/4, colorspace ≤ 1, complete pixel count). Normal
-pages always use QOI and a full gray4 refresh; the raw gray4 spike path is
-not part of the production firmware.
+`43/128/213` for the four levels. It validates the stream by decoder iteration:
+`qoif`, channels 3/4, colorspace ≤ 1 and complete pixel count. Normal pages
+always use QOI and a full gray4 refresh. The raw gray4 spike path is not part of
+the production firmware.
 
 The `timing image` boundary ends after download, decode and rotation into the
 panel buffer; `timing paint` covers the panel write and refresh.
@@ -267,8 +287,8 @@ panel buffer; `timing paint` covers the panel write and refresh.
 The SHT40 temperature is passed to `seeed_epaper_panel_set_external_temperature`
 when a reading succeeds. The vendored SSD1677 gray4 refresh currently writes
 fixed temperature compensation (`0x67 0x00`) and does not consume the external
-value; the API call is in place for the panel component, and this is a
-hardware point to verify (#768).
+value. The API call is in place for the panel component. This is a hardware
+point to verify (#768).
 
 ## Mono overlay (expose view)
 
@@ -313,10 +333,10 @@ The Sticky implements partial overlay updates for the open expose view
   power GPIO42, INT GPIO21, RST GPIO41. The point transform is the
   Seeed/ESPHome Sticky transform (`swap_xy`, `mirror_x`, `mirror_y` → compiled
   coordinates 0..799/0..479), then the page rotation applies to page
-  coordinates. One event is queued at release: a tap under 800 ms without
-  movement is `{"type":"touch","x":...,"y":...}`; a horizontal movement of at
-  least 48 px with a larger horizontal than vertical part is a swipe
-  `left`/`right` sent in the top-level `swipes` list; other movement sends
+  coordinates. One event is queued at release. A tap under 800 ms without
+  movement is `{"type":"touch","x":...,"y":...}`. A horizontal movement of at
+  least 48 px is a swipe `left`/`right` when its horizontal part is larger. The
+  firmware sends the swipe in the top-level `swipes` list. Other movement sends
   nothing. A contact with no report for 10 s is dropped.
 - **BQ27220**: 0x55 on GPIO0/1 at 400 kHz using the vendored `bq27220`
   component. Registers match `sticky.yaml`: 0x08 volts/1000, 0x2C percent
@@ -338,9 +358,9 @@ Partitions in `partitions.csv` are two 4 MB app slots `ota_0` and `ota_1`,
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` and
 `CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y`.
 
-The device verifies the offer's MD5 over the streamed image bytes and then
-relies on ESP-IDF's app image validation in `esp_ota_end` (image magic and the
-appended SHA-256). It installs only an offer with family `idf`. Signed OTA with
+The device verifies the offer's MD5 over the streamed image bytes. It then
+relies on ESP-IDF's app image validation in `esp_ota_end`: image magic and the
+appended SHA-256. It installs only an offer with family `idf`. Signed OTA with
 Ed25519 manifests is production work in issue #766.
 
 Before restarting, the firmware stores the offered version in NVS, because a
@@ -374,8 +394,9 @@ power-cycle to repeat.
 
 ## Limitations and open work
 
-- No captive portal, Improv, web UI, device settings UI or diagnostic pages
-  beyond the serial-provisioned setup screen (#765).
+- No web UI, device settings UI or diagnostic pages beyond the provisioning
+  portal and setup screen (#765 Step 2).
+- The captive portal and Improv Serial path build but have not run on hardware.
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911
   runs at 400 kHz on I2C0; long-term reliability needs hardware verification
   (#769).
