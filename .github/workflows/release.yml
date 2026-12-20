@@ -321,6 +321,16 @@ jobs:
                 fi
                 echo
                 echo "Unpack \`paperboy-firmware.zip\` in the instance directory. It creates \`firmware/\`."
+                if [ -f firmware/idf/VERSION ]; then
+                  version=$(tr -d '[:space:]' < firmware/idf/VERSION)
+                  if [ -n "$version" ]; then
+                    echo
+                    echo "\`paperboy-factory-firmware.zip\` holds the merged factory images for USB or browser flashing at offset \`0x0\`:"
+                    for board in $(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$'); do
+                      echo "- \`$board-idf-v$version-factory.bin\`"
+                    done
+                  fi
+                fi
               } > "$RUNNER_TEMP/body.md"
               ;;
           esac

@@ -10,7 +10,7 @@ GitHub releases are the distribution point ([ADR 0056](adr/0056-repository-layou
 |---|---|
 | `server-vX.Y.Z` | server binaries only; `X.Y.Z` is the server version |
 | `plugins-YYYY.MM.DD[.N]` | plugin zips only; the date labels the set |
-| `firmware-YYYY.MM.DD[.N]` | firmware bundle only; the date labels the bundle, ESPHome images keep their YAML `fw_version` and own-family images share `firmware/idf/VERSION` |
+| `firmware-YYYY.MM.DD[.N]` | firmware bundle and own-family factory bundle; the date labels the release, ESPHome images keep their YAML `fw_version` and own-family images share `firmware/idf/VERSION` |
 
 Several tags may point to the same commit. The first release of a train on a day has no sequence; a second gets `.1`, `.2`. A tag with `-rc.N` or `-beta.N` is a prerelease. `scripts/check-release-tag.sh` checks the shape of a tag before the build.
 
@@ -21,6 +21,7 @@ The tag names the release, not what is inside. Every plugin and every firmware i
 | `paperboy-linux-amd64`, `paperboy-linux-arm64`, `paperboy-windows-amd64.exe` | the Paperboy binary for that platform |
 | `paperboy-plugins-<os>-<arch>.zip` | unpack in `<instance>/bin/`: creates `bin/plugins/` with `<plugin>-v<version>` of every shipped plugin |
 | `paperboy-firmware.zip` | unpack in `<instance>/bin/`: creates `bin/firmware/` with `<hardware>-esphome-v<version>.bin` of every ESPHome hardware type and `<hardware>-idf-v<version>.bin` of every own IDF board with its signed `<image>.manifest` ([ADR 0043](adr/0043-firmware-distribution.md), [0059](adr/0059-firmware-bundle.md), [0060](adr/0060-download-from-releases.md), [0063](adr/0063-constant-firmware-bundle-name.md), [0232](adr/0232-own-idf-firmware-family.md), [0234](adr/0234-signed-ota-manifests.md), [0235](adr/0235-build-and-release-the-own-idf-firmware.md), [0236](adr/0236-name-firmware-images-by-family.md)) |
+| `paperboy-factory-firmware.zip` | flat zip with the merged factory image `<hardware>-idf-v<version>-factory.bin` of every own IDF board for USB or browser flashing at `0x0`; it is not in the OTA bundle and has no manifest ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)) |
 | `SHA256SUMS` | checksums of all assets of the release |
 
 The container image is the primary server artifact. The `server-v*` release builds and pushes it, and the release waits for it. It is published as `ghcr.io/maehld/paperboy` (`X.Y.Z`, `X.Y` and `latest`; a prerelease gets only its full version, so it never replaces `X.Y` or `latest`). The binaries stay attached as secondary assets. No `main` build and no plugin or firmware release publishes an image.
@@ -35,7 +36,7 @@ git tag firmware-2026.11.21 && git push origin firmware-2026.11.21
 
 You can also start a release in the GitHub Actions UI: *Release* → *Run workflow*, choose the train, the version and the branch. The workflow creates the tag with the release; an empty version is today in UTC for plugins and firmware.
 
-The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds every ESPHome hardware type and every own IDF board, and signs the own-family images with the `OTA_SIGNING_KEY` secret. Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease and a plugin or firmware release do not take the badge. The Docker tag `latest` means the newest final server release. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
+The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds every ESPHome hardware type and every own IDF board, signs the own-family images with the `OTA_SIGNING_KEY` secret and attaches `paperboy-factory-firmware.zip` beside the OTA bundle ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)). Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease and a plugin or firmware release do not take the badge. The Docker tag `latest` means the newest final server release. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
 
 ## Upgrading to v4
 
@@ -132,7 +133,7 @@ To store the key in GitHub Actions, set the secret from the key file without pri
 gh secret set OTA_SIGNING_KEY < ~/.config/paperboy/ota-signing-key
 ```
 
-A firmware release runs `scripts/sign-idf-firmware.sh` on every own-family image ([ADR 0235](adr/0235-build-and-release-the-own-idf-firmware.md)). `release.yml` calls the *Firmware* workflow with `secrets: inherit` and `release: true`. The workflow writes `OTA_SIGNING_KEY` to a mode 0600 temporary file on the runner, calls the script and removes the file on every exit path. A missing secret fails the release, and the bundle requires a manifest for every own-family image. Pull request, `main` and manual non-release builds compile without the secret; their own-family images stay unsigned and are not release assets. The image name comes from `firmware/idf/VERSION`; the manifest carries the same version.
+A firmware release runs `scripts/sign-idf-firmware.sh` on every own-family OTA image ([ADR 0235](adr/0235-build-and-release-the-own-idf-firmware.md)). `release.yml` calls the *Firmware* workflow with `secrets: inherit` and `release: true`. The workflow writes `OTA_SIGNING_KEY` to a mode 0600 temporary file on the runner, calls the script and removes the file on every exit path. A missing secret fails the release, and the bundle requires a manifest for every own-family image. Pull request, `main` and manual non-release builds compile without the secret; their own-family images stay unsigned and are not release assets. The image name comes from `firmware/idf/VERSION`; the manifest carries the same version. Factory images need no manifest and are not signed; the signing script skips `*-factory.bin` files ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)). The factory images ship in the separate flat `paperboy-factory-firmware.zip`.
 
 **Rotate a key** in this order:
 

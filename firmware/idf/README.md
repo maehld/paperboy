@@ -112,8 +112,15 @@ at `0x8000`, `otadata` at its partition offset and the app at `ota_0`. The
 default output is
 `firmware/idf/.pio/build/<env>/<hardware>-idf-v<version>-factory.bin`.
 Use `--no-build` to reuse an existing build and `-o <file>` to choose another
-path. The script handles the ESP32-S3 boards of the own family. Flash the
-merged image at offset `0x0`:
+path. The script handles the ESP32-S3 boards of the own family. The *Firmware*
+workflow compiles each board once and calls the script with `--no-build`, so it
+creates the factory image from the same compile. It packs the images flat into
+`paperboy-factory-firmware.zip`, named
+`<hardware>-idf-v<version>-factory.bin` per board
+([ADR 0237](../../docs/adr/0237-factory-images-from-the-firmware-build.md)).
+A release attaches that zip beside the OTA bundle. The factory images are not
+in `paperboy-firmware.zip` and have no OTA manifest. Flash the merged image at
+offset `0x0`:
 
 ```sh
 ./scripts/build-idf-factory.sh
@@ -137,12 +144,14 @@ sync body and the status/log text use that define.
 ### CI, cache and release
 
 The *Firmware* workflow triggers on `firmware/idf/**`,
-`scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` and the
-workflow file. It detects ESPHome and IDF changes separately. The IDF matrix
-comes from the board environments in `platformio.ini` without the `-selftest`
-suffix; `sticky` is the only board today. Add the `e1001` and `e1003`
-environments and board directories when #759 and #760 land. A release or manual
-build compiles every IDF board and bundles its image with the ESPHome images.
+`scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`,
+`scripts/patch-platformio-idf.py` and the workflow file. It detects ESPHome and
+IDF changes separately. The IDF matrix comes from the board environments in
+`platformio.ini` without the `-selftest` suffix; `sticky` is the only board
+today. Add the `e1001` and `e1003` environments and board directories when
+#759 and #760 land. A release or manual build compiles every IDF board, merges
+each factory image into the factory zip and bundles the OTA image with the
+ESPHome images.
 
 The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
 caches `~/.platformio/packages`, `~/.platformio/platforms` and
@@ -160,14 +169,15 @@ first CI build time are not yet measured. The
 measurement record and decision are in [ADR 0235](../../docs/adr/0235-build-and-release-the-own-idf-firmware.md);
 the operator steps are in [Releases and downloads](../../docs/releases.md).
 
-A release of the firmware train signs every own-family image with
+A release of the firmware train signs every own-family OTA image with
 `OTA_SIGNING_KEY`. `release.yml` calls the *Firmware* workflow with
 `secrets: inherit` and `release: true`. The build writes the secret to a mode
 0600 temporary file in the runner, calls `scripts/sign-idf-firmware.sh` and
 removes the file. A missing secret fails the release; the bundle requires a
 signed manifest for every own-family image. Pull request, `main` and manual
 non-release builds compile without the secret and leave own-family images
-unsigned.
+unsigned. Factory images stay outside the bundle and unsigned; the signing
+script skips `*-factory.bin` files (ADR 0237).
 
 ## Hardware map (Sticky)
 
