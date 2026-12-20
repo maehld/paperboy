@@ -13,6 +13,7 @@ This document describes the look. [`04-operator-ui.md`](04-operator-ui.md) descr
 - The look stays calm. There are no gradients and no decorative colour.
 - The only shadows belong to a dialog and to a floating overlay.
 - Light and dark follow the system. The toggle at the foot of the rail stores the choice in the browser.
+- The device-local web UI in `firmware/idf/` keeps the same identity. It embeds a compact stylesheet with these tokens and loads no external assets. Its portal, setup and diagnostics pages reuse the ink-on-paper palette, type scale, fields, cards and danger action.
 
 ## Colour roles
 

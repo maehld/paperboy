@@ -1,0 +1,640 @@
+#include "web.h"
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <esp_http_server.h>
+#include <esp_log.h>
+
+#include "board.h"
+#include "captive.h"
+#include "net.h"
+#include "proto.h"
+#include "provision.h"
+#include "sensors.h"
+#include "version.h"
+
+namespace {
+
+constexpr const char *TAG = "web";
+constexpr size_t MAX_FORM = 1024;
+constexpr uint32_t HTTP_BODY_TIMEOUT_MS = 5000U;
+constexpr size_t MAX_URL_LEN = 200;
+
+httpd_handle_t g_server = nullptr;
+std::atomic<uint32_t> g_last_activity_ms {0};
+
+void note_http_activity() { g_last_activity_ms.store(pb_millis()); }
+
+std::string html_escape(const std::string &in) {
+  std::string out;
+  out.reserve(in.size() + 16);
+  for (char c : in) {
+    switch (c) {
+      case '&':
+        out += "&amp;";
+        break;
+      case '<':
+        out += "&lt;";
+        break;
+      case '>':
+        out += "&gt;";
+        break;
+      case '"':
+        out += "&quot;";
+        break;
+      case '\'':
+        out += "&#39;";
+        break;
+      default:
+        out += c;
+        break;
+    }
+  }
+  return out;
+}
+
+int hex_value(char c) {
+  if (c >= '0' && c <= '9') {
+    return c - '0';
+  }
+  if (c >= 'a' && c <= 'f') {
+    return c - 'a' + 10;
+  }
+  if (c >= 'A' && c <= 'F') {
+    return c - 'A' + 10;
+  }
+  return -1;
+}
+
+std::string url_decode(const std::string &in) {
+  std::string out;
+  out.reserve(in.size());
+  for (size_t i = 0; i < in.size(); i++) {
+    const char c = in[i];
+    if (c == '+') {
+      out += ' ';
+    } else if (c == '%' && i + 2 < in.size()) {
+      const int hi = hex_value(in[i + 1]);
+      const int lo = hex_value(in[i + 2]);
+      if (hi >= 0 && lo >= 0) {
+        out += static_cast<char>((hi << 4) | lo);
+        i += 2;
+      } else {
+        out += c;
+      }
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+bool form_field(const std::string &body, const std::string &key, std::string &out) {
+  out.clear();
+  size_t pos = 0;
+  while (pos <= body.size()) {
+    size_t amp = body.find('&', pos);
+    if (amp == std::string::npos) {
+      amp = body.size();
+    }
+    const std::string pair = body.substr(pos, amp - pos);
+    const size_t eq = pair.find('=');
+    const std::string name = url_decode(eq == std::string::npos ? pair : pair.substr(0, eq));
+    if (name == key) {
+      out = url_decode(eq == std::string::npos ? std::string() : pair.substr(eq + 1));
+      return true;
+    }
+    pos = amp + 1;
+  }
+  return false;
+}
+
+std::string trim_copy(const std::string &s) {
+  size_t a = 0;
+  while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) {
+    a++;
+  }
+  size_t b = s.size();
+  while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) {
+    b--;
+  }
+  return s.substr(a, b - a);
+}
+
+bool get_request_header(httpd_req_t *req, const char *name, std::string &out) {
+  out.clear();
+  const size_t len = httpd_req_get_hdr_value_len(req, name);
+  if (len == 0 || len > 255) {
+    return false;
+  }
+  char buf[256] = {};
+  if (httpd_req_get_hdr_value_str(req, name, buf, len + 1) != ESP_OK) {
+    return false;
+  }
+  out.assign(buf, len);
+  return true;
+}
+
+std::string normalize_authority(const std::string &value) {
+  std::string out = trim_copy(value);
+  for (char &c : out) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  if (out.size() > 3 && out.compare(out.size() - 3, 3, ":80") == 0) {
+    out.resize(out.size() - 3);
+  }
+  return out;
+}
+
+std::string authority_from_url(const std::string &url) {
+  size_t start = 0;
+  const size_t scheme = url.find("://");
+  if (scheme != std::string::npos) {
+    start = scheme + 3;
+  }
+  const size_t end = url.find_first_of("/?#", start);
+  std::string authority = url.substr(start, end == std::string::npos ? std::string::npos : end - start);
+  const size_t at = authority.rfind('@');
+  if (at != std::string::npos) {
+    authority = authority.substr(at + 1);
+  }
+  return normalize_authority(authority);
+}
+
+bool same_origin_request(httpd_req_t *req) {
+  std::string host;
+  if (!get_request_header(req, "Host", host)) {
+    return false;
+  }
+  const std::string target = normalize_authority(host);
+  std::string origin;
+  if (get_request_header(req, "Origin", origin)) {
+    if (origin == "null") {
+      return false;
+    }
+    return authority_from_url(origin) == target;
+  }
+  std::string referer;
+  if (get_request_header(req, "Referer", referer)) {
+    return authority_from_url(referer) == target;
+  }
+  return true;
+}
+
+bool valid_paperboy_url(const std::string &raw, std::string &out) {
+  out = trim_copy(raw);
+  if (out.empty() || out.size() > MAX_URL_LEN) {
+    return false;
+  }
+  size_t host_start = 0;
+  if (out.rfind("http://", 0) == 0) {
+    host_start = 7;
+  } else if (out.rfind("https://", 0) == 0) {
+    host_start = 8;
+  } else {
+    return false;
+  }
+  if (host_start >= out.size()) {
+    return false;
+  }
+  for (char c : out) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (u <= 0x20 || u == 0x7f) {
+      return false;
+    }
+  }
+  const char first = out[host_start];
+  if (first == '/' || first == '?' || first == '#' || first == ':') {
+    return false;
+  }
+  if (out.find_first_of("?#", host_start) != std::string::npos) {
+    return false;
+  }
+  const size_t host_end = out.find_first_of("/?#", host_start);
+  if (host_end == host_start) {
+    return false;
+  }
+  return true;
+}
+
+enum class BodyResult { Ok, TooLarge, Timeout, BadRequest };
+
+BodyResult read_form_body(httpd_req_t *req, std::string &body) {
+  body.clear();
+  if (req->content_len == 0) {
+    return BodyResult::Ok;
+  }
+  if (req->content_len > MAX_FORM) {
+    return BodyResult::TooLarge;
+  }
+  char buf[MAX_FORM + 1] = {};
+  size_t received = 0;
+  const uint32_t start = pb_millis();
+  while (received < req->content_len) {
+    if (pb_millis() - start >= HTTP_BODY_TIMEOUT_MS) {
+      return BodyResult::Timeout;
+    }
+    const int n = httpd_req_recv(req, buf + received, req->content_len - received);
+    if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+      continue;
+    }
+    if (n <= 0) {
+      return BodyResult::BadRequest;
+    }
+    received += static_cast<size_t>(n);
+  }
+  body.assign(buf, received);
+  return BodyResult::Ok;
+}
+
+constexpr const char *DEVICE_CSS = R"CSS(:root{color-scheme:light dark;--pb-bg:light-dark(#f6f4ef,#1a1917);--pb-surface:light-dark(#ffffff,#232220);--pb-surface-sunken:light-dark(#efebe3,#171716);--pb-surface-hover:light-dark(#e7e2d8,#2c2a26);--pb-ink:light-dark(#16181c,#eceae3);--pb-ink-muted:light-dark(#5f6268,#a7a29a);--pb-ink-faint:light-dark(#6f6a61,#928d84);--pb-hairline:light-dark(#dcd8cf,#3a3731);--pb-hairline-strong:light-dark(#c6c0b4,#4e4a42);--pb-accent:light-dark(#1b4d8f,#7fa9e0);--pb-accent-hover:light-dark(#163e73,#a8c4f0);--pb-error:light-dark(#a8291e,#f08a80);--pb-error-bg:light-dark(#fbedeb,#2b1817);--pb-error-border:light-dark(#c97066,#7a3a34);--pb-font-body:system-ui,-apple-system,"Segoe UI",sans-serif;--pb-font-mono:ui-monospace,"Go Mono",Consolas,monospace;--pb-text-xs:.8125rem;--pb-text-sm:.875rem;--pb-text-md:.9375rem;--pb-text-lg:1.5rem;--pb-space-1:.25rem;--pb-space-2:.5rem;--pb-space-3:.75rem;--pb-space-4:1rem;--pb-space-5:1.5rem;--pb-radius-sm:4px;--pb-radius-md:6px;--pb-radius-lg:8px;--pb-motion:120ms}
+*{box-sizing:border-box}
+html{background:var(--pb-bg)}
+body{margin:0;background:var(--pb-bg);color:var(--pb-ink);font:var(--pb-text-md)/1.5 var(--pb-font-body);-webkit-text-size-adjust:100%}
+main.page{width:100%;max-width:46rem;margin:0 auto;padding:var(--pb-space-4)}
+.masthead{margin:0 0 var(--pb-space-4)}
+.eyebrow{margin:0 0 var(--pb-space-1);color:var(--pb-ink-muted);font-size:var(--pb-text-xs);letter-spacing:.06em;text-transform:uppercase}
+h1{margin:0 0 var(--pb-space-2);font-size:var(--pb-text-lg);line-height:1.25;letter-spacing:-.01em}
+h2{margin:0 0 var(--pb-space-3);font-size:1.0625rem;line-height:1.3}
+.card{margin:0 0 var(--pb-space-4);padding:var(--pb-space-4);background:var(--pb-surface);border:1px solid var(--pb-hairline);border-radius:var(--pb-radius-lg)}
+.card p{margin:0 0 var(--pb-space-3)}
+.card p:last-child{margin-bottom:0}
+.sub{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
+.hint{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-xs);line-height:1.4}
+.field{display:flex;flex-direction:column;gap:var(--pb-space-1);margin:0 0 var(--pb-space-3)}
+.field-label{color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
+code,.mono{font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+input{width:100%;min-height:2.5rem;padding:.5rem .75rem;font:inherit;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-sm)}
+input::placeholder{color:var(--pb-ink-faint)}
+.actions{display:flex;flex-wrap:wrap;gap:var(--pb-space-2);margin-top:var(--pb-space-4)}
+.btn{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:2.5rem;padding:.5rem 1rem;font:inherit;font-size:var(--pb-text-sm);font-weight:600;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-md);cursor:pointer;transition:background var(--pb-motion),border-color var(--pb-motion)}
+.btn:hover{background:var(--pb-surface-hover)}
+.btn.primary{color:var(--pb-surface);background:var(--pb-accent);border-color:var(--pb-accent)}
+.btn.primary:hover{background:var(--pb-accent-hover);border-color:var(--pb-accent-hover)}
+.btn.danger{color:var(--pb-error);border-color:var(--pb-error-border)}
+.btn.danger:hover{background:var(--pb-error-bg)}
+:focus-visible{outline:2px solid var(--pb-accent);outline-offset:2px}
+a{color:var(--pb-accent);text-underline-offset:2px}
+a:hover{color:var(--pb-accent-hover)}
+.diag{width:100%;display:block;border-collapse:collapse;font-size:var(--pb-text-sm)}
+.diag tbody,.diag tr,.diag th,.diag td{display:block}
+.diag tr{padding:var(--pb-space-2) 0;border-bottom:1px solid var(--pb-hairline)}
+.diag tr:last-child{border-bottom:0}
+.diag th{padding:0;color:var(--pb-ink-muted);font-size:var(--pb-text-xs);font-weight:500;text-align:left}
+.diag td{padding:var(--pb-space-1) 0 0;font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+pre.log{margin:0;padding:var(--pb-space-3);background:var(--pb-surface-sunken);border:1px solid var(--pb-hairline);border-radius:var(--pb-radius-sm);font-family:var(--pb-font-mono);font-size:var(--pb-text-xs);line-height:1.5;font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(min-width:40rem){main.page{padding:var(--pb-space-5)}.masthead{margin-bottom:var(--pb-space-5)}.card{padding:var(--pb-space-5)}.actions .btn{width:auto}.diag{display:table}.diag tbody{display:table-row-group}.diag tr{display:table-row;padding:0}.diag th,.diag td{display:table-cell;padding:.5rem .25rem;border-bottom:1px solid var(--pb-hairline);vertical-align:top}.diag th{width:12rem}.diag tr:last-child th,.diag tr:last-child td{border-bottom:0}})CSS";
+
+std::string page_head(const char *title, const char *heading, const std::string &lead = std::string()) {
+  std::string html =
+      "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+      "<meta name=\"color-scheme\" content=\"light dark\"><title>";
+  html += html_escape(title);
+  html += "</title><style>";
+  html += DEVICE_CSS;
+  html += "</style></head><body><main class=\"page\"><header class=\"masthead\">"
+          "<p class=\"eyebrow\">Paperboy</p><h1>";
+  html += html_escape(heading);
+  html += "</h1>";
+  html += lead;
+  html += "</header>";
+  return html;
+}
+
+std::string page_foot() { return "</main></body></html>"; }
+
+std::string simple_page(const char *title, const char *heading, const std::string &body_html) {
+  return page_head(title, heading) + "<section class=\"card\">" + body_html + "</section>" + page_foot();
+}
+
+esp_err_t send_html_page(httpd_req_t *req, const char *status, const char *title, const char *heading,
+                         const std::string &body_html) {
+  const std::string html = simple_page(title, heading, body_html);
+  if (status != nullptr) {
+    httpd_resp_set_status(req, status);
+  }
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, html.c_str(), html.size());
+}
+
+esp_err_t send_body_error(httpd_req_t *req, BodyResult result) {
+  if (result == BodyResult::TooLarge) {
+    return send_html_page(req, "413 Payload Too Large", "Form too large", "Form too large",
+                          "<p>Form too large</p>");
+  }
+  if (result == BodyResult::Timeout) {
+    return send_html_page(req, "408 Request Timeout", "Request timeout", "Request timeout",
+                          "<p>Request timeout</p>");
+  }
+  return send_html_page(req, "400 Bad Request", "Bad request", "Bad request", "<p>Bad request</p>");
+}
+
+esp_err_t send_save_failure(httpd_req_t *req, const std::string &message) {
+  return send_html_page(req, "500 Internal Server Error", "Save failed", "Save failed",
+                        "<p>" + html_escape(message) + "</p>");
+}
+
+std::string url_form_html(const std::string &current_url, bool primary = true) {
+  const std::string button = primary ? "<button class=\"btn primary\" type=\"submit\">Save Paperboy URL</button>"
+                                     : "<button class=\"btn\" type=\"submit\">Save Paperboy URL</button>";
+  return "<section class=\"card\"><h2>Paperboy URL</h2>"
+         "<form method=\"post\" action=\"/url\">"
+         "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
+         "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
+         html_escape(current_url) +
+         "\" placeholder=\"http://10.1.1.2:8090\">"
+         "<span class=\"hint\">Use an http:// or https:// address without a query or fragment.</span></label>"
+         "<div class=\"actions\">" + button + "</div>"
+         "</form></section>";
+}
+
+std::string portal_page() {
+  const Provision prov = provision_get();
+  std::string html = page_head(
+      "Paperboy setup", "Paperboy setup",
+      "<p class=\"sub\">Device <code>" + html_escape(captive_ssid()) + "</code> (<code>" +
+          html_escape(pb_mac_pretty()) + "</code>)</p>");
+  html += "<section class=\"card\"><h2>Wi-Fi</h2>"
+          "<form method=\"post\" action=\"/save\">"
+          "<label class=\"field\"><span class=\"field-label\">Wi-Fi network</span>"
+          "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required>"
+          "<span class=\"hint\">Pick a scanned WLAN or type its SSID.</span></label>";
+  const std::vector<NetScanEntry> networks = net_scan_wifi();
+  if (!networks.empty()) {
+    html += "<datalist id=\"networks\">";
+    for (const auto &entry : networks) {
+      html += "<option value=\"" + html_escape(entry.ssid) + "\">";
+      if (entry.auth) {
+        html += " (secured)";
+      }
+      html += "</option>";
+    }
+    html += "</datalist>";
+  }
+  html += "<label class=\"field\"><span class=\"field-label\">Password</span>"
+          "<input type=\"password\" name=\"password\" maxlength=\"64\">"
+          "<span class=\"hint\">Leave empty for an open network.</span></label>"
+          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save and connect</button></div>"
+          "</form></section>";
+  html += url_form_html(prov.url, false);
+  if (!prov.url.empty()) {
+    html += "<p class=\"sub\">Current URL: <code>" + html_escape(prov.url) + "</code></p>";
+  }
+  html += page_foot();
+  return html;
+}
+
+std::string battery_text(const PbBattery &b) {
+  std::string text;
+  char buf[64];
+  if (b.has_volts) {
+    std::snprintf(buf, sizeof(buf), "%.2f V", static_cast<double>(b.volts));
+    text += buf;
+  }
+  if (b.has_percent) {
+    if (!text.empty()) text += ", ";
+    std::snprintf(buf, sizeof(buf), "%.0f %%", static_cast<double>(b.percent));
+    text += buf;
+  }
+  if (b.has_mah) {
+    if (!text.empty()) text += ", ";
+    std::snprintf(buf, sizeof(buf), "%.1f mAh", static_cast<double>(b.mah));
+    text += buf;
+  }
+  if (b.has_ma) {
+    if (!text.empty()) text += ", ";
+    std::snprintf(buf, sizeof(buf), "%.1f mA", static_cast<double>(b.ma));
+    text += buf;
+  }
+  if (b.charging >= 0) {
+    if (!text.empty()) text += ", ";
+    text += b.charging ? "charging" : "not charging";
+  }
+  return text.empty() ? "not available" : text;
+}
+
+std::string diagnostics_html() {
+  const Provision prov = provision_get();
+  const bool connected = net_connected();
+  std::string ip = "not connected";
+  if (connected) {
+    ip = net_ip();
+    if (ip.empty()) ip = "not connected";
+  } else if (captive_active()) {
+    ip = net_portal_ip() + " (setup hotspot)";
+  }
+  const PbBattery battery = sensors_read_battery();
+  float temperature = NAN;
+  float humidity = NAN;
+  const bool room_ok = sensors_read_sht40(temperature, humidity);
+
+  std::string html = "<section class=\"card\"><h2>Diagnostics</h2><table class=\"diag\"><tbody>";
+  auto row = [&html](const char *name, const std::string &value) {
+    html += "<tr><th>" + html_escape(name) + "</th><td>" + html_escape(value) + "</td></tr>";
+  };
+  row("Firmware", PAPERBOY_FW_VERSION);
+  row("Hardware", std::string(PAPERBOY_HARDWARE) + " (" + std::to_string(BOARD_WIDTH) + " x " +
+                      std::to_string(BOARD_HEIGHT) + ")");
+  row("MAC", pb_mac_pretty());
+  row("IP", ip);
+  row("Wi-Fi SSID", prov.wifi_ssid.empty() ? "(not configured)" : prov.wifi_ssid);
+  if (connected) {
+    row("Wi-Fi RSSI", std::to_string(net_rssi()) + " dBm");
+  } else {
+    row("Wi-Fi RSSI", "not connected");
+  }
+  row("Battery", battery_text(battery));
+  if (room_ok) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.1f C, %.0f %%", static_cast<double>(temperature),
+                  static_cast<double>(humidity));
+    row("Temperature / humidity", buf);
+  } else {
+    row("Temperature / humidity", "not available");
+  }
+  const std::string pair_code = pb_pair_code();
+  if (!pair_code.empty()) {
+    row("Pairing code", pair_code);
+  }
+  row("Boot reason", pb_reset_reason());
+  html += "</tbody></table></section><section class=\"card\"><h2>Log ring</h2><pre class=\"log\">";
+  const std::vector<PbLogEntry> entries = pb_log_entries();
+  if (entries.empty()) {
+    html += "(empty)";
+  } else {
+    for (const auto &entry : entries) {
+      const char *level = entry.level == PB_LOG_WARN ? "warn" : (entry.level == PB_LOG_ERROR ? "error" : "info");
+      std::string time_text = entry.time == 0 ? std::string("-") : std::to_string(entry.time);
+      html += "#" + std::to_string(entry.id) + " " + time_text + " " + level + " " +
+              html_escape(entry.message) + "\n";
+    }
+  }
+  html += "</pre></section>";
+  return html;
+}
+
+std::string device_page() {
+  const Provision prov = provision_get();
+  std::string html = page_head(
+      "Paperboy device", "Paperboy device",
+      "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
+  html += url_form_html(prov.url);
+  html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
+  html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
+  html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
+          "<div class=\"actions\"><button class=\"btn danger\" type=\"submit\">Forget Wi-Fi and open setup</button></div>"
+          "</form><p class=\"hint\">Forgetting Wi-Fi clears the credentials and opens the setup hotspot.</p></section>";
+  html += diagnostics_html();
+  html += page_foot();
+  return html;
+}
+
+esp_err_t root_handler(httpd_req_t *req) {
+  note_http_activity();
+  const std::string html = captive_active() ? portal_page() : device_page();
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, html.c_str(), html.size());
+}
+
+esp_err_t save_wifi_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  if (!captive_active()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  std::string ssid;
+  std::string password;
+  if (!form_field(body, "ssid", ssid) || !form_field(body, "password", password) || ssid.empty() ||
+      ssid.size() > 32 || password.size() > 64) {
+    return send_html_page(req, "400 Bad Request", "Invalid Wi-Fi settings", "Invalid Wi-Fi settings",
+                          "<p>SSID or password is invalid</p>");
+  }
+  if (!provision_set_wifi(ssid, password, false)) {
+    return send_save_failure(req, "Could not save Wi-Fi settings to NVS.");
+  }
+  const esp_err_t err =
+      send_html_page(req, nullptr, "Paperboy setup", "Saved",
+                     "<p>Paperboy connects to " + html_escape(ssid) + " and retries the device setup.</p>");
+  ESP_LOGI(TAG, "captive portal saved Wi-Fi %s", ssid.c_str());
+  provision_notify_changed();
+  return err;
+}
+
+esp_err_t save_url_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  std::string raw_url;
+  std::string url;
+  if (!form_field(body, "url", raw_url) || !valid_paperboy_url(raw_url, url)) {
+    return send_html_page(
+        req, "400 Bad Request", "Invalid URL", "Invalid Paperboy URL",
+        "<p>Enter an http:// or https:// URL without spaces, query or fragment.</p>");
+  }
+  if (!provision_set_url(url, false)) {
+    return send_save_failure(req, "Could not save the Paperboy URL to NVS.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/");
+  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
+  ESP_LOGI(TAG, "device web UI saved Paperboy URL %s", url.c_str());
+  provision_notify_changed();
+  return err;
+}
+
+esp_err_t forget_wifi_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  if (!provision_clear_wifi(false)) {
+    return send_save_failure(req, "Could not clear Wi-Fi settings in NVS.");
+  }
+  const std::string ip = html_escape(net_portal_ip());
+  const esp_err_t err = send_html_page(
+      req, nullptr, "Wi-Fi forgotten", "Wi-Fi forgotten",
+      "<p>Join the setup hotspot <code>" + html_escape(captive_ssid()) +
+          "</code> and open <a href=\"http://" + ip + "/\">http://" + ip + "/</a>.</p>");
+  ESP_LOGI(TAG, "device web UI cleared Wi-Fi settings");
+  net_disconnect_station();
+  provision_notify_changed();
+  return err;
+}
+
+esp_err_t redirect_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (captive_active()) {
+    const std::string location = "http://" + net_portal_ip() + "/";
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", location.c_str());
+    return httpd_resp_send(req, nullptr, 0);
+  }
+  return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+}
+
+}  // namespace
+
+void web_start() {
+  if (g_server != nullptr) {
+    return;
+  }
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.server_port = 80;
+  config.stack_size = 10240;
+  config.lru_purge_enable = true;
+  config.max_uri_handlers = 10;
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  if (httpd_start(&g_server, &config) != ESP_OK) {
+    ESP_LOGW(TAG, "device web server start failed");
+    g_server = nullptr;
+    return;
+  }
+  const httpd_uri_t root_uri = {"/", HTTP_GET, root_handler, nullptr};
+  const httpd_uri_t portal_save_uri = {"/save", HTTP_POST, save_wifi_handler, nullptr};
+  const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
+  const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
+  const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
+  httpd_register_uri_handler(g_server, &root_uri);
+  httpd_register_uri_handler(g_server, &portal_save_uri);
+  httpd_register_uri_handler(g_server, &url_save_uri);
+  httpd_register_uri_handler(g_server, &forget_uri);
+  httpd_register_uri_handler(g_server, &redirect_uri);
+  ESP_LOGI(TAG, "device web UI on port 80");
+}
+
+void web_stop() {
+  if (g_server == nullptr) {
+    return;
+  }
+  httpd_stop(g_server);
+  g_server = nullptr;
+  ESP_LOGI(TAG, "device web UI stopped");
+}
+
+uint32_t web_last_activity_ms() { return g_last_activity_ms.load(); }

@@ -30,6 +30,14 @@ struct PbBattery {
 
 using PbReadings = std::vector<std::pair<std::string, float>>;
 
+// One log ring entry exposed to the device web UI (ADR 0171).
+struct PbLogEntry {
+  uint32_t id = 0;
+  uint32_t time = 0;
+  uint8_t level = PB_LOG_INFO;
+  std::string message;
+};
+
 constexpr int PB_MAX_PATCHES = 8;
 
 // One changed rectangle of the open expose overlay (ADR 0229). The firmware
@@ -70,6 +78,7 @@ void pb_init();
 bool pb_nvs_ok();
 uint32_t pb_session();
 std::string pb_mac_pretty();
+std::string pb_mac_suffix();
 const char *pb_reset_reason();
 void pb_note_boot();
 uint32_t pb_millis();
@@ -85,6 +94,7 @@ bool pb_clock_ready(const std::string &base);
 void pb_log(const std::string &level, const std::string &message);
 void pb_note_for_next_wake(const std::string &message);
 void pb_time(const char *step);
+std::vector<PbLogEntry> pb_log_entries();  // newest first
 
 // Input events.
 bool pb_has_events();
@@ -102,6 +112,20 @@ bool pb_unchanged(const std::string &hash);
 void pb_remember(const std::string &hash);
 void pb_clear_shown();
 std::string pb_shown_hash();
+
+// Setup window state kept across deep sleep (ADR 0109).
+std::string pb_setup_reason();
+void pb_set_setup_reason(const std::string &reason);
+bool pb_setup_slow();
+void pb_set_setup_slow(bool slow);
+bool pb_setup_shown_matches(const std::string &text);
+void pb_set_setup_shown(const std::string &text);
+void pb_clear_setup_shown();
+void pb_clear_setup();
+
+// Pairing code shown during setup (ADR 0109).
+void pb_set_pair_code(const std::string &code);
+std::string pb_pair_code();
 
 // One-shot wake and sleep duration.
 void pb_set_wake(const std::string &reason, uint32_t seconds);

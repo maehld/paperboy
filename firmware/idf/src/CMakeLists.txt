@@ -2,12 +2,15 @@ idf_component_register(
     SRCS
         "main.cpp"
         "display.cpp"
+        "core/captive.cpp"
         "core/cycle.cpp"
+        "core/improv.cpp"
         "core/net.cpp"
         "core/ota.cpp"
         "core/proto.cpp"
         "core/provision.cpp"
         "core/qoi.cpp"
+        "core/web.cpp"
         "boards/sticky/board.cpp"
         "boards/sticky/panel.cpp"
         "boards/sticky/sensors.cpp"
@@ -26,6 +29,7 @@ idf_component_register(
         esp_driver_spi
         esp_driver_uart
         esp_http_client
+        esp_http_server
         esp_netif
         esp_timer
         esp_wifi

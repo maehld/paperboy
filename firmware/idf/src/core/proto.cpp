@@ -60,11 +60,15 @@ struct PbRtcState {
   uint8_t wifi_bssid[6];
   uint8_t wifi_channel;
   uint8_t wifi_fast_valid;
+
+  char setup_reason[16];
+  uint32_t setup_shown_hash;
+  uint8_t setup_slow;
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF2" bumps the RTC layout after the moved field.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444632;  // "IDF2"
+// resets the RTC block. "IDF4" bumps the RTC layout for the setup hash.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444634;  // "IDF4"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -72,6 +76,7 @@ RTC_DATA_ATTR static uint32_t pb_rtc_magic;
 static bool s_nvs_ok = false;
 static int s_rotation = 0;
 static uint32_t s_time_last = 0;
+static char s_pair_code[16] = {};
 static SemaphoreHandle_t s_lock = nullptr;
 
 struct PbLock {
@@ -182,6 +187,15 @@ std::string str_sprintf(const char *fmt, ...) {
   return std::string(buf);
 }
 
+uint32_t pb_hash_text(const std::string &text) {
+  uint32_t hash = 2166136261u;
+  for (unsigned char c : text) {
+    hash ^= c;
+    hash *= 16777619u;
+  }
+  return hash == 0 ? 1u : hash;
+}
+
 }  // namespace
 
 uint32_t pb_millis() { return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL); }
@@ -201,6 +215,13 @@ void pb_init() {
   }
 
   if (pb_rtc_magic == PB_RTC_MAGIC) {
+    // A power-on or software reset starts the fast setup window again, while
+    // a deep-sleep wake keeps the five-minute retry state (ADR 0109).
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+      pb_rtc.setup_reason[0] = 0;
+      pb_rtc.setup_slow = 0;
+      pb_rtc.setup_shown_hash = 0;
+    }
     return;
   }
 
@@ -211,6 +232,9 @@ void pb_init() {
   pb_rtc.event_sent = 0;
   pb_rtc.next_s = 0;
   pb_rtc.wifi_fast_valid = 0;
+  pb_rtc.setup_reason[0] = 0;
+  pb_rtc.setup_shown_hash = 0;
+  pb_rtc.setup_slow = 0;
   // The panel may show an image that this firmware layout does not know: let
   // the next sync repaint it.
   pb_rtc.shown_hash[0] = 0;
@@ -227,6 +251,14 @@ std::string pb_mac_pretty() {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   char buf[18];
   std::snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return std::string(buf);
+}
+
+std::string pb_mac_suffix() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char buf[7];
+  std::snprintf(buf, sizeof(buf), "%02x%02x%02x", mac[3], mac[4], mac[5]);
   return std::string(buf);
 }
 
@@ -327,6 +359,23 @@ void pb_time(const char *step) {
   s_time_last = now;
 }
 
+std::vector<PbLogEntry> pb_log_entries() {
+  PbLock lock;
+  std::vector<PbLogEntry> out;
+  out.reserve(pb_rtc.log_count);
+  for (size_t i = 0; i < pb_rtc.log_count; i++) {
+    const size_t index = (pb_rtc.log_head + PB_LOG_LINES - 1 - i) % PB_LOG_LINES;
+    const PbLogLine &line = pb_rtc.log_lines[index];
+    PbLogEntry entry;
+    entry.id = line.id;
+    entry.time = line.time;
+    entry.level = line.level;
+    entry.message.assign(line.message);
+    out.push_back(entry);
+  }
+  return out;
+}
+
 bool pb_has_events() {
   PbLock lock;
   return pb_rtc.event_queue[0] != 0;
@@ -412,6 +461,45 @@ uint32_t pb_sleep_seconds() {
     return pb_rtc.next_s;
   }
   return pb_rtc.refresh_s > 0 ? static_cast<uint32_t>(pb_rtc.refresh_s) : 600U;
+}
+
+std::string pb_setup_reason() { return std::string(pb_rtc.setup_reason); }
+
+void pb_set_setup_reason(const std::string &reason) {
+  std::strncpy(pb_rtc.setup_reason, reason.c_str(), sizeof(pb_rtc.setup_reason) - 1);
+  pb_rtc.setup_reason[sizeof(pb_rtc.setup_reason) - 1] = 0;
+}
+
+bool pb_setup_slow() { return pb_rtc.setup_slow != 0; }
+
+void pb_set_setup_slow(bool slow) { pb_rtc.setup_slow = slow ? 1 : 0; }
+
+bool pb_setup_shown_matches(const std::string &text) {
+  const uint32_t hash = pb_hash_text(text);
+  return pb_rtc.setup_shown_hash != 0 && pb_rtc.setup_shown_hash == hash;
+}
+
+void pb_set_setup_shown(const std::string &text) {
+  pb_rtc.setup_shown_hash = text.empty() ? 0 : pb_hash_text(text);
+}
+
+void pb_clear_setup_shown() { pb_rtc.setup_shown_hash = 0; }
+
+void pb_clear_setup() {
+  pb_rtc.setup_reason[0] = 0;
+  pb_rtc.setup_slow = 0;
+  pb_rtc.setup_shown_hash = 0;
+}
+
+void pb_set_pair_code(const std::string &code) {
+  PbLock lock;
+  std::strncpy(s_pair_code, code.c_str(), sizeof(s_pair_code) - 1);
+  s_pair_code[sizeof(s_pair_code) - 1] = 0;
+}
+
+std::string pb_pair_code() {
+  PbLock lock;
+  return std::string(s_pair_code);
 }
 
 std::string pb_take_reason(const std::string &fallback) {
@@ -717,6 +805,7 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
 }
 
 bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel) {
+  PbLock lock;
   if (!pb_rtc.wifi_fast_valid) {
     return false;
   }
@@ -726,12 +815,16 @@ bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel) {
 }
 
 void pb_wifi_cache_set(const uint8_t bssid[6], uint8_t channel) {
+  PbLock lock;
   std::memcpy(pb_rtc.wifi_bssid, bssid, 6);
   pb_rtc.wifi_channel = channel;
   pb_rtc.wifi_fast_valid = 1;
 }
 
-void pb_wifi_cache_clear() { pb_rtc.wifi_fast_valid = 0; }
+void pb_wifi_cache_clear() {
+  PbLock lock;
+  pb_rtc.wifi_fast_valid = 0;
+}
 
 bool pending_ota_read(std::string &out) {
   out.clear();

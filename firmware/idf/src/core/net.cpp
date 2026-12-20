@@ -1,7 +1,9 @@
 #include "net.h"
 
 #include <cstdio>
+#include <atomic>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include <esp_crt_bundle.h>
@@ -25,13 +27,20 @@ constexpr const char *TAG = "net";
 constexpr int BIT_STARTED = BIT0;
 constexpr int BIT_GOT_IP = BIT1;
 constexpr int BIT_DISCONNECTED = BIT2;
+constexpr int BIT_SCAN_DONE = BIT3;
 
 EventGroupHandle_t g_events = nullptr;
+std::mutex g_scan_mutex;
+std::mutex g_state_mutex;
 esp_netif_t *g_netif = nullptr;
+esp_netif_t *g_ap_netif = nullptr;
 bool g_initialized = false;
-bool g_connected = false;
+std::atomic<bool> g_connected {false};
+bool g_portal_active = false;
 bool g_sntp_started = false;
 std::string g_ip;
+std::string g_connected_ssid;
+std::string g_connected_pass;
 
 struct CaptureCtx {
   char *data;
@@ -59,18 +68,37 @@ esp_err_t http_event_handler(esp_http_client_event_t *evt) {
   return ESP_OK;
 }
 
+void mark_station_disconnected() {
+  g_connected = false;
+  std::lock_guard<std::mutex> lock(g_state_mutex);
+  g_ip.clear();
+  g_connected_ssid.clear();
+  g_connected_pass.clear();
+}
+
+bool station_credentials_match(const Provision &prov) {
+  std::lock_guard<std::mutex> lock(g_state_mutex);
+  return g_connected_ssid == prov.wifi_ssid && g_connected_pass == prov.wifi_pass;
+}
+
 void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data) {
   (void) arg;
   if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
     xEventGroupSetBits(g_events, BIT_STARTED);
-  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-    g_connected = false;
+  } else if (event_base == WIFI_EVENT &&
+             (event_id == WIFI_EVENT_STA_DISCONNECTED || event_id == WIFI_EVENT_STA_STOP)) {
+    mark_station_disconnected();
     xEventGroupSetBits(g_events, BIT_DISCONNECTED);
+  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_SCAN_DONE) {
+    xEventGroupSetBits(g_events, BIT_SCAN_DONE);
   } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
     auto *event = static_cast<ip_event_got_ip_t *>(event_data);
     char ip[16];
     esp_ip4addr_ntoa(&event->ip_info.ip, ip, sizeof(ip));
-    g_ip = ip;
+    {
+      std::lock_guard<std::mutex> lock(g_state_mutex);
+      g_ip = ip;
+    }
     g_connected = true;
     xEventGroupSetBits(g_events, BIT_GOT_IP);
   }
@@ -182,15 +210,35 @@ void net_init() {
   g_initialized = true;
 }
 
-bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms) {
+namespace {
+
+bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms, bool force_reconnect) {
   if (prov.wifi_ssid.empty()) {
     return false;
+  }
+  if (g_portal_active) {
+    net_portal_stop();
   }
   if (!g_initialized) {
     net_init();
   }
+  if (!g_initialized) {
+    return false;
+  }
   if (g_connected) {
-    return true;
+    if (!force_reconnect && station_credentials_match(prov)) {
+      return true;
+    }
+    g_connected = false;
+    esp_wifi_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+  if (force_reconnect) {
+    fast_reconnect = false;
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_ip.clear();
   }
   const uint32_t start = pb_millis();
   wifi_config_t cfg;
@@ -220,6 +268,11 @@ bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(50));
     xEventGroupClearBits(g_events, BIT_GOT_IP | BIT_DISCONNECTED);
+    {
+      std::lock_guard<std::mutex> lock(g_state_mutex);
+      g_connected_ssid = prov.wifi_ssid;
+      g_connected_pass = prov.wifi_pass;
+    }
     err = esp_wifi_connect();
     if (err != ESP_OK && err != ESP_ERR_WIFI_STATE) {
       ESP_LOGW(TAG, "Wi-Fi connect failed: %s", esp_err_to_name(err));
@@ -251,11 +304,193 @@ bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(100));
   }
-  g_connected = false;
+  mark_station_disconnected();
   return false;
 }
 
+}  // namespace
+
+bool net_connect(const Provision &prov, bool fast_reconnect, uint32_t timeout_ms) {
+  return connect_station(prov, fast_reconnect, timeout_ms, false);
+}
+
+bool net_force_connect(const Provision &prov, uint32_t timeout_ms) {
+  return connect_station(prov, false, timeout_ms, true);
+}
+
 bool net_connected() { return g_connected; }
+
+bool net_uses(const Provision &prov) {
+  return g_connected && station_credentials_match(prov);
+}
+
+void net_disconnect_station() {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
+  if (!g_initialized) {
+    return;
+  }
+  esp_wifi_disconnect();
+  wifi_config_t empty_cfg = {};
+  const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &empty_cfg);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi station config clear failed: %s", esp_err_to_name(err));
+  }
+  pb_wifi_cache_clear();
+  mark_station_disconnected();
+}
+
+bool net_portal_start(const std::string &ssid) {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
+  if (g_portal_active) {
+    return true;
+  }
+  if (!g_initialized) {
+    net_init();
+  }
+  if (!g_initialized || ssid.empty() || ssid.size() > 32) {
+    return false;
+  }
+  if (g_ap_netif == nullptr) {
+    g_ap_netif = esp_netif_create_default_wifi_ap();
+    if (g_ap_netif == nullptr) {
+      ESP_LOGE(TAG, "AP netif creation failed");
+      return false;
+    }
+    // Offer the hotspot address as DNS so every name reaches the portal.
+    esp_netif_ip_info_t ap_ip = {};
+    if (esp_netif_get_ip_info(g_ap_netif, &ap_ip) == ESP_OK) {
+      esp_netif_dhcps_stop(g_ap_netif);
+      uint8_t dns_offer = 1;
+      esp_netif_dhcps_option(g_ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &dns_offer,
+                             sizeof(dns_offer));
+      esp_netif_dns_info_t dns = {};
+      dns.ip.type = ESP_IPADDR_TYPE_V4;
+      dns.ip.u_addr.ip4.addr = ap_ip.ip.addr;
+      esp_netif_set_dns_info(g_ap_netif, ESP_NETIF_DNS_MAIN, &dns);
+      esp_netif_dhcps_start(g_ap_netif);
+    }
+  }
+  esp_err_t err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi APSTA mode failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  wifi_config_t ap_cfg = {};
+  std::memcpy(ap_cfg.ap.ssid, ssid.data(), ssid.size());
+  if (ssid.size() < sizeof(ap_cfg.ap.ssid)) {
+    ap_cfg.ap.ssid[ssid.size()] = 0;
+  }
+  ap_cfg.ap.ssid_len = static_cast<uint8_t>(ssid.size());
+  ap_cfg.ap.channel = 1;
+  ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
+  ap_cfg.ap.max_connection = 4;
+  ap_cfg.ap.pmf_cfg.required = false;
+  err = esp_wifi_set_config(WIFI_IF_AP, &ap_cfg);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi AP config failed: %s", esp_err_to_name(err));
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    return false;
+  }
+  g_portal_active = true;
+  ESP_LOGI(TAG, "provisioning AP started: %s at %s", ssid.c_str(), net_portal_ip().c_str());
+  return true;
+}
+
+void net_portal_stop() {
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
+  if (!g_portal_active) {
+    return;
+  }
+  g_portal_active = false;
+  const esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi station mode failed: %s", esp_err_to_name(err));
+  }
+  vTaskDelay(pdMS_TO_TICKS(50));
+}
+
+bool net_portal_active() { return g_portal_active; }
+
+std::string net_portal_ip() {
+  if (g_ap_netif != nullptr) {
+    esp_netif_ip_info_t info = {};
+    if (esp_netif_get_ip_info(g_ap_netif, &info) == ESP_OK && info.ip.addr != 0) {
+      char ip[16];
+      esp_ip4addr_ntoa(&info.ip, ip, sizeof(ip));
+      return std::string(ip);
+    }
+  }
+  return "192.168.4.1";
+}
+
+std::vector<NetScanEntry> net_scan_wifi(uint32_t timeout_ms) {
+  std::vector<NetScanEntry> out;
+  std::lock_guard<std::mutex> lock(g_scan_mutex);
+  if (!g_initialized) {
+    net_init();
+  }
+  if (!g_initialized) {
+    return out;
+  }
+  if (timeout_ms == 0) {
+    timeout_ms = 6000;
+  }
+  wifi_scan_config_t scan_cfg = {};
+  scan_cfg.show_hidden = false;
+  scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+  scan_cfg.scan_time.active.min = 100;
+  scan_cfg.scan_time.active.max = 300;
+  xEventGroupClearBits(g_events, BIT_SCAN_DONE);
+  esp_err_t err = esp_wifi_scan_start(&scan_cfg, false);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(err));
+    return out;
+  }
+  const EventBits_t bits =
+      xEventGroupWaitBits(g_events, BIT_SCAN_DONE, pdTRUE, pdFALSE, pdMS_TO_TICKS(timeout_ms));
+  if ((bits & BIT_SCAN_DONE) == 0) {
+    esp_wifi_scan_stop();
+    vTaskDelay(pdMS_TO_TICKS(20));
+    xEventGroupClearBits(g_events, BIT_SCAN_DONE);
+    ESP_LOGW(TAG, "Wi-Fi scan timed out after %lu ms", static_cast<unsigned long>(timeout_ms));
+    return out;
+  }
+  uint16_t count = 0;
+  if (esp_wifi_scan_get_ap_num(&count) != ESP_OK || count == 0) {
+    return out;
+  }
+  if (count > 24) {
+    count = 24;
+  }
+  wifi_ap_record_t records[24] = {};
+  if (esp_wifi_scan_get_ap_records(&count, records) != ESP_OK) {
+    return out;
+  }
+  for (uint16_t i = 0; i < count; i++) {
+    const char *name = reinterpret_cast<const char *>(records[i].ssid);
+    if (name[0] == 0) {
+      continue;
+    }
+    NetScanEntry entry;
+    entry.ssid.assign(name, strnlen(name, sizeof(records[i].ssid)));
+    entry.rssi = records[i].rssi;
+    entry.auth = records[i].authmode != WIFI_AUTH_OPEN;
+    bool duplicate = false;
+    for (auto &existing : out) {
+      if (existing.ssid == entry.ssid) {
+        if (entry.rssi > existing.rssi) {
+          existing = entry;
+        }
+        duplicate = true;
+        break;
+      }
+    }
+    if (!duplicate) {
+      out.push_back(entry);
+    }
+  }
+  return out;
+}
 
 int net_rssi() {
   wifi_ap_record_t ap = {};
@@ -274,6 +509,7 @@ std::string net_ip() {
       return std::string(ip);
     }
   }
+  std::lock_guard<std::mutex> lock(g_state_mutex);
   return g_ip;
 }
 
