@@ -1,9 +1,10 @@
 #pragma once
 
-// The Paperboy firmware version reported to register and sync. Override it
-// with -DPAPERBOY_FW_VERSION="x.y.z" in platformio.ini.
+// The Paperboy firmware version reported to register and sync. The build
+// injects it from VERSION through extra_env.py (ADR 0235); a build without
+// that script reports "dev".
 #ifndef PAPERBOY_FW_VERSION
-#define PAPERBOY_FW_VERSION "0.3.0"
+#define PAPERBOY_FW_VERSION "dev"
 #endif
 
 #ifndef PAPERBOY_SELFTEST
