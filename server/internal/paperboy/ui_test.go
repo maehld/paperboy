@@ -91,6 +91,7 @@ func TestDashboardShowsDevices(t *testing.T) {
 	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"every 5 min · next in 5 min", "3.74 V · 61 %", `small <span class="muted">(sticky)</span>`,
 		`<details class="more" id="details-test">`, "<summary>Details</summary>",
+		"<dt>Family</dt><dd>esphome</dd>",
 		`<a href="/ui/devices/test/plan">Plan preview</a>`, `action="/api/devices/test/alert"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("device card misses %q: %s", want, body)
@@ -121,6 +122,19 @@ func TestDashboardShowsDevices(t *testing.T) {
 
 	if rec := htmlRequest(t, s, "/unknown"); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown path: %d", rec.Code)
+	}
+}
+
+// TestDeviceCardShowsFirmwareFamily checks the Details row of the device card
+// against the family the device reported (ADR 0232): idf in this case.
+func TestDeviceCardShowsFirmwareFamily(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	dev.req.Family = firmwareFamilyIDF
+	displayPage(t, s, dev)
+	body := htmlRequest(t, s, "/ui/devices/test").Body.String()
+	if !strings.Contains(body, "<dt>Family</dt><dd>idf</dd>") {
+		t.Fatalf("device card misses the reported family: %s", body)
 	}
 }
 

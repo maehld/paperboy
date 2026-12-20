@@ -365,9 +365,9 @@ std::string portal_page() {
           html_escape(pb_mac_pretty()) + "</code>)</p>");
   html += "<section class=\"card\"><h2>Wi-Fi</h2>"
           "<form method=\"post\" action=\"/save\">"
-          "<label class=\"field\"><span class=\"field-label\">Wi-Fi network</span>"
+          "<label class=\"field\"><span class=\"field-label\">Wi-Fi SSID</span>"
           "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required>"
-          "<span class=\"hint\">Pick a scanned WLAN or type its SSID.</span></label>";
+          "<span class=\"hint\">Type the SSID of your Wi-Fi network.</span></label>";
   const std::vector<NetScanEntry> networks = net_scan_wifi();
   if (!networks.empty()) {
     html += "<datalist id=\"networks\">";
@@ -442,6 +442,7 @@ std::string diagnostics_html() {
     html += "<tr><th>" + html_escape(name) + "</th><td>" + html_escape(value) + "</td></tr>";
   };
   row("Firmware", PAPERBOY_FW_VERSION);
+  row("Family", PB_FIRMWARE_FAMILY);
   row("Hardware", std::string(PAPERBOY_HARDWARE) + " (" + std::to_string(BOARD_WIDTH) + " x " +
                       std::to_string(BOARD_HEIGHT) + ")");
   row("MAC", pb_mac_pretty());

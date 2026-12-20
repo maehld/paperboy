@@ -30,8 +30,9 @@ measurements that led to this firmware family.
 | `src/core/ota_manifest.*`, `src/core/ota_rules.*`, `src/core/ota_keys.h` | Signed OTA manifest verification, field rules and pinned Ed25519 public keys (ADR 0234) |
 | `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
-| `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, diagnostic font |
-| `src/display.cpp` | Shared image decode, rotation, mono patches, text screens and selftest |
+| `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, selftest font |
+| `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h` | Generated bitmap glyphs for the lockup, version and setup text (ADR 0098; `fonts/`) |
+| `src/display.cpp` | Shared image decode, rotation, mono patches, splash/setup/update screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
 | `src/boards/sticky/panel.cpp` | SSD1677/SSD2677 gray4 and mono panel backend |
@@ -201,9 +202,10 @@ Provisioning uses the captive portal, Improv Serial over USB or UART0, the
 device web UI and a UART0 line CLI fallback. In the setup window with missing
 `wifi_ssid`, the device opens the open hotspot `paperboy-<last three MAC bytes>`
 in lowercase hex. Join it and open `http://192.168.4.1/` (other paths redirect
-there). The page scans WLANs, saves the SSID and password and edits the
-Paperboy URL. The `url` command stays as a serial fallback. New Wi-Fi
-credentials clear the cached BSSID and channel.
+there). The page scans WLANs for SSID suggestions, saves the SSID and password
+and edits the Paperboy URL. Type the SSID when the browser shows no suggestions.
+The `url` command stays as a serial fallback. New Wi-Fi credentials clear the
+cached BSSID and channel.
 
 Open the UART0 monitor at 115200 baud for the serial paths and type one
 command per line:
@@ -231,9 +233,11 @@ Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
 
-When Wi-Fi or the URL is missing, the panel shows the setup screen with the
-hotspot name, address, MAC, current settings and commands. The firmware stays
-awake for 15 minutes and polls the portal and UART0. After that it shows
+When Wi-Fi or the URL is missing, the panel shows the setup screen. It carries
+the Paperboy lockup and firmware version above the hotspot name, address, MAC,
+current settings and serial commands. A power-on wake shows the same lockup and
+version alone for 5 s before the cycle starts. The firmware stays awake for 15
+minutes and polls the portal and UART0. After that it shows
 `Retrying in 5 minutes` and wakes every five minutes. A missing-configuration
 five-minute wake keeps the portal and serial open for one minute. A new setup
 reason starts the fast window again. An unchanged setup text does not repaint.
@@ -258,7 +262,7 @@ device UI on the station network. Open `http://<device-ip>/`.
   and starts a cycle at once when the device is connected and idle.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
-- **Diagnostics:** shows firmware version, hardware, MAC, IP, Wi-Fi SSID and
+- **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
   RSSI, battery, room readings, pairing code if present, boot reason and the
   log ring.
 - The UI shows no device key, no Wi-Fi password and no upload or OTA route.
@@ -519,8 +523,8 @@ power-cycle to repeat.
 
 - The device UI has no Wi-Fi edit form beyond forget; new credentials come
   from the setup hotspot or serial paths.
-- The captive portal, Improv and device web UI build but have not run on
-  hardware.
+- The captive portal and device web UI ran on the first Sticky flash. Improv
+  Serial awaits a hardware run.
 - Signed OTA verification builds and passes the host RFC 8032 check, but the
   signed update path has not run on hardware yet (#766).
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911

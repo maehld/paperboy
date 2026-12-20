@@ -257,7 +257,7 @@ void show_diagnostic(const std::string &text) {
     return;
   }
   g_buffer_valid = false;
-  if (display_show_text(text)) {
+  if (display_show_setup(text)) {
     pb_set_setup_shown(text);
   } else {
     pb_clear_setup_shown();
@@ -265,27 +265,24 @@ void show_diagnostic(const std::string &text) {
 }
 
 std::string setup_text(const std::string &detail, const Provision &p, const std::string &base, const std::string &mac) {
-  std::string t = "PAPERBOY SETUP IDF V";
-  t += PAPERBOY_FW_VERSION;
-  t += "\n\n";
+  std::string t;
   if (!detail.empty()) {
     t += detail;
-    t += "\n\n";
+    t += "\n";
   }
   if (pb_setup_slow()) {
-    t += "RETRYING IN 5 MINUTES\n\n";
+    t += "RETRYING IN 5 MINUTES\n";
   }
   t += "WIFI: " + (p.wifi_ssid.empty() ? std::string("(NOT SET)") : p.wifi_ssid) + "\n";
   t += "URL: " + (base.empty() ? std::string("(NOT SET)") : base) + "\n";
-  t += "MAC: " + mac + "\n\n";
+  t += "MAC: " + mac + "\n";
   if (p.wifi_ssid.empty() && captive_active()) {
     t += "HOTSPOT: " + captive_ssid() + "\n";
-    t += "OPEN http://" + net_portal_ip() + "/\n\n";
+    t += "OPEN http://" + net_portal_ip() + "/\n";
   }
-  t += "SERIAL 115200 UART0 / USB IMPROV:\n";
-  t += " WIFI \"SSID\" \"PASSWORD\"\n";
-  t += " URL <PAPERBOY-URL>\n";
-  t += " SHOW\n CLEAR\n";
+  t += "SERIAL 115200 UART0 / USB IMPROV\n";
+  t += " WIFI \"SSID\" \"PASSWORD\" / URL <PAPERBOY-URL>\n";
+  t += " SHOW / CLEAR";
   return t;
 }
 
@@ -944,7 +941,11 @@ void app_run() {
   if (g_wake_reason == "button" || g_wake_reason == "touch") {
     note_local_activity();
   }
-  if (g_wake_reason == "powercycle") {
+  if (g_wake_reason == "powercycle" && display_ok) {
+    if (display_show_splash()) {
+      pb_time("splash");
+      vTaskDelay(pdMS_TO_TICKS(5000));
+    }
     g_power_on_deadline_ms = pb_millis() + POWER_ON_AWAKE_MS;
   }
   web_start();

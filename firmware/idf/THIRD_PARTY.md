@@ -66,15 +66,19 @@ Adapted into `firmware/idf/src/` (ESP-IDF/POSIX port without ESPHome):
 |---|---|---|
 | `src/core/proto.cpp` | `pb_init_rtc`, session counter in NVS, `pb_json_string`, `pb_queue_event`, `pb_button`, `pb_touch_release` event JSON, `pb_sync_body`, `pb_events_drop_sent`, `pb_sync_done`, `pb_set_wake`/`pb_sleep_seconds`/`pb_take_reason`, `pb_unchanged`/`pb_remember`, `pb_log`/log ring, timing line format, `pb_note_boot`, `pb_clock_valid`/`pb_set_clock`/`pb_needs_clock`, `pb_read_sht4x` CRC/formula | Single `RTC_DATA_ATTR` struct with magic; FreeRTOS recursive mutex around event queue/log ring/time for the input task; `pb_time` uses `esp_timer_get_time()`; cJSON from ESP-IDF parses register/sync answers; no ESPHome globals or string allocations |
 | `src/core/qoi.cpp`, `src/core/qoi.h` | `pb_qoi_each` byte loop, `pb_qoi_level`/`pb_level`, gray4 level threshold mapping | Stream decoder validated by iteration; the callback maps pixels into the panel layer |
-| `src/display.cpp` | `pb_qoi_fits` dimension check, dither and text rendering | Decodes directly into the rotated panel buffer (no ESPHome `DisplayBuffer`/`Color`); rotation 0/90/180/270 applied to the panel buffer |
+| `src/display.cpp` | `pb_qoi_fits` dimension check, dither and text rendering; `pb_logo_ink`, `pb_draw_logo`, `pb_draw_lockup`, `pb_draw_splash` and `pb_draw_update` geometry | Decodes directly into the rotated panel buffer (no ESPHome `DisplayBuffer`/`Color`); rotation 0/90/180/270 applied to the panel buffer; status screens use generated Go Mono Bold and Inter glyphs |
 | `src/boards/sticky/touch.cpp` | `pb_touch`, `pb_touch_update`, `pb_touch_release`, `pb_touch_page`, swipe thresholds (48 px), tap max (800 ms), stale gap (10 s) | State kept in touch.cpp; coordinates transformed from GT911/Seeed transform before `pb_touch_page`; events go through the shared RTC queue |
 | `src/core/cycle.cpp` | Cycle structure from `common.yaml`/`sticky.yaml` (register, sync retries, 401 re-register, unchanged, timed steps, beep, listen, deep sleep, one-shot wake) | Rewritten as ESP-IDF state machine with serial provisioning and diagnostic screens; OTA uses ESP-IDF `esp_ota` API |
 | `src/boards/sticky/board.cpp` | Reset-reason strings and wake reason names | Names follow `paperboy.h`; extra deep-sleep pin holds |
-| `src/core/ota.cpp` | `pb_draw_update` behaviour (install screen, pending failure note) | New ESP-IDF OTA implementation; 5x7 text screen instead of the logo/lockup |
+| `src/core/ota.cpp` | `pb_draw_update` behaviour (install screen, pending failure note) | New ESP-IDF OTA implementation; the update screen uses the shared lockup fonts |
 
 New own files with no third-party code: `src/core/ed25519.*` (RFC 8032 Ed25519 verification and SHA-512), `src/core/ota_manifest.*`, `src/core/ota_keys.h` (pinned public keys) and the signed OTA verification in `src/core/ota.cpp` ([ADR 0234](../../docs/adr/0234-signed-ota-manifests.md)). Tesserae was a behaviour reference only; no code was copied.
 
-`src/core/font5x7.h` is Paperboy's own file (no third-party font data).
+`src/core/font5x7.h` is Paperboy's own file (no third-party font data) and stays for the selftest headings.
+
+## Status-screen fonts
+
+`src/core/font_go_mono_bold.h` holds rasterized glyphs of Go Mono Bold from `golang.org/x/image` v0.24.0 (BSD-3-Clause; `fonts/Go-Fonts-LICENSE`). `src/core/font_inter_medium.h` holds rasterized glyphs of Inter 4.001 at weight 500 and optical size 24 (SIL OFL 1.1; `fonts/Inter-OFL.txt`). `scripts/gen-idf-fonts.py` generates both headers and `fonts/README.md` names the pinned sources.
 
 ## MIT License text (Seeed Studio)
 

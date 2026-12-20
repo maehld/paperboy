@@ -347,6 +347,7 @@ type dashboardDevice struct {
 	Address        string   // source address of the last contact, empty when unknown (ADR 0083)
 	ServedAgo      string   // age of the last served page
 	Firmware       string   // running version, available version and update status
+	Family         string   // firmware family esphome or idf, empty until the device reported (ADR 0232)
 	Alert          string   // why a manual alert is not available, empty when it is (ADR 0142)
 	Signal         string   // a manual alert that waits for the next sync, empty when none
 	Alerted        bool     // this page load follows a queued request (?alert=<id>)
@@ -515,6 +516,7 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 		Address:        d.ClientIP,
 		ServedAgo:      agoText(d.LastPageTime, now),
 		Firmware:       firmwareText(d),
+		Family:         cardFirmwareFamily(d),
 		Alert:          alertOffer(devices[d.ID], d),
 		Signal:         alertQueuedText(d.PendingAlert, now, loc),
 		PendingPage:    queuedPageText(d.PendingPage, now),
@@ -806,6 +808,16 @@ func refreshText(st deviceState, now time.Time, polling bool) string {
 
 // firmwareText shows the running version and, if another image is available,
 // the target and the update status (ADR 0043).
+// cardFirmwareFamily names the family a device reported, or nothing until the
+// device has registered once (ADR 0232). Old state files without the family
+// field read as esphome (ADR 0233).
+func cardFirmwareFamily(d deviceInfo) string {
+	if d.Hardware == "" {
+		return ""
+	}
+	return deviceFirmwareFamily(d.deviceState)
+}
+
 func firmwareText(d deviceInfo) string {
 	running := d.Firmware
 	if running == "" {
