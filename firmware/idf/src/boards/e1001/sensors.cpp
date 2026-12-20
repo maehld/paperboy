@@ -1,6 +1,7 @@
 // Seeed reTerminal E1001 sensors: ADC battery voltage with Seeed's E10xx
 // discharge curve and the SHT4x room sensor on GPIO19/20. No fuel gauge or
 // charger state pin.
+#if defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
 #include "sensors.h"
 
 #include <algorithm>
@@ -17,7 +18,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "battery_curve.h"
 #include "board.h"
+#include "sht4x.h"
 
 namespace {
 
@@ -50,17 +53,6 @@ i2c_master_dev_handle_t add_device(uint8_t address) {
   return dev;
 }
 
-uint8_t crc8(const uint8_t *data, size_t len) {
-  uint8_t crc = 0xFF;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x80) ? static_cast<uint8_t>((crc << 1) ^ 0x31) : static_cast<uint8_t>(crc << 1);
-    }
-  }
-  return crc;
-}
-
 bool ensure_battery_adc() {
   if (g_bat_adc_ok) {
     return true;
@@ -88,31 +80,6 @@ bool ensure_battery_adc() {
   }
   g_bat_adc_ok = true;
   return true;
-}
-
-float battery_percent_from_volts(float volts) {
-  // Seeed's E10xx single-cell LiPo curve (firmware/esphome/e1001.yaml),
-  // linearly interpolated and clamped to 0..100.
-  static const float curve[][2] = {
-      {3.27f, 0.f},   {3.30f, 5.f},   {3.41f, 10.f}, {3.49f, 20.f},
-      {3.58f, 30.f},  {3.68f, 40.f},  {3.75f, 50.f}, {3.80f, 60.f},
-      {3.85f, 70.f},  {3.91f, 80.f},  {3.96f, 90.f}, {4.15f, 100.f},
-  };
-  const int n = sizeof(curve) / sizeof(curve[0]);
-  if (volts >= curve[n - 1][0]) {
-    return curve[n - 1][1];
-  }
-  if (volts <= curve[0][0]) {
-    return curve[0][1];
-  }
-  for (int i = 1; i < n; i++) {
-    if (volts <= curve[i][0]) {
-      const float v0 = curve[i - 1][0];
-      const float p0 = curve[i - 1][1];
-      return p0 + (curve[i][1] - p0) * (volts - v0) / (curve[i][0] - v0);
-    }
-  }
-  return curve[n - 1][1];
 }
 
 float read_battery_adc_volts() {
@@ -187,7 +154,7 @@ PbBattery sensors_read_battery() {
   if (std::isfinite(volts) && volts > 0.0f) {
     b.volts = volts;
     b.has_volts = true;
-    b.percent = battery_percent_from_volts(volts);
+    b.percent = battery_percent_e10xx(volts);
     b.has_percent = true;
   }
   return b;
@@ -204,28 +171,6 @@ bool sensors_read_charger(bool &mains, int &charging) {
 
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   std::lock_guard<std::mutex> lock(g_sensor_mutex);
-  temperature_c = NAN;
-  humidity_percent = NAN;
-  if (g_sht == nullptr) {
-    return false;
-  }
-  const uint8_t cmd = 0xFD;  // measure, high repeatability, heater off
-  if (i2c_master_transmit(g_sht, &cmd, 1, 100) != ESP_OK) {
-    return false;
-  }
-  vTaskDelay(pdMS_TO_TICKS(15));
-  uint8_t raw[6] = {};
-  if (i2c_master_receive(g_sht, raw, sizeof(raw), 100) != ESP_OK) {
-    return false;
-  }
-  if (crc8(raw, 2) != raw[2] || crc8(raw + 3, 2) != raw[5]) {
-    ESP_LOGW(TAG, "SHT4x CRC mismatch");
-    return false;
-  }
-  const uint16_t t = (static_cast<uint16_t>(raw[0]) << 8) | raw[1];
-  const uint16_t h = (static_cast<uint16_t>(raw[3]) << 8) | raw[4];
-  temperature_c = -45.0f + 175.0f * static_cast<float>(t) / 65535.0f;
-  humidity_percent = -6.0f + 125.0f * static_cast<float>(h) / 65535.0f;
-  humidity_percent = std::max(0.0f, std::min(100.0f, humidity_percent));
-  return true;
+  return sht4x_read(g_sht, temperature_c, humidity_percent);
 }
+#endif  // PAPERBOY_BOARD_E1001

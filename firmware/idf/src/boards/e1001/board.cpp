@@ -1,6 +1,7 @@
 // Seeed reTerminal E1001 board backend: buttons, buzzer, green LED, deep-sleep
 // pin holds and EXT1 wake. The E1001 has no power latch, fuel gauge, charger
 // state pin or USB power detect.
+#if defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
 #include "board.h"
 
 #include <cstdio>
@@ -33,7 +34,6 @@ ButtonState g_buttons[] = {
 };
 
 const char *g_wake_reason = "powercycle";
-int g_wake_gpio = 0;
 bool g_ledc_ready = false;
 
 void configure_output(int pin, int level) {
@@ -92,7 +92,6 @@ void configure_buzzer() {
 void decode_wake(uint32_t boot_ms) {
   const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   g_wake_reason = "powercycle";
-  g_wake_gpio = 0;
   if (cause == ESP_SLEEP_WAKEUP_EXT1) {
     g_wake_reason = "button";
     const uint64_t pins = esp_sleep_get_ext1_wakeup_status();
@@ -105,7 +104,6 @@ void decode_wake(uint32_t boot_ms) {
       wake_pin = PIN_BUTTON_NEXT;
       role = "next";
     }
-    g_wake_gpio = wake_pin;
     for (auto &b : g_buttons) {
       if (b.gpio == wake_pin) {
         b.down = true;
@@ -152,7 +150,6 @@ void board_init() {
 }
 
 const char *board_wake_reason() { return g_wake_reason; }
-int board_wake_gpio() { return g_wake_gpio; }
 
 bool board_poll_buttons(bool queue_events) {
   bool queued_any = false;
@@ -293,3 +290,4 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
+#endif  // PAPERBOY_BOARD_E1001

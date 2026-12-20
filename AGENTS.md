@@ -108,7 +108,7 @@ pio run -d firmware/idf -e e1001-selftest  # own firmware E1001 panel selftest
 pio run -d firmware/idf -e e1003    # own ESP-IDF firmware for the E1003
 pio run -d firmware/idf -e e1003-selftest  # own firmware E1003 panel selftest
 python3 scripts/gen-idf-fonts.py  # regenerate the own-firmware status fonts (needs freetype-py)
-./scripts/build-idf-factory.sh    # merged Sticky factory image for USB or browser flashing
+./scripts/build-idf-factory.sh    # merged factory image for USB or browser flashing (env selects the board)
 npm install --no-save jsdom && node scripts/check-ui.mjs  # smoke-runs virtual.js, dialog.js and editor.js in jsdom
 npm install --no-save playwright jsdom && node scripts/ui-shots.mjs  # screenshots of every operator page
 ```

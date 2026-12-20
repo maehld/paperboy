@@ -29,22 +29,21 @@ bool g_panel_ready = false;
 float g_temperature_c = NAN;
 bool g_temperature_valid = false;
 
-#if PAPERBOY_BOARD_E1003
-int g_gray16_partials = 0;
-bool g_gray16_dirty_valid = false;
-int g_gray16_dirty_x = 0;
-int g_gray16_dirty_y = 0;
-int g_gray16_dirty_w = 0;
-int g_gray16_dirty_h = 0;
-#else
+// Overlay update state shared by the 1 bpp mono buffer (Sticky/E1001) and the
+// persistent gray16 buffer (E1003).
+struct OverlayState {
+  int partials = 0;
+  bool full_ready = false;
+  bool dirty_valid = false;
+  int dirty_x = 0;
+  int dirty_y = 0;
+  int dirty_w = 0;
+  int dirty_h = 0;
+};
+
+OverlayState g_overlay;
+#if !PAPERBOY_BOARD_E1003
 uint8_t *g_mono_buf = nullptr;
-int g_mono_partials = 0;
-bool g_mono_full_ready = false;
-bool g_mono_dirty_valid = false;
-int g_mono_dirty_x = 0;
-int g_mono_dirty_y = 0;
-int g_mono_dirty_w = 0;
-int g_mono_dirty_h = 0;
 #endif
 
 int normalize_rotation(int rotation) {
@@ -165,55 +164,29 @@ bool mapped_rect_bounds(int page_x, int page_y, int page_w, int page_h, int expe
   return true;
 }
 
-#if !PAPERBOY_BOARD_E1003
-void include_mono_dirty_rect(int page_x, int page_y, int page_w, int page_h, int expected_w, int expected_h,
-                             int rotation) {
+void include_overlay_dirty_rect(int page_x, int page_y, int page_w, int page_h, int expected_w,
+                                int expected_h, int rotation) {
   int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
   if (!mapped_rect_bounds(page_x, page_y, page_w, page_h, expected_w, expected_h, rotation, x1, y1, x2, y2)) {
     return;
   }
-  if (!g_mono_dirty_valid) {
-    g_mono_dirty_x = x1;
-    g_mono_dirty_y = y1;
-    g_mono_dirty_w = x2 - x1;
-    g_mono_dirty_h = y2 - y1;
-    g_mono_dirty_valid = true;
+  if (!g_overlay.dirty_valid) {
+    g_overlay.dirty_x = x1;
+    g_overlay.dirty_y = y1;
+    g_overlay.dirty_w = x2 - x1;
+    g_overlay.dirty_h = y2 - y1;
+    g_overlay.dirty_valid = true;
     return;
   }
-  const int ux1 = std::min(g_mono_dirty_x, x1);
-  const int uy1 = std::min(g_mono_dirty_y, y1);
-  const int ux2 = std::max(g_mono_dirty_x + g_mono_dirty_w, x2);
-  const int uy2 = std::max(g_mono_dirty_y + g_mono_dirty_h, y2);
-  g_mono_dirty_x = ux1;
-  g_mono_dirty_y = uy1;
-  g_mono_dirty_w = ux2 - ux1;
-  g_mono_dirty_h = uy2 - uy1;
+  const int ux1 = std::min(g_overlay.dirty_x, x1);
+  const int uy1 = std::min(g_overlay.dirty_y, y1);
+  const int ux2 = std::max(g_overlay.dirty_x + g_overlay.dirty_w, x2);
+  const int uy2 = std::max(g_overlay.dirty_y + g_overlay.dirty_h, y2);
+  g_overlay.dirty_x = ux1;
+  g_overlay.dirty_y = uy1;
+  g_overlay.dirty_w = ux2 - ux1;
+  g_overlay.dirty_h = uy2 - uy1;
 }
-#else
-void include_gray16_dirty_rect(int page_x, int page_y, int page_w, int page_h, int expected_w, int expected_h,
-                               int rotation) {
-  int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-  if (!mapped_rect_bounds(page_x, page_y, page_w, page_h, expected_w, expected_h, rotation, x1, y1, x2, y2)) {
-    return;
-  }
-  if (!g_gray16_dirty_valid) {
-    g_gray16_dirty_x = x1;
-    g_gray16_dirty_y = y1;
-    g_gray16_dirty_w = x2 - x1;
-    g_gray16_dirty_h = y2 - y1;
-    g_gray16_dirty_valid = true;
-    return;
-  }
-  const int ux1 = std::min(g_gray16_dirty_x, x1);
-  const int uy1 = std::min(g_gray16_dirty_y, y1);
-  const int ux2 = std::max(g_gray16_dirty_x + g_gray16_dirty_w, x2);
-  const int uy2 = std::max(g_gray16_dirty_y + g_gray16_dirty_h, y2);
-  g_gray16_dirty_x = ux1;
-  g_gray16_dirty_y = uy1;
-  g_gray16_dirty_w = ux2 - ux1;
-  g_gray16_dirty_h = uy2 - uy1;
-}
-#endif
 
 void set_rotated_pixel(int x, int y, int w, int h, int rotation, uint8_t level) {
   if (level == BOARD_WHITE_LEVEL) {
@@ -239,16 +212,7 @@ void ensure_work_buffer() {
   }
 }
 
-void reset_overlay_partial_state() {
-#if PAPERBOY_BOARD_E1003
-  g_gray16_partials = 0;
-  g_gray16_dirty_valid = false;
-#else
-  g_mono_partials = 0;
-  g_mono_full_ready = false;
-  g_mono_dirty_valid = false;
-#endif
-}
+void reset_overlay_partial_state() { g_overlay = OverlayState{}; }
 
 // Rotate a packed page buffer into the panel buffer for diagnostic screens.
 void rotate_page_buffer_to_panel(const uint8_t *src, int rotation) {
@@ -495,7 +459,6 @@ bool paint_status_screen() {
 
 }  // namespace
 
-uint8_t *display_panel_buffer() { return g_panel_buf; }
 bool display_ready() { return g_panel_ready && g_panel_buf != nullptr && g_work_buf != nullptr; }
 
 bool display_init() {
@@ -562,18 +525,15 @@ bool display_paint_panel() {
   if (!panel_paint_gray16(g_panel_buf)) {
     return false;
   }
-  g_gray16_partials = 0;
-  g_gray16_dirty_valid = false;
-  return true;
 #else
   if (!panel_paint_gray4(g_panel_buf)) {
     return false;
   }
-  g_mono_partials = 0;
-  g_mono_full_ready = false;
-  g_mono_dirty_valid = false;
-  return true;
 #endif
+  g_overlay.partials = 0;
+  g_overlay.full_ready = false;
+  g_overlay.dirty_valid = false;
+  return true;
 }
 
 DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotation) {
@@ -619,7 +579,7 @@ DecodeResult display_decode_qoi_overlay(const uint8_t *data, size_t len, int tot
     return DecodeResult::DoesNotFit;
   }
   std::memset(g_mono_buf, 0xFF, BOARD_MONO_BYTES);
-  g_mono_dirty_valid = false;
+  g_overlay.dirty_valid = false;
   const int rotation = normalize_rotation(total_rotation);
   if (!qoi_decode(data, len, width, height, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
         int dx = 0, dy = 0;
@@ -658,34 +618,23 @@ DecodeResult display_decode_qoi_patch(const uint8_t *data, size_t len, int total
     return DecodeResult::DoesNotFit;
   }
   const int rotation = normalize_rotation(total_rotation);
-#if PAPERBOY_BOARD_E1003
   const bool ok =
       qoi_decode(data, len, qw, qh, [&](int px, int py, uint8_t r, uint8_t g, uint8_t b) {
         const int page_x = x + px;
         const int page_y = y + py;
         int dx = 0, dy = 0;
         map_rotated(page_x, page_y, expected_w, expected_h, rotation, dx, dy);
+#if PAPERBOY_BOARD_E1003
         // Opaque write, including white, into the persistent gray16 buffer.
         set_panel_pixel(g_panel_buf, dx, dy, qoi_panel_level(r, g, b));
-      });
-  if (!ok) {
-    return DecodeResult::NotQoi;
-  }
-  include_gray16_dirty_rect(x, y, width, height, expected_w, expected_h, rotation);
 #else
-  const bool ok =
-      qoi_decode(data, len, qw, qh, [&](int px, int py, uint8_t r, uint8_t g, uint8_t b) {
-        const int page_x = x + px;
-        const int page_y = y + py;
-        int dx = 0, dy = 0;
-        map_rotated(page_x, page_y, expected_w, expected_h, rotation, dx, dy);
         set_mono_pixel(g_mono_buf, dx, dy, qoi_dither_white(r, g, b, page_x, page_y));
+#endif
       });
   if (!ok) {
     return DecodeResult::NotQoi;
   }
-  include_mono_dirty_rect(x, y, width, height, expected_w, expected_h, rotation);
-#endif
+  include_overlay_dirty_rect(x, y, width, height, expected_w, expected_h, rotation);
   return DecodeResult::Ok;
 }
 
@@ -702,9 +651,9 @@ bool display_paint_overlay_full() {
   if (!panel_paint_mono_full(g_mono_buf)) {
     return false;
   }
-  g_mono_partials = 0;
-  g_mono_full_ready = true;
-  g_mono_dirty_valid = false;
+  g_overlay.partials = 0;
+  g_overlay.full_ready = true;
+  g_overlay.dirty_valid = false;
   return true;
 #endif
 }
@@ -714,41 +663,37 @@ bool display_paint_overlay_partial() {
     return false;
   }
 #if PAPERBOY_BOARD_E1003
-  if (g_gray16_partials >= BOARD_PARTIAL_LIMIT) {
-    ESP_LOGI(TAG, "gray16 full refresh after %d partial updates", g_gray16_partials);
-    return display_paint_panel();
+  if (g_overlay.partials >= BOARD_PARTIAL_LIMIT) {
+    ESP_LOGI(TAG, "gray16 full refresh after %d partial updates", g_overlay.partials);
+    return display_paint_overlay_full();
   }
-  if (!g_gray16_dirty_valid || g_gray16_dirty_w <= 0 || g_gray16_dirty_h <= 0) {
-    ESP_LOGW(TAG, "gray16 partial update without a decoded patch");
-    return false;
-  }
-  if (!panel_paint_gray16_rect(g_panel_buf, g_gray16_dirty_x, g_gray16_dirty_y, g_gray16_dirty_w,
-                               g_gray16_dirty_h)) {
-    return false;
-  }
-  g_gray16_partials++;
-  g_gray16_dirty_valid = false;
-  return true;
 #else
   if (g_mono_buf == nullptr) {
     return false;
   }
-  if (!g_mono_full_ready || g_mono_partials >= BOARD_MONO_PARTIAL_LIMIT) {
-    ESP_LOGI(TAG, "mono full refresh after %d partial updates", g_mono_partials);
+  if (!g_overlay.full_ready || g_overlay.partials >= BOARD_PARTIAL_LIMIT) {
+    ESP_LOGI(TAG, "mono full refresh after %d partial updates", g_overlay.partials);
     return display_paint_overlay_full();
   }
-  if (!g_mono_dirty_valid || g_mono_dirty_w <= 0 || g_mono_dirty_h <= 0) {
-    ESP_LOGW(TAG, "mono partial update without a decoded patch");
+#endif
+  if (!g_overlay.dirty_valid || g_overlay.dirty_w <= 0 || g_overlay.dirty_h <= 0) {
+    ESP_LOGW(TAG, "partial update without a decoded patch");
     return false;
   }
+#if PAPERBOY_BOARD_E1003
+  if (!panel_paint_gray16_rect(g_panel_buf, g_overlay.dirty_x, g_overlay.dirty_y, g_overlay.dirty_w,
+                               g_overlay.dirty_h)) {
+    return false;
+  }
+#else
   // The component aligns x to 8-pixel bounds and builds the native buffer
   // from a source window that starts at bit 0. Expand the dirty rectangle to
   // the same byte-aligned bounds and crop the real mono pixels, so the margins
   // keep the current overlay instead of being filled white.
-  const int x0 = std::max(0, (g_mono_dirty_x / 8) * 8);
-  const int x1 = std::min(BOARD_WIDTH, ((g_mono_dirty_x + g_mono_dirty_w + 7) / 8) * 8);
-  const int y0 = std::max(0, g_mono_dirty_y);
-  const int y1 = std::min(BOARD_HEIGHT, g_mono_dirty_y + g_mono_dirty_h);
+  const int x0 = std::max(0, (g_overlay.dirty_x / 8) * 8);
+  const int x1 = std::min(BOARD_WIDTH, ((g_overlay.dirty_x + g_overlay.dirty_w + 7) / 8) * 8);
+  const int y0 = std::max(0, g_overlay.dirty_y);
+  const int y1 = std::min(BOARD_HEIGHT, g_overlay.dirty_y + g_overlay.dirty_h);
   if (x0 >= x1 || y0 >= y1) {
     ESP_LOGW(TAG, "mono partial update has an empty aligned rectangle");
     return false;
@@ -775,10 +720,10 @@ bool display_paint_overlay_partial() {
   if (!ok) {
     return false;
   }
-  g_mono_partials++;
-  g_mono_dirty_valid = false;
-  return true;
 #endif
+  g_overlay.partials++;
+  g_overlay.dirty_valid = false;
+  return true;
 }
 
 bool display_show_splash() {

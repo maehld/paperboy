@@ -24,7 +24,8 @@ constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
 // The E1001 has no partial overlay refresh (ADR 0086); a partial request falls
 // back to a full mono refresh in the shared display layer.
 constexpr bool BOARD_PARTIAL_SUPPORTED = false;
-constexpr int BOARD_MONO_PARTIAL_LIMIT = 0;
+constexpr bool BOARD_PERSISTENT_FRAME_BUFFER = false;
+constexpr int BOARD_PARTIAL_LIMIT = 0;
 // Response buffer for one QOI page, overlay or patch (ADR 0088).
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;
 static_assert(BOARD_FRAME_BYTES == 96000, "E1001 gray4 buffer must be 96000 bytes");

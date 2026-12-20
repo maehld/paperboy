@@ -381,11 +381,6 @@ bool pb_has_events() {
   return pb_rtc.event_queue[0] != 0;
 }
 
-size_t pb_event_count_hint() {
-  PbLock lock;
-  return std::strlen(pb_rtc.event_queue);
-}
-
 void pb_button(const std::string &role, uint32_t hold_ms) {
   PbLock lock;
   pb_rtc.event_seq++;
@@ -407,13 +402,15 @@ bool pb_touch_event(int x, int y) {
   return queued;
 }
 
-void pb_swipe_event(const std::string &direction) {
+bool pb_swipe_event(const std::string &direction) {
   PbLock lock;
   pb_rtc.event_seq++;
-  if (!pb_queue_event(str_sprintf("{\"id\":%lu,\"direction\":\"%s\"}",
-                                  static_cast<unsigned long>(pb_rtc.event_seq), direction.c_str()))) {
+  const bool queued = pb_queue_event(str_sprintf("{\"id\":%lu,\"direction\":\"%s\"}",
+                                                 static_cast<unsigned long>(pb_rtc.event_seq), direction.c_str()));
+  if (!queued) {
     pb_note_for_next_wake("event queue full");
   }
+  return queued;
 }
 
 void pb_set_rotation(int deg) {

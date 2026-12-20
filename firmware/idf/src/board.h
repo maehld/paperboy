@@ -24,7 +24,6 @@
 // Board bring-up and power.
 void board_init();
 const char *board_wake_reason();
-int board_wake_gpio();
 
 // Buttons: returns true when an event was queued. The wake button starts its
 // hold measurement at boot; all three are polled while awake.

@@ -31,6 +31,7 @@ idf_component_register(
     SRCS
         "main.cpp"
         "display.cpp"
+        "core/battery_curve.cpp"
         "core/captive.cpp"
         "core/cycle.cpp"
         "core/ed25519.cpp"
@@ -42,6 +43,8 @@ idf_component_register(
         "core/proto.cpp"
         "core/provision.cpp"
         "core/qoi.cpp"
+        "core/sht4x.cpp"
+        "core/touch_engine.cpp"
         "core/web.cpp"
         ${BOARD_SOURCES}
     INCLUDE_DIRS

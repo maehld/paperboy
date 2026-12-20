@@ -17,7 +17,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "battery_curve.h"
 #include "board.h"
+#include "sht4x.h"
 
 namespace {
 
@@ -62,36 +64,27 @@ i2c_master_dev_handle_t add_device(uint8_t address, uint32_t speed_hz) {
   return dev;
 }
 
-uint8_t crc8(const uint8_t *data, size_t len) {
-  uint8_t crc = 0xFF;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x80) ? static_cast<uint8_t>((crc << 1) ^ 0x31) : static_cast<uint8_t>(crc << 1);
-    }
-  }
-  return crc;
-}
-
 bool read_charger_now(bool &mains, int &charging) {
   if (g_sy6974 == nullptr) {
     return false;
   }
   uint8_t reg08_cmd = SY6974_REG08;
   uint8_t reg08 = 0;
-  if (i2c_master_transmit_receive(g_sy6974, &reg08_cmd, 1, &reg08, 1, 50) != ESP_OK) {
-    return false;
-  }
+  const bool have_reg08 =
+      i2c_master_transmit_receive(g_sy6974, &reg08_cmd, 1, &reg08, 1, 50) == ESP_OK;
   uint8_t reg0a_cmd = SY6974_REG0A;
   uint8_t reg0a = 0;
   const bool have_reg0a =
       i2c_master_transmit_receive(g_sy6974, &reg0a_cmd, 1, &reg0a, 1, 50) == ESP_OK;
-  const uint8_t vbus_stat = static_cast<uint8_t>((reg08 >> 5) & 0x07);
-  const uint8_t chrg_stat = static_cast<uint8_t>((reg08 >> 3) & 0x03);
-  charging = (chrg_stat == 1 || chrg_stat == 2) ? 1 : 0;
-  mains = (vbus_stat != 0) || (have_reg0a && (reg0a & 0x80) != 0);
-  ESP_LOGD(TAG, "SY6974B REG08=0x%02X REG0A=0x%02X (vbus=%u, chrg=%u): cable=%d charging=%d",
-           reg08, have_reg0a ? reg0a : 0, vbus_stat, chrg_stat, mains ? 1 : 0, charging);
+  if (!have_reg08 && !have_reg0a) {
+    return false;
+  }
+  const uint8_t vbus_stat = have_reg08 ? static_cast<uint8_t>((reg08 >> 5) & 0x07) : 0;
+  const uint8_t chrg_stat = have_reg08 ? static_cast<uint8_t>((reg08 >> 3) & 0x03) : 0;
+  charging = have_reg08 ? ((chrg_stat == 1 || chrg_stat == 2) ? 1 : 0) : -1;
+  mains = (have_reg08 && vbus_stat != 0) || (have_reg0a && (reg0a & 0x80) != 0);
+  ESP_LOGD(TAG, "SY6974B REG08=0x%02X (have=%d) REG0A=0x%02X (have=%d): cable=%d charging=%d",
+           reg08, have_reg08 ? 1 : 0, reg0a, have_reg0a ? 1 : 0, mains ? 1 : 0, charging);
   return true;
 }
 
@@ -177,30 +170,6 @@ bool read_battery_adc_volts(float &volts) {
   return supply_mv > 0;
 }
 
-// Seeed E10xx discharge curve used by e1003.yaml (3.27 V = 0 %, 4.15 V = 100 %).
-float battery_percent_for_volts(float volts) {
-  static const float curve[][2] = {
-      {3.27f, 0.f},   {3.30f, 5.f},   {3.41f, 10.f}, {3.49f, 20.f},
-      {3.58f, 30.f},  {3.68f, 40.f},  {3.75f, 50.f}, {3.80f, 60.f},
-      {3.85f, 70.f},  {3.91f, 80.f},  {3.96f, 90.f}, {4.15f, 100.f},
-  };
-  const int n = static_cast<int>(sizeof(curve) / sizeof(curve[0]));
-  if (volts >= curve[n - 1][0]) {
-    return curve[n - 1][1];
-  }
-  if (volts <= curve[0][0]) {
-    return curve[0][1];
-  }
-  for (int i = 1; i < n; i++) {
-    if (volts <= curve[i][0]) {
-      const float v0 = curve[i - 1][0];
-      const float p0 = curve[i - 1][1];
-      return p0 + (curve[i][1] - p0) * (volts - v0) / (curve[i][0] - v0);
-    }
-  }
-  return 100.0f;
-}
-
 }  // namespace
 
 i2c_master_bus_handle_t sensors_i2c_bus() { return g_bus; }
@@ -270,7 +239,7 @@ PbBattery sensors_read_battery() {
   if (read_battery_adc_volts(volts)) {
     b.volts = volts;
     b.has_volts = true;
-    b.percent = battery_percent_for_volts(volts);
+    b.percent = battery_percent_e10xx(volts);
     b.has_percent = true;
     ESP_LOGD(TAG, "battery: %.2f V, %.0f %%", static_cast<double>(b.volts),
              static_cast<double>(b.percent));
@@ -280,29 +249,6 @@ PbBattery sensors_read_battery() {
 
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   std::lock_guard<std::recursive_mutex> lock(g_sensor_mutex);
-  temperature_c = NAN;
-  humidity_percent = NAN;
-  if (g_sht == nullptr) {
-    return false;
-  }
-  const uint8_t cmd = 0xFD;  // measure, high repeatability, heater off
-  if (i2c_master_transmit(g_sht, &cmd, 1, 100) != ESP_OK) {
-    return false;
-  }
-  vTaskDelay(pdMS_TO_TICKS(15));
-  uint8_t raw[6] = {};
-  if (i2c_master_receive(g_sht, raw, sizeof(raw), 100) != ESP_OK) {
-    return false;
-  }
-  if (crc8(raw, 2) != raw[2] || crc8(raw + 3, 2) != raw[5]) {
-    ESP_LOGW(TAG, "SHT4x CRC mismatch");
-    return false;
-  }
-  const uint16_t t = (static_cast<uint16_t>(raw[0]) << 8) | raw[1];
-  const uint16_t h = (static_cast<uint16_t>(raw[3]) << 8) | raw[4];
-  temperature_c = -45.0f + 175.0f * static_cast<float>(t) / 65535.0f;
-  humidity_percent = -6.0f + 125.0f * static_cast<float>(h) / 65535.0f;
-  humidity_percent = std::max(0.0f, std::min(100.0f, humidity_percent));
-  return true;
+  return sht4x_read(g_sht, temperature_c, humidity_percent);
 }
 #endif  // PAPERBOY_BOARD_E1003

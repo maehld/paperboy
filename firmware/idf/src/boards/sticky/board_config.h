@@ -21,7 +21,8 @@ constexpr int BOARD_FRAME_STRIDE = BOARD_WIDTH / 4;
 constexpr int BOARD_MONO_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 8;
 constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
 constexpr bool BOARD_PARTIAL_SUPPORTED = true;
-constexpr int BOARD_MONO_PARTIAL_LIMIT = 20;
+constexpr bool BOARD_PERSISTENT_FRAME_BUFFER = false;
+constexpr int BOARD_PARTIAL_LIMIT = 20;
 // Response buffer for one QOI page, overlay or patch (ADR 0088).
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;
 static_assert(BOARD_MONO_BYTES == 48000, "Sticky mono buffer must be 48000 bytes");

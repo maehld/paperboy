@@ -20,8 +20,10 @@ constexpr int BOARD_COMPILED_ROTATION = 0;
 // 1872 * 1404 pixels at 4 bpp, two pixels per byte in the high/low nibble.
 constexpr int BOARD_FRAME_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 2;  // 1,314,144
 constexpr int BOARD_FRAME_STRIDE = BOARD_WIDTH / 2;                // 936 bytes/row
-// The E1003 supports partial GC16 overlay updates (ADR 0229).
+// The E1003 supports partial GC16 overlay updates (ADR 0229) and keeps the
+// painted page in its persistent gray16 frame buffer for later patches.
 constexpr bool BOARD_PARTIAL_SUPPORTED = true;
+constexpr bool BOARD_PERSISTENT_FRAME_BUFFER = true;
 // A full GC16 refresh every 30 partial updates cleans ghosting (ADR 0229).
 constexpr int BOARD_PARTIAL_LIMIT = 30;
 // Response buffer for one QOI page, overlay or patch (ADR 0105, 0088).

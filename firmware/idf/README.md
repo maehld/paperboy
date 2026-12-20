@@ -32,6 +32,8 @@ measurements that led to this firmware family.
 | `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and mono dither, selftest font |
+| `src/core/sht4x.*`, `src/core/battery_curve.*` | Shared SHT4x read and E10xx battery discharge curve |
+| `src/core/touch_engine.*` | Shared GT911 tap/swipe state machine with page rotation |
 | `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h` | Generated bitmap glyphs for the lockup, version and setup text (ADR 0098; `fonts/`) |
 | `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash/setup/update screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
@@ -45,6 +47,7 @@ measurements that led to this firmware family.
 | `src/boards/e1001/touch.cpp` | No-op touch stubs because the E1001 has no touch controller |
 | `src/boards/e1001/sensors.cpp` | ADC battery voltage with the E10xx curve and SHT4x |
 | `sdkconfig.e1001.defaults` | E1001 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the SHT4x |
+| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 |
 | `src/boards/e1003/board_config.h` | E1003 pins, geometry, hardware name and compiled rotation |
 | `src/boards/e1003/board.cpp` | Panel rails, buttons, EXT1 wake, buzzer, green LED and deep-sleep holds |
 | `src/boards/e1003/panel.cpp` | IT8951 16-level GC16 full and partial panel backend |
@@ -58,11 +61,11 @@ board directory to `src/CMakeLists.txt`, so only the chosen board layer
 compiles. The shared code uses only the interfaces above and no board pin
 directly.
 
-The shared core, image layer and interfaces hold 8,868 lines. The Sticky board
-layer adds 996 lines, which keeps 90 % of the Sticky source in shared files.
-The E1001 reuses the same shared files with a 756-line board, panel, sensor and
-no-op touch layer (#759). The E1003 adds its board layer and extends the shared
-image layer with 16-level frames and persistent gray16 overlay patches (#760).
+The shared core, image layer and interfaces hold 9,313 lines. The Sticky board
+layer adds 852 lines, which keeps about 91 % of the Sticky source in shared
+files. The E1001 reuses the same shared files with a 714-line board layer
+(#759). The E1003 adds a 1,380-line board layer and extends the shared image
+layer with 16-level frames and persistent gray16 overlay patches (#760).
 
 ## Protocol additions
 
@@ -165,9 +168,10 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
 | `e1003-selftest` | `PAPERBOY_BOARD_E1003=1`, `PAPERBOY_SELFTEST=1` | E1003 panel bring-up: 16-level ramp, ghost pattern and partial rectangles, no networking |
 
 The two `e1001` environments layer `sdkconfig.e1001.defaults` after
-`sdkconfig.defaults` through `board_build.cmake_extra_args`. The layer disables
-the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20, which carry
-the SHT4x I2C bus. The console and provisioning port stay on UART0.
+`sdkconfig.defaults` through `board_build.cmake_extra_args`; the two `e1003`
+environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
+disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
+which carry the I2C bus. The console and provisioning port stay on UART0.
 
 `VERSION` holds one SemVer version line, `0.4.0` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
@@ -311,8 +315,10 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
   PCF8563 RTC at 0x51. The firmware probes the PCF8563 once during sensor init
   and does not use it for the time path.
 - GT911: INT GPIO2, RST GPIO48, no touch power pin and no coordinate transform
-  (identity points in the 1872 × 1404 logical frame space). `pb_touch_page`
-  still applies the server rotation.
+  (identity points in the 1872 × 1404 logical frame space). The shared touch
+  engine applies the server rotation.
+- Console: UART0 is the console and provisioning port; `sdkconfig.e1003.defaults`
+  disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 bus.
 - Buttons, active low pull-up: GPIO5 `previous` (left white), GPIO4 `next`
   (right white), GPIO3 `home` (green). EXT1 wake on GPIO3/4/5 with `ANY_LOW`.
 - Buzzer: GPIO45, passive piezo, 2700 Hz LEDC PWM, triple tone 90 ms on / 70 ms
@@ -328,8 +334,8 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
 ## Provisioning
 
 Provisioning uses the captive portal, Improv Serial over USB or UART0, the
-device web UI and a UART0 line CLI fallback. On the E1001 the USB-C serial
-bridge and UART0 are the console, because GPIO19/20 carry the SHT4x bus. In the
+device web UI and a UART0 line CLI fallback. On the E1001 and E1003 the console
+and provisioning use UART0, because GPIO19/20 carry the I2C bus. In the
 setup window with missing `wifi_ssid`, the device opens the open hotspot
 `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open
 `http://192.168.4.1/` (other paths redirect there). The page scans WLANs for
@@ -461,9 +467,9 @@ URL change.
    nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is
    logged instead of `image`/`paint`. Beep/blink and input still run.
 9. **Changed page** — downloads `<url><image.path>?format=qoi` with the device
-   key, decodes/rotates into the PSRAM panel buffer (96 KiB gray4 on Sticky,
-   1.3 MiB gray16 on E1003), logs `timing image` (this includes download +
-   decode + rotation), paints and logs `timing paint`. The shown hash is stored
+   key, decodes/rotates into the PSRAM panel buffer (96 KiB gray4 on Sticky and
+   E1001, 1.3 MiB gray16 on E1003), logs `timing image` (this includes download
+   + decode + rotation), paints and logs `timing paint`. The shown hash is stored
    only after a successful paint. A page with `image.mode: "mono"` uses the
    overlay path instead (see below).
 10. **Signal and input** — `beep` plays the triple tone after the paint (or
@@ -700,9 +706,10 @@ coordinates after the board transform.
 ### E1001
 
 - **Touch**: no touch controller; the board compiles no-op touch stubs.
-- **Battery**: ADC1 channel 0 on GPIO1, 12 dB attenuation, ×2 divider, GPIO21
-  divider enable high during a read. The firmware averages eight samples 5 ms
-  apart, converts with ADC calibration (3100 mV full-scale fallback) and
+- **Battery**: ADC1 channel 0 on GPIO1, 12 dB attenuation, ×2 divider. GPIO21
+  enables the divider high while awake and low in deep sleep. The firmware
+  averages eight samples 5 ms apart, converts with ADC calibration (3100 mV
+  full-scale fallback) and
   applies Seeed's E10xx curve linearly interpolated and clamped 0–100 %. There
   is no fuel gauge and no charger state, so `battery.charging` is omitted, no
   `mah` or `ma` is sent, and `power` is always `"battery"`.

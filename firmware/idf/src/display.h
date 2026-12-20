@@ -17,9 +17,9 @@ bool display_ready();
 void display_set_temperature(float temperature_c);
 void display_sleep();
 
-// Writes the 96 KiB gray4 panel buffer on Sticky or the 1.3 MiB gray16 panel
-// buffer on E1003 and drives the full refresh. Returns true when the panel
-// finished the refresh.
+// Writes the 96 KiB gray4 panel buffer on Sticky and E1001 or the 1.3 MiB
+// gray16 panel buffer on E1003 and drives the full refresh. Returns true when
+// the panel finished the refresh.
 bool display_paint_panel();
 
 // Decodes a QOI page in page orientation into the panel buffer with
@@ -30,9 +30,9 @@ bool display_paint_panel();
 DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotation);
 
 // Decodes a full expose overlay in page orientation with the same rotation.
-// Sticky converts it to the 1 bpp mono buffer with the ordered dither; E1003
-// decodes the 16-level overlay into its persistent gray16 panel buffer
-// (ADR 0229). The panel is not touched on failure.
+// Sticky and E1001 convert it to the 1 bpp mono buffer with the ordered
+// dither; E1003 decodes the 16-level overlay into its persistent gray16 panel
+// buffer (ADR 0229). The panel is not touched on failure.
 DecodeResult display_decode_qoi_overlay(const uint8_t *data, size_t len, int total_rotation);
 
 // Decodes one expose overlay patch opaquely at x/y in page coordinates with
@@ -48,8 +48,8 @@ bool display_paint_overlay_full();
 
 // Drives one partial overlay refresh over the union of decoded patches.
 // Sticky uses a partial mono refresh (with an 8-pixel aligned crop and a full
-// refresh after BOARD_MONO_PARTIAL_LIMIT partials); E1003 uses one partial
-// GC16 rectangle of the persistent gray16 buffer (with a full GC16 clean after
+// refresh after BOARD_PARTIAL_LIMIT partials); E1003 uses one partial GC16
+// rectangle of the persistent gray16 buffer (with a full GC16 clean after
 // BOARD_PARTIAL_LIMIT partials, ADR 0229).
 bool display_paint_overlay_partial();
 
@@ -60,8 +60,7 @@ bool display_show_splash();
 bool display_show_setup(const std::string &text);
 bool display_show_update(const std::string &version);
 
-// Bring-up selftest: Sticky paint color bars and a four-level ramp/ghost
-// pattern; E1003 paints a 16-level ramp, ghost pattern and partial rectangles.
+// Bring-up selftest: Sticky and E1001 paint color bars and a four-level
+// ramp/ghost pattern; E1003 paints a 16-level ramp, ghost pattern and partial
+// rectangles.
 bool display_run_selftest();
-
-uint8_t *display_panel_buffer();

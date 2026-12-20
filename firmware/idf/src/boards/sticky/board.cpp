@@ -35,7 +35,6 @@ ButtonState g_buttons[] = {
 };
 
 const char *g_wake_reason = "powercycle";
-int g_wake_gpio = 0;
 bool g_adc_ready = false;
 adc_oneshot_unit_handle_t g_adc_unit = nullptr;
 adc_cali_handle_t g_adc_cali = nullptr;
@@ -98,7 +97,6 @@ void configure_buzzer() {
 void decode_wake(uint32_t boot_ms) {
   const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   g_wake_reason = "powercycle";
-  g_wake_gpio = 0;
   int wake_pin = 0;
   if (cause == ESP_SLEEP_WAKEUP_EXT1) {
     g_wake_reason = "button";
@@ -114,7 +112,6 @@ void decode_wake(uint32_t boot_ms) {
       wake_pin = PIN_BUTTON_HOME;
       role = "home";
     }
-    g_wake_gpio = wake_pin;
     for (auto &b : g_buttons) {
       if (b.gpio == wake_pin) {
         b.down = true;
@@ -182,7 +179,6 @@ void board_init() {
 }
 
 const char *board_wake_reason() { return g_wake_reason; }
-int board_wake_gpio() { return g_wake_gpio; }
 
 bool board_poll_buttons(bool queue_events) {
   bool queued_any = false;

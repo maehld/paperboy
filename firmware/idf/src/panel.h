@@ -8,10 +8,10 @@ bool panel_init();
 void panel_set_temperature(float temperature_c);
 void panel_sleep();
 
-// Sticky: writes the full 2 bpp gray4 frame and drives the gray4 refresh.
+// Sticky and E1001: writes the full 2 bpp gray4 frame and drives the refresh.
 bool panel_paint_gray4(const uint8_t *fb);
 
-// Sticky: writes the full 1 bpp mono overlay buffer and drives a full refresh.
+// Sticky and E1001: writes the full 1 bpp mono overlay buffer and drives a full refresh.
 bool panel_paint_mono_full(const uint8_t *fb);
 
 // Sticky: drives one partial mono refresh of an 8-pixel aligned crop.

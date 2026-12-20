@@ -38,8 +38,6 @@ constexpr uint32_t LOCAL_INPUT_IDLE_MS = 120U * 1000U;
 
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
-[[maybe_unused]] bool g_setup_mode = false;
-bool g_busy = false;
 int g_listen_s = 0;
 bool g_stay_awake = false;
 bool g_beep_pending = false;
@@ -523,7 +521,6 @@ int do_sync_attempts(const std::string &base) {
 }
 
 [[maybe_unused]] CycleOutcome sync_and_show(const std::string &base) {
-  g_busy = true;
   g_image_path.clear();
   g_image_hash.clear();
   g_overlay_mode = false;
@@ -567,12 +564,10 @@ int do_sync_attempts(const std::string &base) {
   }
   if (need_setup) {
     pb_time("sync");
-    g_busy = false;
     return CycleOutcome::NeedSetup;
   }
   pb_time("sync");
   if (result != 1) {
-    g_busy = false;
     return CycleOutcome::SleepNow;
   }
   pb_clear_setup();
@@ -591,10 +586,9 @@ int do_sync_attempts(const std::string &base) {
     }
   }
 
-  if (pb_unchanged(g_image_hash)) {
+  if (display_ready() && pb_unchanged(g_image_hash)) {
     ESP_LOGI(TAG, "content unchanged, not repainting");
     pb_time("unchanged");
-    g_busy = false;
     pb_clear_setup_shown();
     signal_alerts();
     poll_inputs(true);
@@ -607,7 +601,6 @@ int do_sync_attempts(const std::string &base) {
   if (!allocate_download_buffer()) {
     pb_note_for_next_wake("image buffer allocation failed");
     ESP_LOGE(TAG, "image download buffer allocation in PSRAM failed");
-    g_busy = false;
     return CycleOutcome::SleepNow;
   }
   // The page image is in page orientation; the panel buffer follows the
@@ -649,7 +642,6 @@ int do_sync_attempts(const std::string &base) {
         pb_note_for_next_wake("panel refresh failed");
         ESP_LOGE(TAG, "panel refresh failed");
         g_buffer_valid = false;
-        g_busy = false;
         return CycleOutcome::SleepNow;
       }
       pb_time("paint");
@@ -676,33 +668,28 @@ int do_sync_attempts(const std::string &base) {
         pb_note_for_next_wake("image download failed: " + g_image_path);
         ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
       }
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     const DecodeResult decode = display_decode_qoi_overlay(g_download_buf, len, total_rotation);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode == DecodeResult::DoesNotFit) {
       pb_note_for_next_wake("page does not fit the rotated display; check rotation");
       ESP_LOGE(TAG, "page size does not fit the rotated display");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode != DecodeResult::Ok) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "overlay QOI decode failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("image");
     if (!display_paint_overlay_full()) {
       pb_note_for_next_wake("panel refresh failed");
       ESP_LOGE(TAG, "panel refresh failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("paint");
@@ -724,20 +711,17 @@ int do_sync_attempts(const std::string &base) {
         pb_note_for_next_wake("image download failed: " + g_image_path);
         ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
       }
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     const DecodeResult decode = display_decode_qoi(g_download_buf, len, total_rotation);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode == DecodeResult::DoesNotFit) {
       pb_note_for_next_wake("page does not fit the rotated display; check rotation");
       ESP_LOGE(TAG, "page size does not fit the rotated display");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     // The timing boundary for "image" includes download, decode and rotation
@@ -746,22 +730,16 @@ int do_sync_attempts(const std::string &base) {
     if (!display_paint_panel()) {
       pb_note_for_next_wake("panel refresh failed");
       ESP_LOGE(TAG, "panel refresh failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("paint");
-#if PAPERBOY_BOARD_E1003
-    // The persistent gray16 page buffer keeps the painted page for later
-    // expose overlay patches (ADR 0229).
-    g_buffer_valid = true;
-#else
-    g_buffer_valid = false;
-#endif
+    // E1003 keeps the painted page in its persistent gray16 buffer for later
+    // expose overlay patches (ADR 0229); Sticky and E1001 do not.
+    g_buffer_valid = BOARD_PERSISTENT_FRAME_BUFFER;
     painted = true;
   }
   pb_remember(g_image_hash);
   pb_clear_setup_shown();
-  g_busy = false;
   signal_alerts();
   poll_inputs(true);
   if (pb_has_events()) {
@@ -945,6 +923,9 @@ void app_run() {
   pb_time("boot");
 
   if (!display_ok) {
+    // No panel, no valid shown page: force a repaint on the next wake where
+    // display_init() succeeds instead of trusting the RTC shown hash.
+    pb_clear_shown();
     ESP_LOGE(TAG, "panel init failed; continuing without display");
   }
 
@@ -973,7 +954,6 @@ void app_run() {
     std::string base = pb_base(prov.url);
 
     if (prov.wifi_ssid.empty() || base.empty()) {
-      g_setup_mode = true;
       set_input_enabled(false);
       const bool wifi_missing = prov.wifi_ssid.empty();
       const std::string reason = wifi_missing ? "wifi" : "url";
@@ -1108,7 +1088,6 @@ void app_run() {
     }
 
     if (provision_get().key.empty()) {
-      g_setup_mode = true;
       set_input_enabled(false);
       std::string detail = g_setup_detail;
       prov = provision_get();
@@ -1140,7 +1119,6 @@ void app_run() {
       base = pb_base(prov.url);
     }
 
-    g_setup_mode = false;
     set_input_enabled(true);
     g_wake_reason = pb_take_reason(g_wake_reason);
     poll_inputs(true);
@@ -1152,7 +1130,6 @@ void app_run() {
       }
       const CycleOutcome out = sync_and_show(base);
       if (out == CycleOutcome::NeedSetup) {
-        g_setup_mode = true;
         set_input_enabled(false);
         break;
       }
