@@ -66,6 +66,10 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.mod
+            plugins/go.mod
+            sdk/go.mod
 
       - name: Build and zip
         id: zip

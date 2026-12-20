@@ -315,6 +315,10 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.mod
+            plugins/go.mod
+            sdk/go.mod
 
       # Write the secret to a mode 0600 file outside the repository, sign the
       # image and remove the file on every exit path (ADR 0234, 0235).
