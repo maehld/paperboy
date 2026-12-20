@@ -72,6 +72,8 @@ Adapted into `firmware/idf/src/` (ESP-IDF/POSIX port without ESPHome):
 | `src/boards/sticky/board.cpp` | Reset-reason strings and wake reason names | Names follow `paperboy.h`; extra deep-sleep pin holds |
 | `src/core/ota.cpp` | `pb_draw_update` behaviour (install screen, pending failure note) | New ESP-IDF OTA implementation; 5x7 text screen instead of the logo/lockup |
 
+New own files with no third-party code: `src/core/ed25519.*` (RFC 8032 Ed25519 verification and SHA-512), `src/core/ota_manifest.*`, `src/core/ota_keys.h` (pinned public keys) and the signed OTA verification in `src/core/ota.cpp` ([ADR 0234](../../docs/adr/0234-signed-ota-manifests.md)). Tesserae was a behaviour reference only; no code was copied.
+
 `src/core/font5x7.h` is Paperboy's own file (no third-party font data).
 
 ## MIT License text (Seeed Studio)

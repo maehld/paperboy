@@ -25,12 +25,14 @@ The workflows build the three deliverables ([ADR 0056](adr/0056-repository-layou
 go.work                          Workspace that binds the three Go modules (ADR 0146)
 server/                          Go module github.com/maehld/paperboy/server
 server/cmd/paperboy/             Startup, options and example configuration
+server/cmd/ota-sign/             OTA manifest key generation, signing and verification (ADR 0234)
 server/internal/paperboy/        YAML configuration, device API, plans, battery warning, dashboard
 server/internal/page/            Pages: grid parsing and composition from widgets
 server/internal/widget/          Plugin processes, widget cache and background refresh
 server/internal/builtin/         Built-in plugin "paperboy": status bar, title, text, clock
 server/internal/plan/            Display plans: time rules that select pages per device (ADR 0025)
 server/internal/download/        Release downloads and the verification against SHA256SUMS
+server/internal/otamanifest/     Signed OTA manifest format and Ed25519 helpers (ADR 0234)
 server/internal/semver/          Version grammar for plugin and firmware names (ADR 0089)
 plugins/                         Go module github.com/maehld/paperboy/plugins
 plugins/cmd/weather/             Weather plugin: Open-Meteo (ADR 0049)
@@ -54,6 +56,7 @@ sdk/                             Go module github.com/maehld/paperboy/sdk
 sdk/plugin/                      Plugin protocol and Go helper (public API)
 sdk/render/                      Fonts, palettes and drawing shared by Paperboy and plugins (public API)
 firmware/esphome/                Paperboy firmware on ESPHome for Sticky and E1001 (ADR 0041)
+firmware/idf/                    Own ESP-IDF firmware family, starting with Sticky (ADR 0232, 0234)
 docs/design/                     How the system works today, one document per area
 docs/glossary.md                 The terms that all documents use
 docs/adr/                        Architecture decisions
@@ -85,6 +88,8 @@ English documents follow the rules of ASD-STE100 as the house style. This does n
 `./scripts/status-bar-shots.sh` renders the stale and low battery messages into `docs/images/status-bar/` with the real renderer. `./scripts/screenshots.sh` renders the pictures of the plugin pages into `docs/images/plugins/`. It builds Paperboy and the plugins, and copies the examples into a temporary instance. It starts a mock of every upstream service, so it needs no network and no credentials. `-only <plugin>` renders one plugin, `-keep` keeps the temporary instance and its log, and `-bin <dir>` reuses built programs. The xkcd page and the Pokémon card show drawn placeholder art, because the repository ships neither the comic nor the sprites.
 
 `go run ./scripts/shopicons/main.go` regenerates the shared Shopicons paths from the pinned Shopicons tarball. The generated file is committed, so a normal build needs no network.
+
+`cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c -o /tmp/test_ed25519 && /tmp/test_ed25519` runs the host check of the firmware Ed25519 verification against RFC 8032 vectors (ADR 0234). `cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c -o /tmp/test_ota_rules && /tmp/test_ota_rules` checks the manifest field rules against the Go parser.
 
 `./scripts/ui-shots.mjs` takes a picture of every operator page, so a UI change has a before and an after. It starts the same mock instance as the screenshot tool with `-serve` and drives a headless browser. Run `npm install --no-save playwright` once. `--out <dir>` moves the PNGs, `--only <page>` takes one, `--theme dark` emulates a dark system, and `--bin <dir>` reuses built programs. The pictures land in `bin/ui-shots/` by default.
 

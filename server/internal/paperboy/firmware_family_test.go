@@ -13,7 +13,8 @@ import (
 func TestFirmwareOffersByFamily(t *testing.T) {
 	s, dev := firmwareServer(t)
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky-idf-v0.10.0.bin"), "own image")
+	priv := testOTAKey(t)
+	writeSignedIDFImage(t, dir, "sticky", "0.10.0", "own image", priv)
 	writePageFile(t, filepath.Join(dir, "sticky-v0.10.0.bin"), "esphome image")
 
 	// An ESPHome device without the marker keeps the old image name.
@@ -22,13 +23,19 @@ func TestFirmwareOffersByFamily(t *testing.T) {
 		offer["family"] != firmwareFamilyESPHome || offer["md5"] != md5Hex("esphome image") {
 		t.Fatalf("esphome offer: %v", offer)
 	}
+	if _, has := offer["manifest"]; has {
+		t.Fatalf("esphome offer carries no manifest: %v", offer)
+	}
 
-	// Own firmware gets its own image and family.
+	// Own firmware gets its own image, family and signed manifest.
 	dev.req.Family = firmwareFamilyIDF
 	offer = offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-idf-v0.10.0.bin" ||
 		offer["family"] != firmwareFamilyIDF || offer["md5"] != md5Hex("own image") {
 		t.Fatalf("idf offer: %v", offer)
+	}
+	if _, ok := offer["manifest"].(map[string]any); !ok {
+		t.Fatalf("idf offer lacks manifest: %v", offer)
 	}
 	if rec := fetchImage(t, s, offer["path"].(string)); rec.Code != http.StatusOK || rec.Body.String() != "own image" {
 		t.Fatalf("idf download: %d %q", rec.Code, rec.Body)

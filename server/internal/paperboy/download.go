@@ -720,6 +720,10 @@ func (s *Server) installFirmwareFiles(ctx context.Context, cfg *Config, c *downl
 	}
 	installed := map[string]string{}
 	names, err := download.Extract(archive, cfg.FirmwareDir, func(name string) bool {
+		if image, isManifest := parseFirmwareManifestName(name); isManifest {
+			info, ok := parseFirmwareFileName(image)
+			return ok && channelAllowsVersion(channel, info.Version)
+		}
 		info, ok := parseFirmwareFileName(name)
 		return ok && channelAllowsVersion(channel, info.Version)
 	})
@@ -727,6 +731,10 @@ func (s *Server) installFirmwareFiles(ctx context.Context, cfg *Config, c *downl
 		return err
 	}
 	for _, name := range names {
+		if _, isManifest := parseFirmwareManifestName(name); isManifest {
+			slog.Info("firmware manifest downloaded", "file", name)
+			continue
+		}
 		info, ok := parseFirmwareFileName(name)
 		if !ok {
 			continue

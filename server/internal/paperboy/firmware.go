@@ -2,8 +2,10 @@ package paperboy
 
 import (
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maehld/paperboy/server/internal/otamanifest"
 	"github.com/maehld/paperboy/server/internal/semver"
 )
 
@@ -26,8 +29,14 @@ type firmwareImage struct {
 	Version  string // without the leading v, e.g. 1.0.0 or 1.4.0-rc.1
 	File     string // <hardware>-v<version>.bin or <hardware>-idf-v<version>.bin
 	MD5      string
-	path     string
-	ver      semver.Version
+	// Manifest is the validated signed manifest of an own-family image
+	// (ADR 0234); nil for ESPHome.
+	Manifest *otamanifest.Manifest
+	// ManifestError names why an own-family image has no usable manifest; it
+	// is shown in the firmware page diagnostics and never offered.
+	ManifestError string
+	path          string
+	ver           semver.Version
 }
 
 // URLPath is where the device downloads the image.
@@ -80,6 +89,19 @@ func parseFirmwareFileName(name string) (firmwareName, bool) {
 		return firmwareName{Hardware: hardware, Family: family, Version: text, Ver: ver}, true
 	}
 	return firmwareName{}, false
+}
+
+// parseFirmwareManifestName returns the image name of a manifest file
+// (<image>.manifest, ADR 0234).
+func parseFirmwareManifestName(name string) (string, bool) {
+	image, ok := strings.CutSuffix(name, ".manifest")
+	if !ok {
+		return "", false
+	}
+	if _, ok := parseFirmwareFileName(image); !ok {
+		return "", false
+	}
+	return image, true
 }
 
 // parseFirmwareName checks that name is an image of the hardware and family.
@@ -140,36 +162,39 @@ func sameVersion(reported string, img *firmwareImage) bool {
 	return ok && semver.Compare(ver, img.ver) == 0
 }
 
-// md5Entry caches the checksum of one file; mod and size detect changes.
-type md5Entry struct {
-	mod  time.Time
-	size int64
-	sum  string
+// hashEntry caches the checksums of one file; mod and size detect changes.
+type hashEntry struct {
+	mod    time.Time
+	size   int64
+	md5    string
+	sha256 string
 }
 
 // firmwareStore reads the firmware directory: the flat
 // <hardware>-v<version>.bin and <hardware>-idf-v<version>.bin files and, for
-// older instances, the images below <hardware>/. Paperboy writes there too
+// older instances, the images below <hardware>/. Own-family images carry a
+// signed <image>.manifest next to them (ADR 0234). Paperboy writes there too
 // when it downloads a release (ADR 0060, 0232); checksums are cached until a
 // file changes.
 type firmwareStore struct {
 	dir string
 
 	mu       sync.Mutex
-	sums     map[string]md5Entry
+	hashes   map[string]hashEntry
 	reported map[string]bool // invalid names already logged
 }
 
 func newFirmwareStore(dir string) *firmwareStore {
-	return &firmwareStore{dir: dir, sums: map[string]md5Entry{}, reported: map[string]bool{}}
+	return &firmwareStore{dir: dir, hashes: map[string]hashEntry{}, reported: map[string]bool{}}
 }
 
 func firmwareUnitKey(hardware, family string) string { return hardware + "\x00" + family }
 
 // latest returns the highest valid image for a hardware type and firmware
 // family, or nil (ADR 0232). A pinned version (ADR 0060) limits the answer to
-// that image; higher files stay on disk unused. Invalid file names are logged
-// once.
+// that image; higher files stay on disk unused. An own-family image needs a
+// valid signed manifest next to it (ADR 0234); a missing or invalid manifest
+// withholds the image and logs once. Invalid file names are logged once.
 func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []string) {
 	if f == nil || !validName(hardware) {
 		return nil, nil
@@ -189,6 +214,9 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 			if e.IsDir() || !strings.HasPrefix(e.Name(), hardware+"-") {
 				continue
 			}
+			if _, isManifest := parseFirmwareManifestName(e.Name()); isManifest {
+				continue
+			}
 			info, ok := parseFirmwareFileName(e.Name())
 			if !ok || info.Hardware != hardware {
 				invalid = append(invalid, label+e.Name())
@@ -200,9 +228,18 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 			if pinned && semver.Compare(want, info.Ver) != 0 {
 				continue
 			}
+			var manifest *otamanifest.Manifest
+			if family == firmwareFamilyIDF {
+				validated, err := f.validateManifest(filepath.Join(dir, e.Name()), info)
+				if err != nil {
+					f.note(label+e.Name(), "firmware image withheld: "+err.Error())
+					continue
+				}
+				manifest = validated
+			}
 			if best == nil || semver.Compare(info.Ver, best.ver) > 0 {
 				best = &firmwareImage{Hardware: hardware, Family: family, Version: info.Version, File: e.Name(),
-					path: filepath.Join(dir, e.Name()), ver: info.Ver}
+					Manifest: manifest, path: filepath.Join(dir, e.Name()), ver: info.Ver}
 			}
 		}
 	}
@@ -216,13 +253,48 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 	if best == nil {
 		return nil, invalid
 	}
-	sum, err := f.checksum(best.path)
+	md5sum, _, err := f.digests(best.path)
 	if err != nil {
 		slog.Error("firmware image unreadable", "file", best.path, "error", err)
 		return nil, invalid
 	}
-	best.MD5 = sum
+	best.MD5 = md5sum
 	return best, invalid
+}
+
+// validateManifest reads and validates the signed manifest next to an
+// own-family image (ADR 0234). It checks the canonical format, schema,
+// hardware, family, version and the SHA-256 of the image bytes. The signature
+// itself is verified by the device against its pinned public keys.
+func (f *firmwareStore) validateManifest(path string, info firmwareName) (*otamanifest.Manifest, error) {
+	data, err := otamanifest.ReadFile(path + ".manifest")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.New("manifest missing")
+		}
+		return nil, fmt.Errorf("manifest unreadable: %w", err)
+	}
+	manifest, err := otamanifest.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("manifest invalid: %w", err)
+	}
+	if manifest.Hardware != info.Hardware {
+		return nil, fmt.Errorf("manifest hardware %q does not match %q", manifest.Hardware, info.Hardware)
+	}
+	if manifest.Family != info.Family {
+		return nil, fmt.Errorf("manifest family %q does not match %q", manifest.Family, info.Family)
+	}
+	if manifest.Version != info.Version {
+		return nil, fmt.Errorf("manifest version %q does not match %q", manifest.Version, info.Version)
+	}
+	_, sum, err := f.digests(path)
+	if err != nil {
+		return nil, fmt.Errorf("image unreadable: %w", err)
+	}
+	if manifest.SHA256 != sum {
+		return nil, fmt.Errorf("manifest sha256 %s does not match image %s", manifest.SHA256, sum)
+	}
+	return &manifest, nil
 }
 
 // installed lists the images in the firmware directory for the releases page:
@@ -239,8 +311,17 @@ func (f *firmwareStore) installed() []firmwareImage {
 	}
 	var out []firmwareImage
 	add := func(file, path string, info firmwareName) {
-		out = append(out, firmwareImage{Hardware: info.Hardware, Family: info.Family, Version: info.Version,
-			File: file, path: path, ver: info.Ver})
+		img := firmwareImage{Hardware: info.Hardware, Family: info.Family, Version: info.Version,
+			File: file, path: path, ver: info.Ver}
+		if info.Family == firmwareFamilyIDF {
+			manifest, err := f.validateManifest(path, info)
+			if err != nil {
+				img.ManifestError = err.Error()
+			} else {
+				img.Manifest = manifest
+			}
+		}
+		out = append(out, img)
 	}
 	for _, e := range entries {
 		if e.IsDir() {
@@ -304,12 +385,23 @@ func (f *firmwareStore) invalidNames() []string {
 				if se.IsDir() {
 					continue
 				}
+				if image, isManifest := parseFirmwareManifestName(se.Name()); isManifest {
+					if info, ok := parseFirmwareFileName(image); ok && info.Hardware == name {
+						continue
+					}
+					all = append(all, name+"/"+se.Name())
+					f.note(name+"/"+se.Name(), firmwareFileHint)
+					continue
+				}
 				info, ok := parseFirmwareFileName(se.Name())
 				if !ok || info.Hardware != name {
 					all = append(all, name+"/"+se.Name())
 					f.note(name+"/"+se.Name(), firmwareFileHint)
 				}
 			}
+			continue
+		}
+		if _, isManifest := parseFirmwareManifestName(name); isManifest {
 			continue
 		}
 		if _, ok := parseFirmwareFileName(name); !ok {
@@ -332,31 +424,35 @@ func (f *firmwareStore) note(name, msg string) {
 	slog.Warn(msg, "file", name)
 }
 
-func (f *firmwareStore) checksum(path string) (string, error) {
+// digests returns the MD5 and SHA-256 of an image, cached until the file
+// changes.
+func (f *firmwareStore) digests(path string) (md5sum, sha256sum string, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	f.mu.Lock()
-	e, ok := f.sums[path]
+	e, ok := f.hashes[path]
 	f.mu.Unlock()
 	if ok && e.mod.Equal(info.ModTime()) && e.size == info.Size() {
-		return e.sum, nil
+		return e.md5, e.sha256, nil
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer file.Close()
-	h := md5.New()
-	if _, err := io.Copy(h, file); err != nil {
-		return "", err
+	hMD5 := md5.New()
+	hSHA := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(hMD5, hSHA), file); err != nil {
+		return "", "", err
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
+	md5sum = hex.EncodeToString(hMD5.Sum(nil))
+	sha256sum = hex.EncodeToString(hSHA.Sum(nil))
 	f.mu.Lock()
-	f.sums[path] = md5Entry{mod: info.ModTime(), size: info.Size(), sum: sum}
+	f.hashes[path] = hashEntry{mod: info.ModTime(), size: info.Size(), md5: md5sum, sha256: sha256sum}
 	f.mu.Unlock()
-	return sum, nil
+	return md5sum, sha256sum, nil
 }
 
 // handleFirmware serves an OTA image without a key: the firmware updates
@@ -395,10 +491,11 @@ func (s *Server) handleFirmware(w http.ResponseWriter, r *http.Request) {
 
 // firmwareOffer is the update offer in the sync response.
 type firmwareOffer struct {
-	Version string `json:"version"`
-	Path    string `json:"path"`
-	MD5     string `json:"md5"`
-	Family  string `json:"family"` // esphome or idf (ADR 0232)
+	Version  string                `json:"version"`
+	Path     string                `json:"path"`
+	MD5      string                `json:"md5"`
+	Family   string                `json:"family"`             // esphome or idf (ADR 0232)
+	Manifest *otamanifest.Manifest `json:"manifest,omitempty"` // signed manifest of an idf image (ADR 0234)
 }
 
 // Firmware status values for the devices API and the dashboard.
@@ -510,5 +607,5 @@ func (s *Server) makeOfferLocked(d *Device, st *deviceState, img *firmwareImage,
 	st.FirmwarePending = true
 	s.fwNotes[d.ID] = ""
 	slog.Info("firmware offered", "device", d.ID, "running", st.Firmware, "offered", img.Version)
-	return &firmwareOffer{Version: img.Version, Path: img.URLPath(), MD5: img.MD5, Family: img.Family}
+	return &firmwareOffer{Version: img.Version, Path: img.URLPath(), MD5: img.MD5, Family: img.Family, Manifest: img.Manifest}
 }

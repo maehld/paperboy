@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "ota_manifest.h"
+
 // The family marker sent with register and sync (ADR 0232).
 constexpr const char *PB_FIRMWARE_FAMILY = "idf";
 
@@ -65,6 +67,7 @@ struct PbSyncAnswer {
   std::string fw_path;
   std::string fw_md5;
   std::string fw_family;
+  PbOtaManifest fw_manifest;  // signed OTA manifest of the own family (ADR 0234)
   bool has_wake = false;
   std::string wake_reason;
   int wake_after_s = 0;

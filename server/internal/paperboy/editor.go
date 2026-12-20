@@ -995,6 +995,9 @@ func (s *Server) firmwareChoices(f deviceFile) (string, []firmwareChoice) {
 	for _, img := range s.firmware.installed() {
 		versions[img.Version] = img.ver
 		if hardware == "" || (img.Hardware == hardware && img.Family == family) {
+			if img.Family == firmwareFamilyIDF && img.Manifest == nil {
+				continue
+			}
 			hasImage[img.Version] = true
 		}
 	}
