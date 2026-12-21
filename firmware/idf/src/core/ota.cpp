@@ -102,6 +102,7 @@ void ota_boot_check(bool healthy, const char *running_version) {
     // Do not self-confirm: reset without marking valid so the bootloader rolls
     // back to the previous image.
     ESP_LOGE(TAG, "health check failed for firmware %s; restarting for rollback", version.c_str());
+    display_sleep();
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
   }
@@ -271,6 +272,9 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
 
   pb_set_pending_ota(version);
   pb_clear_shown();
+  // Put the panel to sleep and cut its rails before the reset. A reset with
+  // the IT8951 still powered could leave the controller in a wedged state.
+  display_sleep();
   ESP_LOGI(TAG, "firmware update to %s flashed (%u bytes), restarting", version.c_str(),
            static_cast<unsigned>(total));
   fflush(stdout);
