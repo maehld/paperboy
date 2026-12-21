@@ -171,7 +171,7 @@ func TestDescribeCalendarEnumWaitsForFirstLoad(t *testing.T) {
 	defer srv.Close()
 
 	p := &calendarPlugin{}
-	p.opts = options{ics: []string{srv.URL}, days: 7, maxEvents: 10, refresh: time.Hour, language: "en", location: berlin}
+	p.opts = options{ics: []icsSource{{URL: srv.URL}}, days: 7, maxEvents: 10, refresh: time.Hour, language: "en", location: berlin}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	p.Start(ctx, func(...string) {})
