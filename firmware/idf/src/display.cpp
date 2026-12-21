@@ -911,6 +911,62 @@ bool display_run_selftest() {
     pb_clear_shown();
   }
   vTaskDelay(pdMS_TO_TICKS(2000));
+#if PAPERBOY_BOARD_E1001
+  // Pass 3: a full 1 bpp overlay baseline, then one partial mono rectangle
+  // update. Both use the mono waveform settings; the partial uses the OTP
+  // partial waveform of the UC8179.
+  std::memset(g_mono_buf, 0xFF, BOARD_MONO_BYTES);
+  for (int y = 0; y < BOARD_HEIGHT; y++) {
+    for (int x = 0; x < BOARD_WIDTH; x++) {
+      const bool border = x < 24 || x >= BOARD_WIDTH - 24 || y < 24 || y >= BOARD_HEIGHT - 24;
+      const bool checker = (((x / 16) + (y / 16)) & 1) == 0;
+      if (border || checker) {
+        set_mono_pixel(g_mono_buf, x, y, false);
+      }
+    }
+  }
+  ESP_LOGI(TAG, "selftest pass 3: full mono overlay");
+  bool mono_ok = panel_paint_mono_full(g_mono_buf);
+  ok = ok && mono_ok;
+  if (ok) {
+    pb_clear_shown();
+  }
+  vTaskDelay(pdMS_TO_TICKS(2000));
+
+  constexpr int kPartialX = 256;
+  constexpr int kPartialY = 120;
+  constexpr int kPartialW = 288;
+  constexpr int kPartialH = 240;
+  for (int y = kPartialY; y < kPartialY + kPartialH; y++) {
+    for (int x = kPartialX; x < kPartialX + kPartialW; x++) {
+      const bool white = (((x - kPartialX) / 24) + ((y - kPartialY) / 24)) % 2 == 0;
+      set_mono_pixel(g_mono_buf, x, y, white);
+    }
+  }
+  const int row_bytes = kPartialW / 8;
+  const size_t crop_len = static_cast<size_t>(row_bytes) * kPartialH;
+  uint8_t *crop = static_cast<uint8_t *>(heap_caps_malloc(crop_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (crop == nullptr) {
+    crop = static_cast<uint8_t *>(heap_caps_malloc(crop_len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (crop == nullptr) {
+    ESP_LOGE(TAG, "selftest partial crop allocation failed");
+    ok = false;
+  } else {
+    for (int row = 0; row < kPartialH; row++) {
+      std::memcpy(crop + static_cast<size_t>(row) * row_bytes,
+                  g_mono_buf + static_cast<size_t>(kPartialY + row) * BOARD_MONO_STRIDE +
+                      kPartialX / 8,
+                  row_bytes);
+    }
+    ESP_LOGI(TAG, "selftest pass 3b: partial mono rectangle");
+    const bool partial_ok =
+        panel_paint_mono_partial(crop, row_bytes, kPartialX, kPartialY, kPartialW, kPartialH);
+    ok = ok && partial_ok;
+    heap_caps_free(crop);
+  }
+  vTaskDelay(pdMS_TO_TICKS(2000));
+#endif
   ESP_LOGI(TAG, "selftest %s", ok ? "done" : "failed");
   return ok;
 #endif

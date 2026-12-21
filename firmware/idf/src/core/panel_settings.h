@@ -1,4 +1,5 @@
-// Per-device panel settings in NVS (ADR 0087): data polarity and LUT mode.
+// Per-device panel settings in NVS (ADR 0087, ADR 0239): data polarity and
+// separate Gray4 and mono waveforms.
 #pragma once
 
 #include "panel.h"

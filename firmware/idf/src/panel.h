@@ -11,7 +11,8 @@ enum class PanelLutMode : uint8_t {
 
 struct PanelSettings {
   bool invert_colors = false;
-  PanelLutMode lut_mode = PanelLutMode::Custom;
+  PanelLutMode gray4_lut_mode = PanelLutMode::Custom;
+  PanelLutMode mono_lut_mode = PanelLutMode::Custom;
 };
 
 bool panel_init();
@@ -30,7 +31,7 @@ bool panel_paint_gray4(const uint8_t *fb);
 // Sticky and E1001: writes the full 1 bpp mono overlay buffer and drives a full refresh.
 bool panel_paint_mono_full(const uint8_t *fb);
 
-// Sticky: drives one partial mono refresh of an 8-pixel aligned crop.
+// Sticky and E1001: drives one partial mono refresh of an 8-pixel aligned crop.
 bool panel_paint_mono_partial(const uint8_t *crop, int row_bytes, int x, int y, int width, int height);
 
 // E1003: writes the full 4 bpp gray16 frame and drives a full GC16 refresh.

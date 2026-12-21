@@ -22,6 +22,8 @@ static const char *driver_mode_name(seeed_epaper_refresh_mode_t mode)
     return mode == SEEED_EPAPER_REFRESH_PARTIAL ? "partial" : "full";
 }
 
+// Binary full-refresh LUTs from Seeed's seeed_epaper driver. They map white
+// and black transitions for the 1-bit overlay path.
 static const uint8_t LUT_VCOM[42] = {
     0x26, 0x0F, 0x18, 0x18, 0x14, 0x01, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x01,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -57,7 +59,46 @@ static const uint8_t LUT_KK[42] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
+// Four-level grayscale LUTs from Seeed_GFX (TFT_Drivers/UC8179_Defines.h,
+// commit 0dfdd7135425be82b5bb4b4b58d74dd51ab29a59). These are the custom
+// Gray4 waveforms; the mono path uses the binary tables above.
+static const uint8_t LUT_VCOM_GRAY[42] = {
+    0x00, 0x00, 0x06, 0x08, 0x07, 0x01, 0x00, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
+    0x00, 0x03, 0x03, 0x00, 0x00, 0x03, 0x00, 0x05, 0x09, 0x06, 0x06, 0x01,
+    0x00, 0x02, 0x02, 0x0A, 0x0A, 0x01, 0x00, 0x0A, 0x11, 0x06, 0x07, 0x01,
+    0x00, 0x02, 0x01, 0x02, 0x01, 0x01,
+};
+
+static const uint8_t LUT_WW_GRAY[42] = {
+    0x15, 0x00, 0x06, 0x08, 0x07, 0x01, 0x54, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
+    0x90, 0x03, 0x03, 0x00, 0x00, 0x03, 0x2A, 0x05, 0x09, 0x06, 0x06, 0x01,
+    0xAA, 0x02, 0x02, 0x0A, 0x0A, 0x01, 0x00, 0x0A, 0x11, 0x06, 0x07, 0x01,
+    0x28, 0x02, 0x01, 0x02, 0x01, 0x01,
+};
+
+static const uint8_t LUT_KW_GRAY[42] = {
+    0x2A, 0x00, 0x06, 0x08, 0x07, 0x01, 0x59, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
+    0x90, 0x03, 0x03, 0x00, 0x00, 0x03, 0x5A, 0x05, 0x09, 0x06, 0x06, 0x01,
+    0xA8, 0x02, 0x02, 0x0A, 0x0A, 0x01, 0x45, 0x0A, 0x11, 0x06, 0x07, 0x01,
+    0xA8, 0x02, 0x01, 0x02, 0x01, 0x01,
+};
+
+static const uint8_t LUT_WK_GRAY[42] = {
+    0x16, 0x00, 0x06, 0x08, 0x07, 0x01, 0xA0, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
+    0x90, 0x03, 0x03, 0x00, 0x00, 0x03, 0x99, 0x05, 0x09, 0x06, 0x06, 0x01,
+    0xA0, 0x02, 0x02, 0x0A, 0x0A, 0x01, 0x40, 0x0A, 0x11, 0x06, 0x07, 0x01,
+    0x20, 0x02, 0x01, 0x02, 0x01, 0x01,
+};
+
+static const uint8_t LUT_KK_GRAY[42] = {
+    0x26, 0x00, 0x06, 0x08, 0x07, 0x01, 0x6A, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
+    0x90, 0x03, 0x03, 0x00, 0x00, 0x03, 0x65, 0x05, 0x09, 0x06, 0x06, 0x01,
+    0x50, 0x02, 0x02, 0x0A, 0x0A, 0x01, 0x10, 0x0A, 0x11, 0x06, 0x07, 0x01,
+    0x10, 0x02, 0x01, 0x02, 0x01, 0x01,
+};
+
 static const uint8_t CMD_USER[6] = {0x17, 0x3F, 0x3F, 0x09, 0x06, 0x16};
+static const uint8_t CMD_USER_GRAY[6] = {0x17, 0x3F, 0x3F, 0x07, 0x06, 0x12};
 
 static esp_err_t write_reg8(seeed_epaper_panel_t *panel, uint8_t command, uint8_t value)
 {
@@ -65,7 +106,16 @@ static esp_err_t write_reg8(seeed_epaper_panel_t *panel, uint8_t command, uint8_
     return seeed_epaper_panel_write_data(panel, &value, 1);
 }
 
-static esp_err_t write_lut(seeed_epaper_panel_t *panel)
+static esp_err_t write_lut_bank(seeed_epaper_panel_t *panel, uint8_t command,
+                                const uint8_t *data)
+{
+    APP_EPAPER_DEBUG_LOGI(TAG, "write LUT bank command=0x%02X", command);
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, command), "uc8179", "write command failed");
+    return seeed_epaper_panel_write_data(panel, data, 42);
+}
+
+static esp_err_t write_lut_mono(seeed_epaper_panel_t *panel)
 {
     static const struct {
         uint8_t command;
@@ -79,10 +129,28 @@ static esp_err_t write_lut(seeed_epaper_panel_t *panel)
     };
 
     for (size_t i = 0; i < sizeof(lut_map) / sizeof(lut_map[0]); i++) {
-        APP_EPAPER_DEBUG_LOGI(TAG, "write LUT step %u command=0x%02X", (unsigned)i, lut_map[i].command);
-        ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
-        ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, lut_map[i].command), "uc8179", "write command failed");
-        ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, lut_map[i].data, 42), "uc8179", "write lut failed");
+        ESP_RETURN_ON_ERROR(write_lut_bank(panel, lut_map[i].command, lut_map[i].data),
+                            "uc8179", "write mono LUT failed");
+    }
+    return ESP_OK;
+}
+
+static esp_err_t write_lut_gray(seeed_epaper_panel_t *panel)
+{
+    static const struct {
+        uint8_t command;
+        const uint8_t *data;
+    } lut_map[] = {
+        {0x20, LUT_VCOM_GRAY},
+        {0x21, LUT_WW_GRAY},
+        {0x22, LUT_KW_GRAY},
+        {0x23, LUT_WK_GRAY},
+        {0x24, LUT_KK_GRAY},
+    };
+
+    for (size_t i = 0; i < sizeof(lut_map) / sizeof(lut_map[0]); i++) {
+        ESP_RETURN_ON_ERROR(write_lut_bank(panel, lut_map[i].command, lut_map[i].data),
+                            "uc8179", "write gray LUT failed");
     }
     return ESP_OK;
 }
@@ -130,14 +198,58 @@ static esp_err_t uc8179_init_gray_otp(seeed_epaper_panel_t *panel)
     return ESP_OK;
 }
 
-static esp_err_t uc8179_init_fast(seeed_epaper_panel_t *panel)
+// Four-level grayscale waveform from register LUTs (Seeed_GFX custom bank).
+static esp_err_t uc8179_init_gray_custom(seeed_epaper_panel_t *panel)
 {
-    if (panel->uc8179_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
-        return uc8179_init_gray_otp(panel);
-    }
+    const uint64_t start_ms = driver_log_ms();
+    APP_EPAPER_DEBUG_LOGI(TAG, "init_gray_custom start");
+    const uint8_t resolution[] = {
+        (uint8_t)(panel->info.width >> 8),
+        (uint8_t)(panel->info.width & 0xFF),
+        (uint8_t)(panel->info.height >> 8),
+        (uint8_t)(panel->info.height & 0xFF),
+    };
+    const uint8_t power_setting[] = {0x07, CMD_USER_GRAY[0], CMD_USER_GRAY[1], CMD_USER_GRAY[2],
+                                     CMD_USER_GRAY[3]};
+    const uint8_t booster[] = {0x27, 0x27, 0x28, 0x17};
+    const uint8_t data_interval[] = {0x10, 0x07};
+
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_reset(panel), "uc8179", "reset failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x01), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, power_setting, sizeof(power_setting)),
+                        "uc8179", "write power setting failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0x30, CMD_USER_GRAY[4]), "uc8179", "write reg failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0x82, CMD_USER_GRAY[5]), "uc8179", "write reg failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x06), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, booster, sizeof(booster)),
+                        "uc8179", "write booster failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x04), "uc8179", "write command failed");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0x00, 0x3F), "uc8179", "write panel setting failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0xE3, 0x88), "uc8179", "write power saving failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x50), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, data_interval, sizeof(data_interval)),
+                        "uc8179", "write data interval failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0x52, 0x00), "uc8179", "write test register failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x61), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, resolution, sizeof(resolution)),
+                        "uc8179", "write resolution failed");
+    esp_err_t err = write_lut_gray(panel);
+    APP_EPAPER_DEBUG_LOGI(TAG,
+             "init_gray_custom done: elapsed=%llums err=%s",
+             (unsigned long long)(driver_log_ms() - start_ms),
+             esp_err_to_name(err));
+    return err;
+}
+
+// Binary full-refresh waveform from register LUTs for the 1-bit overlay.
+static esp_err_t uc8179_init_mono_custom(seeed_epaper_panel_t *panel)
+{
     const uint64_t start_ms = driver_log_ms();
     APP_EPAPER_DEBUG_LOGI(TAG,
-             "init_fast start: size=%ux%u",
+             "init_mono_custom start: size=%ux%u",
              (unsigned)panel->info.width,
              (unsigned)panel->info.height);
     const uint8_t resolution[] = {
@@ -166,9 +278,9 @@ static esp_err_t uc8179_init_fast(seeed_epaper_panel_t *panel)
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, resolution, sizeof(resolution)), "uc8179", "write resolution failed");
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x50), "uc8179", "write command failed");
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, data_interval, sizeof(data_interval)), "uc8179", "write data interval failed");
-    esp_err_t err = write_lut(panel);
+    esp_err_t err = write_lut_mono(panel);
     APP_EPAPER_DEBUG_LOGI(TAG,
-             "init_fast done: elapsed=%llums err=%s",
+             "init_mono_custom done: elapsed=%llums err=%s",
              (unsigned long long)(driver_log_ms() - start_ms),
              esp_err_to_name(err));
     return err;
@@ -199,7 +311,16 @@ static esp_err_t uc8179_init_mode(seeed_epaper_panel_t *panel, seeed_epaper_refr
     if (mode == SEEED_EPAPER_REFRESH_PARTIAL) {
         return uc8179_init_partial(panel);
     }
-    return uc8179_init_fast(panel);
+    if (mode == SEEED_EPAPER_REFRESH_GRAY4) {
+        if (panel->uc8179_gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
+            return uc8179_init_gray_otp(panel);
+        }
+        return uc8179_init_gray_custom(panel);
+    }
+    if (panel->uc8179_mono_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
+        return uc8179_init_gray_otp(panel);
+    }
+    return uc8179_init_mono_custom(panel);
 }
 
 static esp_err_t uc8179_set_window(seeed_epaper_panel_t *panel, const seeed_epaper_area_t *area)

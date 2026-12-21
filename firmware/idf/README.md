@@ -24,7 +24,7 @@ measurements that led to this firmware family.
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
 | `src/core/net.*` | Wi-Fi station, SNTP, HTTP client and TLS verification |
 | `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
-| `src/core/panel_settings.*` | Per-device E1001 panel polarity and LUT mode in NVS (ADR 0087) |
+| `src/core/panel_settings.*` | Per-device E1001 panel polarity and Gray4/mono waveform settings in NVS (ADR 0087, 0239) |
 | `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
@@ -44,7 +44,7 @@ measurements that led to this firmware family.
 | `src/boards/sticky/sensors.cpp` | BQ27220 gauge, BQ25616 charger state and SHT40 |
 | `src/boards/e1001/board_config.h` | E1001 pins, geometry, hardware name and compiled rotation |
 | `src/boards/e1001/board.cpp` | Buttons, EXT1 wake, buzzer, green LED and deep-sleep pin holds |
-| `src/boards/e1001/panel.cpp` | UC8179 gray4 and full mono panel backend |
+| `src/boards/e1001/panel.cpp` | UC8179 gray4 and full/partial mono panel backend |
 | `src/boards/e1001/touch.cpp` | No-op touch stubs because the E1001 has no touch controller |
 | `src/boards/e1001/sensors.cpp` | ADC battery voltage with the E10xx curve and SHT4x |
 | `sdkconfig.e1001.defaults` | E1001 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the SHT4x |
@@ -81,12 +81,12 @@ The firmware signals its family and image mode as ADR 0232 defines:
   keys.
 - The sync answer's `image.mode` selects the pixel mode: `gray4` or empty for a
   normal Sticky or E1001 page, `gray16` for a normal 16-level E1003 page, and
-  `mono` for the open or changed expose overlay. Sticky paints the `mono`
-  overlay through its dither to the 1 bpp buffer; E1003 keeps it in 16 levels
-  in the persistent gray16 buffer. `partial` and `buffer` stay request
-  capabilities, and `patches` list the overlay updates. Sticky advertises
-  `partial`; E1001 paints full mono overlays and advertises no partial
-  capability; E1003 advertises `partial` with GC16 rectangles.
+  `mono` for the open or changed expose overlay. Sticky and E1001 paint the
+  `mono` overlay through its dither to the 1 bpp buffer. E1003 keeps it in 16
+  levels in the persistent gray16 buffer. `partial` and `buffer` stay request
+  capabilities, and `patches` list the overlay updates. All three image boards
+  advertise `partial`. E1001 partial updates cover the mono overlay only;
+  E1003 uses GC16 rectangles.
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -132,7 +132,7 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.2.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.3.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
@@ -154,7 +154,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.2-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.3-factory.bin
 ```
 
 ### Environments
@@ -180,7 +180,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.2` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.3` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -264,18 +264,26 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   pin; 10 MHz, half-duplex 3-wire, `mirror_x = false`. The panel backend enables
   the internal pull-up on active-low BUSY after the vendored component sets up
   the GPIOs, matching `e1001.yaml`.
-- Panel gray levels and polarity: the vendored Seeed `seeed_epaper` component
+- Panel gray levels: the vendored Seeed `seeed_epaper` component
   (`driver/uc8179.c` and `epaper_panel.c`) writes the 2 bpp gray4 frame as two
-  1 bpp planes. The per-device settings of ADR 0087 live in NVS (`panel_invert`,
-  `panel_lut`) and in the device web UI: **Invert colors** complements both
-  data planes; **LUT mode** selects the vendored fixed register-LUT bank
-  (`custom`, the image default) or the panel internal OTP grayscale waveform
-  (`otp`). **Apply display settings** saves the choice and repaints the current
-  frame immediately. The mono expose overlay follows the same polarity as the
-  gray4 page: the component flips the Mono1 planes before the panel setting
-  applies. The panel is write-only, so its batch cannot be probed;
-  select the values that give positive four-level grays on that unit. The
+  1 bpp planes.
+- Panel settings: ADR 0087 and ADR 0239 keep these per device in NVS
+  (`panel_invert`, `panel_lut`, `panel_mono_lut`) and in the device web UI.
+  **Invert colors** complements both data planes. **Gray4 waveform** selects
+  the Seeed_GFX grayscale LUT (`custom`, the image default) or the panel OTP
+  grayscale waveform (`otp`). **Mono waveform** selects the binary register
+  LUT (`custom`, the image default) or OTP (`otp`) for the 1 bpp overlay.
+  **Apply display settings** saves the choices and repaints the current frame
+  immediately.
+- Mono and polarity: actions and partial mono rectangles share the panel
+  polarity setting. The component flips the Mono1 planes before the panel
+  setting applies. The panel is write-only, so its batch cannot be probed.
+  Select the waveforms that give four even gray levels on that unit. The
   component ignores the external temperature value.
+- Mono overlay partial refresh: the E1001 advertises `partial` and `buffer`
+  and updates changed overlay rectangles through the UC8179 partial path. A
+  full mono refresh after 20 partial updates cleans ghosting. Gray4 pages stay
+  full refresh only.
 - Buttons, active low pull-up: GPIO5 `previous`, GPIO4 `next`, GPIO3 green
   `home`. EXT1 wake on GPIO3/4/5 with `ANY_LOW`.
 - Battery: ADC1 channel 0 on GPIO1, 12 dB attenuation, 1:2 divider, enabled by
@@ -380,8 +388,8 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `pending_ota`, and on the E1001 `panel_invert`, `panel_lut`).
-The device key is not typed by hand:
+`key`, `session`, `pending_ota`, and on the E1001 `panel_invert`, `panel_lut`,
+`panel_mono_lut`). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
@@ -413,9 +421,10 @@ device UI on the station network. Open `http://<device-ip>/`.
 
 - **Paperboy URL:** validates an `http://` or `https://` URL, saves it to NVS
   and starts a cycle at once when the device is connected and idle.
-- **Display settings (E1001 only):** Invert colors and LUT mode (`custom` or
-  `otp`) are saved to NVS; Apply display settings repaints the current panel
-  frame immediately, without a server sync or reboot.
+- **Display settings (E1001 only):** Invert colors, Gray4 waveform (`custom`
+  or `otp`) and Mono waveform (`custom` or `otp`) are saved to NVS. Apply
+  display settings repaints the current panel frame immediately, without a
+  server sync or reboot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -551,11 +560,12 @@ the production firmware.
 
 On the E1001, `seeed_epaper_panel_write_bitmap_gray4` builds the two 1 bpp
 controller planes from the 2 bpp page buffer, and
-`seeed_epaper_panel_commit(..., SEEED_EPAPER_REFRESH_GRAY4)` runs the vendored
-UC8179 full-refresh path: reset, power and resolution registers, five 42-byte
-register LUT banks (`0x20`–`0x24`), PSR `0x3F`, one refresh command (`0x12`) and
-a BUSY wait. The fixed LUT and polarity are documented under the E1001 hardware
-map. There is no partial gray4 or partial mono path.
+`seeed_epaper_panel_commit(..., SEEED_EPAPER_REFRESH_GRAY4)` runs the selected
+four-level waveform. `custom` loads the five Seeed_GFX `LUT_*_GRAY` banks
+(`0x20`–`0x24`); `otp` selects the panel internal OTP waveform (`0x00 = 0x1F`).
+Polarity is applied by complementing both planes. The 1 bpp overlay uses its
+own mono waveform (`custom` binary LUT or `otp`) and the UC8179 partial init
+(`E0 = 2`, `E5 = 0x6E`) for rectangles. There is no partial gray4 path.
 
 The `timing image` boundary ends after download, decode and rotation into the
 panel buffer; `timing paint` covers the panel write and refresh.
@@ -617,32 +627,27 @@ data) with manual CS and 16-bit big-endian words:
 
 ## Overlay updates (expose view)
 
-Sticky and E1003 implement partial overlay updates for the open expose view
-(ADR 0226, 0229). Normal pages keep QOI and a full refresh. The E1001 supports
-the full mono overlay on its UC8179 panel, but not partial updates: its sync
-sends no `partial` capability, so Paperboy never sends patches and a selection
-move requests a full overlay instead.
+Sticky, E1001 and E1003 implement partial overlay updates for the open expose
+view (ADR 0226, 0229). Normal pages keep QOI and a full refresh. E1001 partial
+updates cover the mono overlay only.
 
 ### Sticky and E1001 mono overlay
 
-The Sticky converts the overlay to a 1 bpp mono buffer and paints partial mono
-rectangles. The E1001 keeps the same 1 bpp mono buffer and paints a full mono
-refresh without partial rectangles.
+Sticky and E1001 use a 1 bpp mono buffer and paint partial mono rectangles.
+E1001 runs the UC8179 partial path for changed rectangles.
 
-- **Sync capability:** every Sticky image wake sends `partial: true` and
-  `buffer: true|false`. `buffer` is true only while the local mono framebuffer
-  holds the image named by `shown` since boot. It is false after boot, after a
-  deep sleep wake and after any gray4 paint. E1001 wakes omit `partial` and
-  `buffer`.
+- **Sync capability:** every Sticky or E1001 image wake sends `partial: true`
+  and `buffer: true|false`. `buffer` is true only while the local mono
+  framebuffer holds the image named by `shown` since boot. It is false after
+  boot, after a deep sleep wake and after any gray4 paint.
 - **Mono framebuffer:** `display.cpp` keeps a 48,000-byte 1-bpp buffer in PSRAM
   (800 × 480, stride 100 bytes, 1 = white). The full overlay QOI is converted
   to 1 bpp and mapped through the board compiled rotation plus the server
-  rotation. On Sticky patches are applied opaquely at their page `x`/`y`
-  without clearing the rest of the buffer. On E1001 a full mono refresh writes
-  the buffer through the UC8179 1 bpp full path; the partial panel hook is a
-  diagnostic no-op guard and the shared display layer falls back to a full
-  refresh. The UC8179 Mono1 path compensates the gray4 polarity convention
-  before the panel batch setting applies, so the overlay matches the page.
+  rotation. Patches are applied opaquely at their page `x`/`y` without clearing
+  the rest of the buffer. A full mono refresh writes the buffer through the
+  panel's mono path; E1001 uses its configured mono waveform. The UC8179
+  Mono1 path compensates the gray4 polarity convention before the panel batch
+  setting applies, so the overlay matches the page.
 - **Dither tradeoff:** the 4-level overlay preview becomes 1 bpp in a fixed 2×2
   ordered pattern in page coordinates. Dark gray is 3 of 4 black pixels and
   light gray is 1 of 4. The expose overlay therefore looks mono and grainy.
@@ -661,9 +666,8 @@ refresh without partial rectangles.
   hardware-order coordinates on SSD2677.
 - **Fallback and hygiene:** a malformed patch list, a failed patch download or
   decode, a bad patch size or a wrong `shown` hash falls back to the full
-  overlay QOI. The display resets partial state on boot and display init. On
-  Sticky it forces a full mono refresh after 20 partial refreshes; E1001 always
-  uses the full mono refresh.
+  overlay QOI. The display resets partial state on boot and display init. Both
+  Sticky and E1001 force a full mono refresh after 20 partial refreshes.
 - **Timing:** `timing image` covers the overlay or patch downloads and decode.
   `timing paint` covers the panel refresh. The timing line format is unchanged.
 
@@ -788,7 +792,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.2
+version: 0.5.3
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -842,13 +846,15 @@ touch.
   2. Pass 2 (after 2 s): four large gray blocks, 32 narrow repeated four-level
      ramp stripes, an 8-pixel checker patch and a white block with a black
      border. Pass 2's white areas expose migration/ghosting from pass 1.
-- **`e1001-selftest`** paints two full-screen patterns and logs `selftest pass
-  1/2`:
+- **`e1001-selftest`** paints gray4 patterns and mono overlay updates:
   1. Pass 1: 8 vertical color bars cycling black/dark/light/white with a
      heading and level legend on the UC8179 gray4 path.
   2. Pass 2 (after 2 s): four large gray blocks, 32 narrow repeated four-level
      ramp stripes, an 8-pixel checker patch and a white block with a black
      border. Pass 2's white areas expose migration/ghosting from pass 1.
+  3. Pass 3 (after 2 s): a full mono overlay baseline, then one partial mono
+     rectangle over a checker patch. It checks the selected mono waveform and
+     the UC8179 partial path.
 - **`e1003-selftest`** exercises 16 levels and partial rectangles:
   1. Pass 1: a 16-level vertical ramp from black (0) to white (15), labels and
      legend on a full GC16 refresh, to verify tones, X-mirror orientation and
@@ -884,10 +890,11 @@ power-cycle to repeat.
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
 - The E1001 port compiles (`e1001`, `e1001-selftest`) and has run on one unit;
-  runtime panel settings (`invert_colors`, `lut_mode`) are available in the
-  device web UI. It has no partial overlay refresh, no touch controller, no
-  charger-state or USB-power detect and an unverified GPIO38 microphone-rail
-  sleep state. Its deep-sleep current is not measured.
+  runtime panel settings (`invert_colors`, `panel_lut`, `panel_mono_lut`) are
+  available in the device web UI. Custom Gray4 LUTs, the mono waveform choice
+  and partial mono updates need hardware confirmation. It has no touch
+  controller, no charger-state or USB-power detect and an unverified GPIO38
+  microphone-rail sleep state. Its deep-sleep current is not measured.
 - E1003 hardware bring-up remains open: first boot and IT8951 init/VCOM
   readback, 16-level ramp and ghost selftest, GC16 full and partial refresh
   timing and 32-pixel alignment, touch transform at rotation 0, ADC battery
@@ -904,9 +911,10 @@ No E1001 hardware test ran for this port. Bring-up must check:
 - **Panel:** `e1001-selftest` color bars and four-level ramp show four distinct
   levels, not a negative, washed-out or swapped picture; orientation and X
   mirror suit compiled rotation 0; full refresh time and ghosting are measured.
-  Use the device web UI to test **Invert colors** and both **LUT mode** values
-  on each batch (ADR 0087); the settings persist in NVS and Apply repaints the
-  current frame immediately.
+  Check both Gray4 values (`custom` and `otp`) and both mono values (`custom`
+  and `otp`) in the device web UI (ADR 0087, 0239). Confirm the pass 3 partial
+  mono rectangle changes cleanly. Measure the full and partial refresh times.
+  The settings persist in NVS. Apply repaints the current frame immediately.
 - **Battery:** ADC1 GPIO1 with GPIO21 enable matches the E10xx voltage and
   percentage curve under battery and USB load; calibration and divider
   tolerance are checked.
@@ -928,7 +936,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.2.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.3.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 

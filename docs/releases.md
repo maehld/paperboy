@@ -121,7 +121,7 @@ The command prints the key id, public key and a C++ table entry. It never prints
 Sign an image or a directory of images:
 
 ```sh
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.2.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.3.bin
 scripts/sign-idf-firmware.sh bin/firmware ~/.config/paperboy/ota-signing-key
 ```
 
