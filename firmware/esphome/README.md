@@ -231,14 +231,15 @@ else, including the rescue of a device that no longer syncs, goes over USB-C.
 `e1001.yaml` pulls the `uc8179_gray4` component from GitHub ([ADR 0086](../../docs/adr/0086-four-gray-levels-on-the-e1001.md)), so its
 build needs network access once; ESPHome keeps the checkout under
 `~/.cache/esphome` and reuses it for a day (`refresh`). The component is pinned
-to a commit, and the *Firmware* workflow fetches it the same way.
+to a commit.
 
-The *Firmware* workflow compiles all four hardware types with the same pinned
-version whenever `firmware/esphome/` changes, so a broken configuration fails on
-a pull request. A release tag attaches the images as one bundle,
+The *Firmware* workflow compiles only `lcd2004` with the same pinned version
+whenever its files change, so a broken configuration fails on a pull request.
+The ESPHome builds for Sticky, E1001 and E1003 are disabled while ESPHome is
+phased out. A release tag attaches the images as one bundle,
 `paperboy-firmware.zip`: unpacked in the instance directory it creates
-`firmware/<hardware>-esphome-v<version>.bin` for every hardware type ([ADR 0043](../../docs/adr/0043-firmware-distribution.md), [0059](../../docs/adr/0059-firmware-bundle.md),
-0060, 0063, 0236). `fw_version` in `<hardware>.yaml` names the image inside the bundle,
+`firmware/lcd2004-esphome-v<version>.bin` ([ADR 0043](../../docs/adr/0043-firmware-distribution.md), [0059](../../docs/adr/0059-firmware-bundle.md),
+0060, 0063, 0236). `fw_version` in `lcd2004.yaml` names the image inside the bundle,
 the release tag names the release.
 
 A device that runs the TRMNL firmware is flashed over USB-C once. A device on
