@@ -88,6 +88,10 @@ The firmware signals its family and image mode as ADR 0232 defines:
   capabilities, and `patches` list the overlay updates. All three image boards
   advertise `partial`. E1001 partial updates cover the mono overlay only;
   E1003 uses GC16 rectangles.
+- The optional `settings` object carries the panel and touch settings from the
+  device file: `panel_invert`, `panel_gray4_waveform` (`register` or `otp`),
+  `panel_mono_waveform` and `touch_wake`. Absent fields leave the stored NVS
+  value unchanged (ADR 0241).
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -271,12 +275,15 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   1 bpp planes.
 - Panel settings: ADR 0087 and ADR 0239 keep these per device in NVS
   (`panel_invert`, `panel_gray4_lut`, `panel_mono_lut`) and in the device web
-  UI. **Invert colors** complements both data planes. **Gray4 waveform**
-  selects the Seeed_GFX grayscale LUT (`register`, the image default) or the
-  panel OTP grayscale waveform (`otp`). **Mono waveform** selects the binary
-  register LUT (`register`, the image default) or the panel OTP waveform
-  (`otp`) for the 1 bpp overlay. **Apply display settings** saves the choices
-  and repaints the current frame immediately.
+  UI. The device file and operator editor use `panel_invert`,
+  `panel_gray4_waveform` and `panel_mono_waveform` and send them in the sync
+  `settings` object (ADR 0241). A device-file field wins on every sync; an
+  absent field keeps the NVS value. **Invert colors** complements both data
+  planes. **Gray4 waveform** selects the Seeed_GFX grayscale LUT (`register`,
+  the image default) or the panel OTP grayscale waveform (`otp`). **Mono
+  waveform** selects the binary register LUT (`register`, the image default)
+  or the panel OTP waveform (`otp`) for the 1 bpp overlay. **Apply display
+  settings** saves the choices and repaints the current frame immediately.
 - Mono and polarity: actions and partial mono rectangles share the panel
   polarity setting. The component flips the Mono1 planes before the panel
   setting applies. The panel is write-only, so its batch cannot be probed.
@@ -393,7 +400,8 @@ state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
 `key`, `session`, `pending_ota`, `touch_wake`, and on the E1001 `panel_invert`,
-`panel_gray4_lut`, `panel_mono_lut`). The device key is not typed by hand:
+`panel_gray4_lut`, `panel_mono_lut`). The sync `settings` object writes the same
+keys when the device file sets them (ADR 0241). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
@@ -430,7 +438,8 @@ device UI on the station network. Open `http://<device-ip>/`.
   display settings repaints the current panel frame immediately, without a
   server sync or reboot.
 - **Touch settings (Sticky and E1003 only):** Wake on touch saves `touch_wake`
-  to NVS. It is off by default and takes effect at the next deep sleep.
+  to NVS. It is off by default and takes effect at the next deep sleep. A
+  `touch_wake` field in the device file overrides it on the next sync.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -489,9 +498,12 @@ URL change.
    three attempts. HTTP 401 drops the NVS key, registers again and repeats the
    sync.
 6. **Answer parsing** — `image.path/hash/mode`, `refresh_s` (default 600 s),
-   `listen_s`, `sleep` (missing = true), `time`, `rotation`, `beep`, `blink`,
-   `firmware {version,path,md5,family,manifest}`,
+   `listen_s`, `sleep` (missing = true), `time`, `rotation`, `settings`,
+   `beep`, `blink`, `firmware {version,path,md5,family,manifest}`,
    `patches [{path,x,y,width,height}]` and one-shot `wake {reason,after_s}`.
+   A `settings` object applies panel and touch fields to NVS before the paint.
+   A changed panel setting repaints the current frame when the page is
+   unchanged (ADR 0241).
 7. **Firmware offer** — an offer is accepted only with family `idf`, an MD5
    and a valid signed manifest. The firmware checks the manifest schema,
    hardware, family, version, pinned key id and Ed25519 signature before it
@@ -727,8 +739,9 @@ coordinates after the board transform.
 
 ### Wake on touch
 
-The Sticky and E1003 have a `touch_wake` NVS switch in the device web UI. It is
-off by default. When enabled, the GT911 stays in normal scan mode during deep
+The Sticky and E1003 have a `touch_wake` NVS switch in the device web UI and
+the operator device editor. It is off by default. A device-file `touch_wake`
+field wins on every sync (ADR 0241). When enabled, the GT911 stays in normal scan mode during deep
 sleep and its active-low INT pin joins the three buttons in the EXT1 ANY_LOW
 mask. The GT911 draws mA-class current in this mode, so battery runtime drops.
 

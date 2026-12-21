@@ -987,6 +987,29 @@ bool display_save_panel_settings(const PanelSettings &settings) {
   return true;
 }
 
+bool display_set_panel_settings(const PanelSettings &settings) {
+  if (!panel_has_settings()) {
+    return false;
+  }
+  const PanelSettings current = panel_settings_load();
+  if (current.invert_colors == settings.invert_colors &&
+      current.gray4_lut_mode == settings.gray4_lut_mode &&
+      current.mono_lut_mode == settings.mono_lut_mode) {
+    return false;
+  }
+  if (!panel_settings_save(settings)) {
+    return false;
+  }
+  g_settings_repaint_pending.store(true);
+  if (!panel_apply_settings(settings)) {
+    ESP_LOGE(TAG, "panel settings apply failed");
+    return false;
+  }
+  return true;
+}
+
+void display_clear_pending_settings_repaint() { g_settings_repaint_pending.store(false); }
+
 bool display_pending_settings_repaint() { return g_settings_repaint_pending.load(); }
 
 bool display_apply_settings_and_repaint() {

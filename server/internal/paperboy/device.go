@@ -247,6 +247,36 @@ type syncResponse struct {
 	// holds the overlay in its framebuffer (ADR 0229). Image always carries
 	// the complete overlay as the fallback.
 	Patches []syncPatch `json:"patches,omitempty"`
+	// Settings carries the device settings configured in the device file
+	// (ADR 0241). Absent fields leave the value stored on the device unchanged.
+	Settings *syncSettings `json:"settings,omitempty"`
+}
+
+// syncSettings is the optional device-settings object of the sync answer
+// (ADR 0241). Pointers keep an explicit false apart from an unset field.
+type syncSettings struct {
+	PanelInvert        *bool  `json:"panel_invert,omitempty"`
+	PanelGray4Waveform string `json:"panel_gray4_waveform,omitempty"`
+	PanelMonoWaveform  string `json:"panel_mono_waveform,omitempty"`
+	TouchWake          *bool  `json:"touch_wake,omitempty"`
+}
+
+// deviceSyncSettings builds the settings object of a device. It answers nil
+// when the device file configures none of the settings.
+func deviceSyncSettings(d *Device) *syncSettings {
+	if d == nil {
+		return nil
+	}
+	s := &syncSettings{
+		PanelInvert:        d.PanelInvert,
+		PanelGray4Waveform: d.PanelGray4Waveform,
+		PanelMonoWaveform:  d.PanelMonoWaveform,
+		TouchWake:          d.TouchWake,
+	}
+	if s.PanelInvert == nil && s.PanelGray4Waveform == "" && s.PanelMonoWaveform == "" && s.TouchWake == nil {
+		return nil
+	}
+	return s
 }
 
 // syncWake is a one-shot wake instruction. The firmware keeps the mechanism of

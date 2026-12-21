@@ -941,6 +941,8 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <select id="display"></select><select id="status_bar"></select><input id="mac"><select id="plan"></select><input id="refresh">
 <select id="alert_methods"></select><input id="touch" type="checkbox">
 <select id="power"></select><select id="rotation"></select><select id="firmware"></select>
+<select id="panel_invert"></select><select id="panel_gray4_waveform"></select>
+<select id="panel_mono_waveform"></select><select id="touch_wake"></select>
 <input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
 <div id="links"></div><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button>
@@ -958,7 +960,10 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const failures = [];
   window.addEventListener("error", (event) => failures.push(event.error || event.message));
   window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
-  const device = { display_type: "small", protocol: "paperboy", mac: "AA:BB:CC:DD:EE:0A", firmware: "1.2.3" };
+  const device = {
+    display_type: "small", protocol: "paperboy", mac: "AA:BB:CC:DD:EE:0A", firmware: "1.2.3",
+    panel_invert: false, panel_gray4_waveform: "otp", panel_mono_waveform: "register", touch_wake: true,
+  };
   window.fetch = async (target) => {
     const path = String(target);
     const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "" };
@@ -991,6 +996,17 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(!!pin && pin.textContent.includes("no image on disk"), "a stored pin without an image has no note");
   const missing = Array.from(select.options).find((o) => o.value === "v1.0.0");
   check(!!missing && missing.textContent.includes("no image for this hardware"), "a version for another hardware has no note");
+  // Panel and touch overrides keep an explicit false apart from an unset field
+  // and offer the stored device setting (ADR 0241).
+  const panelInvert = window.document.getElementById("panel_invert");
+  const gray4 = window.document.getElementById("panel_gray4_waveform");
+  const mono = window.document.getElementById("panel_mono_waveform");
+  const touchWake = window.document.getElementById("touch_wake");
+  check(panelInvert.value === "false", "the device editor drops an explicit false panel_invert");
+  check(gray4.value === "otp" && mono.value === "register", "the device editor drops the stored waveforms");
+  check(touchWake.value === "true", "the device editor drops touch_wake");
+  check(Array.from(panelInvert.options).some((o) => o.value === ""), "panel_invert misses the stored-setting choice");
+  check(Array.from(touchWake.options).some((o) => o.value === ""), "touch_wake misses the stored-setting choice");
   // The page picker opens from the card and closes without a reload (ADR 0214).
   const queue = window.document.getElementById("queue");
   window.document.querySelector("button[data-queue]").click();

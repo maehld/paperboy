@@ -125,6 +125,12 @@ type Device struct {
 	// (header, the default) or below it (footer, ADR 0195). Empty means
 	// header.
 	StatusBar string
+	// Panel and touch settings are optional server-side overrides (ADR 0241).
+	// nil or an empty waveform leaves the device's stored setting unchanged.
+	PanelInvert        *bool
+	PanelGray4Waveform string
+	PanelMonoWaveform  string
+	TouchWake          *bool
 	// Problem names why the device cannot sync; the loader keeps such a device
 	// so that renaming a display type leaves its file visible and repairable
 	// (ADR 0079). Empty = usable.

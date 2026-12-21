@@ -21,6 +21,7 @@
 #include "provision.h"
 #include "sensors.h"
 #include "touch.h"
+#include "touch_wake.h"
 #include "version.h"
 #include "web.h"
 
@@ -39,6 +40,7 @@ constexpr uint32_t LOCAL_INPUT_IDLE_MS = 120U * 1000U;
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
 int g_listen_s = 0;
+bool g_panel_settings_changed = false;
 bool g_stay_awake = false;
 bool g_beep_pending = false;
 bool g_blink_pending = false;
@@ -412,6 +414,52 @@ bool allocate_download_buffer() {
   return g_download_buf != nullptr;
 }
 
+bool apply_waveform_mode(const std::string &value, const char *name, PanelLutMode &mode) {
+  if (value == "register") {
+    mode = PanelLutMode::Register;
+    return true;
+  }
+  if (value == "otp") {
+    mode = PanelLutMode::Otp;
+    return true;
+  }
+  ESP_LOGW(TAG, "sync settings: ignoring %s %s", name, value.c_str());
+  return false;
+}
+
+void apply_sync_settings(const PbSyncAnswer &ans) {
+  if (ans.has_touch_wake && touch_supported()) {
+    if (touch_wake_enabled() != ans.touch_wake) {
+      if (touch_wake_set_enabled(ans.touch_wake)) {
+        ESP_LOGI(TAG, "touch wake from server: %s", ans.touch_wake ? "enabled" : "disabled");
+      }
+    }
+  }
+  if (!display_panel_settings_supported()) {
+    return;
+  }
+  PanelSettings next = display_panel_settings();
+  bool update = false;
+  if (ans.has_panel_invert) {
+    next.invert_colors = ans.panel_invert;
+    update = true;
+  }
+  if (!ans.panel_gray4_waveform.empty() &&
+      apply_waveform_mode(ans.panel_gray4_waveform, "panel_gray4_waveform", next.gray4_lut_mode)) {
+    update = true;
+  }
+  if (!ans.panel_mono_waveform.empty() &&
+      apply_waveform_mode(ans.panel_mono_waveform, "panel_mono_waveform", next.mono_lut_mode)) {
+    update = true;
+  }
+  if (update && display_set_panel_settings(next)) {
+    g_panel_settings_changed = true;
+    ESP_LOGI(TAG, "panel settings from server: invert=%d gray4=%s mono=%s", next.invert_colors ? 1 : 0,
+             next.gray4_lut_mode == PanelLutMode::Otp ? "otp" : "register",
+             next.mono_lut_mode == PanelLutMode::Otp ? "otp" : "register");
+  }
+}
+
 int do_sync_once(const std::string &base) {
   // One attempt: readings and battery are measured before the request; a
   // failed SHT40 read sends no value.
@@ -470,6 +518,7 @@ int do_sync_once(const std::string &base) {
   pb_set_refresh_s(ans.refresh_s);
   pb_set_rotation(ans.rotation);
   pb_set_clock(ans.time);
+  apply_sync_settings(ans);
   if (ans.has_firmware) {
     if (ans.fw_family == PB_FIRMWARE_FAMILY) {
       g_fw_version_offer = ans.fw_version;
@@ -525,6 +574,7 @@ int do_sync_attempts(const std::string &base) {
   g_image_hash.clear();
   g_overlay_mode = false;
   g_patch_count = 0;
+  g_panel_settings_changed = false;
   g_beep_pending = false;
   g_blink_pending = false;
   g_fw_path.clear();
@@ -587,6 +637,14 @@ int do_sync_attempts(const std::string &base) {
   }
 
   if (display_ready() && pb_unchanged(g_image_hash)) {
+    if (g_panel_settings_changed) {
+      if (display_apply_settings_and_repaint()) {
+        ESP_LOGI(TAG, "display settings applied and panel repainted");
+      } else {
+        ESP_LOGW(TAG, "display settings repaint failed");
+      }
+      g_panel_settings_changed = false;
+    }
     ESP_LOGI(TAG, "content unchanged, not repainting");
     pb_time("unchanged");
     pb_clear_setup_shown();
@@ -737,6 +795,10 @@ int do_sync_attempts(const std::string &base) {
     // expose overlay patches (ADR 0229); Sticky and E1001 do not.
     g_buffer_valid = BOARD_PERSISTENT_FRAME_BUFFER;
     painted = true;
+  }
+  if (g_panel_settings_changed) {
+    display_clear_pending_settings_repaint();
+    g_panel_settings_changed = false;
   }
   pb_remember(g_image_hash);
   pb_clear_setup_shown();

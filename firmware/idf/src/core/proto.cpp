@@ -720,6 +720,28 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
   cJSON *rotation = cJSON_GetObjectItemCaseSensitive(root, "rotation");
   out.rotation = cJSON_IsNumber(rotation) ? rotation->valueint : 0;
 
+  cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+  if (cJSON_IsObject(settings)) {
+    cJSON *invert = cJSON_GetObjectItemCaseSensitive(settings, "panel_invert");
+    if (cJSON_IsBool(invert)) {
+      out.has_panel_invert = true;
+      out.panel_invert = cJSON_IsTrue(invert);
+    }
+    cJSON *gray4 = cJSON_GetObjectItemCaseSensitive(settings, "panel_gray4_waveform");
+    if (cJSON_IsString(gray4) && gray4->valuestring != nullptr) {
+      out.panel_gray4_waveform = gray4->valuestring;
+    }
+    cJSON *mono = cJSON_GetObjectItemCaseSensitive(settings, "panel_mono_waveform");
+    if (cJSON_IsString(mono) && mono->valuestring != nullptr) {
+      out.panel_mono_waveform = mono->valuestring;
+    }
+    cJSON *touch_wake = cJSON_GetObjectItemCaseSensitive(settings, "touch_wake");
+    if (cJSON_IsBool(touch_wake)) {
+      out.has_touch_wake = true;
+      out.touch_wake = cJSON_IsTrue(touch_wake);
+    }
+  }
+
   cJSON *time = cJSON_GetObjectItemCaseSensitive(root, "time");
   out.time = cJSON_IsNumber(time) ? static_cast<int64_t>(time->valuedouble) : 0;
 

@@ -225,6 +225,7 @@ func staleSyncResponse(cfg *Config, d *Device, st *deviceState, now time.Time) s
 		Sleep:    cfg.power(d, st.ReportedPower) == powerBattery,
 		Time:     now.Unix(),
 		Rotation: cfg.rotation(d),
+		Settings: deviceSyncSettings(d),
 	}
 	if st.LastPagePath != "" && st.LastPageHash != "" {
 		mode := imageModeForProfile(cfg.Profiles[d.Profile])
@@ -575,6 +576,7 @@ func (x *syncSession) finish() syncResponse {
 		Sleep:    x.power == powerBattery,
 		Time:     now.Unix(),
 		Rotation: cfg.rotation(d),
+		Settings: deviceSyncSettings(d),
 		Firmware: x.offer,
 		Wake:     x.wake,
 	}

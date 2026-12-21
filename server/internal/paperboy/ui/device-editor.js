@@ -36,6 +36,10 @@
       power: '',
       rotation: null,
       firmware: '',
+      panel_invert: '',
+      panel_gray4_waveform: '',
+      panel_mono_waveform: '',
+      touch_wake: '',
     };
   }
 
@@ -105,6 +109,24 @@
     option(statusBar, '', 'above the grid (default)');
     option(statusBar, 'footer', 'below the grid');
 
+    const triBoolean = (select, onLabel, offLabel) => {
+      option(select, '', "the device's stored setting");
+      option(select, 'true', onLabel);
+      option(select, 'false', offLabel);
+    };
+    triBoolean(el('panel_invert'), 'on (inverted polarity)', 'off (normal polarity)');
+    triBoolean(el('touch_wake'), 'on (wake from deep sleep on touch)', 'off (buttons and timer only)');
+
+    const gray4 = el('panel_gray4_waveform');
+    option(gray4, '', "the device's stored setting");
+    option(gray4, 'register', 'register grayscale LUT');
+    option(gray4, 'otp', 'panel OTP grayscale');
+
+    const mono = el('panel_mono_waveform');
+    option(mono, '', "the device's stored setting");
+    option(mono, 'register', 'register binary LUT');
+    option(mono, 'otp', 'panel OTP waveform');
+
     el('refresh').placeholder = 'default ' + (state.defaults.refresh || '5m');
     el('refresh-note').textContent =
       'Default: ' + (state.defaults.refresh || '5m') + '; a plan refresh window may override it.';
@@ -166,6 +188,10 @@
     el('rotation').value = d.rotation === null || d.rotation === undefined ? '' : String(d.rotation);
     fillFirmware();
     el('firmware').value = firmwareValue(d.firmware);
+    el('panel_invert').value = d.panel_invert || '';
+    el('panel_gray4_waveform').value = d.panel_gray4_waveform || '';
+    el('panel_mono_waveform').value = d.panel_mono_waveform || '';
+    el('touch_wake').value = d.touch_wake || '';
     updateStatusBar();
     updateWhere();
     updateSave();
@@ -208,6 +234,13 @@
     else if (d.alert_methods === 'both') out.alert_methods = ['beep', 'blink'];
     if (d.touch) out.touch = true;
     if (d.rotation !== null && d.rotation !== undefined && d.rotation !== '') out.rotation = Number(d.rotation);
+    if (d.panel_invert === 'true') out.panel_invert = true;
+    else if (d.panel_invert === 'false') out.panel_invert = false;
+    for (const key of ['panel_gray4_waveform', 'panel_mono_waveform']) {
+      if (d[key]) out[key] = d[key];
+    }
+    if (d.touch_wake === 'true') out.touch_wake = true;
+    else if (d.touch_wake === 'false') out.touch_wake = false;
     return out;
   }
 
@@ -220,6 +253,8 @@
       methods.length > 1 ? 'both' :
       methods[0] === 'beep' ? 'beep' : 'blink';
     d.rotation = d.rotation === undefined || d.rotation === null || d.rotation === '' ? null : Number(d.rotation);
+    d.panel_invert = d.panel_invert === true ? 'true' : d.panel_invert === false ? 'false' : '';
+    d.touch_wake = d.touch_wake === true ? 'true' : d.touch_wake === false ? 'false' : '';
     return d;
   }
 
@@ -479,6 +514,10 @@
   onCheck('touch', 'touch');
   onField('power', 'power');
   onField('firmware', 'firmware');
+  onField('panel_invert', 'panel_invert');
+  onField('panel_gray4_waveform', 'panel_gray4_waveform');
+  onField('panel_mono_waveform', 'panel_mono_waveform');
+  onField('touch_wake', 'touch_wake');
   el('rotation').addEventListener('change', () => {
     if (state.readOnly) return;
     state.device.rotation = el('rotation').value === '' ? null : Number(el('rotation').value);

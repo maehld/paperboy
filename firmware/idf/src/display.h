@@ -23,6 +23,10 @@ void display_sleep();
 bool display_panel_settings_supported();
 PanelSettings display_panel_settings();
 bool display_save_panel_settings(const PanelSettings &settings);
+// Applies panel settings from the sync answer (ADR 0241). Saves and applies
+// them when they differ from the stored values and schedules a repaint.
+bool display_set_panel_settings(const PanelSettings &settings);
+void display_clear_pending_settings_repaint();
 bool display_pending_settings_repaint();
 bool display_apply_settings_and_repaint();
 

@@ -376,7 +376,8 @@ std::string panel_form_html() {
          ">Panel OTP waveform</option></select>"
          "<span class=\"hint\">Register uses the shorter binary table for the 1-bit expose overlay. Partial updates use the panel OTP partial waveform.</span></label>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
-         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately.</p></section>";
+         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately. "
+         "A panel setting in the device file overrides this value at the next sync.</p></section>";
 }
 
 std::string touch_form_html() {
@@ -391,7 +392,7 @@ std::string touch_form_html() {
          std::string(enabled ? " checked" : "") +
          "><span>Wake the display from deep sleep when the screen is touched.</span></span></label>"
          "<span class=\"hint\">The GT911 keeps scanning while asleep and uses more battery. "
-         "Takes effect at the next deep sleep.</span>"
+         "Takes effect at the next deep sleep. A touch_wake value in the device file overrides it at the next sync.</span>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save touch settings</button></div>"
          "</form></section>";
 }
