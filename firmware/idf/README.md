@@ -878,16 +878,18 @@ The Sticky has a `motion_wake` NVS switch in the device web UI and the
 operator device editor. It is off by default. A device-file `motion_wake`
 field wins on every sync (ADR 0242). When enabled, the firmware configures the
 LSM6DS3TR-C accelerometer in low-power mode at 26 Hz and ±2 g. The wake-up
-interrupt uses a 250 mg threshold and two-sample duration, active low and
-latched on INT1 (GPIO7). GPIO7 joins EXT1 ANY_LOW as an RTC input with a
-pull-up.
+interrupt uses the high-pass filter at 154 mg without a duration, active low
+and latched on INT1 (GPIO7) (ADR 0245). GPIO7 joins EXT1 ANY_LOW as an RTC
+input with a pull-up.
 
-Before sleep the firmware clears the latched status and checks that INT is
-high. If INT stays low for 100 ms, motion wake is skipped for that sleep. On
-a motion wake the sync reports `reason: "motion"`. The page is hash-gated like
-every sync, so it repaints only when its content changed. After a motion wake,
-motion wake stays disarmed for the next sleep until local input or a
-non-motion wake. Other boards ignore the setting.
+Before sleep the firmware waits 200 ms for the filter to settle, clears the
+latched status and routes the interrupt to INT1. It then requires three high
+checks 20 ms apart. If INT stays low, motion wake is skipped for that sleep.
+The firmware writes the arming result to the device log ring. On a motion wake
+the sync reports `reason: "motion"`. The page is hash-gated like every sync,
+so it repaints only when its content changed. After a motion wake, motion wake
+stays disarmed for the next sleep until local input or a non-motion wake.
+Other boards ignore the setting.
 
 ### Sticky
 
@@ -903,8 +905,9 @@ non-motion wake. Other boards ignore the setting.
   0x31, init 0xFF) on both words, temperature −45 + 175·t/65535, humidity −6
   + 125·h/65535 clamped 0–100. A failed read adds no reading.
 - **LSM6DS3TR-C**: 0x6A on the sensor bus. WHO_AM_I 0x6A on init. Motion wake
-  uses CTRL6_C XL_HM_MODE, CTRL1_XL 26 Hz ±2 g, TAP_CFG latched slope wake-up
-  with active-low INT1 and MD1_CFG INT1_WU. The gyro stays powered down.
+  uses CTRL6_C XL_HM_MODE, CTRL1_XL 26 Hz ±2 g, TAP_CFG latched high-pass
+  wake-up at WK_THS = 2 (154 mg) with active-low INT1 and MD1_CFG INT1_WU. The
+  gyro stays powered down.
 - **Power**: GPIO9 ADC 12 dB × divider 2 is above 3.0 V for `power: "mains"`,
   otherwise `"battery"`.
 
@@ -1068,7 +1071,7 @@ or power-cycle to repeat. The LCD2004 selftest leaves its rows on the panel.
   The RTC GT911 stub, EXT1 wake on INT, the sleep pins and the 100 kHz bus still
   need hardware verification on the Sticky and E1003 (#769).
 - Wake on motion is implemented as the opt-in `motion_wake` setting, default
-  off. INT1 wiring, active-low polarity, threshold and duration and the sleep
+  off. INT1 wiring, active-low polarity, pickup sensitivity and the sleep
   current still need hardware verification on the Sticky (#815).
 - Deep-sleep current is not measured yet (#770). The E1003 deep-sleep rails and
   holds follow `e1003.yaml` and community measurements and need a current and
