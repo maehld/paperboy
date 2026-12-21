@@ -21,6 +21,11 @@ spi_device_handle_t g_spi = nullptr;
 bool g_spi_bus_initialized = false;
 float g_temperature_c = NAN;
 bool g_temperature_valid = false;
+PanelSettings g_settings;
+
+seeed_epaper_uc8179_lut_mode_t driver_lut_mode(PanelLutMode mode) {
+  return mode == PanelLutMode::Otp ? SEEED_EPAPER_UC8179_LUT_OTP : SEEED_EPAPER_UC8179_LUT_CUSTOM;
+}
 
 }  // namespace
 
@@ -84,6 +89,14 @@ bool panel_init() {
     ESP_LOGE(TAG, "UC8179 panel init failed: %s", esp_err_to_name(err));
     return false;
   }
+  err = seeed_epaper_panel_set_uc8179_options(g_panel, g_settings.invert_colors,
+                                              driver_lut_mode(g_settings.lut_mode));
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "UC8179 panel settings failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  ESP_LOGI(TAG, "UC8179 settings: invert=%d lut=%s", g_settings.invert_colors ? 1 : 0,
+           g_settings.lut_mode == PanelLutMode::Otp ? "otp" : "custom");
   // The vendored component configures BUSY as a floating input. The E1001
   // board pulls GPIO13 up so the active-low BUSY signal idles high. The
   // component sets input mode again at reset, so enable the pull-up here
@@ -156,5 +169,17 @@ bool panel_paint_mono_partial(const uint8_t *, int, int, int, int, int) {
   // full refresh only (ADR 0086).
   ESP_LOGW(TAG, "partial mono refresh is not supported on the E1001");
   return false;
+}
+
+bool panel_has_settings() { return true; }
+PanelSettings panel_default_settings() { return PanelSettings{}; }
+
+bool panel_apply_settings(const PanelSettings &settings) {
+  g_settings = settings;
+  if (g_panel == nullptr) {
+    return true;
+  }
+  return seeed_epaper_panel_set_uc8179_options(g_panel, settings.invert_colors,
+                                               driver_lut_mode(settings.lut_mode)) == ESP_OK;
 }
 #endif  // PAPERBOY_BOARD_E1001

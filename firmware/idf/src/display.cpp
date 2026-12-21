@@ -1,6 +1,7 @@
 #include "display.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include "font_go_mono_bold.h"
 #include "font_inter_medium.h"
 #include "panel.h"
+#include "panel_settings.h"
 #include "proto.h"
 #include "qoi.h"
 #include "version.h"
@@ -28,6 +30,10 @@ uint8_t *g_work_buf = nullptr;
 bool g_panel_ready = false;
 float g_temperature_c = NAN;
 bool g_temperature_valid = false;
+// Tracks which buffer produced the last painted frame so applying panel
+// settings can repaint the same view immediately (ADR 0087).
+bool g_last_mono_overlay = false;
+std::atomic<bool> g_settings_repaint_pending {false};
 
 // Overlay update state shared by the 1 bpp mono buffer (Sticky/E1001) and the
 // persistent gray16 buffer (E1003).
@@ -493,6 +499,9 @@ bool display_init() {
   if (g_panel_ready) {
     return true;
   }
+  if (panel_has_settings()) {
+    panel_apply_settings(panel_settings_load());
+  }
   if (!panel_init()) {
     return false;
   }
@@ -533,6 +542,7 @@ bool display_paint_panel() {
   g_overlay.partials = 0;
   g_overlay.full_ready = false;
   g_overlay.dirty_valid = false;
+  g_last_mono_overlay = false;
   return true;
 }
 
@@ -654,6 +664,7 @@ bool display_paint_overlay_full() {
   g_overlay.partials = 0;
   g_overlay.full_ready = true;
   g_overlay.dirty_valid = false;
+  g_last_mono_overlay = true;
   return true;
 #endif
 }
@@ -723,6 +734,11 @@ bool display_paint_overlay_partial() {
 #endif
   g_overlay.partials++;
   g_overlay.dirty_valid = false;
+#if PAPERBOY_BOARD_E1003
+  g_last_mono_overlay = false;
+#else
+  g_last_mono_overlay = true;
+#endif
   return true;
 }
 
@@ -887,4 +903,48 @@ bool display_run_selftest() {
   ESP_LOGI(TAG, "selftest %s", ok ? "done" : "failed");
   return ok;
 #endif
+}
+
+bool display_panel_settings_supported() { return panel_has_settings(); }
+
+PanelSettings display_panel_settings() { return panel_settings_load(); }
+
+bool display_save_panel_settings(const PanelSettings &settings) {
+  if (!panel_has_settings()) {
+    return false;
+  }
+  if (!panel_settings_save(settings)) {
+    return false;
+  }
+  g_settings_repaint_pending.store(true);
+  return true;
+}
+
+bool display_pending_settings_repaint() { return g_settings_repaint_pending.load(); }
+
+bool display_apply_settings_and_repaint() {
+  g_settings_repaint_pending.store(false);
+  if (!display_ready()) {
+    return false;
+  }
+  if (panel_has_settings()) {
+    if (!panel_apply_settings(panel_settings_load())) {
+      ESP_LOGE(TAG, "panel settings apply failed");
+      return false;
+    }
+  }
+  bool ok = false;
+#if PAPERBOY_BOARD_E1003
+  ok = display_paint_panel();
+#else
+  if (g_last_mono_overlay && g_mono_buf != nullptr) {
+    ok = display_paint_overlay_full();
+  } else {
+    ok = display_paint_panel();
+  }
+#endif
+  if (!ok) {
+    ESP_LOGE(TAG, "panel settings repaint failed");
+  }
+  return ok;
 }

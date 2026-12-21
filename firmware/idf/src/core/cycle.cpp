@@ -748,6 +748,18 @@ int do_sync_attempts(const std::string &base) {
   return CycleOutcome::Done;
 }
 
+bool handle_panel_settings_repaint() {
+  if (!display_pending_settings_repaint()) {
+    return false;
+  }
+  if (display_apply_settings_and_repaint()) {
+    ESP_LOGI(TAG, "display settings applied and panel repainted");
+  } else {
+    ESP_LOGW(TAG, "display settings repaint failed");
+  }
+  return true;
+}
+
 WaitOutcome wait_window(uint32_t ms, bool check_wifi, bool extend_activity = true) {
   uint32_t deadline = pb_millis() + ms;
   for (;;) {
@@ -755,6 +767,7 @@ WaitOutcome wait_window(uint32_t ms, bool check_wifi, bool extend_activity = tru
       return WaitOutcome::Restart;
     }
     poll_web_activity();
+    handle_panel_settings_repaint();
     if (extend_activity) {
       uint32_t activity_deadline = 0;
       if (activity_deadline_ms(activity_deadline) &&
@@ -797,6 +810,7 @@ WaitOutcome sleep_device(uint32_t seconds) {
   for (;;) {
     poll_provision_activity();
     poll_web_activity();
+    handle_panel_settings_repaint();
     if (poll_provision()) {
       return WaitOutcome::Restart;
     }

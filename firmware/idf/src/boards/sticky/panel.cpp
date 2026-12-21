@@ -166,4 +166,8 @@ bool panel_paint_mono_partial(const uint8_t *crop, int row_bytes, int x, int y, 
   }
   return true;
 }
+
+bool panel_has_settings() { return false; }
+PanelSettings panel_default_settings() { return PanelSettings{}; }
+bool panel_apply_settings(const PanelSettings &) { return false; }
 #endif  // PAPERBOY_BOARD_STICKY

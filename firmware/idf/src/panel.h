@@ -4,9 +4,25 @@
 #include <cstddef>
 #include <cstdint>
 
+enum class PanelLutMode : uint8_t {
+  Otp = 0,
+  Custom = 1,
+};
+
+struct PanelSettings {
+  bool invert_colors = false;
+  PanelLutMode lut_mode = PanelLutMode::Custom;
+};
+
 bool panel_init();
 void panel_set_temperature(float temperature_c);
 void panel_sleep();
+
+// Panel settings exist only on panels whose batch properties are configurable
+// at runtime (the E1001). Other boards return false.
+bool panel_has_settings();
+PanelSettings panel_default_settings();
+bool panel_apply_settings(const PanelSettings &settings);
 
 // Sticky and E1001: writes the full 2 bpp gray4 frame and drives the refresh.
 bool panel_paint_gray4(const uint8_t *fb);

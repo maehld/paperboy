@@ -33,13 +33,15 @@ Copied from `examples/esp-idf/components/` into `firmware/idf/components/`. `com
 | `components/debug_logging/Kconfig` | `examples/esp-idf/components/debug_logging/Kconfig` |
 | `components/debug_logging/include/app_debug_log.h` | `examples/esp-idf/components/debug_logging/include/app_debug_log.h` |
 
-The Seeed `button` component (Apache-2.0) and `pcf8563` component are not used by the firmware and are not vendored. The E1001 uses the same vendored `seeed_epaper` component, including `driver/uc8179.c` and the `epaper_panel.c` gray4 path, unmodified.
+The Seeed `button` component (Apache-2.0) and `pcf8563` component are not used by the firmware and are not vendored. The E1001 uses the same vendored `seeed_epaper` component, with local modifications in `epaper_panel.c`, `epaper_panel.h`, `epaper_panel_priv.h` and `driver/uc8179.c` for the runtime panel settings below.
 
 ### Local modification to a vendored file
 
 | File | Original source | Change |
 |---|---|---|
-| `components/seeed_epaper/epaper_panel.c` | Seeed reTerminal Sticky repository, commit `53b67d8536bb187f5a456912ef1a6912155e01d3`, `examples/esp-idf/components/seeed_epaper/epaper_panel.c`, MIT, Copyright (c) 2026 Seeed Studio | On partial refreshes with `mirror_x = true`, the component used the mirrored IO rectangle for both the hardware window and its software framebuffer bookkeeping. The software framebuffers now use model-dependent coordinates in `write_bitmap`, `write_bitmap_diff` and the post-refresh previous/current plane sync. SSD1677 uses the logical aligned rectangle because its driver mirrors the window and keeps native pixels logical. SSD2677 and other locally mirrored models use the mirrored `io_area` coordinates. The mirrored `io_area` stays for the driver `set_window` calls on all models. Comments at the changed lines mark the local fix. |
+| `components/seeed_epaper/epaper_panel.c` | Seeed reTerminal Sticky repository, commit `53b67d8536bb187f5a456912ef1a6912155e01d3`, `examples/esp-idf/components/seeed_epaper/epaper_panel.c`, MIT, Copyright (c) 2026 Seeed Studio | On partial refreshes with `mirror_x = true`, the component used the mirrored IO rectangle for both the hardware window and its software framebuffer bookkeeping. The software framebuffers now use model-dependent coordinates in `write_bitmap`, `write_bitmap_diff` and the post-refresh previous/current plane sync. SSD1677 uses the logical aligned rectangle because its driver mirrors the window and keeps native pixels logical. SSD2677 and other locally mirrored models use the mirrored `io_area` coordinates. The mirrored `io_area` stays for the driver `set_window` calls on all models. Comments at the changed lines mark the local fix. The panel options also complement the two gray4 data planes or mono plane bytes when `invert_colors` is set (`ADR 0087` behaviour: both planes swapped give the full negative). |
+| `components/seeed_epaper/epaper_panel.h`, `epaper_panel_priv.h`, `epaper_panel.c` | Seeed repository above | Added the `seeed_epaper_uc8179_lut_mode_t` / `seeed_epaper_panel_set_uc8179_options` API and the two panel fields for runtime invert polarity and UC8179 LUT mode. |
+| `components/seeed_epaper/driver/uc8179.c` | Seeed repository above for the existing register-LUT path; OTP init order and register values follow the `uc8179_gray4_esphome` behaviour reference (`formorer/uc8179_gray4_esphome`, commit `61f881b7e970e454a2e8ee503a003276cb0c1b6f`, no licence file, no code copied) | Added `uc8179_init_gray_otp` for panel setting `0x1F` (LUT from OTP), cascade `0xE0=0x02`, forced temperature `0xE5=0x5F` and the matching power/booster sequence; the existing `uc8179_init_fast` remains the `custom` register-LUT path. |
 
 ### Borrowed/adapted functions in `src/`
 
@@ -84,7 +86,7 @@ No FastEPD source file is copied into the repository; `src/boards/e1003/panel.cp
 ### E1001 behaviour references (no code copied)
 
 - Tesserae device firmware (`dmellok/tesserae-device-firmware`, commit `0b75050`, AGPL-3.0) was read only as a behaviour reference for the E1001 board rails and sleep notes, including the GPIO38 microphone rail. No AGPL code, LUT tables or waveform data were copied.
-- `formorer/uc8179_gray4_esphome` (the pinned ESPHome component in `firmware/esphome/e1001.yaml`) was consulted only as a behaviour reference for the E1001 panel settings; no code was copied because the repository has no license file. The firmware uses the vendored MIT Seeed UC8179 backend instead.
+- `formorer/uc8179_gray4_esphome` (the pinned ESPHome component in `firmware/esphome/e1001.yaml`, commit `61f881b7e970e454a2e8ee503a003276cb0c1b6f`, no licence file) was consulted as a behaviour reference for the E1001 panel settings: both data planes are complemented for inverted polarity, and the OTP LUT mode skips the register LUT upload and uses panel setting `0x1F` with cascade `0x02` and forced temperature `0x5F`. The `src/core/panel_settings.*` and `driver/uc8179.c` implementation is written independently for the vendored MIT Seeed UC8179 backend; no code was copied from the unlicensed component.
 
 ## Paperboy own code
 

@@ -87,8 +87,54 @@ static esp_err_t write_lut(seeed_epaper_panel_t *panel)
     return ESP_OK;
 }
 
+// UC8179 panels with an internal OTP grayscale waveform use panel setting
+// 0x1F (KW mode, LUT from OTP) and a forced waveform temperature instead of
+// uploading register LUTs. Behaviour reference: the E1001 panel sequence in
+// ADR 0087 / THIRD_PARTY.md.
+static esp_err_t uc8179_init_gray_otp(seeed_epaper_panel_t *panel)
+{
+    const uint64_t start_ms = driver_log_ms();
+    APP_EPAPER_DEBUG_LOGI(TAG, "init_gray_otp start");
+    const uint8_t resolution[] = {
+        (uint8_t)(panel->info.width >> 8),
+        (uint8_t)(panel->info.width & 0xFF),
+        (uint8_t)(panel->info.height >> 8),
+        (uint8_t)(panel->info.height & 0xFF),
+    };
+    const uint8_t power_setting[] = {0x07, 0x07, 0x3F, 0x3F};
+    const uint8_t booster[] = {0x27, 0x27, 0x18, 0x17};
+    const uint8_t data_interval[] = {0x10, 0x07};
+
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_reset(panel), "uc8179", "reset failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x01), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, power_setting, sizeof(power_setting)),
+                        "uc8179", "write power setting failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x06), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, booster, sizeof(booster)),
+                        "uc8179", "write booster failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x04), "uc8179", "write command failed");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_wait_ready(panel), "uc8179", "wait ready failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0x00, 0x1F), "uc8179", "write panel setting failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x61), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, resolution, sizeof(resolution)),
+                        "uc8179", "write resolution failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_command(panel, 0x50), "uc8179", "write command failed");
+    ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, data_interval, sizeof(data_interval)),
+                        "uc8179", "write data interval failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0xE0, 0x02), "uc8179", "write cascade setting failed");
+    ESP_RETURN_ON_ERROR(write_reg8(panel, 0xE5, 0x5F), "uc8179", "write temperature failed");
+    APP_EPAPER_DEBUG_LOGI(TAG, "init_gray_otp done: elapsed=%llums",
+                          (unsigned long long)(driver_log_ms() - start_ms));
+    return ESP_OK;
+}
+
 static esp_err_t uc8179_init_fast(seeed_epaper_panel_t *panel)
 {
+    if (panel->uc8179_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
+        return uc8179_init_gray_otp(panel);
+    }
     const uint64_t start_ms = driver_log_ms();
     APP_EPAPER_DEBUG_LOGI(TAG,
              "init_fast start: size=%ux%u",
