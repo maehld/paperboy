@@ -12,6 +12,9 @@
 // ESPHome image compiles rotation 0 (firmware/esphome/e1001.yaml).
 constexpr int BOARD_WIDTH = 800;
 constexpr int BOARD_HEIGHT = 480;
+// Status-screen geometry and fonts use the 800 x 480 reference sizes.
+constexpr int BOARD_UI_SCALE_NUM = 1;
+constexpr int BOARD_UI_SCALE_DEN = 1;
 constexpr int BOARD_GRAY_LEVELS = 4;
 constexpr uint8_t BOARD_WHITE_LEVEL = 3;
 constexpr int BOARD_COMPILED_ROTATION = 0;

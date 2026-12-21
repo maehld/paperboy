@@ -35,7 +35,7 @@ measurements that led to this firmware family.
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and mono dither, selftest font |
 | `src/core/sht4x.*`, `src/core/battery_curve.*` | Shared SHT4x read and E10xx battery discharge curve |
 | `src/core/touch_engine.*` | Shared GT911 tap/swipe state machine with page rotation |
-| `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h` | Generated bitmap glyphs for the lockup, version and setup text (ADR 0098; `fonts/`) |
+| `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h`, `src/core/font_go_mono_bold_e1003.h`, `src/core/font_inter_medium_e1003.h` | Generated bitmap glyphs for the lockup, version and setup text; the E1003 set scales 2.5x (ADR 0098; `fonts/`) |
 | `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash/setup/update screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
@@ -132,7 +132,7 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.1.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.2.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
@@ -154,7 +154,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.1-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.2-factory.bin
 ```
 
 ### Environments
@@ -174,7 +174,13 @@ environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
 disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
 which carry the I2C bus. The console and provisioning port stay on UART0.
 
-`VERSION` holds one SemVer version line, `0.5.1` today. `extra_env.py`
+The Sticky and the E1001 use the 800 x 480 status-screen sizes. The E1003
+scales that layout and its generated fonts by 2.5, matching the diagonal pixel
+count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
+and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
+and update screens.
+
+`VERSION` holds one SemVer version line, `0.5.2` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -265,7 +271,9 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   data planes; **LUT mode** selects the vendored fixed register-LUT bank
   (`custom`, the image default) or the panel internal OTP grayscale waveform
   (`otp`). **Apply display settings** saves the choice and repaints the current
-  frame immediately. The panel is write-only, so its batch cannot be probed;
+  frame immediately. The mono expose overlay follows the same polarity as the
+  gray4 page: the component flips the Mono1 planes before the panel setting
+  applies. The panel is write-only, so its batch cannot be probed;
   select the values that give positive four-level grays on that unit. The
   component ignores the external temperature value.
 - Buttons, active low pull-up: GPIO5 `previous`, GPIO4 `next`, GPIO3 green
@@ -303,6 +311,8 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
   framebuffer 1,314,144 bytes with a 936-byte row stride. PSRAM also holds a
   second 1,314,144-byte work buffer and a 1 MiB QOI download buffer. There is no
   mono overlay buffer: E1003 overlay patches use the persistent gray16 buffer.
+  The status screens scale the 800 x 480 layout and generated fonts by 2.5
+  (`BOARD_UI_SCALE_NUM` / `BOARD_UI_SCALE_DEN`).
 - Panel (SPI2): IT8951 controller, CLK GPIO7, MOSI GPIO9, MISO GPIO8, CS GPIO10
   (manual CS, no DC pin), RST GPIO12, BUSY/HRDY GPIO13 (HIGH = ready). Panel
   rails EN GPIO11 and VCC_EN GPIO21, both active high.
@@ -345,6 +355,9 @@ setup window with missing `wifi_ssid`, the device opens the open hotspot
 SSID suggestions, saves the SSID and password and edits the Paperboy URL. Type
 the SSID when the browser shows no suggestions. The `url` command stays as a
 serial fallback. New Wi-Fi credentials clear the cached BSSID and channel.
+Setting the URL before or after Wi-Fi saves the same device state. After Wi-Fi
+is saved, the station connect retries up to three times within its 15 s timeout
+before it reports no Wi-Fi connection.
 
 Open the UART0 monitor at 115200 baud for the serial paths and type one
 command per line:
@@ -628,7 +641,8 @@ refresh without partial rectangles.
   without clearing the rest of the buffer. On E1001 a full mono refresh writes
   the buffer through the UC8179 1 bpp full path; the partial panel hook is a
   diagnostic no-op guard and the shared display layer falls back to a full
-  refresh.
+  refresh. The UC8179 Mono1 path compensates the gray4 polarity convention
+  before the panel batch setting applies, so the overlay matches the page.
 - **Dither tradeoff:** the 4-level overlay preview becomes 1 bpp in a fixed 2×2
   ordered pattern in page coordinates. Dark gray is 3 of 4 black pixels and
   light gray is 1 of 4. The expose overlay therefore looks mono and grainy.
@@ -774,7 +788,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.1
+version: 0.5.2
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -856,8 +870,8 @@ power-cycle to repeat.
 - The device UI has no Wi-Fi edit form beyond forget; new credentials come
   from the setup hotspot or serial paths.
 - The captive portal and device web UI ran on the first Sticky flash. Improv
-  Serial awaits a hardware run. The E1003 port has not run on hardware; only
-  its two environments compile.
+  Serial awaits a hardware run. The own E1001 and E1003 ports ran on hardware
+  since 0.5.1.
 - Signed OTA verification builds and passes the host RFC 8032 check, but the
   signed update path has not run on hardware yet (#766).
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911
@@ -914,7 +928,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.1.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.2.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 

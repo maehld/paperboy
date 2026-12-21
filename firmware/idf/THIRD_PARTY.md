@@ -119,7 +119,7 @@ New own files with no third-party code: `src/core/ed25519.*` (RFC 8032 Ed25519 v
 
 ## Status-screen fonts
 
-`src/core/font_go_mono_bold.h` holds rasterized glyphs of Go Mono Bold from `golang.org/x/image` v0.24.0 (BSD-3-Clause; `fonts/Go-Fonts-LICENSE`). `src/core/font_inter_medium.h` holds rasterized glyphs of Inter 4.001 at weight 500 and optical size 24 (SIL OFL 1.1; `fonts/Inter-OFL.txt`). `scripts/gen-idf-fonts.py` generates both headers and `fonts/README.md` names the pinned sources.
+`src/core/font_go_mono_bold.h` holds rasterized glyphs of Go Mono Bold from `golang.org/x/image` v0.24.0 (BSD-3-Clause; `fonts/Go-Fonts-LICENSE`). `src/core/font_inter_medium.h` holds rasterized glyphs of Inter 4.001 at weight 500 and optical size 24 (SIL OFL 1.1; `fonts/Inter-OFL.txt`). `src/core/font_go_mono_bold_e1003.h` and `src/core/font_inter_medium_e1003.h` hold the same faces scaled 2.5x for the E1003 status screens (ADR 0098). `scripts/gen-idf-fonts.py` generates all four headers and `fonts/README.md` names the pinned sources.
 
 ## MIT License text (Seeed Studio)
 

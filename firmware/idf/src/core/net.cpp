@@ -36,6 +36,7 @@ esp_netif_t *g_netif = nullptr;
 esp_netif_t *g_ap_netif = nullptr;
 bool g_initialized = false;
 std::atomic<bool> g_connected {false};
+std::atomic<uint8_t> g_disconnect_reason {0};
 bool g_portal_active = false;
 bool g_sntp_started = false;
 std::string g_ip;
@@ -85,8 +86,12 @@ void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id
   (void) arg;
   if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
     xEventGroupSetBits(g_events, BIT_STARTED);
-  } else if (event_base == WIFI_EVENT &&
-             (event_id == WIFI_EVENT_STA_DISCONNECTED || event_id == WIFI_EVENT_STA_STOP)) {
+  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+    auto *event = static_cast<wifi_event_sta_disconnected_t *>(event_data);
+    g_disconnect_reason.store(event != nullptr ? event->reason : 0);
+    mark_station_disconnected();
+    xEventGroupSetBits(g_events, BIT_DISCONNECTED);
+  } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_STOP) {
     mark_station_disconnected();
     xEventGroupSetBits(g_events, BIT_DISCONNECTED);
   } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_SCAN_DONE) {
@@ -243,24 +248,24 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
     g_ip.clear();
   }
   const uint32_t start = pb_millis();
-  wifi_config_t cfg;
-  bool used_cache = false;
+  const uint32_t deadline = start + timeout_ms;
   uint8_t bssid[6] = {};
   uint8_t channel = 0;
-  if (fast_reconnect && pb_wifi_cache_get(bssid, channel)) {
-    fill_station_config(cfg, prov);
-    cfg.sta.bssid_set = true;
-    std::memcpy(cfg.sta.bssid, bssid, 6);
-    cfg.sta.channel = channel;
-    cfg.sta.scan_method = WIFI_FAST_SCAN;
-    used_cache = true;
-  } else {
-    fill_station_config(cfg, prov);
-  }
+  const bool have_cache = fast_reconnect && pb_wifi_cache_get(bssid, channel);
 
-  for (int attempt = 0; attempt < 2; attempt++) {
-    if (attempt > 0 || !used_cache) {
-      fill_station_config(cfg, prov);
+  // Retry a disconnect or a stale disconnect event from the previous mode while
+  // the deadline leaves time. A single disconnect must not abort provisioning
+  // with "no Wi-Fi connection" on a transient condition.
+  constexpr int kMaxAttempts = 3;
+  for (int attempt = 0; attempt < kMaxAttempts; attempt++) {
+    const bool cache_attempt = have_cache && attempt == 0;
+    wifi_config_t cfg;
+    fill_station_config(cfg, prov);
+    if (cache_attempt) {
+      cfg.sta.bssid_set = true;
+      std::memcpy(cfg.sta.bssid, bssid, 6);
+      cfg.sta.channel = channel;
+      cfg.sta.scan_method = WIFI_FAST_SCAN;
     }
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     if (err != ESP_OK) {
@@ -270,40 +275,53 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(50));
     xEventGroupClearBits(g_events, BIT_GOT_IP | BIT_DISCONNECTED);
+    g_disconnect_reason.store(0);
     {
       std::lock_guard<std::mutex> lock(g_state_mutex);
       g_connected_ssid = prov.wifi_ssid;
       g_connected_pass = prov.wifi_pass;
     }
     err = esp_wifi_connect();
-    if (err != ESP_OK && err != ESP_ERR_WIFI_STATE) {
-      ESP_LOGW(TAG, "Wi-Fi connect failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "Wi-Fi connect attempt %d failed: %s", attempt + 1, esp_err_to_name(err));
+      if (cache_attempt) {
+        pb_wifi_cache_clear();
+        ESP_LOGW(TAG, "fast reconnect failed, scanning");
+      }
+      if (pb_millis() >= deadline) {
+        break;
+      }
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
     }
-    uint32_t timeout = timeout_ms;
-    if (used_cache && attempt == 0) {
-      timeout = timeout_ms > 6000 ? 6000 : timeout_ms;
+    const uint32_t now = pb_millis();
+    if (now >= deadline) {
+      break;
     }
-    const uint32_t spent = pb_millis() - start;
-    if (spent >= timeout_ms) {
-      return false;
-    }
-    uint32_t wait_ms = timeout;
-    if (wait_ms > timeout_ms - spent) {
-      wait_ms = timeout_ms - spent;
+    uint32_t wait_ms = deadline - now;
+    if (cache_attempt && wait_ms > 6000) {
+      wait_ms = 6000;
     }
     if (wait_connected(wait_ms)) {
       record_ap();
       ESP_LOGI(TAG, "Wi-Fi connected to %s, IP %s", prov.wifi_ssid.c_str(), net_ip().c_str());
       return true;
     }
-    if (!used_cache) {
+    const uint8_t reason = g_disconnect_reason.load();
+    if (reason != 0) {
+      ESP_LOGW(TAG, "Wi-Fi connect attempt %d failed: reason %u", attempt + 1, reason);
+    } else {
+      ESP_LOGW(TAG, "Wi-Fi connect attempt %d timed out", attempt + 1);
+    }
+    if (cache_attempt) {
+      // The cached access point failed: fall back to a full scan.
+      pb_wifi_cache_clear();
+      ESP_LOGW(TAG, "fast reconnect failed, scanning");
+      esp_wifi_disconnect();
+    }
+    if (pb_millis() >= deadline) {
       break;
     }
-    // The cached access point failed: fall back to a full connect once.
-    pb_wifi_cache_clear();
-    used_cache = false;
-    ESP_LOGW(TAG, "fast reconnect failed, scanning");
-    esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(100));
   }
   mark_station_disconnected();

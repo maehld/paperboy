@@ -416,6 +416,15 @@ static bool source_pixel_is_white(const uint8_t *src,
     }
 }
 
+// The UC8179 gray4 builder writes white as 0 in its DTM planes, while the
+// generic Mono1 input marks white with bit 1. Flip the mono planes before the
+// panel batch polarity applies, so the panel setting keeps gray4 pages and the
+// mono expose overlay on the same polarity.
+static bool mono_invert_colors(const seeed_epaper_panel_t *panel)
+{
+    return panel->uc8179_invert_colors ^ (panel->model == SEEED_EPAPER_PANEL_UC8179);
+}
+
 static esp_err_t build_native_1bpp(const seeed_epaper_area_t *src_area,
                                    const seeed_epaper_area_t *aligned_area,
                                    const void *pixels,
@@ -1458,7 +1467,7 @@ esp_err_t seeed_epaper_panel_write_bitmap(seeed_epaper_panel_handle_t panel,
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
-                            panel->uc8179_invert_colors,
+                            mono_invert_colors(panel),
                             &native,
                             &native_len);
     ESP_RETURN_ON_ERROR(err, TAG, "build native buffer failed");
@@ -1591,7 +1600,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
-                            panel->uc8179_invert_colors,
+                            mono_invert_colors(panel),
                             &previous_native,
                             &previous_len);
     ESP_RETURN_ON_ERROR(err, TAG, "build previous native buffer failed");
@@ -1604,7 +1613,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
-                            panel->uc8179_invert_colors,
+                            mono_invert_colors(panel),
                             &current_native,
                             &current_len);
     if (err != ESP_OK) {
