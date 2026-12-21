@@ -13,6 +13,7 @@
 
 #include "bq27220.h"
 #include "board.h"
+#include "imu.h"
 #include "sht4x.h"
 
 namespace {
@@ -68,6 +69,7 @@ void sensors_init() {
   if (g_sht != nullptr) {
     ESP_LOGI(TAG, "SHT40 on sensor bus at 0x%02X", SHT40_ADDR);
   }
+  imu_init(g_bus);
 }
 
 PbBattery sensors_read_battery() {

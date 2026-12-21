@@ -259,6 +259,7 @@ type syncSettings struct {
 	PanelGray4Waveform string `json:"panel_gray4_waveform,omitempty"`
 	PanelMonoWaveform  string `json:"panel_mono_waveform,omitempty"`
 	TouchWake          *bool  `json:"touch_wake,omitempty"`
+	MotionWake         *bool  `json:"motion_wake,omitempty"`
 }
 
 // deviceSyncSettings builds the settings object of a device. It answers nil
@@ -272,8 +273,10 @@ func deviceSyncSettings(d *Device) *syncSettings {
 		PanelGray4Waveform: d.PanelGray4Waveform,
 		PanelMonoWaveform:  d.PanelMonoWaveform,
 		TouchWake:          d.TouchWake,
+		MotionWake:         d.MotionWake,
 	}
-	if s.PanelInvert == nil && s.PanelGray4Waveform == "" && s.PanelMonoWaveform == "" && s.TouchWake == nil {
+	if s.PanelInvert == nil && s.PanelGray4Waveform == "" && s.PanelMonoWaveform == "" && s.TouchWake == nil &&
+		s.MotionWake == nil {
 		return nil
 	}
 	return s
@@ -296,9 +299,9 @@ func (r *syncRequest) validate() error {
 		return err
 	}
 	switch r.Reason {
-	case "timer", "button", "touch", "powercycle", "menu", "result", "action", wakeReasonExpose:
+	case "timer", "button", "touch", "motion", "powercycle", "menu", "result", "action", wakeReasonExpose:
 	default:
-		return fmt.Errorf("reason %q: expected timer, button, touch, powercycle, menu, result, action or expose", r.Reason)
+		return fmt.Errorf("reason %q: expected timer, button, touch, motion, powercycle, menu, result, action or expose", r.Reason)
 	}
 	for i, e := range r.Events {
 		if e.ID < 0 {

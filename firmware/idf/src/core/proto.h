@@ -68,6 +68,8 @@ struct PbSyncAnswer {
   std::string panel_mono_waveform;
   bool has_touch_wake = false;
   bool touch_wake = false;
+  bool has_motion_wake = false;
+  bool motion_wake = false;
   bool has_firmware = false;
   std::string fw_version;
   std::string fw_path;

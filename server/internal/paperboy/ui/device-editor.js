@@ -41,6 +41,7 @@
       panel_gray4_waveform: '',
       panel_mono_waveform: '',
       touch_wake: '',
+      motion_wake: '',
     };
   }
 
@@ -117,6 +118,7 @@
     };
     triBoolean(el('panel_invert'), 'on (inverted polarity)', 'off (normal polarity)');
     triBoolean(el('touch_wake'), 'on (wake from deep sleep on touch)', 'off (buttons and timer only)');
+    triBoolean(el('motion_wake'), 'on (sync on motion)', 'off (buttons, touch and timer only)');
 
     const gray4 = el('panel_gray4_waveform');
     option(gray4, '', "the device's stored setting");
@@ -160,16 +162,17 @@
     return 'v' + String(pin).replace(/^v/, '');
   }
 
-  // deviceSettings returns the settings family of the hardware (ADR 0241):
-  // E1001 has panel waveforms, Sticky and E1003 have touch wake. The reported
-  // hardware is the only source; before the first sync the section stays hidden.
+  // deviceSettings returns the settings family of the hardware (ADR 0241,
+  // 0242): E1001 has panel waveforms, Sticky and E1003 have touch wake and
+  // Sticky also has motion wake. The reported hardware is the only source;
+  // before the first sync the section stays hidden.
   function deviceSettings() {
     const kind = String(state.hardware || '').toLowerCase();
     if (kind === 'e1001') {
       return { kind: 'panel', title: 'E1001 panel settings' };
     }
     if (kind === 'sticky') {
-      return { kind: 'touch', title: 'Sticky touch settings' };
+      return { kind: 'touch', title: 'Sticky wake settings' };
     }
     if (kind === 'e1003') {
       return { kind: 'touch', title: 'E1003 touch settings' };
@@ -186,6 +189,7 @@
     el('device-settings-title').textContent = settings.title;
     el('panel-settings').hidden = settings.kind !== 'panel';
     el('touch-settings').hidden = settings.kind !== 'touch';
+    el('motion-setting').hidden = String(state.hardware || '').toLowerCase() !== 'sticky';
   }
 
   function durations() {
@@ -221,6 +225,7 @@
     el('panel_gray4_waveform').value = d.panel_gray4_waveform || '';
     el('panel_mono_waveform').value = d.panel_mono_waveform || '';
     el('touch_wake').value = d.touch_wake || '';
+    el('motion_wake').value = d.motion_wake || '';
     updateStatusBar();
     updateDeviceSettings();
     updateWhere();
@@ -271,6 +276,8 @@
     }
     if (d.touch_wake === 'true') out.touch_wake = true;
     else if (d.touch_wake === 'false') out.touch_wake = false;
+    if (d.motion_wake === 'true') out.motion_wake = true;
+    else if (d.motion_wake === 'false') out.motion_wake = false;
     return out;
   }
 
@@ -285,6 +292,7 @@
     d.rotation = d.rotation === undefined || d.rotation === null || d.rotation === '' ? null : Number(d.rotation);
     d.panel_invert = d.panel_invert === true ? 'true' : d.panel_invert === false ? 'false' : '';
     d.touch_wake = d.touch_wake === true ? 'true' : d.touch_wake === false ? 'false' : '';
+    d.motion_wake = d.motion_wake === true ? 'true' : d.motion_wake === false ? 'false' : '';
     return d;
   }
 
@@ -551,6 +559,7 @@
   onField('panel_gray4_waveform', 'panel_gray4_waveform');
   onField('panel_mono_waveform', 'panel_mono_waveform');
   onField('touch_wake', 'touch_wake');
+  onField('motion_wake', 'motion_wake');
   el('rotation').addEventListener('change', () => {
     if (state.readOnly) return;
     state.device.rotation = el('rotation').value === '' ? null : Number(el('rotation').value);

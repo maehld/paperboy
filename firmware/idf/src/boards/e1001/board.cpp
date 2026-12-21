@@ -151,6 +151,8 @@ void board_init() {
 
 const char *board_wake_reason() { return g_wake_reason; }
 
+bool board_motion_wake_supported() { return false; }
+
 bool board_poll_buttons(bool queue_events) {
   bool queued_any = false;
   const uint32_t now = pb_millis();

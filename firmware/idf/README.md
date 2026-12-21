@@ -26,6 +26,7 @@ measurements that led to this firmware family.
 | `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
 | `src/core/panel_settings.*` | Per-device E1001 panel polarity and Gray4/mono waveform settings in NVS (ADR 0087, 0239) |
 | `src/core/touch_wake.*` | Per-device `touch_wake` setting in NVS and the RTC GT911 wake stub (ADR 0240) |
+| `src/core/motion_wake.*` | Per-device `motion_wake` setting in NVS and its one-shot RTC suppression (ADR 0242) |
 | `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
@@ -40,6 +41,7 @@ measurements that led to this firmware family.
 | `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash, onboarding/update/diagnostic screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
+| `src/boards/sticky/imu.cpp`, `imu.h` | LSM6DS3TR-C wake-up interrupt on INT1 GPIO7 for motion wake (ADR 0242) |
 | `src/boards/sticky/panel.cpp` | SSD1677/SSD2677 gray4 and mono panel backend |
 | `src/boards/sticky/touch.cpp` | GT911 taps, swipes and the Sticky transform |
 | `src/boards/sticky/sensors.cpp` | BQ27220 gauge, BQ25616 charger state and SHT40 |
@@ -88,10 +90,10 @@ The firmware signals its family and image mode as ADR 0232 defines:
   capabilities, and `patches` list the overlay updates. All three image boards
   advertise `partial`. E1001 partial updates cover the mono overlay only;
   E1003 uses GC16 rectangles.
-- The optional `settings` object carries the panel and touch settings from the
-  device file: `panel_invert`, `panel_gray4_waveform` (`register` or `otp`),
-  `panel_mono_waveform` and `touch_wake`. Absent fields leave the stored NVS
-  value unchanged (ADR 0241).
+- The optional `settings` object carries the panel, touch and motion settings
+  from the device file: `panel_invert`, `panel_gray4_waveform` (`register` or
+  `otp`), `panel_mono_waveform`, `touch_wake` and `motion_wake`. Absent fields
+  leave the stored NVS value unchanged (ADR 0241, 0242).
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -137,7 +139,7 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.5.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.6.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
@@ -159,7 +161,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.5-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.6-factory.bin
 ```
 
 ### Environments
@@ -185,7 +187,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.5` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.6` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -244,7 +246,8 @@ All pins and geometry live in `src/boards/sticky/board_config.h`:
 - USB power detect: GPIO9, ADC 12 dB attenuation, 5.1 kΩ/5.1 kΩ divider (×2),
   above 3.0 V reports `power: "mains"`.
 - Sensor I²C (I²C1): GPIO0 SCL, GPIO1 SDA, 400 kHz. BQ27220 at 0x55, SHT40 at
-  0x44.
+  0x44, LSM6DS3TR-C at 0x6A and PCF8563 at 0x51. The LSM6DS3TR-C INT1 is on
+  GPIO7. With motion wake enabled, GPIO7 joins the EXT1 wake mask.
 - Touch I²C (I²C0): GPIO2 SCL, GPIO3 SDA; GT911 INT GPIO21, RST GPIO41, power
   GPIO42. The vendored Seeed GT911 component uses 100 kHz, like ESPHome's
   Sticky configuration. With touch wake enabled, GPIO42 and GPIO41 stay high in
@@ -402,7 +405,7 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `pending_ota`, `touch_wake`, and on the E1001 `panel_invert`,
+`key`, `session`, `pending_ota`, `touch_wake`, `motion_wake`, and on the E1001 `panel_invert`,
 `panel_gray4_lut`, `panel_mono_lut`). The sync `settings` object writes the same
 keys when the device file sets them (ADR 0241). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
@@ -443,13 +446,17 @@ device UI on the station network. Open `http://<device-ip>/`.
 - **Touch settings (Sticky and E1003 only):** Wake on touch saves `touch_wake`
   to NVS. It is off by default and takes effect at the next deep sleep. A
   `touch_wake` field in the device file overrides it on the next sync.
+- **Motion settings (Sticky only):** Wake on motion saves `motion_wake` to
+  NVS. It starts a sync with reason `motion` and is disarmed for the next sleep
+  after a motion wake. A `motion_wake` field in the device file overrides it on
+  the next sync.
 - **Sleep:** Sleep now stops the web UI and enters deep sleep for the next
   configured interval.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
-  RSSI, battery, room readings, pairing code if present, touch wake, boot
-  reason and the log ring.
+  RSSI, battery, room readings, pairing code if present, touch wake, motion
+  wake, boot reason and the log ring.
 - The UI shows no device key, no Wi-Fi password and no upload or OTA route.
   Rotation, power and refresh stay server-driven.
 - The embedded stylesheet follows the operator UI tokens and loads no external
@@ -475,8 +482,10 @@ URL change.
 2. **Wake input** — EXT1 pins decode to the board roles. Sticky maps GPIO4
    `home`, GPIO5 `previous` and GPIO6 `next`; E1001 and E1003 map GPIO3 `home`,
    GPIO5 `previous` and GPIO4 `next`. With `touch_wake` enabled, INT on GPIO21
-   (Sticky) or GPIO2 (E1003) also wakes the device through EXT1 ANY_LOW. It
-   reports `reason: "touch"` when no button bit triggered. The RTC wake stub
+   (Sticky) or GPIO2 (E1003) also wakes the device through EXT1 ANY_LOW. With
+   `motion_wake` enabled, INT1 on GPIO7 wakes the Sticky the same way. The
+   report names `touch` when no button bit triggered, or `motion` for GPIO7.
+   The RTC wake stub
    captures a quick GT911 point before boot; the boot path replays it when no
    live point appears within 120 ms. The press is measured until release or
    the five-second timeout (capped at 60 s) and queued as a button event with
@@ -506,9 +515,9 @@ URL change.
    `listen_s`, `sleep` (missing = true), `time`, `rotation`, `settings`,
    `beep`, `blink`, `firmware {version,path,md5,family,manifest}`,
    `patches [{path,x,y,width,height}]` and one-shot `wake {reason,after_s}`.
-   A `settings` object applies panel and touch fields to NVS before the paint.
-   A changed panel setting repaints the current frame when the page is
-   unchanged (ADR 0241).
+   A `settings` object applies panel, touch and motion fields to NVS before
+   the paint. A changed panel setting repaints the current frame when the page
+   is unchanged (ADR 0241, 0242).
 7. **Firmware offer** — an offer is accepted only with family `idf`, an MD5
    and a valid signed manifest. The firmware checks the manifest schema,
    hardware, family, version, pinned key id and Ed25519 signature before it
@@ -546,10 +555,12 @@ URL change.
     board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
     `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
     clears the GT911 status and adds INT to EXT1 only when INT is idle high;
-    otherwise touch wake is skipped for that sleep. A mains device with
-    `sleep: false` stays awake with Wi-Fi and syncs again after `refresh_s`.
-    The next wake reports `timer`, `button`, `touch`, `powercycle` or the stored
-    one-shot reason.
+    otherwise touch wake is skipped for that sleep. With `motion_wake` enabled,
+    the Sticky arms the LSM6DS3TR-C wake-up interrupt on GPIO7 unless the last
+    wake was motion and no input followed; otherwise the IMU is powered down.
+    A mains device with `sleep: false` stays awake with Wi-Fi and syncs again
+    after `refresh_s`. The next wake reports `timer`, `button`, `touch`,
+    `motion`, `powercycle` or the stored one-shot reason.
 
 Timing lines have the ESPHome format:
 
@@ -771,6 +782,23 @@ the shared touch engine as a tap. A live point continues as a normal contact.
 The RTC block keeps the last server rotation, so the event uses the displayed
 orientation. The GT911 runs at 100 kHz on both boards.
 
+### Wake on motion
+
+The Sticky has a `motion_wake` NVS switch in the device web UI and the
+operator device editor. It is off by default. A device-file `motion_wake`
+field wins on every sync (ADR 0242). When enabled, the firmware configures the
+LSM6DS3TR-C accelerometer in low-power mode at 26 Hz and ±2 g. The wake-up
+interrupt uses a 250 mg threshold and two-sample duration, active low and
+latched on INT1 (GPIO7). GPIO7 joins EXT1 ANY_LOW as an RTC input with a
+pull-up.
+
+Before sleep the firmware clears the latched status and checks that INT is
+high. If INT stays low for 100 ms, motion wake is skipped for that sleep. On
+a motion wake the sync reports `reason: "motion"`. The page is hash-gated like
+every sync, so it repaints only when its content changed. After a motion wake,
+motion wake stays disarmed for the next sleep until local input or a
+non-motion wake. Other boards ignore the setting.
+
 ### Sticky
 
 - **Touch**: GT911 through the vendored `gt911` component on I2C0 GPIO2/3,
@@ -784,6 +812,9 @@ orientation. The GT911 runs at 100 kHz on both boards.
 - **SHT40**: 0x44 on the sensor buses, command 0xFD, 15 ms wait, CRC-8 (poly
   0x31, init 0xFF) on both words, temperature −45 + 175·t/65535, humidity −6
   + 125·h/65535 clamped 0–100. A failed read adds no reading.
+- **LSM6DS3TR-C**: 0x6A on the sensor bus. WHO_AM_I 0x6A on init. Motion wake
+  uses CTRL6_C XL_HM_MODE, CTRL1_XL 26 Hz ±2 g, TAP_CFG latched slope wake-up
+  with active-low INT1 and MD1_CFG INT1_WU. The gyro stays powered down.
 - **Power**: GPIO9 ADC 12 dB × divider 2 is above 3.0 V for `power: "mains"`,
   otherwise `"battery"`.
 
@@ -851,7 +882,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.5
+version: 0.5.6
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -942,6 +973,9 @@ power-cycle to repeat.
 - Wake on touch is implemented as the opt-in `touch_wake` setting, default off.
   The RTC GT911 stub, EXT1 wake on INT, the sleep pins and the 100 kHz bus still
   need hardware verification on the Sticky and E1003 (#769).
+- Wake on motion is implemented as the opt-in `motion_wake` setting, default
+  off. INT1 wiring, active-low polarity, threshold and duration and the sleep
+  current still need hardware verification on the Sticky (#815).
 - Deep-sleep current is not measured yet (#770). The E1003 deep-sleep rails and
   holds follow `e1003.yaml` and community measurements and need a current and
   wake check on the device.
@@ -997,7 +1031,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.5.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.6.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 

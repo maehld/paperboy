@@ -25,7 +25,7 @@ type wakeMonth struct {
 
 // wakeReasons lists the reasons the firmware sends, in the order the device
 // editor names them (ADR 0064).
-var wakeReasons = []string{"timer", "button", "touch", "powercycle", "expose", "action", "menu", "result", "other"}
+var wakeReasons = []string{"timer", "button", "touch", "motion", "powercycle", "expose", "action", "menu", "result", "other"}
 
 const (
 	// wakeDayRetention is how many days stay at daily resolution.
