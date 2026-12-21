@@ -1,6 +1,6 @@
 # 0180: The moon phase is computed locally
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; decision 2 (28 phase glyphs) superseded by [ADR 0243](0243-draw-the-moon-phase-geometrically.md)
 - Date: 2026-11-28
 - Builds on: ADR 0049 (plugin widgets), 0151 (design language)
 - Answers: issue #503

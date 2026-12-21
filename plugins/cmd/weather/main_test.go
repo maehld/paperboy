@@ -405,11 +405,6 @@ func TestIcons(t *testing.T) {
 			t.Fatalf("icon(%q) is missing", name)
 		}
 	}
-	for i := 0; i < moonGlyphs; i++ {
-		if icon(moonGlyphName(i)) == nil {
-			t.Fatalf("icon(%q) is missing", moonGlyphName(i))
-		}
-	}
 }
 
 // A widget draws on every palette the protocol knows; a 16-level display
@@ -1604,7 +1599,7 @@ func TestDaylightText(t *testing.T) {
 }
 
 // The moon phase counts from the new moon of 2000-01-06 18:14 UTC, with the
-// eight named phases at their eighths and 28 glyphs around the cycle.
+// eight named phases at their eighths.
 func TestMoonPhase(t *testing.T) {
 	epoch := time.Unix(newMoonEpoch, 0)
 	half := time.Duration(synodicMonth * 24 * float64(time.Hour) / 2)
@@ -1624,14 +1619,112 @@ func TestMoonPhase(t *testing.T) {
 			t.Fatalf("moonPhase(%v) = %g, %g; want %g, %g", tt.at, phase, illumination, tt.phase, tt.illumination)
 		}
 	}
-	if got := moonGlyphIndex(0); got != 0 {
-		t.Fatalf("moonGlyphIndex(0) = %d", got)
+}
+
+// The geometric moon fills the dark side with light gray on gray panels and
+// outlines the whole disc on one-bit panels. The lit side follows the phase.
+func TestMoonShape(t *testing.T) {
+	box := image.Rect(0, 0, 80, 80)
+	left := image.Rect(0, 0, 40, 80)
+	right := image.Rect(40, 0, 80, 80)
+
+	for _, levels := range []int{4, 16} {
+		waxing := render.NewCanvas(80, 80, levels)
+		drawMoon(waxing, box, 0.25)
+		if toneIn(waxing, left, render.LightGray) == 0 {
+			t.Errorf("%d levels: first quarter has no gray dark side", levels)
+		}
+		if toneIn(waxing, right, render.LightGray) != 0 {
+			t.Errorf("%d levels: first quarter gray on the lit side", levels)
+		}
+		if blackIn(waxing, right) <= blackIn(waxing, left)*2 {
+			t.Errorf("%d levels: first quarter lit side is not right: %d vs %d",
+				levels, blackIn(waxing, right), blackIn(waxing, left))
+		}
+		if blackIn(waxing, image.Rect(0, 0, 20, 80)) != 0 {
+			t.Errorf("%d levels: first quarter dark side has an outline", levels)
+		}
+
+		waning := render.NewCanvas(80, 80, levels)
+		drawMoon(waning, box, 0.75)
+		if toneIn(waning, right, render.LightGray) == 0 {
+			t.Errorf("%d levels: last quarter has no gray dark side", levels)
+		}
+		if blackIn(waning, left) <= blackIn(waning, right)*2 {
+			t.Errorf("%d levels: last quarter lit side is not left: %d vs %d",
+				levels, blackIn(waning, left), blackIn(waning, right))
+		}
+		if blackIn(waning, image.Rect(60, 0, 80, 80)) != 0 {
+			t.Errorf("%d levels: last quarter dark side has an outline", levels)
+		}
 	}
-	if got := moonGlyphIndex(0.5); got != 14 {
-		t.Fatalf("moonGlyphIndex(0.5) = %d", got)
+
+	full := render.NewCanvas(80, 80, 4)
+	drawMoon(full, box, 0.5)
+	if toneIn(full, box, render.LightGray) != 0 {
+		t.Error("full moon has a gray dark side")
 	}
-	if got := moonGlyphIndex(0.99); got != 0 {
-		t.Fatalf("moonGlyphIndex(0.99) = %d", got)
+	if blackIn(full, box) < 3000 {
+		t.Errorf("full moon black pixels = %d, want a filled disc", blackIn(full, box))
+	}
+
+	newMoon := render.NewCanvas(80, 80, 4)
+	drawMoon(newMoon, box, 0)
+	if toneIn(newMoon, box, render.LightGray) == 0 {
+		t.Error("new moon has no gray disc")
+	}
+
+	mono := render.NewCanvas(80, 80, 2)
+	drawMoon(mono, box, 0.25)
+	if mono.ColorIndexAt(20, 40) != 1 {
+		t.Errorf("one bit: dark side index = %d, want white", mono.ColorIndexAt(20, 40))
+	}
+	if mono.ColorIndexAt(60, 40) != 0 {
+		t.Errorf("one bit: lit side index = %d, want black", mono.ColorIndexAt(60, 40))
+	}
+	if blackIn(mono, image.Rect(0, 0, 12, 80)) == 0 {
+		t.Error("one bit: the dark side has no outline")
+	}
+	monoNew := render.NewCanvas(80, 80, 2)
+	drawMoon(monoNew, box, 0)
+	if monoNew.ColorIndexAt(40, 40) != 1 {
+		t.Errorf("one bit new moon centre index = %d, want white", monoNew.ColorIndexAt(40, 40))
+	}
+	if blackIn(monoNew, box) == 0 {
+		t.Error("one bit new moon has no outline")
+	}
+}
+
+// The moon disc and the text column are centred as one group in a wide cell.
+func TestMoonCentersGroup(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now: time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	img := render.NewCanvas(800, 120, 4)
+	wr := plugin.WidgetRequest{Widget: "moon", Layout: plugin.Layout{
+		Cell:      plugin.CellSize{Width: 800, Height: 120},
+		BodyPx:    16,
+		PaddingPx: 8,
+		RulePx:    1,
+	}}
+	if err := p.Render(req, wr, img); err != nil {
+		t.Fatalf("moon at 800x120: %v", err)
+	}
+	box, ok := inkBox(img)
+	if !ok {
+		t.Fatal("moon drew nothing")
+	}
+	if center := (box.Min.X + box.Max.X) / 2; center < 392 || center > 408 {
+		t.Errorf("moon group ink centre = %d, want near 400 in %v", center, box)
 	}
 }
 

@@ -131,11 +131,6 @@ func loadIcons() {
 			iconMasks[name] = m
 		}
 	}
-	for i := 0; i < moonGlyphs; i++ {
-		if m := glyphMask(face, moonGlyphBase+rune(i)); m != nil {
-			iconMasks[moonGlyphName(i)] = m
-		}
-	}
 }
 
 // glyphMask draws one rune on a canvas with room around its ink and returns the
