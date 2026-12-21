@@ -21,6 +21,7 @@
     rename: start.rename || null,
     pairing: null, // set by the API: whether the display may take a key (ADR 0109)
     firmwareVersions: [], // image versions on disk, with whether this device can use them (ADR 0188)
+    hardware: '', // last hardware the device reported, used for its settings section
   };
 
   function empty() {
@@ -159,6 +160,36 @@
     return 'v' + String(pin).replace(/^v/, '');
   }
 
+  // deviceSettings returns the settings family of the hardware (ADR 0241):
+  // E1001 has panel waveforms, Sticky and E1003 have touch wake. The reported
+  // hardware wins; the display type name is the fallback before registration.
+  function deviceSettings() {
+    const hardware = String(state.hardware || '').toLowerCase();
+    const display = String((state.device && state.device.display_type) || '').toLowerCase();
+    const kind = hardware || display;
+    if (kind === 'e1001') {
+      return { kind: 'panel', title: 'E1001 panel settings' };
+    }
+    if (kind === 'sticky') {
+      return { kind: 'touch', title: 'Sticky touch settings' };
+    }
+    if (kind === 'e1003') {
+      return { kind: 'touch', title: 'E1003 touch settings' };
+    }
+    return { kind: '', title: '' };
+  }
+
+  // updateDeviceSettings shows only the section of the device's hardware and
+  // names it for that hardware.
+  function updateDeviceSettings() {
+    const settings = deviceSettings();
+    const section = el('device-settings');
+    section.hidden = !settings.kind;
+    el('device-settings-title').textContent = settings.title;
+    el('panel-settings').hidden = settings.kind !== 'panel';
+    el('touch-settings').hidden = settings.kind !== 'touch';
+  }
+
   function durations() {
     return [state.device.refresh];
   }
@@ -193,6 +224,7 @@
     el('panel_mono_waveform').value = d.panel_mono_waveform || '';
     el('touch_wake').value = d.touch_wake || '';
     updateStatusBar();
+    updateDeviceSettings();
     updateWhere();
     updateSave();
   }
@@ -288,6 +320,7 @@
     const doc = await res.json();
     state.hash = doc.hash || '';
     state.pairing = doc.pairing || null;
+    state.hardware = doc.hardware || '';
     state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
     state.isNew = false;
@@ -338,6 +371,7 @@
     }
     state.hash = doc.hash || '';
     state.pairing = doc.pairing || null;
+    state.hardware = doc.hardware || '';
     state.firmwareVersions = doc.firmware_versions || [];
     state.dirty = false;
     state.isNew = false;
@@ -506,6 +540,7 @@
   el('reload').addEventListener('click', () => location.reload());
   onField('display', 'display_type');
   el('display').addEventListener('change', updateStatusBar);
+  el('display').addEventListener('change', updateDeviceSettings);
   onField('status_bar', 'status_bar');
   onField('mac', 'mac');
   onField('plan', 'plan');

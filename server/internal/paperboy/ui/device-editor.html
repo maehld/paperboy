@@ -125,14 +125,18 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
       <label class="field"><span>firmware</span><select id="firmware"></select></label>
       <p class="hint">An empty field keeps the display type's setting or the default. <em>rotation</em> overrides the display type's rotation for this mounting (ADR 0102).</p>
     </section>
-    <section class="panel">
-      <h3>Panel and touch</h3>
-      <label class="field"><span>panel invert</span><select id="panel_invert"></select></label>
-      <label class="field"><span>Gray4 waveform</span><select id="panel_gray4_waveform"></select></label>
-      <label class="field"><span>Mono waveform</span><select id="panel_mono_waveform"></select></label>
-      <p class="hint">These E1001 panel settings are applied at the next sync. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
-      <label class="field"><span>Wake on touch</span><select id="touch_wake"></select></label>
-      <p class="hint">Wake on touch applies to the Sticky and E1003 and takes effect at the next deep sleep. Empty keeps the setting stored on the device (ADR 0240, 0241).</p>
+    <section class="panel" id="device-settings" hidden>
+      <h3 id="device-settings-title"></h3>
+      <div id="panel-settings">
+        <label class="field"><span>panel invert</span><select id="panel_invert"></select></label>
+        <label class="field"><span>Gray4 waveform</span><select id="panel_gray4_waveform"></select></label>
+        <label class="field"><span>Mono waveform</span><select id="panel_mono_waveform"></select></label>
+        <p class="hint">These panel settings are applied at the next sync. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
+      </div>
+      <div id="touch-settings">
+        <label class="field"><span>Wake on touch</span><select id="touch_wake"></select></label>
+        <p class="hint">Wake on touch takes effect at the next deep sleep. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
+      </div>
     </section>
   </div>
   <div class="col">

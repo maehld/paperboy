@@ -28,6 +28,10 @@ without a server round trip.
    `touch_wake` is a bool. The parser rejects any other waveform value.
 2. **An unset key leaves the device setting alone.** The encoder writes only
    set keys. The editor offers "the device's stored setting" for every field.
+   It shows only the section for the reported hardware: *E1001 panel settings*
+   for an E1001, and *Sticky touch settings* or *E1003 touch settings* for the
+   two touch boards. Before the device reports hardware, the display type name
+   selects the section.
 3. **The sync answer gains an additive `settings` object.** It carries only the
    configured fields. A pointer keeps an explicit `false` apart from an absent
    field. Older servers omit the object, so older firmware stays unchanged.

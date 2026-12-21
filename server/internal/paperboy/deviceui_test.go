@@ -52,7 +52,7 @@ func TestDeviceEditorPage(t *testing.T) {
 	for _, want := range []string{
 		`<script id="device-data" type="application/json">`, `"id":"kueche"`, `"displays":["lcd","small"]`,
 		`src="/ui/device-editor.js"`, `id="mac"`, `id="plan"`, `id="panel_gray4_waveform"`,
-		`id="panel_mono_waveform"`, `id="touch_wake"`,
+		`id="panel_mono_waveform"`, `id="touch_wake"`, `id="device-settings"`,
 		// The overview card with its details and actions lives here now
 		// (ADR 0189), and it polls itself.
 		`class="device-card" id="device-kueche"`, `id="live"`, `hx-trigger="every 30s`,

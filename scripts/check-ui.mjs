@@ -941,6 +941,8 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <select id="display"></select><select id="status_bar"></select><input id="mac"><select id="plan"></select><input id="refresh">
 <select id="alert_methods"></select><input id="touch" type="checkbox">
 <select id="power"></select><select id="rotation"></select><select id="firmware"></select>
+<div id="device-settings" hidden><h3 id="device-settings-title"></h3>
+<div id="panel-settings"></div><div id="touch-settings"></div></div>
 <select id="panel_invert"></select><select id="panel_gray4_waveform"></select>
 <select id="panel_mono_waveform"></select><select id="touch_wake"></select>
 <input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
@@ -961,7 +963,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   window.addEventListener("error", (event) => failures.push(event.error || event.message));
   window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
   const device = {
-    display_type: "small", protocol: "paperboy", mac: "AA:BB:CC:DD:EE:0A", firmware: "1.2.3",
+    display_type: "small", protocol: "paperboy", mac: "AA:BB:CC:DD:EE:0A", firmware: "1.2.3", hardware: "e1001",
     panel_invert: false, panel_gray4_waveform: "otp", panel_mono_waveform: "register", touch_wake: true,
   };
   window.fetch = async (target) => {
@@ -969,7 +971,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     const answer = { ok: true, status: 200, json: async () => ({}), text: async () => "" };
     if (path.startsWith("/api/devices/")) {
       return { ...answer, json: async () => ({
-        hash: "h", yaml: "", device,
+        hash: "h", yaml: "", device, hardware: device.hardware,
         firmware_versions: [{ version: "1.2.0", image: true }, { version: "1.0.0", image: false }],
       }) };
     }
@@ -1007,6 +1009,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(touchWake.value === "true", "the device editor drops touch_wake");
   check(Array.from(panelInvert.options).some((o) => o.value === ""), "panel_invert misses the stored-setting choice");
   check(Array.from(touchWake.options).some((o) => o.value === ""), "touch_wake misses the stored-setting choice");
+  // The section names the hardware and hides the settings of other boards.
+  check(window.document.getElementById("device-settings-title").textContent === "E1001 panel settings",
+    "the E1001 settings section has no hardware title");
+  check(!window.document.getElementById("device-settings").hidden, "the E1001 settings section is hidden");
+  check(!window.document.getElementById("panel-settings").hidden, "the E1001 panel fields are hidden");
+  check(window.document.getElementById("touch-settings").hidden, "the E1001 shows touch wake fields");
   // The page picker opens from the card and closes without a reload (ADR 0214).
   const queue = window.document.getElementById("queue");
   window.document.querySelector("button[data-queue]").click();
@@ -1014,7 +1022,12 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   queue.querySelector("[data-close]").click();
   check(!queue.hasAttribute("open"), "the page picker did not close");
   for (const failure of failures) problems.push(failure);
-  if (problems.length === 0) console.log("device-editor.js offered the firmware images, kept the stored pin and opened the page picker");
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("device-editor.js offered the firmware images, kept the stored pin and opened the page picker");
+  }
   dom.window.close();
 }
 
