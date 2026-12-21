@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 	"time"
 
@@ -17,10 +16,14 @@ import (
 const (
 	synodicMonth = 29.530588853 // days
 	newMoonEpoch = 947182440    // unix seconds
-	// moonGlyphs is the number of phase glyphs of the font; the first is the
-	// new moon.
-	moonGlyphs    = 28
-	moonGlyphBase = 0xf095
+
+	// moonDiscShare is the share of the glyph box the disc fills.
+	moonDiscShare = 85.0 / 100.0
+	// moonOutlineDivisor gives the outline width: one pixel per 32 pixels of
+	// diameter, at least one pixel.
+	moonOutlineDivisor = 32
+	// moonSamples is the supersampling grid per axis for the disc edges.
+	moonSamples = 4
 )
 
 // moonPhase returns the position in the synodic month, 0 new to 1 just before
@@ -31,18 +34,6 @@ func moonPhase(now time.Time) (phase, illumination float64) {
 		phase++
 	}
 	return phase, (1 - math.Cos(2*math.Pi*phase)) / 2
-}
-
-// moonGlyphName names the phase glyph for the icon cache.
-func moonGlyphName(i int) string { return fmt.Sprintf("moon-%d", i) }
-
-// moonGlyphIndex chooses one of the 28 glyphs the font carries.
-func moonGlyphIndex(phase float64) int {
-	i := int(math.Round(phase*moonGlyphs)) % moonGlyphs
-	if i < 0 {
-		i += moonGlyphs
-	}
-	return i
 }
 
 // moonNames are the eight named phases, in order from the new moon.
@@ -58,9 +49,9 @@ var moonNames = [8][2]string{
 }
 
 // moonName names the phase in the request language. The eight names are wider
-// than the 28 glyphs: the picture follows the nearest 28th of the cycle, the
-// name the nearest eighth. A thin crescent just before the new moon therefore
-// still reads "New moon", which is what the eighth stands for.
+// than the continuous picture: the picture follows the exact phase, the name
+// the nearest eighth. A thin crescent just before the new moon therefore still
+// reads "New moon", which is what the eighth stands for.
 func (w *weather) moonName(phase float64) string {
 	i := int(math.Floor(phase*8+0.5)) % 8
 	if w.req.Lang() == "de" {
@@ -106,8 +97,83 @@ func (w *weather) nextMoonText(phase float64) string {
 	}
 }
 
-// moon draws the phase glyph beside the localised name, the illuminated share
-// and the next main phase.
+// drawMoon draws the lunar disc for phase inside box. It fills the dark side
+// light gray on panels with gray levels and draws the illuminated part black.
+// A one-bit panel has no gray, so it outlines the whole disc instead. The
+// terminator is the projected ellipse of the phase circle.
+func drawMoon(img *image.Paletted, box image.Rectangle, phase float64) {
+	if box.Empty() {
+		return
+	}
+	diameter := max(1, int(float64(min(box.Dx(), box.Dy()))*moonDiscShare))
+	radius := float64(diameter) / 2
+	cx := float64(box.Min.X) + float64(box.Dx())/2
+	cy := float64(box.Min.Y) + float64(box.Dy())/2
+	outline := float64(max(1, diameter/moonOutlineDivisor))
+	inner := max(0, radius-outline) / radius
+	inner2 := inner * inner
+
+	grayIdx := -1
+	if len(img.Palette) >= 4 {
+		grayIdx = img.Palette.Index(render.LightGray)
+	}
+	blackIdx := img.Palette.Index(render.Black)
+
+	cos := math.Cos(2 * math.Pi * phase)
+	waxing := phase <= 0.5
+	const samples = moonSamples
+	const total = samples * samples
+
+	x0 := max(box.Min.X, img.Rect.Min.X)
+	x1 := min(box.Max.X, img.Rect.Max.X)
+	y0 := max(box.Min.Y, img.Rect.Min.Y)
+	y1 := min(box.Max.Y, img.Rect.Max.Y)
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			inside, lit, ring := 0, 0, 0
+			for sy := 0; sy < samples; sy++ {
+				dy := (float64(y) + (float64(sy)+0.5)/samples - cy) / radius
+				if dy < -1 || dy > 1 {
+					continue
+				}
+				for sx := 0; sx < samples; sx++ {
+					dx := (float64(x) + (float64(sx)+0.5)/samples - cx) / radius
+					d2 := dx*dx + dy*dy
+					if d2 > 1 {
+						continue
+					}
+					inside++
+					if d2 >= inner2 {
+						ring++
+					}
+					term := math.Sqrt(max(0, 1-dy*dy))
+					if waxing {
+						if dx > cos*term {
+							lit++
+						}
+					} else if dx < -cos*term {
+						lit++
+					}
+				}
+			}
+			if inside*2 < total {
+				continue
+			}
+			switch {
+			case lit*2 >= total:
+				img.SetColorIndex(x, y, uint8(blackIdx))
+			case grayIdx >= 0:
+				img.SetColorIndex(x, y, uint8(grayIdx))
+			case ring*2 >= total:
+				img.SetColorIndex(x, y, uint8(blackIdx))
+			}
+		}
+	}
+}
+
+// moon draws the phase disc beside the localised name, the illuminated share
+// and the next main phase. The disc and the text column are centred as one
+// group so a wide cell has no lopsided empty space.
 func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
@@ -119,21 +185,20 @@ func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 
 	size := min(b.Dy(), b.Dx()/2)
 	gap := gapPx(body, scale.Body)
-	right := image.Rect(b.Min.X+size+gap, b.Min.Y, b.Max.X, b.Max.Y)
-	if size < bodyPx(body, moonGlyphShare) || right.Dx() < bodyPx(body, moonColumnShare) {
+	remaining := b.Dx() - size - gap
+	if size < bodyPx(body, moonGlyphShare) || remaining < bodyPx(body, moonColumnShare) {
 		return plugin.TooSmall(wr)
 	}
-	glyph := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()-size)/2+size)
-	icon(moonGlyphName(moonGlyphIndex(phase))).Draw(img, glyph, size*85/100, render.Center)
 
 	nameSize, shareSize := max(scale.Title, render.MinSize), max(scale.Body, render.MinSize)
 	eventSize := max(scale.Tiny, render.MinSize)
 	lineGap := gapPx(body, shareSize)
 	eventGap := gapPx(body, eventSize)
-	// The event line keeps its Tiny role. It drops when its natural width
-	// exceeds the column or when the whole stack does not fit the height.
+	name := w.moonName(phase)
+	share := w.num(illumination*100, 0) + " %"
 	event := w.nextMoonText(phase)
-	showEvent := render.Measure(event, eventSize, false) <= right.Dx()
+	eventWidth := render.Measure(event, eventSize, false)
+	showEvent := eventWidth <= remaining
 	height := int(nameSize) + lineGap + int(shareSize)
 	if showEvent {
 		if stack := height + eventGap + int(eventSize); stack > b.Dy() {
@@ -142,17 +207,28 @@ func (w *weather) moon(wr plugin.WidgetRequest, img *image.Paletted) error {
 			height = stack
 		}
 	}
-	top := b.Min.Y + (b.Dy()-height)/2
-	render.Text(img, w.moonName(phase), right.Min.X+right.Dx()/2, top+int(nameSize*0.8), render.Style{
-		Size: nameSize, Bold: true, Shrink: true,
-	}, right.Dx(), color.Black, render.Center)
-	render.Text(img, w.num(illumination*100, 0)+" %", right.Min.X+right.Dx()/2,
-		top+int(nameSize)+lineGap+int(shareSize*0.8), render.Style{Size: shareSize},
-		right.Dx(), color.Black, render.Center)
+
+	column := max(render.Measure(name, nameSize, true), render.Measure(share, shareSize, false))
 	if showEvent {
-		render.Text(img, event, right.Min.X+right.Dx()/2,
+		column = max(column, eventWidth)
+	}
+	column = min(column, remaining)
+	group := size + gap + column
+	left := b.Min.X + (b.Dx()-group)/2
+	glyph := image.Rect(left, b.Min.Y+(b.Dy()-size)/2, left+size, b.Min.Y+(b.Dy()-size)/2+size)
+	drawMoon(img, glyph, phase)
+
+	center := left + size + gap + column/2
+	top := b.Min.Y + (b.Dy()-height)/2
+	render.Text(img, name, center, top+int(nameSize*0.8), render.Style{
+		Size: nameSize, Bold: true, Shrink: true,
+	}, column, render.Black, render.Center)
+	render.Text(img, share, center, top+int(nameSize)+lineGap+int(shareSize*0.8),
+		render.Style{Size: shareSize}, column, render.Black, render.Center)
+	if showEvent {
+		render.Text(img, event, center,
 			top+int(nameSize)+lineGap+int(shareSize)+eventGap+int(eventSize*0.8),
-			render.Style{Size: eventSize}, right.Dx(), design.Muted(img), render.Center)
+			render.Style{Size: eventSize}, column, design.Muted(img), render.Center)
 	}
 	return nil
 }
