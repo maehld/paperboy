@@ -515,8 +515,9 @@ URL change.
    it sets the boot partition, it checks both digests against the offer and
    the signed manifest and `esp_ota_end` validates the ESP-IDF app image. The
    firmware then sets the boot partition and stores the pending version in NVS.
-   It clears the shown hash and restarts. A failure logs the reason and reports
-   the failed update on the next wake.
+   It clears the shown hash, puts the panel to sleep and cuts its rails, then
+   restarts. A failure logs the reason and reports the failed update on the
+   next wake.
 8. **Unchanged page** — when `image.hash` equals the remembered shown hash,
    nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is
    logged instead of `image`/`paint`. Beep/blink and input still run.
@@ -619,10 +620,12 @@ data) with manual CS and 16-bit big-endian words:
   X pixel, `0x0` = black through `0xF` = white; 1,314,144 bytes in PSRAM.
 - **Protocol:** command preamble `0x6000`, data preamble `0x0000`, read
   preamble `0x1000` plus dummy; HRDY GPIO13 is HIGH when ready. Initialisation
-  uses soft attach when the controller is already alive, otherwise a power
-  cycle with CS high while the rails are off, reset, a 300 ms ROM boot wait
-  (500 ms off, 1.5 s long-off retry), a 10 ms settle after `SYS_RUN`, validates
-  `GET_DEV_INFO` against 1872 × 1404, and stores the image buffer address. It
+  always power-cycles the controller with CS high while the rails are off,
+  toggles reset, waits a 300 ms ROM boot wait (500 ms off, 1.5 s long-off
+  retry), settles 10 ms after `SYS_RUN`, validates `GET_DEV_INFO` against
+  1872 × 1404, and stores the image buffer address. It does not soft-attach to
+  a controller whose HRDY is high: a wedged IT8951 still answers
+  `GET_DEV_INFO`, then every paint times out at `LD_IMG_END`. It
   reads the stored VCOM, writes VCOM with selector `0x0002` at 1400 mV, checks
   the read-back, falls back to selector `0x0001`, and fails panel init (cutting
   the rails) if no selector reads back 1400 mV. It then enables packed writes
@@ -637,7 +640,8 @@ data) with manual CS and 16-bit big-endian words:
   rotated dimensions (1872 × 1404 or 1404 × 1872).
 - **Full refresh:** every page uses a full-screen GC16 refresh (mode 2)
   through `LD_IMG_AREA`, `LD_IMG_END` and `DPY_AREA`, then polls `REG_LUTAFSR`
-  until idle (30 s bound) instead of a fixed paint wait. The controller is
+  until idle (30 s bound) instead of a fixed paint wait. A failed full paint
+  power-cycles and resets the IT8951, then retries once. The controller is
   left in STANDBY between updates; `panel_sleep()` sends SLEEP and cuts both
   panel rails (GPIO11/21).
 - **QOI mapping:** 16-level QOI pages map the same luma

@@ -25,6 +25,7 @@
 #include <freertos/task.h>
 
 #include "board.h"
+#include "proto.h"
 
 namespace {
 
@@ -94,6 +95,7 @@ bool wait_ready(const char *what) {
   while (gpio_get_level(static_cast<gpio_num_t>(PIN_EPD_BUSY)) == 0) {
     if (esp_timer_get_time() - start > WAIT_READY_TIMEOUT_US) {
       ESP_LOGW(TAG, "HRDY timeout waiting for %s", what);
+      pb_log("warn", std::string("IT8951 HRDY timeout: ") + what);
       g_hung = true;
       return false;
     }
@@ -338,18 +340,11 @@ bool sys_run_and_settle() {
 bool attach_controller(uint16_t info[20]) {
   bool attached = false;
 
-  // Soft attach first when the controller is already alive (BUSY/HRDY high):
-  // power-cycling a live IT8951 can wedge its SPI state machine.
-  if (gpio_get_level(static_cast<gpio_num_t>(PIN_EPD_BUSY)) == 1) {
-    g_hung = false;
-    if (sys_run_and_settle() && read_dev_info(info) && info[0] == BOARD_WIDTH &&
-        info[1] == BOARD_HEIGHT) {
-      attached = true;
-    } else {
-      ESP_LOGW(TAG, "soft attach failed (dev %ux%u); hard power cycle", info[0], info[1]);
-    }
-  }
-
+  // Always power-cycle and reset the controller. A soft attach to a live
+  // controller whose HRDY is high can leave a wedged IT8951 in place: it
+  // answers GET_DEV_INFO, but the next paint times out at LD_IMG_END and each
+  // later boot repeats the shortcut. The power cycle with a reset pulse
+  // recovers both a live controller and a wedged one.
   for (int attempt = 0; !attached && attempt < 2; attempt++) {
     if (attempt > 0) {
       ESP_LOGW(TAG, "IT8951 still unresponsive; long power-off retry");
@@ -380,6 +375,7 @@ bool attach_controller(uint16_t info[20]) {
       attached = true;
     }
   }
+  if (!attached) pb_log("error", "IT8951 attach failed");
   return attached;
 }
 
@@ -422,10 +418,34 @@ bool ensure_running_and_idle() {
 }
 
 bool paint_full(const uint8_t *fb) {
-  if (!ensure_running_and_idle() || !load_img_area_start(0, 0, BOARD_WIDTH, BOARD_HEIGHT) ||
-      !stream_region(fb, 0, 0, BOARD_WIDTH, BOARD_HEIGHT) || !write_cmd(CMD_LD_IMG_END) ||
-      !display_area(0, 0, BOARD_WIDTH, BOARD_HEIGHT, MODE_GC16) || !wait_lut_idle()) {
-    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed");
+  if (!ensure_running_and_idle()) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: ensure running");
+    pb_log("warn", "paint fail: ensure running");
+    return false;
+  }
+  if (!load_img_area_start(0, 0, BOARD_WIDTH, BOARD_HEIGHT)) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: load image area");
+    pb_log("warn", "paint fail: load image area");
+    return false;
+  }
+  if (!stream_region(fb, 0, 0, BOARD_WIDTH, BOARD_HEIGHT)) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: stream region");
+    pb_log("warn", "paint fail: stream region");
+    return false;
+  }
+  if (!write_cmd(CMD_LD_IMG_END)) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: load image end");
+    pb_log("warn", "paint fail: load image end");
+    return false;
+  }
+  if (!display_area(0, 0, BOARD_WIDTH, BOARD_HEIGHT, MODE_GC16)) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: display area");
+    pb_log("warn", "paint fail: display area");
+    return false;
+  }
+  if (!wait_lut_idle()) {
+    ESP_LOGE(TAG, "IT8951 full GC16 refresh failed: wait LUT idle");
+    pb_log("warn", "paint fail: wait LUT idle");
     return false;
   }
   write_cmd(CMD_STANDBY);
@@ -480,6 +500,35 @@ bool paint_rect(const uint8_t *fb, int x, int y, int w, int h, bool du) {
   write_cmd(CMD_STANDBY);
   ESP_LOGI(TAG, "partial %s (logical %d,%d %dx%d, controller %d,%d %dx%d)",
            du ? "DU" : "GC16", ax0, y0, cw, ah, cx, y0, cw, ah);
+  return true;
+}
+
+bool start_controller(uint16_t info[20]) {
+  if (!attach_controller(info)) {
+    ESP_LOGE(TAG, "IT8951 init failed (dev info %ux%u)", info[0], info[1]);
+    pb_log("error", "IT8951 attach failed");
+    cut_panel_power();
+    return false;
+  }
+  g_img_buf_addr = (static_cast<uint32_t>(info[3]) << 16) | info[2];
+  log_dev_info(info, "init");
+  if (!set_vcom_and_temp()) {
+    ESP_LOGE(TAG, "IT8951 VCOM/temperature/packed-write setup failed");
+    pb_log("error", "IT8951 vcom setup failed");
+    cut_panel_power();
+    return false;
+  }
+  return true;
+}
+
+bool reset_controller() {
+  cut_panel_power();
+  vTaskDelay(pdMS_TO_TICKS(50));
+  uint16_t info[20] = {};
+  if (!start_controller(info)) {
+    return false;
+  }
+  g_ready = true;
   return true;
 }
 
@@ -574,16 +623,7 @@ bool panel_init() {
   vTaskDelay(pdMS_TO_TICKS(20));
 
   uint16_t info[20] = {};
-  if (!attach_controller(info)) {
-    ESP_LOGE(TAG, "IT8951 init failed (dev info %ux%u)", info[0], info[1]);
-    cut_panel_power();
-    return false;
-  }
-  g_img_buf_addr = (static_cast<uint32_t>(info[3]) << 16) | info[2];
-  log_dev_info(info, "init");
-  if (!set_vcom_and_temp()) {
-    ESP_LOGE(TAG, "IT8951 VCOM/temperature/packed-write setup failed");
-    cut_panel_power();
+  if (!start_controller(info)) {
     return false;
   }
   ESP_LOGI(TAG, "IT8951 ready: %dx%d 4bpp (16 levels), GC16 full/partial, cmd %d MHz data %d MHz",
@@ -612,7 +652,19 @@ void panel_sleep() {
 }
 
 bool panel_paint_gray16(const uint8_t *fb) {
-  if (!g_ready || fb == nullptr) {
+  if (fb == nullptr) {
+    return false;
+  }
+  if (!g_ready && !reset_controller()) {
+    return false;
+  }
+  if (paint_full(fb)) {
+    return true;
+  }
+  ESP_LOGW(TAG, "IT8951 paint failed; resetting controller and retrying");
+  pb_log("warn", "panel refresh failed; resetting IT8951");
+  if (!reset_controller()) {
+    pb_log("error", "IT8951 reset failed");
     return false;
   }
   return paint_full(fb);
