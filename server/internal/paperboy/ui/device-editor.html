@@ -137,6 +137,10 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
         <label class="field"><span>Wake on touch</span><select id="touch_wake"></select></label>
         <p class="hint">Wake on touch takes effect at the next deep sleep. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
       </div>
+      <div id="motion-setting">
+        <label class="field"><span>Wake on motion</span><select id="motion_wake"></select></label>
+        <p class="hint">Wake on motion starts a sync on the Sticky when the device is moved. It is disarmed for the next sleep after a motion wake until the next normal wake or input. Takes effect at the next deep sleep; empty keeps the setting stored on the device.</p>
+      </div>
     </section>
   </div>
   <div class="col">

@@ -19,6 +19,7 @@ elseif(PAPERBOY_BOARD STREQUAL "e1003")
 elseif(PAPERBOY_BOARD STREQUAL "sticky")
     set(BOARD_SOURCES
         "boards/sticky/board.cpp"
+        "boards/sticky/imu.cpp"
         "boards/sticky/panel.cpp"
         "boards/sticky/sensors.cpp"
         "boards/sticky/touch.cpp"
@@ -36,6 +37,7 @@ idf_component_register(
         "core/cycle.cpp"
         "core/ed25519.cpp"
         "core/improv.cpp"
+        "core/motion_wake.cpp"
         "core/net.cpp"
         "core/ota.cpp"
         "core/ota_manifest.cpp"

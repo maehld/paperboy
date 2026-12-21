@@ -740,6 +740,11 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
       out.has_touch_wake = true;
       out.touch_wake = cJSON_IsTrue(touch_wake);
     }
+    cJSON *motion_wake = cJSON_GetObjectItemCaseSensitive(settings, "motion_wake");
+    if (cJSON_IsBool(motion_wake)) {
+      out.has_motion_wake = true;
+      out.motion_wake = cJSON_IsTrue(motion_wake);
+    }
   }
 
   cJSON *time = cJSON_GetObjectItemCaseSensitive(root, "time");

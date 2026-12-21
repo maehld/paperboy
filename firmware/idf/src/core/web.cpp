@@ -13,6 +13,7 @@
 #include "board.h"
 #include "captive.h"
 #include "display.h"
+#include "motion_wake.h"
 #include "net.h"
 #include "proto.h"
 #include "provision.h"
@@ -398,6 +399,23 @@ std::string touch_form_html() {
          "</form></section>";
 }
 
+std::string motion_form_html() {
+  if (!board_motion_wake_supported()) {
+    return std::string();
+  }
+  const bool enabled = motion_wake_enabled();
+  return "<section class=\"card\"><h2>Motion settings</h2>"
+         "<form method=\"post\" action=\"/motion\">"
+         "<label class=\"field\"><span class=\"field-label\">Wake on motion</span>"
+         "<span class=\"check\"><input type=\"checkbox\" name=\"motion_wake\" value=\"1\"" +
+         std::string(enabled ? " checked" : "") +
+         "><span>Wake the display from deep sleep when it is moved.</span></span></label>"
+         "<span class=\"hint\">Motion wakes the display from deep sleep and starts a sync. "
+         "The IMU stays in low-power accelerometer mode while asleep. Takes effect at the next deep sleep. A motion_wake value in the device file overrides it at the next sync.</span>"
+         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save motion settings</button></div>"
+         "</form></section>";
+}
+
 std::string url_form_html(const std::string &current_url, bool primary = true) {
   const std::string button = primary ? "<button class=\"btn primary\" type=\"submit\">Save Paperboy URL</button>"
                                      : "<button class=\"btn\" type=\"submit\">Save Paperboy URL</button>";
@@ -523,6 +541,9 @@ std::string diagnostics_html() {
   if (touch_supported()) {
     row("Touch wake", touch_wake_enabled() ? "enabled" : "disabled");
   }
+  if (board_motion_wake_supported()) {
+    row("Motion wake", motion_wake_enabled() ? "enabled" : "disabled");
+  }
   row("Boot reason", pb_reset_reason());
   html += "</tbody></table></section><section class=\"card\"><h2>Log ring</h2><pre class=\"log\">";
   const std::vector<PbLogEntry> entries = pb_log_entries();
@@ -548,6 +569,7 @@ std::string device_page() {
   html += url_form_html(prov.url);
   html += panel_form_html();
   html += touch_form_html();
+  html += motion_form_html();
   html += "<section class=\"card\"><h2>Sleep</h2>"
           "<form method=\"post\" action=\"/sleep\">"
           "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Sleep now</button></div>"
@@ -697,6 +719,32 @@ esp_err_t save_touch_handler(httpd_req_t *req) {
   return err;
 }
 
+esp_err_t save_motion_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  if (!board_motion_wake_supported()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  std::string wake_value;
+  const bool wake = form_field(body, "motion_wake", wake_value) && !wake_value.empty() && wake_value != "0";
+  if (!motion_wake_set_enabled(wake)) {
+    return send_save_failure(req, "Could not save motion settings to NVS.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/");
+  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
+  ESP_LOGI(TAG, "device web UI saved motion wake=%d", wake ? 1 : 0);
+  return err;
+}
+
 esp_err_t forget_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
@@ -763,6 +811,7 @@ void web_start() {
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
   const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
   const httpd_uri_t touch_save_uri = {"/touch", HTTP_POST, save_touch_handler, nullptr};
+  const httpd_uri_t motion_save_uri = {"/motion", HTTP_POST, save_motion_handler, nullptr};
   const httpd_uri_t sleep_uri = {"/sleep", HTTP_POST, sleep_now_handler, nullptr};
   const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
   const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
@@ -771,6 +820,7 @@ void web_start() {
   httpd_register_uri_handler(g_server, &url_save_uri);
   httpd_register_uri_handler(g_server, &panel_save_uri);
   httpd_register_uri_handler(g_server, &touch_save_uri);
+  httpd_register_uri_handler(g_server, &motion_save_uri);
   httpd_register_uri_handler(g_server, &sleep_uri);
   httpd_register_uri_handler(g_server, &forget_uri);
   httpd_register_uri_handler(g_server, &redirect_uri);

@@ -52,7 +52,7 @@ func TestDeviceEditorPage(t *testing.T) {
 	for _, want := range []string{
 		`<script id="device-data" type="application/json">`, `"id":"kueche"`, `"displays":["lcd","small"]`,
 		`src="/ui/device-editor.js"`, `id="mac"`, `id="plan"`, `id="panel_gray4_waveform"`,
-		`id="panel_mono_waveform"`, `id="touch_wake"`, `id="device-settings"`,
+		`id="panel_mono_waveform"`, `id="touch_wake"`, `id="motion_wake"`, `id="device-settings"`,
 		// The overview card with its details and actions lives here now
 		// (ADR 0189), and it polls itself.
 		`class="device-card" id="device-kueche"`, `id="live"`, `hx-trigger="every 30s`,
@@ -167,7 +167,7 @@ func TestDeviceEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/devices/", "PUT", "config/devices/", "panel_invert", "panel_gray4_waveform", "touch_wake"} {
+	for _, want := range []string{"/api/devices/", "PUT", "config/devices/", "panel_invert", "panel_gray4_waveform", "touch_wake", "motion_wake"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}

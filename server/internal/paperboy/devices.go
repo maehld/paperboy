@@ -63,13 +63,14 @@ type deviceFile struct {
 	// readable and is never written.
 	StatusBar        string `yaml:"status_bar,omitempty" json:"status_bar,omitempty"`
 	LegacyStatusLine string `yaml:"status_line,omitempty" json:"-"`
-	// Panel and touch settings are optional server-side overrides (ADR 0241).
-	// A nil pointer or an empty waveform leaves the setting stored on the
-	// device unchanged.
+	// Panel, touch and motion settings are optional server-side overrides
+	// (ADR 0241, 0242). A nil pointer or an empty waveform leaves the setting
+	// stored on the device unchanged.
 	PanelInvert        *bool  `yaml:"panel_invert,omitempty" json:"panel_invert,omitempty"`
 	PanelGray4Waveform string `yaml:"panel_gray4_waveform,omitempty" json:"panel_gray4_waveform,omitempty"`
 	PanelMonoWaveform  string `yaml:"panel_mono_waveform,omitempty" json:"panel_mono_waveform,omitempty"`
 	TouchWake          *bool  `yaml:"touch_wake,omitempty" json:"touch_wake,omitempty"`
+	MotionWake         *bool  `yaml:"motion_wake,omitempty" json:"motion_wake,omitempty"`
 	// Battery and MenuShow exist only to reject the removed keys with a hint,
 	// also when they are written without a value (ADR 0161, 0183).
 	Battery     any `yaml:"battery" json:"-"`
@@ -181,6 +182,7 @@ func (f deviceFile) device(id string) Device {
 		PanelGray4Waveform: f.PanelGray4Waveform,
 		PanelMonoWaveform:  f.PanelMonoWaveform,
 		TouchWake:          f.TouchWake,
+		MotionWake:         f.MotionWake,
 	}
 }
 
@@ -307,6 +309,9 @@ func encodeDeviceFile(f *deviceFile) ([]byte, error) {
 	}
 	if f.TouchWake != nil {
 		set("touch_wake", boolScalar(*f.TouchWake))
+	}
+	if f.MotionWake != nil {
+		set("motion_wake", boolScalar(*f.MotionWake))
 	}
 	if f.Firmware != "" {
 		set("firmware", plainScalar(f.Firmware))

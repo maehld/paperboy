@@ -15,6 +15,7 @@
 #include "captive.h"
 #include "cycle.h"
 #include "display.h"
+#include "motion_wake.h"
 #include "net.h"
 #include "ota.h"
 #include "proto.h"
@@ -295,6 +296,9 @@ bool poll_inputs(bool allow_events) {
   }
   if (input_seen) {
     note_local_activity();
+    if (allow_events) {
+      motion_wake_note_input();
+    }
   }
   return queued;
 }
@@ -557,6 +561,13 @@ void apply_sync_settings(const PbSyncAnswer &ans) {
     if (touch_wake_enabled() != ans.touch_wake) {
       if (touch_wake_set_enabled(ans.touch_wake)) {
         ESP_LOGI(TAG, "touch wake from server: %s", ans.touch_wake ? "enabled" : "disabled");
+      }
+    }
+  }
+  if (ans.has_motion_wake && board_motion_wake_supported()) {
+    if (motion_wake_enabled() != ans.motion_wake) {
+      if (motion_wake_set_enabled(ans.motion_wake)) {
+        ESP_LOGI(TAG, "motion wake from server: %s", ans.motion_wake ? "enabled" : "disabled");
       }
     }
   }
@@ -1153,6 +1164,7 @@ void app_run() {
   }
 
   g_wake_reason = board_wake_reason();
+  motion_wake_note_boot(g_wake_reason.c_str());
   if (g_wake_reason == "button" || g_wake_reason == "touch") {
     note_local_activity();
   }

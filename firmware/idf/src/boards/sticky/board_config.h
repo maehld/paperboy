@@ -39,11 +39,14 @@ constexpr int PIN_CHARGE_ENABLE = 39;  // BQ25616 EN_BAT_CHGn, active low
 constexpr int PIN_CHARGER_STAT = 40;   // BQ25616 STAT, pull-up, low = charging
 constexpr int PIN_EXTERNAL_POWER = 9;  // USB 5 V divider input
 
-// Sensor I2C bus (BQ27220, SHT40, PCF8563), 400 kHz.
+// Sensor I2C bus (BQ27220, SHT40, PCF8563, LSM6DS3TR-C), 400 kHz.
 constexpr int PIN_SENSOR_SCL = 0;
 constexpr int PIN_SENSOR_SDA = 1;
 constexpr int SENSOR_I2C_PORT = 1;
 constexpr int SENSOR_I2C_HZ = 400000;
+
+// LSM6DS3TR-C 6-axis IMU on the sensor I2C bus; INT1 is active low on GPIO7.
+constexpr int PIN_IMU_INT = 7;
 
 // GT911 touch on I2C0. The vendored Seeed GT911 component uses 100 kHz
 // internally, like sticky.yaml. INT joins EXT1 when touch wake is enabled.

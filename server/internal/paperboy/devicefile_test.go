@@ -40,6 +40,7 @@ panel_invert: true
 panel_gray4_waveform: otp
 panel_mono_waveform: register
 touch_wake: false
+motion_wake: true
 alert_methods: [beep, blink]
 firmware: hold
 `
@@ -57,8 +58,9 @@ firmware: hold
 		!strings.Contains(string(data), "panel_gray4_waveform: otp\n") ||
 		!strings.Contains(string(data), "panel_mono_waveform: register\n") ||
 		!strings.Contains(string(data), "touch_wake: false\n") ||
+		!strings.Contains(string(data), "motion_wake: true\n") ||
 		!strings.Contains(string(data), "alert_methods: [beep, blink]\n") {
-		t.Fatalf("durations, rotation, panel, touch and alert methods:\n%s", data)
+		t.Fatalf("durations, rotation, panel, touch, motion and alert methods:\n%s", data)
 	}
 	again, err := parseDeviceFile(data)
 	if err != nil {

@@ -63,7 +63,8 @@ func TestSyncAnswersDeviceSettings(t *testing.T) {
 		Profiles: map[string]Profile{"small": {Width: 480, Height: 800, PPI: 236}},
 		Devices: []Device{{ID: "test", MAC: planDeviceMAC, Profile: "small", Plan: "zimmer",
 			Refresh: Duration(10 * time.Minute), PanelInvert: &falseValue,
-			PanelGray4Waveform: waveformOtp, PanelMonoWaveform: waveformRegister, TouchWake: &trueValue}}}
+			PanelGray4Waveform: waveformOtp, PanelMonoWaveform: waveformRegister, TouchWake: &trueValue,
+			MotionWake: &trueValue}}}
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +86,12 @@ func TestSyncAnswersDeviceSettings(t *testing.T) {
 	if got, ok := settings["touch_wake"]; !ok || got != true {
 		t.Fatalf("touch_wake true: %v", settings)
 	}
+	if got, ok := settings["motion_wake"]; !ok || got != true {
+		t.Fatalf("motion_wake true: %v", settings)
+	}
 	// A device without overrides carries no settings object.
 	cfg.Devices[0].PanelInvert, cfg.Devices[0].TouchWake = nil, nil
+	cfg.Devices[0].MotionWake = nil
 	cfg.Devices[0].PanelGray4Waveform, cfg.Devices[0].PanelMonoWaveform = "", ""
 	s, err = New(cfg)
 	if err != nil {

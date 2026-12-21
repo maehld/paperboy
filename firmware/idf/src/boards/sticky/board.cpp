@@ -15,6 +15,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "imu.h"
+#include "motion_wake.h"
 #include "proto.h"
 #include "touch.h"
 
@@ -107,6 +109,9 @@ void decode_wake(uint32_t boot_ms) {
     if ((pins & button_mask) == 0 && (pins & (1ULL << PIN_TOUCH_INT))) {
       g_wake_reason = "touch";
       ESP_LOGI(TAG, "wake reason: touch (GPIO%d)", PIN_TOUCH_INT);
+    } else if ((pins & button_mask) == 0 && (pins & (1ULL << PIN_IMU_INT))) {
+      g_wake_reason = "motion";
+      ESP_LOGI(TAG, "wake reason: motion (GPIO%d)", PIN_IMU_INT);
     } else {
       g_wake_reason = "button";
       const char *role = "home";
@@ -188,6 +193,8 @@ void board_init() {
 }
 
 const char *board_wake_reason() { return g_wake_reason; }
+
+bool board_motion_wake_supported() { return true; }
 
 bool board_poll_buttons(bool queue_events) {
   bool queued_any = false;
@@ -333,6 +340,15 @@ bool board_usb_power() {
   // idle high. Otherwise leave the digitiser powered down for this sleep.
   const bool touch_wake = touch_prepare_deep_sleep();
 
+  // Arm the LSM6DS3TR-C wake-up interrupt on GPIO7 when motion wake is enabled
+  // and this wake did not come from motion. Otherwise stop the IMU.
+  bool motion_wake = false;
+  if (motion_wake_should_arm()) {
+    motion_wake = imu_prepare_wake();
+  } else {
+    imu_power_down();
+  }
+
   // Hold the board power latch and charge enable through deep sleep.
   configure_output(PIN_POWER_HOLD, 1);
   configure_output(PIN_POWER_LOCK, 1);
@@ -372,6 +388,13 @@ bool board_usb_power() {
     rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(PIN_TOUCH_INT));
     mask |= 1ULL << PIN_TOUCH_INT;
   }
+  if (motion_wake) {
+    rtc_gpio_init(static_cast<gpio_num_t>(PIN_IMU_INT));
+    rtc_gpio_set_direction(static_cast<gpio_num_t>(PIN_IMU_INT), RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en(static_cast<gpio_num_t>(PIN_IMU_INT));
+    rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(PIN_IMU_INT));
+    mask |= 1ULL << PIN_IMU_INT;
+  }
   esp_err_t err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "EXT1 wake config failed: %s", esp_err_to_name(err));
@@ -381,8 +404,8 @@ bool board_usb_power() {
   }
 
   gpio_deep_sleep_hold_en();
-  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW%s)", static_cast<unsigned long>(seconds),
-           touch_wake ? " + touch GPIO21" : "");
+  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW%s%s)", static_cast<unsigned long>(seconds),
+           touch_wake ? " + touch GPIO21" : "", motion_wake ? " + motion GPIO7" : "");
   fflush(stdout);
   vTaskDelay(pdMS_TO_TICKS(50));
   esp_deep_sleep_start();

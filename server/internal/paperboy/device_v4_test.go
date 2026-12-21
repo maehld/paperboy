@@ -348,7 +348,7 @@ func TestLockDeviceSerializesOneState(t *testing.T) {
 }
 
 func TestSyncAcceptsMenuAndResultReasons(t *testing.T) {
-	for _, reason := range []string{"menu", "result"} {
+	for _, reason := range []string{"menu", "result", "motion"} {
 		if err := (&syncRequest{Reason: reason}).validate(); err != nil {
 			t.Fatalf("%s: %v", reason, err)
 		}

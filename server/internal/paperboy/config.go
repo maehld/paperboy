@@ -131,6 +131,7 @@ type Device struct {
 	PanelGray4Waveform string
 	PanelMonoWaveform  string
 	TouchWake          *bool
+	MotionWake         *bool
 	// Problem names why the device cannot sync; the loader keeps such a device
 	// so that renaming a display type leaves its file visible and repairable
 	// (ADR 0079). Empty = usable.
