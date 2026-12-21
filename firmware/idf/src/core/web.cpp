@@ -30,6 +30,7 @@ constexpr size_t MAX_URL_LEN = 200;
 
 httpd_handle_t g_server = nullptr;
 std::atomic<uint32_t> g_last_activity_ms {0};
+std::atomic<bool> g_sleep_request {false};
 
 void note_http_activity() { g_last_activity_ms.store(pb_millis()); }
 
@@ -548,6 +549,10 @@ std::string device_page() {
   html += url_form_html(prov.url);
   html += panel_form_html();
   html += touch_form_html();
+  html += "<section class=\"card\"><h2>Sleep</h2>"
+          "<form method=\"post\" action=\"/sleep\">"
+          "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Sleep now</button></div>"
+          "</form><p class=\"hint\">Stops the web UI and enters deep sleep for the configured interval.</p></section>";
   html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
   html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
@@ -713,6 +718,19 @@ esp_err_t forget_wifi_handler(httpd_req_t *req) {
   return err;
 }
 
+esp_err_t sleep_now_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Sleeping",
+                                       "<p>The device is entering deep sleep now.</p>");
+  g_sleep_request.store(true);
+  ESP_LOGI(TAG, "deep sleep requested from device web UI");
+  return err;
+}
+
 esp_err_t redirect_handler(httpd_req_t *req) {
   note_http_activity();
   if (captive_active()) {
@@ -746,6 +764,7 @@ void web_start() {
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
   const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
   const httpd_uri_t touch_save_uri = {"/touch", HTTP_POST, save_touch_handler, nullptr};
+  const httpd_uri_t sleep_uri = {"/sleep", HTTP_POST, sleep_now_handler, nullptr};
   const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
   const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
   httpd_register_uri_handler(g_server, &root_uri);
@@ -753,6 +772,7 @@ void web_start() {
   httpd_register_uri_handler(g_server, &url_save_uri);
   httpd_register_uri_handler(g_server, &panel_save_uri);
   httpd_register_uri_handler(g_server, &touch_save_uri);
+  httpd_register_uri_handler(g_server, &sleep_uri);
   httpd_register_uri_handler(g_server, &forget_uri);
   httpd_register_uri_handler(g_server, &redirect_uri);
   ESP_LOGI(TAG, "device web UI on port 80");
@@ -768,3 +788,5 @@ void web_stop() {
 }
 
 uint32_t web_last_activity_ms() { return g_last_activity_ms.load(); }
+
+bool web_take_sleep_request() { return g_sleep_request.exchange(false); }

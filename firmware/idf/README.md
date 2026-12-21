@@ -440,6 +440,8 @@ device UI on the station network. Open `http://<device-ip>/`.
 - **Touch settings (Sticky and E1003 only):** Wake on touch saves `touch_wake`
   to NVS. It is off by default and takes effect at the next deep sleep. A
   `touch_wake` field in the device file overrides it on the next sync.
+- **Sleep:** Sleep now stops the web UI and enters deep sleep for the next
+  configured interval.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -530,8 +532,12 @@ URL change.
     queued in RTC memory and synced after a 150 ms settle.
 11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
     for the web UI. Any local input or web request keeps the device awake for
-    120 seconds after the last activity. Other wakes still wait for `listen_s`
-    and poll touch (Sticky and E1003), buttons and serial. The HTTP server stops
+    120 seconds after the last activity when no sync sets a listen window.
+    Other wakes wait for `listen_s` (20 seconds after input, 0 for a timer
+    wake), which overrides the local idle timeout, and poll touch (Sticky and
+    E1003), buttons and serial. A pending one-shot wake shortens `listen_s`;
+    the device then sleeps for the remaining wake delay. The device web UI has
+    a *Sleep now* button that forces the sleep path. The HTTP server stops
     before deep sleep. A battery device then puts the panel to sleep, holds the
     board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
     `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
