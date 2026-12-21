@@ -351,20 +351,28 @@ std::string panel_form_html() {
     return std::string();
   }
   const PanelSettings settings = display_panel_settings();
-  const bool otp = settings.lut_mode == PanelLutMode::Otp;
+  const bool gray4_otp = settings.gray4_lut_mode == PanelLutMode::Otp;
+  const bool mono_otp = settings.mono_lut_mode == PanelLutMode::Otp;
   return "<section class=\"card\"><h2>Display settings</h2>"
          "<form method=\"post\" action=\"/panel\">"
          "<label class=\"field\"><span class=\"field-label\">Invert colors</span>"
          "<span class=\"check\"><input type=\"checkbox\" name=\"invert\" value=\"1\"" +
          std::string(settings.invert_colors ? " checked" : "") +
          "><span>Flip the panel data polarity if the page renders as a negative.</span></span></label>"
-         "<label class=\"field\"><span class=\"field-label\">LUT mode</span>"
-         "<select name=\"lut\"><option value=\"custom\"" +
-         std::string(otp ? "" : " selected") +
-         ">Custom register LUT</option><option value=\"otp\"" +
-         std::string(otp ? " selected" : "") +
-         ">OTP grayscale waveform</option></select>"
-         "<span class=\"hint\">Use the bank that gives four even gray levels on this panel.</span></label>"
+         "<label class=\"field\"><span class=\"field-label\">Gray4 waveform</span>"
+         "<select name=\"gray4_lut\"><option value=\"register\"" +
+         std::string(gray4_otp ? "" : " selected") +
+         ">Register grayscale LUT</option><option value=\"otp\"" +
+         std::string(gray4_otp ? " selected" : "") +
+         ">Panel OTP grayscale</option></select>"
+         "<span class=\"hint\">Register loads the Seeed gray LUT into the controller. Panel OTP uses the internal panel waveform. Choose the set with four even gray levels.</span></label>"
+         "<label class=\"field\"><span class=\"field-label\">Mono waveform</span>"
+         "<select name=\"mono_lut\"><option value=\"register\"" +
+         std::string(mono_otp ? "" : " selected") +
+         ">Register binary LUT</option><option value=\"otp\"" +
+         std::string(mono_otp ? " selected" : "") +
+         ">Panel OTP waveform</option></select>"
+         "<span class=\"hint\">Register uses the shorter binary table for the 1-bit expose overlay. Partial updates use the panel OTP partial waveform.</span></label>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
          "</form><p class=\"hint\">Applies the settings and repaints the current page immediately.</p></section>";
 }
@@ -612,22 +620,26 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
   std::string invert_value;
   const bool invert = form_field(body, "invert", invert_value) && !invert_value.empty() &&
                       invert_value != "0";
-  std::string lut;
-  if (!form_field(body, "lut", lut) || (lut != "otp" && lut != "custom")) {
+  std::string gray4_lut;
+  std::string mono_lut;
+  if (!form_field(body, "gray4_lut", gray4_lut) || !form_field(body, "mono_lut", mono_lut) ||
+      (gray4_lut != "otp" && gray4_lut != "register") ||
+      (mono_lut != "otp" && mono_lut != "register")) {
     return send_html_page(req, "400 Bad Request", "Invalid display settings", "Invalid display settings",
-                          "<p>Choose a valid LUT mode.</p>");
+                          "<p>Choose valid Gray4 and mono waveforms.</p>");
   }
   PanelSettings settings;
   settings.invert_colors = invert;
-  settings.lut_mode = lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Custom;
+  settings.gray4_lut_mode = gray4_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Register;
+  settings.mono_lut_mode = mono_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Register;
   if (!display_save_panel_settings(settings)) {
     return send_save_failure(req, "Could not save display settings to NVS.");
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/");
   const esp_err_t err = httpd_resp_send(req, nullptr, 0);
-  ESP_LOGI(TAG, "device web UI saved display settings invert=%d lut=%s", settings.invert_colors ? 1 : 0,
-           lut.c_str());
+  ESP_LOGI(TAG, "device web UI saved display settings invert=%d gray4=%s mono=%s",
+           settings.invert_colors ? 1 : 0, gray4_lut.c_str(), mono_lut.c_str());
   return err;
 }
 

@@ -43,7 +43,8 @@ typedef struct seeed_epaper_panel_t {
     bool external_temperature_valid;
     float external_temperature_c;
     bool uc8179_invert_colors;
-    seeed_epaper_uc8179_lut_mode_t uc8179_lut_mode;
+    seeed_epaper_uc8179_lut_mode_t uc8179_gray4_lut_mode;
+    seeed_epaper_uc8179_lut_mode_t uc8179_mono_lut_mode;
     seeed_epaper_refresh_timing_t last_refresh_timing;
 } seeed_epaper_panel_t;
 

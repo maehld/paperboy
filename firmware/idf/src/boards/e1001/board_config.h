@@ -24,11 +24,12 @@ constexpr int BOARD_FRAME_STRIDE = BOARD_WIDTH / 4;
 // 800 * 480 pixels at 1 bpp for the full mono expose overlay (1 = white).
 constexpr int BOARD_MONO_BYTES = BOARD_WIDTH * BOARD_HEIGHT / 8;
 constexpr int BOARD_MONO_STRIDE = BOARD_WIDTH / 8;
-// The E1001 has no partial overlay refresh (ADR 0086); a partial request falls
-// back to a full mono refresh in the shared display layer.
-constexpr bool BOARD_PARTIAL_SUPPORTED = false;
+// The E1001 supports partial mono overlay updates on the UC8179; grayscale
+// pages remain full refresh only. A full mono refresh after 20 partials cleans
+// ghosting (ADR 0239).
+constexpr bool BOARD_PARTIAL_SUPPORTED = true;
 constexpr bool BOARD_PERSISTENT_FRAME_BUFFER = false;
-constexpr int BOARD_PARTIAL_LIMIT = 0;
+constexpr int BOARD_PARTIAL_LIMIT = 20;
 // Response buffer for one QOI page, overlay or patch (ADR 0088).
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;
 static_assert(BOARD_FRAME_BYTES == 96000, "E1001 gray4 buffer must be 96000 bytes");

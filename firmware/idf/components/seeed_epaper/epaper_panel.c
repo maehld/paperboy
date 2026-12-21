@@ -1292,20 +1292,29 @@ esp_err_t seeed_epaper_panel_clear_external_temperature(seeed_epaper_panel_handl
 
 esp_err_t seeed_epaper_panel_set_uc8179_options(seeed_epaper_panel_handle_t panel,
                                                 bool invert_colors,
-                                                seeed_epaper_uc8179_lut_mode_t lut_mode)
+                                                seeed_epaper_uc8179_lut_mode_t gray4_lut_mode,
+                                                seeed_epaper_uc8179_lut_mode_t mono_lut_mode)
 {
     ESP_RETURN_ON_FALSE(panel != NULL, ESP_ERR_INVALID_ARG, TAG, "panel is null");
-    ESP_RETURN_ON_FALSE(lut_mode == SEEED_EPAPER_UC8179_LUT_CUSTOM ||
-                            lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
+    ESP_RETURN_ON_FALSE(gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_REGISTER ||
+                            gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
                         ESP_ERR_INVALID_ARG,
                         TAG,
-                        "invalid UC8179 LUT mode");
+                        "invalid UC8179 gray4 LUT mode");
+    ESP_RETURN_ON_FALSE(mono_lut_mode == SEEED_EPAPER_UC8179_LUT_REGISTER ||
+                            mono_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
+                        ESP_ERR_INVALID_ARG,
+                        TAG,
+                        "invalid UC8179 mono LUT mode");
     const bool changed =
-        panel->uc8179_invert_colors != invert_colors || panel->uc8179_lut_mode != lut_mode;
+        panel->uc8179_invert_colors != invert_colors ||
+        panel->uc8179_gray4_lut_mode != gray4_lut_mode ||
+        panel->uc8179_mono_lut_mode != mono_lut_mode;
     panel->uc8179_invert_colors = invert_colors;
-    panel->uc8179_lut_mode = lut_mode;
+    panel->uc8179_gray4_lut_mode = gray4_lut_mode;
+    panel->uc8179_mono_lut_mode = mono_lut_mode;
     if (changed && panel->model == SEEED_EPAPER_PANEL_UC8179) {
-        // Polarity changes the written planes; LUT mode changes the init path.
+        // Polarity changes the written planes; LUT modes change the init path.
         // Force the next prepare to initialize the controller again.
         mark_panel_needs_reinit(panel);
     }

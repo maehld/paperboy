@@ -1,5 +1,5 @@
 // Seeed reTerminal E1001 panel backend: GDEY075T7 (UC8179) 800x480 gray4 and
-// full mono refresh through the vendored MIT seeed_epaper component.
+// full/partial mono overlay refresh through the vendored seeed_epaper component.
 #if defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
 #include "panel.h"
 
@@ -24,7 +24,7 @@ bool g_temperature_valid = false;
 PanelSettings g_settings;
 
 seeed_epaper_uc8179_lut_mode_t driver_lut_mode(PanelLutMode mode) {
-  return mode == PanelLutMode::Otp ? SEEED_EPAPER_UC8179_LUT_OTP : SEEED_EPAPER_UC8179_LUT_CUSTOM;
+  return mode == PanelLutMode::Otp ? SEEED_EPAPER_UC8179_LUT_OTP : SEEED_EPAPER_UC8179_LUT_REGISTER;
 }
 
 }  // namespace
@@ -89,14 +89,17 @@ bool panel_init() {
     ESP_LOGE(TAG, "UC8179 panel init failed: %s", esp_err_to_name(err));
     return false;
   }
-  err = seeed_epaper_panel_set_uc8179_options(g_panel, g_settings.invert_colors,
-                                              driver_lut_mode(g_settings.lut_mode));
+  err = seeed_epaper_panel_set_uc8179_options(
+      g_panel, g_settings.invert_colors, driver_lut_mode(g_settings.gray4_lut_mode),
+      driver_lut_mode(g_settings.mono_lut_mode));
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "UC8179 panel settings failed: %s", esp_err_to_name(err));
     return false;
   }
-  ESP_LOGI(TAG, "UC8179 settings: invert=%d lut=%s", g_settings.invert_colors ? 1 : 0,
-           g_settings.lut_mode == PanelLutMode::Otp ? "otp" : "custom");
+  ESP_LOGI(TAG, "UC8179 settings: invert=%d gray4_lut=%s mono_lut=%s",
+           g_settings.invert_colors ? 1 : 0,
+           g_settings.gray4_lut_mode == PanelLutMode::Otp ? "otp" : "register",
+           g_settings.mono_lut_mode == PanelLutMode::Otp ? "otp" : "register");
   // The vendored component configures BUSY as a floating input. The E1001
   // board pulls GPIO13 up so the active-low BUSY signal idles high. The
   // component sets input mode again at reset, so enable the pull-up here
@@ -164,11 +167,22 @@ bool panel_paint_mono_full(const uint8_t *fb) {
   return true;
 }
 
-bool panel_paint_mono_partial(const uint8_t *, int, int, int, int, int) {
-  // The E1001 advertises no partial capability; grayscale and mono updates are
-  // full refresh only (ADR 0086).
-  ESP_LOGW(TAG, "partial mono refresh is not supported on the E1001");
-  return false;
+bool panel_paint_mono_partial(const uint8_t *crop, int row_bytes, int x, int y, int width, int height) {
+  if (g_panel == nullptr || crop == nullptr || row_bytes <= 0 || x < 0 || y < 0 || width <= 0 ||
+      height <= 0 || x + width > BOARD_WIDTH || y + height > BOARD_HEIGHT) {
+    ESP_LOGW(TAG, "invalid partial mono refresh rectangle");
+    return false;
+  }
+  const seeed_epaper_area_t area {static_cast<uint16_t>(x), static_cast<uint16_t>(y),
+                                  static_cast<uint16_t>(width), static_cast<uint16_t>(height)};
+  const esp_err_t err = seeed_epaper_panel_refresh_area(
+      g_panel, &area, crop, static_cast<size_t>(row_bytes), SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
+      SEEED_EPAPER_REFRESH_PARTIAL);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "partial mono panel refresh failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  return true;
 }
 
 bool panel_has_settings() { return true; }
@@ -179,7 +193,8 @@ bool panel_apply_settings(const PanelSettings &settings) {
   if (g_panel == nullptr) {
     return true;
   }
-  return seeed_epaper_panel_set_uc8179_options(g_panel, settings.invert_colors,
-                                               driver_lut_mode(settings.lut_mode)) == ESP_OK;
+  return seeed_epaper_panel_set_uc8179_options(
+             g_panel, settings.invert_colors, driver_lut_mode(settings.gray4_lut_mode),
+             driver_lut_mode(settings.mono_lut_mode)) == ESP_OK;
 }
 #endif  // PAPERBOY_BOARD_E1001
