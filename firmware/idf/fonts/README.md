@@ -11,7 +11,9 @@ The rasterized glyphs are generated into C++ headers by
 
 The onboarding fonts carry only the glyphs their screens use: the wordmark,
 version characters, hotspot characters, URL characters, MAC characters, the
-pairing alphabet, the title characters and uppercase labels. The setup text
+pairing alphabet, the title characters and uppercase labels. The 36 px value
+face carries the hotspot and URL characters because the Wi-Fi screen draws both
+values with it. The setup text
 screen and the instruction body keep the full printable ASCII set.
 
 Run the generator from the repository root:
