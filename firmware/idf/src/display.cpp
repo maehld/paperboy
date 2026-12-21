@@ -13,8 +13,13 @@
 
 #include "board.h"
 #include "font5x7.h"
+#if PAPERBOY_BOARD_E1003
+#include "font_go_mono_bold_e1003.h"
+#include "font_inter_medium_e1003.h"
+#else
 #include "font_go_mono_bold.h"
 #include "font_inter_medium.h"
+#endif
 #include "panel.h"
 #include "panel_settings.h"
 #include "proto.h"
@@ -24,6 +29,11 @@
 namespace {
 
 constexpr const char *TAG = "display";
+
+// Status-screen lengths from the 800 x 480 reference scaled by the board.
+constexpr int ui_px(int base) {
+  return (base * BOARD_UI_SCALE_NUM + BOARD_UI_SCALE_DEN / 2) / BOARD_UI_SCALE_DEN;
+}
 
 uint8_t *g_panel_buf = nullptr;
 uint8_t *g_work_buf = nullptr;
@@ -361,7 +371,7 @@ void draw_wrapped_font_text(uint8_t *buf, const PbFont &font, int x, int top, in
       y += line_height;
     } else {
       while (!line.empty()) {
-        if (y + font.ascent > BOARD_HEIGHT - 4) {
+        if (y + font.ascent > BOARD_HEIGHT - ui_px(4)) {
           return;
         }
         int used = 0;
@@ -747,9 +757,9 @@ bool display_show_splash() {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  const int y = (BOARD_HEIGHT - 200) / 2;
-  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, 132, pb_font_wordmark_large);
-  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + 195,
+  const int y = (BOARD_HEIGHT - ui_px(200)) / 2;
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, ui_px(132), pb_font_wordmark_large);
+  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + ui_px(195),
                      std::string("v") + PAPERBOY_FW_VERSION);
   return paint_status_screen();
 }
@@ -759,10 +769,11 @@ bool display_show_setup(const std::string &text) {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, 16, 56, pb_font_wordmark_small);
-  draw_font_right(g_work_buf, pb_font_version_small, BOARD_WIDTH - 24, 48,
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, ui_px(16), ui_px(56), pb_font_wordmark_small);
+  draw_font_right(g_work_buf, pb_font_version_small, BOARD_WIDTH - ui_px(24), ui_px(48),
                   std::string("v") + PAPERBOY_FW_VERSION);
-  draw_wrapped_font_text(g_work_buf, pb_font_setup, 24, 96, BOARD_WIDTH - 48, 32, text);
+  draw_wrapped_font_text(g_work_buf, pb_font_setup, ui_px(24), ui_px(96),
+                         BOARD_WIDTH - 2 * ui_px(24), ui_px(32), text);
   return paint_status_screen();
 }
 
@@ -771,14 +782,14 @@ bool display_show_update(const std::string &version) {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  const int y = (BOARD_HEIGHT - 280) / 2;
-  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, 132, pb_font_wordmark_large);
-  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + 195,
+  const int y = (BOARD_HEIGHT - ui_px(280)) / 2;
+  draw_logo_lockup(g_work_buf, BOARD_WIDTH / 2, y, ui_px(132), pb_font_wordmark_large);
+  draw_font_centered(g_work_buf, pb_font_version_large, BOARD_WIDTH / 2, y + ui_px(195),
                      std::string("v") + version);
-  draw_font_centered(g_work_buf, pb_font_setup, BOARD_WIDTH / 2, y + 235 + pb_font_setup.ascent,
-                     "Installing update...");
   draw_font_centered(g_work_buf, pb_font_setup, BOARD_WIDTH / 2,
-                     y + 235 + pb_font_setup.ascent + 32, "Do not power off");
+                     y + ui_px(235) + pb_font_setup.ascent, "Installing update...");
+  draw_font_centered(g_work_buf, pb_font_setup, BOARD_WIDTH / 2,
+                     y + ui_px(235) + pb_font_setup.ascent + ui_px(32), "Do not power off");
   return paint_status_screen();
 }
 

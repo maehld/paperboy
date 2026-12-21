@@ -37,9 +37,17 @@ INTER_CACHE = Path.home() / ".cache" / "paperboy" / "Inter-4.001.ttf"
 INTER_SIZE = 24
 INTER_WEIGHT = 500
 INTER_OPSZ = 24
+# The E1003 status screens use the 800 x 480 layout scaled by 2.5, matching
+# its diagonal pixel count (BOARD_UI_SCALE_NUM / DEN in board_config.h).
+E1003_SCALE_NUM = 5
+E1003_SCALE_DEN = 2
 
 VERSION_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-"
 WORDMARK = "paperboy"
+
+
+def scaled(size: int, num: int, den: int) -> int:
+    return (size * num + den // 2) // den
 
 
 def go_mono_bold() -> Path:
@@ -109,7 +117,7 @@ def pack_glyph(face: freetype.Face, ch: str) -> dict:
     left = int(glyph.bitmap_left)
     top = int(glyph.bitmap_top)
     advance = int(round(glyph.advance.x / 64.0))
-    if not (-128 <= left <= 127 and -128 <= top <= 127 and 0 <= advance <= 255):
+    if not (-32768 <= left <= 32767 and -32768 <= top <= 32767 and 0 <= advance <= 65535):
         raise SystemExit(f"glyph {ch!r} metrics out of range: {left}, {top}, {advance}")
     row_bytes = (width + 3) // 4
     data = bytearray(row_bytes * height)
@@ -195,32 +203,57 @@ def write_header(path: Path, comment: str, include: bool, fonts: list[tuple[str,
 def main() -> int:
     mono = go_mono_bold()
     inter = inter_medium()
+    go_mono_fonts = [
+        ("pb_font_wordmark_large", mono, 84, None, WORDMARK),
+        ("pb_font_wordmark_small", mono, 36, None, WORDMARK),
+        ("pb_font_version_large", mono, 40, None, VERSION_CHARS),
+        ("pb_font_version_small", mono, 28, None, VERSION_CHARS),
+    ]
+    inter_fonts = [
+        (
+            "pb_font_setup",
+            inter,
+            INTER_SIZE,
+            [float(INTER_OPSZ), float(INTER_WEIGHT)],
+            "".join(chr(code) for code in range(32, 127)),
+        ),
+    ]
+
+    def scaled_fonts(fonts):
+        return [
+            (symbol, path, scaled(size, E1003_SCALE_NUM, E1003_SCALE_DEN), variations, chars)
+            for symbol, path, size, variations, chars in fonts
+        ]
+
     write_header(
         IDF_CORE / "font_go_mono_bold.h",
         "// Go Mono Bold glyphs of the Paperboy lockup and firmware version (ADR 0098).\n"
         "// Licence: firmware/idf/fonts/Go-Fonts-LICENSE.",
         True,
-        [
-            ("pb_font_wordmark_large", mono, 84, None, WORDMARK),
-            ("pb_font_wordmark_small", mono, 36, None, WORDMARK),
-            ("pb_font_version_large", mono, 40, None, VERSION_CHARS),
-            ("pb_font_version_small", mono, 28, None, VERSION_CHARS),
-        ],
+        go_mono_fonts,
+    )
+    write_header(
+        IDF_CORE / "font_go_mono_bold_e1003.h",
+        "// Go Mono Bold glyphs of the Paperboy lockup and firmware version (ADR 0098),\n"
+        "// scaled 2.5x for the E1003 status screens.\n"
+        "// Licence: firmware/idf/fonts/Go-Fonts-LICENSE.",
+        True,
+        scaled_fonts(go_mono_fonts),
     )
     write_header(
         IDF_CORE / "font_inter_medium.h",
         "// Inter Medium setup instructions at 24 px (ADR 0098).\n"
         "// Licence: firmware/idf/fonts/Inter-OFL.txt.",
         True,
-        [
-            (
-                "pb_font_setup",
-                inter,
-                INTER_SIZE,
-                [float(INTER_OPSZ), float(INTER_WEIGHT)],
-                "".join(chr(code) for code in range(32, 127)),
-            ),
-        ],
+        inter_fonts,
+    )
+    write_header(
+        IDF_CORE / "font_inter_medium_e1003.h",
+        "// Inter Medium setup instructions at 60 px (ADR 0098), scaled 2.5x for\n"
+        "// the E1003 status screens.\n"
+        "// Licence: firmware/idf/fonts/Inter-OFL.txt.",
+        True,
+        scaled_fonts(inter_fonts),
     )
     return 0
 

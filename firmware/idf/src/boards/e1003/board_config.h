@@ -14,6 +14,10 @@
 // Panel geometry and the mounting used for the compiled screens.
 constexpr int BOARD_WIDTH = 1872;
 constexpr int BOARD_HEIGHT = 1404;
+// The E1003 panel has 2.5x the diagonal pixels of the 800 x 480 reference, so
+// its status-screen geometry and generated fonts scale 2.5x (ADR 0098).
+constexpr int BOARD_UI_SCALE_NUM = 5;
+constexpr int BOARD_UI_SCALE_DEN = 2;
 constexpr int BOARD_GRAY_LEVELS = 16;
 constexpr uint8_t BOARD_WHITE_LEVEL = 15;
 constexpr int BOARD_COMPILED_ROTATION = 0;

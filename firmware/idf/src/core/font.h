@@ -10,9 +10,9 @@ struct PbFontGlyph {
   uint8_t code;
   uint8_t width;
   uint8_t height;
-  int8_t left;
-  int8_t top;
-  uint8_t advance;
+  int16_t left;
+  int16_t top;
+  uint16_t advance;
   uint32_t offset;
 };
 
