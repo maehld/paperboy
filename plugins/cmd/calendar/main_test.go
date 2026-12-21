@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -399,15 +401,93 @@ func TestICSLink(t *testing.T) {
 			vevent("UID:f", "SUMMARY:Feiertag", "DTSTART;VALUE=DATE:20261105")+"END:VCALENDAR\r\n")
 	}))
 	defer srv.Close()
-	o := options{ics: []string{srv.URL + "/cal.ics?token=secret"}, days: 2, maxEvents: 10, language: "en", location: berlin}
+	o := options{ics: []icsSource{{URL: srv.URL + "/cal.ics?token=secret"}}, days: 2, maxEvents: 10, language: "en", location: berlin}
 	b, _, err := collect(context.Background(), o, newClient("", ""), time.Date(2026, 11, 5, 8, 0, 0, 0, berlin))
 	if err != nil || len(b.Events) != 1 || b.Events[0].Calendar != "Feiertage" {
 		t.Fatalf("%+v %v", b, err)
 	}
-	o.ics = []string{srv.URL + "/cal.ics?token=nope"}
+	o.ics = []icsSource{{Name: "Eigener Name", URL: srv.URL + "/cal.ics?token=secret"}}
+	b, _, err = collect(context.Background(), o, newClient("", ""), time.Date(2026, 11, 5, 8, 0, 0, 0, berlin))
+	if err != nil || len(b.Events) != 1 || b.Events[0].Calendar != "Eigener Name" || !reflect.DeepEqual(b.Calendars, []string{"Eigener Name"}) {
+		t.Fatalf("named link: %+v %v", b, err)
+	}
+	o.ics = []icsSource{{URL: srv.URL + "/cal.ics?token=nope"}}
 	_, _, err = collect(context.Background(), o, newClient("", ""), time.Now())
 	if err == nil || strings.Contains(err.Error(), "nope") {
 		t.Fatalf("error must not leak the link: %v", err)
+	}
+}
+
+func TestICSFileNamed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "plan.ics")
+	data := "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Feed\r\n" +
+		vevent("UID:f", "SUMMARY:Feiertag", "DTSTART;VALUE=DATE:20261105") + "END:VCALENDAR\r\n"
+	if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := options{icsFiles: []icsSource{{Name: "Dienstplan", File: file}}, days: 2, maxEvents: 10, language: "en", location: berlin}
+	b, _, err := collect(context.Background(), o, newClient("", ""), time.Date(2026, 11, 5, 8, 0, 0, 0, berlin))
+	if err != nil || len(b.Events) != 1 || b.Events[0].Calendar != "Dienstplan" || !reflect.DeepEqual(b.Calendars, []string{"Dienstplan"}) {
+		t.Fatalf("named file: %+v %v", b, err)
+	}
+	// A plain path keeps the feed's X-WR-CALNAME.
+	o.icsFiles = []icsSource{{File: file}}
+	b, _, err = collect(context.Background(), o, newClient("", ""), time.Date(2026, 11, 5, 8, 0, 0, 0, berlin))
+	if err != nil || len(b.Events) != 1 || b.Events[0].Calendar != "Feed" {
+		t.Fatalf("plain file: %+v %v", b, err)
+	}
+}
+
+func TestParseICSSources(t *testing.T) {
+	list, err := parseICSSources([]any{
+		" https://example.org/a.ics ",
+		map[string]any{"name": " Feiertage ", "url": "https://example.org/b.ics"},
+		map[string]any{"url": "https://example.org/c.ics"},
+	}, "ics", "url", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []icsSource{
+		{URL: "https://example.org/a.ics"},
+		{Name: "Feiertage", URL: "https://example.org/b.ics"},
+		{URL: "https://example.org/c.ics"},
+	}
+	if !reflect.DeepEqual(list, want) {
+		t.Fatalf("list = %+v, want %+v", list, want)
+	}
+	if got, err := parseICSSources(nil, "ics", "url", map[string]bool{}); err != nil || len(got) != 0 {
+		t.Fatalf("nil = %+v, %v", got, err)
+	}
+	if got, err := parseICSSources("https://example.org/a.ics", "ics", "url", map[string]bool{}); err != nil ||
+		len(got) != 1 || got[0].URL != "https://example.org/a.ics" {
+		t.Fatalf("single string = %+v, %v", got, err)
+	}
+	bad := []struct {
+		name  string
+		raw   any
+		key   string
+		field string
+		want  string
+	}{
+		{"unknown key", []any{map[string]any{"name": "x", "url": "https://x", "typo": true}}, "ics", "url", `unknown key "typo"`},
+		{"missing url", []any{map[string]any{"name": "x"}}, "ics", "url", "url is required"},
+		{"empty url", []any{" "}, "ics", "url", "url is required"},
+		{"empty file", []any{map[string]any{"name": "x", "file": " "}}, "ics_files", "file", "file is required"},
+		{"wrong type", []any{42}, "ics", "url", "expected a string or {name, url} entry"},
+		{"not a list", map[string]any{"url": "https://x"}, "ics", "url", "expected a list"},
+	}
+	for _, c := range bad {
+		_, err := parseICSSources(c.raw, c.key, c.field, map[string]bool{})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", c.name, err, c.want)
+		}
+	}
+	seen := map[string]bool{}
+	if _, err := parseICSSources([]any{map[string]any{"name": "Feiertage", "url": "https://x"}}, "ics", "url", seen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseICSSources([]any{map[string]any{"name": "feiertage", "file": "/x"}}, "ics_files", "file", seen); err == nil || !strings.Contains(err.Error(), "used twice") {
+		t.Fatalf("duplicate name: %v", err)
 	}
 }
 

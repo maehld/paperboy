@@ -33,13 +33,21 @@ Di ganztägig Clara S
 | `carddav` | CardDAV server for contact birthdays, e.g. `https://contacts.icloud.com`; uses the same `user` and `password` |
 | `calendars` | CalDAV calendar names; default all. An unknown name fails and lists the available ones |
 | `birthday_calendars` | Calendars whose yearly events are birthdays; see below. An unknown name fails like `calendars` |
-| `ics` | Links; `webcal://` works |
-| `ics_files` | Local iCalendar files |
+| `ics` | Links; `webcal://` works. An entry is a URL or `{name, url}` |
+| `ics_files` | Local iCalendar files. An entry is a path or `{name, file}` |
 | `days` | Default 14 |
 | `max_events` | Maximum number of events |
 | `refresh` | Default `15m` |
 
 **Demand:** Paperboy names the next moment a display needs the calendars and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display shows costs no request.
+
+A link or file takes its name from `X-WR-CALNAME`, or else the host or path. The `name` of a `{name, url}` or `{name, file}` entry replaces that name. The calendar list and the `calendars` filter then select a feed without the property. A duplicate name is an error.
+
+```yaml
+      ics:
+        - https://example.org/calendar.ics
+        - {name: Feiertage, url: "https://example.org/feiertage-by.ics"}
+```
 
 `calendars` filters at load time and applies to every display. Each widget can narrow the loaded set further with its own `calendars` argument; an empty list shows all loaded calendars. The editors offer the loaded names as check boxes, and an unknown name is an error that lists the available calendars. Before the first successful load the configured names are offered instead; if those are empty too, the editors keep a comma-separated text field.
 

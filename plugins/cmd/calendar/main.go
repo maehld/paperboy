@@ -34,6 +34,15 @@ import (
 // requestTimeout bounds one reading of all calendars.
 const requestTimeout = 50 * time.Second
 
+// icsSource is one configured iCalendar source: a link or a local file. An
+// explicit name replaces the feed's X-WR-CALNAME and the fallback the source
+// would get otherwise.
+type icsSource struct {
+	Name string
+	URL  string
+	File string
+}
+
 type options struct {
 	caldav    string
 	carddav   string
@@ -41,12 +50,12 @@ type options struct {
 	password  string
 	calendars []string
 	birthdays []string
-	ics       []string
+	ics       []icsSource
 	days      int
 	maxEvents int
 	language  string
 	location  *time.Location
-	icsFiles  []string
+	icsFiles  []icsSource
 	refresh   time.Duration
 }
 
@@ -62,8 +71,8 @@ var configKeys = map[string]plugin.Arg{
 	"password":           {Type: "string", Description: "CalDAV or CardDAV password; use ${VAR} to read it from the environment"},
 	"calendars":          {Type: "list", Description: "CalDAV calendars to include by name; default all"},
 	"birthday_calendars": {Type: "list", Description: "calendars whose yearly events are birthdays; their titles carry the age"},
-	"ics":                {Type: "list", Description: "iCalendar URLs (https:// or webcal://)"},
-	"ics_files":          {Type: "list", Description: "local iCalendar files"},
+	"ics":                {Type: "list", Description: "iCalendar URLs (https:// or webcal://) as strings or {name, url} entries"},
+	"ics_files":          {Type: "list", Description: "local iCalendar files as strings or {name, file} entries"},
 	"days":               {Type: "int", Default: 14, Description: "days from today the agenda covers"},
 	"max_events":         {Type: "int", Default: 200},
 	"refresh":            {Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
@@ -81,8 +90,17 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 	o.password = cfg.String("password", "")
 	o.calendars = cfg.Strings("calendars")
 	o.birthdays = cfg.Strings("birthday_calendars")
-	o.ics = cfg.Strings("ics")
-	o.icsFiles = cfg.Strings("ics_files")
+	seen := map[string]bool{}
+	ics, err := parseICSSources(cfg["ics"], "ics", "url", seen)
+	if err != nil {
+		return o, err
+	}
+	o.ics = ics
+	icsFiles, err := parseICSSources(cfg["ics_files"], "ics_files", "file", seen)
+	if err != nil {
+		return o, err
+	}
+	o.icsFiles = icsFiles
 	o.days = cfg.Int("days", 14)
 	o.maxEvents = cfg.Int("max_events", 200)
 	refresh, err := cfg.Duration("refresh", 15*time.Minute)
@@ -110,6 +128,68 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 		return o, errors.New("refresh must be at least 1m")
 	}
 	return o, nil
+}
+
+// parseICSSources reads one iCalendar source list. An entry is a plain URL or
+// file, or a {name, url}/{name, file} map with an explicit calendar name that
+// wins over the feed's X-WR-CALNAME. The same name may appear only once across
+// both lists, because the calendar filter matches it case-insensitively.
+func parseICSSources(raw any, key, field string, seen map[string]bool) ([]icsSource, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var list []any
+	switch v := raw.(type) {
+	case string:
+		list = []any{v}
+	case []any:
+		list = v
+	default:
+		return nil, fmt.Errorf("%s: expected a list of strings or {name, %s} entries", key, field)
+	}
+	out := make([]icsSource, 0, len(list))
+	for i, item := range list {
+		var value string
+		var spec icsSource
+		switch v := item.(type) {
+		case string:
+			value = strings.TrimSpace(v)
+		case map[string]any:
+			unknown := ""
+			for k := range v {
+				if k != "name" && k != field {
+					unknown = k
+					break
+				}
+			}
+			if unknown != "" {
+				return nil, fmt.Errorf("%s[%d]: unknown key %q", key, i, unknown)
+			}
+			spec.Name, _ = v["name"].(string)
+			spec.Name = strings.TrimSpace(spec.Name)
+			value, _ = v[field].(string)
+			value = strings.TrimSpace(value)
+		default:
+			return nil, fmt.Errorf("%s[%d]: expected a string or {name, %s} entry", key, i, field)
+		}
+		if value == "" {
+			return nil, fmt.Errorf("%s[%d]: %s is required", key, i, field)
+		}
+		if field == "url" {
+			spec.URL = value
+		} else {
+			spec.File = value
+		}
+		if spec.Name != "" {
+			name := strings.ToLower(spec.Name)
+			if seen[name] {
+				return nil, fmt.Errorf("%s[%d]: the name %q is used twice", key, i, spec.Name)
+			}
+			seen[name] = true
+		}
+		out = append(out, spec)
+	}
+	return out, nil
 }
 
 // collect reads all sources and builds the branch.
@@ -171,8 +251,8 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		names = append(names, source)
 		all = append(all, birthdayOccurrences(birthdays, source, from, to, o.location)...)
 	}
-	for _, link := range o.ics {
-		raw, err := c.fetchICS(ctx, link)
+	for _, src := range o.ics {
+		raw, err := c.fetchICS(ctx, src.URL)
 		if err != nil {
 			return branch{}, nil, fmt.Errorf("iCalendar link: %w", err)
 		}
@@ -180,23 +260,29 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		if err != nil {
 			return branch{}, nil, fmt.Errorf("iCalendar link: %w", err)
 		}
-		name := calendarName(roots, link)
+		name := src.Name
+		if name == "" {
+			name = calendarName(roots, src.URL)
+		}
 		names = append(names, name)
 		occ, warn := occurrences(roots, name, z, from, to)
 		markBirthdays(occ, o.birthdays)
 		all = append(all, occ...)
 		warnings = append(warnings, prefix(name, warn)...)
 	}
-	for _, file := range o.icsFiles {
-		raw, err := os.ReadFile(file)
+	for _, src := range o.icsFiles {
+		raw, err := os.ReadFile(src.File)
 		if err != nil {
 			return branch{}, nil, err
 		}
 		roots, err := parseICS(raw)
 		if err != nil {
-			return branch{}, nil, fmt.Errorf("%s: %w", file, err)
+			return branch{}, nil, fmt.Errorf("%s: %w", src.File, err)
 		}
-		name := calendarName(roots, file)
+		name := src.Name
+		if name == "" {
+			name = calendarName(roots, src.File)
+		}
 		names = append(names, name)
 		occ, warn := occurrences(roots, name, z, from, to)
 		markBirthdays(occ, o.birthdays)
