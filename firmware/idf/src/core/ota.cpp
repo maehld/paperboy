@@ -26,6 +26,10 @@ namespace {
 
 constexpr const char *TAG = "ota";
 
+// The download chunk lives in BSS instead of the main task stack (the Ed25519
+// manifest verification already needs a deep chain; see sdkconfig.defaults).
+uint8_t g_ota_download_chunk[2048];
+
 std::string lower_hex(const unsigned char *data, size_t len) {
   static const char *digits = "0123456789abcdef";
   std::string out;
@@ -191,11 +195,11 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     return fail_update(version, "HTTP " + std::to_string(status));
   }
 
-  uint8_t buffer[2048];
   bool failed = false;
   size_t total = 0;
   for (;;) {
-    const int n = esp_http_client_read(client, reinterpret_cast<char *>(buffer), sizeof(buffer));
+    const int n = esp_http_client_read(client, reinterpret_cast<char *>(g_ota_download_chunk),
+                                       sizeof(g_ota_download_chunk));
     if (n < 0) {
       failed = true;
       break;
@@ -203,12 +207,12 @@ bool ota_install(const std::string &base_url, const std::string &version, const 
     if (n == 0) {
       break;
     }
-    if (mbedtls_md5_update(&md5, buffer, static_cast<size_t>(n)) != 0 ||
-        mbedtls_sha256_update(&sha, buffer, static_cast<size_t>(n)) != 0) {
+    if (mbedtls_md5_update(&md5, g_ota_download_chunk, static_cast<size_t>(n)) != 0 ||
+        mbedtls_sha256_update(&sha, g_ota_download_chunk, static_cast<size_t>(n)) != 0) {
       failed = true;
       break;
     }
-    const esp_err_t write_err = esp_ota_write(handle, buffer, static_cast<size_t>(n));
+    const esp_err_t write_err = esp_ota_write(handle, g_ota_download_chunk, static_cast<size_t>(n));
     if (write_err != ESP_OK) {
       ESP_LOGE(TAG, "esp_ota_write failed: %s", esp_err_to_name(write_err));
       failed = true;
