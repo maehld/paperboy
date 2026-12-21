@@ -9,6 +9,7 @@
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -171,10 +172,37 @@ void poll_web_activity() {
   }
 }
 
-void poll_web_sleep() {
+[[noreturn]] void restart_device(bool factory_reset) {
+  web_stop();
+  if (factory_reset) {
+    if (!provision_factory_reset(false)) {
+      ESP_LOGW(TAG, "factory reset could not clear NVS");
+    }
+    pb_clear_rtc_state();
+  }
+  display_sleep();
+  fflush(stdout);
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_restart();
+}
+
+void poll_web_actions() {
+  if (web_take_signal_request()) {
+    ESP_LOGI(TAG, "signal requested from device web UI");
+    board_beep();
+    board_blink();
+  }
+  if (web_take_reset_request()) {
+    ESP_LOGI(TAG, "factory reset requested from device web UI");
+    restart_device(true);
+  }
+  if (web_take_restart_request()) {
+    ESP_LOGI(TAG, "restart requested from device web UI");
+    restart_device(false);
+  }
   if (web_take_sleep_request()) {
     g_manual_sleep = true;
-    ESP_LOGI(TAG, "deep sleep requested from the device web UI");
+    ESP_LOGI(TAG, "deep sleep requested from device web UI");
   }
 }
 
@@ -444,6 +472,7 @@ bool wait_setup_slice(uint32_t ms) {
       return true;
     }
     poll_web_activity();
+    poll_web_actions();
     const uint32_t elapsed = pb_millis() - start;
     const uint32_t left = elapsed < ms ? ms - elapsed : 0;
     vTaskDelay(pdMS_TO_TICKS(left < 20 ? left : 20));
@@ -985,7 +1014,7 @@ WaitOutcome wait_window(uint32_t ms, bool check_wifi, bool extend_activity = tru
       return WaitOutcome::Restart;
     }
     poll_web_activity();
-    poll_web_sleep();
+    poll_web_actions();
     if (g_manual_sleep) {
       return WaitOutcome::Sleep;
     }
@@ -1036,7 +1065,7 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
   for (;;) {
     poll_provision_activity();
     poll_web_activity();
-    poll_web_sleep();
+    poll_web_actions();
     handle_panel_settings_repaint();
     if (poll_provision()) {
       return WaitOutcome::Restart;
@@ -1060,7 +1089,7 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
     // before the panel and radio enter deep sleep.
     poll_provision_activity();
     poll_web_activity();
-    poll_web_sleep();
+    poll_web_actions();
     if (poll_provision()) {
       web_start();
       return WaitOutcome::Restart;
@@ -1184,6 +1213,7 @@ bool wait_for_provision_change(uint32_t ms, const Provision &prov, const std::st
       return true;
     }
     poll_web_activity();
+    poll_web_actions();
     const Provision cur = provision_get();
     if (cur.wifi_ssid != prov.wifi_ssid || cur.wifi_pass != prov.wifi_pass || pb_base(cur.url) != base) {
       return true;
@@ -1220,6 +1250,7 @@ void app_run_text(bool display_ok) {
       g_setup_fast_start = pb_millis();
     }
     poll_web_activity();
+    poll_web_actions();
     Provision prov = provision_get();
     std::string base = pb_base(prov.url);
 
@@ -1249,6 +1280,7 @@ void app_run_text(bool display_ok) {
       show_diagnostic(setup_text("", prov, base, mac));
       while (!wait_setup_slice(1000)) {
         poll_web_activity();
+        poll_web_actions();
         const Provision cur = provision_get();
         const std::string cur_base = pb_base(cur.url);
         if (!cur.wifi_ssid.empty() && !cur_base.empty()) {
@@ -1334,6 +1366,7 @@ void app_run_text(bool display_ok) {
         break;
       }
       poll_web_activity();
+      poll_web_actions();
       if (!net_connected()) {
         pb_note_for_next_wake("Wi-Fi connection lost");
         ESP_LOGW(TAG, "Wi-Fi connection lost");
@@ -1523,7 +1556,7 @@ void app_run() {
   for (;;) {
     const bool provision_changed = poll_provision();
     poll_web_activity();
-    poll_web_sleep();
+    poll_web_actions();
     if (g_manual_sleep) {
       sleep_device(pb_sleep_seconds());
       continue;

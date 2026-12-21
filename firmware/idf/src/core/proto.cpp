@@ -248,6 +248,15 @@ void pb_init() {
   pb_rtc_magic = PB_RTC_MAGIC;
 }
 
+void pb_clear_rtc_state() {
+  PbLock lock;
+  std::memset(&pb_rtc, 0, sizeof(pb_rtc));
+  pb_rtc_magic = 0;
+  s_rotation = 0;
+  s_time_last = 0;
+  s_pair_code[0] = 0;
+}
+
 bool pb_nvs_ok() { return s_nvs_ok; }
 uint32_t pb_session() { return pb_rtc.session; }
 

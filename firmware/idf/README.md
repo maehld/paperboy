@@ -492,15 +492,16 @@ device UI on the station network. Open `http://<device-ip>/`.
   or `otp`) and Mono waveform (`register` or `otp`) are saved to NVS. Apply
   display settings repaints the current panel frame immediately, without a
   server sync or reboot.
-- **Touch settings (Sticky and E1003 only):** Wake on touch saves `touch_wake`
-  to NVS. It is off by default and takes effect at the next deep sleep. A
-  `touch_wake` field in the device file overrides it on the next sync.
-- **Motion settings (Sticky only):** Wake on motion saves `motion_wake` to
-  NVS. It starts a sync with reason `motion` and is disarmed for the next sleep
-  after a motion wake. A `motion_wake` field in the device file overrides it on
-  the next sync.
-- **Sleep:** Sleep now stops the web UI and enters deep sleep for the next
-  configured interval.
+- **Wake settings (Sticky and E1003 for touch, Sticky for motion):** Wake on
+  touch saves `touch_wake` to NVS and wake on motion saves `motion_wake`. Both
+  are off by default and take effect at the next deep sleep. A matching field
+  in the device file overrides it on the next sync.
+- **Device Actions:** Sleep now stops the web UI and enters deep sleep for the
+  next configured interval. The LCD2004 omits Sleep now because it never
+  sleeps. Signal plays the triple beep and blinks the LED at once. Restart
+  sleeps the panel and restarts the firmware with its settings kept. Factory
+  reset asks for confirmation, clears every key in the `paperboy` NVS namespace
+  and the RTC state, and restarts into the setup hotspot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -509,7 +510,7 @@ device UI on the station network. Open `http://<device-ip>/`.
 - The UI shows no device key, no Wi-Fi password and no upload or OTA route.
   Rotation, power and refresh stay server-driven.
 - The embedded stylesheet follows the operator UI tokens and loads no external
-  assets.
+  assets. The pages use short labels and show no explanatory hint paragraphs.
 
 With Wi-Fi configured and the URL missing, the device connects and the setup
 screen shows the web address `http://<ip>/`. The setup screen updates after a
@@ -601,8 +602,11 @@ URL change.
     wake), which overrides the local idle timeout, and poll touch (Sticky and
     E1003), buttons and serial. A pending one-shot wake shortens `listen_s`;
     the device then sleeps for the remaining wake delay. The device web UI has
-    a *Sleep now* button that forces the sleep path. The HTTP server stops
-    before deep sleep. A battery device then puts the panel to sleep, holds the
+    a *Device Actions* card. *Sleep now* forces the sleep path and *Signal*
+    plays the beep and blink at once. *Restart* restarts the firmware with its
+    settings kept. *Factory reset* clears NVS and the RTC state, then restarts
+    into setup. The HTTP server stops before deep sleep. A battery device then
+    puts the panel to sleep, holds the
     board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
     `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
     clears the GT911 status and adds INT to EXT1 only when INT is idle high;
