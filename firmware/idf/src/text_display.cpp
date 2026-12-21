@@ -119,6 +119,36 @@ bool display_show_setup(const std::string &text) {
   return true;
 }
 
+bool display_show_setup_wifi(const std::string &hotspot, const std::string &address,
+                             const std::string &mac, bool slow) {
+  (void) mac;
+  std::string text = "Setup: join Wi-Fi\n" + hotspot + "\n" + address;
+  if (slow) {
+    text += "\nRetrying in 5m";
+  }
+  return display_show_setup(text);
+}
+
+bool display_show_setup_url(const std::string &address, const std::string &ssid,
+                            const std::string &mac, bool slow) {
+  (void) ssid;
+  (void) mac;
+  std::string text = "Setup: open\n" + address + "\nenter Paperboy URL";
+  if (slow) {
+    text += "\nRetrying in 5m";
+  }
+  return display_show_setup(text);
+}
+
+bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow) {
+  (void) mac;
+  std::string text = "Pairing code:\n" + code;
+  if (slow) {
+    text += "\nRetrying in 5m";
+  }
+  return display_show_setup(text);
+}
+
 bool display_show_update(const std::string &version) {
   if (!display_ready()) {
     return false;

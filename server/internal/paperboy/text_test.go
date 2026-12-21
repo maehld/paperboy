@@ -233,7 +233,7 @@ func TestTextDeviceOwnFirmwareOffer(t *testing.T) {
 	writeSignedIDFImage(t, dir, "lcd2004", "0.6.0", "own lcd image", testOTAKey(t))
 	writePageFile(t, filepath.Join(dir, "lcd2004-esphome-v0.6.1.bin"), "esphome lcd image")
 	dev := planDevice(t, s)
-	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "lcd2004", "0.5.5", firmwareFamilyIDF
+	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "lcd2004", "0.5.8", firmwareFamilyIDF
 	offer := offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["path"] != "/firmware/lcd2004-idf-v0.6.0.bin" ||
 		offer["family"] != firmwareFamilyIDF {

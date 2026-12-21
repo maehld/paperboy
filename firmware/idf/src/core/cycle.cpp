@@ -378,7 +378,7 @@ std::string setup_screen_key(const char *name, const std::string &first, const s
   return key;
 }
 
-void show_missing_setup(const Provision &p, const std::string &base, const std::string &mac) {
+[[maybe_unused]] void show_missing_setup(const Provision &p, const std::string &base, const std::string &mac) {
   const bool slow = pb_setup_slow();
   if (p.wifi_ssid.empty()) {
     if (captive_active()) {
@@ -1290,7 +1290,7 @@ void app_run_text(bool display_ok) {
     }
 
     if (provision_get().key.empty()) {
-      std::string detail = g_setup_detail;
+      SetupDetail detail = g_setup_detail;
       prov = provision_get();
       base = pb_base(prov.url);
       if (pb_setup_reason().empty() || pb_setup_reason() == "wifi" || pb_setup_reason() == "clock") {
@@ -1305,7 +1305,11 @@ void app_run_text(bool display_ok) {
           pb_set_setup_slow(false);
           g_setup_fast_start = pb_millis();
         } else {
-          show_diagnostic(setup_text(detail, prov, base, mac));
+          if (!detail.empty()) {
+            show_setup_detail(detail, prov, base, mac);
+          } else {
+            show_diagnostic(setup_text("", prov, base, mac));
+          }
           // The fast window expired: keep the setup screen alive and retry one
           // registration every five minutes, like the slow image path.
           if (wait_for_provision_change(SETUP_SLOW_SLEEP_S * 1000U, prov, base)) {
