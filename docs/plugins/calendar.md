@@ -35,6 +35,7 @@ Di ganztägig Clara S
 | `birthday_calendars` | Calendars whose yearly events are birthdays; see below. An unknown name fails like `calendars` |
 | `ics` | Links; `webcal://` works. An entry is a URL or `{name, url}` |
 | `ics_files` | Local iCalendar files. An entry is a path or `{name, file}` |
+| `holidays` | Computed German public holidays: `DE` or `DE-<state>` (ISO 3166-2), one code or a list; see below |
 | `days` | Default 14 |
 | `max_events` | Maximum number of events |
 | `refresh` | Default `15m` |
@@ -47,6 +48,15 @@ A link or file takes its name from `X-WR-CALNAME`, or else the host or path. The
       ics:
         - https://example.org/calendar.ics
         - {name: Feiertage, url: "https://example.org/feiertage-by.ics"}
+```
+
+`holidays` adds a computed calendar `Feiertage` (German) or `Holidays` (English) with all-day events. No request is needed. A single `DE-<state>` code shows nationwide and state holidays. A list combines the holidays of its states, and each state-specific title then names its states, such as `Heilige Drei Könige (BY)`. `DE` shows nationwide holidays only.
+
+Heiligabend and Silvester appear although they are not statutory holidays. Mariä Himmelfahrt applies to all of Bavaria in the computation, and Fronleichnam omits the Saxon and Thuringian municipalities. The Augsburg Peace Festival and school holidays stay out; use an ICS feed for them.
+
+```yaml
+      holidays: DE-BY
+      # or a list: [DE-BY, DE-BE]
 ```
 
 `calendars` filters at load time and applies to every display. Each widget can narrow the loaded set further with its own `calendars` argument; an empty list shows all loaded calendars. The editors offer the loaded names as check boxes, and an unknown name is an error that lists the available calendars. Before the first successful load the configured names are offered instead; if those are empty too, the editors keep a comma-separated text field.

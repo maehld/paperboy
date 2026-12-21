@@ -206,6 +206,19 @@ func (p *calendarPlugin) calendarChoices() []any {
 	names := append([]string(nil), p.loadedCalendars...)
 	if len(names) == 0 {
 		names = append([]string(nil), p.opts.calendars...)
+		if len(p.opts.holidays) > 0 {
+			holiday := holidayCalendarName(p.opts.language)
+			found := false
+			for _, n := range names {
+				if strings.EqualFold(n, holiday) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				names = append(names, holiday)
+			}
+		}
 	}
 	p.mu.Unlock()
 	if len(names) == 0 && ready != nil {
