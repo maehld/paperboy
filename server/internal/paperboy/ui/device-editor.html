@@ -118,12 +118,25 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
       <p class="hint" id="refresh-note"></p>
       <label class="field"><span>alert methods</span><select id="alert_methods"></select></label>
       <p class="hint">An alert uses these methods: a beep, a blink or both. Without them the device stays silent. The hardware ignores a method it lacks (ADR 0132).</p>
-      <label class="field"><span>touch controls</span><input id="touch" type="checkbox"></label>
-      <p class="hint"><em>touch controls</em> marks a device with a digitiser; a tap chooses a tile in the expose view (ADR 0226).</p>
       <label class="field"><span>power</span><select id="power"></select></label>
       <label class="field"><span>rotation</span><select id="rotation"></select></label>
       <label class="field"><span>firmware</span><select id="firmware"></select></label>
       <p class="hint">An empty field keeps the display type's setting or the default. <em>rotation</em> overrides the display type's rotation for this mounting (ADR 0102).</p>
+    </section>
+    <section class="panel" id="device-settings" hidden>
+      <h3 id="device-settings-title"></h3>
+      <div id="panel-settings">
+        <label class="field"><span>panel invert</span><select id="panel_invert"></select></label>
+        <label class="field"><span>Gray4 waveform</span><select id="panel_gray4_waveform"></select></label>
+        <label class="field"><span>Mono waveform</span><select id="panel_mono_waveform"></select></label>
+        <p class="hint">These panel settings are applied at the next sync. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
+      </div>
+      <div id="touch-settings">
+        <label class="field"><span>touch controls</span><input id="touch" type="checkbox"></label>
+        <p class="hint"><em>touch controls</em> marks a device with a digitiser; a tap chooses a tile in the expose view (ADR 0226).</p>
+        <label class="field"><span>Wake on touch</span><select id="touch_wake"></select></label>
+        <p class="hint">Wake on touch takes effect at the next deep sleep. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
+      </div>
     </section>
   </div>
   <div class="col">

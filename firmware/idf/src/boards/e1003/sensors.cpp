@@ -196,8 +196,8 @@ void sensors_init() {
     g_bus = nullptr;
     return;
   }
-  // SHT4x shares the bus with the SY6974B, GT911 and PCF8563. The SHT4x keeps
-  // its own 100 kHz device clock; the charger and touch use 400 kHz.
+  // SHT4x shares the bus with the SY6974B, GT911 and PCF8563. The SHT4x and
+  // GT911 keep a 100 kHz device clock; the charger uses 400 kHz.
   g_sy6974 = add_device(CHARGER_SY6974_ADDR, SENSOR_I2C_HZ);
   g_sht = add_device(SENSOR_SHT4X_ADDR, SENSOR_SHT4X_HZ);
   init_battery_adc();

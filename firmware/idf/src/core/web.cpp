@@ -17,6 +17,8 @@
 #include "proto.h"
 #include "provision.h"
 #include "sensors.h"
+#include "touch.h"
+#include "touch_wake.h"
 #include "version.h"
 
 namespace {
@@ -374,7 +376,25 @@ std::string panel_form_html() {
          ">Panel OTP waveform</option></select>"
          "<span class=\"hint\">Register uses the shorter binary table for the 1-bit expose overlay. Partial updates use the panel OTP partial waveform.</span></label>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
-         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately.</p></section>";
+         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately. "
+         "A panel setting in the device file overrides this value at the next sync.</p></section>";
+}
+
+std::string touch_form_html() {
+  if (!touch_supported()) {
+    return std::string();
+  }
+  const bool enabled = touch_wake_enabled();
+  return "<section class=\"card\"><h2>Touch settings</h2>"
+         "<form method=\"post\" action=\"/touch\">"
+         "<label class=\"field\"><span class=\"field-label\">Wake on touch</span>"
+         "<span class=\"check\"><input type=\"checkbox\" name=\"touch_wake\" value=\"1\"" +
+         std::string(enabled ? " checked" : "") +
+         "><span>Wake the display from deep sleep when the screen is touched.</span></span></label>"
+         "<span class=\"hint\">The GT911 keeps scanning while asleep and uses more battery. "
+         "Takes effect at the next deep sleep. A touch_wake value in the device file overrides it at the next sync.</span>"
+         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save touch settings</button></div>"
+         "</form></section>";
 }
 
 std::string url_form_html(const std::string &current_url, bool primary = true) {
@@ -500,6 +520,9 @@ std::string diagnostics_html() {
   if (!pair_code.empty()) {
     row("Pairing code", pair_code);
   }
+  if (touch_supported()) {
+    row("Touch wake", touch_wake_enabled() ? "enabled" : "disabled");
+  }
   row("Boot reason", pb_reset_reason());
   html += "</tbody></table></section><section class=\"card\"><h2>Log ring</h2><pre class=\"log\">";
   const std::vector<PbLogEntry> entries = pb_log_entries();
@@ -524,6 +547,7 @@ std::string device_page() {
       "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
   html += url_form_html(prov.url);
   html += panel_form_html();
+  html += touch_form_html();
   html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
   html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
@@ -643,6 +667,32 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
   return err;
 }
 
+esp_err_t save_touch_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  if (!touch_supported()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  std::string wake_value;
+  const bool wake = form_field(body, "touch_wake", wake_value) && !wake_value.empty() && wake_value != "0";
+  if (!touch_wake_set_enabled(wake)) {
+    return send_save_failure(req, "Could not save touch settings to NVS.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/");
+  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
+  ESP_LOGI(TAG, "device web UI saved touch wake=%d", wake ? 1 : 0);
+  return err;
+}
+
 esp_err_t forget_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
@@ -695,12 +745,14 @@ void web_start() {
   const httpd_uri_t portal_save_uri = {"/save", HTTP_POST, save_wifi_handler, nullptr};
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
   const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
+  const httpd_uri_t touch_save_uri = {"/touch", HTTP_POST, save_touch_handler, nullptr};
   const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
   const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
   httpd_register_uri_handler(g_server, &root_uri);
   httpd_register_uri_handler(g_server, &portal_save_uri);
   httpd_register_uri_handler(g_server, &url_save_uri);
   httpd_register_uri_handler(g_server, &panel_save_uri);
+  httpd_register_uri_handler(g_server, &touch_save_uri);
   httpd_register_uri_handler(g_server, &forget_uri);
   httpd_register_uri_handler(g_server, &redirect_uri);
   ESP_LOGI(TAG, "device web UI on port 80");

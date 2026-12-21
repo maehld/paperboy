@@ -6,6 +6,7 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
+#include <driver/rtc_io.h>
 #include <esp_adc/adc_cali.h>
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
@@ -15,6 +16,7 @@
 #include <freertos/task.h>
 
 #include "proto.h"
+#include "touch.h"
 
 namespace {
 
@@ -99,27 +101,34 @@ void decode_wake(uint32_t boot_ms) {
   g_wake_reason = "powercycle";
   int wake_pin = 0;
   if (cause == ESP_SLEEP_WAKEUP_EXT1) {
-    g_wake_reason = "button";
     const uint64_t pins = esp_sleep_get_ext1_wakeup_status();
-    const char *role = "home";
-    if (pins & (1ULL << PIN_BUTTON_PREVIOUS)) {
-      wake_pin = PIN_BUTTON_PREVIOUS;
-      role = "previous";
-    } else if (pins & (1ULL << PIN_BUTTON_NEXT)) {
-      wake_pin = PIN_BUTTON_NEXT;
-      role = "next";
+    const uint64_t button_mask =
+        (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) | (1ULL << PIN_BUTTON_NEXT);
+    if ((pins & button_mask) == 0 && (pins & (1ULL << PIN_TOUCH_INT))) {
+      g_wake_reason = "touch";
+      ESP_LOGI(TAG, "wake reason: touch (GPIO%d)", PIN_TOUCH_INT);
     } else {
-      wake_pin = PIN_BUTTON_HOME;
-      role = "home";
-    }
-    for (auto &b : g_buttons) {
-      if (b.gpio == wake_pin) {
-        b.down = true;
-        b.queued = false;
-        // Start at the boot timestamp, not after the board delay, so the
-        // initialisation time is not counted as part of the press.
-        b.start_ms = boot_ms;
-        ESP_LOGI(TAG, "wake reason: button (%s, GPIO%d)", role, wake_pin);
+      g_wake_reason = "button";
+      const char *role = "home";
+      if (pins & (1ULL << PIN_BUTTON_PREVIOUS)) {
+        wake_pin = PIN_BUTTON_PREVIOUS;
+        role = "previous";
+      } else if (pins & (1ULL << PIN_BUTTON_NEXT)) {
+        wake_pin = PIN_BUTTON_NEXT;
+        role = "next";
+      } else {
+        wake_pin = PIN_BUTTON_HOME;
+        role = "home";
+      }
+      for (auto &b : g_buttons) {
+        if (b.gpio == wake_pin) {
+          b.down = true;
+          b.queued = false;
+          // Start at the boot timestamp, not after the board delay, so the
+          // initialisation time is not counted as part of the press.
+          b.start_ms = boot_ms;
+          ESP_LOGI(TAG, "wake reason: button (%s, GPIO%d)", role, wake_pin);
+        }
       }
     }
   } else if (cause == ESP_SLEEP_WAKEUP_TIMER) {
@@ -320,15 +329,19 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 
+  // Clear the GT911 buffer and arm touch wake when it is enabled and INT is
+  // idle high. Otherwise leave the digitiser powered down for this sleep.
+  const bool touch_wake = touch_prepare_deep_sleep();
+
   // Hold the board power latch and charge enable through deep sleep.
   configure_output(PIN_POWER_HOLD, 1);
   configure_output(PIN_POWER_LOCK, 1);
   configure_output(PIN_CHARGE_ENABLE, 0);
-  // Keep the panel rail enabled after the panel sleep command (Seeed example),
-  // switch the touch panel off and hold its reset low.
+  // Keep the panel rail enabled after the panel sleep command (Seeed example).
+  // Touch wake keeps the digitiser rail and its reset high through deep sleep.
   configure_output(PIN_EPD_EN, 1);
-  configure_output(PIN_TOUCH_POWER, 0);
-  configure_output(PIN_TOUCH_RST, 0);
+  configure_output(PIN_TOUCH_POWER, touch_wake ? 1 : 0);
+  configure_output(PIN_TOUCH_RST, touch_wake ? 1 : 0);
   configure_output(PIN_SD_CS, 1);
   configure_output(PIN_SD_EN, 0);
   configure_output(PIN_MIC_EN, 0);
@@ -351,7 +364,14 @@ bool board_usb_power() {
     gpio_hold_en(pin);
   }
 
-  const uint64_t mask = (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) | (1ULL << PIN_BUTTON_NEXT);
+  uint64_t mask = (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) | (1ULL << PIN_BUTTON_NEXT);
+  if (touch_wake) {
+    rtc_gpio_init(static_cast<gpio_num_t>(PIN_TOUCH_INT));
+    rtc_gpio_set_direction(static_cast<gpio_num_t>(PIN_TOUCH_INT), RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en(static_cast<gpio_num_t>(PIN_TOUCH_INT));
+    rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(PIN_TOUCH_INT));
+    mask |= 1ULL << PIN_TOUCH_INT;
+  }
   esp_err_t err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "EXT1 wake config failed: %s", esp_err_to_name(err));
@@ -361,7 +381,8 @@ bool board_usb_power() {
   }
 
   gpio_deep_sleep_hold_en();
-  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW)", static_cast<unsigned long>(seconds));
+  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO4/5/6 ANY_LOW%s)", static_cast<unsigned long>(seconds),
+           touch_wake ? " + touch GPIO21" : "");
   fflush(stdout);
   vTaskDelay(pdMS_TO_TICKS(50));
   esp_deep_sleep_start();

@@ -32,6 +32,12 @@ const (
 	alertBlink = "blink"
 )
 
+// Waveform choices of the E1001 panel settings (ADR 0239, 0241).
+const (
+	waveformRegister = "register"
+	waveformOtp      = "otp"
+)
+
 // deviceFile mirrors devices/<id>.yaml with what the operator wrote: an empty
 // field keeps the default, so the editor writes back only what is set. The
 // model is also the JSON model of the device API (ADR 0066).
@@ -57,6 +63,13 @@ type deviceFile struct {
 	// readable and is never written.
 	StatusBar        string `yaml:"status_bar,omitempty" json:"status_bar,omitempty"`
 	LegacyStatusLine string `yaml:"status_line,omitempty" json:"-"`
+	// Panel and touch settings are optional server-side overrides (ADR 0241).
+	// A nil pointer or an empty waveform leaves the setting stored on the
+	// device unchanged.
+	PanelInvert        *bool  `yaml:"panel_invert,omitempty" json:"panel_invert,omitempty"`
+	PanelGray4Waveform string `yaml:"panel_gray4_waveform,omitempty" json:"panel_gray4_waveform,omitempty"`
+	PanelMonoWaveform  string `yaml:"panel_mono_waveform,omitempty" json:"panel_mono_waveform,omitempty"`
+	TouchWake          *bool  `yaml:"touch_wake,omitempty" json:"touch_wake,omitempty"`
 	// Battery and MenuShow exist only to reject the removed keys with a hint,
 	// also when they are written without a value (ADR 0161, 0183).
 	Battery     any `yaml:"battery" json:"-"`
@@ -121,6 +134,16 @@ func (f deviceFile) validate(id string) error {
 	default:
 		return fmt.Errorf("device %s: status_bar %q: expected header or footer", id, f.StatusBar)
 	}
+	for _, value := range []struct{ name, value string }{
+		{"panel_gray4_waveform", f.PanelGray4Waveform},
+		{"panel_mono_waveform", f.PanelMonoWaveform},
+	} {
+		switch value.value {
+		case "", waveformRegister, waveformOtp:
+		default:
+			return fmt.Errorf("device %s: %s %q: expected register or otp", id, value.name, value.value)
+		}
+	}
 	if f.AlertMethods != nil {
 		seen := map[string]bool{}
 		for _, method := range *f.AlertMethods {
@@ -141,19 +164,23 @@ func (f deviceFile) validate(id string) error {
 // device builds the runtime device from a file.
 func (f deviceFile) device(id string) Device {
 	return Device{
-		ID:           id,
-		Type:         f.Protocol,
-		MAC:          f.MAC,
-		Profile:      f.DisplayType,
-		Refresh:      f.Refresh,
-		Plan:         f.Plan,
-		Hold:         f.Firmware == firmwareHold,
-		FirmwarePin:  devicePin(f.Firmware),
-		Power:        f.Power,
-		AlertMethods: f.AlertMethods,
-		Touch:        f.Touch,
-		Rotation:     f.Rotation,
-		StatusBar:    f.StatusBar,
+		ID:                 id,
+		Type:               f.Protocol,
+		MAC:                f.MAC,
+		Profile:            f.DisplayType,
+		Refresh:            f.Refresh,
+		Plan:               f.Plan,
+		Hold:               f.Firmware == firmwareHold,
+		FirmwarePin:        devicePin(f.Firmware),
+		Power:              f.Power,
+		AlertMethods:       f.AlertMethods,
+		Touch:              f.Touch,
+		Rotation:           f.Rotation,
+		StatusBar:          f.StatusBar,
+		PanelInvert:        f.PanelInvert,
+		PanelGray4Waveform: f.PanelGray4Waveform,
+		PanelMonoWaveform:  f.PanelMonoWaveform,
+		TouchWake:          f.TouchWake,
 	}
 }
 
@@ -269,6 +296,18 @@ func encodeDeviceFile(f *deviceFile) ([]byte, error) {
 	if f.StatusBar != "" {
 		set("status_bar", plainScalar(f.StatusBar))
 	}
+	if f.PanelInvert != nil {
+		set("panel_invert", boolScalar(*f.PanelInvert))
+	}
+	if f.PanelGray4Waveform != "" {
+		set("panel_gray4_waveform", plainScalar(f.PanelGray4Waveform))
+	}
+	if f.PanelMonoWaveform != "" {
+		set("panel_mono_waveform", plainScalar(f.PanelMonoWaveform))
+	}
+	if f.TouchWake != nil {
+		set("touch_wake", boolScalar(*f.TouchWake))
+	}
 	if f.Firmware != "" {
 		set("firmware", plainScalar(f.Firmware))
 	}
@@ -290,6 +329,10 @@ func quotedScalar(value string) *yaml.Node {
 }
 
 func durationValue(d time.Duration) *yaml.Node { return plainScalar(duration.Text(d)) }
+
+func boolScalar(value bool) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(value)}
+}
 
 // marshalFile writes a node tree as the YAML file layout the editors write.
 func marshalFile(node *yaml.Node) ([]byte, error) {

@@ -45,8 +45,8 @@ constexpr int PIN_SENSOR_SDA = 1;
 constexpr int SENSOR_I2C_PORT = 1;
 constexpr int SENSOR_I2C_HZ = 400000;
 
-// GT911 touch on I2C0. The vendored Seeed GT911 component uses 400 kHz
-// internally (sticky.yaml uses 100 kHz).
+// GT911 touch on I2C0. The vendored Seeed GT911 component uses 100 kHz
+// internally, like sticky.yaml. INT joins EXT1 when touch wake is enabled.
 constexpr int PIN_TOUCH_SCL = 2;
 constexpr int PIN_TOUCH_SDA = 3;
 constexpr int TOUCH_I2C_PORT = 0;

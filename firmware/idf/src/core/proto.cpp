@@ -40,6 +40,7 @@ struct PbLogLine {
 struct PbRtcState {
   char shown_hash[32];
   int refresh_s;
+  int rotation;
 
   PbLogLine log_lines[PB_LOG_LINES];
   uint8_t log_head;
@@ -67,8 +68,8 @@ struct PbRtcState {
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF4" bumps the RTC layout for the setup hash.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444634;  // "IDF4"
+// resets the RTC block. "IDF5" bumps the RTC layout for the persisted rotation.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444635;  // "IDF5"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -221,6 +222,10 @@ void pb_init() {
       pb_rtc.setup_reason[0] = 0;
       pb_rtc.setup_slow = 0;
       pb_rtc.setup_shown_hash = 0;
+    }
+    s_rotation = 0;
+    if (pb_rtc.rotation == 90 || pb_rtc.rotation == 180 || pb_rtc.rotation == 270) {
+      s_rotation = pb_rtc.rotation;
     }
     return;
   }
@@ -425,6 +430,7 @@ void pb_set_rotation(int deg) {
     default:
       s_rotation = 0;
   }
+  pb_rtc.rotation = s_rotation;
 }
 
 int pb_get_rotation() { return s_rotation; }
@@ -713,6 +719,28 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
 
   cJSON *rotation = cJSON_GetObjectItemCaseSensitive(root, "rotation");
   out.rotation = cJSON_IsNumber(rotation) ? rotation->valueint : 0;
+
+  cJSON *settings = cJSON_GetObjectItemCaseSensitive(root, "settings");
+  if (cJSON_IsObject(settings)) {
+    cJSON *invert = cJSON_GetObjectItemCaseSensitive(settings, "panel_invert");
+    if (cJSON_IsBool(invert)) {
+      out.has_panel_invert = true;
+      out.panel_invert = cJSON_IsTrue(invert);
+    }
+    cJSON *gray4 = cJSON_GetObjectItemCaseSensitive(settings, "panel_gray4_waveform");
+    if (cJSON_IsString(gray4) && gray4->valuestring != nullptr) {
+      out.panel_gray4_waveform = gray4->valuestring;
+    }
+    cJSON *mono = cJSON_GetObjectItemCaseSensitive(settings, "panel_mono_waveform");
+    if (cJSON_IsString(mono) && mono->valuestring != nullptr) {
+      out.panel_mono_waveform = mono->valuestring;
+    }
+    cJSON *touch_wake = cJSON_GetObjectItemCaseSensitive(settings, "touch_wake");
+    if (cJSON_IsBool(touch_wake)) {
+      out.has_touch_wake = true;
+      out.touch_wake = cJSON_IsTrue(touch_wake);
+    }
+  }
 
   cJSON *time = cJSON_GetObjectItemCaseSensitive(root, "time");
   out.time = cJSON_IsNumber(time) ? static_cast<int64_t>(time->valuedouble) : 0;

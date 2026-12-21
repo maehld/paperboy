@@ -36,6 +36,10 @@ power: mains
 touch: true
 rotation: 180
 status_bar: footer
+panel_invert: true
+panel_gray4_waveform: otp
+panel_mono_waveform: register
+touch_wake: false
 alert_methods: [beep, blink]
 firmware: hold
 `
@@ -49,8 +53,12 @@ firmware: hold
 	}
 	if !strings.Contains(string(data), "refresh: 10m\n") ||
 		!strings.Contains(string(data), "rotation: 180\n") || !strings.Contains(string(data), "status_bar: footer\n") ||
+		!strings.Contains(string(data), "panel_invert: true\n") ||
+		!strings.Contains(string(data), "panel_gray4_waveform: otp\n") ||
+		!strings.Contains(string(data), "panel_mono_waveform: register\n") ||
+		!strings.Contains(string(data), "touch_wake: false\n") ||
 		!strings.Contains(string(data), "alert_methods: [beep, blink]\n") {
-		t.Fatalf("durations, rotation and alert methods:\n%s", data)
+		t.Fatalf("durations, rotation, panel, touch and alert methods:\n%s", data)
 	}
 	again, err := parseDeviceFile(data)
 	if err != nil {
@@ -225,6 +233,21 @@ func TestDeviceFileValidation(t *testing.T) {
 	}
 	if (&Server{}).displayFor(cfg, cfg.Profiles["e1001"], nil).StatusBarFooter {
 		t.Error("a preview without a device moves the status bar")
+	}
+
+	// Panel and touch overrides accept only the waveform choices of the
+	// firmware; an omitted field leaves the stored device setting unchanged.
+	for _, bad := range []string{
+		"panel_gray4_waveform: custom\n",
+		"panel_mono_waveform: auto\n",
+	} {
+		f, err := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\n" + bad))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.validate("kueche"); err == nil || !strings.Contains(err.Error(), "expected register or otp") {
+			t.Fatalf("%q passes validation: %v", bad, err)
+		}
 	}
 }
 
