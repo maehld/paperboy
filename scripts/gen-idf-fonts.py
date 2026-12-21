@@ -44,6 +44,20 @@ E1003_SCALE_DEN = 2
 
 VERSION_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-"
 WORDMARK = "paperboy"
+PAIR_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def charset(text: str) -> str:
+    return "".join(sorted(set(text)))
+
+
+HOTSPOT_CHARS = charset("paperboy-0123456789abcdef")
+ADDRESS_CHARS = charset("http:/0123456789.")
+MAC_CHARS = charset("MAC 0123456789ABCDEF:")
+TITLE_CHARS = charset("Connect Wi-FiSet Paperboy addressPair this display")
+LABEL_CHARS = charset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:")
+ASCII_CHARS = "".join(chr(code) for code in range(32, 127))
+BADGE_CHARS = "0123456789"
 
 
 def scaled(size: int, num: int, den: int) -> int:
@@ -155,7 +169,7 @@ def emit_font(out: list[str], symbol: str, face: freetype.Face, chars: str) -> N
         data += glyph["data"]
         entries.append((glyph, offset))
     ascent = int(round(face.size.ascender / 64.0))
-    if not 0 <= ascent <= 255:
+    if not 0 <= ascent <= 65535:
         raise SystemExit(f"{symbol}: ascent {ascent} out of range")
     out.append(f"// {symbol}: {len(entries)} glyphs, {len(data)} bytes")
     out.append(f"static const uint8_t {symbol.upper()}_DATA[] = {{")
@@ -206,8 +220,14 @@ def main() -> int:
     go_mono_fonts = [
         ("pb_font_wordmark_large", mono, 84, None, WORDMARK),
         ("pb_font_wordmark_small", mono, 36, None, WORDMARK),
+        ("pb_font_setup_wordmark", mono, 30, None, WORDMARK),
         ("pb_font_version_large", mono, 40, None, VERSION_CHARS),
         ("pb_font_version_small", mono, 28, None, VERSION_CHARS),
+        ("pb_font_setup_version", mono, 22, None, VERSION_CHARS),
+        ("pb_font_setup_value", mono, 36, None, HOTSPOT_CHARS),
+        ("pb_font_setup_address", mono, 44, None, ADDRESS_CHARS),
+        ("pb_font_setup_mac", mono, 15, None, MAC_CHARS),
+        ("pb_font_setup_code", mono, 108, None, PAIR_CODE_CHARS),
     ]
     inter_fonts = [
         (
@@ -215,8 +235,15 @@ def main() -> int:
             inter,
             INTER_SIZE,
             [float(INTER_OPSZ), float(INTER_WEIGHT)],
-            "".join(chr(code) for code in range(32, 127)),
+            ASCII_CHARS,
         ),
+    ]
+    inter_setup_fonts = [
+        ("pb_font_setup_title", inter, 44, [28.0, 650.0], TITLE_CHARS),
+        ("pb_font_setup_label", inter, 16, [24.0, 650.0], LABEL_CHARS),
+        ("pb_font_setup_footer", inter, 14, [24.0, 650.0], LABEL_CHARS),
+        ("pb_font_setup_body", inter, 21, [24.0, 500.0], ASCII_CHARS),
+        ("pb_font_setup_badge", inter, 20, [24.0, 700.0], BADGE_CHARS),
     ]
 
     def scaled_fonts(fonts):
@@ -227,15 +254,17 @@ def main() -> int:
 
     write_header(
         IDF_CORE / "font_go_mono_bold.h",
-        "// Go Mono Bold glyphs of the Paperboy lockup and firmware version (ADR 0098).\n"
+        "// Go Mono Bold glyphs of the Paperboy lockup, firmware version and\n"
+        "// onboarding setup screens (ADR 0098).\n"
         "// Licence: firmware/idf/fonts/Go-Fonts-LICENSE.",
         True,
         go_mono_fonts,
     )
     write_header(
         IDF_CORE / "font_go_mono_bold_e1003.h",
-        "// Go Mono Bold glyphs of the Paperboy lockup and firmware version (ADR 0098),\n"
-        "// scaled 2.5x for the E1003 status screens.\n"
+        "// Go Mono Bold glyphs of the Paperboy lockup, firmware version and\n"
+        "// onboarding setup screens (ADR 0098), scaled 2.5x for the E1003 status\n"
+        "// screens.\n"
         "// Licence: firmware/idf/fonts/Go-Fonts-LICENSE.",
         True,
         scaled_fonts(go_mono_fonts),
@@ -254,6 +283,21 @@ def main() -> int:
         "// Licence: firmware/idf/fonts/Inter-OFL.txt.",
         True,
         scaled_fonts(inter_fonts),
+    )
+    write_header(
+        IDF_CORE / "font_inter_setup.h",
+        "// Inter glyphs of the onboarding setup screens (ADR 0098).\n"
+        "// Licence: firmware/idf/fonts/Inter-OFL.txt.",
+        True,
+        inter_setup_fonts,
+    )
+    write_header(
+        IDF_CORE / "font_inter_setup_e1003.h",
+        "// Inter glyphs of the onboarding setup screens (ADR 0098), scaled 2.5x\n"
+        "// for the E1003 status screens.\n"
+        "// Licence: firmware/idf/fonts/Inter-OFL.txt.",
+        True,
+        scaled_fonts(inter_setup_fonts),
     )
     return 0
 
