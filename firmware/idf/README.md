@@ -878,11 +878,11 @@ The Sticky has a `motion_wake` NVS switch in the device web UI and the
 operator device editor. It is off by default. A device-file `motion_wake`
 field wins on every sync (ADR 0242). When enabled, the firmware configures the
 LSM6DS3TR-C accelerometer in low-power mode at 26 Hz and ±2 g. The wake-up
-interrupt uses the high-pass filter at 154 mg without a duration, active low
-and latched on INT1 (GPIO7) (ADR 0245). GPIO7 joins EXT1 ANY_LOW as an RTC
-input with a pull-up.
+interrupt uses the high-pass filter with HPCF_XL = ODR / 9, a 154 mg threshold
+and two consecutive samples, active low and latched on INT1 (GPIO7) (ADR 0245,
+0247). GPIO7 joins EXT1 ANY_LOW as an RTC input with a pull-up.
 
-Before sleep the firmware waits 200 ms for the filter to settle, clears the
+Before sleep the firmware waits 700 ms for the filter to settle, clears the
 latched status and routes the interrupt to INT1. It then requires three high
 checks 20 ms apart. If INT stays low, motion wake is skipped for that sleep.
 The firmware writes the arming result to the device log ring. On a motion wake
@@ -905,9 +905,10 @@ Other boards ignore the setting.
   0x31, init 0xFF) on both words, temperature −45 + 175·t/65535, humidity −6
   + 125·h/65535 clamped 0–100. A failed read adds no reading.
 - **LSM6DS3TR-C**: 0x6A on the sensor bus. WHO_AM_I 0x6A on init. Motion wake
-  uses CTRL6_C XL_HM_MODE, CTRL1_XL 26 Hz ±2 g, TAP_CFG latched high-pass
-  wake-up at WK_THS = 2 (154 mg) with active-low INT1 and MD1_CFG INT1_WU. The
-  gyro stays powered down.
+  uses CTRL6_C XL_HM_MODE, CTRL1_XL 26 Hz ±2 g, CTRL8_XL high-pass path
+  HP_SLOPE_XL_EN with HPCF_XL = ODR / 9, TAP_CFG latched high-pass wake-up,
+  WAKE_UP_THS WK_THS = 2 (154 mg), WAKE_UP_DUR with two consecutive samples,
+  active-low INT1 and MD1_CFG INT1_WU. The gyro stays powered down.
 - **Power**: GPIO9 ADC 12 dB × divider 2 is above 3.0 V for `power: "mains"`,
   otherwise `"battery"`.
 

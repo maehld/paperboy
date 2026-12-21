@@ -25,6 +25,7 @@ constexpr uint8_t REG_CTRL1_XL = 0x10;
 constexpr uint8_t REG_CTRL2_G = 0x11;
 constexpr uint8_t REG_CTRL3_C = 0x12;
 constexpr uint8_t REG_CTRL6_C = 0x15;
+constexpr uint8_t REG_CTRL8_XL = 0x17;
 constexpr uint8_t REG_WAKE_UP_SRC = 0x1B;
 constexpr uint8_t REG_TAP_CFG = 0x58;
 constexpr uint8_t REG_WAKE_UP_THS = 0x5B;
@@ -39,13 +40,19 @@ constexpr uint8_t CTRL3_CONFIG = 0x40 | 0x04 | 0x20;
 constexpr uint8_t CTRL6_XL_LOW_POWER = 0x10;
 // ODR_XL = 26 Hz, FS_XL = +/-2 g; low-power because XL_HM_MODE is set.
 constexpr uint8_t CTRL1_XL_26HZ_2G = 0x20;
+// HP_SLOPE_XL_EN + HPCF_XL = 10: select the digital high-pass filter with a
+// cutoff of ODR_XL / 9, about 2.9 Hz at 26 Hz.
+constexpr uint8_t CTRL8_XL_HIGH_PASS_ODR_DIV_9 = (2 << 5) | (1 << 2);
 // INTERRUPTS_ENABLE + SLOPE_FDS + LIR: enable interrupts, use the high-pass
 // filter for wake-up, and latch the interrupt until WAKE_UP_SRC is read.
 constexpr uint8_t TAP_CFG_WAKE_LATCHED = 0x80 | 0x10 | 0x01;
 // WK_THS = 2: 1 LSB = FS_XL / 26 = 77 mg at +/-2 g, so 2 LSB = 154 mg.
-// WAKE_DUR = 0: trigger on each filtered sample above the threshold.
+// WAKE_DUR = 1: require two consecutive filtered samples above the threshold.
 constexpr uint8_t WAKE_UP_THS_154MG = 0x02;
-constexpr uint8_t WAKE_UP_DUR_NONE = 0x00;
+constexpr uint8_t WAKE_UP_DUR_2_SAMPLES = 1 << 5;
+// Datasheet settling time at 99% for the ODR/9 high-pass filter is 15 samples,
+// about 577 ms at 26 Hz. Keep a margin before routing the interrupt to INT1.
+constexpr uint32_t HPF_SETTLE_MS = 700;
 // INT1_WU routes the wake-up interrupt to INT1, which is wired to GPIO7.
 constexpr uint8_t MD1_CFG_WAKEUP = 1 << 5;
 
@@ -135,6 +142,7 @@ void imu_power_down() {
   write_reg(REG_CTRL1_XL, 0x00);
   write_reg(REG_CTRL2_G, 0x00);
   write_reg(REG_CTRL3_C, CTRL3_CONFIG);
+  write_reg(REG_CTRL8_XL, 0x00);
   write_reg(REG_TAP_CFG, 0x00);
   write_reg(REG_MD1_CFG, 0x00);
   clear_wake_latch();
@@ -149,16 +157,17 @@ bool imu_prepare_wake() {
   configure_int_input();
   imu_power_down();
   if (!write_reg(REG_CTRL3_C, CTRL3_CONFIG) || !write_reg(REG_CTRL6_C, CTRL6_XL_LOW_POWER) ||
+      !write_reg(REG_CTRL8_XL, CTRL8_XL_HIGH_PASS_ODR_DIV_9) ||
       !write_reg(REG_TAP_CFG, TAP_CFG_WAKE_LATCHED) || !write_reg(REG_WAKE_UP_THS, WAKE_UP_THS_154MG) ||
-      !write_reg(REG_WAKE_UP_DUR, WAKE_UP_DUR_NONE) || !write_reg(REG_CTRL1_XL, CTRL1_XL_26HZ_2G)) {
+      !write_reg(REG_WAKE_UP_DUR, WAKE_UP_DUR_2_SAMPLES) || !write_reg(REG_CTRL1_XL, CTRL1_XL_26HZ_2G)) {
     ESP_LOGW(TAG, "motion wake configuration failed");
     pb_log("warn", "motion wake configuration failed");
     imu_power_down();
     return false;
   }
-  // The high-pass filter needs a few samples to settle after it is enabled.
-  // Keep the interrupt unrouted while the startup event is cleared.
-  vTaskDelay(pdMS_TO_TICKS(200));
+  // Keep the interrupt unrouted while the high-pass filter settles and the
+  // startup transient decays.
+  vTaskDelay(pdMS_TO_TICKS(HPF_SETTLE_MS));
   if (!clear_wake_latch() || !write_reg(REG_MD1_CFG, MD1_CFG_WAKEUP)) {
     ESP_LOGW(TAG, "motion wake routing failed");
     pb_log("warn", "motion wake routing failed");
