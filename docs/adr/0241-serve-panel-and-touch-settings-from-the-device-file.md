@@ -30,8 +30,7 @@ without a server round trip.
    set keys. The editor offers "the device's stored setting" for every field.
    It shows only the section for the reported hardware: *E1001 panel settings*
    for an E1001, and *Sticky touch settings* or *E1003 touch settings* for the
-   two touch boards. Before the device reports hardware, the display type name
-   selects the section.
+   two touch boards. Before the first sync the section stays hidden.
 3. **The sync answer gains an additive `settings` object.** It carries only the
    configured fields. A pointer keeps an explicit `false` apart from an absent
    field. Older servers omit the object, so older firmware stays unchanged.

@@ -162,11 +162,9 @@
 
   // deviceSettings returns the settings family of the hardware (ADR 0241):
   // E1001 has panel waveforms, Sticky and E1003 have touch wake. The reported
-  // hardware wins; the display type name is the fallback before registration.
+  // hardware is the only source; before the first sync the section stays hidden.
   function deviceSettings() {
-    const hardware = String(state.hardware || '').toLowerCase();
-    const display = String((state.device && state.device.display_type) || '').toLowerCase();
-    const kind = hardware || display;
+    const kind = String(state.hardware || '').toLowerCase();
     if (kind === 'e1001') {
       return { kind: 'panel', title: 'E1001 panel settings' };
     }
