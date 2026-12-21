@@ -56,6 +56,7 @@ type options struct {
 	language  string
 	location  *time.Location
 	icsFiles  []icsSource
+	holidays  []string
 	refresh   time.Duration
 }
 
@@ -73,6 +74,7 @@ var configKeys = map[string]plugin.Arg{
 	"birthday_calendars": {Type: "list", Description: "calendars whose yearly events are birthdays; their titles carry the age"},
 	"ics":                {Type: "list", Description: "iCalendar URLs (https:// or webcal://) as strings or {name, url} entries"},
 	"ics_files":          {Type: "list", Description: "local iCalendar files as strings or {name, file} entries"},
+	"holidays":           {Type: "list", Description: "German public holidays as DE or DE-<state> (ISO 3166-2), one code or a list"},
 	"days":               {Type: "int", Default: 14, Description: "days from today the agenda covers"},
 	"max_events":         {Type: "int", Default: 200},
 	"refresh":            {Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
@@ -101,6 +103,11 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 		return o, err
 	}
 	o.icsFiles = icsFiles
+	holidays, err := parseHolidayRegions(cfg["holidays"])
+	if err != nil {
+		return o, err
+	}
+	o.holidays = holidays
 	o.days = cfg.Int("days", 14)
 	o.maxEvents = cfg.Int("max_events", 200)
 	refresh, err := cfg.Duration("refresh", 15*time.Minute)
@@ -109,8 +116,8 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 	}
 	o.refresh = refresh
 	o.language, o.location = language, loc
-	if o.caldav == "" && o.carddav == "" && len(o.ics) == 0 && len(o.icsFiles) == 0 {
-		return o, errors.New("caldav, carddav, ics or ics_files is required")
+	if o.caldav == "" && o.carddav == "" && len(o.ics) == 0 && len(o.icsFiles) == 0 && len(o.holidays) == 0 {
+		return o, errors.New("caldav, carddav, ics, ics_files or holidays is required")
 	}
 	if (o.caldav != "" || o.carddav != "") && (o.user == "" || o.password == "") {
 		return o, errors.New("caldav or carddav needs user and password")
@@ -288,6 +295,10 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		markBirthdays(occ, o.birthdays)
 		all = append(all, occ...)
 		warnings = append(warnings, prefix(name, warn)...)
+	}
+	if len(o.holidays) > 0 {
+		names = append(names, holidayCalendarName(o.language))
+		all = append(all, holidayOccurrences(o.holidays, from, to, o.location, o.language)...)
 	}
 	for tzid := range z.unknown {
 		warnings = append(warnings, fmt.Sprintf("unknown timezone %q, using %s", tzid, o.location))
