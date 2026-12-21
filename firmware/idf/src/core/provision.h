@@ -21,6 +21,7 @@ void provision_clear_key();
 void provision_clear_all();
 bool provision_set_wifi(const std::string &ssid, const std::string &password, bool notify = true);
 bool provision_clear_wifi(bool notify = true);
+bool provision_factory_reset(bool notify = true);
 bool provision_set_url(const std::string &url, bool notify = true);
 void provision_notify_changed();
 uint32_t provision_last_activity_ms();

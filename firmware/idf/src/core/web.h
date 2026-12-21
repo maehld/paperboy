@@ -9,3 +9,6 @@ void web_start();
 void web_stop();
 uint32_t web_last_activity_ms();
 bool web_take_sleep_request();
+bool web_take_signal_request();
+bool web_take_restart_request();
+bool web_take_reset_request();

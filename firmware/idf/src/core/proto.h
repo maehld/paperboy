@@ -89,6 +89,7 @@ struct PbSyncAnswer {
 
 // Lifetime.
 void pb_init();
+void pb_clear_rtc_state();
 bool pb_nvs_ok();
 uint32_t pb_session();
 std::string pb_mac_pretty();

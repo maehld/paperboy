@@ -389,3 +389,35 @@ void provision_clear_all() {
   nvs_write("key", "");
   g_config_changed.store(true);
 }
+
+bool provision_factory_reset(bool notify) {
+  g_last_activity_ms.store(pb_millis());
+  nvs_handle_t handle;
+  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "nvs_open failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  err = nvs_erase_all(handle);
+  if (err == ESP_OK) {
+    err = nvs_commit(handle);
+  }
+  nvs_close(handle);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "factory reset failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  bool had_wifi = false;
+  {
+    std::lock_guard<std::mutex> lock(g_prov_lock);
+    had_wifi = !g_prov.wifi_ssid.empty() || !g_prov.wifi_pass.empty();
+    g_prov = Provision();
+  }
+  if (had_wifi) {
+    pb_wifi_cache_clear();
+  }
+  if (notify) {
+    provision_notify_changed();
+  }
+  return true;
+}

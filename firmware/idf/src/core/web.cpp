@@ -32,6 +32,9 @@ constexpr size_t MAX_URL_LEN = 200;
 httpd_handle_t g_server = nullptr;
 std::atomic<uint32_t> g_last_activity_ms {0};
 std::atomic<bool> g_sleep_request {false};
+std::atomic<bool> g_signal_request {false};
+std::atomic<bool> g_restart_request {false};
+std::atomic<bool> g_reset_request {false};
 
 void note_http_activity() { g_last_activity_ms.store(pb_millis()); }
 
@@ -272,7 +275,6 @@ h2{margin:0 0 var(--pb-space-3);font-size:1.0625rem;line-height:1.3}
 .card p{margin:0 0 var(--pb-space-3)}
 .card p:last-child{margin-bottom:0}
 .sub{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
-.hint{margin:0;color:var(--pb-ink-muted);font-size:var(--pb-text-xs);line-height:1.4}
 .field{display:flex;flex-direction:column;gap:var(--pb-space-1);margin:0 0 var(--pb-space-3)}
 .field-label{color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
 code,.mono{font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -362,58 +364,46 @@ std::string panel_form_html() {
          "<label class=\"field\"><span class=\"field-label\">Invert colors</span>"
          "<span class=\"check\"><input type=\"checkbox\" name=\"invert\" value=\"1\"" +
          std::string(settings.invert_colors ? " checked" : "") +
-         "><span>Flip the panel data polarity if the page renders as a negative.</span></span></label>"
+         "></span></label>"
          "<label class=\"field\"><span class=\"field-label\">Gray4 waveform</span>"
          "<select name=\"gray4_lut\"><option value=\"register\"" +
          std::string(gray4_otp ? "" : " selected") +
          ">Register grayscale LUT</option><option value=\"otp\"" +
          std::string(gray4_otp ? " selected" : "") +
-         ">Panel OTP grayscale</option></select>"
-         "<span class=\"hint\">Register loads the Seeed gray LUT into the controller. Panel OTP uses the internal panel waveform. Choose the set with four even gray levels.</span></label>"
+         ">Panel OTP grayscale</option></select></label>"
          "<label class=\"field\"><span class=\"field-label\">Mono waveform</span>"
          "<select name=\"mono_lut\"><option value=\"register\"" +
          std::string(mono_otp ? "" : " selected") +
          ">Register binary LUT</option><option value=\"otp\"" +
          std::string(mono_otp ? " selected" : "") +
-         ">Panel OTP waveform</option></select>"
-         "<span class=\"hint\">Register uses the shorter binary table for the 1-bit expose overlay. Partial updates use the panel OTP partial waveform.</span></label>"
+         ">Panel OTP waveform</option></select></label>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
-         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately. "
-         "A panel setting in the device file overrides this value at the next sync.</p></section>";
-}
-
-std::string touch_form_html() {
-  if (!touch_supported()) {
-    return std::string();
-  }
-  const bool enabled = touch_wake_enabled();
-  return "<section class=\"card\"><h2>Touch settings</h2>"
-         "<form method=\"post\" action=\"/touch\">"
-         "<label class=\"field\"><span class=\"field-label\">Wake on touch</span>"
-         "<span class=\"check\"><input type=\"checkbox\" name=\"touch_wake\" value=\"1\"" +
-         std::string(enabled ? " checked" : "") +
-         "><span>Wake the display from deep sleep when the screen is touched.</span></span></label>"
-         "<span class=\"hint\">The GT911 keeps scanning while asleep and uses more battery. "
-         "Takes effect at the next deep sleep. A touch_wake value in the device file overrides it at the next sync.</span>"
-         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save touch settings</button></div>"
          "</form></section>";
 }
 
-std::string motion_form_html() {
-  if (!board_motion_wake_supported()) {
+std::string wake_form_html() {
+  const bool touch = touch_supported();
+  const bool motion = board_motion_wake_supported();
+  if (!touch && !motion) {
     return std::string();
   }
-  const bool enabled = motion_wake_enabled();
-  return "<section class=\"card\"><h2>Motion settings</h2>"
-         "<form method=\"post\" action=\"/motion\">"
-         "<label class=\"field\"><span class=\"field-label\">Wake on motion</span>"
-         "<span class=\"check\"><input type=\"checkbox\" name=\"motion_wake\" value=\"1\"" +
-         std::string(enabled ? " checked" : "") +
-         "><span>Wake the display from deep sleep when it is moved.</span></span></label>"
-         "<span class=\"hint\">Motion wakes the display from deep sleep and starts a sync. "
-         "The IMU stays in low-power accelerometer mode while asleep. Takes effect at the next deep sleep. A motion_wake value in the device file overrides it at the next sync.</span>"
-         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save motion settings</button></div>"
-         "</form></section>";
+  std::string html = "<section class=\"card\"><h2>Wake settings</h2>"
+                     "<form method=\"post\" action=\"/wake\">";
+  if (touch) {
+    html += "<label class=\"field\"><span class=\"field-label\">Wake on touch</span>"
+            "<span class=\"check\"><input type=\"checkbox\" name=\"touch_wake\" value=\"1\"" +
+            std::string(touch_wake_enabled() ? " checked" : "") +
+            "></span></label>";
+  }
+  if (motion) {
+    html += "<label class=\"field\"><span class=\"field-label\">Wake on motion</span>"
+            "<span class=\"check\"><input type=\"checkbox\" name=\"motion_wake\" value=\"1\"" +
+            std::string(motion_wake_enabled() ? " checked" : "") +
+            "></span></label>";
+  }
+  html += "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save wake settings</button></div>"
+          "</form></section>";
+  return html;
 }
 
 std::string url_form_html(const std::string &current_url, bool primary = true) {
@@ -423,8 +413,7 @@ std::string url_form_html(const std::string &current_url, bool primary = true) {
          "<form method=\"post\" action=\"/url\">"
          "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
          "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
-         html_escape(current_url) + "\">"
-         "<span class=\"hint\">Use an http:// or https:// address without a query or fragment.</span></label>"
+         html_escape(current_url) + "\"></label>"
          "<div class=\"actions\">" + button + "</div>"
          "</form></section>";
 }
@@ -438,8 +427,7 @@ std::string portal_page() {
   html += "<section class=\"card\"><h2>Wi-Fi</h2>"
           "<form method=\"post\" action=\"/save\">"
           "<label class=\"field\"><span class=\"field-label\">Wi-Fi SSID</span>"
-          "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required>"
-          "<span class=\"hint\">Type the SSID of your Wi-Fi network.</span></label>";
+          "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required></label>";
   const std::vector<NetScanEntry> networks = net_scan_wifi();
   if (!networks.empty()) {
     html += "<datalist id=\"networks\">";
@@ -453,8 +441,7 @@ std::string portal_page() {
     html += "</datalist>";
   }
   html += "<label class=\"field\"><span class=\"field-label\">Password</span>"
-          "<input type=\"password\" name=\"password\" maxlength=\"64\">"
-          "<span class=\"hint\">Leave empty for an open network.</span></label>"
+          "<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
           "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save and connect</button></div>"
           "</form></section>";
   html += url_form_html(prov.url, false);
@@ -574,17 +561,24 @@ std::string device_page() {
       "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
   html += url_form_html(prov.url);
   html += panel_form_html();
-  html += touch_form_html();
-  html += motion_form_html();
-  html += "<section class=\"card\"><h2>Sleep</h2>"
+  html += wake_form_html();
+  html += "<section class=\"card\"><h2>Device Actions</h2>"
           "<form method=\"post\" action=\"/sleep\">"
-          "<div class=\"actions\"><button class=\"btn\" type=\"submit\">Sleep now</button></div>"
-          "</form><p class=\"hint\">Stops the web UI and enters deep sleep for the configured interval.</p></section>";
+          "<div class=\"actions\">";
+#if !BOARD_TEXT_DISPLAY
+  html += "<button class=\"btn\" type=\"submit\">Sleep now</button>";
+#endif
+  html += "<button class=\"btn\" type=\"submit\" formaction=\"/signal\">Signal</button>"
+          "<button class=\"btn\" type=\"submit\" formaction=\"/restart\">Restart</button>"
+          "<button class=\"btn danger\" type=\"submit\" formaction=\"/reset\" "
+          "onclick=\"return confirm('Erase all settings and return to setup?')\">"
+          "Factory reset</button>"
+          "</div></form></section>";
   html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
   html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
           "<div class=\"actions\"><button class=\"btn danger\" type=\"submit\">Forget Wi-Fi and open setup</button></div>"
-          "</form><p class=\"hint\">Forgetting Wi-Fi clears the credentials and opens the setup hotspot.</p></section>";
+          "</form></section>";
   html += diagnostics_html();
   html += page_foot();
   return html;
@@ -699,13 +693,15 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
   return err;
 }
 
-esp_err_t save_touch_handler(httpd_req_t *req) {
+esp_err_t save_wake_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
     return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
                           "<p>Cross-origin request rejected</p>");
   }
-  if (!touch_supported()) {
+  const bool touch = touch_supported();
+  const bool motion = board_motion_wake_supported();
+  if (!touch && !motion) {
     return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
   }
   std::string body;
@@ -713,41 +709,28 @@ esp_err_t save_touch_handler(httpd_req_t *req) {
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
   }
-  std::string wake_value;
-  const bool wake = form_field(body, "touch_wake", wake_value) && !wake_value.empty() && wake_value != "0";
-  if (!touch_wake_set_enabled(wake)) {
-    return send_save_failure(req, "Could not save touch settings to NVS.");
+  int touch_wake = -1;
+  int motion_wake = -1;
+  if (touch) {
+    std::string wake_value;
+    const bool wake = form_field(body, "touch_wake", wake_value) && !wake_value.empty() && wake_value != "0";
+    if (!touch_wake_set_enabled(wake)) {
+      return send_save_failure(req, "Could not save touch wake setting to NVS.");
+    }
+    touch_wake = wake ? 1 : 0;
+  }
+  if (motion) {
+    std::string wake_value;
+    const bool wake = form_field(body, "motion_wake", wake_value) && !wake_value.empty() && wake_value != "0";
+    if (!motion_wake_set_enabled(wake)) {
+      return send_save_failure(req, "Could not save motion wake setting to NVS.");
+    }
+    motion_wake = wake ? 1 : 0;
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/");
   const esp_err_t err = httpd_resp_send(req, nullptr, 0);
-  ESP_LOGI(TAG, "device web UI saved touch wake=%d", wake ? 1 : 0);
-  return err;
-}
-
-esp_err_t save_motion_handler(httpd_req_t *req) {
-  note_http_activity();
-  if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
-  }
-  if (!board_motion_wake_supported()) {
-    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
-  }
-  std::string body;
-  const BodyResult body_result = read_form_body(req, body);
-  if (body_result != BodyResult::Ok) {
-    return send_body_error(req, body_result);
-  }
-  std::string wake_value;
-  const bool wake = form_field(body, "motion_wake", wake_value) && !wake_value.empty() && wake_value != "0";
-  if (!motion_wake_set_enabled(wake)) {
-    return send_save_failure(req, "Could not save motion settings to NVS.");
-  }
-  httpd_resp_set_status(req, "303 See Other");
-  httpd_resp_set_hdr(req, "Location", "/");
-  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
-  ESP_LOGI(TAG, "device web UI saved motion wake=%d", wake ? 1 : 0);
+  ESP_LOGI(TAG, "device web UI saved wake settings touch=%d motion=%d", touch_wake, motion_wake);
   return err;
 }
 
@@ -784,6 +767,45 @@ esp_err_t sleep_now_handler(httpd_req_t *req) {
   return err;
 }
 
+esp_err_t signal_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Signal",
+                                       "<p>The device is signaling now.</p>");
+  g_signal_request.store(true);
+  ESP_LOGI(TAG, "signal requested from device web UI");
+  return err;
+}
+
+esp_err_t restart_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Restarting",
+                                       "<p>The device is restarting now.</p>");
+  g_restart_request.store(true);
+  ESP_LOGI(TAG, "restart requested from device web UI");
+  return err;
+}
+
+esp_err_t reset_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Factory reset",
+                                       "<p>The device is clearing its settings and restarting now.</p>");
+  g_reset_request.store(true);
+  ESP_LOGI(TAG, "factory reset requested from device web UI");
+  return err;
+}
+
 esp_err_t redirect_handler(httpd_req_t *req) {
   note_http_activity();
   if (captive_active()) {
@@ -805,7 +827,7 @@ void web_start() {
   config.server_port = 80;
   config.stack_size = 10240;
   config.lru_purge_enable = true;
-  config.max_uri_handlers = 10;
+  config.max_uri_handlers = 14;
   config.uri_match_fn = httpd_uri_match_wildcard;
   if (httpd_start(&g_server, &config) != ESP_OK) {
     ESP_LOGW(TAG, "device web server start failed");
@@ -816,18 +838,22 @@ void web_start() {
   const httpd_uri_t portal_save_uri = {"/save", HTTP_POST, save_wifi_handler, nullptr};
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
   const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
-  const httpd_uri_t touch_save_uri = {"/touch", HTTP_POST, save_touch_handler, nullptr};
-  const httpd_uri_t motion_save_uri = {"/motion", HTTP_POST, save_motion_handler, nullptr};
+  const httpd_uri_t wake_save_uri = {"/wake", HTTP_POST, save_wake_handler, nullptr};
   const httpd_uri_t sleep_uri = {"/sleep", HTTP_POST, sleep_now_handler, nullptr};
+  const httpd_uri_t signal_uri = {"/signal", HTTP_POST, signal_handler, nullptr};
+  const httpd_uri_t restart_uri = {"/restart", HTTP_POST, restart_handler, nullptr};
+  const httpd_uri_t reset_uri = {"/reset", HTTP_POST, reset_handler, nullptr};
   const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
   const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
   httpd_register_uri_handler(g_server, &root_uri);
   httpd_register_uri_handler(g_server, &portal_save_uri);
   httpd_register_uri_handler(g_server, &url_save_uri);
   httpd_register_uri_handler(g_server, &panel_save_uri);
-  httpd_register_uri_handler(g_server, &touch_save_uri);
-  httpd_register_uri_handler(g_server, &motion_save_uri);
+  httpd_register_uri_handler(g_server, &wake_save_uri);
   httpd_register_uri_handler(g_server, &sleep_uri);
+  httpd_register_uri_handler(g_server, &signal_uri);
+  httpd_register_uri_handler(g_server, &restart_uri);
+  httpd_register_uri_handler(g_server, &reset_uri);
   httpd_register_uri_handler(g_server, &forget_uri);
   httpd_register_uri_handler(g_server, &redirect_uri);
   ESP_LOGI(TAG, "device web UI on port 80");
@@ -845,3 +871,9 @@ void web_stop() {
 uint32_t web_last_activity_ms() { return g_last_activity_ms.load(); }
 
 bool web_take_sleep_request() { return g_sleep_request.exchange(false); }
+
+bool web_take_signal_request() { return g_signal_request.exchange(false); }
+
+bool web_take_restart_request() { return g_restart_request.exchange(false); }
+
+bool web_take_reset_request() { return g_reset_request.exchange(false); }
