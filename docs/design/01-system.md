@@ -153,7 +153,7 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 | `sdk/render/` | Fonts, palettes and drawing shared by Paperboy and plugins |
 | `sdk/shopicons/` | The Shopicons paths and rasterizer shared by the built-in plugin and evcc |
 | `firmware/esphome/` | The installed ESPHome firmware for Sticky, E1001, E1003 and the LCD2004 |
-| `firmware/idf/` | The own ESP-IDF firmware family: shared core and the Sticky and E1001 board layers |
+| `firmware/idf/` | The own ESP-IDF firmware family: shared core and the Sticky, E1001, E1003 and LCD2004 board layers |
 | `docs/` | These documents, the ADRs, the topic pages and the plugin reference |
 
 ## Decisions

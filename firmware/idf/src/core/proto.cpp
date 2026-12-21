@@ -297,8 +297,10 @@ const char *pb_reset_reason() {
 void pb_note_boot() {
   const char *reason = pb_reset_reason();
   ESP_LOGI(TAG, "reset reason: %s", reason);
-  if (std::strcmp(reason, "deep sleep wake") != 0 && std::strcmp(reason, "power on") != 0) {
-    pb_log("warn", std::string("reset: ") + reason);
+  // A deep-sleep wake repeats the same reason and would fill the ring; every
+  // other boot reports its reset reason to the device editor (ADR 0171).
+  if (std::strcmp(reason, "deep sleep wake") != 0) {
+    pb_log(std::strcmp(reason, "power on") == 0 ? "info" : "warn", std::string("reset: ") + reason);
   }
   const size_t internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   const size_t psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
@@ -702,6 +704,11 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
     }
   }
 
+  cJSON *text = cJSON_GetObjectItemCaseSensitive(root, "text");
+  if (cJSON_IsObject(text)) {
+    out.has_text = pb_text_parse(text, out.text);
+  }
+
   cJSON *refresh = cJSON_GetObjectItemCaseSensitive(root, "refresh_s");
   int refresh_s = cJSON_IsNumber(refresh) ? refresh->valueint : 600;
   out.refresh_s = refresh_s > 0 ? refresh_s : 600;
@@ -852,6 +859,17 @@ bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out) {
 
   cJSON_Delete(root);
   return true;
+}
+
+bool pb_parse_text_answer(const std::string &body, PbTextContent &out) {
+  out = PbTextContent();
+  cJSON *root = cJSON_Parse(body.c_str());
+  if (root == nullptr) {
+    return false;
+  }
+  const bool ok = pb_text_parse(root, out);
+  cJSON_Delete(root);
+  return ok;
 }
 
 bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel) {

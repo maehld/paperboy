@@ -24,14 +24,27 @@ elseif(PAPERBOY_BOARD STREQUAL "sticky")
         "boards/sticky/sensors.cpp"
         "boards/sticky/touch.cpp"
     )
+elseif(PAPERBOY_BOARD STREQUAL "lcd2004")
+    set(BOARD_SOURCES
+        "boards/lcd2004/board.cpp"
+        "boards/lcd2004/panel.cpp"
+        "boards/lcd2004/sensors.cpp"
+        "boards/lcd2004/touch.cpp"
+    )
 else()
     message(FATAL_ERROR "unknown PAPERBOY_BOARD '$ENV{PAPERBOY_BOARD}'")
+endif()
+
+if(PAPERBOY_BOARD STREQUAL "lcd2004")
+    set(DISPLAY_SOURCES "text_display.cpp")
+else()
+    set(DISPLAY_SOURCES "display.cpp")
 endif()
 
 idf_component_register(
     SRCS
         "main.cpp"
-        "display.cpp"
+        ${DISPLAY_SOURCES}
         "core/battery_curve.cpp"
         "core/captive.cpp"
         "core/cycle.cpp"
@@ -47,6 +60,7 @@ idf_component_register(
         "core/provision.cpp"
         "core/qoi.cpp"
         "core/sht4x.cpp"
+        "core/text.cpp"
         "core/touch_engine.cpp"
         "core/touch_wake.cpp"
         "core/web.cpp"

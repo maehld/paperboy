@@ -81,7 +81,10 @@ bool display_show_setup_url(const std::string &address, const std::string &ssid,
 bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow);
 bool display_show_update(const std::string &version);
 
+// Text panel boards (LCD2004): draw the current shared text model to the panel.
+bool display_text_draw();
+
 // Bring-up selftest: Sticky and E1001 paint color bars and a four-level
 // ramp/ghost pattern; E1003 paints a 16-level ramp, ghost pattern and partial
-// rectangles.
+// rectangles; LCD2004 paints its rows and CGRAM glyphs.
 bool display_run_selftest();

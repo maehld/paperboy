@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ota_manifest.h"
+#include "text.h"
 
 // The family marker sent with register and sync (ADR 0232).
 constexpr const char *PB_FIRMWARE_FAMILY = "idf";
@@ -82,6 +83,8 @@ struct PbSyncAnswer {
   std::string image_mode;  // "gray4", "gray16", "mono" or empty (panel default)
   PbPatch patches[PB_MAX_PATCHES];
   int patch_count = 0;
+  bool has_text = false;
+  PbTextContent text;
 };
 
 // Lifetime.
@@ -156,6 +159,7 @@ void pb_sync_done();
 std::string pb_json_string(const std::string &s);
 bool pb_parse_register(const std::string &body, std::string &key, std::string &pair_code);
 bool pb_parse_sync_answer(const std::string &body, PbSyncAnswer &out);
+bool pb_parse_text_answer(const std::string &body, PbTextContent &out);
 
 // Wi-Fi fast reconnect cache kept across deep sleep.
 bool pb_wifi_cache_get(uint8_t bssid[6], uint8_t &channel);

@@ -4,9 +4,10 @@
 #
 #   scripts/build-idf-factory.sh [--no-build] [-o <file>] [env]
 #
-# env defaults to sticky. The script reads the version from firmware/idf/VERSION
-# and the partition offsets from firmware/idf/partitions.csv. Without --no-build
-# it runs PlatformIO first. The default output is
+# env defaults to sticky. The script reads the version from firmware/idf/VERSION,
+# the target MCU and partition file from the selected PlatformIO environment and
+# the partition offsets from that file. Without --no-build it runs PlatformIO
+# first. The default output is
 # firmware/idf/.pio/build/<env>/<hardware>-idf-v<version>-factory.bin.
 set -eu
 
@@ -14,9 +15,10 @@ usage() {
 	cat <<'EOF'
 usage: scripts/build-idf-factory.sh [--no-build] [-o <file>] [env]
 
-Builds a merged ESP32-S3 factory image for an own-firmware environment. The
-image carries the bootloader at 0x0, the partition table at 0x8000, the OTA data
-at its partition offset and the app at the ota_0 offset.
+Builds a merged ESP32 or ESP32-S3 factory image for an own-firmware
+environment. The image carries the bootloader at 0x0 (ESP32-S3) or 0x1000
+(ESP32), the partition table at 0x8000, the OTA data at its partition offset
+and the app at the ota_0 offset.
 
   --no-build    reuse firmware/idf/.pio/build/<env> without running PlatformIO
   -o, --output  write the image to <file> instead of the default path
@@ -86,10 +88,55 @@ if [ -z "$hardware" ]; then
 	exit 1
 fi
 
-mcu=$(sed -n 's/^[[:space:]]*board_build\.mcu[[:space:]]*=[[:space:]]*//p' "$idf/platformio.ini" |
-	head -n 1 | tr -d '[:space:]')
-if [ "$mcu" != esp32s3 ]; then
-	echo "unsupported MCU '$mcu' for factory merge; this script handles esp32s3 (0x0 bootloader)" >&2
+# Reads a PlatformIO option for the selected environment; the [env:<name>]
+# section overrides [env].
+ini_value() {
+	awk -v key="$1" -v env="$target_env" '
+		/^\[/ {
+			section = $0
+			gsub(/^\[|\]$/, "", section)
+			in_global = (section == "env")
+			in_target = (section == "env:" env)
+			next
+		}
+		in_global || in_target {
+			line = $0
+			sub(/;.*/, "", line)
+			pos = index(line, "=")
+			if (pos == 0) next
+			k = substr(line, 1, pos - 1)
+			gsub(/^[ \t]+|[ \t]+$/, "", k)
+			if (k != key) next
+			v = substr(line, pos + 1)
+			gsub(/^[ \t]+|[ \t]+$/, "", v)
+			val = v
+		}
+		END { if (val != "") print val }
+	' "$idf/platformio.ini"
+}
+
+mcu=$(ini_value board_build.mcu)
+case "$mcu" in
+esp32s3)
+	chip=esp32s3
+	bootloader_offset=0x0
+	;;
+esp32)
+	chip=esp32
+	bootloader_offset=0x1000
+	;;
+*)
+	echo "unsupported MCU '$mcu' for factory merge; expected esp32 or esp32s3" >&2
+	exit 1
+	;;
+esac
+partitions_file=$(ini_value board_build.partitions)
+if [ -z "$partitions_file" ]; then
+	partitions_file=partitions.csv
+fi
+partitions_csv="$idf/$partitions_file"
+if [ ! -f "$partitions_csv" ]; then
+	echo "partition file not found: $partitions_csv" >&2
 	exit 1
 fi
 
@@ -123,14 +170,14 @@ ota_offset=$(awk -F, '
 		print $4
 		exit
 	}
-' "$idf/partitions.csv")
+' "$partitions_csv")
 app_offset=$(awk -F, '
 	$1 ~ /^[[:space:]]*ota_0[[:space:]]*$/ {
 		gsub(/[[:space:]]/, "", $4)
 		print $4
 		exit
 	}
-' "$idf/partitions.csv")
+' "$partitions_csv")
 if [ -z "$ota_offset" ] || [ -z "$app_offset" ]; then
 	echo "partitions.csv needs otadata and ota_0 offsets" >&2
 	exit 1
@@ -156,12 +203,12 @@ mkdir -p "$(dirname "$output")"
 
 (
 	cd "$idf"
-	pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 merge_bin \
+	pio pkg exec -p tool-esptoolpy -- esptool.py --chip "$chip" merge_bin \
 		--output "$output" \
 		--flash_mode "$flash_mode" \
 		--flash_freq "$flash_freq" \
 		--flash_size "$flash_size" \
-		0x0 "$bootloader" \
+		"$bootloader_offset" "$bootloader" \
 		0x8000 "$partitions" \
 		"$ota_offset" "$ota_data" \
 		"$app_offset" "$app"

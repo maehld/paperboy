@@ -40,7 +40,7 @@ Only `release.yml` creates a GitHub release. The other workflows build for chang
 
 The *setup-go* steps key the Go module cache on `server/go.mod`, `plugins/go.mod` and `sdk/go.mod`. The repository root has no `go.mod`; `go.work` binds the three modules (ADR 0146).
 
-A change to `common.yaml` builds `sticky`, `e1001` and `e1003`. A change to `text-common.yaml` builds `lcd2004`. A header change builds all four. A change under `firmware/idf/` builds the affected IDF boards; a shared file builds all boards. The own-family board list is the set of `[env:<board>]` sections in `firmware/idf/platformio.ini` without the `-selftest` suffix. The list currently holds `sticky`, `e1001` and `e1003`. A change to `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` or the workflow builds all IDF boards.
+A change to `common.yaml` builds `sticky`, `e1001` and `e1003`. A change to `text-common.yaml` builds `lcd2004`. A header change builds all four. A change under `firmware/idf/` builds the affected IDF boards; a shared file builds all boards. The own-family board list is the set of `[env:<board>]` sections in `firmware/idf/platformio.ini` without the `-selftest` suffix. The list currently holds `sticky`, `e1001`, `e1003` and `lcd2004`. A change to `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` or the workflow builds all IDF boards.
 
 Rules for the version stamping:
 

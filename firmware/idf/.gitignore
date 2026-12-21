@@ -5,5 +5,7 @@ sdkconfig.e1001
 sdkconfig.e1001-*
 sdkconfig.e1003
 sdkconfig.e1003-*
+sdkconfig.lcd2004
+sdkconfig.lcd2004-*
 __pycache__/
 *.pyc
