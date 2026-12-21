@@ -268,13 +268,13 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   (`driver/uc8179.c` and `epaper_panel.c`) writes the 2 bpp gray4 frame as two
   1 bpp planes.
 - Panel settings: ADR 0087 and ADR 0239 keep these per device in NVS
-  (`panel_invert`, `panel_lut`, `panel_mono_lut`) and in the device web UI.
-  **Invert colors** complements both data planes. **Gray4 waveform** selects
-  the Seeed_GFX grayscale LUT (`custom`, the image default) or the panel OTP
-  grayscale waveform (`otp`). **Mono waveform** selects the binary register
-  LUT (`custom`, the image default) or OTP (`otp`) for the 1 bpp overlay.
-  **Apply display settings** saves the choices and repaints the current frame
-  immediately.
+  (`panel_invert`, `panel_gray4_lut`, `panel_mono_lut`) and in the device web
+  UI. **Invert colors** complements both data planes. **Gray4 waveform**
+  selects the Seeed_GFX grayscale LUT (`register`, the image default) or the
+  panel OTP grayscale waveform (`otp`). **Mono waveform** selects the binary
+  register LUT (`register`, the image default) or the panel OTP waveform
+  (`otp`) for the 1 bpp overlay. **Apply display settings** saves the choices
+  and repaints the current frame immediately.
 - Mono and polarity: actions and partial mono rectangles share the panel
   polarity setting. The component flips the Mono1 planes before the panel
   setting applies. The panel is write-only, so its batch cannot be probed.
@@ -388,8 +388,8 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `pending_ota`, and on the E1001 `panel_invert`, `panel_lut`,
-`panel_mono_lut`). The device key is not typed by hand:
+`key`, `session`, `pending_ota`, and on the E1001 `panel_invert`,
+`panel_gray4_lut`, `panel_mono_lut`). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
@@ -421,8 +421,8 @@ device UI on the station network. Open `http://<device-ip>/`.
 
 - **Paperboy URL:** validates an `http://` or `https://` URL, saves it to NVS
   and starts a cycle at once when the device is connected and idle.
-- **Display settings (E1001 only):** Invert colors, Gray4 waveform (`custom`
-  or `otp`) and Mono waveform (`custom` or `otp`) are saved to NVS. Apply
+- **Display settings (E1001 only):** Invert colors, Gray4 waveform (`register`
+  or `otp`) and Mono waveform (`register` or `otp`) are saved to NVS. Apply
   display settings repaints the current panel frame immediately, without a
   server sync or reboot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
@@ -561,10 +561,10 @@ the production firmware.
 On the E1001, `seeed_epaper_panel_write_bitmap_gray4` builds the two 1 bpp
 controller planes from the 2 bpp page buffer, and
 `seeed_epaper_panel_commit(..., SEEED_EPAPER_REFRESH_GRAY4)` runs the selected
-four-level waveform. `custom` loads the five Seeed_GFX `LUT_*_GRAY` banks
+four-level waveform. `register` loads the five Seeed_GFX `LUT_*_GRAY` banks
 (`0x20`–`0x24`); `otp` selects the panel internal OTP waveform (`0x00 = 0x1F`).
 Polarity is applied by complementing both planes. The 1 bpp overlay uses its
-own mono waveform (`custom` binary LUT or `otp`) and the UC8179 partial init
+own mono waveform (`register` binary LUT or `otp`) and the UC8179 partial init
 (`E0 = 2`, `E5 = 0x6E`) for rectangles. There is no partial gray4 path.
 
 The `timing image` boundary ends after download, decode and rotation into the
@@ -890,11 +890,12 @@ power-cycle to repeat.
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
 - The E1001 port compiles (`e1001`, `e1001-selftest`) and has run on one unit;
-  runtime panel settings (`invert_colors`, `panel_lut`, `panel_mono_lut`) are
-  available in the device web UI. Custom Gray4 LUTs, the mono waveform choice
-  and partial mono updates need hardware confirmation. It has no touch
-  controller, no charger-state or USB-power detect and an unverified GPIO38
-  microphone-rail sleep state. Its deep-sleep current is not measured.
+  runtime panel settings (`invert_colors`, `panel_gray4_lut`,
+  `panel_mono_lut`) are available in the device web UI. Register Gray4 LUTs,
+  the mono waveform choice and partial mono updates need hardware confirmation.
+  It has no touch controller, no charger-state or USB-power detect and an
+  unverified GPIO38 microphone-rail sleep state. Its deep-sleep current is not
+  measured.
 - E1003 hardware bring-up remains open: first boot and IT8951 init/VCOM
   readback, 16-level ramp and ghost selftest, GC16 full and partial refresh
   timing and 32-pixel alignment, touch transform at rotation 0, ADC battery
@@ -911,10 +912,11 @@ No E1001 hardware test ran for this port. Bring-up must check:
 - **Panel:** `e1001-selftest` color bars and four-level ramp show four distinct
   levels, not a negative, washed-out or swapped picture; orientation and X
   mirror suit compiled rotation 0; full refresh time and ghosting are measured.
-  Check both Gray4 values (`custom` and `otp`) and both mono values (`custom`
-  and `otp`) in the device web UI (ADR 0087, 0239). Confirm the pass 3 partial
-  mono rectangle changes cleanly. Measure the full and partial refresh times.
-  The settings persist in NVS. Apply repaints the current frame immediately.
+  Check both Gray4 values (`register` and `otp`) and both mono values
+  (`register` and `otp`) in the device web UI (ADR 0087, 0239). Confirm the
+  pass 3 partial mono rectangle changes cleanly. Measure the full and partial
+  refresh times. The settings persist in NVS. Apply repaints the current frame
+  immediately.
 - **Battery:** ADC1 GPIO1 with GPIO21 enable matches the E10xx voltage and
   percentage curve under battery and USB load; calibration and divider
   tolerance are checked.

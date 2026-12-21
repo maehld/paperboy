@@ -1296,12 +1296,12 @@ esp_err_t seeed_epaper_panel_set_uc8179_options(seeed_epaper_panel_handle_t pane
                                                 seeed_epaper_uc8179_lut_mode_t mono_lut_mode)
 {
     ESP_RETURN_ON_FALSE(panel != NULL, ESP_ERR_INVALID_ARG, TAG, "panel is null");
-    ESP_RETURN_ON_FALSE(gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_CUSTOM ||
+    ESP_RETURN_ON_FALSE(gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_REGISTER ||
                             gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
                         ESP_ERR_INVALID_ARG,
                         TAG,
                         "invalid UC8179 gray4 LUT mode");
-    ESP_RETURN_ON_FALSE(mono_lut_mode == SEEED_EPAPER_UC8179_LUT_CUSTOM ||
+    ESP_RETURN_ON_FALSE(mono_lut_mode == SEEED_EPAPER_UC8179_LUT_REGISTER ||
                             mono_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
                         ESP_ERR_INVALID_ARG,
                         TAG,

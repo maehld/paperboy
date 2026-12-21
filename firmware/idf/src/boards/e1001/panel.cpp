@@ -24,7 +24,7 @@ bool g_temperature_valid = false;
 PanelSettings g_settings;
 
 seeed_epaper_uc8179_lut_mode_t driver_lut_mode(PanelLutMode mode) {
-  return mode == PanelLutMode::Otp ? SEEED_EPAPER_UC8179_LUT_OTP : SEEED_EPAPER_UC8179_LUT_CUSTOM;
+  return mode == PanelLutMode::Otp ? SEEED_EPAPER_UC8179_LUT_OTP : SEEED_EPAPER_UC8179_LUT_REGISTER;
 }
 
 }  // namespace
@@ -98,8 +98,8 @@ bool panel_init() {
   }
   ESP_LOGI(TAG, "UC8179 settings: invert=%d gray4_lut=%s mono_lut=%s",
            g_settings.invert_colors ? 1 : 0,
-           g_settings.gray4_lut_mode == PanelLutMode::Otp ? "otp" : "custom",
-           g_settings.mono_lut_mode == PanelLutMode::Otp ? "otp" : "custom");
+           g_settings.gray4_lut_mode == PanelLutMode::Otp ? "otp" : "register",
+           g_settings.mono_lut_mode == PanelLutMode::Otp ? "otp" : "register");
   // The vendored component configures BUSY as a floating input. The E1001
   // board pulls GPIO13 up so the active-low BUSY signal idles high. The
   // component sets input mode again at reset, so enable the pull-up here

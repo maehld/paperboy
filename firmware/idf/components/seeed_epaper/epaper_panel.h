@@ -31,7 +31,7 @@ typedef enum {
 } seeed_epaper_refresh_mode_t;
 
 typedef enum {
-    SEEED_EPAPER_UC8179_LUT_CUSTOM = 0,
+    SEEED_EPAPER_UC8179_LUT_REGISTER = 0,
     SEEED_EPAPER_UC8179_LUT_OTP = 1,
 } seeed_epaper_uc8179_lut_mode_t;
 

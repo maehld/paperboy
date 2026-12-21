@@ -60,7 +60,7 @@ static const uint8_t LUT_KK[42] = {
 };
 
 // Four-level grayscale LUTs from Seeed_GFX (TFT_Drivers/UC8179_Defines.h,
-// commit 0dfdd7135425be82b5bb4b4b58d74dd51ab29a59). These are the custom
+// commit 0dfdd7135425be82b5bb4b4b58d74dd51ab29a59). These are the register
 // Gray4 waveforms; the mono path uses the binary tables above.
 static const uint8_t LUT_VCOM_GRAY[42] = {
     0x00, 0x00, 0x06, 0x08, 0x07, 0x01, 0x00, 0x06, 0x0A, 0x0B, 0x0A, 0x01,
@@ -198,11 +198,11 @@ static esp_err_t uc8179_init_gray_otp(seeed_epaper_panel_t *panel)
     return ESP_OK;
 }
 
-// Four-level grayscale waveform from register LUTs (Seeed_GFX custom bank).
-static esp_err_t uc8179_init_gray_custom(seeed_epaper_panel_t *panel)
+// Four-level grayscale waveform from register LUTs (Seeed_GFX gray bank).
+static esp_err_t uc8179_init_gray_register(seeed_epaper_panel_t *panel)
 {
     const uint64_t start_ms = driver_log_ms();
-    APP_EPAPER_DEBUG_LOGI(TAG, "init_gray_custom start");
+    APP_EPAPER_DEBUG_LOGI(TAG, "init_gray_register start");
     const uint8_t resolution[] = {
         (uint8_t)(panel->info.width >> 8),
         (uint8_t)(panel->info.width & 0xFF),
@@ -238,18 +238,18 @@ static esp_err_t uc8179_init_gray_custom(seeed_epaper_panel_t *panel)
                         "uc8179", "write resolution failed");
     esp_err_t err = write_lut_gray(panel);
     APP_EPAPER_DEBUG_LOGI(TAG,
-             "init_gray_custom done: elapsed=%llums err=%s",
+             "init_gray_register done: elapsed=%llums err=%s",
              (unsigned long long)(driver_log_ms() - start_ms),
              esp_err_to_name(err));
     return err;
 }
 
 // Binary full-refresh waveform from register LUTs for the 1-bit overlay.
-static esp_err_t uc8179_init_mono_custom(seeed_epaper_panel_t *panel)
+static esp_err_t uc8179_init_mono_register(seeed_epaper_panel_t *panel)
 {
     const uint64_t start_ms = driver_log_ms();
     APP_EPAPER_DEBUG_LOGI(TAG,
-             "init_mono_custom start: size=%ux%u",
+             "init_mono_register start: size=%ux%u",
              (unsigned)panel->info.width,
              (unsigned)panel->info.height);
     const uint8_t resolution[] = {
@@ -280,7 +280,7 @@ static esp_err_t uc8179_init_mono_custom(seeed_epaper_panel_t *panel)
     ESP_RETURN_ON_ERROR(seeed_epaper_panel_write_data(panel, data_interval, sizeof(data_interval)), "uc8179", "write data interval failed");
     esp_err_t err = write_lut_mono(panel);
     APP_EPAPER_DEBUG_LOGI(TAG,
-             "init_mono_custom done: elapsed=%llums err=%s",
+             "init_mono_register done: elapsed=%llums err=%s",
              (unsigned long long)(driver_log_ms() - start_ms),
              esp_err_to_name(err));
     return err;
@@ -315,12 +315,12 @@ static esp_err_t uc8179_init_mode(seeed_epaper_panel_t *panel, seeed_epaper_refr
         if (panel->uc8179_gray4_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
             return uc8179_init_gray_otp(panel);
         }
-        return uc8179_init_gray_custom(panel);
+        return uc8179_init_gray_register(panel);
     }
     if (panel->uc8179_mono_lut_mode == SEEED_EPAPER_UC8179_LUT_OTP) {
         return uc8179_init_gray_otp(panel);
     }
-    return uc8179_init_mono_custom(panel);
+    return uc8179_init_mono_register(panel);
 }
 
 static esp_err_t uc8179_set_window(seeed_epaper_panel_t *panel, const seeed_epaper_area_t *area)

@@ -10,7 +10,7 @@ namespace {
 constexpr const char *TAG = "panel_settings";
 constexpr const char *NVS_NAMESPACE = "paperboy";
 constexpr const char *KEY_INVERT = "panel_invert";
-constexpr const char *KEY_GRAY4_LUT = "panel_lut";
+constexpr const char *KEY_GRAY4_LUT = "panel_gray4_lut";
 constexpr const char *KEY_MONO_LUT = "panel_mono_lut";
 
 }  // namespace
@@ -27,14 +27,12 @@ PanelSettings panel_settings_load() {
   }
   uint8_t gray4_lut = 0;
   if (nvs_get_u8(handle, KEY_GRAY4_LUT, &gray4_lut) == ESP_OK &&
-      gray4_lut <= static_cast<uint8_t>(PanelLutMode::Custom)) {
+      gray4_lut <= static_cast<uint8_t>(PanelLutMode::Otp)) {
     settings.gray4_lut_mode = static_cast<PanelLutMode>(gray4_lut);
   }
-  // An older firmware stored only panel_lut, which applied to both paths.
-  // Keep it for Gray4 and leave the mono overlay on the fast custom default.
   uint8_t mono_lut = 0;
   if (nvs_get_u8(handle, KEY_MONO_LUT, &mono_lut) == ESP_OK &&
-      mono_lut <= static_cast<uint8_t>(PanelLutMode::Custom)) {
+      mono_lut <= static_cast<uint8_t>(PanelLutMode::Otp)) {
     settings.mono_lut_mode = static_cast<PanelLutMode>(mono_lut);
   }
   nvs_close(handle);

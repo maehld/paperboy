@@ -360,19 +360,19 @@ std::string panel_form_html() {
          std::string(settings.invert_colors ? " checked" : "") +
          "><span>Flip the panel data polarity if the page renders as a negative.</span></span></label>"
          "<label class=\"field\"><span class=\"field-label\">Gray4 waveform</span>"
-         "<select name=\"gray4_lut\"><option value=\"custom\"" +
+         "<select name=\"gray4_lut\"><option value=\"register\"" +
          std::string(gray4_otp ? "" : " selected") +
-         ">Custom grayscale LUT</option><option value=\"otp\"" +
+         ">Register grayscale LUT</option><option value=\"otp\"" +
          std::string(gray4_otp ? " selected" : "") +
-         ">OTP grayscale waveform</option></select>"
-         "<span class=\"hint\">Custom loads the Seeed gray LUT; OTP uses the panel waveform. Use the bank with four even gray levels.</span></label>"
+         ">Panel OTP grayscale</option></select>"
+         "<span class=\"hint\">Register loads the Seeed gray LUT into the controller. Panel OTP uses the internal panel waveform. Choose the set with four even gray levels.</span></label>"
          "<label class=\"field\"><span class=\"field-label\">Mono waveform</span>"
-         "<select name=\"mono_lut\"><option value=\"custom\"" +
+         "<select name=\"mono_lut\"><option value=\"register\"" +
          std::string(mono_otp ? "" : " selected") +
-         ">Custom binary LUT</option><option value=\"otp\"" +
+         ">Register binary LUT</option><option value=\"otp\"" +
          std::string(mono_otp ? " selected" : "") +
-         ">OTP waveform</option></select>"
-         "<span class=\"hint\">Custom is the shorter binary LUT for the 1-bit expose overlay. Partial updates use the OTP partial waveform.</span></label>"
+         ">Panel OTP waveform</option></select>"
+         "<span class=\"hint\">Register uses the shorter binary table for the 1-bit expose overlay. Partial updates use the panel OTP partial waveform.</span></label>"
          "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
          "</form><p class=\"hint\">Applies the settings and repaints the current page immediately.</p></section>";
 }
@@ -623,14 +623,15 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
   std::string gray4_lut;
   std::string mono_lut;
   if (!form_field(body, "gray4_lut", gray4_lut) || !form_field(body, "mono_lut", mono_lut) ||
-      (gray4_lut != "otp" && gray4_lut != "custom") || (mono_lut != "otp" && mono_lut != "custom")) {
+      (gray4_lut != "otp" && gray4_lut != "register") ||
+      (mono_lut != "otp" && mono_lut != "register")) {
     return send_html_page(req, "400 Bad Request", "Invalid display settings", "Invalid display settings",
                           "<p>Choose valid Gray4 and mono waveforms.</p>");
   }
   PanelSettings settings;
   settings.invert_colors = invert;
-  settings.gray4_lut_mode = gray4_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Custom;
-  settings.mono_lut_mode = mono_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Custom;
+  settings.gray4_lut_mode = gray4_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Register;
+  settings.mono_lut_mode = mono_lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Register;
   if (!display_save_panel_settings(settings)) {
     return send_save_failure(req, "Could not save display settings to NVS.");
   }

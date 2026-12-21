@@ -5,14 +5,14 @@
 #include <cstdint>
 
 enum class PanelLutMode : uint8_t {
-  Otp = 0,
-  Custom = 1,
+  Register = 0,
+  Otp = 1,
 };
 
 struct PanelSettings {
   bool invert_colors = false;
-  PanelLutMode gray4_lut_mode = PanelLutMode::Custom;
-  PanelLutMode mono_lut_mode = PanelLutMode::Custom;
+  PanelLutMode gray4_lut_mode = PanelLutMode::Register;
+  PanelLutMode mono_lut_mode = PanelLutMode::Register;
 };
 
 bool panel_init();
