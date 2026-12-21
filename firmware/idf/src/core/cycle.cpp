@@ -40,6 +40,7 @@ constexpr uint32_t LOCAL_INPUT_IDLE_MS = 120U * 1000U;
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
 int g_listen_s = 0;
+bool g_manual_sleep = false;
 bool g_panel_settings_changed = false;
 bool g_stay_awake = false;
 bool g_beep_pending = false;
@@ -82,6 +83,7 @@ enum class WaitOutcome {
   Timer,
   Restart,
   Timeout,
+  Sleep,
 };
 
 enum class SetupWait {
@@ -123,6 +125,13 @@ void poll_web_activity() {
   if (timestamp != g_seen_web_activity_ms) {
     g_seen_web_activity_ms = timestamp;
     note_local_activity_at(timestamp);
+  }
+}
+
+void poll_web_sleep() {
+  if (web_take_sleep_request()) {
+    g_manual_sleep = true;
+    ESP_LOGI(TAG, "deep sleep requested from the device web UI");
   }
 }
 
@@ -829,6 +838,10 @@ WaitOutcome wait_window(uint32_t ms, bool check_wifi, bool extend_activity = tru
       return WaitOutcome::Restart;
     }
     poll_web_activity();
+    poll_web_sleep();
+    if (g_manual_sleep) {
+      return WaitOutcome::Sleep;
+    }
     handle_panel_settings_repaint();
     if (extend_activity) {
       uint32_t activity_deadline = 0;
@@ -865,13 +878,18 @@ WaitOutcome wait_until_sleepable() {
     deadline = activity_deadline;
   }
   const uint32_t ms = static_cast<int32_t>(deadline - now) > 0 ? deadline - now : 0;
-  return wait_window(ms, false, true);
+  const WaitOutcome w = wait_window(ms, false, true);
+  if (w == WaitOutcome::Sleep) {
+    return WaitOutcome::Timeout;
+  }
+  return w;
 }
 
-WaitOutcome sleep_device(uint32_t seconds) {
+WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
   for (;;) {
     poll_provision_activity();
     poll_web_activity();
+    poll_web_sleep();
     handle_panel_settings_repaint();
     if (poll_provision()) {
       return WaitOutcome::Restart;
@@ -880,7 +898,7 @@ WaitOutcome sleep_device(uint32_t seconds) {
     const uint32_t now = pb_millis();
     const bool power_on_pending = g_power_on_deadline_ms != 0 &&
                                    static_cast<int32_t>(g_power_on_deadline_ms - now) > 0;
-    if (power_on_pending || activity_deadline_ms(activity_deadline)) {
+    if (wait_idle && !g_manual_sleep && (power_on_pending || activity_deadline_ms(activity_deadline))) {
       const WaitOutcome quiet = wait_until_sleepable();
       if (quiet != WaitOutcome::Timeout) {
         return quiet;
@@ -895,6 +913,7 @@ WaitOutcome sleep_device(uint32_t seconds) {
     // before the panel and radio enter deep sleep.
     poll_provision_activity();
     poll_web_activity();
+    poll_web_sleep();
     if (poll_provision()) {
       web_start();
       return WaitOutcome::Restart;
@@ -902,7 +921,7 @@ WaitOutcome sleep_device(uint32_t seconds) {
     const uint32_t after_now = pb_millis();
     const bool power_on_after = g_power_on_deadline_ms != 0 &&
                                 static_cast<int32_t>(g_power_on_deadline_ms - after_now) > 0;
-    if (power_on_after || activity_deadline_ms(activity_deadline)) {
+    if (wait_idle && !g_manual_sleep && (power_on_after || activity_deadline_ms(activity_deadline))) {
       web_start();
       const WaitOutcome quiet = wait_until_sleepable();
       if (quiet != WaitOutcome::Timeout) {
@@ -931,15 +950,19 @@ WaitOutcome sleep_device(uint32_t seconds) {
     return WaitOutcome::Resync;
   }
   const uint32_t boot_now = pb_millis();
-  if (g_power_on_deadline_ms != 0 && static_cast<int32_t>(g_power_on_deadline_ms - boot_now) > 0) {
+  const bool power_on_window =
+      g_power_on_deadline_ms != 0 && static_cast<int32_t>(g_power_on_deadline_ms - boot_now) > 0;
+  if (power_on_window) {
     // Stay awake about three minutes after power-on for the web UI.
     const WaitOutcome w = wait_window(g_power_on_deadline_ms - boot_now, false, true);
     if (w != WaitOutcome::Timeout) {
       return w;
     }
   } else if (g_listen_s > 0) {
+    // The server's listen window caps the awake time after a sync. Local
+    // input can still trigger a resync, but does not extend this window.
     const WaitOutcome w =
-        wait_window(static_cast<uint32_t>(g_listen_s) * 1000U, g_stay_awake, true);
+        wait_window(static_cast<uint32_t>(g_listen_s) * 1000U, g_stay_awake, false);
     if (w != WaitOutcome::Timeout) {
       return w;
     }
@@ -951,11 +974,16 @@ WaitOutcome sleep_device(uint32_t seconds) {
     }
     return WaitOutcome::Timer;
   }
-  const WaitOutcome quiet = wait_until_sleepable();
-  if (quiet != WaitOutcome::Timeout) {
-    return quiet;
+  if (power_on_window) {
+    // Without a server sync the local idle timeout applies; after power-on a
+    // web request extends the awake window by 120 seconds.
+    const WaitOutcome quiet = wait_until_sleepable();
+    if (quiet != WaitOutcome::Timeout) {
+      return quiet;
+    }
+    return sleep_device(pb_sleep_seconds());
   }
-  return sleep_device(pb_sleep_seconds());
+  return sleep_device(pb_sleep_seconds(), false);
 }
 
 }  // namespace
@@ -1025,6 +1053,11 @@ void app_run() {
   for (;;) {
     const bool provision_changed = poll_provision();
     poll_web_activity();
+    poll_web_sleep();
+    if (g_manual_sleep) {
+      sleep_device(pb_sleep_seconds());
+      continue;
+    }
     if (provision_changed) {
       pb_set_setup_slow(false);
       g_setup_fast_start = pb_millis();
@@ -1067,6 +1100,10 @@ void app_run() {
       if (pb_setup_slow()) {
         show_diagnostic(setup_text(missing_detail(prov, base), prov, base, mac));
         const WaitOutcome w = wait_window(SETUP_SLOW_WINDOW_MS, !wifi_missing, true);
+        if (w == WaitOutcome::Sleep) {
+          sleep_device(pb_sleep_seconds());
+          continue;
+        }
         if (w != WaitOutcome::Timeout) {
           pb_set_setup_slow(false);
           g_setup_fast_start = pb_millis();
@@ -1098,10 +1135,17 @@ void app_run() {
       while (!setup_fast_expired()) {
         const uint32_t left = setup_fast_left_ms();
         const WaitOutcome w = wait_window(left, !wifi_missing, true);
+        if (w == WaitOutcome::Sleep) {
+          sleep_device(pb_sleep_seconds());
+          break;
+        }
         if (w != WaitOutcome::Timeout) {
           window_reset = true;
           break;
         }
+      }
+      if (g_manual_sleep) {
+        continue;
       }
       if (window_reset) {
         pb_set_setup_slow(false);
@@ -1226,6 +1270,16 @@ void app_run() {
           if (w == WaitOutcome::Resync) {
             continue;
           }
+          if (w == WaitOutcome::Sleep) {
+            const WaitOutcome deep = sleep_device(pb_sleep_seconds());
+            if (deep == WaitOutcome::Restart) {
+              break;
+            }
+            if (deep == WaitOutcome::Resync) {
+              continue;
+            }
+            break;
+          }
           // Timeout or Timer: stay awake and sync again as a timer wake.
           g_wake_reason = pb_take_reason("timer");
           pb_time("wifi");
@@ -1254,6 +1308,16 @@ void app_run() {
       }
       if (w == WaitOutcome::Resync) {
         continue;
+      }
+      if (w == WaitOutcome::Sleep) {
+        const WaitOutcome deep = sleep_device(pb_sleep_seconds());
+        if (deep == WaitOutcome::Restart) {
+          break;
+        }
+        if (deep == WaitOutcome::Resync) {
+          continue;
+        }
+        break;
       }
       if (w == WaitOutcome::Timer) {
         g_wake_reason = pb_take_reason("timer");

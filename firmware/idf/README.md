@@ -137,7 +137,7 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.4.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.5.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
@@ -159,7 +159,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.4-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.5-factory.bin
 ```
 
 ### Environments
@@ -185,7 +185,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.4` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.5` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -440,6 +440,8 @@ device UI on the station network. Open `http://<device-ip>/`.
 - **Touch settings (Sticky and E1003 only):** Wake on touch saves `touch_wake`
   to NVS. It is off by default and takes effect at the next deep sleep. A
   `touch_wake` field in the device file overrides it on the next sync.
+- **Sleep:** Sleep now stops the web UI and enters deep sleep for the next
+  configured interval.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -530,8 +532,12 @@ URL change.
     queued in RTC memory and synced after a 150 ms settle.
 11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
     for the web UI. Any local input or web request keeps the device awake for
-    120 seconds after the last activity. Other wakes still wait for `listen_s`
-    and poll touch (Sticky and E1003), buttons and serial. The HTTP server stops
+    120 seconds after the last activity when no sync sets a listen window.
+    Other wakes wait for `listen_s` (20 seconds after input, 0 for a timer
+    wake), which overrides the local idle timeout, and poll touch (Sticky and
+    E1003), buttons and serial. A pending one-shot wake shortens `listen_s`;
+    the device then sleeps for the remaining wake delay. The device web UI has
+    a *Sleep now* button that forces the sleep path. The HTTP server stops
     before deep sleep. A battery device then puts the panel to sleep, holds the
     board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
     `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
@@ -838,7 +844,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.4
+version: 0.5.5
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -984,7 +990,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.4.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.5.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 
