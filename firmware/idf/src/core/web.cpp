@@ -12,6 +12,7 @@
 
 #include "board.h"
 #include "captive.h"
+#include "display.h"
 #include "net.h"
 #include "proto.h"
 #include "provision.h"
@@ -271,8 +272,10 @@ h2{margin:0 0 var(--pb-space-3);font-size:1.0625rem;line-height:1.3}
 .field{display:flex;flex-direction:column;gap:var(--pb-space-1);margin:0 0 var(--pb-space-3)}
 .field-label{color:var(--pb-ink-muted);font-size:var(--pb-text-sm)}
 code,.mono{font-family:var(--pb-font-mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-input{width:100%;min-height:2.5rem;padding:.5rem .75rem;font:inherit;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-sm)}
+input,select{width:100%;min-height:2.5rem;padding:.5rem .75rem;font:inherit;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-sm)}
 input::placeholder{color:var(--pb-ink-faint)}
+input[type=checkbox]{width:auto;min-height:0}
+.check{display:flex;align-items:flex-start;gap:var(--pb-space-2);font-size:var(--pb-text-sm)}
 .actions{display:flex;flex-wrap:wrap;gap:var(--pb-space-2);margin-top:var(--pb-space-4)}
 .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:2.5rem;padding:.5rem 1rem;font:inherit;font-size:var(--pb-text-sm);font-weight:600;color:var(--pb-ink);background:var(--pb-surface);border:1px solid var(--pb-hairline-strong);border-radius:var(--pb-radius-md);cursor:pointer;transition:background var(--pb-motion),border-color var(--pb-motion)}
 .btn:hover{background:var(--pb-surface-hover)}
@@ -341,6 +344,29 @@ esp_err_t send_body_error(httpd_req_t *req, BodyResult result) {
 esp_err_t send_save_failure(httpd_req_t *req, const std::string &message) {
   return send_html_page(req, "500 Internal Server Error", "Save failed", "Save failed",
                         "<p>" + html_escape(message) + "</p>");
+}
+
+std::string panel_form_html() {
+  if (!display_panel_settings_supported()) {
+    return std::string();
+  }
+  const PanelSettings settings = display_panel_settings();
+  const bool otp = settings.lut_mode == PanelLutMode::Otp;
+  return "<section class=\"card\"><h2>Display settings</h2>"
+         "<form method=\"post\" action=\"/panel\">"
+         "<label class=\"field\"><span class=\"field-label\">Invert colors</span>"
+         "<span class=\"check\"><input type=\"checkbox\" name=\"invert\" value=\"1\"" +
+         std::string(settings.invert_colors ? " checked" : "") +
+         "><span>Flip the panel data polarity if the page renders as a negative.</span></span></label>"
+         "<label class=\"field\"><span class=\"field-label\">LUT mode</span>"
+         "<select name=\"lut\"><option value=\"custom\"" +
+         std::string(otp ? "" : " selected") +
+         ">Custom register LUT</option><option value=\"otp\"" +
+         std::string(otp ? " selected" : "") +
+         ">OTP grayscale waveform</option></select>"
+         "<span class=\"hint\">Use the bank that gives four even gray levels on this panel.</span></label>"
+         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
+         "</form><p class=\"hint\">Applies the settings and repaints the current page immediately.</p></section>";
 }
 
 std::string url_form_html(const std::string &current_url, bool primary = true) {
@@ -489,6 +515,7 @@ std::string device_page() {
       "Paperboy device", "Paperboy device",
       "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
   html += url_form_html(prov.url);
+  html += panel_form_html();
   html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
   html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
@@ -568,6 +595,42 @@ esp_err_t save_url_handler(httpd_req_t *req) {
   return err;
 }
 
+esp_err_t save_panel_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
+                          "<p>Cross-origin request rejected</p>");
+  }
+  if (!display_panel_settings_supported()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  std::string invert_value;
+  const bool invert = form_field(body, "invert", invert_value) && !invert_value.empty() &&
+                      invert_value != "0";
+  std::string lut;
+  if (!form_field(body, "lut", lut) || (lut != "otp" && lut != "custom")) {
+    return send_html_page(req, "400 Bad Request", "Invalid display settings", "Invalid display settings",
+                          "<p>Choose a valid LUT mode.</p>");
+  }
+  PanelSettings settings;
+  settings.invert_colors = invert;
+  settings.lut_mode = lut == "otp" ? PanelLutMode::Otp : PanelLutMode::Custom;
+  if (!display_save_panel_settings(settings)) {
+    return send_save_failure(req, "Could not save display settings to NVS.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/");
+  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
+  ESP_LOGI(TAG, "device web UI saved display settings invert=%d lut=%s", settings.invert_colors ? 1 : 0,
+           lut.c_str());
+  return err;
+}
+
 esp_err_t forget_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
@@ -619,11 +682,13 @@ void web_start() {
   const httpd_uri_t root_uri = {"/", HTTP_GET, root_handler, nullptr};
   const httpd_uri_t portal_save_uri = {"/save", HTTP_POST, save_wifi_handler, nullptr};
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
+  const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
   const httpd_uri_t forget_uri = {"/wifi/forget", HTTP_POST, forget_wifi_handler, nullptr};
   const httpd_uri_t redirect_uri = {"/*", HTTP_GET, redirect_handler, nullptr};
   httpd_register_uri_handler(g_server, &root_uri);
   httpd_register_uri_handler(g_server, &portal_save_uri);
   httpd_register_uri_handler(g_server, &url_save_uri);
+  httpd_register_uri_handler(g_server, &panel_save_uri);
   httpd_register_uri_handler(g_server, &forget_uri);
   httpd_register_uri_handler(g_server, &redirect_uri);
   ESP_LOGI(TAG, "device web UI on port 80");

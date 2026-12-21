@@ -631,4 +631,8 @@ bool panel_paint_gray16_rect_du(const uint8_t *fb, int x, int y, int w, int h) {
   }
   return paint_rect(fb, x, y, w, h, true);
 }
+
+bool panel_has_settings() { return false; }
+PanelSettings panel_default_settings() { return PanelSettings{}; }
+bool panel_apply_settings(const PanelSettings &) { return false; }
 #endif  // PAPERBOY_BOARD_E1003

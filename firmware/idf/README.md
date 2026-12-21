@@ -24,6 +24,7 @@ measurements that led to this firmware family.
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
 | `src/core/net.*` | Wi-Fi station, SNTP, HTTP client and TLS verification |
 | `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
+| `src/core/panel_settings.*` | Per-device E1001 panel polarity and LUT mode in NVS (ADR 0087) |
 | `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
@@ -259,12 +260,14 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   the GPIOs, matching `e1001.yaml`.
 - Panel gray levels and polarity: the vendored Seeed `seeed_epaper` component
   (`driver/uc8179.c` and `epaper_panel.c`) writes the 2 bpp gray4 frame as two
-  1 bpp planes and uses its fixed custom register-LUT bank and normal data
-  polarity. It does not probe the panel OTP, select an OTP LUT bank or invert
-  the data planes at runtime. The ESPHome `lut_mode` and `invert_colors` device
-  settings of ADR 0087 are therefore not part of the own firmware yet; a panel
-  batch that needs the other bank or reversed polarity needs a code change and
-  a hardware check. The component ignores the external temperature value.
+  1 bpp planes. The per-device settings of ADR 0087 live in NVS (`panel_invert`,
+  `panel_lut`) and in the device web UI: **Invert colors** complements both
+  data planes; **LUT mode** selects the vendored fixed register-LUT bank
+  (`custom`, the image default) or the panel internal OTP grayscale waveform
+  (`otp`). **Apply display settings** saves the choice and repaints the current
+  frame immediately. The panel is write-only, so its batch cannot be probed;
+  select the values that give positive four-level grays on that unit. The
+  component ignores the external temperature value.
 - Buttons, active low pull-up: GPIO5 `previous`, GPIO4 `next`, GPIO3 green
   `home`. EXT1 wake on GPIO3/4/5 with `ANY_LOW`.
 - Battery: ADC1 channel 0 on GPIO1, 12 dB attenuation, 1:2 divider, enabled by
@@ -364,7 +367,8 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `pending_ota`). The device key is not typed by hand:
+`key`, `session`, `pending_ota`, and on the E1001 `panel_invert`, `panel_lut`).
+The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
@@ -396,6 +400,9 @@ device UI on the station network. Open `http://<device-ip>/`.
 
 - **Paperboy URL:** validates an `http://` or `https://` URL, saves it to NVS
   and starts a cycle at once when the device is connected and idle.
+- **Display settings (E1001 only):** Invert colors and LUT mode (`custom` or
+  `otp`) are saved to NVS; Apply display settings repaints the current panel
+  frame immediately, without a server sync or reboot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -858,9 +865,9 @@ power-cycle to repeat.
 - The vendored Seeed SSD1677 gray4 driver writes fixed temperature
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
-- The E1001 port compiles (`e1001`, `e1001-selftest`) but has not run on
-  hardware yet (#759). It has no runtime `lut_mode` or `invert_colors` panel
-  settings from ADR 0087, no partial overlay refresh, no touch controller, no
+- The E1001 port compiles (`e1001`, `e1001-selftest`) and has run on one unit;
+  runtime panel settings (`invert_colors`, `lut_mode`) are available in the
+  device web UI. It has no partial overlay refresh, no touch controller, no
   charger-state or USB-power detect and an unverified GPIO38 microphone-rail
   sleep state. Its deep-sleep current is not measured.
 - E1003 hardware bring-up remains open: first boot and IT8951 init/VCOM
@@ -879,8 +886,9 @@ No E1001 hardware test ran for this port. Bring-up must check:
 - **Panel:** `e1001-selftest` color bars and four-level ramp show four distinct
   levels, not a negative, washed-out or swapped picture; orientation and X
   mirror suit compiled rotation 0; full refresh time and ghosting are measured.
-  Some UC8179 batches need the other LUT bank or inverted data polarity
-  (ADR 0087); the vendored driver uses one fixed register LUT bank and polarity.
+  Use the device web UI to test **Invert colors** and both **LUT mode** values
+  on each batch (ADR 0087); the settings persist in NVS and Apply repaints the
+  current frame immediately.
 - **Battery:** ADC1 GPIO1 with GPIO21 enable matches the E10xx voltage and
   percentage curve under battery and USB load; calibration and divider
   tolerance are checked.

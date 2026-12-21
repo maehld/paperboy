@@ -422,6 +422,7 @@ static esp_err_t build_native_1bpp(const seeed_epaper_area_t *src_area,
                                    size_t src_stride_bytes,
                                    seeed_epaper_pixel_format_t input_format,
                                    bool mirror_x,
+                                   bool invert_colors,
                                    uint8_t **out_buffer,
                                    size_t *out_len)
 {
@@ -482,6 +483,12 @@ static esp_err_t build_native_1bpp(const seeed_epaper_area_t *src_area,
         }
     }
 
+    if (invert_colors) {
+        for (size_t i = 0; i < dst_len; i++) {
+            dst[i] = (uint8_t)~dst[i];
+        }
+    }
+
     *out_buffer = dst;
     *out_len = dst_len;
     return ESP_OK;
@@ -494,6 +501,7 @@ static esp_err_t build_native_gray4_planes(
     const uint8_t *pixels,
     size_t src_stride_bytes,
     bool mirror_x,
+    bool invert_colors,
     uint8_t **dtm1,
     size_t *dtm1_len,
     uint8_t **dtm2,
@@ -573,6 +581,15 @@ static esp_err_t build_native_gray4_planes(
     if (mirror_x) {
         seeed_epaper_panel_mirror_x(*dtm1, aligned_area->width, aligned_area->height);
         seeed_epaper_panel_mirror_x(*dtm2, aligned_area->width, aligned_area->height);
+    }
+
+    if (invert_colors) {
+        for (size_t i = 0; i < *dtm1_len; i++) {
+            (*dtm1)[i] = (uint8_t)~(*dtm1)[i];
+        }
+        for (size_t i = 0; i < *dtm2_len; i++) {
+            (*dtm2)[i] = (uint8_t)~(*dtm2)[i];
+        }
     }
 
     return ESP_OK;
@@ -1264,6 +1281,28 @@ esp_err_t seeed_epaper_panel_clear_external_temperature(seeed_epaper_panel_handl
     return ESP_OK;
 }
 
+esp_err_t seeed_epaper_panel_set_uc8179_options(seeed_epaper_panel_handle_t panel,
+                                                bool invert_colors,
+                                                seeed_epaper_uc8179_lut_mode_t lut_mode)
+{
+    ESP_RETURN_ON_FALSE(panel != NULL, ESP_ERR_INVALID_ARG, TAG, "panel is null");
+    ESP_RETURN_ON_FALSE(lut_mode == SEEED_EPAPER_UC8179_LUT_CUSTOM ||
+                            lut_mode == SEEED_EPAPER_UC8179_LUT_OTP,
+                        ESP_ERR_INVALID_ARG,
+                        TAG,
+                        "invalid UC8179 LUT mode");
+    const bool changed =
+        panel->uc8179_invert_colors != invert_colors || panel->uc8179_lut_mode != lut_mode;
+    panel->uc8179_invert_colors = invert_colors;
+    panel->uc8179_lut_mode = lut_mode;
+    if (changed && panel->model == SEEED_EPAPER_PANEL_UC8179) {
+        // Polarity changes the written planes; LUT mode changes the init path.
+        // Force the next prepare to initialize the controller again.
+        mark_panel_needs_reinit(panel);
+    }
+    return ESP_OK;
+}
+
 esp_err_t seeed_epaper_panel_read_register8(seeed_epaper_panel_handle_t panel,
                                             uint8_t command,
                                             uint8_t *ret_value)
@@ -1419,6 +1458,7 @@ esp_err_t seeed_epaper_panel_write_bitmap(seeed_epaper_panel_handle_t panel,
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
+                            panel->uc8179_invert_colors,
                             &native,
                             &native_len);
     ESP_RETURN_ON_ERROR(err, TAG, "build native buffer failed");
@@ -1551,6 +1591,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
+                            panel->uc8179_invert_colors,
                             &previous_native,
                             &previous_len);
     ESP_RETURN_ON_ERROR(err, TAG, "build previous native buffer failed");
@@ -1563,6 +1604,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_diff(seeed_epaper_panel_handle_t panel
                             src_stride_bytes,
                             input_format,
                             panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
+                            panel->uc8179_invert_colors,
                             &current_native,
                             &current_len);
     if (err != ESP_OK) {
@@ -1747,6 +1789,7 @@ esp_err_t seeed_epaper_panel_write_bitmap_gray4(
     size_t dtm2_len = 0;
     err = build_native_gray4_planes(&clipped, &aligned, pixels, src_stride_bytes,
                                     panel->config.mirror_x && panel->model != SEEED_EPAPER_PANEL_SSD1677,
+                                    panel->uc8179_invert_colors,
                                     &dtm1, &dtm1_len, &dtm2, &dtm2_len);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "build_native_gray4_planes failed: %s", esp_err_to_name(err));

@@ -31,6 +31,11 @@ typedef enum {
 } seeed_epaper_refresh_mode_t;
 
 typedef enum {
+    SEEED_EPAPER_UC8179_LUT_CUSTOM = 0,
+    SEEED_EPAPER_UC8179_LUT_OTP = 1,
+} seeed_epaper_uc8179_lut_mode_t;
+
+typedef enum {
     SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB = 0,
     SEEED_EPAPER_PIXEL_FORMAT_GRAY4,
     SEEED_EPAPER_PIXEL_FORMAT_GRAY8,
@@ -110,6 +115,13 @@ esp_err_t seeed_epaper_panel_set_external_temperature(seeed_epaper_panel_handle_
                                                       float temperature_c);
 
 esp_err_t seeed_epaper_panel_clear_external_temperature(seeed_epaper_panel_handle_t panel);
+
+// UC8179 panel batch options (ADR 0087): complement both data planes for panels
+// with reversed polarity, and select the register LUT bank or the internal OTP
+// grayscale waveform.
+esp_err_t seeed_epaper_panel_set_uc8179_options(seeed_epaper_panel_handle_t panel,
+                                                bool invert_colors,
+                                                seeed_epaper_uc8179_lut_mode_t lut_mode);
 
 esp_err_t seeed_epaper_panel_reset(seeed_epaper_panel_handle_t panel);
 

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "panel.h"
+
 enum class DecodeResult {
   Ok = 0,
   NotQoi,
@@ -16,6 +18,13 @@ bool display_init();
 bool display_ready();
 void display_set_temperature(float temperature_c);
 void display_sleep();
+
+// Runtime panel settings (ADR 0087), persisted in NVS on the E1001.
+bool display_panel_settings_supported();
+PanelSettings display_panel_settings();
+bool display_save_panel_settings(const PanelSettings &settings);
+bool display_pending_settings_repaint();
+bool display_apply_settings_and_repaint();
 
 // Writes the 96 KiB gray4 panel buffer on Sticky and E1001 or the 1.3 MiB
 // gray16 panel buffer on E1003 and drives the full refresh. Returns true when
