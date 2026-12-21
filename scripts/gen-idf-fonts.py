@@ -53,6 +53,9 @@ def charset(text: str) -> str:
 
 HOTSPOT_CHARS = charset("paperboy-0123456789abcdef")
 ADDRESS_CHARS = charset("http:/0123456789.")
+# The Wi-Fi screen draws both the hotspot and the portal address with the value
+# font, so its subset needs the union of the two character sets.
+WIFI_VALUE_CHARS = charset(HOTSPOT_CHARS + ADDRESS_CHARS)
 MAC_CHARS = charset("MAC 0123456789ABCDEF:")
 TITLE_CHARS = charset("Connect Wi-FiSet Paperboy addressPair this display")
 LABEL_CHARS = charset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:")
@@ -224,7 +227,7 @@ def main() -> int:
         ("pb_font_version_large", mono, 40, None, VERSION_CHARS),
         ("pb_font_version_small", mono, 28, None, VERSION_CHARS),
         ("pb_font_setup_version", mono, 22, None, VERSION_CHARS),
-        ("pb_font_setup_value", mono, 36, None, HOTSPOT_CHARS),
+        ("pb_font_setup_value", mono, 36, None, WIFI_VALUE_CHARS),
         ("pb_font_setup_address", mono, 44, None, ADDRESS_CHARS),
         ("pb_font_setup_mac", mono, 15, None, MAC_CHARS),
         ("pb_font_setup_code", mono, 108, None, PAIR_CODE_CHARS),
