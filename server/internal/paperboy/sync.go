@@ -330,7 +330,8 @@ func (x *syncSession) apply() {
 		x.offer = s.offerFirmwareLocked(d, st, cfg, opt.firmware, volts, req.Battery != nil, now)
 	}
 
-	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "menu" || req.Reason == "result"
+	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "motion" || req.Reason == "menu" ||
+		req.Reason == "result"
 	for _, e := range req.allEvents() {
 		// A retried sync resends the same event IDs; anything at or below the
 		// last applied ID is a repeat (ADR 0064).
@@ -565,7 +566,8 @@ func (x *syncSession) finish() syncResponse {
 	x.logPower()
 	listen := time.Duration(0)
 	if x.input && !x.textDisplay && !opt.virtual {
-		// The input window keeps the device awake for the next key press.
+		// The input window keeps the device awake for the next key press or
+		// motion wake.
 		listen = listenAfterInput
 	}
 	listen, x.wake = fitWakeToListen(listen, x.wake)

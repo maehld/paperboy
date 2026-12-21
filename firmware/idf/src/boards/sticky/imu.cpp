@@ -12,6 +12,7 @@
 #include <freertos/task.h>
 
 #include "board.h"
+#include "proto.h"
 
 namespace {
 
@@ -38,11 +39,13 @@ constexpr uint8_t CTRL3_CONFIG = 0x40 | 0x04 | 0x20;
 constexpr uint8_t CTRL6_XL_LOW_POWER = 0x10;
 // ODR_XL = 26 Hz, FS_XL = +/-2 g; low-power because XL_HM_MODE is set.
 constexpr uint8_t CTRL1_XL_26HZ_2G = 0x20;
-// INTERRUPTS_ENABLE + LIR (latched), SLOPE_FDS = 0 selects the slope filter.
-constexpr uint8_t TAP_CFG_WAKE_LATCHED = 0x80 | 0x01;
-// WK_THS = 8: 8 * 2 g / 64 = 250 mg. WAKE_DUR = 2 samples (~77 ms at 26 Hz).
-constexpr uint8_t WAKE_UP_THS_250MG = 0x08;
-constexpr uint8_t WAKE_UP_DUR_2_SAMPLES = 2 << 5;
+// INTERRUPTS_ENABLE + SLOPE_FDS + LIR: enable interrupts, use the high-pass
+// filter for wake-up, and latch the interrupt until WAKE_UP_SRC is read.
+constexpr uint8_t TAP_CFG_WAKE_LATCHED = 0x80 | 0x10 | 0x01;
+// WK_THS = 2: 1 LSB = FS_XL / 26 = 77 mg at +/-2 g, so 2 LSB = 154 mg.
+// WAKE_DUR = 0: trigger on each filtered sample above the threshold.
+constexpr uint8_t WAKE_UP_THS_154MG = 0x02;
+constexpr uint8_t WAKE_UP_DUR_NONE = 0x00;
 // INT1_WU routes the wake-up interrupt to INT1, which is wired to GPIO7.
 constexpr uint8_t MD1_CFG_WAKEUP = 1 << 5;
 
@@ -117,8 +120,7 @@ void imu_init(i2c_master_bus_handle_t bus) {
     return;
   }
   g_present = true;
-  // Leave the interrupt line active-high idle until wake is armed, then set
-  // active-low with routing enabled and no interrupt source so INT idles high.
+  // Leave the interrupt line unrouted and idle high until wake is armed.
   imu_power_down();
   ESP_LOGI(TAG, "LSM6DS3TR-C ready at 0x%02X", IMU_I2C_ADDR);
 }
@@ -134,47 +136,57 @@ void imu_power_down() {
   write_reg(REG_CTRL2_G, 0x00);
   write_reg(REG_CTRL3_C, CTRL3_CONFIG);
   write_reg(REG_TAP_CFG, 0x00);
-  write_reg(REG_MD1_CFG, MD1_CFG_WAKEUP);
+  write_reg(REG_MD1_CFG, 0x00);
   clear_wake_latch();
 }
 
 bool imu_prepare_wake() {
   if (!g_present) {
     ESP_LOGW(TAG, "motion wake unavailable: IMU not detected");
+    pb_log("warn", "motion wake unavailable: IMU not detected");
     return false;
   }
   configure_int_input();
   imu_power_down();
   if (!write_reg(REG_CTRL3_C, CTRL3_CONFIG) || !write_reg(REG_CTRL6_C, CTRL6_XL_LOW_POWER) ||
-      !write_reg(REG_TAP_CFG, TAP_CFG_WAKE_LATCHED) || !write_reg(REG_WAKE_UP_THS, WAKE_UP_THS_250MG) ||
-      !write_reg(REG_WAKE_UP_DUR, WAKE_UP_DUR_2_SAMPLES) || !write_reg(REG_CTRL1_XL, CTRL1_XL_26HZ_2G)) {
+      !write_reg(REG_TAP_CFG, TAP_CFG_WAKE_LATCHED) || !write_reg(REG_WAKE_UP_THS, WAKE_UP_THS_154MG) ||
+      !write_reg(REG_WAKE_UP_DUR, WAKE_UP_DUR_NONE) || !write_reg(REG_CTRL1_XL, CTRL1_XL_26HZ_2G)) {
     ESP_LOGW(TAG, "motion wake configuration failed");
+    pb_log("warn", "motion wake configuration failed");
     imu_power_down();
     return false;
   }
-  // The first slope-filter sample can exceed the threshold. Wait more than
-  // two ODR periods, clear that event, then route the interrupt to INT1.
-  vTaskDelay(pdMS_TO_TICKS(100));
+  // The high-pass filter needs a few samples to settle after it is enabled.
+  // Keep the interrupt unrouted while the startup event is cleared.
+  vTaskDelay(pdMS_TO_TICKS(200));
   if (!clear_wake_latch() || !write_reg(REG_MD1_CFG, MD1_CFG_WAKEUP)) {
     ESP_LOGW(TAG, "motion wake routing failed");
+    pb_log("warn", "motion wake routing failed");
     imu_power_down();
     return false;
   }
   bool int_idle = false;
-  for (int i = 0; i < 10; ++i) {
+  int high_streak = 0;
+  for (int i = 0; i < 25; ++i) {
     clear_wake_latch();
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay(pdMS_TO_TICKS(20));
     if (gpio_get_level(static_cast<gpio_num_t>(PIN_IMU_INT)) != 0) {
-      int_idle = true;
-      break;
+      if (++high_streak >= 3) {
+        int_idle = true;
+        break;
+      }
+    } else {
+      high_streak = 0;
     }
   }
   if (!int_idle) {
     ESP_LOGW(TAG, "IMU INT still low; motion wake skipped for this sleep");
+    pb_log("warn", "motion wake skipped: IMU INT still low");
     imu_power_down();
     return false;
   }
   ESP_LOGI(TAG, "motion wake armed (LSM6DS3TR-C 26 Hz low power)");
+  pb_log("info", "motion wake armed");
   return true;
 }
 #endif  // PAPERBOY_BOARD_STICKY
