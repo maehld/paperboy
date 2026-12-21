@@ -405,8 +405,7 @@ std::string url_form_html(const std::string &current_url, bool primary = true) {
          "<form method=\"post\" action=\"/url\">"
          "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
          "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
-         html_escape(current_url) +
-         "\" placeholder=\"http://10.1.1.2:8090\">"
+         html_escape(current_url) + "\">"
          "<span class=\"hint\">Use an http:// or https:// address without a query or fragment.</span></label>"
          "<div class=\"actions\">" + button + "</div>"
          "</form></section>";
