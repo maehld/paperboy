@@ -942,9 +942,9 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <select id="alert_methods"></select><input id="touch" type="checkbox">
 <select id="power"></select><select id="rotation"></select><select id="firmware"></select>
 <div id="device-settings" hidden><h3 id="device-settings-title"></h3>
-<div id="panel-settings"></div><div id="touch-settings"></div></div>
+<div id="panel-settings"></div><div id="touch-settings"></div><div id="motion-setting"></div></div>
 <select id="panel_invert"></select><select id="panel_gray4_waveform"></select>
-<select id="panel_mono_waveform"></select><select id="touch_wake"></select>
+<select id="panel_mono_waveform"></select><select id="touch_wake"></select><select id="motion_wake"></select>
 <input id="warn"><input id="critical"><input id="hysteresis"><p id="refresh-note"></p>
 <div id="links"></div><pre id="yaml"></pre>
 <button id="save" type="button"></button><button id="delete" type="button"></button>
@@ -1004,17 +1004,20 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const gray4 = window.document.getElementById("panel_gray4_waveform");
   const mono = window.document.getElementById("panel_mono_waveform");
   const touchWake = window.document.getElementById("touch_wake");
+  const motionWake = window.document.getElementById("motion_wake");
   check(panelInvert.value === "false", "the device editor drops an explicit false panel_invert");
   check(gray4.value === "otp" && mono.value === "register", "the device editor drops the stored waveforms");
   check(touchWake.value === "true", "the device editor drops touch_wake");
   check(Array.from(panelInvert.options).some((o) => o.value === ""), "panel_invert misses the stored-setting choice");
   check(Array.from(touchWake.options).some((o) => o.value === ""), "touch_wake misses the stored-setting choice");
+  check(Array.from(motionWake.options).some((o) => o.value === ""), "motion_wake misses the stored-setting choice");
   // The section names the hardware and hides the settings of other boards.
   check(window.document.getElementById("device-settings-title").textContent === "E1001 panel settings",
     "the E1001 settings section has no hardware title");
   check(!window.document.getElementById("device-settings").hidden, "the E1001 settings section is hidden");
   check(!window.document.getElementById("panel-settings").hidden, "the E1001 panel fields are hidden");
   check(window.document.getElementById("touch-settings").hidden, "the E1001 shows touch wake fields");
+  check(window.document.getElementById("motion-setting").hidden, "the E1001 shows motion wake fields");
   // The page picker opens from the card and closes without a reload (ADR 0214).
   const queue = window.document.getElementById("queue");
   window.document.querySelector("button[data-queue]").click();
