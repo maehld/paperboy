@@ -36,8 +36,8 @@ measurements that led to this firmware family.
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and mono dither, selftest font |
 | `src/core/sht4x.*`, `src/core/battery_curve.*` | Shared SHT4x read and E10xx battery discharge curve |
 | `src/core/touch_engine.*` | Shared GT911 tap/swipe state machine with page rotation |
-| `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h`, `src/core/font_go_mono_bold_e1003.h`, `src/core/font_inter_medium_e1003.h` | Generated bitmap glyphs for the lockup, version and setup text; the E1003 set scales 2.5x (ADR 0098; `fonts/`) |
-| `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash/setup/update screens and selftest |
+| `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h`, `src/core/font_inter_setup.h`, `src/core/font_go_mono_bold_e1003.h`, `src/core/font_inter_medium_e1003.h`, `src/core/font_inter_setup_e1003.h` | Generated bitmap glyphs for the lockup, version, setup text and onboarding screens; the E1003 sets scale 2.5x (ADR 0098; `fonts/`) |
+| `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash, onboarding/update/diagnostic screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
 | `src/boards/sticky/panel.cpp` | SSD1677/SSD2677 gray4 and mono panel backend |
@@ -366,7 +366,10 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
 ## Provisioning
 
 Provisioning uses the captive portal, Improv Serial over USB or UART0, the
-device web UI and a UART0 line CLI fallback. On the E1001 and E1003 the console
+device web UI and a UART0 line CLI fallback. The setup screens show each step
+on its own page: the Wi-Fi hotspot and portal address as two numbered steps,
+the device web address while the Paperboy URL is missing, and the pairing code
+in large type. Other diagnostics keep the text screen. On the E1001 and E1003 the console
 and provisioning use UART0, because GPIO19/20 carry the I2C bus. In the
 setup window with missing `wifi_ssid`, the device opens the open hotspot
 `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open

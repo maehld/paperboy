@@ -16,9 +16,11 @@
 #if PAPERBOY_BOARD_E1003
 #include "font_go_mono_bold_e1003.h"
 #include "font_inter_medium_e1003.h"
+#include "font_inter_setup_e1003.h"
 #else
 #include "font_go_mono_bold.h"
 #include "font_inter_medium.h"
+#include "font_inter_setup.h"
 #endif
 #include "panel.h"
 #include "panel_settings.h"
@@ -274,10 +276,61 @@ void fill_page(uint8_t *buf, uint8_t level) {
 
 void page_pixel(uint8_t *buf, int x, int y, uint8_t level) { set_buffer_pixel(buf, x, y, level); }
 
+uint8_t screen_level(int gray) {
+  return static_cast<uint8_t>((gray * BOARD_WHITE_LEVEL + 127) / 255);
+}
+
 void fill_rect(uint8_t *buf, int x, int y, int w, int h, uint8_t level) {
   for (int yy = y; yy < y + h; yy++) {
     for (int xx = x; xx < x + w; xx++) {
       page_pixel(buf, xx, yy, level);
+    }
+  }
+}
+
+void fill_circle(uint8_t *buf, int cx, int cy, int radius, uint8_t level) {
+  if (radius <= 0) {
+    return;
+  }
+  const int r2 = radius * radius;
+  for (int dy = -radius; dy <= radius; dy++) {
+    for (int dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy <= r2) {
+        page_pixel(buf, cx + dx, cy + dy, level);
+      }
+    }
+  }
+}
+
+void fill_rounded_rect(uint8_t *buf, int x, int y, int w, int h, int radius, uint8_t level) {
+  if (w <= 0 || h <= 0) {
+    return;
+  }
+  radius = std::min(radius, std::min(w, h) / 2);
+  if (radius <= 0) {
+    fill_rect(buf, x, y, w, h, level);
+    return;
+  }
+  for (int yy = 0; yy < h; yy++) {
+    int first = x;
+    int last = x + w - 1;
+    if (yy < radius || yy >= h - radius) {
+      const float center_y = yy < radius ? static_cast<float>(y + radius)
+                                         : static_cast<float>(y + h - radius);
+      const float dy = static_cast<float>(y + yy) + 0.5f - center_y;
+      const float inside = static_cast<float>(radius * radius) - dy * dy;
+      if (inside < 0.0f) {
+        continue;
+      }
+      const float reach = std::sqrt(inside);
+      const float center_x = static_cast<float>(x + radius);
+      first = static_cast<int>(std::ceil(center_x - reach - 0.5f));
+      last = static_cast<int>(std::floor(center_x + w - 2.0f * radius + reach - 0.5f));
+      first = std::max(first, x);
+      last = std::min(last, x + w - 1);
+    }
+    if (last >= first) {
+      fill_rect(buf, first, y + yy, last - first + 1, 1, level);
     }
   }
 }
@@ -314,23 +367,59 @@ const PbFontGlyph *font_glyph(const PbFont &font, unsigned char code) {
   return nullptr;
 }
 
-int font_text_width(const PbFont &font, const std::string &text) {
+int font_text_width(const PbFont &font, const std::string &text, int tracking = 0) {
   int width = 0;
-  for (unsigned char code : text) {
-    const PbFontGlyph *glyph = font_glyph(font, code);
-    if (glyph != nullptr) {
-      width += glyph->advance;
-    }
-  }
-  return width;
-}
-
-void draw_font_text(uint8_t *buf, const PbFont &font, int x, int baseline, const std::string &text) {
-  int pen = x;
+  bool first = true;
   for (unsigned char code : text) {
     const PbFontGlyph *glyph = font_glyph(font, code);
     if (glyph == nullptr) {
       continue;
+    }
+    if (!first) {
+      width += tracking;
+    }
+    width += glyph->advance;
+    first = false;
+  }
+  return width;
+}
+
+std::string ellipsize_text(const PbFont &font, const std::string &text, int max_width) {
+  if (font_text_width(font, text) <= max_width) {
+    return text;
+  }
+  const std::string dots = "...";
+  const int dots_width = font_text_width(font, dots);
+  if (dots_width > max_width) {
+    return "";
+  }
+  std::string out;
+  int width = 0;
+  for (unsigned char code : text) {
+    const PbFontGlyph *glyph = font_glyph(font, code);
+    if (glyph == nullptr) {
+      continue;
+    }
+    if (width + glyph->advance + dots_width > max_width) {
+      break;
+    }
+    out.push_back(static_cast<char>(code));
+    width += glyph->advance;
+  }
+  return out + dots;
+}
+
+void draw_font_text(uint8_t *buf, const PbFont &font, int x, int baseline, const std::string &text,
+                    int tracking = 0, uint8_t ink_level = 0, bool on_dark = false) {
+  int pen = x;
+  bool first = true;
+  for (unsigned char code : text) {
+    const PbFontGlyph *glyph = font_glyph(font, code);
+    if (glyph == nullptr) {
+      continue;
+    }
+    if (!first) {
+      pen += tracking;
     }
     const int row_bytes = (glyph->width + 3) / 4;
     for (int row = 0; row < glyph->height; row++) {
@@ -342,22 +431,33 @@ void draw_font_text(uint8_t *buf, const PbFont &font, int x, int baseline, const
         if (alpha == 0) {
           continue;
         }
-        page_pixel(buf, pen + glyph->left + col, baseline - glyph->top + row,
-                   static_cast<uint8_t>((3 - alpha) * BOARD_WHITE_LEVEL / 3));
+        uint8_t level = 0;
+        if (on_dark) {
+          level = static_cast<uint8_t>((alpha * BOARD_WHITE_LEVEL + 1) / 3);
+        } else {
+          const int span = BOARD_WHITE_LEVEL - ink_level;
+          level = static_cast<uint8_t>(BOARD_WHITE_LEVEL - (alpha * span + 1) / 3);
+        }
+        page_pixel(buf, pen + glyph->left + col, baseline - glyph->top + row, level);
       }
     }
     pen += glyph->advance;
+    first = false;
   }
 }
 
 void draw_font_centered(uint8_t *buf, const PbFont &font, int center_x, int baseline,
-                        const std::string &text) {
-  draw_font_text(buf, font, center_x - font_text_width(font, text) / 2, baseline, text);
+                        const std::string &text, int tracking = 0, uint8_t ink_level = 0,
+                        bool on_dark = false) {
+  draw_font_text(buf, font, center_x - font_text_width(font, text, tracking) / 2, baseline, text,
+                 tracking, ink_level, on_dark);
 }
 
 void draw_font_right(uint8_t *buf, const PbFont &font, int right_x, int baseline,
-                     const std::string &text) {
-  draw_font_text(buf, font, right_x - font_text_width(font, text), baseline, text);
+                     const std::string &text, int tracking = 0, uint8_t ink_level = 0,
+                     bool on_dark = false) {
+  draw_font_text(buf, font, right_x - font_text_width(font, text, tracking), baseline, text,
+                 tracking, ink_level, on_dark);
 }
 
 void draw_wrapped_font_text(uint8_t *buf, const PbFont &font, int x, int top, int max_width,
@@ -454,14 +554,138 @@ void draw_logo_mark(uint8_t *buf, int x, int y, int height) {
   }
 }
 
+void draw_logo_left(uint8_t *buf, int x, int y, int height, const PbFont &wordmark) {
+  const int mark_width = static_cast<int>(height * 64.0f / 48.0f + 0.5f);
+  const int gap = static_cast<int>(height * 16.66f / 48.0f + 0.5f);
+  draw_logo_mark(buf, x, y, height);
+  draw_font_text(buf, wordmark, x + mark_width + gap,
+                 y + static_cast<int>(height * 0.80f + 0.5f), "paperboy");
+}
+
 void draw_logo_lockup(uint8_t *buf, int center_x, int y, int height, const PbFont &wordmark) {
   const int mark_width = static_cast<int>(height * 64.0f / 48.0f + 0.5f);
   const int gap = static_cast<int>(height * 16.66f / 48.0f + 0.5f);
   const int word_width = font_text_width(wordmark, "paperboy");
   const int x = center_x - (mark_width + gap + word_width) / 2;
-  draw_logo_mark(buf, x, y, height);
-  draw_font_text(buf, wordmark, x + mark_width + gap,
-                 y + static_cast<int>(height * 0.80f + 0.5f), "paperboy");
+  draw_logo_left(buf, x, y, height, wordmark);
+}
+
+// Onboarding setup screens: Wi-Fi, Paperboy address and pairing code share one
+// layout. Sticky and E1001 use the 800 x 480 base; E1003 scales every length
+// by 2.5 and spreads the extra height over the layout.
+int setup_extra() { return std::max(0, BOARD_HEIGHT - ui_px(480)); }
+
+int setup_title_baseline() { return ui_px(140) + setup_extra() * 12 / 100; }
+
+void draw_setup_header(uint8_t *buf) {
+  const int margin = ui_px(40);
+  const int right = BOARD_WIDTH - margin;
+  const int top = ui_px(20);
+  draw_logo_left(buf, margin, top, ui_px(46), pb_font_setup_wordmark);
+  draw_font_right(buf, pb_font_setup_version, right, top + ui_px(32),
+                  std::string("v") + PAPERBOY_FW_VERSION, 0, screen_level(85));
+  fill_rect(buf, margin, ui_px(86), right - margin, std::max(1, ui_px(1)),
+            screen_level(170));
+}
+
+void draw_setup_title(uint8_t *buf, const std::string &text) {
+  draw_font_text(buf, pb_font_setup_title, ui_px(40), setup_title_baseline(), text);
+}
+
+void draw_setup_label(uint8_t *buf, int x, int baseline, const std::string &text) {
+  draw_font_text(buf, pb_font_setup_label, x, baseline, text, std::max(1, ui_px(1)),
+                 screen_level(85));
+}
+
+void draw_setup_badge(uint8_t *buf, int cx, int cy, const std::string &label) {
+  fill_circle(buf, cx, cy, ui_px(17), 0);
+  const int baseline = cy + static_cast<int>(std::lround(ui_px(20) * 0.325f));
+  draw_font_centered(buf, pb_font_setup_badge, cx, baseline, label, 0, 0, true);
+}
+
+void draw_setup_card(uint8_t *buf, int x0, int y0, int x1, int y1, int radius,
+                     const PbFont &font, const std::string &text, int pad_left,
+                     int baseline_offset, int tracking = 0) {
+  fill_rounded_rect(buf, x0, y0, x1 - x0, y1 - y0, radius, 0);
+  const int baseline = y0 + (y1 - y0) / 2 + baseline_offset;
+  if (pad_left < 0) {
+    draw_font_centered(buf, font, (x0 + x1) / 2, baseline, text, tracking, 0, true);
+  } else {
+    draw_font_text(buf, font, x0 + pad_left, baseline, text, tracking, 0, true);
+  }
+}
+
+void draw_setup_footer(uint8_t *buf, const std::string &hint, const std::string &mac, bool slow) {
+  const int margin = ui_px(40);
+  const int right = BOARD_WIDTH - margin;
+  const uint8_t ink = screen_level(85);
+  fill_rect(buf, margin, BOARD_HEIGHT - ui_px(60), right - margin, std::max(1, ui_px(1)),
+            screen_level(170));
+  const int baseline = BOARD_HEIGHT - ui_px(31);
+  draw_font_text(buf, pb_font_setup_footer, margin, baseline,
+                 slow ? "RETRYING IN 5 MINUTES" : hint, std::max(1, ui_px(1)), ink);
+  const std::string label = "MAC " + mac;
+  draw_font_text(buf, pb_font_setup_mac, right - font_text_width(pb_font_setup_mac, label), baseline,
+                 label, 0, ink);
+}
+
+void draw_setup_wifi(uint8_t *buf, const std::string &hotspot, const std::string &address,
+                     const std::string &mac, bool slow) {
+  const int margin = ui_px(40);
+  const int right = BOARD_WIDTH - margin;
+  const int extra = setup_extra();
+  draw_setup_header(buf);
+  draw_setup_title(buf, "Connect Wi-Fi");
+  const int r1 = extra * 22 / 100;
+  draw_setup_badge(buf, ui_px(56), ui_px(193) + r1, "1");
+  draw_setup_label(buf, ui_px(92), ui_px(198) + r1, "JOIN THIS WI-FI NETWORK");
+  draw_setup_card(buf, ui_px(92), ui_px(214) + r1, right, ui_px(282) + r1, ui_px(12),
+                  pb_font_setup_value, hotspot, ui_px(28),
+                  static_cast<int>(std::lround(ui_px(36) * 0.345f)));
+  const int r2 = extra * 45 / 100;
+  draw_setup_badge(buf, ui_px(56), ui_px(323) + r2, "2");
+  draw_setup_label(buf, ui_px(92), ui_px(328) + r2, "OPEN THIS ADDRESS IN YOUR BROWSER");
+  draw_setup_card(buf, ui_px(92), ui_px(344) + r2, right, ui_px(412) + r2, ui_px(12),
+                  pb_font_setup_value, address, ui_px(28),
+                  static_cast<int>(std::lround(ui_px(36) * 0.345f)));
+  draw_setup_footer(buf, "SETUP HOTSPOT", mac, slow);
+}
+
+void draw_setup_url(uint8_t *buf, const std::string &address, const std::string &ssid,
+                    const std::string &mac, bool slow) {
+  const int margin = ui_px(40);
+  const int right = BOARD_WIDTH - margin;
+  const int extra = setup_extra();
+  const int off = extra * 18 / 100;
+  draw_setup_header(buf);
+  draw_setup_title(buf, "Set Paperboy address");
+  draw_setup_label(buf, margin, ui_px(202) + off, "OPEN THIS ADDRESS IN YOUR BROWSER");
+  draw_setup_card(buf, margin, ui_px(220) + off, right, ui_px(318) + off, ui_px(14),
+                  pb_font_setup_address, address, ui_px(32),
+                  static_cast<int>(std::lround(ui_px(44) * 0.345f)));
+  const int sy = ui_px(354) + extra * 26 / 100;
+  fill_circle(buf, margin + ui_px(10), sy + ui_px(7), ui_px(7), 0);
+  const int text_x = margin + ui_px(28);
+  const std::string status =
+      ellipsize_text(pb_font_setup_body, "Wi-Fi connected: " + ssid, right - text_x);
+  draw_font_text(buf, pb_font_setup_body, text_x, sy + ui_px(14), status);
+  draw_setup_footer(buf, "DEVICE WEB UI", mac, slow);
+}
+
+void draw_setup_pairing(uint8_t *buf, const std::string &code, const std::string &mac, bool slow) {
+  const int margin = ui_px(40);
+  const int right = BOARD_WIDTH - margin;
+  const int extra = setup_extra();
+  const int off = extra * 18 / 100;
+  draw_setup_header(buf);
+  draw_setup_title(buf, "Pair this display");
+  draw_setup_label(buf, margin, ui_px(198) + off, "ENTER THIS CODE IN PAPERBOY");
+  draw_setup_card(buf, margin, ui_px(216) + off, right, ui_px(358) + off, ui_px(16),
+                  pb_font_setup_code, code, -1,
+                  static_cast<int>(std::lround(ui_px(108) * 0.345f)), ui_px(6));
+  draw_font_text(buf, pb_font_setup_body, margin, ui_px(394) + extra * 26 / 100,
+                 "Open this display in Paperboy and press Pair.");
+  draw_setup_footer(buf, "CODE VALID FOR 10 MINUTES", mac, slow);
 }
 
 bool paint_status_screen() {
@@ -774,6 +998,35 @@ bool display_show_setup(const std::string &text) {
                   std::string("v") + PAPERBOY_FW_VERSION);
   draw_wrapped_font_text(g_work_buf, pb_font_setup, ui_px(24), ui_px(96),
                          BOARD_WIDTH - 2 * ui_px(24), ui_px(32), text);
+  return paint_status_screen();
+}
+
+bool display_show_setup_wifi(const std::string &hotspot, const std::string &address,
+                             const std::string &mac, bool slow) {
+  if (!display_ready() || g_work_buf == nullptr) {
+    return false;
+  }
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  draw_setup_wifi(g_work_buf, hotspot, address, mac, slow);
+  return paint_status_screen();
+}
+
+bool display_show_setup_url(const std::string &address, const std::string &ssid,
+                            const std::string &mac, bool slow) {
+  if (!display_ready() || g_work_buf == nullptr) {
+    return false;
+  }
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  draw_setup_url(g_work_buf, address, ssid, mac, slow);
+  return paint_status_screen();
+}
+
+bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow) {
+  if (!display_ready() || g_work_buf == nullptr) {
+    return false;
+  }
+  fill_page(g_work_buf, BOARD_WHITE_LEVEL);
+  draw_setup_pairing(g_work_buf, code, mac, slow);
   return paint_status_screen();
 }
 

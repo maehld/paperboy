@@ -20,5 +20,5 @@ struct PbFont {
   const PbFontGlyph *glyphs;
   size_t count;
   const uint8_t *data;
-  uint8_t ascent;
+  uint16_t ascent;
 };
