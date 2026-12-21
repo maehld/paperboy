@@ -9,8 +9,10 @@ name: Firmware
 # 0060, 0232, 0234, 0235, 0236). Each own-family board also merges its single
 # compile into a factory image <hardware>-idf-v<version>-factory.bin, with no
 # OTA manifest; those images ship in the separate flat
-# paperboy-factory-firmware.zip outside the OTA bundle (ADR 0237). The bundle
-# name is always paperboy-firmware.zip; the tag carries the version (ADR 0063).
+# paperboy-factory-firmware.zip outside the OTA bundle (ADR 0237). The job also
+# compiles the matching -selftest environment of each board, without packaging
+# it. The bundle name is always paperboy-firmware.zip; the tag carries the
+# version (ADR 0063).
 # A release build, a manual run and a release call build every hardware type.
 # Runs on firmware changes and as the builder for release.yml, which attaches
 # the bundle and factory zip to a release (ADR 0056). Only a release call signs
@@ -280,6 +282,18 @@ jobs:
           fi
           log="$RUNNER_TEMP/compile-idf-$BOARD.log"
           pio run -e "$BOARD" 2>&1 | tee "$log"
+
+      - name: Compile selftest
+        working-directory: firmware/idf
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          if grep -q "^\[env:${BOARD}-selftest\]$" platformio.ini; then
+            log="$RUNNER_TEMP/compile-idf-${BOARD}-selftest.log"
+            pio run -e "${BOARD}-selftest" 2>&1 | tee "$log"
+          else
+            echo "no ${BOARD}-selftest environment; skipped"
+          fi
 
       - name: Package
         working-directory: firmware/idf

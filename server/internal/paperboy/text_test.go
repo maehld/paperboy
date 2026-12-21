@@ -224,6 +224,32 @@ func TestTextDeviceFirmwareOffer(t *testing.T) {
 	}
 }
 
+// The LCD2004 own firmware gets only lcd2004-idf images, while an ESPHome
+// LCD2004 keeps its lcd2004-esphome image (ADR 0232, 0243).
+func TestTextDeviceOwnFirmwareOffer(t *testing.T) {
+	s, _ := textServer(t, textPlan)
+	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
+	dir := s.config().FirmwareDir
+	writeSignedIDFImage(t, dir, "lcd2004", "0.6.0", "own lcd image", testOTAKey(t))
+	writePageFile(t, filepath.Join(dir, "lcd2004-esphome-v0.6.1.bin"), "esphome lcd image")
+	dev := planDevice(t, s)
+	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "lcd2004", "0.5.8", firmwareFamilyIDF
+	offer := offerOf(displayPage(t, s, dev))
+	if offer == nil || offer["path"] != "/firmware/lcd2004-idf-v0.6.0.bin" ||
+		offer["family"] != firmwareFamilyIDF {
+		t.Fatalf("lcd2004 idf offer: %v", offer)
+	}
+	if _, ok := offer["manifest"].(map[string]any); !ok {
+		t.Fatalf("lcd2004 idf offer lacks manifest: %v", offer)
+	}
+	dev.req.Family = firmwareFamilyESPHome
+	offer = offerOf(displayPage(t, s, dev))
+	if offer == nil || offer["path"] != "/firmware/lcd2004-esphome-v0.6.1.bin" ||
+		offer["family"] != firmwareFamilyESPHome {
+		t.Fatalf("lcd2004 esphome offer: %v", offer)
+	}
+}
+
 // TestPlanSkipsPagesForOtherDisplays verifies that a plan shared by image and
 // text displays skips pages that do not fit the device (ADR 0049): an image
 // page without a text variant and a text page with the wrong grid.

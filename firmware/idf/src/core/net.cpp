@@ -653,3 +653,40 @@ ImageResult net_download_image(const std::string &base, const std::string &path,
   out_len = ctx.len;
   return ImageResult::Ok;
 }
+
+TextPollResult net_text_poll(const std::string &base, const std::string &key, const std::string &shown,
+                             std::string &answer, int &http_status) {
+  answer.clear();
+  http_status = 0;
+  const std::string url = base + "/api/device/text?shown=" + shown;
+  esp_http_client_config_t cfg;
+  configure_http(cfg, url.c_str(), HTTP_METHOD_GET, 10000);
+  char response[4096] = {};
+  CaptureCtx ctx = {response, sizeof(response), 0, false, true};
+  cfg.event_handler = http_event_handler;
+  cfg.user_data = &ctx;
+  esp_http_client_handle_t client = esp_http_client_init(&cfg);
+  if (client == nullptr) {
+    return TextPollResult::Failed;
+  }
+  std::string auth = "Bearer " + key;
+  esp_http_client_set_header(client, "Authorization", auth.c_str());
+  const esp_err_t err = esp_http_client_perform(client);
+  http_status = esp_http_client_get_status_code(client);
+  esp_http_client_cleanup(client);
+  if (err != ESP_OK) {
+    return TextPollResult::Failed;
+  }
+  if (http_status == 204 || http_status == 304) {
+    return TextPollResult::Unchanged;
+  }
+  if (http_status == 401) {
+    return TextPollResult::Unauthorized;
+  }
+  if (http_status != 200 || ctx.overflow) {
+    return TextPollResult::Failed;
+  }
+  response[ctx.len] = 0;
+  answer.assign(response, ctx.len);
+  return TextPollResult::Ok;
+}

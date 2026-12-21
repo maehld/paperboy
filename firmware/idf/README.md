@@ -1,10 +1,12 @@
 # Paperboy ESP-IDF firmware
 
-Own firmware for Paperboy's image displays, built directly on ESP-IDF with no
-ESPHome dependency ([ADR 0232](../../docs/adr/0232-own-idf-firmware-family.md)).
-The Seeed reTerminal **Sticky**, **E1001** and **E1003** are the production
-boards. The shared core, the image-display layer and each board layer share one
-source tree. LCD2004 stays on ESPHome.
+Own firmware for Paperboy's image and text displays, built directly on ESP-IDF
+with no ESPHome dependency ([ADR 0232](../../docs/adr/0232-own-idf-firmware-family.md),
+[ADR 0243](../../docs/adr/0243-port-lcd2004-to-the-own-idf-firmware.md)).
+The Seeed reTerminal **Sticky**, **E1001** and **E1003** and the **LCD2004**
+text display are the production boards. The shared core, the image-display and
+text-display layers and each board layer share one source tree. The ESPHome
+LCD2004 image stays buildable until a display moves by USB factory flash.
 
 The build uses ESP-IDF through PlatformIO with the vendored MIT drivers from
 Seeed's reTerminal Sticky repository. The E1003 IT8951 driver is an own
@@ -20,7 +22,7 @@ measurements that led to this firmware family.
 |---|---|
 | `VERSION` | Single SemVer version source of the family, injected as `PAPERBOY_FW_VERSION` (ADR 0235) |
 | `src/main.cpp` | Entry point: `board_init()` then the shared cycle |
-| `src/board.h`, `src/display.h`, `src/panel.h`, `src/touch.h`, `src/sensors.h` | Interfaces between the shared code and one board |
+| `src/board.h`, `src/display.h`, `src/panel.h`, `src/text_panel.h`, `src/touch.h`, `src/sensors.h` | Interfaces between the shared code and one board |
 | `src/core/proto.*` | Device protocol, RTC event queue and log ring, session, JSON, Wi-Fi cache, pending OTA |
 | `src/core/net.*` | Wi-Fi station, SNTP, HTTP client and TLS verification |
 | `src/core/provision.*` | Provisioning settings in NVS, UART0 line CLI and Improv dispatch |
@@ -33,12 +35,14 @@ measurements that led to this firmware family.
 | `src/core/ota.*` | Firmware offers, A/B slots, MD5, SHA-256 and ESP image validation, rollback |
 | `src/core/ota_manifest.*`, `src/core/ota_rules.*`, `src/core/ota_keys.h` | Signed OTA manifest verification, field rules and pinned Ed25519 public keys (ADR 0234) |
 | `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
-| `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
+| `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle; the LCD2004 text cycle |
+| `src/core/text.*` | Shared text model: text answer parsing, scroll boxes, rows, wrapping and HD44780 mapping (ADR 0044, 0117, 0118, 0155) |
 | `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and mono dither, selftest font |
 | `src/core/sht4x.*`, `src/core/battery_curve.*` | Shared SHT4x read and E10xx battery discharge curve |
 | `src/core/touch_engine.*` | Shared GT911 tap/swipe state machine with page rotation |
 | `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h`, `src/core/font_inter_setup.h`, `src/core/font_go_mono_bold_e1003.h`, `src/core/font_inter_medium_e1003.h`, `src/core/font_inter_setup_e1003.h` | Generated bitmap glyphs for the lockup, version, setup text and onboarding screens; the E1003 sets scale 2.5x (ADR 0098; `fonts/`) |
 | `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash, onboarding/update/diagnostic screens and selftest |
+| `src/text_display.cpp` | Text-display implementation of `display.h`: wrapped setup/update screens, rows, CGRAM mapping and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
 | `src/boards/sticky/imu.cpp`, `imu.h` | LSM6DS3TR-C wake-up interrupt on INT1 GPIO7 for motion wake (ADR 0242) |
@@ -57,19 +61,28 @@ measurements that led to this firmware family.
 | `src/boards/e1003/panel.cpp` | IT8951 16-level GC16 full and partial panel backend |
 | `src/boards/e1003/touch.cpp` | GT911 taps, swipes and the E1003 identity transform on the shared I2C bus |
 | `src/boards/e1003/sensors.cpp` | ADC battery curve, SY6974B charger state, SHT4x and PCF8563 probe |
+| `partitions_lcd2004.csv` | LCD2004 partition table: two 1.9 MB OTA slots in 4 MB flash |
+| `sdkconfig.lcd2004.defaults` | LCD2004 classic ESP32 SDK config: 4 MB DIO flash, no PSRAM, OTA rollback |
+| `src/boards/lcd2004/board_config.h` | LCD2004 hardware name, text geometry, I²C pins and PCF8574 address |
+| `src/boards/lcd2004/board.cpp` | Mains power, backlight blink and no-op buttons/beep; no deep sleep |
+| `src/boards/lcd2004/panel.cpp` | HD44780 20 × 4 driver behind the PCF8574, CGRAM glyphs and row output |
+| `src/boards/lcd2004/touch.cpp`, `src/boards/lcd2004/sensors.cpp` | No-op touch, sensor and battery stubs for the LCD2004 |
 
 One source tree builds one image per hardware type. The build selects the board
-with `-DPAPERBOY_BOARD_STICKY=1`, `-DPAPERBOY_BOARD_E1001=1` or
-`-DPAPERBOY_BOARD_E1003=1`. `extra_env.py` reads that define and passes the
-board directory to `src/CMakeLists.txt`, so only the chosen board layer
-compiles. The shared code uses only the interfaces above and no board pin
-directly.
+with `-DPAPERBOY_BOARD_STICKY=1`, `-DPAPERBOY_BOARD_E1001=1`,
+`-DPAPERBOY_BOARD_E1003=1` or `-DPAPERBOY_BOARD_LCD2004=1`. `extra_env.py`
+reads that define and passes the board directory to `src/CMakeLists.txt`, so
+only the chosen board layer compiles. The LCD2004 also selects
+`text_display.cpp` instead of `display.cpp`. The shared code uses only the
+interfaces above and no board pin directly.
 
-The shared core, image layer and interfaces hold 9,313 lines. The Sticky board
-layer adds 852 lines, which keeps about 91 % of the Sticky source in shared
-files. The E1001 reuses the same shared files with a 714-line board layer
-(#759). The E1003 adds a 1,380-line board layer and extends the shared image
-layer with 16-level frames and persistent gray16 overlay patches (#760).
+The shared core, image layer, text layer and interfaces hold the bulk of the
+source. The Sticky board layer adds 852 lines, which keeps about 91 % of the
+Sticky source in shared files. The E1001 reuses the same shared files with a
+714-line board layer (#759). The E1003 adds a 1,380-line board layer and
+extends the shared image layer with 16-level frames and persistent gray16
+overlay patches (#760). The LCD2004 adds a small text board layer and reuses the
+shared protocol, provisioning, OTA and log ring (#811).
 
 ## Protocol additions
 
@@ -94,6 +107,12 @@ The firmware signals its family and image mode as ADR 0232 defines:
   from the device file: `panel_invert`, `panel_gray4_waveform` (`register` or
   `otp`), `panel_mono_waveform`, `touch_wake` and `motion_wake`. Absent fields
   leave the stored NVS value unchanged (ADR 0241, 0242).
+- The sync answer of a text display carries `image: null` and `text` with
+  `lines`, `hash`, `scrolls` (`row`, `col`, `width`, `height`, `text`,
+  `window`, `step_ms`, `direction`, `align`) and `scroll_changed`. The LCD2004
+  polls `GET /api/device/text?shown=<hash>` every `refresh_s`. A 204 or 304
+  answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). It reports
+  `hardware: lcd2004`, `family: idf` and `power: mains`.
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -125,6 +144,8 @@ pio run -e e1001                          # build E1001 firmware.bin
 pio run -e e1001 -t upload --upload-port /dev/ttyUSB0
 pio run -e e1003                          # build E1003 firmware.bin
 pio run -e e1003 -t upload                # first E1003 flash over USB-C
+pio run -e lcd2004                        # build LCD2004 firmware.bin
+pio run -e lcd2004 -t upload --upload-port /dev/ttyUSB0
 pio device monitor -b 115200              # UART0 serial console and provisioning
 ```
 
@@ -139,19 +160,20 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.7.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.8.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
-USB or browser flashing. It puts the bootloader at `0x0`, the partition table
-at `0x8000`, `otadata` at its partition offset and the app at `ota_0`. The
-default output is
+USB or browser flashing. It puts the bootloader at `0x0` on ESP32-S3 or
+`0x1000` on classic ESP32, the partition table at `0x8000`, `otadata` at its
+partition offset and the app at `ota_0`. The default output is
 `firmware/idf/.pio/build/<env>/<hardware>-idf-v<version>-factory.bin`.
 Use `--no-build` to reuse an existing build and `-o <file>` to choose another
-path. The script handles the ESP32-S3 boards of the own family. The *Firmware*
-workflow compiles each board once and calls the script with `--no-build`, so it
-creates the factory image from the same compile. It packs the images flat into
-`paperboy-factory-firmware.zip`, named
+path. The script reads the MCU and partition file of the selected environment
+and handles the ESP32-S3 and classic ESP32 boards of the own family. The
+*Firmware* workflow compiles each board once and calls the script with
+`--no-build`, so it creates the factory image from the same compile. It packs
+the images flat into `paperboy-factory-firmware.zip`, named
 `<hardware>-idf-v<version>-factory.bin` per board
 ([ADR 0237](../../docs/adr/0237-factory-images-from-the-firmware-build.md)).
 A release attaches that zip beside the OTA bundle. The factory images are not
@@ -161,7 +183,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.7-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.8-factory.bin
 ```
 
 ### Environments
@@ -174,12 +196,16 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
 | `e1001-selftest` | `PAPERBOY_BOARD_E1001=1`, `PAPERBOY_SELFTEST=1` | E1001 panel bring-up only, no networking |
 | `e1003` | `PAPERBOY_BOARD_E1003=1` | QOI gray16 page path, IT8951 GC16 full and partial expose overlay, deep sleep |
 | `e1003-selftest` | `PAPERBOY_BOARD_E1003=1`, `PAPERBOY_SELFTEST=1` | E1003 panel bring-up: 16-level ramp, ghost pattern and partial rectangles, no networking |
+| `lcd2004` | `PAPERBOY_BOARD_LCD2004=1` | Classic ESP32 20 × 4 HD44780 text path, PCF8574 I²C, mains polling, no deep sleep |
+| `lcd2004-selftest` | `PAPERBOY_BOARD_LCD2004=1`, `PAPERBOY_SELFTEST=1` | LCD2004 rows, CGRAM glyphs and backlight check, no networking |
 
 The two `e1001` environments layer `sdkconfig.e1001.defaults` after
 `sdkconfig.defaults` through `board_build.cmake_extra_args`; the two `e1003`
 environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
 disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
-which carry the I2C bus. The console and provisioning port stay on UART0.
+which carry the I2C bus. The console and provisioning port stay on UART0. The
+two `lcd2004` environments use `sdkconfig.lcd2004.defaults` for the classic
+ESP32 target with 4 MB flash, no PSRAM and `partitions_lcd2004.csv`.
 
 The Sticky and the E1001 use the 800 x 480 status-screen sizes. The E1003
 scales that layout and its generated fonts by 2.5, matching the diagonal pixel
@@ -187,7 +213,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.7` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.8` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -199,10 +225,11 @@ The *Firmware* workflow triggers on `firmware/idf/**`,
 `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`,
 `scripts/patch-platformio-idf.py` and the workflow file. It detects ESPHome and
 IDF changes separately. The IDF matrix comes from the board environments in
-`platformio.ini` without the `-selftest` suffix; it holds `sticky`, `e1001`
-and `e1003` today. A release or manual build compiles every IDF board, merges
-each factory image into the factory zip and bundles the OTA image with the
-ESPHome images.
+`platformio.ini` without the `-selftest` suffix; it holds `sticky`, `e1001`,
+`e1003` and `lcd2004` today. The job also compiles the matching `-selftest`
+environment of each board without packaging it. A release or manual build
+compiles every IDF board, merges each factory image into the factory zip and
+bundles the OTA image with the ESPHome images.
 
 The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
 caches `~/.platformio/packages`, `~/.platformio/platforms` and
@@ -366,6 +393,28 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
   being driven and held low, and INT GPIO2 joins EXT1. This matches
   `e1003.yaml` and still needs a current and wake verification on hardware.
 
+### LCD2004
+
+All pins and geometry live in `src/boards/lcd2004/board_config.h`:
+
+- Hardware: classic ESP32 dev board (`esp32dev`), 4 MB flash, hardware
+  `lcd2004`, text mode (`BOARD_TEXT_DISPLAY`), 20 × 4 characters.
+- Display: HD44780 20 × 4 behind a PCF8574 I²C expander at address `0x27`,
+  SDA GPIO21, SCL GPIO22, 100 kHz. The 4-bit driver writes the PCF8574 bits
+  RS=P0, RW=P1, EN=P2, BL=P3, D4..D7=P4..P7. Row DDRAM addresses are
+  `0x00`, `0x40`, `0x14` and `0x54`.
+- CGRAM: slots 1–5 hold the ADR 0155 left, right, up and down arrows and the
+  checkmark. They are uploaded once during panel init.
+- Power and signals: mains power only, no battery, buttons, touch, sensors or
+  deep sleep. `beep` is a no-op; `blink` flashes the backlight (200 ms off,
+  150 ms on, 200 ms off, 150 ms on).
+- Text path: `src/core/text.cpp` parses the `text` answer, keeps scroll boxes
+  and offsets, maps UTF-8 to the A00 ROM and CGRAM bytes, and wraps local
+  setup, pairing and update messages to four 20-column rows.
+- Partitions: `partitions_lcd2004.csv` has two 1.9 MB OTA slots at `0x20000`
+  and `0x210000` in 4 MB flash. `sdkconfig.lcd2004.defaults` selects the
+  classic ESP32 target with DIO flash, no PSRAM and OTA rollback.
+
 ## Provisioning
 
 Provisioning uses the captive portal, Improv Serial over USB or UART0, the
@@ -498,7 +547,7 @@ URL change.
    clock the certificate check needs. The sync answer also sets the clock. HTTP
    uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware`
-   (`sticky`, `e1001` or `e1003`), `family: "idf"`, `firmware` and `session`.
+   (`sticky`, `e1001`, `e1003` or `lcd2004`), `family: "idf"`, `firmware` and `session`.
    HTTP 200 stores the key in NVS. HTTP 403 with `code` shows the pairing code
    and retries every 15 seconds; HTTP 403 without a code shows the
    unclaimed-screen message. Other failures retry three times with 2 s spacing.
@@ -514,15 +563,17 @@ URL change.
 6. **Answer parsing** — `image.path/hash/mode`, `refresh_s` (default 600 s),
    `listen_s`, `sleep` (missing = true), `time`, `rotation`, `settings`,
    `beep`, `blink`, `firmware {version,path,md5,family,manifest}`,
-   `patches [{path,x,y,width,height}]` and one-shot `wake {reason,after_s}`.
-   A `settings` object applies panel, touch and motion fields to NVS before
-   the paint. A changed panel setting repaints the current frame when the page
-   is unchanged (ADR 0241, 0242).
+   `patches [{path,x,y,width,height}]`, `text {lines,hash,scrolls,scroll_changed}`
+   (ADR 0044, 0118, 0243) and one-shot `wake {reason,after_s}`. A `settings`
+   object applies panel, touch and motion fields to NVS before the paint. A
+   changed panel setting repaints the current frame when the page is unchanged
+   (ADR 0241, 0242).
 7. **Firmware offer** — an offer is accepted only with family `idf`, an MD5
    and a valid signed manifest. The firmware checks the manifest schema,
    hardware, family, version, pinned key id and Ed25519 signature before it
    shows the update screen or downloads anything. It paints the minimal update
-   screen and downloads `<url><path>` with the same HTTP/TLS client. It computes
+   screen (the lockup on image panels, `Installing update` on the LCD2004) and
+   downloads `<url><path>` with the same HTTP/TLS client. It computes
    MD5 and SHA-256 while streaming and flashes the next OTA partition. Before
    it sets the boot partition, it checks both digests against the offer and
    the signed manifest and `esp_ota_end` validates the ESP-IDF app image. The
@@ -574,6 +625,41 @@ timing paint: 3400 ms (+2020)
 
 A button emits `timing button: ...`, and an unchanged page emits `timing
 unchanged: ...`.
+
+### Text cycle (LCD2004)
+
+The LCD2004 uses the same register, pairing, signed OTA, provisioning and log
+ring, but stays awake on mains power and never sleeps:
+
+1. **Boot** — `board_init`, text panel init, `ota_boot_check`,
+   `pb_note_boot` and `timing boot`. The panel shows `Paperboy`, the version
+   and `starting ...` briefly. `pb_note_boot` writes the reset reason into the
+   log ring on every boot except a deep-sleep wake.
+2. **Setup and register** — missing Wi-Fi opens the setup hotspot and shows
+   `Setup: join Wi-Fi` with the hotspot name. A missing URL shows
+   `Setup: open`, the device address and `enter Paperboy URL`. Registration
+   shows the pairing code or unknown-display text. Provisioning changes from
+   the portal, web UI or UART restart the cycle without a reset.
+3. **Wi-Fi and clock** — connects from NVS, logs `timing wifi`, waits for SNTP
+   for `https://` URLs and shows `No clock for https` while the clock is
+   missing.
+4. **Sync** — `POST /api/device/sync` with `reason: powercycle` on the first
+   attempt and `timer` later, `power: mains`, no battery or readings, and the
+   RTC log ring. It logs `timing sync`, applies `time`, `refresh_s`, `beep`,
+   `blink` and `text`. The next sync runs after `max(refresh_s, 60)` seconds;
+   a failed sync retries after 30 seconds.
+5. **Text poll** — `GET /api/device/text?shown=<hash>` every `refresh_s` and
+   logs `timing poll`. A 204 or 304 leaves the panel unchanged; 200 parses the
+   text object and repaints on a new hash or a scroll reset. A text repaint
+   logs `timing text`.
+6. **Scroll** — the main loop wakes at each box `step_ms` and advances offsets
+   for horizontal, vertical or both directions without blocking Wi-Fi, the web
+   UI or OTA.
+7. **Firmware offer** — the signed own-family offer shows `Installing update`
+   and the offered version, verifies the manifest, flashes and restarts. An
+   offer of another family is refused and logged.
+8. **Signals** — `beep` does nothing; `blink` flashes the PCF8574 backlight
+   after the text paint, also when the text is unchanged.
 
 ## Panel and frame path
 
@@ -882,7 +968,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.7
+version: 0.5.8
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -925,9 +1011,9 @@ bootloader rollback resets the RTC block. On boot:
 
 ## Selftest
 
-Build and flash `sticky-selftest`, `e1001-selftest` or `e1003-selftest`.
-They initialise board power, NVS/RTC, panel and sensors, but no networking or
-touch.
+Build and flash `sticky-selftest`, `e1001-selftest`, `e1003-selftest` or
+`lcd2004-selftest`. They initialise board power, NVS/RTC, panel and sensors,
+but no networking or touch.
 
 - **`sticky-selftest`** paints two full-screen patterns and logs `selftest pass
   1/2`:
@@ -957,9 +1043,13 @@ touch.
      framebuffer, logging `partial GC16` and `partial DU`. This checks the
      partial policy, 32-pixel controller alignment and gives timing points on
      real hardware.
+- **`lcd2004-selftest`** shows four rows on the 20 × 4 panel:
+  `PAPERBOY LCD2004`, `SELFTEST 20x4`, `äöüß °µ ←→↑↓` and
+  `✓ ABCDEFGHIJKLMNOPQR`. It checks the row addressing, the A00 characters and
+  the five CGRAM glyphs.
 
-Each selftest shows the patterns for 2 s each and then stays idle; reset or
-power-cycle to repeat.
+Each image selftest shows the patterns for 2 s each and then stays idle; reset
+or power-cycle to repeat. The LCD2004 selftest leaves its rows on the panel.
 
 ## Limitations and open work
 
@@ -996,7 +1086,12 @@ power-cycle to repeat.
   and deep-sleep wake. The overlay patch path has not run on the device and
   uses the controller's LUT idle wait instead of a fixed paint delay.
 - The CI build, cache and signing path is defined and builds locally for Sticky,
-  E1001 and E1003; the first GitHub Actions run is pending.
+  E1001, E1003 and LCD2004; the first GitHub Actions run is pending.
+- The LCD2004 port builds (`lcd2004`, `lcd2004-selftest`) and the factory
+  script merges its classic ESP32 image. Hardware verification of the PCF8574
+  wiring, the 20 × 4 row addressing, the CGRAM glyphs, the backlight blink and
+  signed OTA on the installed `lcd1` remains open (#811). The first flash from
+  ESPHome needs USB and loses Wi-Fi settings and pairing.
 
 ### E1001 hardware bring-up checklist
 
@@ -1031,7 +1126,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.7.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.8.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 

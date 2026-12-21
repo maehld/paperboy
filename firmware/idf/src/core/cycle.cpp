@@ -1,5 +1,6 @@
 // Paperboy wake cycle: provisioning, registration, sync, image download,
 // paint, input and sleep. Board details stay behind board.h and display.h.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,7 @@
 #include "proto.h"
 #include "provision.h"
 #include "sensors.h"
+#include "text.h"
 #include "touch.h"
 #include "touch_wake.h"
 #include "version.h"
@@ -324,6 +326,23 @@ void show_diagnostic(const std::string &text) {
 }
 
 std::string setup_text(const std::string &detail, const Provision &p, const std::string &base, const std::string &mac) {
+#if BOARD_TEXT_DISPLAY
+  // The 20 x 4 panel shows a short setup screen; the shared wrapper fits it.
+  if (!detail.empty()) {
+    return detail;
+  }
+  if (p.wifi_ssid.empty()) {
+    return "Setup: join Wi-Fi\n" + captive_ssid();
+  }
+  if (base.empty()) {
+    std::string ip = net_connected() ? net_ip() : std::string();
+    if (ip.empty()) {
+      ip = net_portal_ip();
+    }
+    return "Setup: open\nhttp://" + ip + "/\nenter Paperboy URL";
+  }
+  return "Setup\n" + base + "\nMAC " + mac;
+#else
   std::string t;
   if (!detail.empty()) {
     t += detail;
@@ -343,6 +362,7 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
   t += " WIFI \"SSID\" \"PASSWORD\" / URL <PAPERBOY-URL>\n";
   t += " SHOW / CLEAR";
   return t;
+#endif
 }
 
 std::string setup_screen_key(const char *name, const std::string &first, const std::string &second,
@@ -358,7 +378,7 @@ std::string setup_screen_key(const char *name, const std::string &first, const s
   return key;
 }
 
-void show_missing_setup(const Provision &p, const std::string &base, const std::string &mac) {
+[[maybe_unused]] void show_missing_setup(const Provision &p, const std::string &base, const std::string &mac) {
   const bool slow = pb_setup_slow();
   if (p.wifi_ssid.empty()) {
     if (captive_active()) {
@@ -1113,12 +1133,332 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
   return sleep_device(pb_sleep_seconds(), false);
 }
 
+#if BOARD_TEXT_DISPLAY && !PAPERBOY_SELFTEST
+enum class TextSyncOutcome {
+  Ok,
+  Unauthorized,
+  Failed,
+};
+
+TextSyncOutcome text_sync_once(const std::string &base, const std::string &reason, PbSyncAnswer &ans) {
+  PbBattery battery;
+  PbReadings readings;
+  const std::string body = pb_sync_body(PAPERBOY_FW_VERSION, PAPERBOY_HARDWARE, reason, net_rssi(), battery,
+                                        readings, "mains", false, false);
+  std::string answer;
+  int status = 0;
+  const SyncResult result = net_sync(base, provision_get().key, body, answer, status);
+  if (result == SyncResult::Unauthorized) {
+    ESP_LOGW(TAG, "key rejected, registering again");
+    provision_clear_key();
+    return TextSyncOutcome::Unauthorized;
+  }
+  if (result != SyncResult::Ok) {
+    const std::string note =
+        status > 0 ? "sync answered HTTP " + std::to_string(status) : std::string("sync request failed");
+    pb_note_for_next_wake(note);
+    if (status > 0) {
+      ESP_LOGW(TAG, "sync: HTTP %d", status);
+    } else {
+      ESP_LOGW(TAG, "sync request failed");
+    }
+    return TextSyncOutcome::Failed;
+  }
+  if (!pb_parse_sync_answer(answer, ans)) {
+    ESP_LOGW(TAG, "sync answer is not valid JSON");
+    pb_note_for_next_wake("sync answer invalid");
+    return TextSyncOutcome::Failed;
+  }
+  pb_sync_done();
+  return TextSyncOutcome::Ok;
+}
+
+bool wait_for_provision_change(uint32_t ms, const Provision &prov, const std::string &base) {
+  // Waits up to ms in one-second slices while polling the portal, UART and
+  // web activity. Returns true when the provisioning changed or the base URL
+  // differs from the one the wait started with.
+  const uint32_t start = pb_millis();
+  while (pb_millis() - start < ms) {
+    const uint32_t left = ms - (pb_millis() - start);
+    if (wait_setup_slice(left < 1000 ? left : 1000)) {
+      return true;
+    }
+    poll_web_activity();
+    const Provision cur = provision_get();
+    if (cur.wifi_ssid != prov.wifi_ssid || cur.wifi_pass != prov.wifi_pass || pb_base(cur.url) != base) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void app_run_text(bool display_ok) {
+  net_init();
+
+  const bool healthy = display_ok && pb_nvs_ok();
+  ota_boot_check(healthy, PAPERBOY_FW_VERSION);
+  pb_note_boot();
+  pb_time("boot");
+
+  if (!display_ok) {
+    pb_clear_shown();
+    ESP_LOGE(TAG, "panel init failed; continuing without display");
+  } else if (display_show_splash()) {
+    pb_time("splash");
+    vTaskDelay(pdMS_TO_TICKS(1500));
+  }
+  web_start();
+  const std::string mac = pb_mac_pretty();
+  std::string sync_reason = "powercycle";
+  uint32_t poll_ms = 60000;
+  uint32_t next_poll = 0;
+  uint32_t next_sync = 0;
+
+  for (;;) {
+    if (poll_provision()) {
+      pb_set_setup_slow(false);
+      g_setup_fast_start = pb_millis();
+    }
+    poll_web_activity();
+    Provision prov = provision_get();
+    std::string base = pb_base(prov.url);
+
+    if (prov.wifi_ssid.empty() || base.empty()) {
+      const bool wifi_missing = prov.wifi_ssid.empty();
+      start_setup_reason(wifi_missing ? "wifi" : "url");
+      if (wifi_missing) {
+        if (!captive_active()) {
+          net_disconnect_station();
+          captive_start();
+        }
+      } else {
+        captive_stop();
+        if (!net_connected() || !net_uses(prov)) {
+          if (!net_connect(prov, true, 15000)) {
+            pb_note_for_next_wake("no Wi-Fi connection");
+            ESP_LOGW(TAG, "no Wi-Fi connection");
+            show_diagnostic("No Wi-Fi connection\nRetrying...");
+            wait_for_provision_change(5000, prov, base);
+            pb_set_setup_slow(false);
+            g_setup_fast_start = pb_millis();
+            continue;
+          }
+          pb_clear_setup_shown();
+        }
+      }
+      show_diagnostic(setup_text("", prov, base, mac));
+      while (!wait_setup_slice(1000)) {
+        poll_web_activity();
+        const Provision cur = provision_get();
+        const std::string cur_base = pb_base(cur.url);
+        if (!cur.wifi_ssid.empty() && !cur_base.empty()) {
+          break;
+        }
+        if (cur.wifi_ssid != prov.wifi_ssid || cur.wifi_pass != prov.wifi_pass || cur_base != base) {
+          break;
+        }
+        if (!cur.wifi_ssid.empty() && !net_connected()) {
+          break;
+        }
+        show_diagnostic(setup_text("", cur, cur_base, mac));
+      }
+      pb_set_setup_slow(false);
+      g_setup_fast_start = pb_millis();
+      continue;
+    }
+
+    captive_stop();
+    if (!net_connected() || !net_uses(prov)) {
+      if (!net_connect(prov, true, 15000)) {
+        pb_note_for_next_wake("no Wi-Fi connection");
+        ESP_LOGW(TAG, "no Wi-Fi connection");
+        show_diagnostic("No Wi-Fi connection\nRetrying...");
+        wait_for_provision_change(5000, prov, base);
+        continue;
+      }
+      pb_clear_setup_shown();
+    }
+
+    prov = provision_get();
+    base = pb_base(prov.url);
+    if (!ensure_clock(base)) {
+      pb_note_for_next_wake("no clock for https");
+      ESP_LOGW(TAG, "no clock for https; retrying");
+      show_diagnostic("No clock for https\ncheck NTP or use http");
+      wait_for_provision_change(5000, prov, base);
+      continue;
+    }
+
+    if (provision_get().key.empty()) {
+      SetupDetail detail = g_setup_detail;
+      prov = provision_get();
+      base = pb_base(prov.url);
+      if (pb_setup_reason().empty() || pb_setup_reason() == "wifi" || pb_setup_reason() == "clock") {
+        start_setup_reason("url");
+      }
+      if (g_setup_fast_start == 0) {
+        g_setup_fast_start = pb_millis();
+      }
+      const SetupWait w = register_until_key(base, prov, mac, detail);
+      if (w != SetupWait::Done) {
+        if (w == SetupWait::Changed) {
+          pb_set_setup_slow(false);
+          g_setup_fast_start = pb_millis();
+        } else {
+          if (!detail.empty()) {
+            show_setup_detail(detail, prov, base, mac);
+          } else {
+            show_diagnostic(setup_text("", prov, base, mac));
+          }
+          // The fast window expired: keep the setup screen alive and retry one
+          // registration every five minutes, like the slow image path.
+          if (wait_for_provision_change(SETUP_SLOW_SLEEP_S * 1000U, prov, base)) {
+            pb_set_setup_slow(false);
+            g_setup_fast_start = pb_millis();
+          }
+        }
+        continue;
+      }
+      prov = provision_get();
+      base = pb_base(prov.url);
+    }
+
+    pb_time("wifi");
+    next_sync = pb_millis();
+    next_poll = pb_millis() + poll_ms;
+
+    for (;;) {
+      if (poll_provision()) {
+        pb_set_setup_slow(false);
+        g_setup_fast_start = pb_millis();
+        break;
+      }
+      poll_web_activity();
+      if (!net_connected()) {
+        pb_note_for_next_wake("Wi-Fi connection lost");
+        ESP_LOGW(TAG, "Wi-Fi connection lost");
+        break;
+      }
+      const uint32_t now = pb_millis();
+      if (static_cast<int32_t>(now - next_sync) >= 0) {
+        next_sync = now + 30000;
+        PbSyncAnswer ans;
+        const TextSyncOutcome outcome = text_sync_once(base, sync_reason, ans);
+        pb_time("sync");
+        if (outcome == TextSyncOutcome::Unauthorized) {
+          break;
+        }
+        if (outcome == TextSyncOutcome::Ok) {
+          pb_clear_setup();
+          pb_set_refresh_s(ans.refresh_s);
+          pb_set_clock(ans.time);
+          if (ans.has_text) {
+            if (pb_text_take(ans.text)) {
+              display_text_draw();
+              pb_time("text");
+            }
+          } else {
+            pb_note_for_next_wake("sync answer without text");
+            ESP_LOGW(TAG, "sync answer has no text");
+          }
+          // Signals run after the paint, also when the text did not change
+          // (ADR 0131). The LCD2004 blinks its backlight; beep is a no-op.
+          if (ans.beep) {
+            board_beep();
+          }
+          if (ans.blink) {
+            board_blink();
+          }
+          sync_reason = "timer";
+          poll_ms = static_cast<uint32_t>(std::max(1, ans.refresh_s)) * 1000U;
+          next_poll = pb_millis() + poll_ms;
+          next_sync = pb_millis() + static_cast<uint32_t>(std::max(ans.refresh_s, 60)) * 1000U;
+          if (ans.has_firmware) {
+            if (ans.fw_family == PB_FIRMWARE_FAMILY) {
+              const PbTextSnapshot text_before_ota = pb_text_snapshot();
+              if (!ota_install(base, ans.fw_version, ans.fw_path, ans.fw_md5, ans.fw_manifest)) {
+                pb_text_restore(text_before_ota);
+                display_text_draw();
+                ESP_LOGW(TAG, "firmware update failed; continuing");
+              }
+            } else {
+              ESP_LOGW(TAG, "firmware offer %s refused: family is not '%s'", ans.fw_version.c_str(),
+                       PB_FIRMWARE_FAMILY);
+              pb_note_for_next_wake("firmware offer refused: not family idf");
+            }
+          }
+        } else {
+          next_sync = pb_millis() + 30000;
+        }
+        continue;
+      }
+      if (static_cast<int32_t>(now - next_poll) >= 0) {
+        next_poll = now + poll_ms;
+        std::string answer;
+        int status = 0;
+        const TextPollResult result =
+            net_text_poll(base, provision_get().key, pb_text_shown_hash(), answer, status);
+        pb_time("poll");
+        if (result == TextPollResult::Unauthorized) {
+          ESP_LOGW(TAG, "key rejected, registering again");
+          provision_clear_key();
+          break;
+        }
+        if (result == TextPollResult::Failed) {
+          if (status > 0) {
+            ESP_LOGW(TAG, "text poll: HTTP %d", status);
+          } else {
+            ESP_LOGW(TAG, "text poll failed");
+          }
+        } else if (result == TextPollResult::Ok) {
+          PbTextContent content;
+          if (pb_parse_text_answer(answer, content)) {
+            if (pb_text_take(content)) {
+              display_text_draw();
+              pb_time("text");
+            }
+          } else {
+            ESP_LOGW(TAG, "text answer is not valid JSON");
+          }
+        }
+        continue;
+      }
+      if (pb_text_has_scroll() && pb_text_scroll_tick()) {
+        display_text_draw();
+      }
+      uint32_t wait_ms = 20;
+      auto consider = [&](uint32_t deadline) {
+        const uint32_t n = pb_millis();
+        if (static_cast<int32_t>(deadline - n) > 0) {
+          const uint32_t delta = deadline - n;
+          if (delta < wait_ms) {
+            wait_ms = delta;
+          }
+        }
+      };
+      consider(next_sync);
+      consider(next_poll);
+      if (pb_text_has_scroll()) {
+        const uint32_t scroll_wait = pb_text_scroll_wait_ms();
+        if (scroll_wait < wait_ms) {
+          wait_ms = scroll_wait;
+        }
+      }
+      if (wait_ms < 1) {
+        wait_ms = 1;
+      }
+      vTaskDelay(pdMS_TO_TICKS(wait_ms));
+    }
+  }
+}
+#endif
+
 }  // namespace
 
 void app_run() {
   pb_init();
   provision_init();
-#if !PAPERBOY_SELFTEST
+#if !PAPERBOY_SELFTEST && !BOARD_TEXT_DISPLAY
   // Start polling the buttons before display, touch and network init, so the
   // hold measurement of a wake button ends at the real release. touch_poll is
   // a no-op until touch_init() finishes.
@@ -1147,6 +1487,8 @@ void app_run() {
     board_poll_buttons(false);
     vTaskDelay(pdMS_TO_TICKS(200));
   }
+#elif BOARD_TEXT_DISPLAY
+  app_run_text(display_ok);
 #else
   touch_init();
   net_init();

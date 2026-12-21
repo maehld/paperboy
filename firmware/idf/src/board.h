@@ -6,19 +6,28 @@
 
 #if (defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY) + \
         (defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001) + \
-        (defined(PAPERBOY_BOARD_E1003) && PAPERBOY_BOARD_E1003) > 1
-#error "Select exactly one board: -DPAPERBOY_BOARD_STICKY=1, -DPAPERBOY_BOARD_E1001=1 or -DPAPERBOY_BOARD_E1003=1"
+        (defined(PAPERBOY_BOARD_E1003) && PAPERBOY_BOARD_E1003) + \
+        (defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004) > 1
+#error "Select exactly one board: -DPAPERBOY_BOARD_STICKY=1, -DPAPERBOY_BOARD_E1001=1, -DPAPERBOY_BOARD_E1003=1 or -DPAPERBOY_BOARD_LCD2004=1"
 #elif defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "boards/sticky/board_config.h"
 #elif defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
 #include "boards/e1001/board_config.h"
 #elif defined(PAPERBOY_BOARD_E1003) && PAPERBOY_BOARD_E1003
 #include "boards/e1003/board_config.h"
+#elif defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004
+#include "boards/lcd2004/board_config.h"
 #else
-#error "Select a board with -DPAPERBOY_BOARD_STICKY=1, -DPAPERBOY_BOARD_E1001=1 or -DPAPERBOY_BOARD_E1003=1"
+#error "Select a board with -DPAPERBOY_BOARD_STICKY=1, -DPAPERBOY_BOARD_E1001=1, -DPAPERBOY_BOARD_E1003=1 or -DPAPERBOY_BOARD_LCD2004=1"
 #endif
 #ifndef PAPERBOY_BOARD_E1003
 #define PAPERBOY_BOARD_E1003 0
+#endif
+#ifndef BOARD_TEXT_DISPLAY
+#define BOARD_TEXT_DISPLAY 0
+#endif
+#if defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004 && !BOARD_TEXT_DISPLAY
+#error "PAPERBOY_BOARD_LCD2004 requires BOARD_TEXT_DISPLAY=1"
 #endif
 
 // Board bring-up and power.

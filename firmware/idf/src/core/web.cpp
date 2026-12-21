@@ -465,6 +465,7 @@ std::string portal_page() {
   return html;
 }
 
+#if !BOARD_TEXT_DISPLAY
 std::string battery_text(const PbBattery &b) {
   std::string text;
   char buf[64];
@@ -493,6 +494,7 @@ std::string battery_text(const PbBattery &b) {
   }
   return text.empty() ? "not available" : text;
 }
+#endif
 
 std::string diagnostics_html() {
   const Provision prov = provision_get();
@@ -504,10 +506,12 @@ std::string diagnostics_html() {
   } else if (captive_active()) {
     ip = net_portal_ip() + " (setup hotspot)";
   }
+#if !BOARD_TEXT_DISPLAY
   const PbBattery battery = sensors_read_battery();
   float temperature = NAN;
   float humidity = NAN;
   const bool room_ok = sensors_read_sht40(temperature, humidity);
+#endif
 
   std::string html = "<section class=\"card\"><h2>Diagnostics</h2><table class=\"diag\"><tbody>";
   auto row = [&html](const char *name, const std::string &value) {
@@ -516,7 +520,7 @@ std::string diagnostics_html() {
   row("Firmware", PAPERBOY_FW_VERSION);
   row("Family", PB_FIRMWARE_FAMILY);
   row("Hardware", std::string(PAPERBOY_HARDWARE) + " (" + std::to_string(BOARD_WIDTH) + " x " +
-                      std::to_string(BOARD_HEIGHT) + ")");
+                      std::to_string(BOARD_HEIGHT) + (BOARD_TEXT_DISPLAY ? " chars)" : ")"));
   row("MAC", pb_mac_pretty());
   row("IP", ip);
   row("Wi-Fi SSID", prov.wifi_ssid.empty() ? "(not configured)" : prov.wifi_ssid);
@@ -525,6 +529,7 @@ std::string diagnostics_html() {
   } else {
     row("Wi-Fi RSSI", "not connected");
   }
+#if !BOARD_TEXT_DISPLAY
   row("Battery", battery_text(battery));
   if (room_ok) {
     char buf[64];
@@ -534,6 +539,7 @@ std::string diagnostics_html() {
   } else {
     row("Temperature / humidity", "not available");
   }
+#endif
   const std::string pair_code = pb_pair_code();
   if (!pair_code.empty()) {
     row("Pairing code", pair_code);

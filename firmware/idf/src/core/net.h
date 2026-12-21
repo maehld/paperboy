@@ -60,3 +60,15 @@ enum class ImageResult {
 // Downloads a page, overlay or patch as QOI (ADR 0072).
 ImageResult net_download_image(const std::string &base, const std::string &path, const std::string &key, uint8_t *buf,
                                size_t cap, size_t &out_len, int &http_status);
+
+enum class TextPollResult {
+  Ok,
+  Unchanged,
+  Unauthorized,
+  Failed,
+};
+
+// Polls GET /api/device/text?shown=<shown> for a text display (ADR 0044, 0045).
+// An unchanged page answers 204 (or 304 with ETag) and is not a failure.
+TextPollResult net_text_poll(const std::string &base, const std::string &key, const std::string &shown,
+                             std::string &answer, int &http_status);
