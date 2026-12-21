@@ -161,6 +161,7 @@ The hardware side: what a panel can do and how the firmware talks to it. See [`0
 | [0243](0243-port-lcd2004-to-the-own-idf-firmware.md) | Port the LCD2004 to the own ESP-IDF firmware | Accepted, implemented; hardware verification open: amends [ADR-0232](0232-own-idf-firmware-family.md), adds the `lcd2004` classic ESP32 board, the shared text path with polling, scroll boxes, CGRAM mapping and timing lines, and the ESP32 factory-image support |
 | [0244](0244-device-actions-and-wake-settings-in-the-device-web-ui.md) | Device actions and wake settings in the device web UI | Accepted, implemented; adds the Device Actions card with Sleep now, Signal, Restart and confirmed Factory reset, groups touch and motion switches in Wake settings, removes explanatory hint paragraphs, and adds local beep and blink, restart with settings kept, and factory reset of the `paperboy` NVS namespace and RTC state |
 | [0245](0245-tune-sticky-motion-wake-for-pickup-detection.md) | Tune Sticky motion wake for pickup detection | Accepted, implemented; amends ADR 0242 with the high-pass wake-up filter, WK_THS = 2 (154 mg), no duration, a 200 ms settle wait and arming results in the device log ring |
+| [0246](0246-give-motion-wakes-the-input-listen-window.md) | Give motion wakes the input listen window | Accepted, implemented; amends ADR 0242 so a motion wake answers `listen_s: 20` and stays reachable for the next input |
 
 ## Operator UI and editors
 

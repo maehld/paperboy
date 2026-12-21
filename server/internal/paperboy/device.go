@@ -78,7 +78,7 @@ func imageModeForProfile(p Profile) string {
 }
 
 // listenAfterInput is how long a device stays awake for further input after a
-// button press or touch before it goes back to deep sleep.
+// button press, touch or motion wake before it goes back to deep sleep.
 const listenAfterInput = 20 * time.Second
 
 // maxSyncBytes caps a register or sync body; log entries make up most of it.

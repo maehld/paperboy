@@ -598,8 +598,8 @@ URL change.
 11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
     for the web UI. Any local input or web request keeps the device awake for
     120 seconds after the last activity when no sync sets a listen window.
-    Other wakes wait for `listen_s` (20 seconds after input, 0 for a timer
-    wake), which overrides the local idle timeout, and poll touch (Sticky and
+    Other wakes wait for `listen_s` (20 seconds after input or a motion wake,
+    0 for a timer wake), which overrides the local idle timeout, and poll touch (Sticky and
     E1003), buttons and serial. A pending one-shot wake shortens `listen_s`;
     the device then sleeps for the remaining wake delay. The device web UI has
     a *Device Actions* card. *Sleep now* forces the sleep path and *Signal*

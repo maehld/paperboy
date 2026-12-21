@@ -227,6 +227,19 @@ func TestPlanServesRenderedPage(t *testing.T) {
 	}
 }
 
+// TestPlanMotionKeepsListenWindow checks that a motion wake keeps the input
+// window for the next press, tap or swipe.
+func TestPlanMotionKeepsListenWindow(t *testing.T) {
+	s, _ := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	displayPage(t, s, dev)
+	dev.req.Reason = "motion"
+	out := displayPage(t, s, dev)
+	if !strings.Contains(pagePath(out), "/eins/") || out["listen_s"].(float64) != listenAfterInput.Seconds() {
+		t.Fatalf("motion must keep the input window: %v", out)
+	}
+}
+
 // TestPlanPaging pages the visible list and never reaches a hidden page.
 func TestPlanPaging(t *testing.T) {
 	s, _ := planServer(t, testPlan)
