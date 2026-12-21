@@ -1,3 +1,4 @@
+#if defined(PAPERBOY_BOARD_STICKY) && PAPERBOY_BOARD_STICKY
 #include "sensors.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 
 #include "bq27220.h"
 #include "board.h"
+#include "sht4x.h"
 
 namespace {
 
@@ -36,17 +38,6 @@ i2c_master_dev_handle_t add_device(uint8_t address) {
     return nullptr;
   }
   return dev;
-}
-
-uint8_t crc8(const uint8_t *data, size_t len) {
-  uint8_t crc = 0xFF;
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int bit = 0; bit < 8; bit++) {
-      crc = (crc & 0x80) ? static_cast<uint8_t>((crc << 1) ^ 0x31) : static_cast<uint8_t>(crc << 1);
-    }
-  }
-  return crc;
 }
 
 }  // namespace
@@ -109,30 +100,16 @@ PbBattery sensors_read_battery() {
   return b;
 }
 
+i2c_master_bus_handle_t sensors_i2c_bus() { return g_bus; }
+
+bool sensors_read_charger(bool &mains, int &charging) {
+  mains = board_usb_power();
+  charging = board_charging_state();
+  return charging >= 0;
+}
+
 bool sensors_read_sht40(float &temperature_c, float &humidity_percent) {
   std::lock_guard<std::mutex> lock(g_sensor_mutex);
-  temperature_c = NAN;
-  humidity_percent = NAN;
-  if (g_sht == nullptr) {
-    return false;
-  }
-  const uint8_t cmd = 0xFD;  // measure, high repeatability, heater off
-  if (i2c_master_transmit(g_sht, &cmd, 1, 100) != ESP_OK) {
-    return false;
-  }
-  vTaskDelay(pdMS_TO_TICKS(15));
-  uint8_t raw[6] = {};
-  if (i2c_master_receive(g_sht, raw, sizeof(raw), 100) != ESP_OK) {
-    return false;
-  }
-  if (crc8(raw, 2) != raw[2] || crc8(raw + 3, 2) != raw[5]) {
-    ESP_LOGW(TAG, "SHT40 CRC mismatch");
-    return false;
-  }
-  const uint16_t t = (static_cast<uint16_t>(raw[0]) << 8) | raw[1];
-  const uint16_t h = (static_cast<uint16_t>(raw[3]) << 8) | raw[4];
-  temperature_c = -45.0f + 175.0f * static_cast<float>(t) / 65535.0f;
-  humidity_percent = -6.0f + 125.0f * static_cast<float>(h) / 65535.0f;
-  humidity_percent = std::max(0.0f, std::min(100.0f, humidity_percent));
-  return true;
+  return sht4x_read(g_sht, temperature_c, humidity_percent);
 }
+#endif  // PAPERBOY_BOARD_STICKY

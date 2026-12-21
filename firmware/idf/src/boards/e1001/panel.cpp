@@ -1,5 +1,6 @@
 // Seeed reTerminal E1001 panel backend: GDEY075T7 (UC8179) 800x480 gray4 and
 // full mono refresh through the vendored MIT seeed_epaper component.
+#if defined(PAPERBOY_BOARD_E1001) && PAPERBOY_BOARD_E1001
 #include "panel.h"
 
 #include <cmath>
@@ -156,3 +157,4 @@ bool panel_paint_mono_partial(const uint8_t *, int, int, int, int, int) {
   ESP_LOGW(TAG, "partial mono refresh is not supported on the E1001");
   return false;
 }
+#endif  // PAPERBOY_BOARD_E1001

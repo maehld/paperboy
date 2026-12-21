@@ -28,7 +28,7 @@ namespace {
 
 constexpr const char *TAG = "paperboy";
 constexpr size_t DOWNLOAD_BUF_SIZE = BOARD_DOWNLOAD_BUF_SIZE;
-constexpr bool PARTIAL_SUPPORTED = BOARD_MONO_PARTIAL_SUPPORTED;
+constexpr bool PARTIAL_SUPPORTED = BOARD_PARTIAL_SUPPORTED;
 constexpr uint32_t SETUP_FAST_WINDOW_MS = 15U * 60U * 1000U;
 constexpr uint32_t SETUP_RETRY_INTERVAL_MS = 15U * 1000U;
 constexpr uint32_t SETUP_SLOW_SLEEP_S = 300U;
@@ -38,20 +38,19 @@ constexpr uint32_t LOCAL_INPUT_IDLE_MS = 120U * 1000U;
 
 // State of the current wake / cycle.
 std::string g_wake_reason = "powercycle";
-[[maybe_unused]] bool g_setup_mode = false;
-bool g_busy = false;
 int g_listen_s = 0;
 bool g_stay_awake = false;
 bool g_beep_pending = false;
 bool g_blink_pending = false;
 std::string g_image_path;
 std::string g_image_hash;
-bool g_mono_mode = false;
+bool g_overlay_mode = false;
 PbPatch g_patches[PB_MAX_PATCHES];
 int g_patch_count = 0;
-// True while the local persistent mono framebuffer holds the image named by
-// the shown hash since this boot. It resets on every wake and after any
-// non-mono paint.
+// True while the local persistent overlay/page framebuffer holds the image
+// named by the shown hash since this boot (ADR 0229). Sticky keeps a mono
+// overlay buffer; E1003 keeps its gray16 page buffer. It resets on every wake
+// and when a paint fails or a status screen replaces the shown page.
 bool g_buffer_valid = false;
 std::string g_fw_version_offer;
 std::string g_fw_path;
@@ -455,8 +454,12 @@ int do_sync_once(const std::string &base) {
   }
   g_image_path = ans.image_path;
   g_image_hash = ans.image_hash;
-  g_mono_mode = ans.image_mode == "mono";
-  g_patch_count = g_mono_mode ? ans.patch_count : 0;
+  // The server marks the expose overlay as "mono" for every image device.
+  // Sticky paints it through the dither to its 1 bpp mono buffer; E1003 keeps
+  // the 16-level overlay in its persistent gray16 page buffer and uses
+  // partial GC16 rectangles for patches (ADR 0229).
+  g_overlay_mode = ans.image_mode == "mono";
+  g_patch_count = g_overlay_mode ? ans.patch_count : 0;
   for (int i = 0; i < g_patch_count; i++) {
     g_patches[i] = ans.patches[i];
   }
@@ -518,10 +521,9 @@ int do_sync_attempts(const std::string &base) {
 }
 
 [[maybe_unused]] CycleOutcome sync_and_show(const std::string &base) {
-  g_busy = true;
   g_image_path.clear();
   g_image_hash.clear();
-  g_mono_mode = false;
+  g_overlay_mode = false;
   g_patch_count = 0;
   g_beep_pending = false;
   g_blink_pending = false;
@@ -562,12 +564,10 @@ int do_sync_attempts(const std::string &base) {
   }
   if (need_setup) {
     pb_time("sync");
-    g_busy = false;
     return CycleOutcome::NeedSetup;
   }
   pb_time("sync");
   if (result != 1) {
-    g_busy = false;
     return CycleOutcome::SleepNow;
   }
   pb_clear_setup();
@@ -586,10 +586,9 @@ int do_sync_attempts(const std::string &base) {
     }
   }
 
-  if (pb_unchanged(g_image_hash)) {
+  if (display_ready() && pb_unchanged(g_image_hash)) {
     ESP_LOGI(TAG, "content unchanged, not repainting");
     pb_time("unchanged");
-    g_busy = false;
     pb_clear_setup_shown();
     signal_alerts();
     poll_inputs(true);
@@ -602,15 +601,14 @@ int do_sync_attempts(const std::string &base) {
   if (!allocate_download_buffer()) {
     pb_note_for_next_wake("image buffer allocation failed");
     ESP_LOGE(TAG, "image download buffer allocation in PSRAM failed");
-    g_busy = false;
     return CycleOutcome::SleepNow;
   }
   // The page image is in page orientation; the panel buffer follows the
-  // compiled 180 degree mounting plus the server rotation.
+  // compiled board mounting plus the server rotation.
   const int total_rotation = (BOARD_COMPILED_ROTATION + pb_get_rotation()) % 360;
   bool painted = false;
 
-  if (g_mono_mode && g_patch_count > 0 && g_buffer_valid) {
+  if (g_overlay_mode && g_patch_count > 0 && g_buffer_valid) {
     bool patches_ok = true;
     for (int i = 0; i < g_patch_count; i++) {
       const PbPatch &patch = g_patches[i];
@@ -629,7 +627,7 @@ int do_sync_attempts(const std::string &base) {
         patches_ok = false;
         break;
       }
-      const DecodeResult pdec = display_decode_qoi_mono_patch(
+      const DecodeResult pdec = display_decode_qoi_patch(
           g_download_buf, patch_len, total_rotation, patch.x, patch.y, patch.width, patch.height);
       if (pdec != DecodeResult::Ok) {
         pb_note_for_next_wake("patch invalid: " + patch.path);
@@ -640,24 +638,23 @@ int do_sync_attempts(const std::string &base) {
     }
     if (patches_ok) {
       pb_time("image");
-      if (!display_paint_mono_partial()) {
+      if (!display_paint_overlay_partial()) {
         pb_note_for_next_wake("panel refresh failed");
         ESP_LOGE(TAG, "panel refresh failed");
         g_buffer_valid = false;
-        g_busy = false;
         return CycleOutcome::SleepNow;
       }
       pb_time("paint");
       g_buffer_valid = true;
       painted = true;
     } else {
-      // A failed patch may have changed part of the mono buffer; the full
+      // A failed patch may have changed part of the overlay buffer; the full
       // overlay below clears and rewrites it.
       g_buffer_valid = false;
     }
   }
 
-  if (!painted && g_mono_mode) {
+  if (!painted && g_overlay_mode) {
     g_buffer_valid = false;
     size_t len = 0;
     int status = 0;
@@ -671,33 +668,28 @@ int do_sync_attempts(const std::string &base) {
         pb_note_for_next_wake("image download failed: " + g_image_path);
         ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
       }
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
-    const DecodeResult decode = display_decode_qoi_mono(g_download_buf, len, total_rotation);
+    const DecodeResult decode = display_decode_qoi_overlay(g_download_buf, len, total_rotation);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode == DecodeResult::DoesNotFit) {
       pb_note_for_next_wake("page does not fit the rotated display; check rotation");
       ESP_LOGE(TAG, "page size does not fit the rotated display");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode != DecodeResult::Ok) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "overlay QOI decode failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("image");
-    if (!display_paint_mono_full()) {
+    if (!display_paint_overlay_full()) {
       pb_note_for_next_wake("panel refresh failed");
       ESP_LOGE(TAG, "panel refresh failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("paint");
@@ -719,20 +711,17 @@ int do_sync_attempts(const std::string &base) {
         pb_note_for_next_wake("image download failed: " + g_image_path);
         ESP_LOGE(TAG, "image download failed (HTTP %d)", status);
       }
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     const DecodeResult decode = display_decode_qoi(g_download_buf, len, total_rotation);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     if (decode == DecodeResult::DoesNotFit) {
       pb_note_for_next_wake("page does not fit the rotated display; check rotation");
       ESP_LOGE(TAG, "page size does not fit the rotated display");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     // The timing boundary for "image" includes download, decode and rotation
@@ -741,16 +730,16 @@ int do_sync_attempts(const std::string &base) {
     if (!display_paint_panel()) {
       pb_note_for_next_wake("panel refresh failed");
       ESP_LOGE(TAG, "panel refresh failed");
-      g_busy = false;
       return CycleOutcome::SleepNow;
     }
     pb_time("paint");
-    g_buffer_valid = false;
+    // E1003 keeps the painted page in its persistent gray16 buffer for later
+    // expose overlay patches (ADR 0229); Sticky and E1001 do not.
+    g_buffer_valid = BOARD_PERSISTENT_FRAME_BUFFER;
     painted = true;
   }
   pb_remember(g_image_hash);
   pb_clear_setup_shown();
-  g_busy = false;
   signal_alerts();
   poll_inputs(true);
   if (pb_has_events()) {
@@ -934,6 +923,9 @@ void app_run() {
   pb_time("boot");
 
   if (!display_ok) {
+    // No panel, no valid shown page: force a repaint on the next wake where
+    // display_init() succeeds instead of trusting the RTC shown hash.
+    pb_clear_shown();
     ESP_LOGE(TAG, "panel init failed; continuing without display");
   }
 
@@ -962,7 +954,6 @@ void app_run() {
     std::string base = pb_base(prov.url);
 
     if (prov.wifi_ssid.empty() || base.empty()) {
-      g_setup_mode = true;
       set_input_enabled(false);
       const bool wifi_missing = prov.wifi_ssid.empty();
       const std::string reason = wifi_missing ? "wifi" : "url";
@@ -1097,7 +1088,6 @@ void app_run() {
     }
 
     if (provision_get().key.empty()) {
-      g_setup_mode = true;
       set_input_enabled(false);
       std::string detail = g_setup_detail;
       prov = provision_get();
@@ -1129,7 +1119,6 @@ void app_run() {
       base = pb_base(prov.url);
     }
 
-    g_setup_mode = false;
     set_input_enabled(true);
     g_wake_reason = pb_take_reason(g_wake_reason);
     poll_inputs(true);
@@ -1141,7 +1130,6 @@ void app_run() {
       }
       const CycleOutcome out = sync_and_show(base);
       if (out == CycleOutcome::NeedSetup) {
-        g_setup_mode = true;
         set_input_enabled(false);
         break;
       }

@@ -1,5 +1,5 @@
-// Shared image-display layer: QOI decode, rotation, mono overlay patches, text
-// screens and selftest. The hardware panel backend lives in boards/<board>/.
+// Shared image-display layer: QOI decode, rotation, overlays, text screens and
+// selftest. The hardware panel backend lives in boards/<board>/.
 #pragma once
 
 #include <cstddef>
@@ -17,8 +17,9 @@ bool display_ready();
 void display_set_temperature(float temperature_c);
 void display_sleep();
 
-// Writes the 96 KiB gray4 panel buffer and drives the gray4 refresh. Returns
-// true when the panel finished the refresh.
+// Writes the 96 KiB gray4 panel buffer on Sticky and E1001 or the 1.3 MiB
+// gray16 panel buffer on E1003 and drives the full refresh. Returns true when
+// the panel finished the refresh.
 bool display_paint_panel();
 
 // Decodes a QOI page in page orientation into the panel buffer with
@@ -28,23 +29,29 @@ bool display_paint_panel();
 // failure.
 DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotation);
 
-// Decodes a QOI overlay in page orientation into the mono buffer with the
-// ordered dither and the same rotation. The panel is not touched on failure.
-DecodeResult display_decode_qoi_mono(const uint8_t *data, size_t len, int total_rotation);
+// Decodes a full expose overlay in page orientation with the same rotation.
+// Sticky and E1001 convert it to the 1 bpp mono buffer with the ordered
+// dither; E1003 decodes the 16-level overlay into its persistent gray16 panel
+// buffer (ADR 0229). The panel is not touched on failure.
+DecodeResult display_decode_qoi_overlay(const uint8_t *data, size_t len, int total_rotation);
 
-// Decodes a QOI overlay patch into the mono buffer at x/y without clearing the
-// rest. Validates the patch bounds and QOI dimensions against the rotated page.
-DecodeResult display_decode_qoi_mono_patch(const uint8_t *data, size_t len, int total_rotation, int x, int y,
-                                           int width, int height);
+// Decodes one expose overlay patch opaquely at x/y in page coordinates with
+// the same rotation. Sticky dithers into the mono buffer; E1003 writes the
+// 16-level pixels into the persistent gray16 panel buffer. Validates the patch
+// bounds and QOI dimensions against the rotated page.
+DecodeResult display_decode_qoi_patch(const uint8_t *data, size_t len, int total_rotation, int x, int y,
+                                      int width, int height);
 
-// Drives a full mono refresh of the mono buffer from the panel top-left. Resets
-// the partial hygiene counter on success.
-bool display_paint_mono_full();
+// Drives a full overlay refresh from the overlay buffer. On E1003 this is a
+// full GC16 refresh of the persistent gray16 page buffer.
+bool display_paint_overlay_full();
 
-// Drives one partial mono refresh over the union of decoded patches. Before a
-// baseline full refresh or after BOARD_MONO_PARTIAL_LIMIT partials it performs
-// a full mono refresh instead.
-bool display_paint_mono_partial();
+// Drives one partial overlay refresh over the union of decoded patches.
+// Sticky uses a partial mono refresh (with an 8-pixel aligned crop and a full
+// refresh after BOARD_PARTIAL_LIMIT partials); E1003 uses one partial GC16
+// rectangle of the persistent gray16 buffer (with a full GC16 clean after
+// BOARD_PARTIAL_LIMIT partials, ADR 0229).
+bool display_paint_overlay_partial();
 
 // Status screens of the own firmware, drawn in the compiled orientation with
 // the lockup of docs/logo and the faces of ADR 0098. Each clears the shown hash
@@ -53,7 +60,7 @@ bool display_show_splash();
 bool display_show_setup(const std::string &text);
 bool display_show_update(const std::string &version);
 
-// Bring-up selftest: color bars, then a four-level ramp/ghost pattern.
+// Bring-up selftest: Sticky and E1001 paint color bars and a four-level
+// ramp/ghost pattern; E1003 paints a 16-level ramp, ghost pattern and partial
+// rectangles.
 bool display_run_selftest();
-
-uint8_t *display_panel_buffer();

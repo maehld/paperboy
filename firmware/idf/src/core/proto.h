@@ -103,8 +103,7 @@ std::vector<PbLogEntry> pb_log_entries();  // newest first
 bool pb_has_events();
 void pb_button(const std::string &role, uint32_t hold_ms);
 bool pb_touch_event(int x, int y);
-void pb_swipe_event(const std::string &direction);
-size_t pb_event_count_hint();
+bool pb_swipe_event(const std::string &direction);
 
 // Rotation from the sync answer.
 void pb_set_rotation(int deg);

@@ -145,9 +145,10 @@ bool http_post_json(const std::string &url, const std::string &key, const std::s
 }
 
 bool wait_connected(uint32_t timeout_ms) {
-  const uint32_t deadline = pb_millis() + timeout_ms;
-  while (pb_millis() < deadline) {
-    const uint32_t left = deadline - pb_millis();
+  const uint32_t start = pb_millis();
+  uint32_t elapsed = 0;
+  while (elapsed < timeout_ms) {
+    const uint32_t left = timeout_ms - elapsed;
     const EventBits_t bits = xEventGroupWaitBits(g_events, BIT_GOT_IP | BIT_DISCONNECTED, pdTRUE, pdFALSE,
                                                  pdMS_TO_TICKS(left < 100 ? left : 100));
     if (bits & BIT_GOT_IP) {
@@ -156,6 +157,7 @@ bool wait_connected(uint32_t timeout_ms) {
     if (bits & BIT_DISCONNECTED) {
       return false;
     }
+    elapsed = pb_millis() - start;
   }
   return false;
 }

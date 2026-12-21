@@ -2,14 +2,15 @@
 
 Own firmware for Paperboy's image displays, built directly on ESP-IDF with no
 ESPHome dependency ([ADR 0232](../../docs/adr/0232-own-idf-firmware-family.md)).
-The Seeed reTerminal **Sticky** and **E1001** are the production boards. The
-shared core, the image-display layer and each board layer share one source tree.
-E1003 adds its own board and panel files later. LCD2004 stays on ESPHome.
+The Seeed reTerminal **Sticky**, **E1001** and **E1003** are the production
+boards. The shared core, the image-display layer and each board layer share one
+source tree. LCD2004 stays on ESPHome.
 
 The build uses ESP-IDF through PlatformIO with the vendored MIT drivers from
-Seeed's reTerminal Sticky repository. See [THIRD_PARTY.md](THIRD_PARTY.md) for
-the Seeed repository, commit, licences and every borrowed file or function.
-The Sticky spike report in
+Seeed's reTerminal Sticky repository. The E1003 IT8951 driver is an own
+implementation adapted from bitbank2/FastEPD (Apache-2.0). See
+[THIRD_PARTY.md](THIRD_PARTY.md) for the repositories, commits, licences and
+every borrowed file or function. The Sticky spike report in
 [`docs/spikes/idf-sticky.md`](../../docs/spikes/idf-sticky.md) holds the
 measurements that led to this firmware family.
 
@@ -30,9 +31,11 @@ measurements that led to this firmware family.
 | `src/core/ota_manifest.*`, `src/core/ota_rules.*`, `src/core/ota_keys.h` | Signed OTA manifest verification, field rules and pinned Ed25519 public keys (ADR 0234) |
 | `src/core/ed25519.*` | Own RFC 8032 Ed25519 verification and SHA-512 |
 | `src/core/cycle.*` | Register, sync, download, paint, listen and sleep cycle |
-| `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and dither, selftest font |
+| `src/core/qoi.*`, `src/core/font5x7.h` | Shared QOI decoder, gray4 levels and mono dither, selftest font |
+| `src/core/sht4x.*`, `src/core/battery_curve.*` | Shared SHT4x read and E10xx battery discharge curve |
+| `src/core/touch_engine.*` | Shared GT911 tap/swipe state machine with page rotation |
 | `src/core/font.h`, `src/core/font_go_mono_bold.h`, `src/core/font_inter_medium.h` | Generated bitmap glyphs for the lockup, version and setup text (ADR 0098; `fonts/`) |
-| `src/display.cpp` | Shared image decode, rotation, mono patches, splash/setup/update screens and selftest |
+| `src/display.cpp` | Shared image decode, rotation, gray16 mapping, overlay patches, splash/setup/update screens and selftest |
 | `src/boards/sticky/board_config.h` | Sticky pins, geometry, hardware name and compiled rotation |
 | `src/boards/sticky/board.cpp` | Power latch, buttons, EXT1 wake, buzzer, charger STAT and USB power |
 | `src/boards/sticky/panel.cpp` | SSD1677/SSD2677 gray4 and mono panel backend |
@@ -44,17 +47,25 @@ measurements that led to this firmware family.
 | `src/boards/e1001/touch.cpp` | No-op touch stubs because the E1001 has no touch controller |
 | `src/boards/e1001/sensors.cpp` | ADC battery voltage with the E10xx curve and SHT4x |
 | `sdkconfig.e1001.defaults` | E1001 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the SHT4x |
+| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 |
+| `src/boards/e1003/board_config.h` | E1003 pins, geometry, hardware name and compiled rotation |
+| `src/boards/e1003/board.cpp` | Panel rails, buttons, EXT1 wake, buzzer, green LED and deep-sleep holds |
+| `src/boards/e1003/panel.cpp` | IT8951 16-level GC16 full and partial panel backend |
+| `src/boards/e1003/touch.cpp` | GT911 taps, swipes and the E1003 identity transform on the shared I2C bus |
+| `src/boards/e1003/sensors.cpp` | ADC battery curve, SY6974B charger state, SHT4x and PCF8563 probe |
 
 One source tree builds one image per hardware type. The build selects the board
-with `-DPAPERBOY_BOARD_STICKY=1` or `-DPAPERBOY_BOARD_E1001=1`. `extra_env.py`
-reads that define and passes the board directory to `src/CMakeLists.txt`, so
-only the chosen board layer compiles. The shared code uses only the interfaces
-above and no board pin directly.
+with `-DPAPERBOY_BOARD_STICKY=1`, `-DPAPERBOY_BOARD_E1001=1` or
+`-DPAPERBOY_BOARD_E1003=1`. `extra_env.py` reads that define and passes the
+board directory to `src/CMakeLists.txt`, so only the chosen board layer
+compiles. The shared code uses only the interfaces above and no board pin
+directly.
 
-The shared core, image layer and interfaces hold 8,868 lines. The Sticky board
-layer adds 996 lines, which keeps 90 % of the Sticky source in shared files.
-The E1001 reuses the same shared files with a 756-line board, panel, sensor and
-no-op touch layer (#759). E1003 follows (#760).
+The shared core, image layer and interfaces hold 9,313 lines. The Sticky board
+layer adds 852 lines, which keeps about 91 % of the Sticky source in shared
+files. The E1001 reuses the same shared files with a 714-line board layer
+(#759). The E1003 adds a 1,380-line board layer and extends the shared image
+layer with 16-level frames and persistent gray16 overlay patches (#760).
 
 ## Protocol additions
 
@@ -68,10 +79,13 @@ The firmware signals its family and image mode as ADR 0232 defines:
   valid manifest fields. It verifies the manifest against its pinned public
   keys.
 - The sync answer's `image.mode` selects the pixel mode: `gray4` or empty for a
-  normal page, `mono` for the open or changed expose overlay. `partial` and
-  `buffer` stay request capabilities, and `patches` list the overlay updates.
-  Sticky advertises `partial`; E1001 paints full mono overlays and advertises
-  no partial capability.
+  normal Sticky or E1001 page, `gray16` for a normal 16-level E1003 page, and
+  `mono` for the open or changed expose overlay. Sticky paints the `mono`
+  overlay through its dither to the 1 bpp buffer; E1003 keeps it in 16 levels
+  in the persistent gray16 buffer. `partial` and `buffer` stay request
+  capabilities, and `patches` list the overlay updates. Sticky advertises
+  `partial`; E1001 paints full mono overlays and advertises no partial
+  capability; E1003 advertises `partial` with GC16 rectangles.
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -101,6 +115,8 @@ pio run -e sticky -t upload               # first flash over USB-C (bootloader, 
 pio run -e sticky -t upload --upload-port /dev/ttyUSB0
 pio run -e e1001                          # build E1001 firmware.bin
 pio run -e e1001 -t upload --upload-port /dev/ttyUSB0
+pio run -e e1003                          # build E1003 firmware.bin
+pio run -e e1003 -t upload                # first E1003 flash over USB-C
 pio device monitor -b 115200              # UART0 serial console and provisioning
 ```
 
@@ -144,15 +160,18 @@ pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
 
 | Environment | Build defines | Purpose |
 |---|---|---|
-| `sticky` | `PAPERBOY_BOARD_STICKY=1` | QOI page path, mono partial expose overlay, deep sleep |
-| `sticky-selftest` | `PAPERBOY_BOARD_STICKY=1`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
+| `sticky` | `PAPERBOY_BOARD_STICKY=1` | QOI gray4 page path, mono partial expose overlay, deep sleep |
+| `sticky-selftest` | `PAPERBOY_BOARD_STICKY=1`, `PAPERBOY_SELFTEST=1` | Sticky panel bring-up only, no networking |
 | `e1001` | `PAPERBOY_BOARD_E1001=1` | QOI gray4 page path, full mono expose overlay, ADC battery, SHT4x, deep sleep |
-| `e1001-selftest` | `PAPERBOY_BOARD_E1001=1`, `PAPERBOY_SELFTEST=1` | Panel bring-up only, no networking |
+| `e1001-selftest` | `PAPERBOY_BOARD_E1001=1`, `PAPERBOY_SELFTEST=1` | E1001 panel bring-up only, no networking |
+| `e1003` | `PAPERBOY_BOARD_E1003=1` | QOI gray16 page path, IT8951 GC16 full and partial expose overlay, deep sleep |
+| `e1003-selftest` | `PAPERBOY_BOARD_E1003=1`, `PAPERBOY_SELFTEST=1` | E1003 panel bring-up: 16-level ramp, ghost pattern and partial rectangles, no networking |
 
 The two `e1001` environments layer `sdkconfig.e1001.defaults` after
-`sdkconfig.defaults` through `board_build.cmake_extra_args`. The layer disables
-the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20, which carry
-the SHT4x I2C bus. The console and provisioning port stay on UART0.
+`sdkconfig.defaults` through `board_build.cmake_extra_args`; the two `e1003`
+environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
+disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
+which carry the I2C bus. The console and provisioning port stay on UART0.
 
 `VERSION` holds one SemVer version line, `0.4.0` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
@@ -166,10 +185,10 @@ The *Firmware* workflow triggers on `firmware/idf/**`,
 `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`,
 `scripts/patch-platformio-idf.py` and the workflow file. It detects ESPHome and
 IDF changes separately. The IDF matrix comes from the board environments in
-`platformio.ini` without the `-selftest` suffix; `sticky` and `e1001` are the
-boards today. Add the `e1003` environment and board directory when #760 lands.
-A release or manual build compiles every IDF board, merges each factory image
-into the factory zip and bundles the OTA image with the ESPHome images.
+`platformio.ini` without the `-selftest` suffix; it holds `sticky`, `e1001`
+and `e1003` today. A release or manual build compiles every IDF board, merges
+each factory image into the factory zip and bundles the OTA image with the
+ESPHome images.
 
 The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
 caches `~/.platformio/packages`, `~/.platformio/platforms` and
@@ -197,7 +216,9 @@ non-release builds compile without the secret and leave own-family images
 unsigned. Factory images stay outside the bundle and unsigned; the signing
 script skips `*-factory.bin` files (ADR 0237).
 
-## Hardware map (Sticky)
+## Hardware map
+
+### Sticky
 
 All pins and geometry live in `src/boards/sticky/board_config.h`:
 
@@ -225,7 +246,7 @@ All pins and geometry live in `src/boards/sticky/board_config.h`:
 - MicroSD shares SPI2 and is kept deselected and powered down; microphone and
   SD rails are held low in deep sleep.
 
-## Hardware map (E1001)
+### E1001
 
 All pins and geometry live in `src/boards/e1001/board_config.h`:
 
@@ -268,11 +289,53 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
   detect. The GPIO38 rail value follows the spike's behaviour reference and
   still needs a measurement on the device.
 
+### E1003
+
+All pins and geometry live in `src/boards/e1003/board_config.h`. Hardware facts
+follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
+`docs/design/03-devices.md`:
+
+- Geometry: 1872 × 1404, 4 bpp packed (two pixels per byte), 16 gray levels
+  (0 = black, 15 = white), hardware `e1003`, compiled rotation `0`;
+  framebuffer 1,314,144 bytes with a 936-byte row stride. PSRAM also holds a
+  second 1,314,144-byte work buffer and a 1 MiB QOI download buffer. There is no
+  mono overlay buffer: E1003 overlay patches use the persistent gray16 buffer.
+- Panel (SPI2): IT8951 controller, CLK GPIO7, MOSI GPIO9, MISO GPIO8, CS GPIO10
+  (manual CS, no DC pin), RST GPIO12, BUSY/HRDY GPIO13 (HIGH = ready). Panel
+  rails EN GPIO11 and VCC_EN GPIO21, both active high.
+- IT8951 SPI clocks: commands/register reads 4 MHz, image data bursts 10 MHz.
+  VCOM 1400 mV with selector `0x0002` (fallback `0x0001`), forced waveform
+  temperature 16 °C, mirrored X rows and 32-pixel controller X alignment for
+  partial updates.
+- Battery: ADC1 channel 0 on GPIO1, 12 dB attenuation, 1:2 divider, enable
+  GPIO40 high while awake and low in deep sleep; 5 samples averaged; Seeed
+  E10xx curve (`3.27 V = 0 %` … `4.15 V = 100 %`), no fuel gauge.
+- Shared I²C0: SDA GPIO19, SCL GPIO20. SHT4x at 0x44 (100 kHz device clock),
+  SY6974B charger at 0x6B (400 kHz), GT911 touch at 0x5D/0x14 (400 kHz), and
+  PCF8563 RTC at 0x51. The firmware probes the PCF8563 once during sensor init
+  and does not use it for the time path.
+- GT911: INT GPIO2, RST GPIO48, no touch power pin and no coordinate transform
+  (identity points in the 1872 × 1404 logical frame space). The shared touch
+  engine applies the server rotation.
+- Console: UART0 is the console and provisioning port; `sdkconfig.e1003.defaults`
+  disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 bus.
+- Buttons, active low pull-up: GPIO5 `previous` (left white), GPIO4 `next`
+  (right white), GPIO3 `home` (green). EXT1 wake on GPIO3/4/5 with `ANY_LOW`.
+- Buzzer: GPIO45, passive piezo, 2700 Hz LEDC PWM, triple tone 90 ms on / 70 ms
+  gap. Green LED: GPIO16, active low, 150 ms on / 100 ms off / 150 ms on blink.
+- Auxiliary rails: PDM microphone GPIO38 and microSD slot power gate GPIO39,
+  held low while awake and in deep sleep.
+- Deep sleep: GPIO11, 21, 38, 39, 40 (battery divider), 45 (buzzer) and 48
+  (touch reset) are driven low and held; I²C pins 19/20 are disabled; the LED
+  is left off; RTC peripherals stay on for EXT1 button wake with timer wake.
+  This matches `e1003.yaml` and still needs a current and wake verification on
+  hardware.
+
 ## Provisioning
 
 Provisioning uses the captive portal, Improv Serial over USB or UART0, the
-device web UI and a UART0 line CLI fallback. On the E1001 the USB-C serial
-bridge and UART0 are the console, because GPIO19/20 carry the SHT4x bus. In the
+device web UI and a UART0 line CLI fallback. On the E1001 and E1003 the console
+and provisioning use UART0, because GPIO19/20 carry the I2C bus. In the
 setup window with missing `wifi_ssid`, the device opens the open hotspot
 `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open
 `http://192.168.4.1/` (other paths redirect there). The page scans WLANs for
@@ -353,14 +416,16 @@ URL change.
    configures the board pins. On Sticky it releases GPIO45/46/39 holds, drives
    the power latch and charge enable and powers the panel rails. On E1001 it
    enables the battery divider, parks the microphone rail and keeps the green
-   LED off. It decodes the wake cause/pin. A boot `timing boot: N ms (+0)` line
-   is emitted after panel, sensor, touch and network initialisation. The RTC
-   memory block has a magic. A layout mismatch clears the shown hash, event
-   queue, log ring and one-shot wake. It obtains a new session counter from NVS.
+   LED off. On E1003 it keeps the panel rails off until the panel driver powers
+   them, enables the battery divider, parks the microphone and SD rails, and
+   decodes the wake cause/pin. A boot `timing boot: N ms (+0)` line is emitted
+   after panel, sensor, touch and network initialisation. The RTC memory block
+   has a magic. A layout mismatch clears the shown hash, event queue, log ring
+   and one-shot wake. It obtains a new session counter from NVS.
 2. **Wake button** — EXT1 pins decode to the board roles. Sticky maps GPIO4
-   `home`, GPIO5 `previous` and GPIO6 `next`; E1001 maps GPIO3 `home`, GPIO5
-   `previous` and GPIO4 `next`. The press is measured until release or the
-   five-second timeout (capped at 60 s) and queued as a button event with
+   `home`, GPIO5 `previous` and GPIO6 `next`; E1001 and E1003 map GPIO3 `home`,
+   GPIO5 `previous` and GPIO4 `next`. The press is measured until release or
+   the five-second timeout (capped at 60 s) and queued as a button event with
    `hold_ms`. All three buttons are also polled while awake (20 ms polling
    task), including during sync, download and panel refresh.
 3. **Wi-Fi** — station connect from NVS. After a successful connect the
@@ -370,10 +435,10 @@ URL change.
    clock the certificate check needs. The sync answer also sets the clock. HTTP
    uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware`
-   (`sticky` or `e1001`), `family: "idf"`, `firmware` and `session`. HTTP 200
-   stores the key in NVS. HTTP 403 with `code` shows the pairing code and
-   retries every 15 seconds; HTTP 403 without a code shows the unclaimed-screen
-   message. Other failures retry three times with 2 s spacing.
+   (`sticky`, `e1001` or `e1003`), `family: "idf"`, `firmware` and `session`.
+   HTTP 200 stores the key in NVS. HTTP 403 with `code` shows the pairing code
+   and retries every 15 seconds; HTTP 403 without a code shows the
+   unclaimed-screen message. Other failures retry three times with 2 s spacing.
 5. **Sync** — `POST <url>/api/device/sync` with `Authorization: Bearer <key>`.
    The body carries `firmware`, `hardware`, `family: "idf"`, `reason`, `shown`,
    `session`, `events` (buttons/taps), top-level `swipes` (ADR 0227), `battery`,
@@ -402,20 +467,20 @@ URL change.
    nothing is downloaded or painted and `timing unchanged: N ms (+delta)` is
    logged instead of `image`/`paint`. Beep/blink and input still run.
 9. **Changed page** — downloads `<url><image.path>?format=qoi` with the device
-   key, decodes/rotates into the 96 KiB PSRAM panel buffer, logs `timing image`
-   (this includes download + decode + rotation), paints with gray4 and logs
-   `timing paint`. The shown hash is stored only after a successful paint. A
-   page with `image.mode: "mono"` uses the mono overlay path instead (see
-   below).
+   key, decodes/rotates into the PSRAM panel buffer (96 KiB gray4 on Sticky and
+   E1001, 1.3 MiB gray16 on E1003), logs `timing image` (this includes download
+   + decode + rotation), paints and logs `timing paint`. The shown hash is stored
+   only after a successful paint. A page with `image.mode: "mono"` uses the
+   overlay path instead (see below).
 10. **Signal and input** — `beep` plays the triple tone after the paint (or
     unchanged cycle). `blink` is a no-op on the Sticky (no user LED) and
-    blinks the green LED on the E1001. Input arriving during paint is queued in
-    RTC memory and synced after a 150 ms settle.
+    blinks the green LED on the E1001 and E1003. Input arriving during paint is
+    queued in RTC memory and synced after a 150 ms settle.
 11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
     for the web UI. Any local input or web request keeps the device awake for
     120 seconds after the last activity. Other wakes still wait for `listen_s`
-    and poll touch (Sticky), buttons and serial. The HTTP server stops before
-    deep sleep. A battery device then puts the panel to sleep, holds the
+    and poll touch (Sticky and E1003), buttons and serial. The HTTP server stops
+    before deep sleep. A battery device then puts the panel to sleep, holds the
     board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
     `refresh_s` (or the one-shot `wake.after_s`). A mains device with
     `sleep: false` stays awake with Wi-Fi and syncs again after `refresh_s`.
@@ -436,6 +501,8 @@ A button emits `timing button: ...`, and an unchanged page emits `timing
 unchanged: ...`.
 
 ## Panel and frame path
+
+### Sticky panel
 
 The panel is initialised with the vendored `seeed_epaper` component in
 `components/seeed_epaper`. Sticky selects SSD1677 (SSD2677 is auto-detected and
@@ -480,13 +547,67 @@ value. The vendored UC8179 register-LUT path does not consume it either. The
 API call is in place for both panel components. This is a hardware point to
 verify (#768).
 
-## Mono overlay (expose view)
+### E1003 panel
 
-The Sticky implements partial overlay updates for the open expose view
-(ADR 0226, 0229). Normal pages keep gray4 QOI and full refresh. The E1001
-supports the full mono overlay on its UC8179 panel, but not partial updates:
-its sync sends no `partial` capability, so Paperboy never sends patches and a
-selection move requests a full overlay instead.
+The E1003 panel is an ED103TC2 1872 × 1404 16-level panel behind an IT8951
+controller. The own ESP-IDF driver is in `src/boards/e1003/panel.cpp`; it uses
+two SPI devices on SPI2 (4 MHz for commands/register reads, 10 MHz for image
+data) with manual CS and 16-bit big-endian words:
+
+- **Framebuffer:** 4 bpp packed, two pixels per byte, high nibble for the even
+  X pixel, `0x0` = black through `0xF` = white; 1,314,144 bytes in PSRAM.
+- **Protocol:** command preamble `0x6000`, data preamble `0x0000`, read
+  preamble `0x1000` plus dummy; HRDY GPIO13 is HIGH when ready. Initialisation
+  uses soft attach when the controller is already alive, otherwise a power
+  cycle with CS high while the rails are off, reset, a 300 ms ROM boot wait
+  (500 ms off, 1.5 s long-off retry), a 10 ms settle after `SYS_RUN`, validates
+  `GET_DEV_INFO` against 1872 × 1404, and stores the image buffer address. It
+  reads the stored VCOM, writes VCOM with selector `0x0002` at 1400 mV, checks
+  the read-back, falls back to selector `0x0001`, and fails panel init (cutting
+  the rails) if no selector reads back 1400 mV. It then enables packed writes
+  (`REG_I80CPCR=1`) and forces the waveform temperature to 16 °C (`CMD_TEMP`,
+  matching `e1003.yaml`). A failure after power-up cuts both panel rails. The
+  SHT4x reading is reported to Paperboy and does not change the forced LUT
+  temperature.
+- **Mirror and rotation:** the panel batch mirrors X, so rows stream reversed
+  with nibbles swapped and partial rectangles align in mirrored controller X
+  coordinates. The framebuffer is in the compiled orientation 0; QOI pages
+  apply `(compiled 0 + server rotation) mod 360` into it and validate the
+  rotated dimensions (1872 × 1404 or 1404 × 1872).
+- **Full refresh:** every page uses a full-screen GC16 refresh (mode 2)
+  through `LD_IMG_AREA`, `LD_IMG_END` and `DPY_AREA`, then polls `REG_LUTAFSR`
+  until idle (30 s bound) instead of a fixed paint wait. The controller is
+  left in STANDBY between updates; `panel_sleep()` sends SLEEP and cuts both
+  panel rails (GPIO11/21).
+- **QOI mapping:** 16-level QOI pages map the same luma
+  `(r*77 + g*150 + b*29) >> 8` to nibble `(luma * 15 + 127) / 255`, so
+  Paperboy's 0/85/170/255 four-level palette becomes 0/5/10/15 and 16-level
+  pages keep their tones. The page has no raw gray4 path. The 1 MiB download
+  buffer matches the server's QOI limit (ADR 0105).
+- **Partial refresh:** partial updates use GC16 only (the reduced grayscale
+  waveforms render incorrectly on these panels). The driver snaps X to
+  32-pixel chunks in controller coordinates: with the mirrored X axis logical
+  `[x0, x1)` maps to controller `[W - x1, W - x0)`, which is aligned down and
+  up, clamped to the 1872-pixel panel edge, and mapped back to logical
+  coordinates for the framebuffer stream. Because 1872 is 16 mod 32, a box
+  touching the panel edge clamps at 1872 instead of extending past it. For
+  example, `x=900, w=400` becomes controller `544..992` and logical `880..1328`;
+  `x=250, w=300` becomes controller `1312..1632` and logical `240..560`. DU is
+  an explicit selftest-only two-level fast refresh, not a production path.
+
+## Overlay updates (expose view)
+
+Sticky and E1003 implement partial overlay updates for the open expose view
+(ADR 0226, 0229). Normal pages keep QOI and a full refresh. The E1001 supports
+the full mono overlay on its UC8179 panel, but not partial updates: its sync
+sends no `partial` capability, so Paperboy never sends patches and a selection
+move requests a full overlay instead.
+
+### Sticky and E1001 mono overlay
+
+The Sticky converts the overlay to a 1 bpp mono buffer and paints partial mono
+rectangles. The E1001 keeps the same 1 bpp mono buffer and paints a full mono
+refresh without partial rectangles.
 
 - **Sync capability:** every Sticky image wake sends `partial: true` and
   `buffer: true|false`. `buffer` is true only while the local mono framebuffer
@@ -525,39 +646,110 @@ selection move requests a full overlay instead.
 - **Timing:** `timing image` covers the overlay or patch downloads and decode.
   `timing paint` covers the panel refresh. The timing line format is unchanged.
 
+### E1003 gray16 overlay
+
+The E1003 keeps the overlay in its persistent 16-level page buffer. The server
+still labels the expose overlay `image.mode: "mono"` for every image device
+(ADR 0232); E1003 treats that mode as the expose overlay and renders the QOI at
+16 levels instead of dithering it to 1 bpp.
+
+- **Full overlay:** the full overlay QOI is decoded into the gray16 panel
+  buffer at 16 levels and painted with a full GC16 refresh. Opening the view, a
+  window change, a failed patch or a deep-sleep wake uses this path.
+- **Patches:** a selection move within one window with `partial` and `buffer`
+  set sends QOI `patches`. The firmware downloads each patch into the shared
+  1 MiB buffer, validates its bounds and QOI dimensions against the rotated
+  page, and writes every pixel opaquely (including white) into the persistent
+  gray16 buffer at its page `x`/`y`. It then refreshes the union of the patch
+  rectangles with one partial GC16 `DPY_AREA` update; the IT8951 driver applies
+  the 32-pixel controller alignment.
+- **Buffer capability:** `buffer` is true while the persistent gray16 page
+  buffer holds the image named by `shown` since boot. E1003 sets it after a
+  successful normal or overlay full paint; it is false after boot, a deep-sleep
+  wake, a failed paint, an OTA screen or a diagnostic screen.
+- **Fallback and hygiene:** a malformed patch list, a failed patch download or
+  decode, an out-of-bounds patch or a false `buffer` falls back to the full
+  overlay QOI. After 30 partial updates (`BOARD_PARTIAL_LIMIT`) the firmware
+  runs a full GC16 refresh of the current overlay to clean ghosting.
+
+The E1003 paint path waits for the controller's LUT idle status instead of the
+ESPHome fixed 3 s wait; the refresh timing on real hardware still needs a
+measurement.
+
 ## Input, sensors and power
 
-- **Touch (Sticky only)**: GT911 through the vendored `gt911` component on
-  I2C0 GPIO2/3, power GPIO42, INT GPIO21, RST GPIO41. The point transform is the
+Sticky and E1003 use the same GT911 tap/swipe state machine; E1001 has no
+touch controller and compiles no-op touch stubs. A contact queues one event at
+release. A tap under 800 ms without movement is
+`{"type":"touch","x":...,"y":...}`. A horizontal movement of at least 48 px is
+a swipe `left`/`right` when its horizontal part is larger. The firmware sends
+the swipe in the top-level `swipes` list. Other movement sends nothing. A
+contact with no report for 10 s is dropped. The page rotation applies to page
+coordinates after the board transform.
+
+### Sticky
+
+- **Touch**: GT911 through the vendored `gt911` component on I2C0 GPIO2/3,
+  power GPIO42, INT GPIO21, RST GPIO41. The point transform is the
   Seeed/ESPHome Sticky transform (`swap_xy`, `mirror_x`, `mirror_y` → compiled
-  coordinates 0..799/0..479), then the page rotation applies to page
-  coordinates. One event is queued at release. A tap under 800 ms without
-  movement is `{"type":"touch","x":...,"y":...}`. A horizontal movement of at
-  least 48 px is a swipe `left`/`right` when its horizontal part is larger. The
-  firmware sends the swipe in the top-level `swipes` list. Other movement sends
-  nothing. A contact with no report for 10 s is dropped. The E1001 compiles
-  no-op touch stubs.
-- **BQ27220 (Sticky only)**: 0x55 on GPIO0/1 at 400 kHz using the vendored
-  `bq27220` component. Registers match `sticky.yaml`: 0x08 volts/1000, 0x2C
-  percent (≤100), 0x0C current signed /10, 0x10 remaining capacity /10.
-  `charging` comes from BQ25616 `STAT` GPIO40 (low = charging).
-- **Battery ADC (E1001 only)**: ADC1 channel 0 on GPIO1, 12 dB attenuation,
-  ×2 divider, GPIO21 divider enable high during a read. The firmware averages
-  eight samples 5 ms apart, converts with ADC calibration (3100 mV full-scale
-  fallback) and applies Seeed's E10xx curve linearly interpolated and clamped
-  0–100 %. There is no fuel gauge and no charger state, so `battery.charging`
-  is omitted, no `mah` or `ma` is sent, and `power` is always `"battery"`.
-- **SHT4x**: 0x44 on the board sensor bus (Sticky: I²C1 GPIO0/1 at 400 kHz;
-  E1001: I²C0 GPIO20 SCL / GPIO19 SDA at 100 kHz), command 0xFD, 15 ms wait,
-  CRC-8 (poly 0x31, init 0xFF) on both words, temperature −45 + 175·t/65535,
-  humidity −6 + 125·h/65535 clamped 0–100. A failed read adds no reading.
-- **Power**: on Sticky, GPIO9 ADC 12 dB × divider 2 is above 3.0 V for
-  `power: "mains"`, otherwise `"battery"`. On E1001, `board_usb_power()` returns
-  false and the sync always reports `"battery"`; an E1001 on a charger needs
-  `power: mains` in its device file.
-- **Battery JSON**: same shape as `paperboy.h` (`volts` 3 decimals, `percent` 0
-  decimals, `mah` 1 decimal, `ma` 1 decimal, `charging`), included only when a
-  positive voltage was measured.
+  coordinates 0..799/0..479).
+- **BQ27220**: 0x55 on GPIO0/1 at 400 kHz using the vendored `bq27220`
+  component. Registers match `sticky.yaml`: 0x08 volts/1000, 0x2C percent
+  (≤100), 0x0C current signed /10, 0x10 remaining capacity /10. `charging`
+  comes from BQ25616 `STAT` GPIO40 (low = charging).
+- **SHT40**: 0x44 on the sensor buses, command 0xFD, 15 ms wait, CRC-8 (poly
+  0x31, init 0xFF) on both words, temperature −45 + 175·t/65535, humidity −6
+  + 125·h/65535 clamped 0–100. A failed read adds no reading.
+- **Power**: GPIO9 ADC 12 dB × divider 2 is above 3.0 V for `power: "mains"`,
+  otherwise `"battery"`.
+
+### E1001
+
+- **Touch**: no touch controller; the board compiles no-op touch stubs.
+- **Battery**: ADC1 channel 0 on GPIO1, 12 dB attenuation, ×2 divider. GPIO21
+  enables the divider high while awake and low in deep sleep. The firmware
+  averages eight samples 5 ms apart, converts with ADC calibration (3100 mV
+  full-scale fallback) and
+  applies Seeed's E10xx curve linearly interpolated and clamped 0–100 %. There
+  is no fuel gauge and no charger state, so `battery.charging` is omitted, no
+  `mah` or `ma` is sent, and `power` is always `"battery"`.
+- **SHT4x**: 0x44 on I²C0 GPIO20 SCL / GPIO19 SDA at 100 kHz, same command,
+  CRC-8 and conversion as the Sticky SHT40.
+- **Power**: `board_usb_power()` returns false and the sync always reports
+  `"battery"`; an E1001 on a charger needs `power: mains` in its device file.
+- **Signals**: buzzer GPIO45 triple tone; green LED GPIO6 active low blinks
+  when the sync asks for `blink`.
+
+### E1003
+
+- **Touch**: GT911 through the vendored `gt911` component on the shared I2C0
+  bus, INT GPIO2, RST GPIO48, no touch power pin. No swap or mirror transform
+  is applied: measurements with ESPHome gave the correct top-left corner in the
+  unmirrored 1872 × 1404 logical space with the identity transform.
+- **Shared I²C0**: SDA GPIO19, SCL GPIO20. The SHT4x keeps a 100 kHz device
+  clock; the SY6974B, GT911 and PCF8563 use 400 kHz. Sensor reads use a
+  recursive mutex; the ESP-IDF I2C master locks bus transactions.
+- **SHT4x**: 0x44, same command, CRC-8 and conversion as the Sticky SHT40.
+- **Battery**: ADC1 channel 0 on GPIO1, 12 dB, divider 1:2, 5 samples averaged,
+  enabled by GPIO40. `percent` uses Seeed's E10xx curve (`3.27 V = 0 %` …
+  `4.15 V = 100 %`, linearly interpolated); no fuel gauge.
+- **Charger**: SY6974B at 0x6B. The driver reads REG08 (BUS_STAT bits 7:5,
+  CHRG_STAT bits 4:3: 0 not charging, 1 precharge, 2 fast charge, 3 done) and
+  REG0A bit 7 (BUS_GD). `mains` is true when either reports a cable; `charging`
+  is true for precharge or fast charge. `e1003.yaml` names only REG0A; using
+  REG08 for CHRG_STAT follows the SY6974B register map and needs hardware
+  confirmation. A failed read logs a warning, reports `battery`, and leaves
+  `charging` unknown. Results are cached for 500 ms.
+- **PCF8563**: probed once at 0x51 during sensor init and logged; the time path
+  still uses SNTP, the RTC memory across deep sleep and the sync answer.
+- **Signals**: buzzer GPIO45 triple tone; green LED GPIO16 active low blinks
+  when the sync asks for `blink`.
+
+### Battery JSON
+
+Same shape as `paperboy.h` (`volts` 3 decimals, `percent` 0 decimals, `mah` 1
+decimal, `ma` 1 decimal, `charging`), included only when a positive voltage was
+measured. E1003 sends no `mah` or `ma` because it has no fuel gauge.
 
 ## OTA and rollback
 
@@ -593,10 +785,10 @@ offer and the signed manifest, and `esp_ota_end` validates the ESP-IDF app
 image (magic and appended SHA-256). A failure aborts the update, logs the
 reason, stores no pending version and reports the failure on the next wake as
 before. The firmware uses its own RFC 8032 Ed25519 and SHA-512 implementation
-because ESP-IDF 5.5's mbedTLS 3.6 has no Ed25519. Both board builds compile and
-a host check covers RFC 8032 vectors; the signed OTA verification path has not
-run on hardware yet. The E1001 uses the same partition table, manifest
-`hardware: e1001` check and rollback path, but no E1001 hardware test exists.
+because ESP-IDF 5.5's mbedTLS 3.6 has no Ed25519. All three board builds compile
+and a host check covers RFC 8032 vectors; the signed OTA verification path has
+not run on hardware yet. E1001 and E1003 use the same partition table, manifest
+`hardware` check and rollback path, but no E1001 or E1003 hardware test exists.
 
 Before restarting, the firmware stores the offered version in NVS, because a
 bootloader rollback resets the RTC block. On boot:
@@ -614,17 +806,38 @@ bootloader rollback resets the RTC block. On boot:
 
 ## Selftest
 
-Build and flash `sticky-selftest` or `e1001-selftest`. It initialises board
-power, NVS/RTC, panel and sensors, but no networking or touch. It paints two
-full-screen patterns and logs `selftest pass 1/2`:
+Build and flash `sticky-selftest`, `e1001-selftest` or `e1003-selftest`.
+They initialise board power, NVS/RTC, panel and sensors, but no networking or
+touch.
 
-1. Pass 1: 8 vertical color bars cycling black/dark/light/white with a heading
-   and level legend.
-2. Pass 2 (after 2 s): four large gray blocks, 32 narrow repeated four-level
-   ramp stripes, an 8-pixel checker patch and a white block with a black
-   border. Pass 2's white areas expose migration/ghosting from pass 1.
+- **`sticky-selftest`** paints two full-screen patterns and logs `selftest pass
+  1/2`:
+  1. Pass 1: 8 vertical color bars cycling black/dark/light/white with a
+     heading and level legend.
+  2. Pass 2 (after 2 s): four large gray blocks, 32 narrow repeated four-level
+     ramp stripes, an 8-pixel checker patch and a white block with a black
+     border. Pass 2's white areas expose migration/ghosting from pass 1.
+- **`e1001-selftest`** paints two full-screen patterns and logs `selftest pass
+  1/2`:
+  1. Pass 1: 8 vertical color bars cycling black/dark/light/white with a
+     heading and level legend on the UC8179 gray4 path.
+  2. Pass 2 (after 2 s): four large gray blocks, 32 narrow repeated four-level
+     ramp stripes, an 8-pixel checker patch and a white block with a black
+     border. Pass 2's white areas expose migration/ghosting from pass 1.
+- **`e1003-selftest`** exercises 16 levels and partial rectangles:
+  1. Pass 1: a 16-level vertical ramp from black (0) to white (15), labels and
+     legend on a full GC16 refresh, to verify tones, X-mirror orientation and
+     contrast.
+  2. Pass 2 (after 2 s): 16 gray blocks, repeated ramp stripes, an 8-pixel
+     checker patch and a white bordered block to expose migration/ghosting.
+  3. Pass 3 (after 2 s): a partial GC16 rectangle (`x=900, w=400`, aligned to
+     controller `544..992`) and an explicit partial DU binary rectangle (`x=250,
+     w=300`, aligned to controller `1312..1632`), both from the persistent
+     framebuffer, logging `partial GC16` and `partial DU`. This checks the
+     partial policy, 32-pixel controller alignment and gives timing points on
+     real hardware.
 
-The panel shows the patterns for 2 s each and then stays idle; reset or
+Each selftest shows the patterns for 2 s each and then stays idle; reset or
 power-cycle to repeat.
 
 ## Limitations and open work
@@ -632,24 +845,32 @@ power-cycle to repeat.
 - The device UI has no Wi-Fi edit form beyond forget; new credentials come
   from the setup hotspot or serial paths.
 - The captive portal and device web UI ran on the first Sticky flash. Improv
-  Serial awaits a hardware run.
+  Serial awaits a hardware run. The E1003 port has not run on hardware; only
+  its two environments compile.
 - Signed OTA verification builds and passes the host RFC 8032 check, but the
   signed update path has not run on hardware yet (#766).
 - Touch wake is not implemented; only buttons wake from deep sleep. The GT911
   runs at 400 kHz on I2C0; long-term reliability needs hardware verification
   (#769).
-- Deep-sleep current is not measured yet (#770).
+- Deep-sleep current is not measured yet (#770). The E1003 deep-sleep rails and
+  holds follow `e1003.yaml` and community measurements and need a current and
+  wake check on the device.
 - The vendored Seeed SSD1677 gray4 driver writes fixed temperature
   compensation; temperature compensation and partial hygiene need hardware
   work (#768).
-- The CI build, cache and signing path is defined and builds locally; the first
-  GitHub Actions run is pending.
 - The E1001 port compiles (`e1001`, `e1001-selftest`) but has not run on
   hardware yet (#759). It has no runtime `lut_mode` or `invert_colors` panel
   settings from ADR 0087, no partial overlay refresh, no touch controller, no
   charger-state or USB-power detect and an unverified GPIO38 microphone-rail
   sleep state. Its deep-sleep current is not measured.
-- E1003 board and panel port follows (#760).
+- E1003 hardware bring-up remains open: first boot and IT8951 init/VCOM
+  readback, 16-level ramp and ghost selftest, GC16 full and partial refresh
+  timing and 32-pixel alignment, touch transform at rotation 0, ADC battery
+  curve, SY6974B REG08/REG0A charger state, PCF8563 probe, buttons, buzzer, LED
+  and deep-sleep wake. The overlay patch path has not run on the device and
+  uses the controller's LUT idle wait instead of a fixed paint delay.
+- The CI build, cache and signing path is defined and builds locally for Sticky,
+  E1001 and E1003; the first GitHub Actions run is pending.
 
 ### E1001 hardware bring-up checklist
 
