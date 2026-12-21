@@ -4,6 +4,7 @@
 #include "display.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,21 @@ namespace {
 constexpr const char *TAG = "display";
 
 bool g_ready = false;
+bool g_last_valid = false;
+uint8_t g_last_rows[BOARD_TEXT_ROWS][BOARD_TEXT_COLUMNS];
+
+void paint_rows(const uint8_t rows[BOARD_TEXT_ROWS][BOARD_TEXT_COLUMNS]) {
+  if (!g_ready || !text_panel_ready()) {
+    return;
+  }
+  for (int row = 0; row < BOARD_TEXT_ROWS; row++) {
+    if (!g_last_valid || std::memcmp(g_last_rows[row], rows[row], BOARD_TEXT_COLUMNS) != 0) {
+      text_panel_draw_row(row, rows[row], BOARD_TEXT_COLUMNS);
+      std::memcpy(g_last_rows[row], rows[row], BOARD_TEXT_COLUMNS);
+    }
+  }
+  g_last_valid = true;
+}
 
 void draw_rows(const std::vector<std::string> &utf8_rows) {
   if (!g_ready || !text_panel_ready()) {
@@ -35,7 +51,7 @@ void draw_rows(const std::vector<std::string> &utf8_rows) {
       rows[row][col] = col < static_cast<int>(mapped.size()) ? static_cast<uint8_t>(mapped[col]) : ' ';
     }
   }
-  text_panel_draw_rows(&rows[0][0], BOARD_TEXT_ROWS, BOARD_TEXT_COLUMNS);
+  paint_rows(rows);
 }
 
 void show_message(const std::string &text) {
@@ -59,6 +75,7 @@ bool display_init() {
     return true;
   }
   g_ready = text_panel_init();
+  g_last_valid = false;
   return g_ready;
 }
 
@@ -72,12 +89,15 @@ bool display_text_draw() {
   if (!display_ready()) {
     return false;
   }
-  std::vector<std::string> rows;
-  rows.reserve(BOARD_TEXT_ROWS);
+  uint8_t rows[BOARD_TEXT_ROWS][BOARD_TEXT_COLUMNS];
   for (int row = 0; row < BOARD_TEXT_ROWS; row++) {
-    rows.push_back(pb_text_row(row, BOARD_TEXT_COLUMNS));
+    const std::string source = pb_text_row(row, BOARD_TEXT_COLUMNS);
+    const std::string mapped = pb_hd44780(source);
+    for (int col = 0; col < BOARD_TEXT_COLUMNS; col++) {
+      rows[row][col] = col < static_cast<int>(mapped.size()) ? static_cast<uint8_t>(mapped[col]) : ' ';
+    }
   }
-  draw_rows(rows);
+  paint_rows(rows);
   return true;
 }
 

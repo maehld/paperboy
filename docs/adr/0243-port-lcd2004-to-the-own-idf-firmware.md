@@ -1,6 +1,6 @@
 # 0243: Port the LCD2004 to the own ESP-IDF firmware
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; hardware verification open
 - Date: 2026-12-21
 - Amends: [ADR 0232](0232-own-idf-firmware-family.md) (the board list and the LCD2004 transition scope)
 - Related: [ADR 0044](0044-text-displays-on-the-device-api.md), [ADR 0045](0045-text-poll-interval-from-the-plan.md), [ADR 0117](0117-text-cells-name-their-column.md), [ADR 0118](0118-text-boxes-and-overflow.md), [ADR 0131](0131-a-plan-rule-alerts-the-device.md), [ADR 0155](0155-cgram-glyphs-on-hd44780-text-displays.md), [ADR 0171](0171-a-ring-buffer-of-device-log-lines.md), [ADR 0235](0235-build-and-release-the-own-idf-firmware.md), [ADR 0237](0237-factory-images-from-the-firmware-build.md)

@@ -49,6 +49,17 @@ bool pb_text_take(const PbTextContent &content);
 // page hash and the scroll boxes so the next server text repaints.
 void pb_text_show_message(const std::string &text);
 
+// Snapshot of the current page model, used to restore a page when an OTA
+// attempt fails after the update screen replaced it.
+struct PbTextSnapshot {
+  std::vector<std::string> lines;
+  std::vector<PbTextScrollBox> boxes;
+  std::string hash;
+};
+
+PbTextSnapshot pb_text_snapshot();
+void pb_text_restore(const PbTextSnapshot &snapshot);
+
 // Current local text hash used for GET /api/device/text?shown=.
 std::string pb_text_shown_hash();
 

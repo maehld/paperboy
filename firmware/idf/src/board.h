@@ -26,6 +26,9 @@
 #ifndef BOARD_TEXT_DISPLAY
 #define BOARD_TEXT_DISPLAY 0
 #endif
+#if defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004 && !BOARD_TEXT_DISPLAY
+#error "PAPERBOY_BOARD_LCD2004 requires BOARD_TEXT_DISPLAY=1"
+#endif
 
 // Board bring-up and power.
 void board_init();

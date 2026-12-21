@@ -55,8 +55,8 @@ plugins/internal/imagelimit/     Pixel budget for an image from an untrusted sou
 sdk/                             Go module github.com/maehld/paperboy/sdk
 sdk/plugin/                      Plugin protocol and Go helper (public API)
 sdk/render/                      Fonts, palettes and drawing shared by Paperboy and plugins (public API)
-firmware/esphome/                Paperboy firmware on ESPHome for Sticky and E1001 (ADR 0041)
-firmware/idf/                    Own ESP-IDF firmware family for Sticky and E1001 (ADR 0232, 0234, 0235)
+firmware/esphome/                Paperboy firmware on ESPHome for Sticky, E1001, E1003 and LCD2004 (ADR 0041)
+firmware/idf/                    Own ESP-IDF firmware family for Sticky, E1001, E1003 and LCD2004 (ADR 0232, 0234, 0235, 0242)
 docs/design/                     How the system works today, one document per area
 docs/glossary.md                 The terms that all documents use
 docs/adr/                        Architecture decisions

@@ -226,9 +226,10 @@ The *Firmware* workflow triggers on `firmware/idf/**`,
 `scripts/patch-platformio-idf.py` and the workflow file. It detects ESPHome and
 IDF changes separately. The IDF matrix comes from the board environments in
 `platformio.ini` without the `-selftest` suffix; it holds `sticky`, `e1001`,
-`e1003` and `lcd2004` today. A release or manual build compiles every IDF board,
-merges each factory image into the factory zip and bundles the OTA image with
-the ESPHome images.
+`e1003` and `lcd2004` today. The job also compiles the matching `-selftest`
+environment of each board without packaging it. A release or manual build
+compiles every IDF board, merges each factory image into the factory zip and
+bundles the OTA image with the ESPHome images.
 
 The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
 caches `~/.platformio/packages`, `~/.platformio/platforms` and

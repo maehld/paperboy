@@ -6,5 +6,6 @@
 
 bool text_panel_init();
 bool text_panel_ready();
+void text_panel_draw_row(int row, const uint8_t *columns, int count);
 void text_panel_draw_rows(const uint8_t *rows, int row_count, int columns);
 void text_panel_set_backlight(bool on);

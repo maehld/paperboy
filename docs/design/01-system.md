@@ -8,7 +8,7 @@ Paperboy is a display service for e-paper and text displays. It composes pages f
 
 The service holds no data of its own. Every value on a page comes from a plugin: a long-running program that draws a widget into exactly the size of its cell. Paperboy composes the pages, caches them and delivers them.
 
-The devices run Paperboy's own firmware with deep sleep ([ADR 0041](../adr/0041-esphome-firmware.md), [ADR 0232](../adr/0232-own-idf-firmware-family.md)). The installed firmware uses ESPHome. The own ESP-IDF firmware family starts with the Sticky and E1001 under `firmware/idf/`. A device sleeps, wakes up for one cycle, asks for the next page, paints it and sleeps again.
+Paperboy's own firmware runs on the devices ([ADR 0041](../adr/0041-esphome-firmware.md), [ADR 0232](../adr/0232-own-idf-firmware-family.md)). Installed devices use ESPHome. The own ESP-IDF family under `firmware/idf/` covers Sticky, E1001, E1003 and LCD2004 ([ADR 0243](../adr/0243-port-lcd2004-to-the-own-idf-firmware.md)). An image device sleeps, wakes for one cycle, asks for the next page, paints it and sleeps again. The LCD2004 stays awake on mains power and polls its text.
 
 Version 2 ([ADR 0049](../adr/0049-plugin-widgets.md)) replaced the data document of version 1: that document held values, and a layout put them on a page. Now a plugin draws its widget itself. The old ADRs stay as history; this documentation describes only version 2.
 

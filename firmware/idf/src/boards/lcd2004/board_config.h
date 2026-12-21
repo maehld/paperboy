@@ -11,6 +11,7 @@
 
 // The board has no image panel. The shared core uses the text path; the image
 // geometry below only satisfies the shared headers that print the dimensions.
+#define BOARD_TEXT_DISPLAY 1
 constexpr int BOARD_WIDTH = 20;
 constexpr int BOARD_HEIGHT = 4;
 constexpr int BOARD_TEXT_COLUMNS = 20;

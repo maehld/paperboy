@@ -184,6 +184,19 @@ void pb_text_show_message(const std::string &text) {
   g_hash.clear();
 }
 
+PbTextSnapshot pb_text_snapshot() { return PbTextSnapshot{g_lines, g_boxes, g_hash}; }
+
+void pb_text_restore(const PbTextSnapshot &snapshot) {
+  g_lines = snapshot.lines;
+  g_boxes = snapshot.boxes;
+  g_hash = snapshot.hash;
+  if (!g_hash.empty()) {
+    pb_remember(g_hash);
+  } else {
+    pb_clear_shown();
+  }
+}
+
 std::string pb_text_shown_hash() { return g_hash; }
 
 bool pb_text_has_scroll() { return !g_boxes.empty(); }

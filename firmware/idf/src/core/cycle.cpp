@@ -1133,7 +1133,7 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
   return sleep_device(pb_sleep_seconds(), false);
 }
 
-#if BOARD_TEXT_DISPLAY
+#if BOARD_TEXT_DISPLAY && !PAPERBOY_SELFTEST
 enum class TextSyncOutcome {
   Ok,
   Unauthorized,
@@ -1296,8 +1296,9 @@ void app_run_text(bool display_ok) {
       if (pb_setup_reason().empty() || pb_setup_reason() == "wifi" || pb_setup_reason() == "clock") {
         start_setup_reason("url");
       }
-      pb_set_setup_slow(false);
-      g_setup_fast_start = pb_millis();
+      if (g_setup_fast_start == 0) {
+        g_setup_fast_start = pb_millis();
+      }
       const SetupWait w = register_until_key(base, prov, mac, detail);
       if (w != SetupWait::Done) {
         if (w == SetupWait::Changed) {
@@ -1305,9 +1306,12 @@ void app_run_text(bool display_ok) {
           g_setup_fast_start = pb_millis();
         } else {
           show_diagnostic(setup_text(detail, prov, base, mac));
-          pb_set_setup_slow(false);
-          g_setup_fast_start = pb_millis();
-          wait_setup_slice(1000);
+          // The fast window expired: keep the setup screen alive and retry one
+          // registration every five minutes, like the slow image path.
+          if (wait_for_provision_change(SETUP_SLOW_SLEEP_S * 1000U, prov, base)) {
+            pb_set_setup_slow(false);
+            g_setup_fast_start = pb_millis();
+          }
         }
         continue;
       }
@@ -1336,11 +1340,11 @@ void app_run_text(bool display_ok) {
         next_sync = now + 30000;
         PbSyncAnswer ans;
         const TextSyncOutcome outcome = text_sync_once(base, sync_reason, ans);
+        pb_time("sync");
         if (outcome == TextSyncOutcome::Unauthorized) {
           break;
         }
         if (outcome == TextSyncOutcome::Ok) {
-          pb_time("sync");
           pb_clear_setup();
           pb_set_refresh_s(ans.refresh_s);
           pb_set_clock(ans.time);
@@ -1367,7 +1371,10 @@ void app_run_text(bool display_ok) {
           next_sync = pb_millis() + static_cast<uint32_t>(std::max(ans.refresh_s, 60)) * 1000U;
           if (ans.has_firmware) {
             if (ans.fw_family == PB_FIRMWARE_FAMILY) {
+              const PbTextSnapshot text_before_ota = pb_text_snapshot();
               if (!ota_install(base, ans.fw_version, ans.fw_path, ans.fw_md5, ans.fw_manifest)) {
+                pb_text_restore(text_before_ota);
+                display_text_draw();
                 ESP_LOGW(TAG, "firmware update failed; continuing");
               }
             } else {

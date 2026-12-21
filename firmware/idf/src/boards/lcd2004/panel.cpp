@@ -159,6 +159,23 @@ bool text_panel_init() {
 
 bool text_panel_ready() { return g_ready; }
 
+void text_panel_draw_row(int row, const uint8_t *columns, int count) {
+  if (!g_ready || columns == nullptr || row < 0 || row >= LCD_ROWS || count <= 0) {
+    return;
+  }
+  if (count > LCD_COLUMNS) {
+    count = LCD_COLUMNS;
+  }
+  g_write_failed = false;
+  command(static_cast<uint8_t>(0x80 | ROW_ADDRESS[row]));
+  for (int col = 0; col < count; col++) {
+    data(columns[col]);
+  }
+  if (g_write_failed) {
+    ESP_LOGW(TAG, "LCD2004 row %d draw failed", row);
+  }
+}
+
 void text_panel_draw_rows(const uint8_t *rows, int row_count, int columns) {
   if (!g_ready || rows == nullptr || row_count <= 0 || columns <= 0) {
     return;
@@ -169,16 +186,8 @@ void text_panel_draw_rows(const uint8_t *rows, int row_count, int columns) {
   if (columns > LCD_COLUMNS) {
     columns = LCD_COLUMNS;
   }
-  g_write_failed = false;
   for (int row = 0; row < row_count; row++) {
-    command(static_cast<uint8_t>(0x80 | ROW_ADDRESS[row]));
-    const uint8_t *line = rows + static_cast<size_t>(row) * static_cast<size_t>(columns);
-    for (int col = 0; col < columns; col++) {
-      data(line[col]);
-    }
-  }
-  if (g_write_failed) {
-    ESP_LOGW(TAG, "LCD2004 draw failed");
+    text_panel_draw_row(row, rows + static_cast<size_t>(row) * static_cast<size_t>(columns), columns);
   }
 }
 

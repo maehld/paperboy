@@ -465,6 +465,7 @@ std::string portal_page() {
   return html;
 }
 
+#if !BOARD_TEXT_DISPLAY
 std::string battery_text(const PbBattery &b) {
   std::string text;
   char buf[64];
@@ -493,6 +494,7 @@ std::string battery_text(const PbBattery &b) {
   }
   return text.empty() ? "not available" : text;
 }
+#endif
 
 std::string diagnostics_html() {
   const Provision prov = provision_get();

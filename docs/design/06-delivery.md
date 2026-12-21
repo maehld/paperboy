@@ -34,7 +34,7 @@ Only `release.yml` creates a GitHub release. The other workflows build for chang
 |---|---|
 | *CI* | `gofmt`, `go vet`, tests and a cross-build on every change |
 | *Plugins* | Builds both plugin zips for a change under `plugins/`, `sdk/` or the module files; fails a pull request that changed `plugins/cmd/<plugin>` without raising its `VERSION`, and one that changed `sdk/plugin` or `sdk/render` without raising every plugin's version ([ADR 0107](../adr/0107-plugin-builds-reach-installations.md)) |
-| *Firmware* | Compiles only the affected ESPHome hardware types with the pinned ESPHome and the affected IDF boards with the pinned PlatformIO and ESP-IDF; merges each IDF compile into a factory image and packs them into a separate factory zip; bundles both families into one OTA archive; a release builds all, signs the own-family images and attaches the factory zip |
+| *Firmware* | Compiles only the affected ESPHome hardware types with the pinned ESPHome and the affected IDF boards with the pinned PlatformIO and ESP-IDF, plus each board's selftest environment; merges each IDF compile into a factory image and packs them into a separate factory zip; bundles both families into one OTA archive; a release builds all, signs the own-family images and attaches the factory zip |
 | *Docker* | Checks the container image on a pull request without pushing ([ADR 0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md)) |
 | *Release* | Starts from a tag or from the Actions UI, builds the server binaries, calls *Plugins* and *Firmware* for the train, builds and pushes the image for a server release, attaches the assets with `SHA256SUMS`, writes notes per train and sets the newest final server release as GitHub's latest |
 
