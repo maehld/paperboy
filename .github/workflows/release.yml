@@ -306,9 +306,10 @@ jobs:
               {
                 echo "## Firmware"
                 echo
-                for file in firmware/esphome/*.yaml; do
+                # The firmware build compiles only lcd2004 while ESPHome is
+                # phased out, so the notes list only that ESPHome image.
+                for file in firmware/esphome/lcd2004.yaml; do
                   hardware=$(basename "$file" .yaml)
-                  case "$hardware" in common | text-common) continue ;; esac
                   version=$(grep -m1 -E '^[[:space:]]*fw_version:' "$file" |
                     sed -E 's/.*fw_version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
                   if [ -n "$version" ]; then

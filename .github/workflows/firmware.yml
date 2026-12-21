@@ -13,7 +13,9 @@ name: Firmware
 # compiles the matching -selftest environment of each board, without packaging
 # it. The bundle name is always paperboy-firmware.zip; the tag carries the
 # version (ADR 0063).
-# A release build, a manual run and a release call build every hardware type.
+# The ESPHome builds for sticky, e1001 and e1003 are disabled while ESPHome is
+# phased out; the configurations stay in the tree and only lcd2004 is built.
+# A release build, a manual run and a release call build every enabled type.
 # Runs on firmware changes and as the builder for release.yml, which attaches
 # the bundle and factory zip to a release (ADR 0056). Only a release call signs
 # the own-family images with the OTA_SIGNING_KEY secret.
@@ -22,9 +24,9 @@ on:
   push:
     branches: [main]
     paths:
-      - firmware/esphome/*.yaml
+      - firmware/esphome/lcd2004.yaml
+      - firmware/esphome/text-common.yaml
       - firmware/esphome/*.h
-      - firmware/esphome/fonts/**
       - firmware/idf/**
       - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
@@ -33,9 +35,9 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - firmware/esphome/*.yaml
+      - firmware/esphome/lcd2004.yaml
+      - firmware/esphome/text-common.yaml
       - firmware/esphome/*.h
-      - firmware/esphome/fonts/**
       - firmware/idf/**
       - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
@@ -83,10 +85,12 @@ jobs:
           # The board environments of firmware/idf/platformio.ini without the
           # -selftest suffix define the own-family matrix.
           idf_boards=$(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$' || true)
-          esphome_boards="sticky e1001 e1003 lcd2004"
-          # A release and a manual run build every type.
+          # The ESPHome builds for sticky, e1001 and e1003 are disabled while
+          # ESPHome is phased out; its configurations stay in the tree.
+          esphome_boards="lcd2004"
+          # A release and a manual run build every enabled type.
           if [ "${RELEASE:-false}" = true ] || [ "${{ github.ref_type }}" = tag ] || [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = workflow_call ]; then
-            echo 'hardware=["sticky","e1001","e1003","lcd2004"]' >> "$GITHUB_OUTPUT"
+            echo 'hardware=["lcd2004"]' >> "$GITHUB_OUTPUT"
             idf=""
             for board in $idf_boards; do
               idf="$idf,\"$board\""
@@ -110,13 +114,8 @@ jobs:
           all_idf=false
           for file in $files; do
             case "$file" in
-              firmware/esphome/sticky.yaml)      want_esphome="$want_esphome sticky" ;;
-              firmware/esphome/e1001.yaml)       want_esphome="$want_esphome e1001" ;;
-              firmware/esphome/e1003.yaml)       want_esphome="$want_esphome e1003" ;;
               firmware/esphome/lcd2004.yaml)     want_esphome="$want_esphome lcd2004" ;;
-              firmware/esphome/common.yaml)      want_esphome="$want_esphome sticky e1001 e1003" ;;
               firmware/esphome/text-common.yaml) want_esphome="$want_esphome lcd2004" ;;
-              firmware/esphome/fonts/*.ttf)      want_esphome="$want_esphome sticky e1001 e1003" ;;
               firmware/esphome/*.h)              all_esphome=true ;;
               .github/workflows/firmware.yml)    all_esphome=true; all_idf=true ;;
               scripts/build-idf-factory.sh|scripts/sign-idf-firmware.sh|scripts/patch-platformio-idf.py) all_idf=true ;;
@@ -132,8 +131,13 @@ jobs:
               firmware/idf/*) all_idf=true ;;
             esac
           done
-          if [ "$all_esphome" = true ]; then want_esphome="sticky e1001 e1003 lcd2004"; fi
-          if [ "$all_idf" = true ]; then want_idf="$idf_boards"; fi
+          if [ "$all_esphome" = true ]; then want_esphome="$esphome_boards"; fi
+          if [ "$all_idf" = true ]; then
+            want_idf=""
+            for board in $idf_boards; do
+              want_idf="$want_idf $board"
+            done
+          fi
           hardware=""
           for name in $esphome_boards; do
             case " $want_esphome " in *" $name "*) hardware="$hardware,\"$name\"" ;; esac
