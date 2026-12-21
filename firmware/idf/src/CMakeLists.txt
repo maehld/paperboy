@@ -46,6 +46,7 @@ idf_component_register(
         "core/qoi.cpp"
         "core/sht4x.cpp"
         "core/touch_engine.cpp"
+        "core/touch_wake.cpp"
         "core/web.cpp"
         ${BOARD_SOURCES}
     INCLUDE_DIRS

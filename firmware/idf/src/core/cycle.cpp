@@ -852,6 +852,9 @@ WaitOutcome sleep_device(uint32_t seconds) {
       web_start();
       return WaitOutcome::Resync;
     }
+    // Stop the input task before the digitiser is cleared and put to sleep.
+    g_input_enabled.store(false);
+    touch_set_enabled(false);
     captive_stop();
     display_sleep();
     board_enter_deep_sleep(seconds);

@@ -40,6 +40,7 @@ struct PbLogLine {
 struct PbRtcState {
   char shown_hash[32];
   int refresh_s;
+  int rotation;
 
   PbLogLine log_lines[PB_LOG_LINES];
   uint8_t log_head;
@@ -67,8 +68,8 @@ struct PbRtcState {
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF4" bumps the RTC layout for the setup hash.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444634;  // "IDF4"
+// resets the RTC block. "IDF5" bumps the RTC layout for the persisted rotation.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444635;  // "IDF5"
 
 RTC_DATA_ATTR static PbRtcState pb_rtc;
 RTC_DATA_ATTR static uint32_t pb_rtc_magic;
@@ -221,6 +222,10 @@ void pb_init() {
       pb_rtc.setup_reason[0] = 0;
       pb_rtc.setup_slow = 0;
       pb_rtc.setup_shown_hash = 0;
+    }
+    s_rotation = 0;
+    if (pb_rtc.rotation == 90 || pb_rtc.rotation == 180 || pb_rtc.rotation == 270) {
+      s_rotation = pb_rtc.rotation;
     }
     return;
   }
@@ -425,6 +430,7 @@ void pb_set_rotation(int deg) {
     default:
       s_rotation = 0;
   }
+  pb_rtc.rotation = s_rotation;
 }
 
 int pb_get_rotation() { return s_rotation; }

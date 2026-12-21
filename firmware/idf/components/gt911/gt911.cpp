@@ -12,7 +12,9 @@
 
 namespace {
 constexpr const char* kTag = "GT911";
-constexpr uint32_t kI2CFreqHz = 400000;
+// ESPHome's reTerminal configurations use 100 kHz on the shared and dedicated
+// touch buses; the longer rise time is more tolerant of the panel flex cable.
+constexpr uint32_t kI2CFreqHz = 100000;
 constexpr int kI2CTimeoutMs = 20;
 constexpr uint32_t kPostResetSettleMs = 30;
 constexpr uint32_t kResetHoldLowMs = 20;

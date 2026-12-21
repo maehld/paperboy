@@ -77,6 +77,7 @@ public:
     bool clearGesture();
     bool readAndClearGesture(GTGesture& gesture);
     bool readRegisters(uint16_t reg, uint8_t* buffer, uint8_t len);
+    bool clearStatus();
 
     bool isReady() const { return ready_; }
     uint8_t address() const { return addr_; }
@@ -88,7 +89,6 @@ private:
     void detachDevice();
     bool resetForAddress(uint8_t address);
     bool reset();
-    bool clearStatus();
 
     bool writeRegister(uint16_t reg, uint8_t val);
     bool writeRegisters(uint16_t reg, const uint8_t* buffer, size_t len);
