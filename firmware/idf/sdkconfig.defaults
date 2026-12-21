@@ -20,7 +20,9 @@ CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 # UART0 is the serial console and the provisioning port.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+# The main task verifies the Ed25519 OTA manifest and streams the image; the
+# verifier call chain needs more than 12 KiB of stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576
 CONFIG_FREERTOS_HZ=1000
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
 

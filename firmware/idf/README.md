@@ -132,7 +132,7 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.0.bin`. The first flash from ESPHome to the own
+`sticky-idf-v0.5.1.bin`. The first flash from ESPHome to the own
 partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
@@ -154,7 +154,7 @@ offset `0x0`:
 ```sh
 ./scripts/build-idf-factory.sh
 pio pkg exec -p tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0 \
-  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.0-factory.bin
+  firmware/idf/.pio/build/sticky/sticky-idf-v0.5.1-factory.bin
 ```
 
 ### Environments
@@ -174,7 +174,7 @@ environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
 disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
 which carry the I2C bus. The console and provisioning port stay on UART0.
 
-`VERSION` holds one SemVer version line, `0.5.0` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.1` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -774,7 +774,7 @@ paperboy-ota-v1
 schema: 1
 hardware: sticky
 family: idf
-version: 0.5.0
+version: 0.5.1
 sha256: <64 lowercase hex characters>
 key_id: <16 lowercase hex characters>
 signature: <128 lowercase hex characters>
@@ -796,6 +796,10 @@ because ESP-IDF 5.5's mbedTLS 3.6 has no Ed25519. All three board builds compile
 and a host check covers RFC 8032 vectors; the signed OTA verification path has
 not run on hardware yet. E1001 and E1003 use the same partition table, manifest
 `hardware` check and rollback path, but no E1001 or E1003 hardware test exists.
+
+The main task reserves a 24 KiB stack (`CONFIG_ESP_MAIN_TASK_STACK_SIZE`)
+because the Ed25519 manifest verifier has a deep call chain and the OTA
+download runs on the same task. The 2 KiB download chunk sits in BSS.
 
 Before restarting, the firmware stores the offered version in NVS, because a
 bootloader rollback resets the RTC block. On boot:
@@ -910,7 +914,7 @@ The operator tool is `server/cmd/ota-sign`:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign keygen -out ~/.config/paperboy/ota-signing-key
-GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.0.bin
+GOTOOLCHAIN=go1.27.0 go run ./server/cmd/ota-sign sign -key ~/.config/paperboy/ota-signing-key -image bin/firmware/sticky-idf-v0.5.1.bin
 scripts/sign-idf-firmware.sh <firmware-dir> ~/.config/paperboy/ota-signing-key
 ```
 
