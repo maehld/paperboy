@@ -1,0 +1,12 @@
+# Check out Go sources and scripts with LF line endings on every platform, so
+# gofmt and the shell scripts work on Windows too.
+*.go text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.mjs text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf

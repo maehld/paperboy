@@ -1,7 +1,31 @@
+# Local instance data (ADR 0183) is not part of the image.
 bin
+cache
+config
+state
+paperboy
+paperboy.exe
+paperboy.yaml
 paperboy.json
 paperboy-data
+pages
+plans
+devices
+displays
+providers
+icons
 displayd.json
 displayd-data
 .env
 go.work.sum
+node_modules
+# Keep the module sources and files of the workspace, but no local programs or
+# firmware images.
+plugins/*
+!plugins/cmd
+!plugins/internal
+!plugins/go.mod
+!plugins/go.sum
+firmware/*
+!firmware/esphome
+!firmware/idf
