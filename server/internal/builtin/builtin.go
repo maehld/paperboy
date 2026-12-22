@@ -147,11 +147,11 @@ func (Plugin) Values(req *plugin.Request) (map[string]plugin.Value, error) {
 		case "block":
 			out[name] = plugin.TextValue("Zeile eins mit einem sehrlangenWort\nZeile zwei\nZeile drei\nZeile vier")
 		case reading.Temperature, reading.Humidity:
-			v, err := readingValue(req, name)
-			if err != nil {
-				return nil, err
+			// A device without the reading omits that name, so only its cell
+			// shows the notice and the other values still resolve (ADR 0163).
+			if v, err := readingValue(req, name); err == nil {
+				out[name] = v
 			}
-			out[name] = v
 		default:
 			return nil, fmt.Errorf("%w %q", plugin.ErrUnknownValue, name)
 		}

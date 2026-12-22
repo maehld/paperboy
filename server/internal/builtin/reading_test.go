@@ -141,14 +141,22 @@ func TestReadingValueNeedsADevice(t *testing.T) {
 	if v, ok := got["temperature"]; !ok || v.Number == nil || *v.Number != 21.5 {
 		t.Errorf("temperature value: %+v", got)
 	}
-	// A reading the device did not report fails that value, so the cell shows
-	// its notice rather than a zero.
-	if _, err := (Plugin{}).Values(&plugin.Request{Language: "de", Timezone: "UTC", Now: testStatusTime,
-		ServerStatus: req.ServerStatus, Values: []string{"humidity"}}); err == nil {
+	// A reading the device did not report is omitted, so the cell shows its
+	// notice rather than a zero without failing the other values.
+	got, err = (Plugin{}).Values(&plugin.Request{Language: "de", Timezone: "UTC", Now: testStatusTime,
+		ServerStatus: req.ServerStatus, Values: []string{"humidity"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["humidity"]; ok {
 		t.Error("a missing reading answered a value")
 	}
-	if _, err := (Plugin{}).Values(&plugin.Request{Language: "de", Timezone: "UTC", Now: testStatusTime,
-		Values: []string{"temperature"}}); err == nil {
+	got, err = (Plugin{}).Values(&plugin.Request{Language: "de", Timezone: "UTC", Now: testStatusTime,
+		Values: []string{"temperature"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["temperature"]; ok {
 		t.Error("a request without a device answered a value")
 	}
 }

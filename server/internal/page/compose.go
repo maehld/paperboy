@@ -215,12 +215,14 @@ type ValueRequest struct {
 }
 
 // ValueBatch asks for all values of one page, one entry per value. Device is
-// the display a device render is for; nil for a preview.
+// the display a device render is for; nil for a preview. ServerStatus is
+// Paperboy's own device status for the built-in plugin (ADR 0115, 0163).
 type ValueBatch struct {
-	Page    plugin.PageInfo
-	Device  *plugin.DeviceInfo
-	WarmKey string
-	Values  []ValueRequest
+	Page         plugin.PageInfo
+	Device       *plugin.DeviceInfo
+	WarmKey      string
+	Values       []ValueRequest
+	ServerStatus *plugin.ServerStatus // built-in plugin only (ADR 0115, 0163)
 }
 
 // ValueSource fetches values for a text page; the result has one entry per
@@ -632,7 +634,8 @@ func (t *Template) RenderText(d Display, c Context) (Text, error) {
 		return Text{}, err
 	}
 	requests, index := t.valueRequests()
-	results := fetchValues(c.Values, ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, WarmKey: c.WarmKey, Values: requests})
+	results := fetchValues(c.Values, ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, WarmKey: c.WarmKey,
+		Values: requests, ServerStatus: c.ServerStatus})
 	now := c.Now
 	if now.IsZero() {
 		now = time.Now()

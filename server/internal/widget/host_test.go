@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
+	"github.com/maehld/paperboy/server/internal/builtin"
 	"github.com/maehld/paperboy/server/internal/page"
 )
 
@@ -906,6 +907,78 @@ func TestHostBuiltinGetsServerStatus(t *testing.T) {
 	}
 	if p.got == nil || p.got.CurrentDeviceStatus == nil || p.got.CurrentDeviceStatus.ID != "kueche" {
 		t.Fatalf("built-in got %+v", p.got)
+	}
+}
+
+func TestHostBuiltinValues(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 34, 0, 0, time.UTC)
+	status := &plugin.ServerStatus{CurrentDeviceStatus: &plugin.DeviceStatus{
+		ID: "kueche",
+		Readings: map[string]plugin.Reading{
+			"temperature": {Value: 21.5, Taken: now},
+			"humidity":    {Value: 45, Taken: now},
+		},
+	}}
+	h := &Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}}
+	h.Configure(nil, Env{Language: "de", Timezone: "UTC"})
+	h.Now = func() time.Time { return now }
+	out := h.FetchValues(context.Background(), page.ValueBatch{
+		Page:         plugin.PageInfo{Title: "Werte"},
+		ServerStatus: status,
+		Values: []page.ValueRequest{
+			{Plugin: builtin.Name, Name: "title"},
+			{Plugin: builtin.Name, Name: "time"},
+			{Plugin: builtin.Name, Name: "temperature"},
+			{Plugin: builtin.Name, Name: "humidity"},
+		},
+	})
+	if len(out) != 4 {
+		t.Fatalf("values: %d results", len(out))
+	}
+	for i, r := range out {
+		if r.Err != nil {
+			t.Fatalf("value %d: %v", i, r.Err)
+		}
+	}
+	if out[0].Value == nil || out[0].Value.Text == nil || *out[0].Value.Text != "Werte" {
+		t.Errorf("title: %+v", out[0].Value)
+	}
+	if out[1].Value == nil || out[1].Value.Timestamp == nil || *out[1].Value.Timestamp != "2026-11-15T12:34:00Z" {
+		t.Errorf("time: %+v", out[1].Value)
+	}
+	if out[2].Value == nil || out[2].Value.Number == nil || *out[2].Value.Number != 21.5 ||
+		out[2].Spec.Unit != "°C" || out[2].Spec.Precision != 1 {
+		t.Errorf("temperature: %+v %+v", out[2].Value, out[2].Spec)
+	}
+	if out[3].Value == nil || out[3].Value.Number == nil || *out[3].Value.Number != 45 ||
+		out[3].Spec.Unit != "%" || out[3].Spec.Precision != 0 {
+		t.Errorf("humidity: %+v %+v", out[3].Value, out[3].Spec)
+	}
+
+	// A missing reading fails only its own value; title and time in the same
+	// request still resolve.
+	status.CurrentDeviceStatus.Readings = map[string]plugin.Reading{"humidity": {Value: 45, Taken: now}}
+	out = h.FetchValues(context.Background(), page.ValueBatch{
+		Page:         plugin.PageInfo{Title: "Werte"},
+		ServerStatus: status,
+		Values: []page.ValueRequest{
+			{Plugin: builtin.Name, Name: "temperature"},
+			{Plugin: builtin.Name, Name: "title"},
+			{Plugin: builtin.Name, Name: "humidity"},
+			{Plugin: builtin.Name, Name: "time"},
+		},
+	})
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "no value") {
+		t.Errorf("missing temperature: %+v", out[0])
+	}
+	if out[1].Err != nil || out[1].Value == nil || out[1].Value.Text == nil || *out[1].Value.Text != "Werte" {
+		t.Errorf("title beside missing temperature: %+v", out[1])
+	}
+	if out[2].Err != nil || out[2].Value == nil || out[2].Value.Number == nil || *out[2].Value.Number != 45 {
+		t.Errorf("humidity beside missing temperature: %+v", out[2])
+	}
+	if out[3].Err != nil || out[3].Value == nil || out[3].Value.Timestamp == nil {
+		t.Errorf("time beside missing temperature: %+v", out[3])
 	}
 }
 
