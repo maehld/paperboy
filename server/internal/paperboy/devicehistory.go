@@ -135,7 +135,7 @@ func buildDeviceHistory(battery []batterySample, days []batteryDay, wakes []wake
 	}
 	h.Summary, h.Days, h.Months = activityView(wakes, months, loc)
 	if len(h.Days) == 0 && len(h.Months) == 0 {
-		h.ActivityNote = "No syncs recorded yet. The first sync starts the statistics."
+		h.ActivityNote = "No syncs recorded yet."
 	}
 	return h
 }
@@ -144,7 +144,7 @@ func buildDeviceHistory(battery []batterySample, days []batteryDay, wakes []wake
 // fuel gauge's percentage and falls back to the cell voltage.
 func hourlyBatteryChart(samples []batterySample, loc *time.Location) (*batteryChart, string) {
 	if len(samples) == 0 {
-		return nil, "No battery samples yet. Paperboy stores one per hour."
+		return nil, "No battery samples yet."
 	}
 	var charges, volts []chartValue
 	for _, sample := range samples {

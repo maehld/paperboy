@@ -49,10 +49,9 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <div class="actions">
     <form method="post" action="/ui/download"><input type="hidden" name="train" value="firmware"><button type="submit"{{if .Running}} disabled{{end}}>Check now</button></form>
   </div>
-  <p class="hint">This check installs the firmware train only. The plugin train has its own page and interval.</p>
 </section>
 {{else}}
-<p class="empty">No download section in <code>paperboy.yaml</code>. Add <code>download: {source: …}</code> to let Paperboy check for releases (ADR 0060).</p>
+<p class="empty">No download section in <code>paperboy.yaml</code>.</p>
 {{end}}
 <section class="card">
   <h2>Firmware images{{if .Firmware}} <span class="muted">{{len .Firmware}}</span>{{end}}</h2>
@@ -70,7 +69,6 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   {{end}}
   <dl class="foot"><dt>In firmware/</dt><dd>{{.Inventory}}</dd></dl>
   {{if .Issues}}<p class="error">Ignored firmware files (expected &lt;hardware&gt;-esphome-v&lt;version&gt;.bin, &lt;hardware&gt;-idf-v&lt;version&gt;.bin or legacy &lt;hardware&gt;-v&lt;version&gt;.bin): {{range $i, $f := .Issues}}{{if $i}}, {{end}}{{$f}}{{end}}</p>{{end}}
-  <p class="hint">Own-family images need a signed <code>&lt;image&gt;.manifest</code> next to them. The cleanup of <code>firmware/</code> is on <a href="/ui/system/maintenance">Maintenance</a>.</p>
 </section>
 </div>
 {{template "chrome-end"}}</body>

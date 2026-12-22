@@ -144,7 +144,7 @@ try {
   window.eval(argsScript);
   const box = window.document.getElementById("box");
   const specs = {
-    stop: { type: "string", default: "A", enum: ["A", "B"], enum_labels: { A: "Stop A", B: "Stop B" } },
+    stop: { type: "string", default: "A", enum: ["A", "B"], enum_labels: { A: "Stop A", B: "Stop B" }, description: "stop name" },
     direction: { type: "list", depends_on: "stop", enum: ["a1", "a2", "b1"], enum_by: { A: ["a1", "a2"], B: ["b1"] } },
     target: { type: "string", depends_on: "stop", enum: ["ta", "tb"], enum_by: { A: ["ta"], B: ["tb"] } },
   };
@@ -180,6 +180,15 @@ try {
     "chained or sibling dependencies lost their order: " + chainNames.join(","));
   const argOf = (name) => Array.from(box.querySelectorAll(".arg"))
     .find((arg) => arg.querySelector(".name").textContent === name);
+  const stopArg = argOf("stop");
+  check(stopArg.querySelector(".name").title === "stop name", "the argument description is not a tooltip on the label");
+  check(!stopArg.querySelector("button.info") && !stopArg.querySelector(".desc"), "the argument description is still shown beside the field");
+  const stopControl = stopArg.querySelector("select");
+  const stopDesc = stopArg.querySelector(".arg-desc");
+  check(!!stopControl && !!stopDesc && stopControl.getAttribute("aria-describedby") === stopDesc.id &&
+    stopDesc.textContent === "stop name", "the field does not carry its argument description");
+  check(!argOf("direction").querySelector(".name").title && !argOf("direction").querySelector(".arg-desc"),
+    "an argument without a description gets a label tooltip");
   const stopSelect = () => argOf("stop").querySelector("select");
   const directionBoxes = () => Array.from(argOf("direction").querySelectorAll("input[type=checkbox]")).map((b) => b.value);
   check(JSON.stringify(directionBoxes()) === JSON.stringify(["a1", "a2"]), "the direction choices ignore the stop: " + directionBoxes());
@@ -349,7 +358,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     check(!!slot, "the board offers no free cell while a widget waits");
     if (slot) slot.click();
     check(Array.from(window.document.querySelectorAll("#board .cell")).some((cell) => cell.textContent.includes("demo/clock")), "the board does not show the placed widget");
-    check(window.document.getElementById("status-bar-note").textContent.includes("display type e1001"), "the status bar note does not name the display type");
+    check(window.document.getElementById("status-bar-note").textContent.includes("e1001"), "the status bar note does not name the display type");
     check(window.document.getElementById("show-status-bar").checked, "the show-status-bar switch ignores the page");
     check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the status bar height");
     for (const failure of failures) problems.push(failure);
@@ -826,14 +835,13 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(!window.document.getElementById("status-bar-humidity").checked, "the editor invents a humidity switch value");
   check(window.document.getElementById("status-bar-clock").value === "time", "the editor does not show the clock choice");
   check(!window.document.getElementById("status-bar-battery").checked, "the editor invents a battery switch value");
-  check(window.document.getElementById("status-bar-hint").textContent.includes("saved size"), "the status bar hint does not name the preview basis");
   const img = window.document.getElementById("status-bar-preview-img");
   check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
   check(previews > 0, "the display editor never asks for a status bar preview");
   const scaleInput = window.document.getElementById("text-scale");
   const note = window.document.getElementById("text-scale-note");
   check(scaleInput.value === "100", "the editor does not show the default text_scale: " + scaleInput.value);
-  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar is 24 px"),
+  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar 24 px"),
     "the text scale note does not name the base text and the bar: " + note.textContent);
   const textDialog = window.document.getElementById("text-scale-dialog");
   const textValue = window.document.getElementById("text-scale-value");
@@ -942,7 +950,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const rejected = saves;
   scaleInput.value = "1001";
   scaleInput.dispatchEvent(new window.Event("input"));
-  check(note.classList.contains("warn") && note.textContent.includes("at most 10"),
+  check(note.classList.contains("warn") && note.textContent.includes("max 10"),
     "a text_scale above 10 does not warn: " + note.textContent);
   window.document.getElementById("save").click();
   await sleep(30);

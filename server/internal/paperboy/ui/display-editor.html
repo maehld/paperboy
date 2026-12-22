@@ -55,7 +55,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
         <label id="width-label">width <input id="width" type="number" min="1" step="1"></label>
         <label id="height-label">height <input id="height" type="number" min="1" step="1"></label>
       </div>
-      <p class="hint" id="size-note"></p>
       <label class="field image-only"><span>gray_levels</span><select id="gray"></select></label>
       <label class="field image-only"><span>ppi</span><input id="ppi" type="number" min="20" max="1000" step="0.1"></label>
       <p class="hint image-only" id="ppi-note"></p>
@@ -69,11 +68,8 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <p class="hint image-only">characters per 100 base px</p>
       <label class="field text-only"><span>charset</span><select id="charset"></select></label>
       <label class="field"><span>min_refresh</span><input id="min_refresh" autocomplete="off" spellcheck="false" placeholder="e.g. 60s"></label>
-      <p class="hint">The shortest interval the device is told to use; empty keeps the default of the power source (ADR 0051).</p>
       <label class="field"><span>power</span><select id="power"></select></label>
-      <p class="hint">auto follows what the firmware reports and falls back to battery (ADR 0051).</p>
       <label class="field image-only"><span>rotation</span><select id="rotation"></select></label>
-      <p class="hint image-only">Turns composed pages clockwise before the firmware paints them (ADR 0102). A portrait page on a landscape panel needs 90 or 270; a device may override this for its mounting.</p>
       <div class="grid-field image-only">
         <span>grid</span>
         <input id="grid-cols" type="number" min="1" max="80" step="1" placeholder="6" aria-label="Grid columns">
@@ -101,7 +97,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
           </select></label>
           <label class="check"><input id="status-bar-battery" type="checkbox"> Battery</label>
         </div>
-        <p class="hint" id="status-bar-hint"></p>
       </div>
     </section>
   </div>
@@ -133,8 +128,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     <label>Value
       <input id="ppi-value" type="number" min="0" step="0.01" autocomplete="off" spellcheck="false">
     </label>
-    <p class="hint" id="ppi-result">Enter the measurement of the panel.</p>
-    <p class="hint">ppi = pixels × 25.4 / mm of that side, or √(width² + height²) / diagonal in inches.</p>
+    <p class="hint" id="ppi-result"></p>
     <p class="error" id="ppi-error" hidden></p>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" id="ppi-apply" type="submit">Apply</button></div>
   </form>

@@ -53,10 +53,9 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <div class="actions">
     <form method="post" action="/ui/download"><input type="hidden" name="train" value="plugins"><button type="submit"{{if .Running}} disabled{{end}}>Check now</button></form>
   </div>
-  <p class="hint">This check installs the plugin train only. The firmware train has its own page and interval.</p>
 </section>
 {{else}}
-<p class="empty">No download section in <code>paperboy.yaml</code>. Add <code>download: {source: …}</code> to let Paperboy check for releases (ADR 0060).</p>
+<p class="empty">No download section in <code>paperboy.yaml</code>.</p>
 {{end}}
 <section class="card">
   <h2>Plugins{{if .Plugins}} <span class="muted">{{len .Plugins}}</span>{{end}}</h2>
@@ -78,7 +77,6 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   <p class="empty">No plugins configured.</p>
   {{end}}
   <dl class="foot"><dt>In plugins/</dt><dd>{{.Inventory}}</dd></dl>
-  <p class="hint">The cleanup of <code>plugins/</code> is on <a href="/ui/system/maintenance">Maintenance</a>.</p>
 </section>
 </div>
 {{template "chrome-end"}}</body>

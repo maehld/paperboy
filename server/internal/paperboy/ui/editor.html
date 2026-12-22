@@ -48,7 +48,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 {{template "chrome" .}}
 {{if eq .Tab "pages"}}
 <section class="card">
-  {{if not .Kinds}}<p class="empty">No display types configured. Add one under <code>displays/</code>.</p>{{end}}
+  {{if not .Kinds}}<p class="empty">No display types configured.</p>{{end}}
   {{if .Groups}}
   <table id="page-table" class="cards">
     <thead><tr><th>Page</th><th>Variants</th><th>Kind</th><th>Grid / rows</th><th>Title</th></tr></thead>
@@ -67,7 +67,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     </tbody>
   </table>
   {{else}}
-  <p class="empty">No pages yet. A page is <code>pages/&lt;name&gt;.yaml</code>.</p>
+  <p class="empty">No pages yet.</p>
   {{end}}
   {{if .Kinds}}<dialog id="new-page">
     <form method="get" action="/ui/pages/new">
@@ -80,7 +80,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       {{if .Grids}}<label id="new-grid-label">Character grid <select name="display" id="new-grid">
         {{range .Grids}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
       </select></label>{{end}}
-      <p class="hint">Lower case letters, digits and <code>-</code>. The page file serves every display type of its kind; a variant covers another layout.</p>
       <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
     </form>
   </dialog>{{end}}
@@ -103,14 +102,13 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     </tbody>
   </table>
   {{else}}
-  <p class="empty">No plans yet. A plan is <code>plans/&lt;name&gt;.yaml</code>.</p>
+  <p class="empty">No plans yet.</p>
   {{end}}
   <dialog id="new-plan">
     <form method="get" action="/ui/plans/new">
       <h3>New plan</h3>
       <input type="hidden" name="new" value="1">
       <label>Name <input name="name" required pattern="[a-z0-9-]{1,40}" size="16" placeholder="e.g. tour" title="lower case letters, digits and -"></label>
-      <p class="hint">Lower case letters, digits and <code>-</code>. The first save writes the file.</p>
       <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
     </form>
   </dialog>
@@ -136,14 +134,13 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     </tbody>
   </table>
   {{else}}
-  <p class="empty">No devices yet. A device is <code>devices/&lt;id&gt;.yaml</code>.</p>
+  <p class="empty">No devices yet.</p>
   {{end}}
   <dialog id="new-device">
     <form method="get" action="/ui/devices/new">
       <h3>New device</h3>
       <input type="hidden" name="new" value="1">
       <label>ID <input name="id" required pattern="[a-z0-9-]{1,40}" size="16" placeholder="e.g. wohnzimmer" title="lower case letters, digits and -"></label>
-      <p class="hint">Lower case letters, digits and <code>-</code>. The ID becomes the file name; display type and MAC follow on the device page.</p>
       <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
     </form>
   </dialog>
@@ -192,14 +189,13 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     </tbody>
   </table>
   {{else}}
-  <p class="empty">No display types yet. A display type is <code>displays/&lt;name&gt;.yaml</code>.</p>
+  <p class="empty">No display types yet.</p>
   {{end}}
   <dialog id="new-display">
     <form method="get" action="/ui/display-types/new">
       <h3>New display type</h3>
       <input type="hidden" name="new" value="1">
       <label>Name <input name="name" required pattern="[a-z0-9-]{1,40}" size="16" placeholder="e.g. wohnzimmer" title="lower case letters, digits and -"></label>
-      <p class="hint">Lower case letters, digits and <code>-</code>. The name is the file name and stays fixed; it is the suffix of page variants and a value in device files.</p>
       <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
     </form>
   </dialog>

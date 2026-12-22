@@ -24,7 +24,6 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 {{template "chrome" .}}
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-<p class="lead">Paperboy keeps up to ten versions of every file it writes. A restore writes a version back and keeps the content it replaces.</p>
 {{range .Kinds}}
 <section class="card">
   <h2>{{.Title}} <span class="muted">{{len .Objects}} objects</span></h2>

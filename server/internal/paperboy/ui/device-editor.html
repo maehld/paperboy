@@ -7,7 +7,6 @@
   <form method="post" action="{{.Queue.Action}}">
     <header>
       <h2>Show a page at the next sync</h2>
-      <p class="lead">{{.ID}} shows this page once, then returns to its plan.</p>
     </header>
     <ul class="queue-list" aria-label="Pages in the rotation">
       {{range .Queue.Pages}}
@@ -19,7 +18,6 @@
       </label></li>
       {{end}}
     </ul>
-    <p class="hint">Only pages in the current rotation that fit the display type are listed. A queued page expires after one hour.</p>
     <footer>
       <span class="queue-actions">
         <button type="button" data-close>Cancel</button>
@@ -107,21 +105,17 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
       <h3>Device</h3>
       <label class="field"><span>Display type</span><select id="display"></select></label>
       <label class="field"><span>Status bar</span><select id="status_bar"></select></label>
-      <p class="hint">The display type owns the content of the line. The device places it above or below the grid; a page can hide it.</p>
       <label class="field"><span>MAC</span><input id="mac" autocomplete="off" spellcheck="false" placeholder="AA:BB:CC:DD:EE:01"></label>
       <label class="field"><span>Plan</span><select id="plan"></select></label>
-      <p class="hint">The plan assigns the pages; without one the device shows a notice page. Plans are the files under <code>plans/</code> and are edited on their own page.</p>
     </section>
     <section class="panel">
       <h3>Refresh and input</h3>
       <label class="field"><span>refresh</span><input id="refresh" autocomplete="off" spellcheck="false" placeholder=""></label>
       <p class="hint" id="refresh-note"></p>
       <label class="field"><span>alert methods</span><select id="alert_methods"></select></label>
-      <p class="hint">An alert uses these methods: a beep, a blink or both. Without them the device stays silent. The hardware ignores a method it lacks (ADR 0132).</p>
       <label class="field"><span>power</span><select id="power"></select></label>
       <label class="field"><span>rotation</span><select id="rotation"></select></label>
       <label class="field"><span>firmware</span><select id="firmware"></select></label>
-      <p class="hint">An empty field keeps the display type's setting or the default. <em>rotation</em> overrides the display type's rotation for this mounting (ADR 0102).</p>
     </section>
     <section class="panel" id="device-settings" hidden>
       <h3 id="device-settings-title"></h3>
@@ -129,17 +123,13 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
         <label class="field"><span>panel invert</span><select id="panel_invert"></select></label>
         <label class="field"><span>Gray4 waveform</span><select id="panel_gray4_waveform"></select></label>
         <label class="field"><span>Mono waveform</span><select id="panel_mono_waveform"></select></label>
-        <p class="hint">These panel settings are applied at the next sync. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
       </div>
       <div id="touch-settings">
         <label class="field"><span>touch controls</span><input id="touch" type="checkbox"></label>
-        <p class="hint"><em>touch controls</em> marks a device with a digitiser; a tap chooses a tile in the expose view (ADR 0226).</p>
         <label class="field"><span>Wake on touch</span><select id="touch_wake"></select></label>
-        <p class="hint">Wake on touch takes effect at the next deep sleep. Empty keeps the setting stored on the device. The device web UI can still change the stored value until the next sync.</p>
       </div>
       <div id="motion-setting">
         <label class="field"><span>Wake on motion</span><select id="motion_wake"></select></label>
-        <p class="hint">Wake on motion starts a sync on the Sticky when the device is moved. It is disarmed for the next sleep after a motion wake until the next normal wake or input. Takes effect at the next deep sleep; empty keeps the setting stored on the device.</p>
       </div>
     </section>
   </div>
@@ -166,9 +156,8 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
       <ul class="log">
         {{range .Log}}<li class="{{.Level}}"><time>{{.When}}</time> <span class="level">{{.Level}}</span><br>{{.Message}}</li>{{end}}
       </ul>
-      <p class="hint">The newest lines the device sent with its syncs (ADR 0171).</p>
       {{else}}
-      <p class="hint">No log lines yet. The device sends them with its next sync.</p>
+      <p class="hint">No log lines yet.</p>
       {{end}}
     </section>
   </div>

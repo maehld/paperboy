@@ -422,7 +422,7 @@ func TestEditorVariantActions(t *testing.T) {
 	body = request(t, only, http.MethodGet, "/ui/pages/clock?display=small&file=klein", nil, nil).Body.String()
 	for _, want := range []string{
 		`data-dialog="reassign" disabled title="No other page has a page file yet"`,
-		"No other page has a page file yet; create one with New page first.",
+		"No other page has a page file yet.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the only variant of the instance lacks %q:\n%s", want, body)

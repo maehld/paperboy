@@ -35,7 +35,7 @@ pre { margin: 0 0 .8rem; padding: .6rem .7rem; max-height: 32rem; overflow: auto
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <section class="card">
   <h2>Versions <span class="muted">{{len .Versions}}</span></h2>
-  <p class="lead"><span class="file">{{.Path}}</span> — {{if .Exists}}the file exists; a restore keeps its content as a new version{{else}}the file is gone; a restore creates it{{end}}.</p>
+  <p class="lead"><span class="file">{{.Path}}</span> — {{if .Exists}}the file exists{{else}}the file is gone{{end}}.</p>
   <table class="cards">
     <thead><tr><th>Version</th><th>Time</th><th>Source</th><th>Hash</th><th></th></tr></thead>
     <tbody>

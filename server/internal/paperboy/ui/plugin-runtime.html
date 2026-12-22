@@ -78,14 +78,13 @@ details summary { cursor: pointer; color: var(--pb-ink-muted); font-size: .8rem;
     {{if eq .Kind "image"}}<img src="{{.URL}}" alt="{{.Name}}">
     {{else if eq .Kind "text"}}<pre>{{.Preview}}</pre>{{if .Truncated}}<p class="hint">The page shows the beginning of the file.</p>{{end}}
     {{else if eq .Kind "unreadable"}}<p class="hint">The file cannot be read.</p>
-    {{else}}<p class="hint">Binary content; download it to inspect it.</p>{{end}}
+    {{else}}<p class="hint">Binary content.</p>{{end}}
     <div class="links"><a href="{{.DownloadURL}}">Download</a></div>
   </div>
   {{end}}
   {{else}}
   <p class="empty">The plugin stored no blobs.</p>
   {{end}}
-  <p class="hint">State and blobs are read-only here. Paperboy writes them atomically (ADR 0081).</p>
 </section>
 
 {{/* The request and traffic cards poll themselves, so the counters and the
@@ -117,7 +116,7 @@ details summary { cursor: pointer; color: var(--pb-ink-muted); font-size: .8rem;
     {{end}}
   </table>
   </div>
-  <p class="hint">{{.Events}} events and {{.Invalid}} unparsable lines arrived. The counters run from the first use and survive a plugin restart.</p>
+  <p class="hint">{{.Events}} events and {{.Invalid}} unparsable lines.</p>
 </section>
 
 <section class="card">
@@ -151,9 +150,8 @@ details summary { cursor: pointer; color: var(--pb-ink-muted); font-size: .8rem;
   {{else if .TraceOn}}
   <p class="empty">The capture runs. The first exchange appears when the plugin next answers.</p>
   {{else}}
-  <p class="empty">The capture is off. Start it to see the payloads of the next exchanges.</p>
+  <p class="empty">The capture is off.</p>
   {{end}}
-  <p class="hint">A capture keeps the last 100 lines and stops after 15 minutes. Configuration, state, blobs and PNG data appear as their size, so no secret lands in a second place.</p>
 </section>
 </div>
 {{template "chrome-end"}}</body>

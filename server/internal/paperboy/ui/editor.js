@@ -548,8 +548,8 @@
       el('status-bar-note').innerHTML = text()
         ? ''
         : state.statusBar
-          ? 'Status bar of display type ' + link + '.'
-          : 'Display type ' + link + ' has no status bar.';
+          ? 'Status bar: ' + link + '.'
+          : 'No status bar.';
     }
   }
 
@@ -971,7 +971,7 @@
       return;
     }
     if (state.readOnly || !state.template) {
-      box.innerHTML = '<p class="hint">The file does not read as a page; fix it by hand and reload.</p>';
+      box.innerHTML = '<p class="hint">The file does not read as a page.</p>';
       return;
     }
     if (!state.plugins.length) {
@@ -1410,14 +1410,13 @@
         }
         board.appendChild(box);
       });
-      let note = state.width + '×' + state.height + ' characters, ' + t.cells.length + ' boxes';
+      let note = state.width + '×' + state.height + ' characters · ' + t.cells.length + ' boxes';
       const scrollers = t.cells.filter((c) => (c.overflow || t.overflow || 'strip') === 'scroll');
       if (scrollers.length) {
         const display = state.displays.find((d) => d.name === state.display);
         const step = (display && display.scroll_step) || 300;
         note += ' · scrolls, step ' + step + ' ms';
       }
-      if (state.placing) note = 'Click a slot to place ' + (state.placing.literal ? 'text' : state.placing.plugin + '/' + state.placing.name) + '.';
       el('board-note').textContent = note;
       applyBoardPreview();
       return;
@@ -1470,14 +1469,11 @@
       }
       grid.appendChild(cell);
     });
-    let note = '';
-    if (state.placing) {
-      note = 'Click a free cell to place ' + state.placing.plugin + '/' + state.placing.widget + (statusBarPixels() > 0 ? ', or drop it on the status bar' : '') + '.';
-    } else {
-      const size = cellSizeText(t);
-      if (size) note = size + '.';
-      if (statusBarPixels() > 0) note = 'status bar ' + state.statusBar.height + ' pt · ' + note;
-
+    const size = cellSizeText(t);
+    let note = size;
+    if (statusBarPixels() > 0) {
+      const bar = 'status bar ' + state.statusBar.height + ' pt';
+      note = note ? bar + ' · ' + note : bar;
     }
     el('board-note').textContent = note;
     applyBoardPreview();
@@ -2816,7 +2812,7 @@
       value: '',
       placeholder: state.name + '-copy',
       pattern: '[a-z0-9-]{1,40}',
-      hint: 'Lower case letters, digits and -. The copy keeps the title and the variants map.',
+      hint: 'Lower case letters, digits and -.',
     });
     if (!name || name === state.name) return;
     setStatus('copying…', '');
