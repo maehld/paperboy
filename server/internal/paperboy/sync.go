@@ -429,7 +429,7 @@ func (x *syncSession) apply() {
 		}
 		x.alert = true
 	}
-	x.logged = *st
+	x.logged = st.clone()
 	x.powerChanged = x.prevPower != x.logged.ReportedPower || x.prevCharger != chargerState(x.logged)
 	if !opt.virtual {
 		// The lines of this sync join the device's recent log before the

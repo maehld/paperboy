@@ -1,8 +1,12 @@
 package paperboy
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -142,4 +146,51 @@ func TestReadingsText(t *testing.T) {
 	if text, keys, since := readingsText(deviceState{}, now); text != "" || keys != "" || since != "" {
 		t.Fatalf("no readings: %q %q %q", text, keys, since)
 	}
+}
+
+// TestConcurrentSyncAndDashboardReadings checks that the dashboard reads a
+// detached state while syncs replace readings and history under the state lock
+// (issue #837). Run with -race.
+func TestConcurrentSyncAndDashboardReadings(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	dev.req.Readings = []syncReading{{Name: "temperature", Value: at(21.5)}}
+	displayPage(t, s, dev)
+	cfg := s.config()
+	devices := devicesByID(cfg)
+	nowValue := *now
+
+	stop := make(chan struct{})
+	var reader sync.WaitGroup
+	reader.Add(1)
+	go func() {
+		defer reader.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			for _, info := range s.deviceInfos() {
+				_ = s.dashboardCard(cfg, info, nowValue, devices, time.UTC)
+				_ = info.api()
+			}
+		}
+	}()
+
+	for i := 0; i < 60; i++ {
+		body := fmt.Sprintf(`{"hardware":"sticky","firmware":"0.4.0","reason":"timer","readings":[`+
+			`{"name":"temperature","value":%d},{"name":"humidity","value":%d}]}`, 20+i, 40+i)
+		req := httptest.NewRequest(http.MethodPost, "/api/device/sync", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+dev.key)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			close(stop)
+			reader.Wait()
+			t.Fatalf("sync %d: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	close(stop)
+	reader.Wait()
 }

@@ -411,9 +411,7 @@ func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]pag
 			return
 		}
 		if handler, ok := h.Builtin[name]; ok {
-			// Values carry no server status: a page of values asks a plugin
-			// for its data, and only widgets draw the device status (ADR 0115).
-			h.builtin(name, handler, jobs, jobIdx, env, nil, out)
+			h.builtin(name, handler, jobs, jobIdx, env, b.ServerStatus, out)
 			return
 		}
 		spec, ok := specs[name]
