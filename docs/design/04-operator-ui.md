@@ -44,6 +44,8 @@ Every answer carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-an
 
 `ui.hosts` names the host names the UI answers to. With a list, a request whose `Host` header names another site gets `403`. This stops DNS rebinding, where `Host` and `Origin` both point at the attacker. Without a list the UI accepts every host and logs a startup warning when the listener is not loopback. The comparison ignores the port and the case. The device routes are not checked, because a display keeps the address it was configured with.
 
+A degraded start reads `ui.password` and `ui.hosts` on their own ([ADR 0253](../adr/0253-the-degraded-start-keeps-ui-authentication.md)). A broken display, device or plugin file keeps the configured password and host list. If the file or its `ui` section cannot be read, only requests from a loopback address reach the UI. The rule ends with the first usable configuration.
+
 ## Overview
 
 `GET /ui` is the operator's first page; `/` redirects to it ([ADR 0040](../adr/0040-operator-dashboard.md)). It heads the device cards with *Devices*. Below them, *Everything else* holds one card per list of the instance, each with its count and a link ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). The lists are Pages, Plans, Display types and Plugins.

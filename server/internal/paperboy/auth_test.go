@@ -276,6 +276,148 @@ func TestUIReadsIgnoreCrossSite(t *testing.T) {
 	}
 }
 
+// TestDegradedUIKeepsPasswordAndHosts: when the manifest itself is readable
+// but a display or device file breaks LoadConfig, the degraded server keeps
+// ui.password and ui.hosts (ADR 0253).
+func TestDegradedUIKeepsPasswordAndHosts(t *testing.T) {
+	cases := []struct {
+		name string
+		seed func(t *testing.T, dir string)
+	}{
+		{"broken display file", func(t *testing.T, dir string) {
+			writeDisplayFile(t, dir, "e1001", "size: [\n")
+		}},
+		{"broken device file", func(t *testing.T, dir string) {
+			writeDisplayFile(t, dir, "e1001", reloadDisplay)
+			writeDeviceFile(t, dir, "flur", "display_type: [\n")
+		}},
+		{"broken manifest section", func(t *testing.T, dir string) {
+			writeConfig(t, dir, reloadConfig+"unknown_field: 1\nui:\n  password: geheim\n  hosts: [paperboy.local]\n")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, reloadConfig+"ui:\n  password: geheim\n  hosts: [paperboy.local]\n")
+			tc.seed(t, dir)
+			if _, err := LoadConfig(dir); err == nil {
+				t.Fatal("unexpected: broken instance loads")
+			}
+			cfg := DegradedConfig(dir)
+			if cfg.UI.Password != "geheim" || cfg.UI.LoopbackOnly ||
+				len(cfg.UI.Hosts) != 1 || cfg.UI.Hosts[0] != "paperboy.local" {
+				t.Fatalf("degraded ui: %+v", cfg.UI)
+			}
+			s, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := s.Handler()
+			request := func(password, host string) int {
+				req := httptest.NewRequest(http.MethodGet, "/api/profiles", nil)
+				req.Host = host
+				if password != "" {
+					req.SetBasicAuth("", password)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				return rec.Code
+			}
+			if code := request("", "paperboy.local"); code != http.StatusUnauthorized {
+				t.Fatalf("degraded UI without password: %d, want 401", code)
+			}
+			if code := request("falsch", "paperboy.local"); code != http.StatusUnauthorized {
+				t.Fatalf("degraded UI with wrong password: %d, want 401", code)
+			}
+			if code := request("geheim", "evil.example"); code != http.StatusForbidden {
+				t.Fatalf("degraded UI with foreign host: %d, want 403", code)
+			}
+			if code := request("geheim", "paperboy.local"); code != http.StatusOK {
+				t.Fatalf("degraded UI with password: %d, want 200", code)
+			}
+		})
+	}
+}
+
+// TestDegradedUIReReadsUIOnRetry: a degraded server picks up a ui section that
+// becomes readable while another file still breaks LoadConfig (ADR 0253).
+func TestDegradedUIReReadsUIOnRetry(t *testing.T) {
+	dir := t.TempDir()
+	writeDisplayFile(t, dir, "e1001", "size: [\n")
+	cfg := DegradedConfig(dir)
+	if !cfg.UI.LoopbackOnly {
+		t.Fatalf("missing manifest must limit the UI to loopback: %+v", cfg.UI)
+	}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, dir, reloadConfig+"ui:\n  password: geheim\n")
+	req := httptest.NewRequest(http.MethodGet, "/api/profiles", nil)
+	req.RemoteAddr = "192.0.2.10:1234"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("remote request after the manifest repair: %d, want 401 (%s)", rec.Code, rec.Body)
+	}
+}
+
+// TestDegradedUILoopbackOnlyWhenUIUnreadable: when paperboy.yaml or its ui
+// section cannot be read, a degraded server refuses remote UI requests and
+// keeps serving loopback clients (ADR 0253).
+func TestDegradedUILoopbackOnlyWhenUIUnreadable(t *testing.T) {
+	cases := []struct {
+		name  string
+		write func(t *testing.T, dir string)
+	}{
+		{"missing manifest", func(t *testing.T, dir string) {}},
+		{"malformed manifest", func(t *testing.T, dir string) {
+			writeConfig(t, dir, "format: 5\nlanguage: [\n")
+		}},
+		{"unset password variable", func(t *testing.T, dir string) {
+			t.Setenv("TEST_UI_PASSWORD_UNSET", "")
+			writeConfig(t, dir, reloadConfig+"ui:\n  password: \"${TEST_UI_PASSWORD_UNSET}\"\n")
+		}},
+		{"invalid host", func(t *testing.T, dir string) {
+			writeConfig(t, dir, reloadConfig+"ui:\n  hosts: [\"http://paperboy.local\"]\n")
+		}},
+		{"unknown ui key", func(t *testing.T, dir string) {
+			writeConfig(t, dir, reloadConfig+"ui:\n  passwrod: geheim\n")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tc.write(t, dir)
+			if _, err := LoadConfig(dir); err == nil {
+				t.Fatal("unexpected: broken instance loads")
+			}
+			cfg := DegradedConfig(dir)
+			if !cfg.UI.LoopbackOnly {
+				t.Fatalf("degraded ui is not loopback only: %+v", cfg.UI)
+			}
+			s, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := s.Handler()
+			request := func(remote string) int {
+				req := httptest.NewRequest(http.MethodGet, "/api/profiles", nil)
+				req.RemoteAddr = remote
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				return rec.Code
+			}
+			if code := request("192.0.2.10:1234"); code != http.StatusForbidden {
+				t.Fatalf("remote request: %d, want 403", code)
+			}
+			if code := request("127.0.0.1:1234"); code != http.StatusOK {
+				t.Fatalf("loopback request: %d, want 200", code)
+			}
+		})
+	}
+}
+
 // TestUIPasswordFromEnvironment pins the ${VAR} expansion in ui.password.
 func TestUIPasswordFromEnvironment(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")

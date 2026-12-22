@@ -186,7 +186,7 @@ func TestDegradedStartAppliesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp := call(t, s, "/api/profiles", nil); len(resp["profiles"].([]any)) != 0 {
+	if resp := callLocal(t, s, "/api/profiles"); len(resp["profiles"].([]any)) != 0 {
 		t.Fatalf("degraded start must serve no profiles: %#v", resp)
 	}
 

@@ -18,7 +18,13 @@ import (
 // A configured ui.hosts list also stops DNS rebinding (ADR 0136).
 func (s *Server) requireUI(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hosts := s.config().UI.Hosts; len(hosts) > 0 && !hostAllowed(r.Host, hosts) {
+		cfg := s.config()
+		if cfg.UI.LoopbackOnly && !loopbackRequest(r) {
+			slog.Info("UI request refused: degraded configuration, loopback only", "path", r.URL.Path, "remote", clientIP(r))
+			http.Error(w, "the operator UI is limited to this machine while paperboy.yaml is unusable (ADR 0253)", http.StatusForbidden)
+			return
+		}
+		if hosts := cfg.UI.Hosts; len(hosts) > 0 && !hostAllowed(r.Host, hosts) {
 			slog.Info("UI request refused: unknown host", "path", r.URL.Path, "remote", clientIP(r), "host", r.Host)
 			http.Error(w, "this host is not in ui.hosts (ADR 0136)", http.StatusForbidden)
 			return
@@ -28,7 +34,7 @@ func (s *Server) requireUI(next http.Handler) http.Handler {
 			http.Error(w, "cross-site request refused (ADR 0096)", http.StatusForbidden)
 			return
 		}
-		if password := s.config().UI.Password; password != "" && !authorized(r, password) {
+		if password := cfg.UI.Password; password != "" && !authorized(r, password) {
 			slog.Info("UI request without valid credentials", "path", r.URL.Path, "remote", clientIP(r))
 			w.Header().Set("WWW-Authenticate", `Basic realm="Paperboy", charset="UTF-8"`)
 			http.Error(w, "the operator UI needs the password from ui.password in paperboy.yaml (ADR 0096)", http.StatusUnauthorized)
@@ -36,6 +42,13 @@ func (s *Server) requireUI(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// loopbackRequest reports whether the request comes from this machine. It
+// reads the connection address, never a forwarding header (ADR 0083).
+func loopbackRequest(r *http.Request) bool {
+	ip := net.ParseIP(clientIP(r))
+	return ip != nil && ip.IsLoopback()
 }
 
 // authorized reports whether the request carries the UI password as HTTP Basic

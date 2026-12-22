@@ -68,13 +68,20 @@ func TestMaintenanceRefusesDeleteWhenDegraded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := htmlRequest(t, s, "/ui/system/maintenance?preview=devices").Body.String()
+	// A degraded start without a readable ui section serves loopback only
+	// (ADR 0253).
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ui/system/maintenance?preview=devices", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	s.Handler().ServeHTTP(rec, req)
+	page := rec.Body.String()
 	if !strings.Contains(page, maintenanceDegradedReason) {
 		t.Fatalf("the degraded page misses the notice: %s", page)
 	}
 	for _, kind := range []string{"inventory", "devices", "backups"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind="+kind))
+		req.RemoteAddr = "127.0.0.1:1234"
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		s.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusSeeOther {
