@@ -533,9 +533,28 @@ func formatTimestamp(t time.Time, lang string, now time.Time, loc *time.Location
 	return t.Format("Jan 2, 15:04")
 }
 
+// fitValue shortens a value to room columns. The leading characters stay,
+// because they carry the significant digits, and an ellipsis marks the cut
+// when it fits.
+func fitValue(s string, room int, charset string) string {
+	if room <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= room {
+		return s
+	}
+	ellipsis := []rune(Convert(charset, "…"))
+	if len(ellipsis) < room {
+		return string(r[:room-len(ellipsis)]) + string(ellipsis)
+	}
+	return string(r[:room])
+}
+
 // composeTextCell lays label, value and unit out in exactly width characters.
 // The charset conversion happens first, so the display's columns are counted
-// after transliteration (ä becomes ae on ascii).
+// after transliteration (ä becomes ae on ascii). A value too wide for its cell
+// keeps its leading characters; the label and then the unit yield first.
 func composeTextCell(charset, label, value, unit string, width int, mode string) string {
 	if width < 0 {
 		width = 0
@@ -552,22 +571,30 @@ func composeTextCell(charset, label, value, unit string, width int, mode string)
 	}
 	switch mode {
 	case AlignRight:
-		return align(width, prefix+value+suffix, 'r')
+		if len([]rune(prefix+value+suffix)) <= width {
+			return align(width, prefix+value+suffix, 'r')
+		}
+		if len([]rune(value+suffix)) <= width {
+			return align(width, value+suffix, 'r')
+		}
+		room := width - len([]rune(suffix))
+		if room <= 0 {
+			suffix, room = "", width
+		}
+		return align(width, fitValue(value, room, charset)+suffix, 'r')
 	case AlignDecimal:
 		room := width - len([]rune(prefix)) - len([]rune(suffix))
-		if room < 0 { // the label yields before the value and the unit
+		if room <= 0 { // the label yields before the value and the unit
 			prefix = ""
 			room = width - len([]rune(suffix))
 		}
-		if room < 0 {
+		if room <= 0 { // the unit yields before the value is cut
 			suffix = ""
 			room = width
 		}
-		v := []rune(value)
-		if len(v) > room {
-			v = v[len(v)-room:]
-		}
-		return fit(prefix+strings.Repeat(" ", room-len(v))+string(v)+suffix, width)
+		v := fitValue(value, room, charset)
+		pad := room - len([]rune(v))
+		return fit(prefix+strings.Repeat(" ", pad)+v+suffix, width)
 	}
 	return fit(prefix+value+suffix, width)
 }
