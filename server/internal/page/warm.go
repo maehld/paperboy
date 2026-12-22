@@ -39,5 +39,6 @@ func (t *Template) valueRequests() ([]ValueRequest, map[valueKey]int) {
 // ValuesBatch builds the value batch of one text page for warming.
 func (t *Template) ValuesBatch(d Display, c Context) ValueBatch {
 	requests, _ := t.valueRequests()
-	return ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, WarmKey: c.WarmKey, Values: requests}
+	return ValueBatch{Page: t.pageInfo(d, c), Device: c.Device, WarmKey: c.WarmKey,
+		Values: requests, ServerStatus: c.ServerStatus}
 }
