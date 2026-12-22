@@ -154,6 +154,49 @@ pages: [immer, { page: freitag, visible: friday }]
 	}
 }
 
+// TestPlanTimezoneApplies checks that Effective, InRotation and the change
+// lookups use the plan timezone when the moment arrives in another zone
+// (#841).
+func TestPlanTimezoneApplies(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Tokyo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Parse(strings.NewReader(`
+windows:
+  abend: { from: "22:00", to: "23:00", weekdays: [fri] }
+pages:
+  - immer
+  - { page: abend, visible: abend }
+`), loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Friday 22:30 in Tokyo is Friday 13:30 UTC.
+	fridayEvening := time.Date(2026, time.October, 23, 13, 30, 0, 0, time.UTC)
+	if !p.InRotation("abend", fridayEvening) {
+		t.Fatal("Friday evening in Tokyo is inside the window")
+	}
+	if got := strings.Join(p.Effective("", fridayEvening), ","); got != "immer,abend" {
+		t.Fatalf("effective at Friday evening in Tokyo: %q", got)
+	}
+	if got := p.UntilNextChange(fridayEvening, "abend", nil); got != 30*time.Minute {
+		t.Fatalf("until window ends in Tokyo: %s", got)
+	}
+	if got := p.NextChange(fridayEvening); got != 30*time.Minute {
+		t.Fatalf("next change in Tokyo: %s", got)
+	}
+	// Friday 22:30 UTC is Saturday 07:30 in Tokyo, so neither the weekday
+	// nor the time of day matches the Friday evening window.
+	saturdayMorning := time.Date(2026, time.October, 23, 22, 30, 0, 0, time.UTC)
+	if p.InRotation("abend", saturdayMorning) {
+		t.Fatal("Saturday morning in Tokyo is outside the window")
+	}
+	if got := strings.Join(p.Effective("", saturdayMorning), ","); got != "immer" {
+		t.Fatalf("effective at Saturday morning in Tokyo: %q", got)
+	}
+}
+
 // TestVisibilityParseErrors covers the new keys and their rules.
 func TestVisibilityParseErrors(t *testing.T) {
 	for _, tc := range []struct {
