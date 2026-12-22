@@ -215,12 +215,18 @@ func (p *process) sendEvent(ev plugin.Event) error {
 	return nil
 }
 
-// process returns the running process of a plugin or starts one.
+// process returns the running process of a plugin or starts one. The host
+// lock protects only the lookup and the registration; configure can take a
+// while, so it runs under the plugin's start lock and without the host lock.
 func (h *Host) process(spec Spec) (*process, error) {
+	startLock := h.startLock(spec.Name)
+	startLock.Lock()
+	defer startLock.Unlock()
+
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if p, ok := h.procs[spec.Name]; ok {
 		if sameSpec(p.spec, spec) && !p.exited() {
+			h.mu.Unlock()
 			return p, nil
 		}
 		go p.stop()
@@ -232,19 +238,24 @@ func (h *Host) process(spec Spec) (*process, error) {
 		base = context.Background()
 	}
 	if base.Err() != nil {
+		h.mu.Unlock()
 		return nil, base.Err()
 	}
+	env := h.env
+	h.mu.Unlock()
+
 	p, err := startProcess(base, spec, h.expire, h.recordExit, h.wireNamed(spec.Name))
 	if err != nil {
 		return nil, err
 	}
-	if err := p.configure(spec, h.env); err != nil {
+	if err := p.configure(spec, env); err != nil {
 		go p.stop()
 		return nil, fmt.Errorf("configure: %w", err)
 	}
 	// A new process may be another program, after a crash, a timeout or a
 	// replaced file: its declarations and the results the old one cached do
-	// not belong together (issue #285). Callers hold h.mu.
+	// not belong together (issue #285).
+	h.mu.Lock()
 	h.nextDeclarations(spec.Name)
 	for k, e := range h.cache {
 		if e.job.plugin == spec.Name {
@@ -260,6 +271,7 @@ func (h *Host) process(spec Spec) (*process, error) {
 		h.starts = map[string]int{}
 	}
 	h.starts[spec.Name]++
+	h.mu.Unlock()
 	return p, nil
 }
 

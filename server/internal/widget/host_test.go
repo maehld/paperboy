@@ -62,6 +62,14 @@ func fakePlugin(mode string) {
 		var req plugin.Request
 		json.Unmarshal(sc.Bytes(), &req)
 		if req.Action == plugin.ActionConfigure {
+			if mode == "slowconfig" {
+				fakeGate()
+			}
+			if mode == "changedconfig" {
+				// An older SDK sent Start before the configure answer, so a
+				// changed event could arrive first (issue #836).
+				enc.Encode(plugin.Message{Version: version, Event: plugin.EventChanged, Changed: []string{"a"}})
+			}
 			if mode == "badconfig" || req.Config["ok"] != true {
 				enc.Encode(plugin.Message{ID: req.ID, Version: version, Error: "config rejected"})
 				continue
@@ -186,6 +194,18 @@ func fakePlugin(mode string) {
 		if mode == "changed" {
 			enc.Encode(plugin.Message{Version: version, Event: plugin.EventChanged, Changed: []string{"a"}})
 		}
+	}
+}
+
+// fakeGate makes a fake plugin wait for FAKE_GATE_RELEASE after it writes
+// FAKE_GATE_READY, so a test can run work while a request is in flight.
+func fakeGate() {
+	ready, release := os.Getenv("FAKE_GATE_READY"), os.Getenv("FAKE_GATE_RELEASE")
+	if ready != "" {
+		os.WriteFile(ready, []byte("x"), 0o644)
+	}
+	if release != "" {
+		waitForFile(release, func(s string) bool { return s != "" })
 	}
 }
 
@@ -917,6 +937,83 @@ func TestHostBuiltin(t *testing.T) {
 	}
 	if d, err := h.Describe(context.Background(), "b"); err != nil || d.Title != "b" {
 		t.Fatalf("describe: %v %v", d, err)
+	}
+}
+
+// TestHostChangedEventDuringConfigure checks that a plugin which reports a
+// changed event before its configure answer still starts (issue #836).
+func TestHostChangedEventDuringConfigure(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("changedconfig")
+	spec := specs["fake"]
+	spec.Timeout = 2 * time.Second
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4)))
+	if out[0].Err != nil || out[0].Image == nil {
+		t.Fatalf("plugin with an early changed event failed: %+v", out[0])
+	}
+}
+
+// TestHostStaysResponsiveWhileAPluginConfigures checks that configure does not
+// hold the host lock (issue #836).
+func TestHostStaysResponsiveWhileAPluginConfigures(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	specs := f.spec("slowconfig")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "plugin configure to start")
+	statsDone := make(chan struct{})
+	go func() {
+		h.Stats(time.Now())
+		close(statsDone)
+	}()
+	select {
+	case <-statsDone:
+	case <-time.After(time.Second):
+		t.Fatal("Stats blocked while a plugin configured")
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		if out[0].Err != nil || out[0].Image == nil {
+			t.Fatalf("fetch: %+v", out[0])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("fetch did not finish after configure")
+	}
+}
+
+// TestHostDescribeRespectsFailurePause checks that describe does not ask a
+// failing plugin before its pause ends (issue #836).
+func TestHostDescribeRespectsFailurePause(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	h.mu.Lock()
+	h.failing = map[string]time.Time{"fake": time.Now().Add(time.Minute)}
+	h.mu.Unlock()
+	if _, err := h.Describe(context.Background(), "fake"); err == nil || !strings.Contains(err.Error(), "failed recently") {
+		t.Fatalf("describe ignored the failure pause: %v", err)
+	}
+	if n := runs(f.starts); n != 0 {
+		t.Fatalf("a failing plugin was started %d times", n)
+	}
+	h.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	if _, err := h.Describe(context.Background(), "fake"); err != nil {
+		t.Fatalf("describe after the pause: %v", err)
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("starts = %d, want 1", n)
 	}
 }
 

@@ -725,6 +725,11 @@ func ServeIO(ctx context.Context, h Handler, in io.Reader, out io.Writer) error 
 			continue
 		}
 		m := Handle(h, &req)
+		// Send the answer before Start: background work can notify a change
+		// at once, and the host must see the configure or state answer first.
+		if err := send(m); err != nil {
+			return err
+		}
 		if req.Action == ActionConfigure && m.Error == "" {
 			// A plugin with state starts after the state request, so its
 			// background work sees the restored state (ADR 0081).
@@ -734,9 +739,6 @@ func ServeIO(ctx context.Context, h Handler, in io.Reader, out io.Writer) error 
 		}
 		if req.Action == ActionLoadState && m.Error == "" {
 			start()
-		}
-		if err := send(m); err != nil {
-			return err
 		}
 	}
 	return sc.Err()

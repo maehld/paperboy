@@ -102,6 +102,7 @@ type Host struct {
 	procs    map[string]*process
 	sent     map[string]*time.Time  // plugin -> last schedule; nil = cleared
 	running  map[string]*sync.Mutex // one request per plugin at a time
+	starting map[string]*sync.Mutex // one process start per plugin at a time
 	failing  map[string]time.Time   // plugin -> no new request before
 	changes  map[string]int         // plugin -> number of "changed" events
 	mismatch map[string]bool        // plugin -> version mismatch already logged
@@ -797,9 +798,13 @@ func (h *Host) Describe(ctx context.Context, name string) (*plugin.Description, 
 	}
 	h.mu.Lock()
 	spec, ok := h.specs[name]
+	blocked := ok && h.now().Before(h.failing[name])
 	h.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("plugin %q is not configured", name)
+	}
+	if blocked {
+		return nil, errors.New("failed recently, retrying later")
 	}
 	defer h.slot(name)()
 	msg, err := h.call(ctx, spec, plugin.Request{Version: plugin.Version, Action: plugin.ActionDescribe, Now: h.now()})
@@ -1169,6 +1174,20 @@ func (h *Host) pluginLock(name string) *sync.Mutex {
 	if !ok {
 		l = &sync.Mutex{}
 		h.running[name] = l
+	}
+	return l
+}
+
+func (h *Host) startLock(name string) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.starting == nil {
+		h.starting = map[string]*sync.Mutex{}
+	}
+	l, ok := h.starting[name]
+	if !ok {
+		l = &sync.Mutex{}
+		h.starting[name] = l
 	}
 	return l
 }

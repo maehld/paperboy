@@ -350,7 +350,8 @@ func (h *stateHandler) Blobs() map[string][]byte { return h.blobs }
 
 type stateStartHandler struct {
 	stateHandler
-	order []string
+	order   []string
+	started chan struct{}
 }
 
 func (h *stateStartHandler) LoadState(state json.RawMessage, blobs map[string][]byte) error {
@@ -360,13 +361,14 @@ func (h *stateStartHandler) LoadState(state json.RawMessage, blobs map[string][]
 
 func (h *stateStartHandler) Start(context.Context, func(...string)) {
 	h.order = append(h.order, "start")
+	close(h.started)
 }
 
 // TestStartAfterState checks that a plugin with state starts its background
 // work only after the state request, so the work sees the restored state
 // (ADR 0081).
 func TestStartAfterState(t *testing.T) {
-	h := &stateStartHandler{}
+	h := &stateStartHandler{started: make(chan struct{})}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	go ServeIO(context.Background(), h, inR, outW)
@@ -393,8 +395,55 @@ func TestStartAfterState(t *testing.T) {
 	if m := next(); m.Error != "" {
 		t.Fatalf("state: %+v", m)
 	}
+	select {
+	case <-h.started:
+	case <-time.After(time.Second):
+		t.Fatal("Start was not called after the state answer")
+	}
 	if got := strings.Join(h.order, ","); got != "load,start" {
 		t.Fatalf("order = %s, want load,start", got)
+	}
+}
+
+type notifyStartHandler struct{ testHandler }
+
+func (notifyStartHandler) Start(_ context.Context, notify func(...string)) { notify("agenda") }
+
+// TestAnswerBeforeStart checks that the configure answer reaches the host
+// before Start can send its first changed event (issue #836).
+func TestAnswerBeforeStart(t *testing.T) {
+	h := &notifyStartHandler{}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- ServeIO(context.Background(), h, inR, outW) }()
+	enc := json.NewEncoder(inW)
+	dec := bufio.NewScanner(outR)
+	next := func() Message {
+		if !dec.Scan() {
+			t.Fatal("no answer")
+		}
+		var m Message
+		if err := json.Unmarshal(dec.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	enc.Encode(Request{ID: "1", Action: ActionConfigure, Config: map[string]any{"name": "x"}})
+	if m := next(); m.ID != "1" || m.Error != "" {
+		t.Fatalf("first message is not the configure answer: %+v", m)
+	}
+	if m := next(); m.Event != EventChanged || len(m.Changed) != 1 || m.Changed[0] != "agenda" {
+		t.Fatalf("second message is not the changed event: %+v", m)
+	}
+	inW.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ServeIO did not stop after stdin closed")
 	}
 }
 
