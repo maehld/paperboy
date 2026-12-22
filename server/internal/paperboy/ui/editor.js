@@ -49,6 +49,7 @@
     openResolved: false, // the palette picked its group after the plugins answered
     plugins: [],
     dirty: false,
+    revision: 0, // counts edits so a pending save does not replace newer ones
     previewURL: '',
     previewTimer: 0,
     signedOut: false, // the UI password changed: stop previews until the page reloads (ADR 0096)
@@ -142,6 +143,7 @@
   function changed(origin) {
     if (!state.widgetsPage) {
       state.dirty = true;
+      state.revision++;
       setStatus('unsaved changes', '');
       updateWhere();
     } else {
@@ -2541,6 +2543,7 @@
   async function save() {
     if (!state.template) return;
     if (state.widgetsPage) return;
+    const revision = state.revision;
     setStatus('saving…', '');
     let res;
     try {
@@ -2573,11 +2576,21 @@
       return;
     }
     const firstSave = !state.pageExists && !state.file;
+    const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
     state.file = doc.file || '';
     if (!state.file) {
       state.pageHash = state.hash;
       state.pageExists = true;
+    }
+    if (changedSince) {
+      // The operator kept editing while the request ran: keep the newer draft
+      // and the dirty state, but take the hash of the saved file.
+      state.dirty = true;
+      updateFile();
+      updateSave();
+      setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
+      return;
     }
     if (doc.template) state.template = normalize(doc.template);
     state.dirty = false;

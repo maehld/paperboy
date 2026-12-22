@@ -18,6 +18,7 @@
     hash: '',
     readOnly: false,
     dirty: false,
+    revision: 0, // counts edits so a pending save does not replace newer ones
     rename: start.rename || null,
     pairing: null, // set by the API: whether the display may take a key (ADR 0109)
     firmwareVersions: [], // image versions on disk, with whether this device can use them (ADR 0188)
@@ -70,6 +71,7 @@
 
   function changed() {
     state.dirty = true;
+    state.revision++;
     setStatus('unsaved changes', '');
     updateWhere();
     updateSave();
@@ -348,6 +350,7 @@
       setStatus(bad, 'error');
       return;
     }
+    const revision = state.revision;
     setStatus('saving…', '');
     let res;
     try {
@@ -375,12 +378,22 @@
       setStatus(doc.error || 'save failed (' + res.status + ')', 'error');
       return;
     }
+    const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
     state.pairing = doc.pairing || null;
     state.hardware = doc.hardware || '';
     state.firmwareVersions = doc.firmware_versions || [];
-    state.dirty = false;
     state.isNew = false;
+    if (changedSince) {
+      // The operator kept editing while the request ran: keep the newer draft
+      // and the dirty state, but take the hash of the saved file.
+      state.dirty = true;
+      updateWhere();
+      updateSave();
+      setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
+      return;
+    }
+    state.dirty = false;
     if (doc.device) state.device = normalize(doc.device);
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     show();

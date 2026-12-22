@@ -406,6 +406,43 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
+  // A page edit made while a save is in flight survives the response and
+  // keeps the editor dirty (issue #854).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    const title = window.document.getElementById("title");
+    title.value = "First";
+    title.dispatchEvent(new window.Event("input"));
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const puts = [];
+    const reply = (doc) => ({ ok: true, status: 200, text: async () => JSON.stringify(doc), json: async () => doc });
+    window.fetch = async (target, options = {}) => {
+      if (options.method === "PUT") {
+        puts.push(JSON.parse(options.body));
+        if (puts.length === 1) return pending;
+        return reply({ hash: "h" + (puts.length + 1), file: "", template: puts[puts.length - 1].template });
+      }
+      return { ok: true, status: 200, text: async () => "", json: async () => ({}) };
+    };
+    window.document.getElementById("save").click();
+    await sleep(10);
+    title.value = "Second";
+    title.dispatchEvent(new window.Event("input"));
+    release(reply({ hash: "h2", file: "", template: puts[0].template }));
+    await sleep(30);
+    const status = window.document.getElementById("status").textContent;
+    check(title.value === "Second", "an in-flight page save replaced the newer title with " + JSON.stringify(title.value));
+    check(status.includes("not saved"), "an in-flight page save lost the newer edits' unsaved state: " + status);
+    window.document.getElementById("save").click();
+    await sleep(30);
+    check(puts.length === 2 && puts[1].hash === "h2" && puts[1].template.title === "Second",
+      "the next page save did not write the newer edit with the saved hash: " + JSON.stringify(puts[1]));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
   // A variant belongs to its page file and offers no copy (ADR 0185).
   {
     const page = { file: "lcd", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
@@ -919,6 +956,43 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(textValue.value === "1000", "the text scale dialog does not clamp the suggestion: " + textValue.value);
   textCancel.click();
   check(scaleInput.value === "1001", "Cancel does not leave the text_scale alone");
+  // An edit made while a display save is in flight survives the response and
+  // keeps the editor dirty (issue #854).
+  scaleInput.value = "100";
+  scaleInput.dispatchEvent(new window.Event("input"));
+  {
+    const rows = window.document.getElementById("row-density");
+    rows.value = "6";
+    rows.dispatchEvent(new window.Event("input"));
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const puts = [];
+    const reply = (doc) => ({ ok: true, status: 200, json: async () => doc, text: async () => JSON.stringify(doc) });
+    const plain = { ok: true, status: 200, blob: async () => ({}), text: async () => "", json: async () => ({}) };
+    window.fetch = async (target, options = {}) => {
+      if (String(target).startsWith("/api/displays/") && options.method === "PUT") {
+        puts.push(JSON.parse(options.body));
+        if (puts.length === 1) return pending;
+        return reply({ hash: "h" + (puts.length + 1), yaml: "", display: puts[puts.length - 1].display });
+      }
+      return plain;
+    };
+    window.document.getElementById("save").click();
+    await sleep(10);
+    rows.value = "7";
+    rows.dispatchEvent(new window.Event("input"));
+    release(reply({ hash: "h2", yaml: "", display: puts[0].display }));
+    await sleep(30);
+    check(rows.value === "7", "an in-flight display save replaced the newer row density with " + rows.value);
+    check(window.document.getElementById("status").textContent.includes("not saved"),
+      "an in-flight display save cleared the newer edits' unsaved state: " + window.document.getElementById("status").textContent);
+    check(window.document.getElementById("where").textContent.includes("unsaved changes"),
+      "an in-flight display save cleared the unsaved mark");
+    window.document.getElementById("save").click();
+    await sleep(30);
+    check(puts.length === 2 && puts[1].hash === "h2" && puts[1].display.row_density === 7,
+      "the next display save did not write the newer edit with the saved hash: " + JSON.stringify(puts[1]));
+  }
   for (const failure of failures) problems.push(failure);
   if (problems.length === 0) console.log("display-editor.js switched the status bar parts and drew the preview");
   dom.window.close();
@@ -1024,6 +1098,43 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(queue.hasAttribute("open"), "the page picker did not open");
   queue.querySelector("[data-close]").click();
   check(!queue.hasAttribute("open"), "the page picker did not close");
+  // An edit made while a device save is in flight survives the response and
+  // keeps the editor dirty (issue #854).
+  {
+    const refreshInput = window.document.getElementById("refresh");
+    refreshInput.value = "10m";
+    refreshInput.dispatchEvent(new window.Event("change"));
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const puts = [];
+    const reply = (doc) => ({ ok: true, status: 200, json: async () => doc, text: async () => JSON.stringify(doc) });
+    const firmwareVersions = [{ version: "1.2.0", image: true }, { version: "1.0.0", image: false }];
+    window.fetch = async (target, options = {}) => {
+      if (String(target).startsWith("/api/devices/") && options.method === "PUT") {
+        puts.push(JSON.parse(options.body));
+        if (puts.length === 1) return pending;
+        return reply({ hash: "h" + (puts.length + 1), yaml: "", device: puts[puts.length - 1].device,
+          hardware: device.hardware, firmware_versions: firmwareVersions });
+      }
+      return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
+    };
+    window.document.getElementById("save").click();
+    await sleep(10);
+    refreshInput.value = "15m";
+    refreshInput.dispatchEvent(new window.Event("change"));
+    release(reply({ hash: "h2", yaml: "", device: puts[0].device, hardware: device.hardware,
+      firmware_versions: firmwareVersions }));
+    await sleep(30);
+    check(refreshInput.value === "15m", "an in-flight device save replaced the newer refresh with " + refreshInput.value);
+    check(window.document.getElementById("status").textContent.includes("not saved"),
+      "an in-flight device save cleared the newer edits' unsaved state: " + window.document.getElementById("status").textContent);
+    check(window.document.getElementById("where").textContent.includes("unsaved changes"),
+      "an in-flight device save cleared the unsaved mark");
+    window.document.getElementById("save").click();
+    await sleep(30);
+    check(puts.length === 2 && puts[1].hash === "h2" && puts[1].device.refresh === "15m",
+      "the next device save did not write the newer edit with the saved hash: " + JSON.stringify(puts[1]));
+  }
   for (const failure of failures) problems.push(failure);
   if (problems.length) {
     for (const problem of problems) console.error(problem);
@@ -1278,6 +1389,42 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   await sleep(30);
   const savedDeleted = lastPut ? JSON.stringify(lastPut.plan) : "";
   check(!savedDeleted.includes("hell"), "the save kept the removed window: " + savedDeleted);
+
+  // An edit made while a plan save is in flight survives the response and
+  // keeps the editor dirty (issue #854).
+  {
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const puts = [];
+    const reply = (doc) => ({ ok: true, status: 200, json: async () => doc, text: async () => JSON.stringify(doc) });
+    window.fetch = async (target, options = {}) => {
+      if (String(target).startsWith("/api/plans/") && options.method === "PUT") {
+        puts.push(JSON.parse(options.body));
+        if (puts.length === 1) return pending;
+        return reply({ hash: "h" + (puts.length + 1), plan: puts[puts.length - 1].plan });
+      }
+      return { ok: true, status: 200, json: async () => ({ plugins: [] }), text: async () => "" };
+    };
+    saveButton.click();
+    await sleep(10);
+    window.document.getElementById("add-window-def").click();
+    await sleep(10);
+    check(!!window.document.querySelector("#window-list input[type=text]"),
+      "the plan editor added no window during the pending save");
+    release(reply({ hash: "h2", plan: puts[0].plan }));
+    await sleep(30);
+    check(!!window.document.querySelector("#window-list input[type=text]"),
+      "an in-flight plan save dropped the newer window");
+    check(window.document.getElementById("where").textContent.includes("unsaved changes"),
+      "an in-flight plan save cleared the unsaved mark");
+    check(window.document.getElementById("status").textContent.includes("not saved"),
+      "an in-flight plan save cleared the newer edits' unsaved state: " + window.document.getElementById("status").textContent);
+    saveButton.click();
+    await sleep(30);
+    const savedWindows = puts.length === 2 && puts[1].plan.windows ? Object.keys(puts[1].plan.windows) : [];
+    check(puts.length === 2 && puts[1].hash === "h2" && savedWindows.length === 1,
+      "the next plan save did not write the newer window with the saved hash: " + JSON.stringify(puts[1]));
+  }
 
   for (const failure of failures) problems.push(failure);
   if (problems.length) {

@@ -17,6 +17,7 @@
     hash: '',
     readOnly: false,
     dirty: false,
+    revision: 0, // counts edits so a pending save does not replace newer ones
     rename: start.rename || null,
     previewTimer: 0,
     previewSeq: 0,
@@ -44,6 +45,7 @@
 
   function changed() {
     state.dirty = true;
+    state.revision++;
     setStatus('unsaved changes', '');
     updateWhere();
     schedulePreview();
@@ -658,6 +660,7 @@
       setStatus(bad, 'error');
       return;
     }
+    const revision = state.revision;
     setStatus('saving…', '');
     let res;
     try {
@@ -685,9 +688,20 @@
       setStatus(doc.error || 'save failed (' + res.status + ')', 'error');
       return;
     }
+    const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
-    state.dirty = false;
     state.isNew = false;
+    if (changedSince) {
+      // The operator kept editing while the request ran: keep the newer draft
+      // and the dirty state, but take the hash of the saved file.
+      state.dirty = true;
+      updateWhere();
+      el('delete').hidden = state.isNew;
+      el('rename').hidden = state.isNew || !state.rename;
+      setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
+      return;
+    }
+    state.dirty = false;
     if (doc.display) state.display = normalize(doc.display);
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     show();
