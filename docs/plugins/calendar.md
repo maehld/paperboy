@@ -39,11 +39,11 @@ Di ganztägig Clara S
 | `days` | Default 14 |
 | `max_events` | Maximum number of events |
 | `refresh` | Default `15m` |
-| `stale_after` | Maximum age of loaded data before the plugin answers an error, default `3 × refresh` |
+| `stale_after` | Maximum age of loaded data after a failed refresh before the plugin answers an error, default `3 × refresh` |
 
 **Demand:** Paperboy names the next moment a display needs the calendars and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display shows costs no request.
 
-After `stale_after` without a successful update the plugin answers an error, so Paperboy marks its widgets stale.
+After a failed refresh the plugin answers an error once its data is older than `stale_after`. Paperboy marks its widgets stale then.
 
 A link or file takes its name from `X-WR-CALNAME`, or else the host or path. The `name` of a `{name, url}` or `{name, file}` entry replaces that name. The calendar list and the `calendars` filter then select a feed without the property. A duplicate name is an error.
 

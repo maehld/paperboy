@@ -299,12 +299,9 @@ func (p *calendarPlugin) Prepare(req *plugin.Request) error {
 	if p.loaded == nil && p.loadErr != nil {
 		return p.loadErr
 	}
-	if p.opts.staleAfter > 0 && !p.at.IsZero() {
+	if p.loadErr != nil && p.opts.staleAfter > 0 && !p.at.IsZero() {
 		if age := time.Since(p.at); age > p.opts.staleAfter {
-			if p.loadErr != nil {
-				return fmt.Errorf("calendar data is stale: last update %s ago: %w", age.Round(time.Second), p.loadErr)
-			}
-			return fmt.Errorf("calendar data is stale: last update %s ago", age.Round(time.Second))
+			return fmt.Errorf("calendar data is stale: last update %s ago: %w", age.Round(time.Second), p.loadErr)
 		}
 	}
 	p.events = p.loaded

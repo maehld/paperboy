@@ -79,7 +79,7 @@ var configKeys = map[string]plugin.Arg{
 	"days":               {Type: "int", Default: 14, Description: "days from today the agenda covers"},
 	"max_events":         {Type: "int", Default: 200},
 	"refresh":            {Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
-	"stale_after":        {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
+	"stale_after":        {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // parseConfig turns the config section into options.

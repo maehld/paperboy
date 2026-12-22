@@ -28,4 +28,10 @@ func TestPrepareReportsStaleData(t *testing.T) {
 	if err := p.Prepare(req); err != nil {
 		t.Fatalf("data within stale_after: %v", err)
 	}
+	// Data that is old only because no display needed the plugin stays usable.
+	p.at = time.Now().Add(-time.Hour)
+	p.loadErr = nil
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("idle data: %v", err)
+	}
 }

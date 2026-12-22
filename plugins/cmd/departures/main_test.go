@@ -344,6 +344,16 @@ func TestPrepareReportsStaleData(t *testing.T) {
 	if _, err := p.chooseNext(plugin.WidgetRequest{Widget: "next"}, req.Now); err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("next err = %v, want a stale-data error", err)
 	}
+	// Data that is old only because no display needed the plugin stays usable.
+	p.mu.Lock()
+	s.err = nil
+	p.mu.Unlock()
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("prepare idle: %v", err)
+	}
+	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures"}); err != nil {
+		t.Fatalf("idle data: %v", err)
+	}
 }
 
 func TestMultipleStops(t *testing.T) {
