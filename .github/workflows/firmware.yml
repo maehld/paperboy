@@ -168,6 +168,13 @@ jobs:
             -o "$RUNNER_TEMP/test_ed25519"
           "$RUNNER_TEMP/test_ed25519"
 
+      - name: Test the device web UI auth helpers
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/web_auth.cpp firmware/idf/test/test_web_auth.c \
+            -o "$RUNNER_TEMP/test_web_auth"
+          "$RUNNER_TEMP/test_web_auth"
+
       - name: Test the OTA manifest rules
         run: |
           cc -x c -std=c11 -Ifirmware/idf/src/core \

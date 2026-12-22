@@ -167,6 +167,7 @@ The hardware side: what a panel can do and how the firmware talks to it. See [`0
 | [0250](0250-crashes-and-brownouts-are-not-a-normal-boot.md) | Crashes and brownouts are not a normal boot | Accepted, implemented; hardware crash injection open: classifies reset reasons, keeps the power-on splash and 180-second window for `ESP_RST_POWERON` only, and adds a bounded NVS crash counter that sleeps after three crash resets |
 | [0251](0251-failed-syncs-use-a-bounded-retry-sleep.md) | Failed syncs use a bounded retry sleep | Accepted, implemented; hardware Wi-Fi outage check open: consumes the one-shot wake delay at boot, clears `next_s` on every failed wake, and backs off from 60 to 900 seconds until a successful sync |
 | [0252](0252-keep-the-rtc-block-with-rtc-noinit.md) | Keep the RTC block with RTC_NOINIT | Accepted, implemented; hardware reset check open: amends ADR 0211 retention because ESP-IDF reloads `.rtc.data` on non-deep-sleep resets, moves the RTC block and magic to `.rtc_noinit`, and keeps the magic boundary for cold start and lost RTC retention |
+| [0254](0254-harden-writes-to-the-device-web-ui.md) | Authenticate writes to the device web UI | Accepted, implemented; amends [ADR-0244](0244-device-actions-and-wake-settings-in-the-device-web-ui.md): adds the persistent NVS `web_code` shown on setup screens and serial `show`, requires HTTP Basic auth with that code plus a per-boot CSRF token and same-origin headers on device web UI writes, and clears the stored device key when the Paperboy URL changes |
 
 ## Operator UI and editors
 

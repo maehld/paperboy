@@ -9,6 +9,7 @@
 
 #include <esp_http_server.h>
 #include <esp_log.h>
+#include <esp_random.h>
 
 #include "board.h"
 #include "captive.h"
@@ -21,6 +22,7 @@
 #include "touch.h"
 #include "touch_wake.h"
 #include "version.h"
+#include "web_auth.h"
 
 namespace {
 
@@ -35,6 +37,7 @@ std::atomic<bool> g_sleep_request {false};
 std::atomic<bool> g_signal_request {false};
 std::atomic<bool> g_restart_request {false};
 std::atomic<bool> g_reset_request {false};
+char g_csrf_token[PB_WEB_CSRF_TOKEN_LEN + 1] = {};
 
 void note_http_activity() { g_last_activity_ms.store(pb_millis()); }
 
@@ -182,6 +185,13 @@ bool same_origin_request(httpd_req_t *req) {
     return false;
   }
   const std::string target = normalize_authority(host);
+  if (target.empty()) {
+    return false;
+  }
+  std::string fetch_site;
+  if (get_request_header(req, "Sec-Fetch-Site", fetch_site) && fetch_site == "cross-site") {
+    return false;
+  }
   std::string origin;
   if (get_request_header(req, "Origin", origin)) {
     if (origin == "null") {
@@ -193,7 +203,51 @@ bool same_origin_request(httpd_req_t *req) {
   if (get_request_header(req, "Referer", referer)) {
     return authority_from_url(referer) == target;
   }
-  return true;
+  return false;
+}
+
+void ensure_csrf_token() {
+  if (g_csrf_token[0] != 0) {
+    return;
+  }
+  uint8_t bytes[PB_WEB_CSRF_BYTES] = {};
+  size_t pos = 0;
+  while (pos < sizeof(bytes)) {
+    uint32_t word = esp_random();
+    for (size_t i = 0; i < 4 && pos < sizeof(bytes); i++) {
+      bytes[pos++] = static_cast<uint8_t>(word & 0xFFU);
+      word >>= 8;
+    }
+  }
+  pb_web_csrf_token_format(bytes, g_csrf_token);
+}
+
+std::string csrf_field_html() {
+  return std::string("<input type=\"hidden\" name=\"csrf\" value=\"") + g_csrf_token + "\">";
+}
+
+bool csrf_token_ok(httpd_req_t *req, const std::string &body) {
+  if (g_csrf_token[0] == 0) {
+    return false;
+  }
+  std::string token;
+  if (!form_field(body, "csrf", token) && !get_request_header(req, "X-Paperboy-CSRF", token)) {
+    return false;
+  }
+  return pb_web_csrf_token_matches(g_csrf_token, token.c_str());
+}
+
+bool admin_auth_ok(httpd_req_t *req) {
+  std::string header;
+  if (!get_request_header(req, "Authorization", header)) {
+    return false;
+  }
+  char password[128] = {};
+  if (!pb_web_basic_password(header.c_str(), password, sizeof(password))) {
+    return false;
+  }
+  const Provision prov = provision_get();
+  return pb_web_admin_code_matches(prov.web_code.c_str(), password);
 }
 
 bool valid_paperboy_url(const std::string &raw, std::string &out) {
@@ -352,6 +406,16 @@ esp_err_t send_save_failure(httpd_req_t *req, const std::string &message) {
                         "<p>" + html_escape(message) + "</p>");
 }
 
+esp_err_t send_forbidden(httpd_req_t *req) {
+  return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden", "<p>Request rejected</p>");
+}
+
+esp_err_t send_unauthorized(httpd_req_t *req) {
+  httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"Paperboy device\", charset=\"UTF-8\"");
+  return send_html_page(req, "401 Unauthorized", "Authentication required", "Authentication required",
+                        "<p>Enter the device web code.</p>");
+}
+
 std::string panel_form_html() {
   if (!display_panel_settings_supported()) {
     return std::string();
@@ -360,7 +424,8 @@ std::string panel_form_html() {
   const bool gray4_otp = settings.gray4_lut_mode == PanelLutMode::Otp;
   const bool mono_otp = settings.mono_lut_mode == PanelLutMode::Otp;
   return "<section class=\"card\"><h2>Display settings</h2>"
-         "<form method=\"post\" action=\"/panel\">"
+         "<form method=\"post\" action=\"/panel\">" +
+         csrf_field_html() +
          "<label class=\"field\"><span class=\"field-label\">Invert colors</span>"
          "<span class=\"check\"><input type=\"checkbox\" name=\"invert\" value=\"1\"" +
          std::string(settings.invert_colors ? " checked" : "") +
@@ -388,7 +453,8 @@ std::string wake_form_html() {
     return std::string();
   }
   std::string html = "<section class=\"card\"><h2>Wake settings</h2>"
-                     "<form method=\"post\" action=\"/wake\">";
+                     "<form method=\"post\" action=\"/wake\">" +
+                     csrf_field_html();
   if (touch) {
     html += "<label class=\"field\"><span class=\"field-label\">Wake on touch</span>"
             "<span class=\"check\"><input type=\"checkbox\" name=\"touch_wake\" value=\"1\"" +
@@ -410,7 +476,8 @@ std::string url_form_html(const std::string &current_url, bool primary = true) {
   const std::string button = primary ? "<button class=\"btn primary\" type=\"submit\">Save Paperboy URL</button>"
                                      : "<button class=\"btn\" type=\"submit\">Save Paperboy URL</button>";
   return "<section class=\"card\"><h2>Paperboy URL</h2>"
-         "<form method=\"post\" action=\"/url\">"
+         "<form method=\"post\" action=\"/url\">" +
+         csrf_field_html() +
          "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
          "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
          html_escape(current_url) + "\"></label>"
@@ -425,7 +492,8 @@ std::string portal_page() {
       "<p class=\"sub\">Device <code>" + html_escape(captive_ssid()) + "</code> (<code>" +
           html_escape(pb_mac_pretty()) + "</code>)</p>");
   html += "<section class=\"card\"><h2>Wi-Fi</h2>"
-          "<form method=\"post\" action=\"/save\">"
+          "<form method=\"post\" action=\"/save\">" +
+          csrf_field_html() +
           "<label class=\"field\"><span class=\"field-label\">Wi-Fi SSID</span>"
           "<input name=\"ssid\" list=\"networks\" maxlength=\"32\" required></label>";
   const std::vector<NetScanEntry> networks = net_scan_wifi();
@@ -563,7 +631,8 @@ std::string device_page() {
   html += panel_form_html();
   html += wake_form_html();
   html += "<section class=\"card\"><h2>Device Actions</h2>"
-          "<form method=\"post\" action=\"/sleep\">"
+          "<form method=\"post\" action=\"/sleep\">" +
+          csrf_field_html() +
           "<div class=\"actions\">";
 #if !BOARD_TEXT_DISPLAY
   html += "<button class=\"btn\" type=\"submit\">Sleep now</button>";
@@ -576,7 +645,8 @@ std::string device_page() {
           "</div></form></section>";
   html += "<section class=\"card\"><h2>Wi-Fi</h2><p>Configured network: <code>";
   html += prov.wifi_ssid.empty() ? std::string("(not configured)") : html_escape(prov.wifi_ssid);
-  html += "</code></p><form method=\"post\" action=\"/wifi/forget\">"
+  html += "</code></p><form method=\"post\" action=\"/wifi/forget\">" +
+          csrf_field_html() +
           "<div class=\"actions\"><button class=\"btn danger\" type=\"submit\">Forget Wi-Fi and open setup</button></div>"
           "</form></section>";
   html += diagnostics_html();
@@ -595,16 +665,21 @@ esp_err_t root_handler(httpd_req_t *req) {
 esp_err_t save_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
-  }
-  if (!captive_active()) {
-    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+    return send_forbidden(req);
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
+  }
+  if (!captive_active()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
   }
   std::string ssid;
   std::string password;
@@ -627,13 +702,18 @@ esp_err_t save_wifi_handler(httpd_req_t *req) {
 esp_err_t save_url_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   std::string raw_url;
   std::string url;
@@ -656,16 +736,21 @@ esp_err_t save_url_handler(httpd_req_t *req) {
 esp_err_t save_panel_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
-  }
-  if (!display_panel_settings_supported()) {
-    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+    return send_forbidden(req);
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
+  }
+  if (!display_panel_settings_supported()) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
   }
   std::string invert_value;
   const bool invert = form_field(body, "invert", invert_value) && !invert_value.empty() &&
@@ -696,18 +781,23 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
 esp_err_t save_wake_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
-  }
-  const bool touch = touch_supported();
-  const bool motion = board_motion_wake_supported();
-  if (!touch && !motion) {
-    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+    return send_forbidden(req);
   }
   std::string body;
   const BodyResult body_result = read_form_body(req, body);
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
+  }
+  const bool touch = touch_supported();
+  const bool motion = board_motion_wake_supported();
+  if (!touch && !motion) {
+    return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
   }
   int touch_wake = -1;
   int motion_wake = -1;
@@ -737,8 +827,18 @@ esp_err_t save_wake_handler(httpd_req_t *req) {
 esp_err_t forget_wifi_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   if (!provision_clear_wifi(false)) {
     return send_save_failure(req, "Could not clear Wi-Fi settings in NVS.");
@@ -757,8 +857,18 @@ esp_err_t forget_wifi_handler(httpd_req_t *req) {
 esp_err_t sleep_now_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Sleeping",
                                        "<p>The device is entering deep sleep now.</p>");
@@ -770,8 +880,18 @@ esp_err_t sleep_now_handler(httpd_req_t *req) {
 esp_err_t signal_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Signal",
                                        "<p>The device is signaling now.</p>");
@@ -783,8 +903,18 @@ esp_err_t signal_handler(httpd_req_t *req) {
 esp_err_t restart_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Restarting",
                                        "<p>The device is restarting now.</p>");
@@ -796,8 +926,18 @@ esp_err_t restart_handler(httpd_req_t *req) {
 esp_err_t reset_handler(httpd_req_t *req) {
   note_http_activity();
   if (!same_origin_request(req)) {
-    return send_html_page(req, "403 Forbidden", "Forbidden", "Forbidden",
-                          "<p>Cross-origin request rejected</p>");
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
   }
   const esp_err_t err = send_html_page(req, nullptr, "Paperboy device", "Factory reset",
                                        "<p>The device is clearing its settings and restarting now.</p>");
@@ -823,6 +963,7 @@ void web_start() {
   if (g_server != nullptr) {
     return;
   }
+  ensure_csrf_token();
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 80;
   config.stack_size = 10240;

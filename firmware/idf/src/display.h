@@ -73,12 +73,14 @@ bool display_show_splash();
 bool display_show_setup(const std::string &text);
 // Onboarding setup screens: Wi-Fi hotspot and portal address, device web
 // address without a Paperboy URL, and the six-character pairing code. Each
-// keeps the header lockup and version and a quiet footer with the MAC.
+// shows the device web code and keeps the header lockup, version and a quiet
+// footer with the MAC.
 bool display_show_setup_wifi(const std::string &hotspot, const std::string &address,
-                             const std::string &mac, bool slow);
+                             const std::string &web_code, const std::string &mac, bool slow);
 bool display_show_setup_url(const std::string &address, const std::string &ssid,
-                            const std::string &mac, bool slow);
-bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow);
+                            const std::string &web_code, const std::string &mac, bool slow);
+bool display_show_setup_pairing(const std::string &code, const std::string &web_code,
+                                const std::string &mac, bool slow);
 bool display_show_update(const std::string &version);
 
 // Text panel boards (LCD2004): draw the current shared text model to the panel.

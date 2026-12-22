@@ -120,31 +120,36 @@ bool display_show_setup(const std::string &text) {
 }
 
 bool display_show_setup_wifi(const std::string &hotspot, const std::string &address,
-                             const std::string &mac, bool slow) {
+                             const std::string &web_code, const std::string &mac, bool slow) {
   (void) mac;
-  std::string text = "Setup: join Wi-Fi\n" + hotspot + "\n" + address;
+  std::string text = "Setup: join Wi-Fi\n" + hotspot + "\n" + address + "\n";
   if (slow) {
-    text += "\nRetrying in 5m";
+    text += "Retry 5m " + web_code;
+  } else {
+    text += "Code " + web_code;
   }
   return display_show_setup(text);
 }
 
 bool display_show_setup_url(const std::string &address, const std::string &ssid,
-                            const std::string &mac, bool slow) {
+                            const std::string &web_code, const std::string &mac, bool slow) {
   (void) ssid;
   (void) mac;
-  std::string text = "Setup: open\n" + address + "\nenter Paperboy URL";
+  std::string text = "Setup: open\n" + address + "\nPaperboy URL\n";
   if (slow) {
-    text += "\nRetrying in 5m";
+    text += "Retry 5m " + web_code;
+  } else {
+    text += "Code " + web_code;
   }
   return display_show_setup(text);
 }
 
-bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow) {
+bool display_show_setup_pairing(const std::string &code, const std::string &web_code,
+                                const std::string &mac, bool slow) {
   (void) mac;
-  std::string text = "Pairing code:\n" + code;
+  std::string text = "Pairing code:\n" + code + "\nWeb code " + web_code;
   if (slow) {
-    text += "\nRetrying in 5m";
+    text += "\nRetry 5m";
   }
   return display_show_setup(text);
 }
