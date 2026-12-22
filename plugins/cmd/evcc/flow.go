@@ -476,15 +476,18 @@ func (e *evcc) flowPeriod(period string) (*flowModel, error) {
 
 	s := e.cur
 	var lps []*loadpoint
+	var keys []string
 	for i := range s.Loadpoints {
 		if i >= 3 {
 			break
 		}
 		lp := &s.Loadpoints[i]
-		if sum(loadpointKey(lp.Title), "energy") < flowIdleEnergy {
+		key := e.loadpointSeriesKey(i)
+		if sum(key, "energy") < flowIdleEnergy {
 			continue
 		}
 		lps = append(lps, lp)
+		keys = append(keys, key)
 	}
 	m := &flowModel{battery: -1, lps: len(lps), energy: true}
 	gridLabel := e.t("Netz", "Grid")
@@ -505,8 +508,8 @@ func (e *evcc) flowPeriod(period string) (*flowModel, error) {
 	}
 	m.home = len(m.nodes)
 	m.nodes = append(m.nodes, &flowNode{icon: "home", label: e.t("Haus", "Home"), short: e.t("Haus", "Home"), value: e.kwhShort(math.Abs(home)), net: -home})
-	for _, lp := range lps {
-		energy := sum(loadpointKey(lp.Title), "energy")
+	for i, lp := range lps {
+		energy := sum(keys[i], "energy")
 		m.nodes = append(m.nodes, &flowNode{icon: "car", label: lpName(lp), short: lpName(lp), value: e.kwhShort(math.Abs(energy)), net: -energy})
 	}
 	for _, n := range m.nodes {

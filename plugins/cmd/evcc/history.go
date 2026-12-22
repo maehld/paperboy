@@ -51,8 +51,21 @@ type energyPoint struct {
 // date is the bucket's day in evcc's timezone, YYYY-MM-DD.
 func (p energyPoint) date() string { return p.at.Format("2006-01-02") }
 
-// historyDays is the key of one loadpoint series.
-func loadpointKey(title string) string { return "loadpoint:" + title }
+// seriesKey disambiguates duplicate titles by their 1-based occurrence, so a
+// later series does not overwrite an earlier one with the same title.
+func seriesKey(title string, occurrence int) string {
+	if occurrence <= 1 {
+		return title
+	}
+	return fmt.Sprintf("%s#%d", title, occurrence)
+}
+
+// loadpointKey is the key of one loadpoint series. occurrence is the 1-based
+// count of loadpoints with the same title, so duplicate titles keep their own
+// series.
+func loadpointKey(title string, occurrence int) string {
+	return "loadpoint:" + seriesKey(title, occurrence)
+}
 
 // fetchHistory reads the energy of every source: a year of day buckets for the
 // periods of the history widget and two days of hour buckets for the hourly
@@ -90,7 +103,7 @@ func (e *evcc) collect(ctx context.Context, source string, spec historySource, a
 		return nil
 	}
 	for title, list := range series {
-		out[loadpointKey(title)] = list
+		out["loadpoint:"+title] = list
 	}
 	return nil
 }
@@ -149,11 +162,14 @@ func parseHistory(body []byte) (map[string][]energyPoint, error) {
 		return nil, fmt.Errorf("invalid /api/history/energy: %w", err)
 	}
 	out := map[string][]energyPoint{}
+	counts := map[string]int{}
 	for _, s := range answer {
 		title := s.Title
 		if title == "" {
 			title = s.Group
 		}
+		counts[title]++
+		key := seriesKey(title, counts[title])
 		list := make([]energyPoint, 0, len(s.Data))
 		for _, d := range s.Data {
 			t, err := time.Parse(time.RFC3339, d.Start)
@@ -162,7 +178,7 @@ func parseHistory(body []byte) (map[string][]energyPoint, error) {
 			}
 			list = append(list, energyPoint{at: t, energy: d.Energy, returnEnergy: d.ReturnEnergy})
 		}
-		out[title] = list
+		out[key] = list
 	}
 	return out, nil
 }
@@ -366,6 +382,20 @@ func (e *evcc) historyHeading(source, metric string) string {
 	return source
 }
 
+// loadpointSeriesKey returns the history key of the loadpoint at index i. The
+// occurrence counts loadpoints with the same title in /api/state order, which
+// matches the disambiguated series of the history answer.
+func (e *evcc) loadpointSeriesKey(i int) string {
+	title := e.cur.Loadpoints[i].Title
+	occurrence := 0
+	for j := 0; j <= i; j++ {
+		if e.cur.Loadpoints[j].Title == title {
+			occurrence++
+		}
+	}
+	return loadpointKey(title, occurrence)
+}
+
 // historyValues resolves the widget's source, its heading and the values of the
 // last refresh: day buckets, or hour buckets for the hourly charts.
 func (e *evcc) historyValues(w plugin.WidgetRequest, hourly bool) (string, string, []energyPoint, error) {
@@ -384,7 +414,7 @@ func (e *evcc) historyValues(w plugin.WidgetRequest, hourly bool) (string, strin
 		if err != nil {
 			return "", "", nil, err
 		}
-		key, heading = loadpointKey(lp.Title), lp.Title
+		key, heading = e.loadpointSeriesKey(w.Arg().Int("index", 0)), lp.Title
 	}
 	days, hours, histErr := e.historyData()
 	values := days
@@ -445,12 +475,12 @@ func (e *evcc) chargeToday(index int, one bool) (float64, bool) {
 		if index < 0 || index >= len(e.cur.Loadpoints) {
 			return 0, false
 		}
-		return e.historyToday(loadpointKey(e.cur.Loadpoints[index].Title), "energy")
+		return e.historyToday(e.loadpointSeriesKey(index), "energy")
 	}
 	var sum float64
 	found := false
-	for _, lp := range e.cur.Loadpoints {
-		if v, ok := e.historyToday(loadpointKey(lp.Title), "energy"); ok {
+	for i := range e.cur.Loadpoints {
+		if v, ok := e.historyToday(e.loadpointSeriesKey(i), "energy"); ok {
 			sum += v
 			found = true
 		}
