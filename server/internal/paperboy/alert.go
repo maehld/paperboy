@@ -115,8 +115,9 @@ func (s *Server) handleDeviceAlert(w http.ResponseWriter, r *http.Request) {
 }
 
 // queueAlert writes the request into the device state and answers an empty
-// string on success, or the refusal code. It writes the state outside the lock,
-// like every other state change.
+// string on success, or the refusal code. It takes the per-device state lock
+// before the state lock and writes the snapshot before releasing both, so an
+// older snapshot cannot overwrite a newer one on disk (ADR 0211).
 func (s *Server) queueAlert(d *Device) string {
 	if d.Problem != "" {
 		return refuseProblem
@@ -125,6 +126,8 @@ func (s *Server) queueAlert(d *Device) string {
 		return refuseMethods
 	}
 	key := d.stateKey()
+	unlock := s.lockState(key)
+	defer unlock()
 	s.lock("alert.lock")
 	st := s.state[key]
 	if st == nil || st.APIKey == "" {
