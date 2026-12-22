@@ -29,6 +29,11 @@ constexpr int BIT_STARTED = BIT0;
 constexpr int BIT_GOT_IP = BIT1;
 constexpr int BIT_DISCONNECTED = BIT2;
 constexpr int BIT_SCAN_DONE = BIT3;
+// Server answers share one buffer in BSS. Paperboy bounds a text answer to
+// 12 KiB (docs/design/03-devices.md); the buffer leaves room for the sync
+// envelope around it.
+constexpr size_t RESPONSE_MAX = 16 * 1024;
+char g_response[RESPONSE_MAX];
 
 EventGroupHandle_t g_events = nullptr;
 std::mutex g_scan_mutex;
@@ -612,13 +617,12 @@ SyncResult net_sync(const std::string &base, const std::string &key, const std::
   answer.clear();
   http_status = 0;
   const std::string url = base + "/api/device/sync";
-  char response[4096] = {};
   size_t len = 0;
   int status = 0;
-  const bool ok = http_post_json(url, key, body, response, sizeof(response), len, status);
+  const bool ok = http_post_json(url, key, body, g_response, sizeof(g_response), len, status);
   http_status = status;
   if (ok && status == 200) {
-    answer.assign(response, len);
+    answer.assign(g_response, len);
     return SyncResult::Ok;
   }
   if (status == 401) {
@@ -671,8 +675,7 @@ TextPollResult net_text_poll(const std::string &base, const std::string &key, co
   const std::string url = base + "/api/device/text?shown=" + shown;
   esp_http_client_config_t cfg;
   configure_http(cfg, url.c_str(), HTTP_METHOD_GET, 10000);
-  char response[4096] = {};
-  CaptureCtx ctx = {response, sizeof(response), 0, false, true};
+  CaptureCtx ctx = {g_response, sizeof(g_response), 0, false, true};
   cfg.event_handler = http_event_handler;
   cfg.user_data = &ctx;
   esp_http_client_handle_t client = esp_http_client_init(&cfg);
@@ -696,7 +699,7 @@ TextPollResult net_text_poll(const std::string &base, const std::string &key, co
   if (http_status != 200 || ctx.overflow) {
     return TextPollResult::Failed;
   }
-  response[ctx.len] = 0;
-  answer.assign(response, ctx.len);
+  g_response[ctx.len] = 0;
+  answer.assign(g_response, ctx.len);
   return TextPollResult::Ok;
 }

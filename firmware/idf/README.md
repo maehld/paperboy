@@ -111,8 +111,9 @@ The firmware signals its family and image mode as ADR 0232 defines:
   `lines`, `hash`, `scrolls` (`row`, `col`, `width`, `height`, `text`,
   `window`, `step_ms`, `direction`, `align`) and `scroll_changed`. The LCD2004
   polls `GET /api/device/text?shown=<hash>` every `refresh_s`. A 204 or 304
-  answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). It reports
-  `hardware: lcd2004`, `family: idf` and `power: mains`.
+  answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). A text
+  answer is limited to 12 KiB and fits the firmware's 16 KiB response buffer.
+  It reports `hardware: lcd2004`, `family: idf` and `power: mains`.
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and

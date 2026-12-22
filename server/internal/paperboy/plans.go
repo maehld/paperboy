@@ -350,6 +350,9 @@ func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, po
 		trace.add("widgets", wait)
 		trace.addCache(counts)
 	}
+	if err == nil {
+		err = checkTextResponse(text, p)
+	}
 	if err != nil {
 		s.notePageRender("failed")
 		slog.Debug("page rendered", "profile", profile, "page", name, "device", self,
@@ -362,6 +365,22 @@ func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, po
 		"purpose", purpose, "outcome", "text", "took", time.Since(start),
 		"widget_wait", wait, "hits", counts.Hits, "misses", counts.Misses)
 	return text, nil
+}
+
+// checkTextResponse bounds the device answer of a text page. The answer
+// carries the lines, legacy scroll rows and the full text of every scrolling
+// box, so a page with long running text must fit the firmware response buffer.
+func checkTextResponse(text page.Text, p Profile) error {
+	served := servedPage{lines: text.Lines, scrolls: text.Scrolls, hash: hashText(text.Lines, text.Scrolls)}
+	part, _ := textResponse(served, p, "")
+	raw, err := json.Marshal(part)
+	if err != nil {
+		return err
+	}
+	if len(raw) > page.MaxTextResponseBytes {
+		return fmt.Errorf("text answer is %d bytes; the limit is %d bytes", len(raw), page.MaxTextResponseBytes)
+	}
+	return nil
 }
 
 // hintPage is a generated notice page and the display type it was drawn for:
