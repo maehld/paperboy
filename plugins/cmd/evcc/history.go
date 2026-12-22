@@ -54,25 +54,32 @@ func (p energyPoint) date() string { return p.at.Format("2006-01-02") }
 // historyDays is the key of one loadpoint series.
 func loadpointKey(title string) string { return "loadpoint:" + title }
 
-// fetchHistory reads the energy of every source: a year of day buckets for the
-// periods of the history widget and two days of hour buckets for the hourly
+// historyFetchRange returns the start of the day and hour buckets for a
+// refresh at now. The day buckets start one day before 1 January of the
+// previous year, so last_year is complete in every calendar and timezone
+// situation. Two days of hours answer the charts of today and yesterday.
+func historyFetchRange(now time.Time) (dayFrom, hourFrom time.Time) {
+	dayFrom = time.Date(now.Year()-1, time.January, 1, 0, 0, 0, 0, now.Location()).AddDate(0, 0, -1)
+	hourFrom = now.Add(-48 * time.Hour)
+	return dayFrom, hourFrom
+}
+
+// fetchHistory reads the energy of every source: day buckets for the periods
+// of the history and chart widgets and two days of hour buckets for the hourly
 // charts.
 func (e *evcc) fetchHistory(ctx context.Context) (map[string][]energyPoint, map[string][]energyPoint, error) {
 	now := time.Now()
-	// 13 months and a week reach back past 1 January and the first of last
-	// month in every calendar situation.
-	from := now.AddDate(0, -13, -7)
+	dayFrom, hourFrom := historyFetchRange(now)
 
 	days := map[string][]energyPoint{}
 	hours := map[string][]energyPoint{}
 	var first error
 	for _, source := range historyOrder {
 		spec := historySources[source]
-		if err := e.collect(ctx, source, spec, "day", from, now, days); err != nil && first == nil {
+		if err := e.collect(ctx, source, spec, "day", dayFrom, now, days); err != nil && first == nil {
 			first = err
 		}
-		// Two days of hours answer the charts of today and yesterday.
-		if err := e.collect(ctx, source, spec, "hour", now.Add(-48*time.Hour), now, hours); err != nil && first == nil {
+		if err := e.collect(ctx, source, spec, "hour", hourFrom, now, hours); err != nil && first == nil {
 			first = err
 		}
 	}

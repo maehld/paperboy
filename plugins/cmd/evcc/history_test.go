@@ -301,6 +301,26 @@ func TestHistoryRequests(t *testing.T) {
 	}
 }
 
+// TestHistoryFetchRangeDecember checks that a refresh in December reaches back
+// to 1 January of the previous year, with one day of reserve, so last_year is
+// complete. The hour buckets keep their two-day window.
+func TestHistoryFetchRangeDecember(t *testing.T) {
+	loc := time.FixedZone("CET", 3600)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, loc)
+	dayFrom, hourFrom := historyFetchRange(now)
+	wantDay := time.Date(2024, 12, 31, 0, 0, 0, 0, loc)
+	if !dayFrom.Equal(wantDay) {
+		t.Errorf("day from = %s, want %s", dayFrom.Format(time.RFC3339), wantDay.Format(time.RFC3339))
+	}
+	if dayFrom.After(time.Date(2025, 1, 1, 0, 0, 0, 0, loc)) {
+		t.Errorf("day from %s omits part of the previous year", dayFrom.Format(time.RFC3339))
+	}
+	wantHour := now.Add(-48 * time.Hour)
+	if !hourFrom.Equal(wantHour) {
+		t.Errorf("hour from = %s, want %s", hourFrom.Format(time.RFC3339), wantHour.Format(time.RFC3339))
+	}
+}
+
 func TestHistoryRows(t *testing.T) {
 	// A Monday starts the week on the same day, a Sunday belongs to the week
 	// before.
