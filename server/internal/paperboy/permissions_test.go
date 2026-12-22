@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -13,8 +14,11 @@ func requireFileMode(t *testing.T, path string, want os.FileMode) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fi.Mode().Perm(); got != want {
-		t.Fatalf("%s mode = %04o, want %04o", path, got, want)
+	// Windows does not expose POSIX permission bits.
+	if runtime.GOOS != "windows" {
+		if got := fi.Mode().Perm(); got != want {
+			t.Fatalf("%s mode = %04o, want %04o", path, got, want)
+		}
 	}
 }
 

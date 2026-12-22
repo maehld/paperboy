@@ -138,14 +138,14 @@ func TestWriteFileKeepModeKeepsExistingMode(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, []byte("new")) {
 		t.Fatalf("content: %q (%v)", data, err)
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("mode after replace: %v %v", fi, err)
 	}
 	fresh := filepath.Join(dir, "new.yaml")
 	if err := WriteFileInKeepMode(fresh, []byte("data"), 0o755, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o640 {
+	if fi, err := os.Stat(fresh); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640) {
 		t.Fatalf("mode of a new file: %v %v", fi, err)
 	}
 }
