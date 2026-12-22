@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -133,6 +135,93 @@ type deviceState struct {
 	// Log is the recent log of the device, newest last, bounded by
 	// deviceLogLimit (ADR 0171).
 	Log []deviceLogLine `json:"log,omitempty"`
+}
+
+// clone returns a deep copy of the device state, so a caller can read it after
+// the state lock is released while a sync still writes the maps, slices and
+// pointers (issue #837).
+func (st *deviceState) clone() deviceState {
+	if st == nil {
+		return deviceState{}
+	}
+	out := *st
+	out.Expose = cloneExposeState(st.Expose)
+	out.BatteryPercent = copyFloat(st.BatteryPercent)
+	out.BatteryMAH = copyFloat(st.BatteryMAH)
+	out.BatteryMA = copyFloat(st.BatteryMA)
+	out.BatteryCharging = copyBool(st.BatteryCharging)
+	out.Readings = maps.Clone(st.Readings)
+	out.Charge = cloneChargeEpisode(st.Charge)
+	out.LastCharge = cloneChargeEpisode(st.LastCharge)
+	if st.BatteryHistory != nil {
+		out.BatteryHistory = cloneBatterySamples(st.BatteryHistory)
+	}
+	if st.BatteryDays != nil {
+		out.BatteryDays = cloneBatteryDays(st.BatteryDays)
+	}
+	if st.WakeDays != nil {
+		out.WakeDays = cloneWakeDays(st.WakeDays)
+	}
+	if st.WakeMonths != nil {
+		out.WakeMonths = cloneWakeMonths(st.WakeMonths)
+	}
+	out.LastText = slices.Clone(st.LastText)
+	out.PendingAlert = clonePendingAlert(st.PendingAlert)
+	out.PendingPage = cloneQueuedPage(st.PendingPage)
+	out.Log = slices.Clone(st.Log)
+	return out
+}
+
+func copyBool(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneExposeState(expose *exposeState) *exposeState {
+	if expose == nil {
+		return nil
+	}
+	out := *expose
+	out.Pages = slices.Clone(expose.Pages)
+	return &out
+}
+
+func cloneChargeEpisode(episode *chargeEpisode) *chargeEpisode {
+	if episode == nil {
+		return nil
+	}
+	out := *episode
+	out.From = cloneChargeReading(episode.From)
+	out.To = cloneChargeReading(episode.To)
+	return &out
+}
+
+func cloneChargeReading(r *chargeReading) *chargeReading {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	out.Percent = copyFloat(r.Percent)
+	return &out
+}
+
+func clonePendingAlert(a *pendingAlert) *pendingAlert {
+	if a == nil {
+		return nil
+	}
+	out := *a
+	return &out
+}
+
+func cloneQueuedPage(p *queuedPage) *queuedPage {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	return &out
 }
 
 // deviceReading is the last value a device reported for one reading of the

@@ -3,7 +3,9 @@ package paperboy
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+	"time"
 )
 
 func TestDeviceStateKey(t *testing.T) {
@@ -75,5 +77,68 @@ func TestValidStateKey(t *testing.T) {
 		if validStateKey(key) {
 			t.Fatalf("%q is no key", key)
 		}
+	}
+}
+
+// TestDeviceStateClone checks that the copy read outside the state lock owns
+// its maps, slices and pointers (issue #837).
+func TestDeviceStateClone(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	percent, mah, ma := 50.0, 400.0, 120.0
+	charging := true
+	st := &deviceState{
+		APIKey: "key", Page: 2, PageName: "eins",
+		Expose:         &exposeState{Selected: "eins", Pages: []string{"eins", "zwei"}},
+		BatteryPercent: &percent, BatteryMAH: &mah, BatteryMA: &ma, BatteryCharging: &charging,
+		Readings:       map[string]deviceReading{"temperature": {Value: 21.5, At: now}},
+		Charge:         &chargeEpisode{Start: now, From: &chargeReading{Percent: &percent, Volts: "3.80"}},
+		LastCharge:     &chargeEpisode{End: now, To: &chargeReading{Percent: &percent, Volts: "4.00"}},
+		BatteryHistory: []batterySample{{Time: now, MAH: &mah, Percent: &percent}},
+		BatteryDays:    []batteryDay{{Day: "2026-12-22", Percent: &percent}},
+		WakeDays:       []wakeDay{{Day: "2026-12-22", Reasons: map[string]int{"timer": 1}}},
+		WakeMonths:     []wakeMonth{{Month: "2026-12", Reasons: map[string]int{"timer": 1}}},
+		LastText:       []string{"line"},
+		PendingAlert:   &pendingAlert{At: now, Until: now.Add(time.Hour)},
+		PendingPage:    &queuedPage{Name: "zwei", At: now, Until: now.Add(time.Hour)},
+		Log:            []deviceLogLine{{At: now, Message: "hi"}},
+	}
+	got := st.clone()
+	if !reflect.DeepEqual(*st, got) {
+		t.Fatalf("clone differs: %+v", got)
+	}
+
+	*st.BatteryPercent = 1
+	*st.BatteryMAH = 2
+	*st.BatteryMA = 3
+	*st.BatteryCharging = false
+	st.Expose.Pages[0] = "alarm"
+	st.Readings["temperature"] = deviceReading{Value: 99}
+	*st.Charge.From.Percent = 4
+	st.Charge.From.Volts = "3.10"
+	*st.LastCharge.To.Percent = 5
+	st.LastCharge.To.Volts = "4.20"
+	*st.BatteryHistory[0].Percent = 6
+	*st.BatteryHistory[0].MAH = 7
+	*st.BatteryDays[0].Percent = 8
+	st.WakeDays[0].Reasons["timer"] = 9
+	st.WakeMonths[0].Reasons["timer"] = 10
+	st.LastText[0] = "changed"
+	st.PendingAlert.At = now.Add(-time.Hour)
+	st.PendingPage.Name = "changed"
+	st.Log[0].Message = "changed"
+
+	if got.Expose.Pages[0] != "eins" || *got.BatteryPercent != 50 || *got.BatteryMAH != 400 ||
+		*got.BatteryMA != 120 || !*got.BatteryCharging || got.Readings["temperature"].Value != 21.5 ||
+		*got.Charge.From.Percent != 50 || got.Charge.From.Volts != "3.80" ||
+		*got.LastCharge.To.Percent != 50 || got.LastCharge.To.Volts != "4.00" ||
+		*got.BatteryHistory[0].Percent != 50 || *got.BatteryHistory[0].MAH != 400 ||
+		*got.BatteryDays[0].Percent != 50 || got.WakeDays[0].Reasons["timer"] != 1 ||
+		got.WakeMonths[0].Reasons["timer"] != 1 || got.LastText[0] != "line" ||
+		!got.PendingAlert.At.Equal(now) || got.PendingPage.Name != "zwei" || got.Log[0].Message != "hi" {
+		t.Fatalf("clone shares state with the original: %+v", got)
+	}
+	got.Readings["humidity"] = deviceReading{Value: 45}
+	if _, ok := st.Readings["humidity"]; ok {
+		t.Fatal("the original shares the clone's readings map")
 	}
 }

@@ -590,7 +590,7 @@ func (s *Server) deviceInfos() []deviceInfo {
 	for _, d := range cfg.Devices {
 		info := deviceInfo{ID: d.ID, Type: d.Type, MAC: d.MAC, Profile: d.Profile, Plan: d.Plan, Problem: d.Problem}
 		if st := s.state[d.stateKey()]; st != nil {
-			info.deviceState = *st
+			info.deviceState = st.clone()
 			info.Registered = st.APIKey != ""
 		}
 		info.Status = deviceStatus(d, info.deviceState, now)

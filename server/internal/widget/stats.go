@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image"
+	"maps"
 	"path/filepath"
 	"sort"
 	"time"
@@ -116,7 +117,10 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 	for name, p := range h.procs {
 		procs[name] = p
 	}
-	requests, failures, lastErr, starts := h.requests, h.failures, h.lastErr, h.starts
+	requests := maps.Clone(h.requests)
+	failures := maps.Clone(h.failures)
+	lastErr := maps.Clone(h.lastErr)
+	starts := maps.Clone(h.starts)
 	failing := make(map[string]time.Time, len(h.failing))
 	for name, at := range h.failing {
 		failing[name] = at
