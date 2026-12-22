@@ -155,6 +155,26 @@ jobs:
           echo "hardware=[${hardware#,}]" >> "$GITHUB_OUTPUT"
           echo "idf=[${idf#,}]" >> "$GITHUB_OUTPUT"
 
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Test the Ed25519 verification
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c \
+            -o "$RUNNER_TEMP/test_ed25519"
+          "$RUNNER_TEMP/test_ed25519"
+
+      - name: Test the OTA manifest rules
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c \
+            -o "$RUNNER_TEMP/test_ota_rules"
+          "$RUNNER_TEMP/test_ota_rules"
+
   build:
     needs: changes
     if: needs.changes.outputs.hardware != '[]'
