@@ -140,7 +140,7 @@ The readings of 24 hours (`period: day`, the default) or of the last hour (`peri
 
 `header: false` drops the title (`24 Stunden`/`Letzte Stunde`) and the unit, so the chart itself gets the room. The title and the scale labels follow the base text of the page but never take more than a share of the cell, so the chart still draws in a short cell such as a Sticky's `span: [6,3]` (800 × 180 px).
 
-The chart is a graphic and its minimum is fixed, not a share of the text scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). It draws from an inner cell of 60 × 40 px, and its plot from 20 × 20 px. A Sticky cell of 534 × 130 px therefore draws at 328 %.
+The chart is a graphic and its minimum is fixed, not a share of the text scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). It draws from an inner cell of 60 × 40 px, and its plot from 20 × 20 px. A Sticky cell of 534 × 130 px therefore draws at 328 %. The hour labels use the global timezone.
 
 `mark` (`none`, `min`, `max`, `both`) labels the lowest and the highest reading of the shown window; default `none`. The label is the reading in the configured unit, so a window that peaks at 210 says `210`.
 

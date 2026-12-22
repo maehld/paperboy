@@ -416,12 +416,12 @@ func (d *dexcom) signed(req *plugin.Request, l limits, v float64) string {
 // graphWindow is the span a graph period covers. The default rolls with the
 // clock, so the chart still has data just after midnight (ADR 0169).
 func graphWindow(req *plugin.Request, rs []reading, period string) (start, end time.Time, title string) {
-	end = req.Now
+	end = req.Now.In(req.Location())
 	start = end.Add(-24 * time.Hour)
 	title = req.T("24 Stunden", "24 hours")
 	if period == "hour" {
 		if last, ok := current(rs, req.Now); ok {
-			end = last.at
+			end = last.at.In(req.Location())
 		}
 		start = end.Add(-time.Hour)
 		title = req.T("Letzte Stunde", "Last hour")
