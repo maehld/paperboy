@@ -35,6 +35,9 @@ func TestWriteFileIsAtomic(t *testing.T) {
 			}
 		}()
 	}
+	// Wait for the writers on every return path so TempDir cleanup never races
+	// a writer that still creates temporary files.
+	defer wg.Wait()
 	done := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -46,7 +49,7 @@ func TestWriteFileIsAtomic(t *testing.T) {
 			return
 		default:
 		}
-		data, err := os.ReadFile(path)
+		data, err := readFile(path)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -114,7 +117,7 @@ func TestWriteFileInSyncsDurableData(t *testing.T) {
 	if err := f.Sync(); err != nil {
 		t.Fatalf("synced file is readable: %v", err)
 	}
-	if fi, err := f.Stat(); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != int64(len("durable")) {
+	if fi, err := f.Stat(); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) || fi.Size() != int64(len("durable")) {
 		t.Fatalf("file after sync: %v %v", fi, err)
 	}
 }
