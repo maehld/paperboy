@@ -3,6 +3,7 @@ package paperboy
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -336,6 +337,23 @@ func TestFirmwareGateUsesCurrentBatteryReading(t *testing.T) {
 	dev.req.Battery = &syncBattery{Volts: 3.5}
 	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
 		t.Fatalf("a fresh low battery reading must block the offer: %v", offer)
+	}
+}
+
+// TestSyncInvalidKeyDoesNotReadFirmware rejects an unknown key before the
+// firmware directory is scanned.
+func TestSyncInvalidKeyDoesNotReadFirmware(t *testing.T) {
+	logs := captureLog(t)
+	s, _ := firmwareServer(t)
+	rec := syncRaw(t, s, "bogus-key", `{"reason":"timer","hardware":"sticky","firmware":"0.4.0"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sync with unknown key: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(logs(), "firmware file ignored") {
+		t.Fatalf("unknown key scanned the firmware directory:\n%s", logs())
+	}
+	if !strings.Contains(logs(), "sync with unknown key") {
+		t.Fatalf("the unknown key is not logged:\n%s", logs())
 	}
 }
 

@@ -128,7 +128,7 @@ The register of a configured display answers 403 with a six-character code until
 
 While the manifest is unusable (a degraded start), register, sync and text poll answer 503. The firmware keeps its key and retries, so a server problem never forces a pairing ([ADR 0047](../adr/0047-config-reload.md), [0079](../adr/0079-rename-config-items.md)).
 
-**`POST /api/device/sync`** requires the bearer key and answers 401 without it; the firmware then drops its key and registers again. The body is strict:
+**`POST /api/device/sync`** requires the bearer key and answers 401 without it; the firmware then drops its key and registers again. It checks the key before it reads the firmware directory. The body is strict:
 
 | Field | Content |
 |---|---|
