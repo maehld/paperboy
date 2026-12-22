@@ -606,9 +606,10 @@ URL change.
     plays the beep and blink at once. *Restart* restarts the firmware with its
     settings kept. *Factory reset* clears NVS and the RTC state, then restarts
     into setup. The HTTP server stops before deep sleep. A battery device then
-    puts the panel to sleep, holds the
-    board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
-    `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
+    puts the panel to sleep, holds the board rails/pins, waits up to three
+    seconds for a held button to release and leaves a pin that stays low out
+    of the EXT1 mask, then deep-sleeps for `refresh_s` (or the one-shot
+    `wake.after_s`). With `touch_wake` enabled, it
     clears the GT911 status and adds INT to EXT1 only when INT is idle high;
     otherwise touch wake is skipped for that sleep. With `motion_wake` enabled,
     the Sticky arms the LSM6DS3TR-C wake-up interrupt on GPIO7 unless the last

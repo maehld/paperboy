@@ -14,6 +14,7 @@
 #include <freertos/task.h>
 
 #include "proto.h"
+#include "sleep_wake.h"
 
 namespace {
 
@@ -231,24 +232,27 @@ bool board_usb_power() {
   return false;
 }
 
+bool sleep_pin_high(void *ctx, uint8_t pin) {
+  (void) ctx;
+  return gpio_get_level(static_cast<gpio_num_t>(pin)) != 0;
+}
+
+void sleep_delay_ms(void *ctx, uint32_t ms) {
+  (void) ctx;
+  vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
 [[noreturn]] void board_enter_deep_sleep(uint32_t seconds) {
   // Avoid sleeping with a button still held: EXT1 would wake immediately.
-  const gpio_num_t wake_pins[] = {
-      static_cast<gpio_num_t>(PIN_BUTTON_HOME),
-      static_cast<gpio_num_t>(PIN_BUTTON_PREVIOUS),
-      static_cast<gpio_num_t>(PIN_BUTTON_NEXT),
-  };
-  for (;;) {
-    bool any_low = false;
-    for (gpio_num_t pin : wake_pins) {
-      if (gpio_get_level(pin) == 0) {
-        any_low = true;
-      }
-    }
-    if (!any_low) {
-      break;
-    }
-    vTaskDelay(pdMS_TO_TICKS(20));
+  // A pin that stays low after the bounded wait is left out of the mask.
+  const uint8_t wake_pins[] = {PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT};
+  uint64_t dropped = 0;
+  const uint64_t mask =
+      pb_sleep_wait_released(wake_pins, 3, PB_SLEEP_WAKE_RELEASE_MS, sleep_pin_high, sleep_delay_ms,
+                             nullptr, &dropped);
+  if (dropped != 0) {
+    ESP_LOGW(TAG, "button wake pin still low after %u ms; omitting mask 0x%llx",
+             static_cast<unsigned>(PB_SLEEP_WAKE_RELEASE_MS), static_cast<unsigned long long>(dropped));
   }
 
   // Switch the battery divider off, park the microphone rail, hold the green
@@ -266,25 +270,27 @@ bool board_usb_power() {
     gpio_hold_en(static_cast<gpio_num_t>(pin));
   }
 
-  for (gpio_num_t pin : wake_pins) {
-    configure_input_pullup(static_cast<int>(pin));
-    gpio_pullup_en(pin);
-    gpio_pulldown_dis(pin);
-    gpio_hold_en(pin);
+  for (int pin : {PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT}) {
+    const gpio_num_t gpio = static_cast<gpio_num_t>(pin);
+    configure_input_pullup(pin);
+    gpio_pullup_en(gpio);
+    gpio_pulldown_dis(gpio);
+    gpio_hold_en(gpio);
   }
 
-  const uint64_t mask = (1ULL << PIN_BUTTON_HOME) | (1ULL << PIN_BUTTON_PREVIOUS) | (1ULL << PIN_BUTTON_NEXT);
-  esp_err_t err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
-  if (err != ESP_OK) {
-    ESP_LOGW(TAG, "EXT1 wake config failed: %s", esp_err_to_name(err));
+  if (mask != 0) {
+    esp_err_t err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "EXT1 wake config failed: %s", esp_err_to_name(err));
+    }
   }
   if (seconds > 0) {
     esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000ULL);
   }
 
   gpio_deep_sleep_hold_en();
-  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 GPIO%d/%d/%d ANY_LOW)", static_cast<unsigned long>(seconds),
-           PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT);
+  ESP_LOGI(TAG, "deep sleep for %lu s (EXT1 mask 0x%llx ANY_LOW)", static_cast<unsigned long>(seconds),
+           static_cast<unsigned long long>(mask));
   fflush(stdout);
   vTaskDelay(pdMS_TO_TICKS(50));
   esp_deep_sleep_start();
