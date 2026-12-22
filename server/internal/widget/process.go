@@ -751,8 +751,11 @@ func environ(extra map[string]string) []string {
 	values := make(map[string]string, len(inheritedEnvironment)+len(extra))
 	names := make(map[string]string, len(inheritedEnvironment)+len(extra))
 	for _, key := range inheritedEnvironment {
+		canonical := environmentKey(key)
+		if _, seen := names[canonical]; seen {
+			continue
+		}
 		if v, ok := os.LookupEnv(key); ok {
-			canonical := environmentKey(key)
 			values[canonical] = v
 			names[canonical] = key
 		}

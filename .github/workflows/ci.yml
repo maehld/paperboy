@@ -72,6 +72,42 @@ jobs:
       - name: Test
         run: go test ./server/... ./plugins/... ./sdk/...
 
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.mod
+            plugins/go.mod
+            sdk/go.mod
+
+      - name: Test with the race detector
+        run: go test -race ./server/... ./plugins/... ./sdk/...
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.mod
+            plugins/go.mod
+            sdk/go.mod
+
+      - name: Test
+        run: go test ./server/... ./plugins/... ./sdk/...
+
   build:
     runs-on: ubuntu-latest
     strategy:

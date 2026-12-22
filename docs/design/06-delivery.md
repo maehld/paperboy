@@ -32,7 +32,7 @@ Only `release.yml` creates a GitHub release. The other workflows build for chang
 
 | Workflow | Job |
 |---|---|
-| *CI* | `gofmt`, `go vet`, tests and a cross-build on every change |
+| *CI* | `gofmt`, `go vet`, tests on Linux with the race detector and on Windows, documentation and tag checks, a browser-script smoke test and a cross-build on every change |
 | *Plugins* | Builds both plugin zips for a change under `plugins/`, `sdk/` or the module files; fails a pull request that changed `plugins/cmd/<plugin>` without raising its `VERSION`, and one that changed `sdk/plugin` or `sdk/render` without raising every plugin's version ([ADR 0107](../adr/0107-plugin-builds-reach-installations.md)) |
 | *Firmware* | Runs the Ed25519 signature and OTA manifest host tests, compiles only the affected ESPHome hardware types with the pinned ESPHome and the affected IDF boards with the pinned PlatformIO and ESP-IDF, plus each board's selftest environment; merges each IDF compile into a factory image and packs them into a separate factory zip; bundles both families into one OTA archive; a release builds all enabled types, signs the own-family images and attaches the factory zip |
 | *Docker* | Checks the container image on a pull request without pushing ([ADR 0148](../adr/0148-the-container-image-is-the-primary-server-artifact.md)) |
