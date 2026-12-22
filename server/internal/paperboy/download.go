@@ -489,17 +489,19 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 	defer func() { keepNewest(c, archive) }()
 	changed := false
 	for _, pin := range sortedKeys(pinned) {
-		rel, pinnedArchive, targets, err := s.pinnedPlugins(ctx, c, releases, pinned[pin], pin)
+		installs, err := s.pinnedPlugins(ctx, c, releases, pinned[pin], pin)
 		if err != nil {
 			return changed, err
 		}
-		s.download.usedBundle(trainPlugins, rel.Tag)
-		archive = pinnedArchive
-		installed, err := s.installPlugins(ctx, cfg, c, rel, archive, targets)
-		if err != nil {
-			return changed, err
+		for _, install := range installs {
+			s.download.usedBundle(trainPlugins, install.rel.Tag)
+			archive = install.archive
+			installed, err := s.installPlugins(ctx, cfg, c, install.rel, archive, install.targets)
+			if err != nil {
+				return changed, err
+			}
+			changed = changed || len(installed) > 0
 		}
-		changed = changed || len(installed) > 0
 	}
 	if len(missing)+len(candidates) > 0 {
 		rel, ok := newestPluginRelease(releases, channel)
@@ -570,34 +572,65 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 	return changed, nil
 }
 
-// pinnedPlugins finds the newest release whose plugin zip names each of the
-// plugins with the pinned version: a plugin pin names a plugin version, not a
-// release tag, and it bypasses the channel (ADR 0075, 0089).
-func (s *Server) pinnedPlugins(ctx context.Context, c *download.Client, releases []download.Release, plugins []Plugin, pin string) (download.Release, string, map[string]string, error) {
+// pinnedInstall is the set of pinned plugins installed from one release.
+type pinnedInstall struct {
+	rel     download.Release
+	archive string
+	targets map[string]string
+}
+
+// pinnedPlugins resolves each plugin with the pinned version independently
+// across the releases, newest first: a plugin pin names a plugin version, not
+// a release tag, and it bypasses the channel (ADR 0075, 0089). Plugins that
+// share a pin may live in different releases.
+func (s *Server) pinnedPlugins(ctx context.Context, c *download.Client, releases []download.Release, plugins []Plugin, pin string) ([]pinnedInstall, error) {
+	want, _ := semver.Parse(strings.TrimPrefix(pin, "v"))
+	resolved := map[string]string{}
+	var installs []pinnedInstall
+	index := map[string]int{}
 	for _, rel := range releases {
 		if _, ok := rel.Asset(download.PluginAsset()); !ok {
 			continue // a release of another train carries no plugin zip
 		}
+		if len(resolved) == len(plugins) {
+			break
+		}
 		versions, archive, err := c.PluginZip(ctx, rel)
 		if err != nil {
-			return download.Release{}, "", nil, err
+			return installs, err
 		}
-		want, _ := semver.Parse(strings.TrimPrefix(pin, "v"))
-		targets := map[string]string{}
 		for _, p := range plugins {
+			if _, ok := resolved[p.Name]; ok {
+				continue
+			}
 			pv, ok := versions[p.Name]
 			if !ok {
 				continue
 			}
-			if got, ok := semver.Parse(pv); ok && semver.Compare(got, want) == 0 {
-				targets[p.Name] = pv
+			if got, ok := semver.Parse(pv); !ok || semver.Compare(got, want) != 0 {
+				continue
 			}
-		}
-		if len(targets) == len(plugins) {
-			return rel, archive, targets, nil
+			resolved[p.Name] = pv
+			i, ok := index[rel.Tag]
+			if !ok {
+				i = len(installs)
+				index[rel.Tag] = i
+				installs = append(installs, pinnedInstall{rel: rel, archive: archive, targets: map[string]string{}})
+			}
+			installs[i].targets[p.Name] = pv
 		}
 	}
-	return download.Release{}, "", nil, fmt.Errorf("plugins: no release carries %s", pin)
+	if len(resolved) < len(plugins) {
+		var missing []string
+		for _, p := range plugins {
+			if _, ok := resolved[p.Name]; !ok {
+				missing = append(missing, p.Name)
+			}
+		}
+		sort.Strings(missing)
+		return installs, fmt.Errorf("plugins: no release carries %s for %s", pin, strings.Join(missing, ", "))
+	}
+	return installs, nil
 }
 
 // pluginVersionNewer reports whether the version a zip ships is higher than the
