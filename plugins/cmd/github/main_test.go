@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -27,27 +27,62 @@ type fixture struct {
 func newFixture(t *testing.T, now time.Time) (*httptest.Server, *fixture) {
 	t.Helper()
 	f := &fixture{}
-	commit := commitResponse{SHA: "abcdef1234567890"}
-	commit.Commit.Message = "Add the plugin\n\nA longer body."
-	commit.Commit.Author.Name = "Carol"
-	commit.Commit.Author.Date = now.Add(-5 * time.Minute)
-	commit.Author = &user{Login: "carol"}
-	handlers := map[string]any{
-		"/repos/acme/widget": repoResponse{FullName: "acme/widget", DefaultBranch: "main", OpenIssuesCount: 3},
-		"/repos/acme/widget/issues": []issueResponse{
-			{Number: 1, Title: "Fix the header", User: &user{Login: "alice"}, Labels: []label{{Name: "bug"}}, CreatedAt: now.Add(-48 * time.Hour), UpdatedAt: now.Add(-2 * time.Hour)},
-			{Number: 7, Title: "A pull request in the issue list", User: &user{Login: "bob"}, PullRequest: &struct{}{}},
-		},
-		"/repos/acme/widget/pulls": []issueResponse{
-			{Number: 9, Title: "Add the plugin", User: &user{Login: "carol"}, Draft: true, CreatedAt: now.Add(-24 * time.Hour), UpdatedAt: now.Add(-time.Hour)},
-		},
-		"/repos/acme/widget/actions/runs": runsResponse{WorkflowRuns: []runResponse{
-			{ID: 4, WorkflowID: 1, Name: "CI", HeadBranch: "main", Event: "push", Status: "completed", Conclusion: "failure", CreatedAt: now},
-			{ID: 3, WorkflowID: 2, Name: "Docs", HeadBranch: "feature", Event: "push", Status: "completed", Conclusion: "failure", CreatedAt: now.Add(-10 * time.Minute)},
-			{ID: 2, WorkflowID: 1, Name: "CI", HeadBranch: "main", Event: "push", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-time.Hour)},
-			{ID: 1, WorkflowID: 2, Name: "Docs", HeadBranch: "main", Event: "schedule", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-2 * time.Hour)},
-		}},
-		"/repos/acme/widget/commits": []commitResponse{commit},
+	// The answers are the raw JSON of the GitHub REST API, so the fixtures do
+	// not share field tags with the decoding structs.
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	handlers := map[string]string{
+		"/repos/acme/widget": `{
+			"full_name": "acme/widget",
+			"default_branch": "main",
+			"open_issues_count": 3
+		}`,
+		"/repos/acme/widget/issues": fmt.Sprintf(`[
+			{
+				"number": 1,
+				"title": "Fix the header",
+				"user": {"login": "alice"},
+				"labels": [{"name": "bug"}],
+				"created_at": %q,
+				"updated_at": %q
+			},
+			{
+				"number": 7,
+				"title": "A pull request in the issue list",
+				"user": {"login": "bob"},
+				"pull_request": {"url": "https://api.github.com/repos/acme/widget/pulls/7"},
+				"created_at": %q,
+				"updated_at": %q
+			}
+		]`, at(-48*time.Hour), at(-2*time.Hour), at(-48*time.Hour), at(-2*time.Hour)),
+		"/repos/acme/widget/pulls": fmt.Sprintf(`[
+			{
+				"number": 9,
+				"title": "Add the plugin",
+				"user": {"login": "carol"},
+				"draft": true,
+				"created_at": %q,
+				"updated_at": %q
+			}
+		]`, at(-24*time.Hour), at(-time.Hour)),
+		"/repos/acme/widget/actions/runs": fmt.Sprintf(`{
+			"total_count": 4,
+			"workflow_runs": [
+				{"id": 4, "workflow_id": 1, "name": "CI", "head_branch": "main", "event": "push", "status": "completed", "conclusion": "failure", "created_at": %q},
+				{"id": 3, "workflow_id": 2, "name": "Docs", "head_branch": "feature", "event": "push", "status": "completed", "conclusion": "failure", "created_at": %q},
+				{"id": 2, "workflow_id": 1, "name": "CI", "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success", "created_at": %q},
+				{"id": 1, "workflow_id": 2, "name": "Docs", "head_branch": "main", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": %q}
+			]
+		}`, at(0), at(-10*time.Minute), at(-time.Hour), at(-2*time.Hour)),
+		"/repos/acme/widget/commits": fmt.Sprintf(`[
+			{
+				"sha": "abcdef1234567890",
+				"commit": {
+					"message": "Add the plugin\n\nA longer body.",
+					"author": {"name": "Carol", "date": %q}
+				},
+				"author": {"login": "carol"}
+			}
+		]`, at(-5*time.Minute)),
 	}
 	mux := http.NewServeMux()
 	for path, body := range handlers {
@@ -63,7 +98,7 @@ func newFixture(t *testing.T, now time.Time) (*httptest.Server, *fixture) {
 				return
 			}
 			w.Header().Set("ETag", etag)
-			_ = json.NewEncoder(w).Encode(body)
+			_, _ = w.Write([]byte(body))
 		})
 	}
 	srv := httptest.NewServer(mux)
