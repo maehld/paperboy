@@ -30,6 +30,8 @@ A release starts from a tag or from the Actions UI ([ADR 0150](../adr/0150-start
 
 Only `release.yml` creates a GitHub release. The other workflows build for changes and pull requests and never run on a tag.
 
+Every action pins a full commit SHA, with its version tag as a comment. The *Release* workflow grants `contents: write` only to its `release` job. Every other job has `contents: read`; the image job also has `packages: write`.
+
 | Workflow | Job |
 |---|---|
 | *CI* | `gofmt`, `go vet`, tests on Linux with the race detector and on Windows, documentation and tag checks, a browser-script smoke test and a cross-build on every change |
