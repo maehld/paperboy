@@ -1,11 +1,22 @@
 package paperboy
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 )
+
+// pageDeviceKey stores the authenticated device id for a page download.
+type pageDeviceKey struct{}
+
+// pageDevice returns the device id of a page download request, or empty when
+// the request did not authenticate a device (the UI's virtual display).
+func pageDevice(r *http.Request) string {
+	id, _ := r.Context().Value(pageDeviceKey{}).(string)
+	return id
+}
 
 // requirePageKey guards a page or notice download (ADR 0097): the request has
 // to carry the key of a configured display, and that display has to be of the
@@ -26,6 +37,7 @@ func (s *Server) requirePageKey(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		s.clearPageKeyNote(r.URL.Path)
+		r = r.WithContext(context.WithValue(r.Context(), pageDeviceKey{}, device.ID))
 		next(w, r)
 	}
 }

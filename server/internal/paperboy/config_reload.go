@@ -134,13 +134,24 @@ func (l *configLoader) reload() *Config {
 	next.displays, next.devices, next.plugins = displays, devices, plugins
 	cfg, loadErr := LoadConfig(l.layout.Dir)
 	if loadErr != nil {
+		result := cur.cfg
+		if cur.cfg.degraded {
+			// The rest is still unusable, but a repaired or changed ui section
+			// must apply without a restart (ADR 0253).
+			ui, ok := uiFromManifest(path)
+			ui.LoopbackOnly = !ok
+			updated := *cur.cfg
+			updated.UI = ui
+			next.cfg = &updated
+			result = &updated
+		}
 		if msg := loadErr.Error(); msg != l.lastErr {
 			l.lastErr = msg
 			slog.Error("paperboy.yaml invalid, keeping the last valid configuration",
 				"path", path, "error", loadErr)
 		}
 		l.current.Store(&next)
-		return cur.cfg
+		return result
 	}
 	l.lastErr = ""
 	l.warnDeprecatedPin(cfg)
@@ -168,12 +179,17 @@ func (l *configLoader) warnDeprecatedPin(cfg *Config) {
 // DegradedConfig returns a minimal configuration for a startup without a
 // usable paperboy.yaml: the server serves the profiles and the dashboard with
 // no display types and no devices, and applies the real configuration as soon
-// as the file becomes usable (ADR 0047).
+// as the file becomes usable (ADR 0047). The ui section is read on its own so
+// the password and host list stay active; when it cannot be read, the UI
+// accepts loopback clients only (ADR 0253).
 func DegradedConfig(dir string) *Config {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	return &Config{Layout: layoutOf(dir), Profiles: map[string]Profile{}, degraded: true}
+	l := layoutOf(dir)
+	ui, ok := uiFromManifest(l.ManifestPath())
+	ui.LoopbackOnly = !ok
+	return &Config{Layout: l, Profiles: map[string]Profile{}, UI: ui, degraded: true}
 }
 
 // configLoop re-reads paperboy.yaml every configPollInterval and hands the

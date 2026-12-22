@@ -247,7 +247,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/virtual.js", s.handleVirtualJS},
 		// The virtual display has no device key, so it loads its picture
 		// through these two routes (ADR 0091, 0097).
-		{"GET /ui/virtual/pages/{profile}/{page}/{file}", s.handleRenderedImage},
+		{"GET /ui/virtual/pages/{profile}/{page}/{file}", withPageDevice(virtualDeviceID, s.handleRenderedImage)},
 		{"GET /ui/virtual/hints/{file}", s.handleHint},
 		{"POST /ui/virtual/sync", s.handleVirtualSync},
 		{"POST /ui/virtual/reset", s.handleVirtualReset},
@@ -545,7 +545,7 @@ func (s *Server) handleDeviceImage(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case kind == "page" && page != "":
-		if rp := s.renderedPageLocked(device.Profile, page, hash); rp != nil {
+		if rp := s.renderedPageLocked(device.Profile, page, device.ID, hash); rp != nil {
 			data = rp.data
 		}
 	default:
@@ -608,7 +608,7 @@ func (s *Server) deviceInfos() []deviceInfo {
 		// UI's own route for the last served image (ADR 0040).
 		if info.LastPageHash != "" && !cfg.Profiles[d.Profile].text() {
 			if info.LastPageKind == "page" && info.LastPage != "" {
-				if rp := s.renderedPageLocked(d.Profile, info.LastPage, info.LastPageHash); rp != nil {
+				if rp := s.renderedPageLocked(d.Profile, info.LastPage, d.ID, info.LastPageHash); rp != nil {
 					info.LastPageURL = lastImagePath(d.ID)
 				}
 			} else if hp, ok := s.hints[info.LastPageHash]; ok && hp.profile == d.Profile {
@@ -824,9 +824,17 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	writePNG(w, rp.data)
 }
 
+// withPageDevice marks a UI request as the virtual display, so it may read
+// the device-scoped renders drawn for that virtual device.
+func withPageDevice(id string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		next(w, r.WithContext(context.WithValue(r.Context(), pageDeviceKey{}, id)))
+	}
+}
+
 // handleRenderedImage serves a page rendered from a template. The hash names
-// the bytes, so a device-scoped page keeps its own render (ADR 0115); an
-// outdated hash falls back to the newest render of the page.
+// the bytes, so a device-scoped page keeps its own render (ADR 0115); the
+// render must belong to the requested display type, page and device (ADR 0097).
 func (s *Server) handleRenderedImage(w http.ResponseWriter, r *http.Request) {
 	hash, ok := strings.CutSuffix(r.PathValue("file"), ".png")
 	if !ok {
@@ -835,7 +843,7 @@ func (s *Server) handleRenderedImage(w http.ResponseWriter, r *http.Request) {
 	}
 	profile, page := r.PathValue("profile"), r.PathValue("page")
 	s.mu.Lock()
-	rp := s.renderedPageLocked(profile, page, hash)
+	rp := s.renderedPageLocked(profile, page, pageDevice(r), hash)
 	s.mu.Unlock()
 	if rp == nil {
 		http.NotFound(w, r)

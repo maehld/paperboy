@@ -1,5 +1,6 @@
-// Provisioning settings in NVS: Wi-Fi credentials, Paperboy URL and device
-// key. Serial CLI, Improv serial and the captive portal write the same keys.
+// Provisioning settings in NVS: Wi-Fi credentials, Paperboy URL, device key
+// and the device web UI admin code. Serial CLI, Improv serial and the captive
+// portal write the same keys.
 #pragma once
 
 #include <cstdint>
@@ -10,6 +11,7 @@ struct Provision {
   std::string wifi_pass;
   std::string url;
   std::string key;
+  std::string web_code;
 };
 
 void provision_init();

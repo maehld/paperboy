@@ -408,6 +408,40 @@ func TestCalDAVWrongPassword(t *testing.T) {
 	}
 }
 
+// TestICSLinkGetsNoCredentials collects a CalDAV calendar and an ICS link
+// with one credentialed client. The CalDAV server requires the app password,
+// while the ICS feed must never see an Authorization header, even though it
+// runs on the same host name as the CalDAV server.
+func TestICSLinkGetsNoCredentials(t *testing.T) {
+	f := newFakeICloud(t)
+	f.calendarData["/1234/calendars/home/"] = ics(
+		vevent("UID:1", "SUMMARY:CalDAV event", "DTSTART;VALUE=DATE:20261105"),
+	)
+	var icsAuth []string
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		icsAuth = append(icsAuth, r.Header.Get("Authorization"))
+		fmt.Fprint(w, ics(vevent("UID:2", "SUMMARY:ICS event", "DTSTART;VALUE=DATE:20261105")))
+	}))
+	defer feed.Close()
+	o := options{
+		caldav: f.public.URL, user: "me@icloud.com", password: "app-pass",
+		calendars: []string{"Privat"},
+		ics:       []icsSource{{Name: "Feed", URL: feed.URL + "/feed.ics"}},
+		days:      7, maxEvents: 100, language: "en", location: berlin,
+	}
+	now := time.Date(2026, 11, 5, 10, 0, 0, 0, berlin)
+	b, _, err := collect(context.Background(), o, newClient(o.user, o.password), now)
+	if err != nil {
+		t.Fatalf("CalDAV with app password failed: %v", err)
+	}
+	if len(icsAuth) != 1 || icsAuth[0] != "" {
+		t.Fatalf("ICS link received Authorization: %q", icsAuth)
+	}
+	if len(b.Events) != 2 {
+		t.Fatalf("events %+v", b.Events)
+	}
+}
+
 func TestICSLink(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("token") != "secret" {

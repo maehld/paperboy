@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,6 +59,9 @@ const (
 func main() {
 	plugin.Serve(&dexcom{})
 }
+
+// stderr receives the log lines; tests replace it to inspect them.
+var stderr io.Writer = os.Stderr
 
 var configKeys = map[string]plugin.Arg{
 	"account_name": {Type: "string", Description: "Dexcom account name (e-mail address); exchanged for the account ID once"},
@@ -344,7 +348,7 @@ func (d *dexcom) Start(ctx context.Context, notify func(widgets ...string)) {
 			d.mu.Lock()
 			if err != nil {
 				if d.loadErr == nil || err.Error() != d.loadErr.Error() {
-					fmt.Fprintln(os.Stderr, "dexcom:", err)
+					fmt.Fprintln(stderr, "dexcom:", err)
 				}
 				d.loadErr = err
 			} else {

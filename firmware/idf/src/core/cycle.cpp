@@ -357,19 +357,19 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
 #if BOARD_TEXT_DISPLAY
   // The 20 x 4 panel shows a short setup screen; the shared wrapper fits it.
   if (!detail.empty()) {
-    return detail;
+    return detail + "\nCode " + p.web_code;
   }
   if (p.wifi_ssid.empty()) {
-    return "Setup: join Wi-Fi\n" + captive_ssid();
+    return "Setup: join Wi-Fi\n" + captive_ssid() + "\nCode " + p.web_code;
   }
   if (base.empty()) {
     std::string ip = net_connected() ? net_ip() : std::string();
     if (ip.empty()) {
       ip = net_portal_ip();
     }
-    return "Setup: open\nhttp://" + ip + "/\nenter Paperboy URL";
+    return "Setup: open\nhttp://" + ip + "/\nPaperboy URL\nCode " + p.web_code;
   }
-  return "Setup\n" + base + "\nMAC " + mac;
+  return "Setup\n" + base + "\nMAC " + mac + "\nCode " + p.web_code;
 #else
   std::string t;
   if (!detail.empty()) {
@@ -382,6 +382,9 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
   t += "WIFI: " + (p.wifi_ssid.empty() ? std::string("(NOT SET)") : p.wifi_ssid) + "\n";
   t += "URL: " + (base.empty() ? std::string("(NOT SET)") : base) + "\n";
   t += "MAC: " + mac + "\n";
+  if (!p.web_code.empty()) {
+    t += "WEB CODE: " + p.web_code + "\n";
+  }
   if (p.wifi_ssid.empty() && captive_active()) {
     t += "HOTSPOT: " + captive_ssid() + "\n";
     t += "OPEN http://" + net_portal_ip() + "/\n";
@@ -394,12 +397,14 @@ std::string setup_text(const std::string &detail, const Provision &p, const std:
 }
 
 std::string setup_screen_key(const char *name, const std::string &first, const std::string &second,
-                             const std::string &mac, bool slow) {
+                             const std::string &web_code, const std::string &mac, bool slow) {
   std::string key = name;
   key += '\n';
   key += first;
   key += '\n';
   key += second;
+  key += '\n';
+  key += web_code;
   key += '\n';
   key += mac;
   key += slow ? "\nslow" : "\nfast";
@@ -414,9 +419,9 @@ std::string setup_screen_key(const char *name, const std::string &first, const s
       const std::string portal = net_portal_ip();
       if (!hotspot.empty() && !portal.empty()) {
         const std::string address = "http://" + portal;
-        const std::string key = setup_screen_key("wifi", hotspot, address, mac, slow);
+        const std::string key = setup_screen_key("wifi", hotspot, address, p.web_code, mac, slow);
         show_setup_screen(key, [&]() {
-          return display_show_setup_wifi(hotspot, address, mac, slow);
+          return display_show_setup_wifi(hotspot, address, p.web_code, mac, slow);
         });
         return;
       }
@@ -425,9 +430,9 @@ std::string setup_screen_key(const char *name, const std::string &first, const s
     const std::string ip = net_ip();
     if (!ip.empty()) {
       const std::string address = "http://" + ip;
-      const std::string key = setup_screen_key("url", address, p.wifi_ssid, mac, slow);
+      const std::string key = setup_screen_key("url", address, p.wifi_ssid, p.web_code, mac, slow);
       show_setup_screen(key, [&]() {
-        return display_show_setup_url(address, p.wifi_ssid, mac, slow);
+        return display_show_setup_url(address, p.wifi_ssid, p.web_code, mac, slow);
       });
       return;
     }
@@ -457,8 +462,10 @@ void show_setup_detail(const SetupDetail &detail, const Provision &p, const std:
   }
   if (detail.kind == SetupDetailKind::Pairing) {
     const bool slow = pb_setup_slow();
-    const std::string key = setup_screen_key("pair", detail.code, "", mac, slow);
-    show_setup_screen(key, [&]() { return display_show_setup_pairing(detail.code, mac, slow); });
+    const std::string key = setup_screen_key("pair", detail.code, "", p.web_code, mac, slow);
+    show_setup_screen(key, [&]() {
+      return display_show_setup_pairing(detail.code, p.web_code, mac, slow);
+    });
     return;
   }
   show_diagnostic(setup_text(setup_detail_message(detail), p, base, mac));

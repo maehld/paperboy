@@ -47,6 +47,9 @@ type servedPage struct {
 type renderedPage struct {
 	data      []byte
 	hash      string
+	profile   string          // display type the page was rendered for
+	page      string          // page name the render belongs to
+	device    string          // device id of a device-scoped page (ADR 0115), empty for a shared render
 	key       string          // render cache key, per device on device-scoped pages (ADR 0115)
 	pix       []byte          // composed palette indexes; an identical composition reuses data and hash
 	rect      image.Rectangle // bounds of pix
@@ -161,6 +164,7 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	// encoding again, so the device sees an unchanged hash and does not redraw.
 	p := cfg.Profiles[profile]
 	footer := dev != nil && dev.StatusBar == statusBarFooter && rendered.StatusBarShown
+	scoped, _ := scopedDevice(tmpl, p.StatusBar, status)
 	key := statusKey(profile, name, tmpl, p.StatusBar, footer, status)
 	key += statusMessageKey(message, messageKind, rendered.Stale)
 	s.mu.Lock()
@@ -193,7 +197,8 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 		"purpose", purpose, "outcome", "encoded", "took", time.Since(start),
 		"widget_wait", measure.widgetWait, "hits", measure.cache.Hits, "misses", measure.cache.Misses,
 		"encode", encodeTook, "stale", len(rendered.Stale), "bytes", len(data))
-	return &renderedPage{data: data, hash: hashBytes(data), key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
+	return &renderedPage{data: data, hash: hashBytes(data), profile: profile, page: name, device: scoped,
+		key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
 		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale}, nil
 }
 
@@ -504,16 +509,30 @@ func (s *Server) forgetRenderedLocked(key, hash string) {
 	delete(s.renderedHash, hash)
 }
 
-// renderedPageLocked finds the render behind a content hash and falls back to
-// the last render of the page; callers hold s.mu.
-func (s *Server) renderedPageLocked(profile, page, hash string) *renderedPage {
-	if rp := s.renderedHash[hash]; rp != nil {
+// renderedPageLocked finds the render behind a content hash for one profile,
+// page and device; callers hold s.mu. The hash index keeps one render per
+// content hash, so identical pixels on another page or display type must not
+// answer the request: the lookup searches the page's own renders in that case.
+func (s *Server) renderedPageLocked(profile, page, device, hash string) *renderedPage {
+	if rp := s.renderedHash[hash]; rp != nil && rp.serves(profile, page, device) {
 		return rp
 	}
-	if rp := s.rendered[profile+"/"+page]; rp != nil && rp.hash == hash {
-		return rp
+	for _, rp := range s.rendered {
+		if rp.hash == hash && rp.serves(profile, page, device) {
+			return rp
+		}
 	}
 	return nil
+}
+
+// serves reports whether a render may answer a request for profile, page and
+// device. A device-scoped render only goes to the device it was drawn for
+// (ADR 0097, 0115).
+func (rp *renderedPage) serves(profile, page, device string) bool {
+	if rp.profile != profile || rp.page != page {
+		return false
+	}
+	return rp.device == "" || rp.device == device
 }
 
 // planEntry caches one plan file; mod and size detect changes on disk. The

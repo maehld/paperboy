@@ -71,6 +71,9 @@ func main() {
 	plugin.Serve(&fuel{})
 }
 
+// stderr receives the log lines; tests replace it to inspect them.
+var stderr io.Writer = os.Stderr
+
 // price is one fuel price of the answer. Tankerkönig sends false when the
 // station does not offer that fuel.
 type price struct {
@@ -140,7 +143,7 @@ type listAnswer struct {
 func fetch(ctx context.Context, client *http.Client, base, apikey string, lat, lon, radius float64) ([]station, error) {
 	u, err := url.Parse(strings.TrimRight(base, "/") + "/json/list.php")
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	q := u.Query()
 	q.Set("lat", strconv.FormatFloat(lat, 'f', -1, 64))
@@ -152,11 +155,11 @@ func fetch(ctx context.Context, client *http.Client, base, apikey string, lat, l
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -181,6 +184,28 @@ func fetch(ctx context.Context, client *http.Client, base, apikey string, lat, l
 		return answer.Stations[i].Dist < answer.Stations[j].Dist
 	})
 	return answer.Stations, nil
+}
+
+// redactURLError removes the full URL from a *url.Error: Go repeats the request
+// URL, including the apikey query, in network errors. Keep only the operation,
+// scheme, host and underlying cause.
+func redactURLError(err error) error {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) {
+		return err
+	}
+	target := "request"
+	if u, parseErr := url.Parse(uerr.URL); parseErr == nil && u.Scheme != "" && u.Host != "" {
+		target = u.Scheme + "://" + u.Host
+	}
+	if uerr.Op != "" {
+		target = uerr.Op + " " + target
+	}
+	cause := redactURLError(uerr.Err)
+	if cause == nil {
+		return errors.New(target)
+	}
+	return fmt.Errorf("%s: %w", target, cause)
 }
 
 // configKeys is the configuration of the plugin.
@@ -332,7 +357,7 @@ func (f *fuel) Start(ctx context.Context, notify func(widgets ...string)) {
 			f.mu.Lock()
 			if err != nil {
 				if f.loadErr == nil || f.loadErr.Error() != err.Error() {
-					fmt.Fprintln(os.Stderr, "fuel:", err)
+					fmt.Fprintln(stderr, "fuel:", err)
 				}
 				f.loadErr = err
 			} else {

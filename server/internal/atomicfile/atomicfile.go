@@ -19,6 +19,24 @@ func WriteFileIn(path string, data []byte, dirPerm, perm fs.FileMode) error {
 	return WriteFile(path, data, perm)
 }
 
+// WriteFileInKeepMode replaces path like WriteFileIn, but keeps the permission
+// bits of an existing target. A new target gets perm.
+func WriteFileInKeepMode(path string, data []byte, dirPerm, perm fs.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), dirPerm); err != nil {
+		return err
+	}
+	return WriteFileKeepMode(path, data, perm)
+}
+
+// WriteFileKeepMode replaces path like WriteFile, but keeps the permission bits
+// of an existing target. A new target gets perm.
+func WriteFileKeepMode(path string, data []byte, perm fs.FileMode) error {
+	if fi, err := os.Stat(path); err == nil {
+		perm = fi.Mode().Perm()
+	}
+	return WriteFile(path, data, perm)
+}
+
 // WriteFile replaces path with data. It writes a unique temporary file in the
 // target directory, syncs it, gives it perm, and renames it over path. It then
 // syncs the directory where the platform supports it. A reader sees the old

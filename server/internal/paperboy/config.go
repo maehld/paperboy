@@ -245,8 +245,9 @@ type Config struct {
 // instance that never set one. Hosts limits the Host header the UI answers to
 // (ADR 0136); an empty list accepts every host.
 type UIConfig struct {
-	Password string   // ui.password, ${VAR} already expanded from the environment
-	Hosts    []string // ui.hosts, lower case and without a port
+	Password     string   // ui.password, ${VAR} already expanded from the environment
+	Hosts        []string // ui.hosts, lower case and without a port
+	LoopbackOnly bool     // degraded start without a readable ui section (ADR 0253)
 }
 
 // Plugin is one plugin (ADR 0049): a long-running program in the plugins

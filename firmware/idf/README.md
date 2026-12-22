@@ -31,6 +31,7 @@ measurements that led to this firmware family.
 | `src/core/motion_wake.*` | Per-device `motion_wake` setting in NVS and its one-shot RTC suppression (ADR 0242) |
 | `src/core/captive.*` | Provisioning SoftAP `paperboy-<id>` and DNS hijack |
 | `src/core/web.*` | Shared HTTP server on port 80: captive page, device UI and diagnostics |
+| `src/core/web_auth.*` | Device web UI CSRF token, admin code, Basic authentication and URL change helpers (ADR 0254) |
 | `src/core/improv.*` | Improv Serial version 1 over UART0: state, device info, scan and Send Wi-Fi |
 | `src/core/ota.*` | Firmware offers, A/B slots, MD5, SHA-256 and ESP image validation, rollback |
 | `src/core/ota_manifest.*`, `src/core/ota_rules.*`, `src/core/ota_keys.h` | Signed OTA manifest verification, field rules and pinned Ed25519 public keys (ADR 0234) |
@@ -250,13 +251,17 @@ the operator steps are in [Releases and downloads](../../docs/releases.md).
 
 A release of the firmware train signs every own-family OTA image with
 `OTA_SIGNING_KEY`. `release.yml` calls the *Firmware* workflow with
-`secrets: inherit` and `release: true`. The build writes the secret to a mode
-0600 temporary file in the runner, calls `scripts/sign-idf-firmware.sh` and
-removes the file. A missing secret fails the release; the bundle requires a
+`release: true` and passes only `OTA_SIGNING_KEY`. The signing job runs in the
+protected `firmware-signing` environment on a fresh runner without a checkout
+or repository build code ([ADR 0255](../../docs/adr/0255-isolate-firmware-signing.md)).
+It downloads the compiled images, writes the secret to a mode 0600 temporary
+directory, produces each manifest with OpenSSL and removes the directory on
+every exit path. A missing secret fails the release; the bundle requires a
 signed manifest for every own-family image. Pull request, `main` and manual
 non-release builds compile without the secret and leave own-family images
-unsigned. Factory images stay outside the bundle and unsigned; the signing
-script skips `*-factory.bin` files (ADR 0237).
+unsigned. Factory images stay outside the bundle and unsigned; the signing job
+skips `*-factory.bin` files (ADR 0237). Local signing still uses
+`scripts/sign-idf-firmware.sh` and `server/cmd/ota-sign`.
 
 ## Hardware map
 
@@ -419,10 +424,11 @@ All pins and geometry live in `src/boards/lcd2004/board_config.h`:
 ## Provisioning
 
 Provisioning uses the captive portal, Improv Serial over USB or UART0, the
-device web UI and a UART0 line CLI fallback. The setup screens show each step
+device web UI and a UART0 line CLI fallback. The onboarding screens show each step
 on its own page: the Wi-Fi hotspot and portal address as two numbered steps,
 the device web address while the Paperboy URL is missing, and the pairing code
-in large type. Other diagnostics keep the text screen. On the E1001 and E1003 the console
+in large type. Every setup screen also shows the device web code in its header.
+Other diagnostics keep the text screen. On the E1001 and E1003 the console
 and provisioning use UART0, because GPIO19/20 carry the I2C bus. In the
 setup window with missing `wifi_ssid`, the device opens the open hotspot
 `paperboy-<last three MAC bytes>` in lowercase hex. Join it and open
@@ -440,7 +446,7 @@ command per line:
 ```text
 wifi <ssid> <password>    save Wi-Fi credentials; quote values with spaces, e.g. wifi "My WLAN" "secret"
 url <paperboy-url>        save the Paperboy base URL, e.g. url http://10.1.1.2:8090
-show                      print stored SSID, password, URL and device key
+show                      print stored SSID, password, URL, device key and web code
 clear                     erase Wi-Fi, URL and device key
 ```
 
@@ -455,9 +461,14 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `crash_count`, `pending_ota`, `touch_wake`, `motion_wake`, and on the E1001 `panel_invert`,
-`panel_gray4_lut`, `panel_mono_lut`). The sync `settings` object writes the same
-keys when the device file sets them (ADR 0241). The device key is not typed by hand:
+`key`, `web_code`, `session`, `pending_ota`, `crash_count`, `touch_wake`,
+`motion_wake`, and on the E1001 `panel_invert`, `panel_gray4_lut`,
+`panel_mono_lut`). The sync `settings` object writes the same keys when the
+device file sets them (ADR 0241). The firmware generates the eight-character
+`web_code` at first boot and keeps it in NVS. The setup screens and the serial
+`show` command show it; a factory reset changes it. A changed Paperboy URL
+clears the stored `key` before the next sync (ADR 0254). The device key is not
+typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
 the next cycle register again; a configured display gets its key back for the
 same MAC after pairing if needed.
@@ -491,8 +502,19 @@ wake instead of staying awake.
 The shared HTTP server on port 80 serves the captive page in AP mode and the
 device UI on the station network. Open `http://<device-ip>/`.
 
+Every write requires HTTP Basic authentication with the device web code. The
+user name is ignored. The setup screen or the serial `show` command shows the
+code. The browser prompts for it and caches it for later writes. A missing or
+wrong code answers `401` with `WWW-Authenticate: Basic realm="Paperboy device"`.
+Read-only diagnostics stay open on the local network.
+
+Every write form also carries a per-boot CSRF token in a hidden `csrf` field.
+A write requires the token and a matching `Origin` or `Referer` header. A
+missing token or header answers `403`.
+
 - **Paperboy URL:** validates an `http://` or `https://` URL, saves it to NVS
-  and starts a cycle at once when the device is connected and idle.
+  and starts a cycle at once when the device is connected and idle. A changed
+  URL clears the stored device key before the next sync (ADR 0254).
 - **Display settings (E1001 only):** Invert colors, Gray4 waveform (`register`
   or `otp`) and Mono waveform (`register` or `otp`) are saved to NVS. Apply
   display settings repaints the current panel frame immediately, without a
@@ -513,7 +535,7 @@ device UI on the station network. Open `http://<device-ip>/`.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
   RSSI, battery, room readings, pairing code if present, touch wake, motion
   wake, boot reason and the log ring.
-- The UI shows no device key, no Wi-Fi password and no upload or OTA route.
+- The UI shows no device key, no web code, no Wi-Fi password and no upload or OTA route.
   Rotation, power and refresh stay server-driven.
 - The embedded stylesheet follows the operator UI tokens and loads no external
   assets. The pages use short labels and show no explanatory hint paragraphs.

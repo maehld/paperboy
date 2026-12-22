@@ -54,11 +54,13 @@ type virtualOptions struct {
 	touch     bool // the device has a digitiser; touch=0 plays one without (ADR 0082)
 }
 
+const virtualDeviceID = "virtual"
+
 // device builds the in-memory device a virtual display acts as. It has no MAC
 // and no state file: its cursor lives in the server's memory.
 func (o virtualOptions) device() *Device {
 	return &Device{
-		ID:        "virtual",
+		ID:        virtualDeviceID,
 		Type:      TypePaperboy,
 		Profile:   o.profile,
 		Plan:      o.plan,

@@ -1,8 +1,10 @@
 package paperboy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"net/url"
@@ -147,12 +149,12 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 	}
 	// The UI password is a secret like a plugin's, so ${VAR} works here too
 	// (ADR 0031, 0096).
-	if f.UI.Password != "" && expandSecrets {
-		v, err := expandValue(f.UI.Password)
+	if expandSecrets {
+		password, err := expandUIPassword(f.UI.Password)
 		if err != nil {
 			return nil, fmt.Errorf("%s: ui: password: %w", path, err)
 		}
-		c.UI.Password, _ = v.(string)
+		c.UI.Password = password
 	}
 	// Host names a browser uses to reach the UI (ADR 0136); the comparison
 	// ignores case and the port, so "Paperboy.Local:8090" works too.
@@ -230,13 +232,9 @@ func (c *Config) validateManifest() error {
 	if c.Timezone == nil {
 		c.Timezone = time.Local
 	}
-	hosts := make([]string, 0, len(c.UI.Hosts))
-	for _, host := range c.UI.Hosts {
-		h := hostOnly(host)
-		if h == "" || strings.ContainsAny(h, "/\\@?#") {
-			return fmt.Errorf("ui: hosts: %q is not a host name; give a name or an IP address without a scheme, port or path", host)
-		}
-		hosts = append(hosts, h)
+	hosts, err := normalizeUIHosts(c.UI.Hosts)
+	if err != nil {
+		return err
 	}
 	c.UI.Hosts = hosts
 	if c.Language == "" {
@@ -303,6 +301,124 @@ func (c *Config) validateManifest() error {
 // request can carry as JSON.
 func finiteNumber(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+// expandUIPassword replaces ${VAR} in ui.password (ADR 0096). An unset
+// variable is an error like any other secret (ADR 0049).
+func expandUIPassword(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	v, err := expandValue(raw)
+	if err != nil {
+		return "", err
+	}
+	password, _ := v.(string)
+	return password, nil
+}
+
+// normalizeUIHosts checks and normalizes ui.hosts (ADR 0136).
+func normalizeUIHosts(in []string) ([]string, error) {
+	hosts := make([]string, 0, len(in))
+	for _, host := range in {
+		h := hostOnly(host)
+		if h == "" || strings.ContainsAny(h, "/\\@?#") {
+			return nil, fmt.Errorf("ui: hosts: %q is not a host name; give a name or an IP address without a scheme, port or path", host)
+		}
+		hosts = append(hosts, h)
+	}
+	return hosts, nil
+}
+
+// uiFromManifest reads only the ui section of config/paperboy.yaml. It ignores
+// the rest of the manifest, so a broken display or device file still keeps the
+// configured password and host list (ADR 0253). ok is false when the section
+// cannot be read; the degraded UI then accepts loopback clients only.
+func uiFromManifest(path string) (UIConfig, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return UIConfig{}, false
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		return UIConfig{}, false
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return UIConfig{}, false
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+		return UIConfig{}, false
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return UIConfig{}, false
+	}
+	var uiNode *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		key := root.Content[i]
+		if key.Kind == yaml.ScalarNode && key.Value == "ui" {
+			if uiNode != nil {
+				return UIConfig{}, false
+			}
+			uiNode = root.Content[i+1]
+		}
+	}
+	if uiNode == nil {
+		return UIConfig{}, true
+	}
+	if uiNode.Kind == yaml.ScalarNode && uiNode.Tag == "!!null" {
+		return UIConfig{}, true
+	}
+	if uiNode.Kind != yaml.MappingNode {
+		return UIConfig{}, false
+	}
+	var password string
+	var hosts []string
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(uiNode.Content); i += 2 {
+		key := uiNode.Content[i]
+		value := uiNode.Content[i+1]
+		if key.Kind != yaml.ScalarNode || seen[key.Value] {
+			return UIConfig{}, false
+		}
+		seen[key.Value] = true
+		switch key.Value {
+		case "password":
+			if value.Kind == yaml.ScalarNode && value.Tag == "!!null" {
+				continue
+			}
+			if err := value.Decode(&password); err != nil {
+				return UIConfig{}, false
+			}
+		case "hosts":
+			if value.Kind == yaml.ScalarNode && value.Tag == "!!null" {
+				continue
+			}
+			if value.Kind != yaml.SequenceNode {
+				return UIConfig{}, false
+			}
+			for _, item := range value.Content {
+				var host string
+				if err := item.Decode(&host); err != nil {
+					return UIConfig{}, false
+				}
+				hosts = append(hosts, host)
+			}
+		default:
+			return UIConfig{}, false
+		}
+	}
+	hosts, err = normalizeUIHosts(hosts)
+	if err != nil {
+		return UIConfig{}, false
+	}
+	password, err = expandUIPassword(password)
+	if err != nil {
+		return UIConfig{}, false
+	}
+	return UIConfig{Password: password, Hosts: hosts}, true
 }
 
 // validateProfile checks one display type and fills its defaults; the loader

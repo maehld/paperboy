@@ -17,8 +17,10 @@ name: Firmware
 # phased out; the configurations stay in the tree and only lcd2004 is built.
 # A release build, a manual run and a release call build every enabled type.
 # Runs on firmware changes and as the builder for release.yml, which attaches
-# the bundle and factory zip to a release (ADR 0056). Only a release call signs
-# the own-family images with the OTA_SIGNING_KEY secret.
+# the bundle and factory zip to a release (ADR 0056). Only a release call runs
+# the separate signing job. It signs the own-family images with the
+# OTA_SIGNING_KEY secret in the protected firmware-signing environment, without
+# a checkout or repository build code (ADR 0234, 0255).
 
 on:
   push:
@@ -51,6 +53,10 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      OTA_SIGNING_KEY:
+        description: Ed25519 seed that signs the own-family OTA manifests
+        required: false
 
 permissions:
   contents: read
@@ -77,7 +83,7 @@ jobs:
       idf: ${{ steps.list.outputs.idf }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The diff needs the base commit.
           fetch-depth: 0
@@ -159,7 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Test the Ed25519 verification
         run: |
@@ -167,6 +173,13 @@ jobs:
             firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c \
             -o "$RUNNER_TEMP/test_ed25519"
           "$RUNNER_TEMP/test_ed25519"
+
+      - name: Test the device web UI auth helpers
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/web_auth.cpp firmware/idf/test/test_web_auth.c \
+            -o "$RUNNER_TEMP/test_web_auth"
+          "$RUNNER_TEMP/test_web_auth"
 
       - name: Test the OTA manifest rules
         run: |
@@ -220,12 +233,12 @@ jobs:
         hardware: ${{ fromJSON(needs.changes.outputs.hardware) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # The ESP32 platform and its toolchains dominate the build time and only
       # change with the ESPHome pin above.
       - name: Cache PlatformIO
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.platformio
           key: platformio-esphome-${{ env.ESPHOME_VERSION }}
@@ -237,13 +250,13 @@ jobs:
       # restore-keys an entry of another pin cannot shadow the pin.
       - name: Cache ESP-IDF
         id: cache-idf
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/esphome/idf
           key: esphome-idf-${{ env.ESPHOME_VERSION }}
 
       - name: Cache ESPHome packages
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/pip
           key: pip-esphome-${{ env.ESPHOME_VERSION }}
@@ -290,7 +303,7 @@ jobs:
           cp "$image" "$RUNNER_TEMP/dist/$HARDWARE-esphome-v$version.bin"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: firmware-image-${{ matrix.hardware }}
           path: ${{ runner.temp }}/dist/*.bin
@@ -305,10 +318,10 @@ jobs:
         board: ${{ fromJSON(needs.changes.outputs.idf) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ env.IDF_PYTHON_VERSION }}
 
@@ -316,7 +329,7 @@ jobs:
       # Python environment. The download cache under ~/.platformio/.cache is
       # not needed after installation (ADR 0235).
       - name: Cache PlatformIO
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.platformio/packages
@@ -388,64 +401,232 @@ jobs:
           "$GITHUB_WORKSPACE/scripts/build-idf-factory.sh" --no-build \
             -o "$RUNNER_TEMP/factory/$BOARD-idf-v$version-factory.bin" "$BOARD"
 
-      - name: Set up Go
-        if: inputs.release == true
-        uses: actions/setup-go@v6
+      - name: Upload unsigned artifact
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          go-version-file: server/go.mod
-          cache-dependency-path: |
-            server/go.mod
-            plugins/go.mod
-            sdk/go.mod
-
-      # Write the secret to a mode 0600 file outside the repository, sign the
-      # image and remove the file on every exit path (ADR 0234, 0235).
-      - name: Sign image
-        if: inputs.release == true
-        working-directory: firmware/idf
-        env:
-          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
-        run: |
-          if [ -z "${OTA_SIGNING_KEY:-}" ]; then
-            echo "::error::OTA_SIGNING_KEY secret is missing; a firmware release needs the signing key (ADR 0234)"
-            exit 1
-          fi
-          key="$RUNNER_TEMP/ota-signing-key"
-          umask 077
-          printf '%s' "$OTA_SIGNING_KEY" > "$key"
-          chmod 600 "$key"
-          trap 'rm -f "$key"' EXIT
-          "$GITHUB_WORKSPACE/scripts/sign-idf-firmware.sh" "$RUNNER_TEMP/dist" "$key"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: firmware-image-idf-${{ matrix.board }}
-          path: ${{ runner.temp }}/dist/*
+          name: firmware-unsigned-idf-${{ matrix.board }}
+          path: ${{ runner.temp }}/dist/*.bin
 
       - name: Upload factory image
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: firmware-factory-idf-${{ matrix.board }}
           path: ${{ runner.temp }}/factory/*-factory.bin
 
+  # Signing runs in a fresh job with no checkout and no repository build code
+  # (ADR 0255). It receives only the compiled images as artifacts, signs them
+  # with OpenSSL and uploads the signed images with their manifests. The job
+  # uses the protected environment and never exposes the secret to a build job.
+  sign:
+    needs: [changes, build-idf]
+    if: inputs.release == true && needs.changes.outputs.idf != '[]'
+    runs-on: ubuntu-latest
+    environment: firmware-signing
+    steps:
+      - name: Download unsigned images
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: firmware-unsigned-idf-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+
+      # Keep the secret in a mode 0600 temporary directory outside the
+      # repository and remove it on every exit path (ADR 0234, 0255).
+      - name: Sign images
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/ota-sign.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          python3 - "$RUNNER_TEMP/images" "$work" <<'PY'
+          import hashlib
+          import os
+          import re
+          import subprocess
+          import sys
+
+          def fail(message):
+              print(f"ota-sign: {message}", file=sys.stderr)
+              raise SystemExit(1)
+
+          key_hex = os.environ.get("OTA_SIGNING_KEY", "").strip()
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", key_hex):
+              fail("OTA_SIGNING_KEY secret is missing or not 64 hex characters; a firmware release needs the signing key (ADR 0234)")
+          seed = bytes.fromhex(key_hex)
+
+          images_dir = sys.argv[1]
+          work_dir = sys.argv[2]
+
+          # PKCS#8 Ed25519 private key DER: fixed prefix plus the 32-byte seed.
+          key_der_path = os.path.join(work_dir, "key.der")
+          key_pem_path = os.path.join(work_dir, "key.pem")
+          pub_der_path = os.path.join(work_dir, "pub.der")
+          pub_pem_path = os.path.join(work_dir, "pub.pem")
+          with open(key_der_path, "wb") as f:
+              f.write(bytes.fromhex("302e020100300506032b657004220420") + seed)
+          os.chmod(key_der_path, 0o600)
+          subprocess.run(
+              ["openssl", "pkey", "-inform", "DER", "-in", key_der_path, "-out", key_pem_path],
+              check=True, stdout=subprocess.DEVNULL,
+          )
+          os.chmod(key_pem_path, 0o600)
+          subprocess.run(
+              ["openssl", "pkey", "-in", key_pem_path, "-pubout", "-outform", "DER", "-out", pub_der_path],
+              check=True, stdout=subprocess.DEVNULL,
+          )
+          subprocess.run(
+              ["openssl", "pkey", "-in", key_pem_path, "-pubout", "-out", pub_pem_path],
+              check=True, stdout=subprocess.DEVNULL,
+          )
+          with open(pub_der_path, "rb") as f:
+              pub_der = f.read()
+          spki_prefix = bytes.fromhex("302a300506032b6570032100")
+          if len(pub_der) != len(spki_prefix) + 32 or not pub_der.startswith(spki_prefix):
+              fail("unexpected Ed25519 public key encoding")
+          key_id = hashlib.sha256(pub_der[-32:]).hexdigest()[:16]
+
+          def valid_ident(value):
+              return 0 < len(value) <= 40 and all(
+                  ("a" <= c <= "z") or ("0" <= c <= "9") or c == "-" for c in value
+              )
+
+          def valid_semver(value):
+              main, sep, pre = value.partition("-")
+              if not main:
+                  return False
+              for part in main.split("."):
+                  if not (1 <= len(part) <= 9 and all("0" <= c <= "9" for c in part)):
+                      return False
+              if sep:
+                  for ident in pre.split("."):
+                      if not (1 <= len(ident) <= 32 and all(
+                          ("0" <= c <= "9") or ("a" <= c <= "z") or ("A" <= c <= "Z") or c == "-"
+                          for c in ident
+                      )):
+                          return False
+              return True
+
+          def infer_image_name(name):
+              if not name.endswith(".bin"):
+                  return None
+              base = name[:-4]
+              for i in range(1, len(base)):
+                  if base[i] != "-":
+                      continue
+                  hardware = base[:i]
+                  if not valid_ident(hardware):
+                      continue
+                  rest = base[i + 1:]
+                  if not rest.startswith("idf-"):
+                      continue
+                  version = rest[4:]
+                  if version.startswith("v"):
+                      version = version[1:]
+                  if valid_semver(version):
+                      return hardware, version
+              return None
+
+          signed = 0
+          for name in sorted(os.listdir(images_dir)):
+              if not name.endswith(".bin") or "-idf-" not in name or name.endswith("-factory.bin"):
+                  continue
+              image_path = os.path.join(images_dir, name)
+              if not os.path.isfile(image_path):
+                  continue
+              parsed = infer_image_name(name)
+              if parsed is None:
+                  fail(f"{name}: expected an IDF image named <hardware>-idf-v<version>.bin")
+              hardware, version = parsed
+              with open(image_path, "rb") as f:
+                  sha256 = hashlib.sha256(f.read()).hexdigest()
+              canonical = (
+                  "paperboy-ota-v1\n"
+                  "schema: 1\n"
+                  f"hardware: {hardware}\n"
+                  "family: idf\n"
+                  f"version: {version}\n"
+                  f"sha256: {sha256}\n"
+                  f"key_id: {key_id}\n"
+              ).encode("ascii")
+              canonical_path = os.path.join(work_dir, "canonical")
+              sig_path = os.path.join(work_dir, "signature")
+              with open(canonical_path, "wb") as f:
+                  f.write(canonical)
+              result = subprocess.run(
+                  ["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key_pem_path,
+                   "-in", canonical_path, "-out", sig_path],
+                  capture_output=True, text=True,
+              )
+              if result.returncode != 0:
+                  fail(f"openssl sign failed: {result.stderr.strip()}")
+              with open(sig_path, "rb") as f:
+                  signature = f.read()
+              if len(signature) != 64:
+                  fail(f"{name}: expected a 64-byte Ed25519 signature, got {len(signature)} bytes")
+              verify = subprocess.run(
+                  ["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pub_pem_path, "-rawin",
+                   "-in", canonical_path, "-sigfile", sig_path],
+                  capture_output=True, text=True,
+              )
+              if verify.returncode != 0:
+                  fail(f"{name}: signed manifest does not verify: {verify.stderr.strip()}")
+              manifest_path = image_path + ".manifest"
+              tmp_path = manifest_path + ".tmp"
+              with open(tmp_path, "wb") as f:
+                  f.write(canonical)
+                  f.write(f"signature: {signature.hex()}\n".encode("ascii"))
+              os.chmod(tmp_path, 0o644)
+              os.replace(tmp_path, manifest_path)
+              print(f"signed {name} (hardware={hardware} version={version} key_id={key_id} sha256={sha256})")
+              signed += 1
+
+          if signed == 0:
+              fail("no own-family images found to sign")
+          PY
+
+      - name: Upload signed images
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: firmware-signed-idf
+          path: ${{ runner.temp }}/images/*
+
   bundle:
-    needs: [changes, build, build-idf]
+    needs: [changes, build, build-idf, sign]
     if: >
       always() && !cancelled() &&
       needs.changes.result == 'success' &&
       needs.build.result != 'failure' &&
       needs.build-idf.result != 'failure' &&
-      (needs.build.result == 'success' || needs.build-idf.result == 'success')
+      needs.sign.result != 'failure' &&
+      (needs.build.result == 'success' || needs.build-idf.result == 'success') &&
+      (inputs.release != true || needs.sign.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - name: Download images
-        uses: actions/download-artifact@v5
+      - name: Download ESPHome images
+        if: needs.changes.outputs.hardware != '[]'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           # The images of this workflow only; release.yml loads paperboy-*.
           pattern: firmware-image-*
           path: images
           merge-multiple: true
+
+      - name: Download unsigned IDF images
+        if: inputs.release != true && needs.changes.outputs.idf != '[]'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: firmware-unsigned-idf-*
+          path: images
+          merge-multiple: true
+
+      - name: Download signed IDF images
+        if: inputs.release == true && needs.changes.outputs.idf != '[]'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: firmware-signed-idf
+          path: images
 
       - name: Bundle
         env:
@@ -489,7 +670,7 @@ jobs:
           unzip -l "$RUNNER_TEMP/dist/paperboy-firmware.zip"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: paperboy-firmware-bundle
           path: ${{ runner.temp }}/dist/*.zip
@@ -504,7 +685,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download factory images
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           pattern: firmware-factory-*
           path: factory-images
@@ -537,7 +718,7 @@ jobs:
       # The paperboy-* name picks the factory zip into release.yml, which
       # attaches it beside the OTA bundle (ADR 0237).
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: paperboy-factory-firmware
           path: ${{ runner.temp }}/dist/paperboy-factory-firmware.zip

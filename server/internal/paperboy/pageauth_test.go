@@ -23,6 +23,7 @@ func keyServer(t *testing.T, password string) *Server {
 		Devices: []Device{
 			{ID: "test", MAC: "aa:bb:cc:dd:ee:01", Profile: "small", Refresh: Duration(10 * time.Minute)},
 			{ID: "zwei", MAC: "aa:bb:cc:dd:ee:02", Profile: "other", Refresh: Duration(10 * time.Minute)},
+			{ID: "drei", MAC: "aa:bb:cc:dd:ee:03", Profile: "small", Refresh: Duration(10 * time.Minute)},
 		},
 		UI: UIConfig{Password: password}}
 	if err := cfg.validate(); err != nil {
@@ -48,17 +49,27 @@ func registerKey(t *testing.T, s *Server, mac string) string {
 	return out.Key
 }
 
-// storeTestPage registers a rendered page for a display type.
+// storeTestPage registers a rendered page of a display type.
 func storeTestPage(s *Server, profile, name string) *renderedPage {
+	return storeTestPageFor(s, profile, name, "")
+}
+
+// storeTestPageFor registers a rendered page; a non-empty device makes it a
+// device-scoped render (ADR 0115). The pixels depend on the identity, so
+// different pages and types get different hashes.
+func storeTestPageFor(s *Server, profile, name, device string) *renderedPage {
 	img := image.NewPaletted(image.Rect(0, 0, 20, 10), color.Palette{color.Gray{0}, color.Gray{255}})
+	seed := hashBytes([]byte(profile + "/" + name + "/" + device))
 	for i := range img.Pix {
-		img.Pix[i] = uint8(i % 2)
+		img.Pix[i] = uint8((int(seed[i%len(seed)]) + i) % 2)
 	}
 	data := encodePNG(img)
-	rp := &renderedPage{data: data, hash: hashBytes(data), pix: img.Pix, rect: img.Rect}
-	s.mu.Lock()
-	s.rendered[profile+"/"+name] = rp
-	s.mu.Unlock()
+	rp := &renderedPage{data: data, hash: hashBytes(data), profile: profile, page: name, device: device,
+		pix: img.Pix, rect: img.Rect}
+	if device != "" {
+		rp.key = profile + "/" + name + "/" + device
+	}
+	s.storePage(profile, name, rp)
 	return rp
 }
 
@@ -106,6 +117,44 @@ func TestPageDownloadsNeedTheDeviceKey(t *testing.T) {
 	rec := imageRequest(t, s, "", "/pages/small/eins/"+rp.hash+".png?format=qoi")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("qoi without a key: %d", rec.Code)
+	}
+}
+
+// TestPageDownloadMatchesDisplayTypePageAndDevice refuses a known hash when
+// the render belongs to another display type, page or device (ADR 0097, 0115).
+func TestPageDownloadMatchesDisplayTypePageAndDevice(t *testing.T) {
+	s := keyServer(t, "")
+	small := registerKey(t, s, "aa:bb:cc:dd:ee:01")
+	other := registerKey(t, s, "aa:bb:cc:dd:ee:02")
+	drei := registerKey(t, s, "aa:bb:cc:dd:ee:03")
+	eins := storeTestPage(s, "small", "eins")
+	zwei := storeTestPage(s, "small", "zwei")
+	foreign := storeTestPage(s, "other", "eins")
+	ownScoped := storeTestPageFor(s, "small", "scoped", "test")
+	otherScoped := storeTestPageFor(s, "small", "scoped", "drei")
+	virtualScoped := storeTestPageFor(s, "small", "scoped", virtualDeviceID)
+
+	for _, c := range []struct {
+		name, key, path string
+		want            int
+	}{
+		{"own shared page", small, "/pages/small/eins/" + eins.hash + ".png", http.StatusOK},
+		{"hash of another display type on own path", small, "/pages/small/eins/" + foreign.hash + ".png", http.StatusNotFound},
+		{"hash of another page", small, "/pages/small/eins/" + zwei.hash + ".png", http.StatusNotFound},
+		{"another page path with own hash", small, "/pages/small/zwei/" + eins.hash + ".png", http.StatusNotFound},
+		{"own device-scoped render", small, "/pages/small/scoped/" + ownScoped.hash + ".png", http.StatusOK},
+		{"device-scoped render of another device", drei, "/pages/small/scoped/" + ownScoped.hash + ".png", http.StatusNotFound},
+		{"other device-only render", small, "/pages/small/scoped/" + otherScoped.hash + ".png", http.StatusNotFound},
+		{"virtual render on the device route", small, "/pages/small/scoped/" + virtualScoped.hash + ".png", http.StatusNotFound},
+		{"other type asks for its own page", other, "/pages/other/eins/" + foreign.hash + ".png", http.StatusOK},
+		{"other type asks for small page", other, "/pages/small/eins/" + eins.hash + ".png", http.StatusForbidden},
+		{"virtual display reads its scoped render", "", "/ui/virtual/pages/small/scoped/" + virtualScoped.hash + ".png", http.StatusOK},
+		{"virtual display asks for a real device render", "", "/ui/virtual/pages/small/scoped/" + ownScoped.hash + ".png", http.StatusNotFound},
+	} {
+		rec := imageRequest(t, s, c.key, c.path)
+		if rec.Code != c.want {
+			t.Errorf("%s: %d, want %d (%s)", c.name, rec.Code, c.want, rec.Body)
+		}
 	}
 }
 

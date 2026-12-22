@@ -155,11 +155,14 @@ func run() error {
 	// The operator UI edits pages and plans and shows the instance's content
 	// (ADR 0096). Without a password it is open to everyone who reaches this
 	// address, which is fine on loopback and worth a warning anywhere else.
-	if cfg.UI.Password == "" && !isLoopback(listener.Addr()) {
+	if cfg.UI.LoopbackOnly {
+		slog.Warn("the ui section of paperboy.yaml cannot be read; the operator UI accepts loopback clients only (ADR 0253)")
+	}
+	if cfg.UI.Password == "" && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
 		slog.Warn("the operator UI has no password: every page, plan and device is open to anyone who can reach this address; set ui.password in paperboy.yaml",
 			"listen", listener.Addr().String())
 	}
-	if len(cfg.UI.Hosts) == 0 && !isLoopback(listener.Addr()) {
+	if len(cfg.UI.Hosts) == 0 && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
 		slog.Warn("the operator UI accepts every Host header: a web page can reach it through DNS rebinding; set ui.hosts in paperboy.yaml",
 			"listen", listener.Addr().String())
 	}

@@ -592,6 +592,15 @@ void draw_setup_title(uint8_t *buf, const std::string &text) {
   draw_font_text(buf, pb_font_setup_title, ui_px(40), setup_title_baseline(), text);
 }
 
+void draw_setup_web_code(uint8_t *buf, const std::string &web_code) {
+  if (web_code.empty()) {
+    return;
+  }
+  const std::string label = "WEB CODE " + web_code;
+  draw_font_right(buf, pb_font_setup_footer, BOARD_WIDTH - ui_px(40), setup_title_baseline(), label,
+                  std::max(1, ui_px(1)), screen_level(85));
+}
+
 void draw_setup_label(uint8_t *buf, int x, int baseline, const std::string &text) {
   draw_font_text(buf, pb_font_setup_label, x, baseline, text, std::max(1, ui_px(1)),
                  screen_level(85));
@@ -630,12 +639,13 @@ void draw_setup_footer(uint8_t *buf, const std::string &hint, const std::string 
 }
 
 void draw_setup_wifi(uint8_t *buf, const std::string &hotspot, const std::string &address,
-                     const std::string &mac, bool slow) {
+                     const std::string &web_code, const std::string &mac, bool slow) {
   const int margin = ui_px(40);
   const int right = BOARD_WIDTH - margin;
   const int extra = setup_extra();
   draw_setup_header(buf);
   draw_setup_title(buf, "Connect Wi-Fi");
+  draw_setup_web_code(buf, web_code);
   const int r1 = extra * 22 / 100;
   draw_setup_badge(buf, ui_px(56), ui_px(193) + r1, "1");
   draw_setup_label(buf, ui_px(92), ui_px(198) + r1, "JOIN THIS WI-FI NETWORK");
@@ -652,13 +662,14 @@ void draw_setup_wifi(uint8_t *buf, const std::string &hotspot, const std::string
 }
 
 void draw_setup_url(uint8_t *buf, const std::string &address, const std::string &ssid,
-                    const std::string &mac, bool slow) {
+                    const std::string &web_code, const std::string &mac, bool slow) {
   const int margin = ui_px(40);
   const int right = BOARD_WIDTH - margin;
   const int extra = setup_extra();
   const int off = extra * 18 / 100;
   draw_setup_header(buf);
   draw_setup_title(buf, "Set Paperboy address");
+  draw_setup_web_code(buf, web_code);
   draw_setup_label(buf, margin, ui_px(202) + off, "OPEN THIS ADDRESS IN YOUR BROWSER");
   draw_setup_card(buf, margin, ui_px(220) + off, right, ui_px(318) + off, ui_px(14),
                   pb_font_setup_address, address, ui_px(32),
@@ -672,13 +683,15 @@ void draw_setup_url(uint8_t *buf, const std::string &address, const std::string 
   draw_setup_footer(buf, "DEVICE WEB UI", mac, slow);
 }
 
-void draw_setup_pairing(uint8_t *buf, const std::string &code, const std::string &mac, bool slow) {
+void draw_setup_pairing(uint8_t *buf, const std::string &code, const std::string &web_code,
+                        const std::string &mac, bool slow) {
   const int margin = ui_px(40);
   const int right = BOARD_WIDTH - margin;
   const int extra = setup_extra();
   const int off = extra * 18 / 100;
   draw_setup_header(buf);
   draw_setup_title(buf, "Pair this display");
+  draw_setup_web_code(buf, web_code);
   draw_setup_label(buf, margin, ui_px(198) + off, "ENTER THIS CODE IN PAPERBOY");
   draw_setup_card(buf, margin, ui_px(216) + off, right, ui_px(358) + off, ui_px(16),
                   pb_font_setup_code, code, -1,
@@ -1002,31 +1015,32 @@ bool display_show_setup(const std::string &text) {
 }
 
 bool display_show_setup_wifi(const std::string &hotspot, const std::string &address,
-                             const std::string &mac, bool slow) {
+                             const std::string &web_code, const std::string &mac, bool slow) {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  draw_setup_wifi(g_work_buf, hotspot, address, mac, slow);
+  draw_setup_wifi(g_work_buf, hotspot, address, web_code, mac, slow);
   return paint_status_screen();
 }
 
 bool display_show_setup_url(const std::string &address, const std::string &ssid,
-                            const std::string &mac, bool slow) {
+                            const std::string &web_code, const std::string &mac, bool slow) {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  draw_setup_url(g_work_buf, address, ssid, mac, slow);
+  draw_setup_url(g_work_buf, address, ssid, web_code, mac, slow);
   return paint_status_screen();
 }
 
-bool display_show_setup_pairing(const std::string &code, const std::string &mac, bool slow) {
+bool display_show_setup_pairing(const std::string &code, const std::string &web_code,
+                                const std::string &mac, bool slow) {
   if (!display_ready() || g_work_buf == nullptr) {
     return false;
   }
   fill_page(g_work_buf, BOARD_WHITE_LEVEL);
-  draw_setup_pairing(g_work_buf, code, mac, slow);
+  draw_setup_pairing(g_work_buf, code, web_code, mac, slow);
   return paint_status_screen();
 }
 

@@ -134,7 +134,7 @@ func TestRenderedImageAsQOI(t *testing.T) {
 		img.Pix[i] = 3
 	}
 	data := encodePNG(img)
-	s.rendered["small/eins"] = &renderedPage{data: data, hash: hashBytes(data)}
+	s.rendered["small/eins"] = &renderedPage{data: data, hash: hashBytes(data), profile: "small", page: "eins"}
 	planDevice(t, s) // the download needs a device key (ADR 0097)
 
 	rec := fetchImage(t, s, "/pages/small/eins/"+hashBytes(data)+".png?format=qoi")
@@ -387,7 +387,7 @@ func TestWorstPageOverHTTP(t *testing.T) {
 	s, _ := testServer(t)
 	img := alternatingPage(800, 480)
 	data := encodePNG(img)
-	s.rendered["small/gross"] = &renderedPage{data: data, hash: hashBytes(data)}
+	s.rendered["small/gross"] = &renderedPage{data: data, hash: hashBytes(data), profile: "small", page: "gross"}
 	planDevice(t, s) // the download needs a device key (ADR 0097)
 
 	rec := fetchImage(t, s, "/pages/small/gross/"+hashBytes(data)+".png?format=qoi")

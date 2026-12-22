@@ -8,10 +8,12 @@
 
 #include <driver/uart.h>
 #include <esp_log.h>
+#include <esp_random.h>
 #include <nvs.h>
 
 #include "improv.h"
 #include "proto.h"
+#include "web_auth.h"
 #include "wifi_credentials.h"
 
 namespace {
@@ -90,6 +92,21 @@ bool nvs_write(const char *key, const std::string &value) {
   return true;
 }
 
+std::string make_web_code() {
+  uint8_t bytes[PB_WEB_ADMIN_CODE_LEN] = {};
+  size_t pos = 0;
+  while (pos < sizeof(bytes)) {
+    uint32_t word = esp_random();
+    for (size_t i = 0; i < 4 && pos < sizeof(bytes); i++) {
+      bytes[pos++] = static_cast<uint8_t>(word & 0xFFU);
+      word >>= 8;
+    }
+  }
+  char out[PB_WEB_ADMIN_CODE_LEN + 1] = {};
+  pb_web_admin_code_format(bytes, out);
+  return std::string(out);
+}
+
 // Reads one Wi-Fi argument: a quoted string may contain spaces; an unquoted
 // value ends at the next whitespace.
 bool read_wifi_token(const std::string &s, size_t &pos, std::string &out) {
@@ -142,6 +159,7 @@ void print_show() {
   printf("wifi_password: %s\n", p.wifi_pass.c_str());
   printf("url: %s\n", p.url.c_str());
   printf("key: %s\n", p.key.empty() ? "(none)" : p.key.c_str());
+  printf("web_code: %s\n", p.web_code.empty() ? "(none)" : p.web_code.c_str());
   fflush(stdout);
 }
 
@@ -256,6 +274,14 @@ void provision_init() {
   nvs_read("wifi_pass", loaded.wifi_pass);
   nvs_read("url", loaded.url);
   nvs_read("key", loaded.key);
+  nvs_read("web_code", loaded.web_code);
+  if (loaded.web_code.empty()) {
+    // The device web UI writes need a persistent local credential (ADR 0254).
+    loaded.web_code = make_web_code();
+    if (!nvs_write("web_code", loaded.web_code)) {
+      ESP_LOGW(TAG, "saving web_code failed");
+    }
+  }
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
     g_prov = loaded;
@@ -312,6 +338,15 @@ bool provision_set_url(const std::string &url, bool notify) {
   g_last_activity_ms.store(pb_millis());
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
+    const bool url_changed = pb_web_url_changed(g_prov.url.c_str(), url.c_str());
+    if (url_changed && !g_prov.key.empty()) {
+      // A key belongs to the Paperboy that issued it (ADR 0254). Drop it before
+      // the new URL can send it to another host; registration gets it back.
+      if (!nvs_write("key", "")) {
+        return false;
+      }
+      g_prov.key.clear();
+    }
     if (!nvs_write("url", url)) {
       return false;
     }

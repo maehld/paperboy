@@ -43,6 +43,21 @@ func call(t *testing.T, s *Server, path string, headers map[string]string) map[s
 	return out
 }
 
+// callLocal is call from this machine, the only client that a degraded UI
+// without a readable ui section serves (ADR 0253).
+func callLocal(t *testing.T, s *Server, path string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%s: %v (%s)", path, err, rec.Body)
+	}
+	return out
+}
+
 func TestDeviceFlow(t *testing.T) {
 	s, now := testServer(t)
 	if rec := register(t, s, `{"mac":"11:22:33:44:55:66","hardware":"sticky"}`); rec.Code != http.StatusForbidden {
