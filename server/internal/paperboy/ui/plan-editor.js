@@ -43,7 +43,7 @@
     if (!warnings.length) return;
     for (const text of warnings) {
       const line = document.createElement('p');
-      line.textContent = text + ' — the next save writes the new key.';
+      line.textContent = text;
       note.appendChild(line);
     }
   }
@@ -285,12 +285,12 @@
     const box = el('pages');
     box.innerHTML = '';
     if (state.readOnly || !state.plan) {
-      box.innerHTML = '<p class="hint">The file does not read as a plan; fix it by hand and reload.</p>';
+      box.innerHTML = '<p class="hint">The file does not read as a plan.</p>';
       renderAddPage();
       return;
     }
     if (!state.plan.pages.length) {
-      box.innerHTML = '<p class="hint">No pages yet; a plan needs at least one visible page.</p>';
+      box.innerHTML = '<p class="hint">No pages yet.</p>';
     }
     state.plan.pages.forEach((entry, i) => box.appendChild(pageRow(entry, i)));
     renderAddPage();
@@ -542,11 +542,11 @@
     const box = el('window-list');
     box.innerHTML = '';
     if (state.readOnly || !state.plan) {
-      box.innerHTML = '<p class="hint">The file does not read as a plan; fix it by hand and reload.</p>';
+      box.innerHTML = '<p class="hint">The file does not read as a plan.</p>';
       return;
     }
     if (!state.plan.windows.length) {
-      box.innerHTML = '<p class="hint">No window; every page stays in the rotation.</p>';
+      box.innerHTML = '<p class="hint">No windows.</p>';
     }
     state.plan.windows.forEach((w, i) => box.appendChild(windowDefinitionRow(w, i)));
   }
@@ -657,7 +657,7 @@
     const box = el('refresh-windows-list');
     box.innerHTML = '';
     if (!state.plan.refresh.windows.length) {
-      box.innerHTML = '<p class="hint">No window; the default applies all day.</p>';
+      box.innerHTML = '<p class="hint">No refresh windows.</p>';
     }
     state.plan.refresh.windows.forEach((w, i) => box.appendChild(windowRow(w, i)));
     renderWarnings();
@@ -781,11 +781,11 @@
     box.innerHTML = '';
     triggerNodes = [];
     if (state.readOnly || !state.plan) {
-      box.innerHTML = '<p class="hint">The file does not read as a plan; fix it by hand and reload.</p>';
+      box.innerHTML = '<p class="hint">The file does not read as a plan.</p>';
       return;
     }
     if (!state.plan.triggers.length) {
-      box.innerHTML = '<p class="hint">No triggers; the device only cycles through its pages.</p>';
+      box.innerHTML = '<p class="hint">No triggers.</p>';
     }
     state.plan.triggers.forEach((trigger, i) => box.appendChild(triggerCard(trigger, i)));
     renderWarnings();
@@ -1324,7 +1324,7 @@
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
-      setStatus('a new plan; add its pages, then Save writes plans/' + state.name + '.yaml', '');
+      setStatus('new plan', '');
       renderAll();
       return;
     }

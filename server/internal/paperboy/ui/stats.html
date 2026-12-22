@@ -47,7 +47,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
   <dl>
     {{range .Paperboy}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}
   </dl>
-  <p class="hint">CPU percentages compare with the previous view of this page, so they say what the process used since then.</p>
 </section>
 
 <section class="card">
@@ -60,7 +59,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
     </select>
     <button type="submit">Apply</button>
   </form>
-  <p class="hint">Debug logs every widget cache event, every page render and the timing breakdown of each sync.</p>
 </section>
 
 <section class="card">
@@ -93,7 +91,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
   {{else}}
   <p class="empty">No plugins configured.</p>
   {{end}}
-  <p class="hint">Answer is how long the plugin took, wait is how long a request waited for another request of the same plugin. Memory and CPU come from the operating system; they stay empty where it does not report them.</p>
 </section>
 
 <section class="card">
@@ -116,7 +113,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
   {{else}}
   <p class="empty">No plugin is configured.</p>
   {{end}}
-  <p class="hint">Open files, connections, disk traffic and the exit state come from the operating system. Connections name the peer, not the traffic. Windows does not report them yet.</p>
 </section>
 
 <section class="card">
@@ -151,7 +147,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
   {{else}}
   <p class="empty">Nothing measured yet.</p>
   {{end}}
-  <p class="hint">Percentiles come from the last 256 samples of an operation, so old outliers fade out.</p>
 </section>
 
 <section class="card">
@@ -166,7 +161,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
   {{else}}
   <p class="empty">No device has synced since the start.</p>
   {{end}}
-  <p class="hint">A sync is one wake of a device, a poll is the text display asking for its lines every second.</p>
 </section>
 </div>
 {{template "chrome-end"}}</body>

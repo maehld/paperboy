@@ -133,8 +133,7 @@
     option(mono, 'otp', 'panel OTP waveform');
 
     el('refresh').placeholder = 'default ' + (state.defaults.refresh || '5m');
-    el('refresh-note').textContent =
-      'Default: ' + (state.defaults.refresh || '5m') + '; a plan refresh window may override it.';
+    el('refresh-note').textContent = 'Default: ' + (state.defaults.refresh || '5m');
   }
 
   // fillFirmware offers the newest image, hold and the versions on disk. A
@@ -452,7 +451,6 @@
     const code = await pbAsk.text({
       title: 'Pair the display',
       label: 'Code on the display ' + p.mac,
-      hint: 'The display shows it while it waits for its key.',
       ok: 'Pair',
     });
     if (!code) return;

@@ -349,7 +349,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     check(!!slot, "the board offers no free cell while a widget waits");
     if (slot) slot.click();
     check(Array.from(window.document.querySelectorAll("#board .cell")).some((cell) => cell.textContent.includes("demo/clock")), "the board does not show the placed widget");
-    check(window.document.getElementById("status-bar-note").textContent.includes("display type e1001"), "the status bar note does not name the display type");
+    check(window.document.getElementById("status-bar-note").textContent.includes("e1001"), "the status bar note does not name the display type");
     check(window.document.getElementById("show-status-bar").checked, "the show-status-bar switch ignores the page");
     check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the status bar height");
     for (const failure of failures) problems.push(failure);
@@ -826,14 +826,13 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   check(!window.document.getElementById("status-bar-humidity").checked, "the editor invents a humidity switch value");
   check(window.document.getElementById("status-bar-clock").value === "time", "the editor does not show the clock choice");
   check(!window.document.getElementById("status-bar-battery").checked, "the editor invents a battery switch value");
-  check(window.document.getElementById("status-bar-hint").textContent.includes("saved size"), "the status bar hint does not name the preview basis");
   const img = window.document.getElementById("status-bar-preview-img");
   check(!img.hidden && img.src === "blob:status-bar", "the status bar has no preview image");
   check(previews > 0, "the display editor never asks for a status bar preview");
   const scaleInput = window.document.getElementById("text-scale");
   const note = window.document.getElementById("text-scale-note");
   check(scaleInput.value === "100", "the editor does not show the default text_scale: " + scaleInput.value);
-  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar is 24 px"),
+  check(note.textContent.includes("Base text 16 px") && note.textContent.includes("status bar 24 px"),
     "the text scale note does not name the base text and the bar: " + note.textContent);
   const textDialog = window.document.getElementById("text-scale-dialog");
   const textValue = window.document.getElementById("text-scale-value");
@@ -942,7 +941,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   const rejected = saves;
   scaleInput.value = "1001";
   scaleInput.dispatchEvent(new window.Event("input"));
-  check(note.classList.contains("warn") && note.textContent.includes("at most 10"),
+  check(note.classList.contains("warn") && note.textContent.includes("max 10"),
     "a text_scale above 10 does not warn: " + note.textContent);
   window.document.getElementById("save").click();
   await sleep(30);

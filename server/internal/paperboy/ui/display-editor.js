@@ -139,9 +139,6 @@
     el('height-label').firstChild.textContent = text ? 'rows ' : 'height, px ';
     el('width').max = text ? 80 : 4096;
     el('height').max = text ? 24 : 4096;
-    el('size-note').textContent = text
-      ? 'A text display grid of at most 80 columns × 24 rows.'
-      : 'The page in pixels, as Paperboy composes it; rotation maps it onto the panel.';
     updatePPI();
     updateGrid();
     renderStatusBar();
@@ -156,9 +153,9 @@
     const ppi = Number(state.display.ppi);
     el('ppi-note').textContent =
       ppi >= 20 && ppi <= 1000 && w > 0 && h > 0
-        ? 'Physical size: ' + (w / ppi * 25.4).toFixed(1) + ' × ' + (h / ppi * 25.4).toFixed(1) + ' mm, diagonal ' +
-          (Math.hypot(w, h) / ppi).toFixed(2) + ' in. ppi = pixels × 25.4 / mm.'
-        : 'Pixels per inch of the active area, 20–1000: ppi = pixels × 25.4 / mm.';
+        ? 'Physical size: ' + (w / ppi * 25.4).toFixed(1) + ' × ' + (h / ppi * 25.4).toFixed(1) + ' mm · diagonal ' +
+          (Math.hypot(w, h) / ppi).toFixed(2) + ' in'
+        : '';
     updateTextScale(false);
   }
 
@@ -206,16 +203,16 @@
     const cap = 0.12 * h;
     const barBase = Number(d.status_bar && d.status_bar.height) || 24;
     const inRange = scale >= minTextScale && scale <= maxTextScale;
-    let text = 'Base text ' + round1(base) + ' px; the status bar is ' + Math.round(barBase * scale) + ' px.';
+    let text = 'Base text ' + round1(base) + ' px · status bar ' + Math.round(barBase * scale) + ' px';
     if (h > 0 && base > cap) {
-      text += ' The 12 % cap limits the base text to ' + round1(cap) + ' px.';
+      text += ' · cap ' + round1(cap) + ' px';
     }
     const suggestion = suggestedScale();
     if (suggestion > 0) {
-      text += ' ppi / 72 suggests ' + Math.round(suggestion * 100) + ' %.';
+      text += ' · suggested ' + Math.round(suggestion * 100) + ' %';
     }
-    if (scale < minTextScale) text += ' text_scale must be at least ' + minTextScale + '.';
-    if (scale > maxTextScale) text += ' text_scale must be at most ' + maxTextScale + '.';
+    if (scale < minTextScale) text += ' · min ' + minTextScale;
+    if (scale > maxTextScale) text += ' · max ' + maxTextScale;
     note.className = 'hint image-only' + (inRange && (h <= 0 || base <= cap) ? '' : ' warn');
     note.textContent = text;
   }
@@ -298,7 +295,7 @@
     const h = Number(d.size[1]);
     const s = suggestedGrid(w, h);
     if (d.kind === 'text' || !s) {
-      note.textContent = d.kind === 'text' ? '' : 'Enter the size to see a grid.';
+      note.textContent = '';
       use.hidden = true;
       return;
     }
@@ -312,7 +309,7 @@
       cells = 'Cells ' + Math.round(w / cols) + ' × ' + Math.round(h / rows) + ' px' +
         (dev > 1 ? ', ' + dev + ' % ' + (w / cols > h / rows ? 'wider' : 'taller') : ', square') + '. ';
     }
-    note.textContent = cells + square + ' Empty keeps 6 × 8.';
+    note.textContent = cells + square;
     use.hidden = cols === s.cols && rows === s.rows;
     use.textContent = 'use ' + s.cols + ' × ' + s.rows;
   }
@@ -354,7 +351,7 @@
     const ppi = measuredPPI();
     el('ppi-result').textContent = ppi > 0
       ? 'ppi ' + round1(ppi) + (ppi >= 20 && ppi <= 1000 ? '.' : ', outside 20–1000.')
-      : 'Enter the measurement of the panel.';
+      : '';
   }
 
   function openPPI() {
@@ -523,9 +520,6 @@
     el('status-bar-humidity').checked = !!(h && h.humidity);
     el('status-bar-battery').checked = !!(h && h.battery);
     el('status-bar-clock').value = h ? (h.clock || 'time') : 'time';
-    el('status-bar-hint').textContent = text
-      ? ''
-      : 'A page hides the bar with status_bar: false. The preview uses the saved size, text scale and gray levels.';
     schedulePreview();
   }
 

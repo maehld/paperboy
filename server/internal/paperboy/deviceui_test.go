@@ -155,7 +155,7 @@ func TestDeviceEditorHistory(t *testing.T) {
 		{Day: "2026-10-16", Percent: &percent},
 	}
 	body = request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
-	if !strings.Contains(body, "<summary>One year</summary>") || !strings.Contains(body, "Daily averages.") {
+	if !strings.Contains(body, "<summary>One year</summary>") {
 		t.Fatalf("the year chart is missing:\n%s", body)
 	}
 }

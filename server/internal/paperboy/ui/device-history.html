@@ -10,7 +10,6 @@
     <polyline class="line" points="{{range .Battery.Points}}{{.X}},{{.Y}} {{end}}"></polyline>
   </svg>
   <div class="axis"><span>{{.Battery.Start}}</span><span>{{.Battery.End}}</span></div>
-  <p class="hint">One sample per hour. A charge appears as a jump.</p>
   {{else}}
   <p class="hint">{{.BatteryNote}}</p>
   {{end}}
@@ -23,7 +22,6 @@
       <polyline class="line" points="{{range .Year.Points}}{{.X}},{{.Y}} {{end}}"></polyline>
     </svg>
     <div class="axis"><span>{{.Year.Start}}</span><span>{{.Year.End}}</span></div>
-    <p class="hint">Daily averages.</p>
   </details>
   {{end}}
   <h4>Activity, last 30 days</h4>
@@ -40,7 +38,6 @@
       <thead><tr><th>Day</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
       <tbody>{{range .Days}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
     </table>
-    <p class="hint">A redraw counts when the served page differs from the one the device shows.</p>
     {{end}}
     {{if .Months}}
     <h4>Condensed months</h4>
@@ -48,7 +45,6 @@
       <thead><tr><th>Month</th><th class="num">Wakes</th><th class="num">Redraws</th><th>Reasons</th></tr></thead>
       <tbody>{{range .Months}}<tr><td>{{.Period}}</td><td class="num">{{.Wakes}}</td><td class="num">{{.Redraws}}</td><td class="reasons">{{.Reasons}}</td></tr>{{end}}</tbody>
     </table>
-    <p class="hint">Days older than 30 days, summed per month.</p>
     {{end}}
   </details>
   {{else}}

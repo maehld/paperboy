@@ -227,7 +227,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       </div>{{end}}
     </section>{{else}}<section class="panel serves">
       <h3>Variants</h3>
-      {{if .NoPage}}<p class="hint">{{if .Orphan}}This page has no page file yet. Assign one in the pages list.{{else}}This page has no file yet; the first save writes it.{{end}}</p>{{else}}<table>
+      {{if .NoPage}}<p class="hint">{{if .Orphan}}This page has no page file yet.{{else}}This page has no file yet; the first save writes it.{{end}}</p>{{else}}<table>
         <thead><tr><th>Type</th><th>Kind</th><th>File</th></tr></thead>
         <tbody>
           {{range .Serves}}
@@ -293,7 +293,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     <h3>Create variant</h3>
     <label>Display type <select name="display">{{range .CreateTypes}}<option value="{{.Name}}" data-label="{{.Label}}"{{if .Served}} title="served by {{.Served}}"{{end}}{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <label>File <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.CreateLabel}}" title="lower case letters, digits and -"></label>
-    <p class="hint">{{if .CreateOK}}The variant starts from the display type: its kind and character grid come from it, never from the open file. The page names the new file and sends the type to it.{{else}}Create the page file first; the page owns its variants.{{end}}</p>
+    {{if not .CreateOK}}<p class="hint">Create the page file first.</p>{{end}}
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit"{{if not .CreateOK}} disabled{{end}}>Create</button></div>
   </form>
 </dialog>{{end}}
@@ -301,7 +301,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   <form data-rename-variant>
     <h3>Rename variant</h3>
     <label>New label <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.File}}" title="lower case letters, digits and -"></label>
-    <p class="hint">The file moves and the page rewrites every entry that names <code>{{.File}}</code>. Its display types stay the same.</p>
     <p class="error" data-error hidden></p>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Rename</button></div>
   </form>
@@ -310,10 +309,9 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   <form data-reassign>
     <h3>Reassign variant</h3>
     {{if .ReassignPages}}<label>Page <select name="page">{{range .ReassignPages}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
-    <p class="hint">The file moves to that page and its entries go with it. Display types it serves leave this page.</p>
     <p class="error" data-error hidden></p>
     <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Reassign</button></div>
-    {{else}}<p class="hint">No other page has a page file yet; create one with New page first.</p>
+    {{else}}<p class="hint">No other page has a page file yet.</p>
     <div class="dialog-actions"><button type="button" data-close>Close</button></div>{{end}}
   </form>
 </dialog>{{end}}
