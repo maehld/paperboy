@@ -227,3 +227,109 @@ func TestPairingInDeviceEditor(t *testing.T) {
 		t.Fatalf("pairing again: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestRegisterChallengeWritesNoIdentity: a configured display that still
+// waits for pairing gets no hardware or contact fields in its state.
+func TestRegisterChallengeWritesNoIdentity(t *testing.T) {
+	s, _ := testServer(t)
+	const mac = "aa:bb:cc:dd:ee:01"
+	rec := registerFrom(t, s, "198.51.100.7:4321",
+		`{"mac":"`+mac+`","hardware":"e1003","firmware":"9.9.9","family":"idf","power":"mains","touch":true}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("register before pairing: %d %s", rec.Code, rec.Body)
+	}
+	code, _ := readChallenge(t, rec.Body.Bytes())
+	if code == "" {
+		t.Fatalf("no pairing code: %s", rec.Body)
+	}
+	s.mu.Lock()
+	st := s.state["AABBCCDDEE01"]
+	s.mu.Unlock()
+	if st == nil || st.PairCode != code || st.APIKey != "" || st.Hardware != "" || st.Firmware != "" ||
+		st.FirmwareFamily != "" || st.ClientIP != "" || st.ReportedPower != "" || st.TouchReported {
+		t.Fatalf("pairing challenge wrote device fields: %+v", st)
+	}
+}
+
+// TestPairedRegisterWithoutPairingKeepsIdentity: a register without the
+// pairing neither changes an already paired display's identity nor rotates
+// its waiting pairing code. Only an authorized register updates the fields.
+func TestPairedRegisterWithoutPairingKeepsIdentity(t *testing.T) {
+	s, _ := testServer(t)
+	const mac = "aa:bb:cc:dd:ee:01"
+	pair(t, s, mac)
+	rec := registerFrom(t, s, "192.0.2.10:1234",
+		`{"mac":"`+mac+`","hardware":"sticky","firmware":"0.4.0","family":"esphome","power":"battery"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register after pairing: %d %s", rec.Code, rec.Body)
+	}
+	var reg struct{ Key string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &reg); err != nil || reg.Key == "" {
+		t.Fatalf("register key: %v %s", err, rec.Body)
+	}
+	s.mu.Lock()
+	before := *s.state["AABBCCDDEE01"]
+	s.mu.Unlock()
+
+	tampered := `{"mac":"` + mac + `","hardware":"e1003","firmware":"9.9.9","family":"idf","power":"mains","touch":true}`
+	rec = registerFrom(t, s, "198.51.100.7:4321", tampered)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("unpaired register: %d %s", rec.Code, rec.Body)
+	}
+	code, _ := readChallenge(t, rec.Body.Bytes())
+	if code == "" {
+		t.Fatalf("no pairing code for the unpaired register: %s", rec.Body)
+	}
+	s.mu.Lock()
+	after := *s.state["AABBCCDDEE01"]
+	s.mu.Unlock()
+	if after.APIKey != before.APIKey || after.Hardware != "sticky" || after.Firmware != "0.4.0" ||
+		after.FirmwareFamily != firmwareFamilyESPHome || after.ClientIP != "192.0.2.10" ||
+		after.ReportedPower != powerBattery || after.TouchReported ||
+		!after.FirstSeen.Equal(before.FirstSeen) || !after.LastSeen.Equal(before.LastSeen) {
+		t.Fatalf("unpaired register changed the paired state: before %+v after %+v", before, after)
+	}
+	if after.PairCode != code || after.PairTries != 0 || after.PairAuthorized || after.PairExpiry.IsZero() {
+		t.Fatalf("pairing challenge: code %q %+v", code, after)
+	}
+
+	// A repeated register keeps the waiting code and changes nothing else.
+	rec = registerFrom(t, s, "203.0.113.9:5555", tampered)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("repeated unpaired register: %d %s", rec.Code, rec.Body)
+	}
+	again, _ := readChallenge(t, rec.Body.Bytes())
+	if again != code {
+		t.Fatalf("the waiting pairing code rotated: %q then %q", code, again)
+	}
+	s.mu.Lock()
+	repeated := *s.state["AABBCCDDEE01"]
+	s.mu.Unlock()
+	if repeated.PairCode != code || !repeated.PairExpiry.Equal(after.PairExpiry) || repeated.PairTries != 0 ||
+		repeated.Hardware != "sticky" || repeated.Firmware != "0.4.0" || repeated.ClientIP != "192.0.2.10" ||
+		repeated.ReportedPower != powerBattery {
+		t.Fatalf("repeated unpaired register changed the state: %+v", repeated)
+	}
+
+	// With the pairing confirmed, the next register updates the identity and
+	// keeps the existing key.
+	if rec := request(t, s, http.MethodPost, "/api/state/devices/"+mac+"/pair", map[string]string{"code": code}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("pairing: %d %s", rec.Code, rec.Body)
+	}
+	rec = registerFrom(t, s, "198.51.100.7:4321", tampered)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("authorized register: %d %s", rec.Code, rec.Body)
+	}
+	var againReg struct{ Key string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &againReg); err != nil || againReg.Key != reg.Key {
+		t.Fatalf("authorized register key: %v %s", err, rec.Body)
+	}
+	s.mu.Lock()
+	authorized := *s.state["AABBCCDDEE01"]
+	s.mu.Unlock()
+	if authorized.Hardware != "e1003" || authorized.Firmware != "9.9.9" ||
+		authorized.FirmwareFamily != firmwareFamilyIDF || authorized.ClientIP != "198.51.100.7" ||
+		authorized.ReportedPower != powerMains || !authorized.TouchReported {
+		t.Fatalf("authorized register did not update identity: %+v", authorized)
+	}
+}

@@ -414,6 +414,21 @@ func decodeDeviceJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// recordRegisterLocked stores the hardware identity and contact address a
+// register reports. An unclaimed MAC records them at once (ADR 0080); a
+// configured display records them only after pairing authorized the register.
+func recordRegisterLocked(st *deviceState, req *registerRequest, family, ip string, now time.Time) {
+	if st.FirstSeen.IsZero() {
+		st.FirstSeen = now
+	}
+	st.Hardware, st.Firmware = req.Hardware, req.Firmware
+	st.FirmwareFamily = family
+	st.ClientIP = ip
+	if req.Power != "" {
+		st.ReportedPower = req.Power
+	}
+}
+
 // handleRegister trades a configured MAC address for the device key. A known
 // device keeps its key, so a reflashed display picks up its old state. An
 // unknown MAC gets a state file without a key, which the devices tab shows as
@@ -470,16 +485,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		st = s.stateLocked(key)
 	}
-	if st.FirstSeen.IsZero() {
-		st.FirstSeen = now
-	}
-	st.Hardware, st.Firmware = req.Hardware, req.Firmware
-	st.FirmwareFamily = family
-	st.ClientIP = clientIP(r)
-	if req.Power != "" {
-		st.ReportedPower = req.Power
-	}
 	if device == nil {
+		recordRegisterLocked(st, &req, family, clientIP(r), now)
 		st.LastSeen = now
 		stateData := s.stateSnapshotLocked(st)
 		logged := s.noteUnknownLocked(key, now)
@@ -493,7 +500,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The operator has to confirm this display before it takes a key; until
-	// then it shows a code (ADR 0109).
+	// then it shows a code (ADR 0109). A configured display gets no identity
+	// fields before that confirmation: a paired device keeps its state even
+	// when a register arrives without the pairing.
 	if code, challenge, fresh := s.pairChallengeLocked(st, now); challenge {
 		stateData := s.stateSnapshotLocked(st)
 		s.mu.Unlock()
@@ -510,32 +519,36 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if st.PairAuthorized {
-		usePairingLocked(st, now)
-		// A paired display may have lost its NVS run counter with a reflash.
-		// Keep the old run as the floor when the new session is missing or
-		// lower: a lower session starts the new run, while a late request from
-		// the old run stays above it and is stale. A reflash can also reuse the
-		// same session value because a fresh NVS counter starts at 1. Then the
-		// pairing starts the run with that value in place (ADR 0211, 0238).
-		// The generation keeps a sync that started before the pairing from
-		// applying afterwards. The key stays the same, so a reflashed display
-		// keeps its state.
-		floor := st.EventSession
-		if floor == 0 {
-			floor = st.SessionFloor
-		}
-		if floor != 0 && (req.Session == 0 || req.Session < floor) {
-			st.SessionFloor = floor
-			st.EventSession = 0
-		} else if req.Session != 0 {
-			st.EventSession = req.Session
-			st.SessionFloor = 0
-		}
-		st.LastEventID = 0
-		st.SessionLost = false
-		st.Generation++
+	if !st.PairAuthorized {
+		s.mu.Unlock()
+		slog.Error("cannot create a pairing code", "device", device.ID, "mac", device.MAC)
+		writeAPIError(w, http.StatusInternalServerError, "cannot create a pairing code")
+		return
 	}
+	usePairingLocked(st, now)
+	// A paired display may have lost its NVS run counter with a reflash.
+	// Keep the old run as the floor when the new session is missing or
+	// lower: a lower session starts the new run, while a late request from
+	// the old run stays above it and is stale. A reflash can also reuse the
+	// same session value because a fresh NVS counter starts at 1. Then the
+	// pairing starts the run with that value in place (ADR 0211, 0238).
+	// The generation keeps a sync that started before the pairing from
+	// applying afterwards. The key stays the same, so a reflashed display
+	// keeps its state.
+	floor := st.EventSession
+	if floor == 0 {
+		floor = st.SessionFloor
+	}
+	if floor != 0 && (req.Session == 0 || req.Session < floor) {
+		st.SessionFloor = floor
+		st.EventSession = 0
+	} else if req.Session != 0 {
+		st.EventSession = req.Session
+		st.SessionFloor = 0
+	}
+	st.LastEventID = 0
+	st.SessionLost = false
+	st.Generation++
 	if st.APIKey == "" {
 		newKey, err := newAPIKey()
 		if err != nil {
@@ -546,6 +559,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		st.APIKey = newKey
 	}
+	recordRegisterLocked(st, &req, family, clientIP(r), now)
 	if req.Touch != nil {
 		st.TouchReported = *req.Touch
 	}
