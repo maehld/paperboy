@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -362,6 +363,72 @@ func (h *stateStartHandler) LoadState(state json.RawMessage, blobs map[string][]
 func (h *stateStartHandler) Start(context.Context, func(...string)) {
 	h.order = append(h.order, "start")
 	close(h.started)
+}
+
+// TestServeIOMaximumState round-trips the largest state and blobs the protocol
+// allows through the SDK scanner (ADR 0081).
+func TestServeIOMaximumState(t *testing.T) {
+	const stateSize = 256 << 10
+	state := json.RawMessage(`{"d":"` + strings.Repeat("a", stateSize-8) + `"}`)
+	if len(state) != stateSize {
+		t.Fatalf("state is %d bytes, want %d", len(state), stateSize)
+	}
+	blobs := make(map[string][]byte, 4)
+	for _, name := range []string{"a.png", "b.png", "c.png", "d.png"} {
+		data := bytes.Repeat([]byte{byte(name[0])}, 1<<20)
+		blobs[name] = data
+	}
+	h := &stateHandler{
+		testHandler: testHandler{started: make(chan func(...string), 1)},
+		state:       state,
+		blobs:       blobs,
+	}
+	var in bytes.Buffer
+	enc := json.NewEncoder(&in)
+	if err := enc.Encode(Request{ID: "1", Action: ActionLoadState, State: state, Blobs: blobs}); err != nil {
+		t.Fatal(err)
+	}
+	if in.Len() >= maxLine {
+		t.Fatalf("maximum request line is %d bytes, maxLine is %d", in.Len(), maxLine)
+	}
+	var out bytes.Buffer
+	if err := ServeIO(context.Background(), h, &in, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.loaded) != stateSize || !bytes.Equal(h.loaded, state) {
+		t.Fatalf("loaded state is %d bytes, want %d", len(h.loaded), stateSize)
+	}
+	if len(h.loadedBlobs) != len(blobs) {
+		t.Fatalf("loaded %d blobs, want %d", len(h.loadedBlobs), len(blobs))
+	}
+	for name, want := range blobs {
+		if got := h.loadedBlobs[name]; !bytes.Equal(got, want) {
+			t.Fatalf("loaded blob %q differs: %d bytes, want %d", name, len(got), len(want))
+		}
+	}
+	sc := bufio.NewScanner(&out)
+	sc.Buffer(make([]byte, 64<<10), maxLine)
+	if !sc.Scan() {
+		t.Fatalf("no answer: %v", sc.Err())
+	}
+	var m Message
+	if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Error != "" || m.ID != "1" {
+		t.Fatalf("answer: %+v", m)
+	}
+	if m.State == nil || !bytes.Equal(*m.State, state) {
+		t.Fatalf("answer state is missing or differs")
+	}
+	if len(m.Blobs) != len(blobs) {
+		t.Fatalf("answer has %d blobs, want %d", len(m.Blobs), len(blobs))
+	}
+	for name, want := range blobs {
+		if got := m.Blobs[name]; !bytes.Equal(got, want) {
+			t.Fatalf("answer blob %q differs: %d bytes, want %d", name, len(got), len(want))
+		}
+	}
 }
 
 // TestStartAfterState checks that a plugin with state starts its background

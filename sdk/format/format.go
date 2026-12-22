@@ -8,12 +8,13 @@ import (
 )
 
 // Number formats v with the given decimals in the request's language. German
-// uses a decimal comma, English a decimal point.
+// uses a decimal comma, English a decimal point. A value that rounds to zero
+// loses its minus sign, so it never prints as -0.
 func Number(v float64, decimals int, lang string) string {
-	if v == 0 {
-		v = 0 // do not print a negative zero
-	}
 	s := strconv.FormatFloat(v, 'f', decimals, 64)
+	if strings.HasPrefix(s, "-") && strings.Trim(s[1:], "0.") == "" {
+		s = s[1:]
+	}
 	if lang == "de" {
 		s = strings.Replace(s, ".", ",", 1)
 	}

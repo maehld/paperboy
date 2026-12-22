@@ -3,11 +3,11 @@ package page
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	sdkformat "github.com/maehld/paperboy/sdk/format"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/format"
 )
@@ -278,7 +278,7 @@ func textValueParts(r Result, cell Cell, charset, lang string, now time.Time, lo
 		if err != nil {
 			return convertLines(charset, "? "+err.Error()), ""
 		}
-		text := formatNumber(number, step.precision, lang)
+		text := sdkformat.Number(number, step.precision, lang)
 		if cell.Flow != nil {
 			text = flowNumber(*cell.Flow, number, step.precision, lang)
 		}
@@ -419,7 +419,7 @@ func formatValue(spec plugin.ValueSpec, v plugin.Value, lang string, now time.Ti
 		if spec.Type == plugin.ValueNumber {
 			precision = spec.Precision
 		}
-		return formatNumber(*v.Number, precision, lang)
+		return sdkformat.Number(*v.Number, precision, lang)
 	case plugin.ValueText:
 		return *v.Text
 	case plugin.ValueDuration:
@@ -438,16 +438,6 @@ func formatValue(spec plugin.ValueSpec, v plugin.Value, lang string, now time.Ti
 	return "?"
 }
 
-// formatNumber writes a number with precision decimals and the decimal
-// separator of the language.
-func formatNumber(f float64, precision int, lang string) string {
-	s := strconv.FormatFloat(f, 'f', precision, 64)
-	if lang == "de" {
-		s = strings.Replace(s, ".", ",", 1)
-	}
-	return s
-}
-
 // flowNumber marks a signed number as a direction (issue #399). Positive leaves
 // the entity, so the arrow points at the number; negative enters it. A value
 // that rounds to zero keeps the plain number. The charset conversion maps the
@@ -455,9 +445,9 @@ func formatNumber(f float64, precision int, lang string) string {
 func flowNumber(flow Flow, value float64, precision int, lang string) string {
 	number := roundStep(value, precision)
 	if number == 0 {
-		return formatNumber(0, precision, lang)
+		return sdkformat.Number(0, precision, lang)
 	}
-	abs := formatNumber(math.Abs(number), precision, lang)
+	abs := sdkformat.Number(math.Abs(number), precision, lang)
 	if flow.Arrow {
 		if number > 0 {
 			return "← " + abs
@@ -533,9 +523,28 @@ func formatTimestamp(t time.Time, lang string, now time.Time, loc *time.Location
 	return t.Format("Jan 2, 15:04")
 }
 
+// fitValue shortens a value to room columns. The leading characters stay,
+// because they carry the significant digits, and an ellipsis marks the cut
+// when it fits.
+func fitValue(s string, room int, charset string) string {
+	if room <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= room {
+		return s
+	}
+	ellipsis := []rune(Convert(charset, "…"))
+	if len(ellipsis) < room {
+		return string(r[:room-len(ellipsis)]) + string(ellipsis)
+	}
+	return string(r[:room])
+}
+
 // composeTextCell lays label, value and unit out in exactly width characters.
 // The charset conversion happens first, so the display's columns are counted
-// after transliteration (ä becomes ae on ascii).
+// after transliteration (ä becomes ae on ascii). A value too wide for its cell
+// keeps its leading characters; the label and then the unit yield first.
 func composeTextCell(charset, label, value, unit string, width int, mode string) string {
 	if width < 0 {
 		width = 0
@@ -552,22 +561,30 @@ func composeTextCell(charset, label, value, unit string, width int, mode string)
 	}
 	switch mode {
 	case AlignRight:
-		return align(width, prefix+value+suffix, 'r')
+		if len([]rune(prefix+value+suffix)) <= width {
+			return align(width, prefix+value+suffix, 'r')
+		}
+		if len([]rune(value+suffix)) <= width {
+			return align(width, value+suffix, 'r')
+		}
+		room := width - len([]rune(suffix))
+		if room <= 0 {
+			suffix, room = "", width
+		}
+		return align(width, fitValue(value, room, charset)+suffix, 'r')
 	case AlignDecimal:
 		room := width - len([]rune(prefix)) - len([]rune(suffix))
-		if room < 0 { // the label yields before the value and the unit
+		if room <= 0 { // the label yields before the value and the unit
 			prefix = ""
 			room = width - len([]rune(suffix))
 		}
-		if room < 0 {
+		if room <= 0 { // the unit yields before the value is cut
 			suffix = ""
 			room = width
 		}
-		v := []rune(value)
-		if len(v) > room {
-			v = v[len(v)-room:]
-		}
-		return fit(prefix+strings.Repeat(" ", room-len(v))+string(v)+suffix, width)
+		v := fitValue(value, room, charset)
+		pad := room - len([]rune(v))
+		return fit(prefix+strings.Repeat(" ", pad)+v+suffix, width)
 	}
 	return fit(prefix+value+suffix, width)
 }
