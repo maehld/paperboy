@@ -666,6 +666,11 @@ func Serve(h Handler) {
 	}
 }
 
+// maxLine is the largest protocol line ServeIO accepts. The state request
+// carries up to 256 KiB of state and four 1 MiB blobs base64-coded, about
+// 5.6 MiB (ADR 0081).
+const maxLine = 8 << 20
+
 // ServeIO is Serve with explicit streams. Requests are handled one at a time;
 // events from Start may arrive in between.
 func ServeIO(ctx context.Context, h Handler, in io.Reader, out io.Writer) error {
@@ -691,7 +696,7 @@ func ServeIO(ctx context.Context, h Handler, in io.Reader, out io.Writer) error 
 		}
 	}
 	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
