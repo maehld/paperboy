@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +74,41 @@ func TestPushSchedules(t *testing.T) {
 	h.pushSchedules(map[string]time.Time{})
 	if events = w.events(t); len(events) != 3 {
 		t.Fatalf("the clear was sent twice: %+v", events)
+	}
+}
+
+type blockingWriter struct {
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	<-w.closed
+	return 0, errors.New("closed")
+}
+
+func (w *blockingWriter) Close() error {
+	w.once.Do(func() { close(w.closed) })
+	return nil
+}
+
+// TestSendEventBoundsWrite checks that a schedule event write has a timeout
+// and kills a process that stopped reading (issue #850).
+func TestSendEventBoundsWrite(t *testing.T) {
+	w := &blockingWriter{closed: make(chan struct{})}
+	p := &process{spec: Spec{Name: "p", Timeout: 50 * time.Millisecond}, stdin: w, proto: 9}
+	start := time.Now()
+	err := p.sendEvent(plugin.Event{Event: plugin.EventSchedule})
+	if !errors.Is(err, errTimeout) {
+		t.Fatalf("err = %v, want timeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("sendEvent took %s", elapsed)
+	}
+	select {
+	case <-w.closed:
+	default:
+		t.Fatal("the write timeout did not close plugin stdin")
 	}
 }
 

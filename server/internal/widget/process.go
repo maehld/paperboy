@@ -140,13 +140,58 @@ func (p *process) configure(spec Spec, env Env) error {
 	return err
 }
 
+func (p *process) timeout() time.Duration {
+	if p.spec.Timeout > 0 {
+		return p.spec.Timeout
+	}
+	return DefaultTimeout
+}
+
+// kill ends the plugin process at once and closes its input.
+func (p *process) kill() {
+	if p.stdin != nil {
+		p.stdin.Close()
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		p.cmd.Process.Kill()
+	}
+	if p.cancel != nil {
+		p.cancel()
+	}
+}
+
+// writeLine writes one complete line under the write lock. The timer bounds
+// the write, so a plugin that stops reading stdin cannot block the host; an
+// expired write kills the process (issue #850).
+func (p *process) writeLine(ctx context.Context, line []byte, timer *time.Timer, timeout time.Duration) error {
+	done := make(chan error, 1)
+	go func() {
+		p.writeMu.Lock()
+		_, err := p.stdin.Write(line)
+		p.writeMu.Unlock()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+		}
+		return nil
+	case <-timer.C:
+		p.kill()
+		return fmt.Errorf("%w (%s)", errTimeout, timeout)
+	case <-p.done:
+		p.kill()
+		return classify(p.exitError(errors.New("plugin exited")), errProcess)
+	case <-ctx.Done():
+		p.kill()
+		return ctx.Err()
+	}
+}
+
 // request sends one request and waits for its answer.
 func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Message, error) {
-	spec := p.spec
-	timeout := spec.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
+	timeout := p.timeout()
 	call := &pendingCall{ch: make(chan captured, 1), start: time.Now()}
 	p.mu.Lock()
 	p.next++
@@ -171,17 +216,13 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 	if recording {
 		preview = requestPreview(req)
 	}
-	p.writeMu.Lock()
-	_, err = p.stdin.Write(append(line, '\n'))
-	p.writeMu.Unlock()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	p.wire.sent(req.ID, req.Action, int64(len(line)+1), preview, recording, time.Now())
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+	if err := p.writeLine(ctx, append(line, '\n'), timer, timeout); err != nil {
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 	select {
 	case answer := <-call.ch:
 		m := answer.msg
@@ -210,7 +251,7 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
 	case <-timer.C:
-		go p.stop()
+		p.kill()
 		err := fmt.Errorf("%w (%s)", errTimeout, timeout)
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
@@ -233,12 +274,10 @@ func (p *process) sendEvent(ev plugin.Event) error {
 	if err != nil {
 		return err
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	if _, err := p.stdin.Write(append(line, '\n')); err != nil {
-		return fmt.Errorf("%w: %w", errWrite, p.exitError(err))
-	}
-	return nil
+	timeout := p.timeout()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	return p.writeLine(context.Background(), append(line, '\n'), timer, timeout)
 }
 
 // process returns the running process of a plugin or starts one. The host

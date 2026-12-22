@@ -33,6 +33,11 @@ func TestMain(m *testing.M) {
 
 func fakePlugin(mode string) {
 	appendFile(os.Getenv("FAKE_STARTS"))
+	if mode == "noread" {
+		for {
+			time.Sleep(time.Hour)
+		}
+	}
 	if mode == "fail" {
 		os.Stderr.WriteString("broken")
 		os.Exit(1)
@@ -944,6 +949,38 @@ func TestHostBuiltin(t *testing.T) {
 	}
 	if d, err := h.Describe(context.Background(), "b"); err != nil || d.Title != "b" {
 		t.Fatalf("describe: %v %v", d, err)
+	}
+}
+
+// TestHostBoundsStdinWriteAtStartup checks that a plugin which stops reading
+// stdin cannot block its start; the write timeout kills it (issue #850).
+func TestHostBoundsStdinWriteAtStartup(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("noread")
+	spec := specs["fake"]
+	spec.Timeout = 300 * time.Millisecond
+	spec.Config = map[string]any{"ok": true, "big": strings.Repeat("x", 512<<10)}
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	start := time.Now()
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	select {
+	case out := <-done:
+		if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "no answer") {
+			t.Fatalf("want a write timeout, got %+v", out[0])
+		}
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Fatalf("write timeout took %s", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("write to plugin stdin blocked")
+	}
+	h.mu.Lock()
+	n := len(h.procs)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatal("a plugin that timed out during configure was registered")
 	}
 }
 
