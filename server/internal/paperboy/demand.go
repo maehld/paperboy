@@ -18,7 +18,7 @@ const demandGrace = time.Minute
 // and resending its schedule on one missed poll.
 const minDemandGrace = 30 * time.Second
 
-// deviceStates returns a copy of the device state map, so plan and demand
+// deviceStates returns a deep copy of the device state map, so plan and demand
 // calculations never read it under the state lock.
 func (s *Server) deviceStates() map[string]deviceState {
 	s.mu.Lock()
@@ -26,7 +26,7 @@ func (s *Server) deviceStates() map[string]deviceState {
 	states := make(map[string]deviceState, len(s.state))
 	for key, st := range s.state {
 		if st != nil {
-			states[key] = *st
+			states[key] = st.clone()
 		}
 	}
 	return states

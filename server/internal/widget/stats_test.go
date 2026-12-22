@@ -2,7 +2,9 @@ package widget
 
 import (
 	"context"
+	"errors"
 	"image"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,4 +107,45 @@ func TestEntryBytes(t *testing.T) {
 	if got := entryBytes(&entry{img: img}); got != int64(len(img.Pix)) {
 		t.Fatalf("image bytes = %d, want %d", got, len(img.Pix))
 	}
+}
+
+// TestStatsConcurrentWithNote checks that the runtime view snapshots the
+// request counters before releasing the host lock, while completing requests
+// update them (issue #837). Run with -race.
+func TestStatsConcurrentWithNote(t *testing.T) {
+	h := &Host{Builtin: map[string]plugin.Handler{"paperboy": nil}}
+	h.note("paperboy", nil)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < 3000; i++ {
+			var err error
+			if i%2 == 1 {
+				err = errors.New("request failed")
+			}
+			h.note("paperboy", err)
+			h.mu.Lock()
+			if h.starts == nil {
+				h.starts = map[string]int{}
+			}
+			h.starts["paperboy"]++
+			h.mu.Unlock()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < 3000; i++ {
+			rows, _ := h.Stats(time.Now())
+			if len(rows) != 1 || rows[0].Name != "paperboy" {
+				t.Errorf("rows = %+v", rows)
+				return
+			}
+		}
+	}()
+	close(start)
+	wg.Wait()
 }
