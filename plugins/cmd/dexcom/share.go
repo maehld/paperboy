@@ -124,7 +124,7 @@ func (c *shareClient) post(path string, query url.Values, body []byte) ([]byte, 
 	}
 	req, err := http.NewRequest(http.MethodPost, target, reader)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -132,7 +132,7 @@ func (c *shareClient) post(path string, query url.Values, body []byte) ([]byte, 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	defer res.Body.Close()
 	ans, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -147,6 +147,28 @@ func (c *shareClient) post(path string, query url.Values, body []byte) ([]byte, 
 		return nil, errors.New(text)
 	}
 	return ans, nil
+}
+
+// redactURLError removes the full URL from a *url.Error: Go repeats the request
+// URL, including the sessionId query, in network errors. Keep only the
+// operation, scheme, host and underlying cause.
+func redactURLError(err error) error {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) {
+		return err
+	}
+	target := "request"
+	if u, parseErr := url.Parse(uerr.URL); parseErr == nil && u.Scheme != "" && u.Host != "" {
+		target = u.Scheme + "://" + u.Host
+	}
+	if uerr.Op != "" {
+		target = uerr.Op + " " + target
+	}
+	cause := redactURLError(uerr.Err)
+	if cause == nil {
+		return errors.New(target)
+	}
+	return fmt.Errorf("%s: %w", target, cause)
 }
 
 // faultOf names the reason of a failed call. The service answers a JSON object

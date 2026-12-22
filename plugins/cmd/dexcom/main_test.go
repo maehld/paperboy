@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -774,6 +775,70 @@ func TestRefusedCredentials(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "AccountPasswordInvalid") {
 		t.Errorf("the error does not name the reason: %v", err)
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (t failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, t.err }
+
+// A network error must not repeat the request URL with its session ID.
+func TestReadingsErrorRedactsSessionID(t *testing.T) {
+	const session = "super-secret-session-id"
+	c := &shareClient{
+		base:  "https://share.example.test",
+		appID: testAppID,
+		http:  &http.Client{Transport: failingTransport{err: errors.New("dial failed")}},
+	}
+	_, err := c.readings(session, 30, 10)
+	if err == nil {
+		t.Fatal("network error not reported")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, session) || strings.Contains(msg, "sessionId") ||
+		strings.Contains(msg, "ReadPublisherLatestGlucoseValues") {
+		t.Errorf("error leaks the request URL: %v", err)
+	}
+	if !strings.Contains(msg, "share.example.test") || !strings.Contains(msg, "dial failed") {
+		t.Errorf("error lost host or cause: %v", err)
+	}
+}
+
+// The background log line must not repeat the session ID either.
+func TestStartLogsRedactedSessionID(t *testing.T) {
+	const session = "super-secret-session-id"
+	var log bytes.Buffer
+	old := stderr
+	stderr = &log
+	t.Cleanup(func() { stderr = old })
+
+	d := &dexcom{
+		api: &shareClient{
+			base:  "https://share.example.test",
+			appID: testAppID,
+			http:  &http.Client{Transport: failingTransport{err: errors.New("dial failed")}},
+		},
+		session: session,
+		refresh: time.Hour,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d.Start(ctx, func(...string) {})
+	d.mu.Lock()
+	ready := d.ready
+	d.mu.Unlock()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("dexcom did not finish its first load")
+	}
+	cancel()
+
+	if !strings.Contains(log.String(), "dexcom:") {
+		t.Fatalf("no log line: %q", log.String())
+	}
+	if strings.Contains(log.String(), session) || strings.Contains(log.String(), "sessionId") {
+		t.Errorf("log leaks the session ID: %s", log.String())
 	}
 }
 

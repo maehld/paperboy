@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -47,7 +48,7 @@ func (c *client) do(ctx context.Context, method string, u *url.URL, depth string
 	for range 6 {
 		req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, redactURLError(err)
 		}
 		if body != nil {
 			req.Header.Set("Content-Type", "application/xml; charset=utf-8")
@@ -61,7 +62,7 @@ func (c *client) do(ctx context.Context, method string, u *url.URL, depth string
 		req.Header.Set("User-Agent", "paperboy-calendar")
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, redactURLError(err)
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 		resp.Body.Close()
@@ -119,13 +120,36 @@ func iCloudHost(host string) bool {
 	return host == "icloud.com" || strings.HasSuffix(host, ".icloud.com")
 }
 
-// redact removes credentials and the query from a URL for messages; secret
-// calendar links often carry their token there.
+// redact leaves only the scheme and host of a URL for messages; secret
+// calendar links often carry their token in the path or query.
 func redact(u *url.URL) string {
-	c := *u
-	c.User = nil
-	c.RawQuery = ""
+	if u == nil {
+		return ""
+	}
+	c := url.URL{Scheme: u.Scheme, Host: u.Host}
 	return c.String()
+}
+
+// redactURLError removes the full URL from a *url.Error: Go repeats the request
+// URL in network errors. Keep only the operation, scheme, host and underlying
+// cause.
+func redactURLError(err error) error {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) {
+		return err
+	}
+	target := "request"
+	if u, parseErr := url.Parse(uerr.URL); parseErr == nil && u.Scheme != "" && u.Host != "" {
+		target = redact(u)
+	}
+	if uerr.Op != "" {
+		target = uerr.Op + " " + target
+	}
+	cause := redactURLError(uerr.Err)
+	if cause == nil {
+		return errors.New(target)
+	}
+	return fmt.Errorf("%s: %w", target, cause)
 }
 
 func statusError(u *url.URL, status int) error {

@@ -19,6 +19,9 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
+// stderr receives the log lines; tests replace it to inspect them.
+var stderr io.Writer = os.Stderr
+
 // calendarPlugin draws the calendar widgets "agenda", "month" and "week".
 type calendarPlugin struct {
 	plugin.Demand
@@ -68,7 +71,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 			p.mu.Lock()
 			if err != nil {
 				p.loadErr = err
-				fmt.Fprintln(os.Stderr, "calendar:", err)
+				fmt.Fprintln(stderr, "calendar:", err)
 			} else {
 				p.loaded, p.loadedCalendars, p.at, p.loadErr = b.Events, b.Calendars, time.Now(), nil
 			}

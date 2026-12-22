@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +125,67 @@ func TestFetchErrors(t *testing.T) {
 	defer srv.Close()
 	if _, err := fetch(context.Background(), srv.Client(), srv.URL, "k", 52, 13, 5); err == nil {
 		t.Fatal("HTTP error not reported")
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (t failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, t.err }
+
+// A network error must not repeat the request URL with its API key.
+func TestFetchErrorRedactsAPIKey(t *testing.T) {
+	const key = "super-secret-api-key"
+	base := "https://fuel.example.test"
+	client := &http.Client{Transport: failingTransport{err: errors.New("dial failed")}}
+
+	_, err := fetch(context.Background(), client, base, key, 52, 13, 5)
+	if err == nil {
+		t.Fatal("network error not reported")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, key) || strings.Contains(msg, "apikey") || strings.Contains(msg, "json/list.php") {
+		t.Errorf("error leaks the request URL: %v", err)
+	}
+	u, parseErr := url.Parse(base)
+	if parseErr != nil {
+		t.Fatal(parseErr)
+	}
+	if !strings.Contains(msg, u.Host) || !strings.Contains(msg, "dial failed") {
+		t.Errorf("error lost host or cause: %v", err)
+	}
+}
+
+// The background log line must not repeat the API key either.
+func TestStartLogsRedactedAPIKey(t *testing.T) {
+	const key = "super-secret-api-key"
+	base := "https://fuel.example.test"
+	oldClient := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: failingTransport{err: errors.New("dial failed")}}
+	t.Cleanup(func() { http.DefaultClient = oldClient })
+
+	var log bytes.Buffer
+	old := stderr
+	stderr = &log
+	t.Cleanup(func() { stderr = old })
+
+	f := testFuel()
+	f.apikey = key
+	f.base = base
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, func(...string) {})
+	select {
+	case <-f.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fuel did not finish its first load")
+	}
+	cancel()
+
+	if !strings.Contains(log.String(), "fuel:") {
+		t.Fatalf("no log line: %q", log.String())
+	}
+	if strings.Contains(log.String(), key) || strings.Contains(log.String(), "apikey") {
+		t.Errorf("log leaks the API key: %s", log.String())
 	}
 }
 

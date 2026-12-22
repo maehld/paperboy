@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestCredentialHost pins where the app password may travel (ADR 0141).
@@ -107,5 +110,94 @@ func TestCredentialsStayOnSameHost(t *testing.T) {
 	}
 	if !strings.HasPrefix(seen[0], "Basic ") {
 		t.Fatalf("authorization header: %q", seen[0])
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (t failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, t.err }
+
+// A network error must not repeat the secret iCalendar link.
+func TestFetchICSErrorRedactsSecretLink(t *testing.T) {
+	const secretPath = "private-secret-path"
+	const secretToken = "super-secret-token"
+	secretURL := "https://calendar.example.test/" + secretPath + "/calendar.ics?token=" + secretToken
+	client := newClient("", "")
+	client.http = &http.Client{Transport: failingTransport{err: errors.New("dial failed")}}
+
+	o := options{ics: []icsSource{{URL: secretURL}}, days: 2, maxEvents: 10, language: "en", location: time.UTC}
+	_, _, err := collect(context.Background(), o, client, time.Now())
+	if err == nil {
+		t.Fatal("network error not reported")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, secretPath) || strings.Contains(msg, secretToken) || strings.Contains(msg, "token=") {
+		t.Errorf("error leaks the link: %v", err)
+	}
+	if !strings.Contains(msg, "calendar.example.test") || !strings.Contains(msg, "dial failed") {
+		t.Errorf("error lost host or cause: %v", err)
+	}
+}
+
+// A failing status answer must not repeat the path or query of a secret link.
+func TestICSErrorRedactsSecretLink(t *testing.T) {
+	const secretPath = "private-secret-path"
+	const secretToken = "super-secret-token"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	secretURL := srv.URL + "/" + secretPath + "/calendar.ics?token=" + secretToken
+	o := options{ics: []icsSource{{URL: secretURL}}, days: 2, maxEvents: 10, language: "en", location: time.UTC}
+	_, _, err := collect(context.Background(), o, newClient("", ""), time.Now())
+	if err == nil {
+		t.Fatal("HTTP error not reported")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, secretPath) || strings.Contains(msg, secretToken) || strings.Contains(msg, "token=") {
+		t.Errorf("error leaks the link: %v", err)
+	}
+	u, parseErr := url.Parse(srv.URL)
+	if parseErr != nil {
+		t.Fatal(parseErr)
+	}
+	if !strings.Contains(msg, u.Host) {
+		t.Errorf("error lost the host: %v", err)
+	}
+}
+
+// The background log line must not repeat a secret iCalendar link either.
+func TestStartLogsRedactedSecretLink(t *testing.T) {
+	const secretPath = "private-secret-path"
+	const secretToken = "super-secret-token"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	base := srv.URL
+	srv.Close()
+	secretURL := base + "/" + secretPath + "/calendar.ics?token=" + secretToken
+
+	var log bytes.Buffer
+	old := stderr
+	stderr = &log
+	t.Cleanup(func() { stderr = old })
+
+	p := &calendarPlugin{opts: options{
+		ics: []icsSource{{URL: secretURL}}, days: 2, maxEvents: 10,
+		language: "en", location: time.UTC, refresh: time.Hour,
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.Start(ctx, func(...string) {})
+	select {
+	case <-p.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("calendar did not finish its first load")
+	}
+	cancel()
+
+	if !strings.Contains(log.String(), "calendar:") {
+		t.Fatalf("no log line: %q", log.String())
+	}
+	if strings.Contains(log.String(), secretPath) || strings.Contains(log.String(), secretToken) {
+		t.Errorf("log leaks the link: %s", log.String())
 	}
 }
