@@ -114,7 +114,7 @@ The sections `plugins`, `display_types` and `devices` of v3 are rejected with a 
 
 ## Reload
 
-The whole configuration reloads on change ([ADR 0047](../adr/0047-config-reload.md)). Each handler reads a snapshot through `Server.config()`, so a request that runs during a reload works on one consistent view.
+The whole configuration reloads on change ([ADR 0047](../adr/0047-config-reload.md)). Each handler reads a snapshot through `Server.config()`, so a request that runs during a reload works on one consistent view. The file check runs outside the reload lock, and an unchanged request reads the immutable snapshot without locking.
 
 A save through the config editor is a file change like a hand edit. The watcher applies it without a reload endpoint ([ADR 0184](../adr/0184-a-config-editor.md)).
 

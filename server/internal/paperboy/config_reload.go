@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,77 +29,109 @@ type configEntry struct {
 // degraded start (no usable paperboy.yaml yet) the server runs on the initial
 // configuration and applies the file as soon as it becomes usable, even when
 // its mod time did not change (ADR 0047).
+//
+// Requests inspect the files without a lock and read the immutable snapshot.
+// Only a changed snapshot or a degraded retry takes the reload lock.
 type configLoader struct {
-	layout Layout
+	layout  Layout
+	current atomic.Pointer[configSnapshot]
 
-	mu       sync.Mutex
+	mu      sync.Mutex // serializes reloads and swaps of current
+	lastErr string     // message of the last load failure; the same failure logs once
+	pinNote string     // the last deprecated firmware.version that was logged
+}
+
+// configSnapshot is one immutable configuration view: the parsed configuration
+// and the file stamps it was loaded with.
+type configSnapshot struct {
 	entry    configEntry
 	displays string // stamp of the display type files (ADR 0071)
 	devices  string // stamp of the device files (ADR 0070)
 	plugins  string // stamp of the plugin configuration files (ADR 0183)
 	cfg      *Config
-	lastErr  string // message of the last load failure; the same failure logs once
-	missing  bool   // the last stat failed; the problem is logged once
-	pinNote  string // the last deprecated firmware.version that was logged
+	missing  bool // the last stat failed; the problem is logged once
 }
 
 func newConfigLoader(cfg *Config) *configLoader {
-	l := &configLoader{layout: cfg.Layout, cfg: cfg,
+	l := &configLoader{layout: cfg.Layout}
+	snap := &configSnapshot{cfg: cfg,
 		displays: displaysStamp(cfg.DisplaysDir),
 		devices:  devicesStamp(cfg.DevicesDir),
 		plugins:  pluginConfigStamp(cfg.PluginConfigDir)}
 	if info, err := os.Stat(cfg.ManifestPath()); err == nil {
-		l.entry = configEntry{mod: info.ModTime(), size: info.Size()}
+		snap.entry = configEntry{mod: info.ModTime(), size: info.Size()}
 	} else {
-		l.missing = true
+		snap.missing = true
 		// main logs the startup failure; New also runs in tests without a file.
 		slog.Debug("paperboy.yaml unreadable, starting with the given configuration",
 			"path", cfg.ManifestPath(), "error", err)
 	}
+	l.current.Store(snap)
+	l.warnDeprecatedPin(cfg)
 	return l
 }
 
 // get returns the current configuration and reloads it from disk when the
-// file changed. A reload that fails keeps the last valid configuration; a
-// missing file keeps the current one.
+// file changed. The file check runs without the reload lock; a reload that
+// fails keeps the last valid configuration, and a missing file keeps the
+// current one.
 func (l *configLoader) get() *Config {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	snap := l.current.Load()
 	path := l.layout.ManifestPath()
 	info, err := os.Stat(path)
 	if err != nil {
-		if !l.missing {
-			l.missing = true
-			slog.Error("paperboy.yaml unreadable, keeping the current configuration",
-				"path", path, "error", err)
+		if snap.missing {
+			return snap.cfg
 		}
-		return l.cfg
+		return l.reload()
 	}
-	l.missing = false
-	changed := l.entry.size != info.Size() || !l.entry.mod.Equal(info.ModTime())
 	// Display types and devices live in their own files (ADR 0070, 0071), so a
 	// change there has to reload the configuration as well.
-	if stamp := displaysStamp(l.layout.DisplaysDir); stamp != l.displays {
-		changed = true
-		l.displays = stamp
-	}
-	if stamp := devicesStamp(l.layout.DevicesDir); stamp != l.devices {
-		changed = true
-		l.devices = stamp
-	}
-	if stamp := pluginConfigStamp(l.layout.PluginConfigDir); stamp != l.plugins {
-		changed = true
-		l.plugins = stamp
-	}
+	displays := displaysStamp(l.layout.DisplaysDir)
+	devices := devicesStamp(l.layout.DevicesDir)
+	plugins := pluginConfigStamp(l.layout.PluginConfigDir)
+	changed := snap.entry.size != info.Size() || !snap.entry.mod.Equal(info.ModTime()) ||
+		displays != snap.displays || devices != snap.devices || plugins != snap.plugins
 	// A changed file reloads at once. A degraded start retries the file on
 	// every access even when it did not change, so a repaired file or a fixed
 	// permission applies without touching it; the same failure is logged once
 	// (ADR 0047).
-	if !changed && !l.cfg.degraded {
-		l.warnDeprecatedPin(l.cfg)
-		return l.cfg
+	if !changed && !snap.cfg.degraded {
+		return snap.cfg
 	}
-	l.entry = configEntry{mod: info.ModTime(), size: info.Size()}
+	return l.reload()
+}
+
+// reload re-checks the files under the reload lock and replaces the snapshot
+// only when the configuration changed or a degraded start still retries.
+func (l *configLoader) reload() *Config {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cur := l.current.Load()
+	path := l.layout.ManifestPath()
+	info, err := os.Stat(path)
+	if err != nil {
+		if !cur.missing {
+			next := *cur
+			next.missing = true
+			l.current.Store(&next)
+			slog.Error("paperboy.yaml unreadable, keeping the current configuration",
+				"path", path, "error", err)
+		}
+		return cur.cfg
+	}
+	displays := displaysStamp(l.layout.DisplaysDir)
+	devices := devicesStamp(l.layout.DevicesDir)
+	plugins := pluginConfigStamp(l.layout.PluginConfigDir)
+	changed := cur.entry.size != info.Size() || !cur.entry.mod.Equal(info.ModTime()) ||
+		displays != cur.displays || devices != cur.devices || plugins != cur.plugins
+	if !changed && !cur.cfg.degraded {
+		return cur.cfg
+	}
+	next := *cur
+	next.missing = false
+	next.entry = configEntry{mod: info.ModTime(), size: info.Size()}
+	next.displays, next.devices, next.plugins = displays, devices, plugins
 	cfg, loadErr := LoadConfig(l.layout.Dir)
 	if loadErr != nil {
 		if msg := loadErr.Error(); msg != l.lastErr {
@@ -106,14 +139,16 @@ func (l *configLoader) get() *Config {
 			slog.Error("paperboy.yaml invalid, keeping the last valid configuration",
 				"path", path, "error", loadErr)
 		}
-		return l.cfg
+		l.current.Store(&next)
+		return cur.cfg
 	}
 	l.lastErr = ""
 	l.warnDeprecatedPin(cfg)
 	slog.Info("configuration loaded", "display_types", len(cfg.Profiles),
 		"devices", len(cfg.Devices), "plugins", len(cfg.Plugins))
-	l.cfg = cfg
-	return l.cfg
+	next.cfg = cfg
+	l.current.Store(&next)
+	return cfg
 }
 
 // warnDeprecatedPin logs the ineffective firmware.version once per value, so a
