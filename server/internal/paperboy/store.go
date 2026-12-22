@@ -232,9 +232,10 @@ type deviceReading struct {
 	At    time.Time `json:"at"`
 }
 
-// atomicWrite replaces one file in one step and creates its directory; tests
-// replace it to make a write fail at a chosen path.
-var atomicWrite = atomicfile.WriteFileIn
+// atomicWrite replaces one file in one step, creates its directory and keeps
+// the mode of an existing file; tests replace it to make a write fail at a
+// chosen path.
+var atomicWrite = atomicfile.WriteFileInKeepMode
 
 // pendingAlert is a manual alert that waits for the device's next sync
 // (ADR 0142). At is when the operator asked, Until when the request expires.
@@ -243,6 +244,8 @@ type pendingAlert struct {
 	Until time.Time `json:"until"`
 }
 
+// writeAtomic replaces a config or cache file and keeps the mode of an
+// existing file. A new file is readable by all, like a hand-written page.
 func writeAtomic(path string, data []byte) error { return atomicWrite(path, data, 0o755, 0o644) }
 
 // parseMAC parses an EUI-48 or EUI-64 MAC address. net.ParseMAC also accepts
@@ -257,6 +260,12 @@ func parseMAC(mac string) (net.HardwareAddr, error) {
 		return nil, fmt.Errorf("MAC address has %d bytes; expected 6 or 8", len(hw))
 	}
 	return hw, nil
+}
+
+// writeCredentialAtomic replaces a file that can hold credentials and keeps
+// the mode of an existing file. A new file is readable by the owner only.
+func writeCredentialAtomic(path string, data []byte) error {
+	return atomicWrite(path, data, 0o755, 0o600)
 }
 
 // deviceStateKey turns a MAC address into the key of its state file: upper case
@@ -350,8 +359,11 @@ func formatStateKey(key string) string {
 }
 
 // writeStateFile replaces one state file atomically; state holds API keys, so
-// it is readable by the owner only (ADR 0080).
-func writeStateFile(path string, data []byte) error { return atomicWrite(path, data, 0o755, 0o600) }
+// it is readable by the owner only (ADR 0080). An existing state file with a
+// broader mode is narrowed, unlike a config save that keeps the mode.
+func writeStateFile(path string, data []byte) error {
+	return atomicfile.WriteFileIn(path, data, 0o755, 0o600)
+}
 
 // unclaimedDevice is a state file whose MAC no device file uses: hardware that
 // registered but was never claimed (ADR 0080). The fields are copies, so a

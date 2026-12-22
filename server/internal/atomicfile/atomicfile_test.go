@@ -123,3 +123,29 @@ func TestWriteFileInSyncsDurableData(t *testing.T) {
 		t.Fatalf("file after sync: %v %v", fi, err)
 	}
 }
+
+// TestWriteFileKeepModeKeepsExistingMode proves that a replacement keeps the
+// mode of the target, while a new file gets the requested mode.
+func TestWriteFileKeepModeKeepsExistingMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileKeepMode(path, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, []byte("new")) {
+		t.Fatalf("content: %q (%v)", data, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode after replace: %v %v", fi, err)
+	}
+	fresh := filepath.Join(dir, "new.yaml")
+	if err := WriteFileInKeepMode(fresh, []byte("data"), 0o755, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Fatalf("mode of a new file: %v %v", fi, err)
+	}
+}

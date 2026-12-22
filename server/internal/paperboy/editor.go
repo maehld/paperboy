@@ -97,12 +97,17 @@ func readEditedFile(w http.ResponseWriter, path, hash, noun string) (editedFile,
 
 // keepAndWrite keeps a version of the content an editor overwrites and then
 // writes the new bytes, so every editor follows the same order (ADR 0184): a
-// version that cannot be kept leaves the file unchanged.
+// version that cannot be kept leaves the file unchanged. The manifest and
+// plugin files can hold credentials, so a new file of those kinds is readable
+// by the owner only.
 func (s *Server) keepAndWrite(cfg *Config, f editedFile, kind, label string, data []byte, noun string) error {
 	if f.exists {
 		if err := s.recordHistory(cfg, kind, label, f.data, historySourceUI); err != nil {
 			return fmt.Errorf("cannot keep a version of the %s: %w", noun, err)
 		}
+	}
+	if kind == historyConfig || kind == historyPlugins {
+		return writeCredentialAtomic(f.path, data)
 	}
 	return writeAtomic(f.path, data)
 }

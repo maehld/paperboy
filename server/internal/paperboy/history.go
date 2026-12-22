@@ -106,10 +106,12 @@ func writeHistoryVersion(cfg *Config, kind, label, stamp string, data []byte, so
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(filepath.Join(dir, stamp+".yaml"), data, 0o644); err != nil {
+	// History can hold the manifest and plugin files with credentials, so
+	// every version file is readable by the owner only.
+	if err := atomicfile.WriteFile(filepath.Join(dir, stamp+".yaml"), data, 0o600); err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(filepath.Join(dir, stamp+".json"), encoded, 0o644); err != nil {
+	if err := atomicfile.WriteFile(filepath.Join(dir, stamp+".json"), encoded, 0o600); err != nil {
 		return err
 	}
 	pruneHistoryVersions(dir, historyRetention)
