@@ -55,6 +55,12 @@ on:
 permissions:
   contents: read
 
+# The compile steps pipe the build log through tee; pipefail keeps a failed
+# build from passing as the status of tee.
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
 env:
   # Keep in step with firmware/esphome/build.ps1.
   ESPHOME_VERSION: "2026.11.1"
