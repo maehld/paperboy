@@ -144,7 +144,7 @@ try {
   window.eval(argsScript);
   const box = window.document.getElementById("box");
   const specs = {
-    stop: { type: "string", default: "A", enum: ["A", "B"], enum_labels: { A: "Stop A", B: "Stop B" } },
+    stop: { type: "string", default: "A", enum: ["A", "B"], enum_labels: { A: "Stop A", B: "Stop B" }, description: "stop name" },
     direction: { type: "list", depends_on: "stop", enum: ["a1", "a2", "b1"], enum_by: { A: ["a1", "a2"], B: ["b1"] } },
     target: { type: "string", depends_on: "stop", enum: ["ta", "tb"], enum_by: { A: ["ta"], B: ["tb"] } },
   };
@@ -180,6 +180,15 @@ try {
     "chained or sibling dependencies lost their order: " + chainNames.join(","));
   const argOf = (name) => Array.from(box.querySelectorAll(".arg"))
     .find((arg) => arg.querySelector(".name").textContent === name);
+  const stopArg = argOf("stop");
+  check(stopArg.querySelector(".name").title === "stop name", "the argument description is not a tooltip on the label");
+  check(!stopArg.querySelector("button.info") && !stopArg.querySelector(".desc"), "the argument description is still shown beside the field");
+  const stopControl = stopArg.querySelector("select");
+  const stopDesc = stopArg.querySelector(".arg-desc");
+  check(!!stopControl && !!stopDesc && stopControl.getAttribute("aria-describedby") === stopDesc.id &&
+    stopDesc.textContent === "stop name", "the field does not carry its argument description");
+  check(!argOf("direction").querySelector(".name").title && !argOf("direction").querySelector(".arg-desc"),
+    "an argument without a description gets a label tooltip");
   const stopSelect = () => argOf("stop").querySelector("select");
   const directionBoxes = () => Array.from(argOf("direction").querySelectorAll("input[type=checkbox]")).map((b) => b.value);
   check(JSON.stringify(directionBoxes()) === JSON.stringify(["a1", "a2"]), "the direction choices ignore the stop: " + directionBoxes());

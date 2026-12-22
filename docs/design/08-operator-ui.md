@@ -64,6 +64,8 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 ### Fields
 
 - Every field carries a label. A value note names only the value the control needs.
+- A plugin argument description is a tooltip on the label text.
+- The field carries the description in `aria-describedby`.
 - A field mirrors one key of the file. A form save changes only the keys it shows.
 - A rejected value names the key. It never moves the operator to another page.
 - The timezone field suggests common zones and keeps every valid zone.

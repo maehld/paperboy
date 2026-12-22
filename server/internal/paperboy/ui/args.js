@@ -3,6 +3,7 @@
 // an argument looks and behaves the same in both (ADR 0168).
 (() => {
   'use strict';
+  let descSeq = 0;
 
   // enumLabel is the display text of an enum value; the stored value stays
   // the key, and plugins without labels keep the key as the label.
@@ -146,6 +147,7 @@
       const label = document.createElement('span');
       label.className = 'name';
       label.textContent = name + (arg.required ? ' *' : '');
+      if (arg.description) label.title = arg.description;
       wrap.appendChild(label);
       const current = c.args[name];
       const dynamic = !!(arg.enum_by && arg.depends_on);
@@ -295,8 +297,10 @@
       wrap.appendChild(control);
       if (arg.description) {
         const desc = document.createElement('span');
-        desc.className = 'desc';
+        desc.className = 'arg-desc';
+        desc.id = 'arg-desc-' + (++descSeq);
         desc.textContent = arg.description;
+        control.setAttribute('aria-describedby', desc.id);
         wrap.appendChild(desc);
       }
       box.appendChild(wrap);
