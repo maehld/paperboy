@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"math"
 	"os"
 	"sort"
@@ -47,6 +48,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 	go func() {
 		first := true
 		var last string
+		var lastWarnings string
 		var next time.Time
 		for {
 			if !next.IsZero() {
@@ -62,7 +64,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 					continue
 				}
 			}
-			b, err := p.load(ctx)
+			b, warnings, err := p.load(ctx)
 			p.mu.Lock()
 			if err != nil {
 				p.loadErr = err
@@ -72,6 +74,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 			}
 			p.mu.Unlock()
 			if err == nil {
+				logCalendarWarnings(&lastWarnings, warnings, os.Stderr)
 				sum, _ := json.Marshal(b.Events)
 				if !first && string(sum) != last {
 					notify()
@@ -89,7 +92,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 
 // load reads all sources for a window that starts a week before the first of
 // the month, so the month grid shows past days too.
-func (p *calendarPlugin) load(ctx context.Context) (branch, error) {
+func (p *calendarPlugin) load(ctx context.Context) (branch, []string, error) {
 	o := p.opts
 	local := time.Now().In(o.location)
 	from := midnight(local).AddDate(0, 0, -(local.Day() - 1 + 7))
@@ -97,8 +100,20 @@ func (p *calendarPlugin) load(ctx context.Context) (branch, error) {
 	o.maxEvents = max(o.maxEvents, 1000)
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	b, _, err := collect(ctx, o, newClient(o.user, o.password), from)
-	return b, err
+	return collect(ctx, o, newClient(o.user, o.password), from)
+}
+
+// logCalendarWarnings prints the sorted warnings when the set changed, so a
+// repeated refresh stays quiet.
+func logCalendarWarnings(last *string, warnings []string, out io.Writer) {
+	key := strings.Join(warnings, "\n")
+	if key == *last {
+		return
+	}
+	*last = key
+	for _, w := range warnings {
+		fmt.Fprintln(out, "calendar:", w)
+	}
 }
 
 func (p *calendarPlugin) Describe() plugin.Description {
