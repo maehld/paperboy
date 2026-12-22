@@ -196,6 +196,20 @@ jobs:
             -o "$RUNNER_TEMP/test_wifi_credentials"
           "$RUNNER_TEMP/test_wifi_credentials"
 
+      - name: Test the reset classification and crash-loop rules
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/reset_policy.cpp firmware/idf/test/test_reset_policy.c \
+            -o "$RUNNER_TEMP/test_reset_policy"
+          "$RUNNER_TEMP/test_reset_policy"
+
+      - name: Test the failed-sync sleep backoff
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/retry_policy.cpp firmware/idf/test/test_retry_policy.c \
+            -o "$RUNNER_TEMP/test_retry_policy"
+          "$RUNNER_TEMP/test_retry_policy"
+
   build:
     needs: changes
     if: needs.changes.outputs.hardware != '[]'

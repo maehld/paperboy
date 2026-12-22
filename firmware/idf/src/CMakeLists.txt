@@ -60,6 +60,8 @@ idf_component_register(
         "core/proto.cpp"
         "core/provision.cpp"
         "core/qoi.cpp"
+        "core/reset_policy.cpp"
+        "core/retry_policy.cpp"
         "core/sht4x.cpp"
         "core/sleep_wake.cpp"
         "core/text.cpp"

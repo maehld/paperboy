@@ -455,7 +455,7 @@ Wi-Fi connects before it saves the credentials. Unknown commands return error
 state 0x02. Text CLI lines keep working next to the binary frames.
 
 Settings live in NVS namespace `paperboy` (`wifi_ssid`, `wifi_pass`, `url`,
-`key`, `session`, `pending_ota`, `touch_wake`, `motion_wake`, and on the E1001 `panel_invert`,
+`key`, `session`, `crash_count`, `pending_ota`, `touch_wake`, `motion_wake`, and on the E1001 `panel_invert`,
 `panel_gray4_lut`, `panel_mono_lut`). The sync `settings` object writes the same
 keys when the device file sets them (ADR 0241). The device key is not typed by hand:
 `POST /api/device/register` obtains it and stores it in NVS. A `clear` makes
@@ -472,8 +472,12 @@ five-minute wake keeps the portal and serial open for one minute. A new setup
 reason starts the fast window again. An unchanged setup text does not repaint.
 During registration the panel shows the pairing code from `403`. The register
 repeats every 15 seconds for 15 minutes. After that each five-minute wake sends
-one register attempt and then sleeps. A power-on wake stays awake for 3 minutes
-after boot for the web UI.
+one register attempt and then sleeps. A normal power-on wake shows the splash
+and stays awake for 3 minutes after boot for the web UI. Crashes, watchdogs,
+brownouts and software restarts skip the splash and the three-minute window
+(ADR 0250). After three consecutive crash resets the firmware logs a crash loop
+and sleeps for its normal interval before it retries. The LCD2004 has no deep
+sleep and waits up to 60 seconds at the crash limit instead.
 Each local button, touch, serial command or web request keeps the device awake
 for 120 seconds after the last input. The HTTP server stops before deep sleep.
 A configured device that cannot connect to Wi-Fi logs a warning note. The same
@@ -500,9 +504,10 @@ device UI on the station network. Open `http://<device-ip>/`.
 - **Device Actions:** Sleep now stops the web UI and enters deep sleep for the
   next configured interval. The LCD2004 omits Sleep now because it never
   sleeps. Signal plays the triple beep and blinks the LED at once. Restart
-  sleeps the panel and restarts the firmware with its settings kept. Factory
-  reset asks for confirmation, clears every key in the `paperboy` NVS namespace
-  and the RTC state, and restarts into the setup hotspot.
+  sleeps the panel and restarts the firmware with its settings and RTC state
+  kept (ADR 0252). Factory reset asks for confirmation, clears every key in
+  the `paperboy` NVS namespace and the RTC state, and restarts into the setup
+  hotspot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
 - **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
@@ -526,10 +531,21 @@ URL change.
    LED off. On E1003 it keeps the panel rails off until the panel driver powers
    them, enables the battery divider, parks the microphone and SD rails, and
    decodes the wake cause/pin. A boot `timing boot: N ms (+0)` line is emitted
-   after panel, sensor, touch and network initialisation. The RTC memory block
-   has a magic. A layout mismatch clears the shown hash, event queue, log ring
-   and one-shot wake. It obtains a new session counter from NVS. The block also
-   keeps the last server rotation for touch coordinates before the first sync.
+   after panel, sensor, touch and network initialisation. The RTC noinit memory
+   block has a magic. It survives deep sleep, panic, watchdog and software
+   resets; a cold power loss, lost RTC retention or a layout mismatch
+   reinitializes it (ADR 0252). A layout mismatch clears the shown hash, event
+   queue, log ring and one-shot wake. It obtains a new session counter from
+   NVS when it initializes. The block also keeps the last server rotation for
+   touch coordinates before the first sync.
+   `pb_init` classifies the reset reason and updates the bounded NVS
+   `crash_count`: clean and power-on resets clear it, crash resets raise it to
+   three, and deep-sleep wakes keep it until a successful sync clears it. At
+   three a crash reset logs a crash loop and enters deep sleep for its normal
+   interval, with at least 60 seconds, before retrying on the next wake. A
+   normal power-on alone shows the splash and gets the 180-second web UI
+   window (ADR 0250). The LCD2004 text cycle waits up to 60 seconds at the
+   crash limit because it has no deep sleep.
 2. **Wake input** — EXT1 pins decode to the board roles. Sticky maps GPIO4
    `home`, GPIO5 `previous` and GPIO6 `next`; E1001 and E1003 map GPIO3 `home`,
    GPIO5 `previous` and GPIO4 `next`. With `touch_wake` enabled, INT on GPIO21
@@ -561,7 +577,9 @@ URL change.
    "firmware"`. The sync body is rebuilt for each attempt. The queue and log
    ring are dropped only after HTTP 200 with a valid answer. The firmware makes
    three attempts. HTTP 401 drops the NVS key, registers again and repeats the
-   sync.
+   sync. A Wi-Fi, clock or sync failure drops the one-shot wake delay and
+   sleeps with a bounded backoff from 60 to 900 seconds; a successful sync
+   resets it (ADR 0251).
 6. **Answer parsing** — `image.path/hash/mode`, `refresh_s` (default 600 s),
    `listen_s`, `sleep` (missing = true), `time`, `rotation`, `settings`,
    `beep`, `blink`, `firmware {version,path,md5,family,manifest}`,
@@ -596,13 +614,16 @@ URL change.
     unchanged cycle). `blink` is a no-op on the Sticky (no user LED) and
     blinks the green LED on the E1001 and E1003. Input arriving during paint is
     queued in RTC memory and synced after a 150 ms settle.
-11. **Listen and sleep** — after boot a power-on wake stays awake for 3 minutes
-    for the web UI. Any local input or web request keeps the device awake for
-    120 seconds after the last activity when no sync sets a listen window.
+11. **Listen and sleep** — after a normal power-on boot the device stays awake
+    for 3 minutes for the web UI. Any local input or web request keeps the
+    device awake for 120 seconds after the last activity when no sync sets a
+    listen window.
     Other wakes wait for `listen_s` (20 seconds after input or a motion wake,
     0 for a timer wake), which overrides the local idle timeout, and poll touch (Sticky and
     E1003), buttons and serial. A pending one-shot wake shortens `listen_s`;
-    the device then sleeps for the remaining wake delay. The device web UI has
+    the device then sleeps for the remaining wake delay. The wake consumes the
+    one-shot delay, and a failed wake clears it and backs off from 60 to 900
+    seconds (ADR 0251). The device web UI has
     a *Device Actions* card. *Sleep now* forces the sleep path and *Signal*
     plays the beep and blink at once. *Restart* restarts the firmware with its
     settings kept. *Factory reset* clears NVS and the RTC state, then restarts

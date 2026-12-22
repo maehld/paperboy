@@ -95,6 +95,8 @@ uint32_t pb_session();
 std::string pb_mac_pretty();
 std::string pb_mac_suffix();
 const char *pb_reset_reason();
+bool pb_power_on_boot();
+bool pb_crash_loop_active();
 void pb_note_boot();
 uint32_t pb_millis();
 
@@ -147,6 +149,8 @@ void pb_clear_wake();
 void pb_set_refresh_s(int seconds);
 uint32_t pb_sleep_seconds();
 std::string pb_take_reason(const std::string &fallback);
+// A failed sync drops the one-shot wake and backs off from at least 60 s.
+void pb_note_sync_failure();
 
 // Sync body and acknowledgement. partial declares the partial overlay
 // capability; buffer tells whether the local mono framebuffer still holds the
