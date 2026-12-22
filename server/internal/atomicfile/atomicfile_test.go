@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,9 @@ func TestWriteFileIsAtomic(t *testing.T) {
 			}
 		}()
 	}
+	// Wait for the writers on every return path so TempDir cleanup never races
+	// a writer that still creates temporary files.
+	defer wg.Wait()
 	done := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -45,7 +49,7 @@ func TestWriteFileIsAtomic(t *testing.T) {
 			return
 		default:
 		}
-		data, err := os.ReadFile(path)
+		data, err := readFile(path)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -71,7 +75,7 @@ func TestWriteFileCreatesNoLeftovers(t *testing.T) {
 	if err := WriteFile(path, []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("mode: %v %v", fi, err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -105,7 +109,9 @@ func TestWriteFileInSyncsDurableData(t *testing.T) {
 	if err := WriteFileIn(path, []byte("durable"), 0o755, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(path)
+	// Windows FlushFileBuffers requires a writable handle, so open the new
+	// file read-write before syncing it.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +119,7 @@ func TestWriteFileInSyncsDurableData(t *testing.T) {
 	if err := f.Sync(); err != nil {
 		t.Fatalf("synced file is readable: %v", err)
 	}
-	if fi, err := f.Stat(); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != int64(len("durable")) {
+	if fi, err := f.Stat(); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) || fi.Size() != int64(len("durable")) {
 		t.Fatalf("file after sync: %v %v", fi, err)
 	}
 }

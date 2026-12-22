@@ -55,6 +55,12 @@ on:
 permissions:
   contents: read
 
+# The compile steps pipe the build log through tee; pipefail keeps a failed
+# build from passing as the status of tee.
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
 env:
   # Keep in step with firmware/esphome/build.ps1.
   ESPHOME_VERSION: "2026.11.1"
@@ -148,6 +154,26 @@ jobs:
           done
           echo "hardware=[${hardware#,}]" >> "$GITHUB_OUTPUT"
           echo "idf=[${idf#,}]" >> "$GITHUB_OUTPUT"
+
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Test the Ed25519 verification
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/ed25519.cpp firmware/idf/test/test_ed25519.c \
+            -o "$RUNNER_TEMP/test_ed25519"
+          "$RUNNER_TEMP/test_ed25519"
+
+      - name: Test the OTA manifest rules
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/ota_rules.cpp firmware/idf/test/test_ota_rules.c \
+            -o "$RUNNER_TEMP/test_ota_rules"
+          "$RUNNER_TEMP/test_ota_rules"
 
   build:
     needs: changes

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -120,6 +121,9 @@ func TestPluginDeleteNamesItsUsers(t *testing.T) {
 // TestPluginDeleteOnAReadOnlyTree answers 403 before the first write, never 500
 // (ADR 0184).
 func TestPluginDeleteOnAReadOnlyTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no directory write permission bit")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission of the directory")
 	}

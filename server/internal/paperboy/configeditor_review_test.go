@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -294,6 +295,9 @@ func TestBareDownloadSectionIsEnabled(t *testing.T) {
 
 // TestPluginWriteOnAReadOnlyTree answers 403 for a save, never 500 (ADR 0184).
 func TestPluginWriteOnAReadOnlyTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no directory write permission bit")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission of the directory")
 	}

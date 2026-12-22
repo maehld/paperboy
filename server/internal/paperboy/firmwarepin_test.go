@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,9 @@ func TestPinDevicesRefusesAStaleHash(t *testing.T) {
 // TestPinDevicesReadOnly answers 403 before the first write. The test skips as
 // root, which can write anyway.
 func TestPinDevicesReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no directory write permission bit")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission of the directory")
 	}

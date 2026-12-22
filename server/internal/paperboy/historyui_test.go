@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -223,6 +224,9 @@ func TestHistoryRestorePluginFile(t *testing.T) {
 // and never with 500 (ADR 0184, 0187). The test skips as root, which can write
 // anyway.
 func TestHistoryRestoreReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no directory write permission bit")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission of the directory")
 	}

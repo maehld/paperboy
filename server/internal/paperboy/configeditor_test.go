@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -291,6 +292,9 @@ func TestManifestEditorRemovesEmptyKeys(t *testing.T) {
 // TestConfigEditorReadOnly answers a write on a read-only tree with 403 and
 // never with 500 (ADR 0184). The test skips as root, which can write anyway.
 func TestConfigEditorReadOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no directory write permission bit")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores the permission of the directory")
 	}
@@ -444,6 +448,9 @@ func readPluginHash(t *testing.T, s *Server, name string) string {
 // resolver finds it.
 func writePluginProgram(t *testing.T, path string) {
 	t.Helper()
+	if runtime.GOOS == "windows" && !strings.HasSuffix(path, ".exe") {
+		path += ".exe"
+	}
 	writePageFile(t, path, "program")
 	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)

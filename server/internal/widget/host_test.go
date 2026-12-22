@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -755,7 +756,7 @@ func TestHostKeepsPluginState(t *testing.T) {
 	if err != nil || string(data) != `{"n":1}` {
 		t.Fatalf("state file: %q (%v)", data, err)
 	}
-	if fi, err := os.Stat(filepath.Join(stateDir, "state.json")); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(filepath.Join(stateDir, "state.json")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("state file mode: %v %v", fi, err)
 	}
 	if data, err := os.ReadFile(filepath.Join(stateDir, "blobs", "render.png")); err != nil || string(data) != "png" {
