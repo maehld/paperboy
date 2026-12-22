@@ -347,6 +347,54 @@ func TestHistoryRows(t *testing.T) {
 	}
 }
 
+func TestHistoryDuplicateLoadpoints(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/state":
+			w.Write([]byte(`{"loadpoints":[{"title":"Garage","mode":"pv"},{"title":"Garage","mode":"off"}]}`))
+		case "/api/history/energy":
+			if r.URL.Query().Get("group") != "loadpoint" {
+				w.Write([]byte(`[]`))
+				return
+			}
+			w.Write([]byte(`[
+				{"title":"Garage","group":"loadpoint","data":[{"start":"2026-11-12T00:00:00Z","energy":1.5}]},
+				{"title":"Garage","group":"loadpoint","data":[{"start":"2026-11-12T00:00:00Z","energy":4}]}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	e := &evcc{client: srv.Client()}
+	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Height: 480}}
+	if err := e.Configure(plugin.Values{"url": srv.URL}, req); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	e.Start(ctx, func(...string) {})
+	if err := e.Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+
+	for index, want := range []float64{1.5, 4} {
+		metric, heading, list := historyValues(t, e, map[string]any{"source": "loadpoint", "index": index})
+		if heading != "Garage" {
+			t.Errorf("loadpoint %d: heading = %q", index, heading)
+		}
+		if got := e.historySum(list, e.historyRows()[0], metric); got != want {
+			t.Errorf("loadpoint %d: today = %v, want %v", index, got, want)
+		}
+		if got, ok := e.chargeToday(index, true); !ok || got != want {
+			t.Errorf("chargeToday(%d, true) = %v, %t; want %v, true", index, got, ok, want)
+		}
+	}
+	if got, ok := e.chargeToday(0, false); !ok || got != 5.5 {
+		t.Errorf("chargeToday(0, false) = %v, %t; want 5.5, true", got, ok)
+	}
+}
+
 func TestParseHistory(t *testing.T) {
 	body := `[{"title":"pv","group":"pv","data":[
 		{"start":"2026-11-11T00:00:00+01:00","energy":4,"returnEnergy":0},
@@ -359,6 +407,16 @@ func TestParseHistory(t *testing.T) {
 		if len(series) != 1 || len(series["pv"]) != 2 || series["pv"][1].energy != 5 || series["pv"][0].date() != "2026-11-11" {
 			t.Fatalf("%+v", series)
 		}
+	}
+	duplicate := `[
+		{"title":"Garage","group":"loadpoint","data":[{"start":"2026-11-12T00:00:00Z","energy":1}]},
+		{"title":"Garage","group":"loadpoint","data":[{"start":"2026-11-12T00:00:00Z","energy":2}]}]`
+	series, err := parseHistory([]byte(duplicate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series) != 2 || series["Garage"][0].energy != 1 || series["Garage#2"][0].energy != 2 {
+		t.Fatalf("duplicate titles: %+v", series)
 	}
 	if _, err := parseHistory([]byte(`[{"data":[{"start":"yesterday"}]}]`)); err == nil {
 		t.Error("invalid start accepted")

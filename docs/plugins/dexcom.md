@@ -150,17 +150,17 @@ Image displays only.
 
 The ambulatory glucose profile (AGP), the standard report of a CGM: the readings
 of several days folded onto one 24-hour grid. Each half-hour slot shows its
-median as a line. With readings from three days the slot adds the interquartile
-range (25th to 75th percentile) as the dark band and the 5th to 95th percentile
-as the light band. The target range is two solid lines and the tight range two
-dashed lines, where it differs.
+median as a line. With readings from three measurement days the slot adds the
+interquartile range (25th to 75th percentile) as the dark band and the 5th to
+95th percentile as the light band. The target range is two solid lines and the
+tight range two dashed lines, where it differs.
 
 `days` sets the window, default 14 (the AGP standard), from 1 to 30. The title
 names the days with readings out of the window; a gap shows as `10/14 Tage`
 instead of pretending the window is full. One day shows the curve of that day
-without bands; the bands need three days, so a short history never invents a
-deviation. The bands are drawn per slot and not smoothed, so a gap in the
-readings stays a gap.
+without bands; the bands need three measurement days, so a short history never
+invents a deviation. The bands are drawn per slot and not smoothed, so a gap in
+the readings stays a gap.
 
 The summary of the report over 24 hours — average, TIR, TITR, CV and GMI —
 comes from the values below, so a text page or the `values` widget shows it

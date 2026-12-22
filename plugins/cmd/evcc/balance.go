@@ -143,7 +143,7 @@ func (e *evcc) balancePeriod(period string) (balanceTotals, error) {
 		energy:           true,
 	}
 	for i := range s.Loadpoints {
-		energy := sum(loadpointKey(s.Loadpoints[i].Title), "energy")
+		energy := sum(e.loadpointSeriesKey(i), "energy")
 		t.charging += energy
 		if energy >= flowIdleEnergy {
 			t.chargingCount++

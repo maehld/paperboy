@@ -82,6 +82,28 @@ func TestBuildAGP(t *testing.T) {
 	}
 }
 
+// buildAGP counts measurement days, not the elapsed span between readings.
+func TestBuildAGPDistinctDays(t *testing.T) {
+	now := time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC)
+	l := defaults(unitMGDL)
+	rs := []reading{
+		{at: now.Add(-3 * 24 * time.Hour), value: 100},
+		{at: now.Add(-1 * 24 * time.Hour), value: 140},
+	}
+	p := buildAGP(rs, now, 14, time.UTC, l)
+	if p.days != 2 {
+		t.Fatalf("covered days = %d, want 2", p.days)
+	}
+	slot := (20 * 60) * agpBins / (24 * 60)
+	s := p.slots[slot]
+	if s.days != 2 {
+		t.Fatalf("slot %d has %d days, want 2: %+v", slot, s.days, s)
+	}
+	if s.hasBand() {
+		t.Fatalf("slot %d drew a band with two measurement days: %+v", slot, s)
+	}
+}
+
 // coveredDays counts the days with a reading, not the span of the window.
 func TestCoveredDays(t *testing.T) {
 	now := time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC)
