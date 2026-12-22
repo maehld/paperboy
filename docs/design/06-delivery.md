@@ -103,7 +103,7 @@ The inventory is never touched automatically. A check keeps one archive per asse
 
 ## Pruning
 
-The maintenance page lists what *Preview* would delete, and the button deletes exactly that ([ADR 0090](../adr/0090-download-cache-and-inventory.md), [0154](../adr/0154-split-the-release-trains-and-add-maintenance.md)). It also removes the state of devices without a device file and the history of deleted objects. The inventory is `bin/`; `config/`, `state/` and `cache/` are not inventories. `prune.go` keeps:
+The maintenance page lists what *Preview* would delete, and the button deletes exactly that ([ADR 0090](../adr/0090-download-cache-and-inventory.md), [0154](../adr/0154-split-the-release-trains-and-add-maintenance.md)). While the configuration is degraded, it refuses every delete because pins and devices are unknown. It also removes the state of devices without a device file and the history of deleted objects. The inventory is `bin/`; `config/`, `state/` and `cache/` are not inventories. `prune.go` keeps:
 
 - the resolved program of every plugin,
 - every image a device pins,

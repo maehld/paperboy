@@ -32,6 +32,53 @@ func writeDeviceState(t *testing.T, s *Server, key string, st *deviceState) stri
 	return path
 }
 
+// TestMaintenanceRefusesDeleteWhenDegraded keeps every file when the
+// configuration is degraded: the empty pins and device list protect nothing.
+func TestMaintenanceRefusesDeleteWhenDegraded(t *testing.T) {
+	dir := t.TempDir()
+	layout := layoutOf(dir)
+	old := time.Now().Add(-45 * 24 * time.Hour)
+	stateData, err := json.Marshal(&deviceState{FirstSeen: old, LastSeen: old, Hardware: "sticky"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePageFile(t, filepath.Join(layout.StateDir, devicesStateDirName, "AABBCCDDEE01.json"), string(stateData))
+	for _, name := range []string{"weather-v1.0.0", "weather-v1.1.0", "weather-v1.2.0"} {
+		writePageFile(t, filepath.Join(layout.PluginsDir, name), name)
+	}
+	writePageFile(t, filepath.Join(layout.HistoryDir, "pages", "gone", "1.yaml"), "old gone")
+
+	s, err := New(DegradedConfig(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := htmlRequest(t, s, "/ui/system/maintenance?preview=devices").Body.String()
+	if !strings.Contains(page, maintenanceDegradedReason) {
+		t.Fatalf("the degraded page misses the notice: %s", page)
+	}
+	for _, kind := range []string{"inventory", "devices", "backups"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind="+kind))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s delete: %d", kind, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); !strings.Contains(loc, "error=") {
+			t.Fatalf("%s delete redirect: %q", kind, loc)
+		}
+	}
+	for _, stay := range []string{
+		filepath.Join(layout.StateDir, devicesStateDirName, "AABBCCDDEE01.json"),
+		filepath.Join(layout.PluginsDir, "weather-v1.0.0"),
+		filepath.Join(layout.HistoryDir, "pages", "gone", "1.yaml"),
+	} {
+		if _, err := os.Stat(stay); err != nil {
+			t.Fatalf("degraded maintenance deleted %s: %v", stay, err)
+		}
+	}
+}
+
 // TestMaintenanceRemovesStaleDeviceState keeps the state of a device that may
 // still be claimed, and drops the state of hardware that has been gone for a
 // month (ADR 0154).

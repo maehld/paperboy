@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -102,6 +103,9 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 		v.Notice = maintenanceNotice(done, r.URL.Query().Get("removed"), r.URL.Query().Get("failed"))
 	}
 	v.Error = r.URL.Query().Get("error")
+	if cfg.degraded && v.Error == "" {
+		v.Error = maintenanceDegradedReason
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -213,11 +217,21 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 	return section
 }
 
+// maintenanceDegradedReason explains why destructive maintenance is off while
+// the configuration is degraded: pins, devices and plugins are unknown then.
+const maintenanceDegradedReason = "cleanup is disabled while the configuration is degraded"
+
 // handleMaintenanceDelete runs one cleanup. It touches nothing outside the
 // three areas the preview named: a program that is still running holds its file
-// on Windows, so a failed file stays and the next click tries again.
+// on Windows, so a failed file stays and the next click tries again. A degraded
+// configuration has no devices or plugins, so its pins protect nothing and
+// every state entry looks unclaimed; it refuses every delete.
 func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
+	if cfg.degraded {
+		http.Redirect(w, r, "/ui/system/maintenance?error="+url.QueryEscape(maintenanceDegradedReason), http.StatusSeeOther)
+		return
+	}
 	kind := r.FormValue("kind")
 	removed, failed := 0, 0
 	switch kind {
