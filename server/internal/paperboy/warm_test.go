@@ -213,3 +213,35 @@ triggers:
 		t.Fatalf("non-matching plugin value trigger was warmed: %v", normal)
 	}
 }
+
+// TestWarmDemandDropsRemovedCells checks that the warm pass publishes the cell
+// keys of the current page layout and drops a cell removed by an edit
+// (issue #852).
+func TestWarmDemandDropsRemovedCells(t *testing.T) {
+	s, now := planServer(t, "pages: [eins]\nrefresh: 10m\n")
+	writePage(t, s, "eins", "", "kind: image\ngrid: [2, 1]\ncells:\n  - {at: [0, 0], widget: weather/current}\n  - {at: [1, 0], widget: rss/feed}\n")
+	planDevice(t, s)
+	key := s.config().Devices[0].stateKey()
+	s.mu.Lock()
+	s.state[key].LastSeen = now.Add(-(600 - 10) * time.Second)
+	s.state[key].LastRefresh = 600
+	s.state[key].PageName = "eins"
+	s.mu.Unlock()
+	s.warmCache(context.Background())
+	pageKey := warmKeyFor(t, s, "eins", pagePosition{index: 0, count: 1})
+	before := s.warmPageCells()[pageKey]
+	if len(before) != 2 {
+		t.Fatalf("warm cells before the edit: %v", before)
+	}
+	writePage(t, s, "eins", "", "kind: image\ngrid: [2, 1]\ncells:\n  - {widget: weather/current}\n")
+	s.warmCache(context.Background())
+	after := s.warmPageCells()[pageKey]
+	if len(after) != 1 {
+		t.Fatalf("warm cells after removing one cell: %v", after)
+	}
+	for k := range after {
+		if !before[k] {
+			t.Fatalf("unexpected cell key after the edit: %q", k)
+		}
+	}
+}
