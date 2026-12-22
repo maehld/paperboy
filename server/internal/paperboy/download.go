@@ -488,17 +488,19 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 	var archive string
 	defer func() { keepNewest(c, archive) }()
 	changed := false
+	var errs []error
 	for _, pin := range sortedKeys(pinned) {
-		installs, err := s.pinnedPlugins(ctx, c, releases, pinned[pin], pin)
-		if err != nil {
-			return changed, err
+		installs, pinErr := s.pinnedPlugins(ctx, c, releases, pinned[pin], pin)
+		if pinErr != nil {
+			errs = append(errs, pinErr)
 		}
 		for _, install := range installs {
 			s.download.usedBundle(trainPlugins, install.rel.Tag)
 			archive = install.archive
 			installed, err := s.installPlugins(ctx, cfg, c, install.rel, archive, install.targets)
 			if err != nil {
-				return changed, err
+				errs = append(errs, err)
+				continue
 			}
 			changed = changed || len(installed) > 0
 		}
@@ -506,70 +508,72 @@ func (s *Server) downloadPlugins(ctx context.Context, cfg *Config) (bool, error)
 	if len(missing)+len(candidates) > 0 {
 		rel, ok := newestPluginRelease(releases, channel)
 		if !ok {
-			return changed, fmt.Errorf("plugins: no release with %s in channel %s", download.PluginAsset(), channel)
-		}
-		s.download.usedBundle(trainPlugins, rel.Tag)
-		versions, pluginArchive, err := c.PluginZip(ctx, rel)
-		if err != nil {
-			return changed, err
-		}
-		archive = pluginArchive
-		targets := map[string]string{}
-		for _, p := range missing {
-			releaseVersion, ok := versions[p.Name]
-			if !ok {
-				// A release whose zip still ships unversioned programs carries
-				// no version to install (ADR 0075), and a plugin that the
-				// channel leaves out is not an error.
-				if hint := prereleaseHint(c, releases, channel, p.Name); hint != "" {
-					slog.Warn("plugin only in a prerelease", "plugin", p.Name, "release", hint, "channel", channel)
-				} else {
-					slog.Warn("plugin not in the release zip", "plugin", p.Name, "release", rel.Tag)
+			errs = append(errs, fmt.Errorf("plugins: no release with %s in channel %s", download.PluginAsset(), channel))
+		} else {
+			s.download.usedBundle(trainPlugins, rel.Tag)
+			versions, pluginArchive, err := c.PluginZip(ctx, rel)
+			if err != nil {
+				errs = append(errs, err)
+			} else {
+				archive = pluginArchive
+				targets := map[string]string{}
+				for _, p := range missing {
+					releaseVersion, ok := versions[p.Name]
+					if !ok {
+						// A release whose zip still ships unversioned programs carries
+						// no version to install (ADR 0075), and a plugin that the
+						// channel leaves out is not an error.
+						if hint := prereleaseHint(c, releases, channel, p.Name); hint != "" {
+							slog.Warn("plugin only in a prerelease", "plugin", p.Name, "release", hint, "channel", channel)
+						} else {
+							slog.Warn("plugin not in the release zip", "plugin", p.Name, "release", rel.Tag)
+						}
+						continue
+					}
+					if !channelAllowsVersion(channel, releaseVersion) {
+						slog.Info("plugin left alone", "plugin", p.Name, "version", "v"+releaseVersion,
+							"channel", channel, "reason", "prerelease")
+						continue
+					}
+					targets[p.Name] = releaseVersion
 				}
-				continue
-			}
-			if !channelAllowsVersion(channel, releaseVersion) {
-				slog.Info("plugin left alone", "plugin", p.Name, "version", "v"+releaseVersion,
-					"channel", channel, "reason", "prerelease")
-				continue
-			}
-			targets[p.Name] = releaseVersion
-		}
-		for _, p := range candidates {
-			releaseVersion, ok := versions[p.Name]
-			if !ok {
-				continue
-			}
-			if !channelAllowsVersion(channel, releaseVersion) {
-				if pluginVersionNewer(releaseVersion, current[p.Name]) {
-					slog.Info("plugin update left alone", "plugin", p.Name, "version", "v"+releaseVersion,
-						"channel", channel, "reason", "prerelease")
+				for _, p := range candidates {
+					releaseVersion, ok := versions[p.Name]
+					if !ok {
+						continue
+					}
+					if !channelAllowsVersion(channel, releaseVersion) {
+						if pluginVersionNewer(releaseVersion, current[p.Name]) {
+							slog.Info("plugin update left alone", "plugin", p.Name, "version", "v"+releaseVersion,
+								"channel", channel, "reason", "prerelease")
+						}
+						continue
+					}
+					if !pluginVersionNewer(releaseVersion, current[p.Name]) {
+						continue
+					}
+					// A version this run already installed but that no longer resolves
+					// was deleted on purpose: keep the older program (ADR 0062).
+					if recorded, ok := s.download.pluginVersion(p.Name); ok && recorded == "v"+releaseVersion {
+						slog.Info("plugin update left deleted", "plugin", p.Name, "version", recorded,
+							"reason", "deleted program falls back to the older version")
+						changed = true // the resolved program changed even without a download
+						continue
+					}
+					targets[p.Name] = releaseVersion
 				}
-				continue
+				if len(targets) > 0 {
+					installed, err := s.installPlugins(ctx, cfg, c, rel, archive, targets)
+					if err != nil {
+						errs = append(errs, err)
+					} else {
+						changed = changed || len(installed) > 0
+					}
+				}
 			}
-			if !pluginVersionNewer(releaseVersion, current[p.Name]) {
-				continue
-			}
-			// A version this run already installed but that no longer resolves
-			// was deleted on purpose: keep the older program (ADR 0062).
-			if recorded, ok := s.download.pluginVersion(p.Name); ok && recorded == "v"+releaseVersion {
-				slog.Info("plugin update left deleted", "plugin", p.Name, "version", recorded,
-					"reason", "deleted program falls back to the older version")
-				changed = true // the resolved program changed even without a download
-				continue
-			}
-			targets[p.Name] = releaseVersion
 		}
-		if len(targets) == 0 {
-			return changed, nil
-		}
-		installed, err := s.installPlugins(ctx, cfg, c, rel, archive, targets)
-		if err != nil {
-			return changed, err
-		}
-		changed = changed || len(installed) > 0
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }
 
 // pinnedInstall is the set of pinned plugins installed from one release.

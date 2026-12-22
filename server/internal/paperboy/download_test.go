@@ -405,6 +405,53 @@ plugins:
 	}
 }
 
+// TestDownloadUnresolvablePinKeepsOtherUpdates verifies that one pin without
+// a matching release reports its error without blocking other pins or
+// unpinned plugins (ADR 0075).
+func TestDownloadUnresolvablePinKeepsOtherUpdates(t *testing.T) {
+	feed, srv := newReleaseFeed(t, "plugins-2026.11.22")
+	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{
+		pluginEntryOf("alpha", "1.2.0"): "alpha program",
+		pluginEntryOf("fresh", "2.0.0"): "fresh program",
+	}))
+	config := fmt.Sprintf(timezoneConfig, "UTC") + `
+download:
+  source: ` + srv.URL + `/repos/me/paperboy/releases
+firmware:
+  update: auto
+plugins:
+  badone:
+    version: v0.0.0
+  badtwo:
+    version: v9.9.9
+  alpha:
+    version: v1.2.0
+  fresh:
+    timeout: 10s
+`
+	s := testDownloadServer(t, config)
+	changed, err := s.downloadPlugins(context.Background(), s.config())
+	if err == nil {
+		t.Fatal("unresolvable pins must report an error")
+	}
+	for _, want := range []string{"no release carries v0.0.0", "no release carries v9.9.9"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q lacks %q", err, want)
+		}
+	}
+	if !changed {
+		t.Fatal("the resolvable plugin and the unpinned plugin must still install")
+	}
+	cfg := s.config()
+	if program, version := pluginProgram(cfg.PluginsDir, "alpha", "v1.2.0"); version != "v1.2.0" ||
+		!strings.HasSuffix(program, "alpha-v1.2.0"+exeSuffix()) {
+		t.Fatalf("pinned plugin alpha: %q %q", program, version)
+	}
+	if program, _ := pluginProgram(cfg.PluginsDir, "fresh", ""); !strings.HasSuffix(program, "fresh-v2.0.0"+exeSuffix()) {
+		t.Fatalf("unpinned plugin fresh: %q", program)
+	}
+}
+
 // TestDownloadSkipsHandPlacedProgram verifies that an unversioned program wins
 // and keeps the download away (ADR 0060).
 func TestDownloadSkipsHandPlacedProgram(t *testing.T) {
