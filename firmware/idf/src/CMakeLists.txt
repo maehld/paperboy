@@ -66,6 +66,7 @@ idf_component_register(
         "core/touch_engine.cpp"
         "core/touch_wake.cpp"
         "core/web.cpp"
+        "core/wifi_credentials.cpp"
         ${BOARD_SOURCES}
     INCLUDE_DIRS
         "."

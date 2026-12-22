@@ -12,6 +12,7 @@
 
 #include "improv.h"
 #include "proto.h"
+#include "wifi_credentials.h"
 
 namespace {
 
@@ -280,6 +281,11 @@ Provision provision_get() {
 
 bool provision_set_wifi(const std::string &ssid, const std::string &password, bool notify) {
   g_last_activity_ms.store(pb_millis());
+  if (ssid.size() > PB_WIFI_SSID_MAX || password.size() > PB_WIFI_PASSWORD_MAX) {
+    ESP_LOGW(TAG, "saving wifi failed: credentials exceed %u byte SSID or %u character password",
+             static_cast<unsigned>(PB_WIFI_SSID_MAX), static_cast<unsigned>(PB_WIFI_PASSWORD_MAX));
+    return false;
+  }
   {
     std::lock_guard<std::mutex> lock(g_prov_lock);
     const bool ssid_saved = nvs_write("wifi_ssid", ssid);

@@ -20,6 +20,7 @@
 #include "board.h"
 #include "proto.h"
 #include "version.h"
+#include "wifi_credentials.h"
 
 namespace {
 
@@ -167,13 +168,20 @@ bool wait_connected(uint32_t timeout_ms) {
   return false;
 }
 
-void fill_station_config(wifi_config_t &cfg, const Provision &prov) {
+bool fill_station_config(wifi_config_t &cfg, const Provision &prov) {
   std::memset(&cfg, 0, sizeof(cfg));
-  std::strncpy(reinterpret_cast<char *>(cfg.sta.ssid), prov.wifi_ssid.c_str(), sizeof(cfg.sta.ssid) - 1);
-  std::strncpy(reinterpret_cast<char *>(cfg.sta.password), prov.wifi_pass.c_str(), sizeof(cfg.sta.password) - 1);
+  if (!pb_wifi_copy_credentials(reinterpret_cast<char *>(cfg.sta.ssid), sizeof(cfg.sta.ssid),
+                                prov.wifi_ssid.data(), prov.wifi_ssid.size(),
+                                reinterpret_cast<char *>(cfg.sta.password), sizeof(cfg.sta.password),
+                                prov.wifi_pass.data(), prov.wifi_pass.size())) {
+    ESP_LOGW(TAG, "Wi-Fi credentials exceed %u byte SSID or %u character password",
+             static_cast<unsigned>(PB_WIFI_SSID_MAX), static_cast<unsigned>(PB_WIFI_PASSWORD_MAX));
+    return false;
+  }
   cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
   cfg.sta.pmf_cfg.capable = true;
   cfg.sta.pmf_cfg.required = false;
+  return true;
 }
 
 void record_ap() {
@@ -260,7 +268,9 @@ bool connect_station(const Provision &prov, bool fast_reconnect, uint32_t timeou
   for (int attempt = 0; attempt < kMaxAttempts; attempt++) {
     const bool cache_attempt = have_cache && attempt == 0;
     wifi_config_t cfg;
-    fill_station_config(cfg, prov);
+    if (!fill_station_config(cfg, prov)) {
+      return false;
+    }
     if (cache_attempt) {
       cfg.sta.bssid_set = true;
       std::memcpy(cfg.sta.bssid, bssid, 6);
