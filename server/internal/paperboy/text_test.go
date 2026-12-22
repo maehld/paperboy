@@ -326,3 +326,58 @@ func TestTextResponseCarriesScrollFields(t *testing.T) {
 		t.Fatal("the same scroll text must keep the offset")
 	}
 }
+
+// TestTextLongRunningTextBounds checks the server bound around the device
+// response buffer end to end: a long scrolling text within the limit reaches
+// sync and poll, while a larger answer becomes a notice page.
+func TestTextLongRunningTextBounds(t *testing.T) {
+	s, _ := textServer(t, textPlan)
+	dir := s.config().Pages
+	longText := strings.Repeat("long running text ", 300) // 5400 bytes, scroll answer fits
+	writePageFile(t, filepath.Join(dir, "eins.yaml"), "title: Eins\nkind: text\noverflow: scroll\ncells:\n  - { at: [0, 0], span: [8, 1], text: \""+longText+"\" }\n")
+	dev := planDevice(t, s)
+
+	out := displayPage(t, s, dev)
+	text, _ := out["text"].(map[string]any)
+	if text == nil {
+		t.Fatalf("sync answer lacks text: %v", out)
+	}
+	scrolls, _ := text["scrolls"].([]any)
+	if len(scrolls) != 1 {
+		t.Fatalf("scroll boxes: %v", text)
+	}
+	box, _ := scrolls[0].(map[string]any)
+	full, _ := box["text"].([]any)
+	if len(full) != 1 || full[0] != longText {
+		t.Fatalf("full running text lost: %d lines", len(full))
+	}
+	rec := pollText(t, s, dev.key, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("poll: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Body.Len() > page.MaxTextResponseBytes {
+		t.Fatalf("poll answer is %d bytes, limit %d", rec.Body.Len(), page.MaxTextResponseBytes)
+	}
+	var polled syncText
+	if err := json.Unmarshal(rec.Body.Bytes(), &polled); err != nil || len(polled.Scrolls) != 1 ||
+		len(polled.Scrolls[0].Text) != 1 || polled.Scrolls[0].Text[0] != longText {
+		t.Fatalf("poll text: %v %+v", err, polled.Scrolls)
+	}
+
+	// A literal cell under the validation limit can still make the answer
+	// exceed the limit because scrolling text appears in both fields.
+	tooLongText := strings.Repeat("x", page.MaxTextResponseBytes-5000)
+	writePageFile(t, filepath.Join(dir, "eins.yaml"), "title: Eins\nkind: text\noverflow: scroll\ncells:\n  - { at: [0, 0], span: [8, 1], text: \""+tooLongText+"\" }\n")
+	out = displayPage(t, s, dev)
+	lines := anyStrings(out["text"].(map[string]any)["lines"])
+	if !strings.Contains(strings.Join(lines, "|"), "Seite") {
+		t.Fatalf("over-limit page must become a notice: %q", lines)
+	}
+	if info := s.deviceInfos()[0]; !strings.Contains(info.LastError, "limit") {
+		t.Fatalf("over-limit error: %q", info.LastError)
+	}
+	rec = pollText(t, s, dev.key, "")
+	if rec.Code != http.StatusOK || rec.Body.Len() > page.MaxTextResponseBytes {
+		t.Fatalf("over-limit poll: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+}

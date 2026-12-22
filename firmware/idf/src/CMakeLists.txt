@@ -53,6 +53,7 @@ idf_component_register(
         "core/motion_wake.cpp"
         "core/net.cpp"
         "core/ota.cpp"
+        "core/ota_confirm.cpp"
         "core/ota_manifest.cpp"
         "core/ota_rules.cpp"
         "core/panel_settings.cpp"
@@ -60,10 +61,12 @@ idf_component_register(
         "core/provision.cpp"
         "core/qoi.cpp"
         "core/sht4x.cpp"
+        "core/sleep_wake.cpp"
         "core/text.cpp"
         "core/touch_engine.cpp"
         "core/touch_wake.cpp"
         "core/web.cpp"
+        "core/wifi_credentials.cpp"
         ${BOARD_SOURCES}
     INCLUDE_DIRS
         "."

@@ -731,6 +731,7 @@ int do_sync_once(const std::string &base) {
     pb_clear_wake();
   }
   pb_sync_done();
+  ota_sync_ok();
   ESP_LOGI(TAG, "image %s, refresh %d s, listen %d s, sleep %s", ans.image_path.c_str(), ans.refresh_s,
            ans.listen_s, ans.sleep ? "yes" : "no");
   if (ans.image_path.empty()) {
@@ -1084,6 +1085,10 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
     if (poll_inputs(true)) {
       return WaitOutcome::Resync;
     }
+    if (!ota_note_unconfirmed_start()) {
+      ESP_LOGW(TAG, "firmware update awaits sync; retrying instead of sleeping");
+      return WaitOutcome::Resync;
+    }
     web_stop();
     // A web request or config change can race with the server stop. Re-check
     // before the panel and radio enter deep sleep.
@@ -1180,6 +1185,7 @@ TextSyncOutcome text_sync_once(const std::string &base, const std::string &reaso
   if (result == SyncResult::Unauthorized) {
     ESP_LOGW(TAG, "key rejected, registering again");
     provision_clear_key();
+    ota_note_unconfirmed_start();
     return TextSyncOutcome::Unauthorized;
   }
   if (result != SyncResult::Ok) {
@@ -1191,14 +1197,17 @@ TextSyncOutcome text_sync_once(const std::string &base, const std::string &reaso
     } else {
       ESP_LOGW(TAG, "sync request failed");
     }
+    ota_note_unconfirmed_start();
     return TextSyncOutcome::Failed;
   }
   if (!pb_parse_sync_answer(answer, ans)) {
     ESP_LOGW(TAG, "sync answer is not valid JSON");
     pb_note_for_next_wake("sync answer invalid");
+    ota_note_unconfirmed_start();
     return TextSyncOutcome::Failed;
   }
   pb_sync_done();
+  ota_sync_ok();
   return TextSyncOutcome::Ok;
 }
 
@@ -1268,6 +1277,7 @@ void app_run_text(bool display_ok) {
           if (!net_connect(prov, true, 15000)) {
             pb_note_for_next_wake("no Wi-Fi connection");
             ESP_LOGW(TAG, "no Wi-Fi connection");
+            ota_note_unconfirmed_start();
             show_diagnostic("No Wi-Fi connection\nRetrying...");
             wait_for_provision_change(5000, prov, base);
             pb_set_setup_slow(false);
@@ -1304,6 +1314,7 @@ void app_run_text(bool display_ok) {
       if (!net_connect(prov, true, 15000)) {
         pb_note_for_next_wake("no Wi-Fi connection");
         ESP_LOGW(TAG, "no Wi-Fi connection");
+        ota_note_unconfirmed_start();
         show_diagnostic("No Wi-Fi connection\nRetrying...");
         wait_for_provision_change(5000, prov, base);
         continue;
@@ -1316,6 +1327,7 @@ void app_run_text(bool display_ok) {
     if (!ensure_clock(base)) {
       pb_note_for_next_wake("no clock for https");
       ESP_LOGW(TAG, "no clock for https; retrying");
+      ota_note_unconfirmed_start();
       show_diagnostic("No clock for https\ncheck NTP or use http");
       wait_for_provision_change(5000, prov, base);
       continue;

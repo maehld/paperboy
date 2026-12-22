@@ -185,7 +185,9 @@ A box carries exactly one of `text` and `value`. `text` is literal text and may 
 - `wrap` reflows text into the box width at word boundaries, then cuts at its height.
 - `scroll` keeps the full content and moves it. A line wider than the box moves horizontally; more lines than the box move vertically. Both together move vertically by lines.
 
-Boxes must stay inside the character grid and must not overlap; `at + span` is checked against the display in `Fits`. A box that is not filled stays blank, so a page can leave rows and columns free.
+Boxes must stay inside the character grid and must not overlap; `at + span` is checked against the display in `Fits`. A box that is not filled stays blank, so a page can leave rows and columns free. A literal text cell is at most 12 KiB. Paperboy rejects a longer cell with a validation error.
+
+A rendered text answer, including the full text of scrolling boxes, is at most 12 KiB. A page above the limit becomes a notice page ([ADR 0044](../adr/0044-text-displays-on-the-device-api.md)).
 
 An `enum` value answers one key of its declaration ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A value cell may label its keys in `labels`, one text per key. Paperboy shows the label when it is not empty and the key otherwise. Only an enum value cell may carry labels. A plugin and a plan condition carry none, because the text belongs to the page and its language. The weather plugin declares `condition-key` with stable keys such as `clear`, `overcast` and `rain` ([ADR 0203](../adr/0203-a-shared-values-widget.md)).
 

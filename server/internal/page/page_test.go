@@ -988,6 +988,20 @@ func TestTextOverflow(t *testing.T) {
 	}
 }
 
+// A literal text cell may not exceed the firmware text answer limit. A
+// rendered answer with a long value is checked against the same limit.
+func TestTextLiteralLengthLimit(t *testing.T) {
+	longOK := strings.Repeat("a", MaxTextResponseBytes)
+	if _, err := Parse(strings.NewReader("kind: text\ncells:\n  - { at: [0, 0], span: [4, 1], text: \"" + longOK + "\", overflow: scroll }\n")); err != nil {
+		t.Fatalf("text at the limit: %v", err)
+	}
+	tooLong := longOK + "a"
+	_, err := Parse(strings.NewReader("kind: text\ncells:\n  - { at: [0, 0], span: [4, 1], text: \"" + tooLong + "\", overflow: scroll }\n"))
+	if err == nil || !strings.Contains(err.Error(), "literal text is") || !strings.Contains(err.Error(), "12289 bytes") {
+		t.Fatalf("text over the limit: %v", err)
+	}
+}
+
 func TestTextPageCellsParse(t *testing.T) {
 	valid := `
 kind: text

@@ -175,6 +175,27 @@ jobs:
             -o "$RUNNER_TEMP/test_ota_rules"
           "$RUNNER_TEMP/test_ota_rules"
 
+      - name: Test the OTA confirmation state
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/ota_confirm.cpp firmware/idf/test/test_ota_confirm.c \
+            -o "$RUNNER_TEMP/test_ota_confirm"
+          "$RUNNER_TEMP/test_ota_confirm"
+
+      - name: Test the button-wake wait
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/sleep_wake.cpp firmware/idf/test/test_sleep_wake.c \
+            -o "$RUNNER_TEMP/test_sleep_wake"
+          "$RUNNER_TEMP/test_sleep_wake"
+
+      - name: Test the Wi-Fi credentials copy
+        run: |
+          cc -x c -std=c11 -Ifirmware/idf/src/core \
+            firmware/idf/src/core/wifi_credentials.cpp firmware/idf/test/test_wifi_credentials.c \
+            -o "$RUNNER_TEMP/test_wifi_credentials"
+          "$RUNNER_TEMP/test_wifi_credentials"
+
   build:
     needs: changes
     if: needs.changes.outputs.hardware != '[]'

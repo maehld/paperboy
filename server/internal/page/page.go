@@ -644,6 +644,10 @@ func (t *Template) validateGrid() error {
 const (
 	maxTextColumns = 80
 	maxTextRows    = 24
+	// MaxTextResponseBytes bounds the serialized text answer of a text display,
+	// including the full text of scrolling boxes. The firmware reads the sync
+	// or poll answer into a 16 KiB buffer; see docs/design/03-devices.md.
+	MaxTextResponseBytes = 12 * 1024
 )
 
 // validateText checks the boxes of a text page. It does not know the display
@@ -684,6 +688,9 @@ func (t *Template) validateText() error {
 		}
 		if (c.Text == "") == (c.Value == "") {
 			return fmt.Errorf("%s: exactly one of text and value is required", where)
+		}
+		if len(c.Text) > MaxTextResponseBytes {
+			return fmt.Errorf("%s: literal text is %d bytes; the maximum is %d bytes", where, len(c.Text), MaxTextResponseBytes)
 		}
 		if c.Value != "" {
 			plugin, key, ok := strings.Cut(c.Value, "/")

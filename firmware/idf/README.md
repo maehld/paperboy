@@ -111,8 +111,9 @@ The firmware signals its family and image mode as ADR 0232 defines:
   `lines`, `hash`, `scrolls` (`row`, `col`, `width`, `height`, `text`,
   `window`, `step_ms`, `direction`, `align`) and `scroll_changed`. The LCD2004
   polls `GET /api/device/text?shown=<hash>` every `refresh_s`. A 204 or 304
-  answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). It reports
-  `hardware: lcd2004`, `family: idf` and `power: mains`.
+  answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). A text
+  answer is limited to 12 KiB and fits the firmware's 16 KiB response buffer.
+  It reports `hardware: lcd2004`, `family: idf` and `power: mains`.
 
 Paperboy accepts these additive fields. It offers each device the images of
 its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
@@ -606,9 +607,10 @@ URL change.
     plays the beep and blink at once. *Restart* restarts the firmware with its
     settings kept. *Factory reset* clears NVS and the RTC state, then restarts
     into setup. The HTTP server stops before deep sleep. A battery device then
-    puts the panel to sleep, holds the
-    board rails/pins, arms EXT1 on its three buttons and deep-sleeps for
-    `refresh_s` (or the one-shot `wake.after_s`). With `touch_wake` enabled, it
+    puts the panel to sleep, holds the board rails/pins, waits up to three
+    seconds for a held button to release and leaves a pin that stays low out
+    of the EXT1 mask, then deep-sleeps for `refresh_s` (or the one-shot
+    `wake.after_s`). With `touch_wake` enabled, it
     clears the GT911 status and adds INT to EXT1 only when INT is idle high;
     otherwise touch wake is skipped for that sleep. With `motion_wake` enabled,
     the Sticky arms the LSM6DS3TR-C wake-up interrupt on GPIO7 unless the last
@@ -1007,11 +1009,16 @@ Before restarting, the firmware stores the offered version in NVS, because a
 bootloader rollback resets the RTC block. On boot:
 
 - If a pending version matches the running version and the basic health check
-  succeeds (NVS/RTC init and panel init), the new app calls
+  succeeds (NVS/RTC init and panel init), the new app stays unconfirmed and
+  waits for its first successful sync (ADR 0249). The sync calls
   `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v>
   ok` to the log ring.
+- Before a sleep without a sync, the firmware retries the cycle. After three
+  unconfirmed starts it confirms the image without a sync and writes
+  `firmware update to <v> confirmed without sync` as a warning. A pure Wi-Fi
+  outage therefore does not roll the update back.
 - If the health check fails, it restarts without confirming, so the bootloader
-  rolls back.
+  rolls back. A power loss or crash before confirmation rolls back too.
 - If the pending version differs from the running version (the old image
   booted after rollback), or the running partition state is invalid/aborted, it
   writes `firmware update to <v> failed` to the RTC log ring and clears the
