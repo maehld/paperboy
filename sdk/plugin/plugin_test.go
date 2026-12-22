@@ -105,6 +105,24 @@ func TestCheckVersion(t *testing.T) {
 	}
 }
 
+func TestRequestLocation(t *testing.T) {
+	req := &Request{Timezone: "Europe/Berlin"}
+	loc, err := req.LoadLocation()
+	if err != nil || loc.String() != "Europe/Berlin" {
+		t.Fatalf("LoadLocation = %v, %v", loc, err)
+	}
+	if got := req.Location(); got.String() != loc.String() {
+		t.Fatalf("Location = %v, want %v", got, loc)
+	}
+	bad := &Request{Action: ActionDescribe, Timezone: "Nowhere/Unknown"}
+	if _, err := bad.LoadLocation(); err == nil || !strings.Contains(err.Error(), "Nowhere/Unknown") {
+		t.Fatalf("LoadLocation for an unknown zone = %v", err)
+	}
+	if m := Handle(&testHandler{}, bad); m.Error == "" || !strings.Contains(m.Error, "timezone") {
+		t.Fatalf("Handle accepted an unknown timezone: %+v", m)
+	}
+}
+
 type enumHandler struct{ testHandler }
 
 func (enumHandler) Describe() Description {

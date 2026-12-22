@@ -6,6 +6,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,24 @@ const stateJSON = `{"siteTitle":"Home","pvPower":4200,"homePower":800,"pvEnergy"
 "connected":true,"phasesActive":1,"chargeRemainingDuration":2400}],
 "forecast":{"grid":[[1794002400,1794006000,0.25],[1794006000,1794009600,0.31]],
 "solar":{"timeseries":[[1794002400,1000],[1794006000,3000],[1794009600,0]],"today":{"energy":12000},"tomorrow":{"energy":8600}}}}`
+
+// After the first success, failures keep the old data only within stale_after.
+func TestPrepareReportsStaleData(t *testing.T) {
+	e, req := newTestPlugin(t)
+	e.mu.Lock()
+	e.at = time.Now().Add(-e.staleAfter - time.Second)
+	e.loadErr = errors.New("evcc unreachable")
+	e.mu.Unlock()
+	if err := e.Prepare(req); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("err = %v, want a stale-data error", err)
+	}
+	e.mu.Lock()
+	e.at = time.Now().Add(-e.staleAfter / 2)
+	e.mu.Unlock()
+	if err := e.Prepare(req); err != nil {
+		t.Fatalf("data within stale_after: %v", err)
+	}
+}
 
 func TestParseState(t *testing.T) {
 	for _, body := range []string{stateJSON, `{"result":` + stateJSON + `}`} {

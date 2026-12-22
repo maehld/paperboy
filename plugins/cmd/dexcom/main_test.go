@@ -469,6 +469,23 @@ func TestGraphWindowRolls(t *testing.T) {
 	}
 }
 
+// The hourly labels follow the request timezone, not the UTC reading time.
+func TestGraphWindowUsesRequestLocation(t *testing.T) {
+	now := time.Date(2026, 11, 13, 20, 0, 0, 0, time.UTC)
+	req := &plugin.Request{Now: now, Language: "de", Timezone: "Europe/Berlin"}
+	rs := []reading{{at: time.Date(2026, 11, 13, 19, 30, 0, 0, time.UTC), value: 120}}
+	start, end, _ := graphWindow(req, rs, "hour")
+	if end.Location().String() != "Europe/Berlin" || start.Location().String() != "Europe/Berlin" {
+		t.Fatalf("hour range locations = %v to %v, want Europe/Berlin", start.Location(), end.Location())
+	}
+	if got := start.Format("15:04"); got != "19:30" {
+		t.Errorf("first label = %q, want 19:30", got)
+	}
+	if got := end.Format("15:04"); got != "20:30" {
+		t.Errorf("last label = %q, want 20:30", got)
+	}
+}
+
 // The trend of the values widget is drawn as the arrow of the glucose widget.
 func TestValuesTrendArrow(t *testing.T) {
 	now := time.Date(2026, 11, 13, 20, 0, 0, 0, time.UTC)

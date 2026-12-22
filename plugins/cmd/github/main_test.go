@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -288,6 +289,69 @@ func TestETagKeepsData(t *testing.T) {
 	for _, auth := range f.auth {
 		if auth != "Bearer secret" {
 			t.Fatalf("Authorization = %q", auth)
+		}
+	}
+}
+
+// A truncated answer keeps the old ETag, and a response that never decoded
+// leaves the ETag empty so the next request asks for the full body.
+func TestTruncatedResponseKeepsETag(t *testing.T) {
+	var mu sync.Mutex
+	var ifNone []string
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		call := calls
+		calls++
+		ifNone = append(ifNone, r.Header.Get("If-None-Match"))
+		mu.Unlock()
+		switch call {
+		case 0:
+			w.Header().Set("ETag", `"broken"`)
+			_, _ = w.Write([]byte(`{"full_name":`))
+		case 1:
+			w.Header().Set("ETag", `"good"`)
+			_ = json.NewEncoder(w).Encode(repoResponse{FullName: "acme/widget", DefaultBranch: "main"})
+		case 2:
+			w.Header().Set("ETag", `"broken-again"`)
+			_, _ = w.Write([]byte(`{"full_name":`))
+		default:
+			w.WriteHeader(http.StatusNotModified)
+		}
+	}))
+	defer srv.Close()
+	p := newPlugin()
+	p.api, p.client = srv.URL, srv.Client()
+	var out repoResponse
+	etag := ""
+	if _, _, err := p.get(context.Background(), "/repos/acme/widget", &etag, &out); err == nil {
+		t.Fatal("truncated answer accepted")
+	}
+	if etag != "" {
+		t.Fatalf("truncated answer stored ETag %q", etag)
+	}
+	if _, _, err := p.get(context.Background(), "/repos/acme/widget", &etag, &out); err != nil {
+		t.Fatal(err)
+	}
+	if etag != `"good"` {
+		t.Fatalf("ETag = %q, want \"good\"", etag)
+	}
+	if _, _, err := p.get(context.Background(), "/repos/acme/widget", &etag, &out); err == nil {
+		t.Fatal("truncated answer accepted")
+	}
+	if etag != `"good"` {
+		t.Fatalf("truncated answer replaced ETag with %q", etag)
+	}
+	if _, _, err := p.get(context.Background(), "/repos/acme/widget", &etag, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "", `"good"`, `"good"`}
+	if len(ifNone) != len(want) {
+		t.Fatalf("If-None-Match = %q, want %q", ifNone, want)
+	}
+	for i := range want {
+		if ifNone[i] != want[i] {
+			t.Errorf("request %d If-None-Match = %q, want %q", i, ifNone[i], want[i])
 		}
 	}
 }

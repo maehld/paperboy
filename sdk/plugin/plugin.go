@@ -67,6 +67,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // embed IANA zones so a configured timezone needs no system tzdata
 
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -760,6 +761,10 @@ func Handle(h Handler, req *Request) (m Message) {
 			m = Message{ID: req.ID, Version: Version, Error: fmt.Sprintf("panic: %v", r)}
 		}
 	}()
+	if _, err := req.LoadLocation(); err != nil {
+		m.Error = err.Error()
+		return m
+	}
 	switch req.Action {
 	case ActionConfigure:
 		if err := h.Configure(Values(req.Config), req); err != nil {
@@ -920,14 +925,27 @@ func TooSmall(w WidgetRequest) error {
 	return fmt.Errorf("%w: %dx%d", ErrTooSmall, w.Layout.Cell.Width, w.Layout.Cell.Height)
 }
 
-// Location returns the request's timezone, or the local one.
-func (r *Request) Location() *time.Location {
-	if r.Timezone != "" {
-		if loc, err := time.LoadLocation(r.Timezone); err == nil {
-			return loc
-		}
+// LoadLocation returns the timezone of the request. An empty timezone uses
+// the local one; an unknown name returns an explicit error.
+func (r *Request) LoadLocation() (*time.Location, error) {
+	if r.Timezone == "" {
+		return time.Local, nil
 	}
-	return time.Local
+	loc, err := time.LoadLocation(r.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("timezone %q: %w", r.Timezone, err)
+	}
+	return loc, nil
+}
+
+// Location returns the request's timezone, or the local one. Callers that
+// must report an invalid timezone use LoadLocation.
+func (r *Request) Location() *time.Location {
+	loc, err := r.LoadLocation()
+	if err != nil {
+		return time.Local
+	}
+	return loc
 }
 
 // TextPx is the base text height in pixels for a widget, from the logical

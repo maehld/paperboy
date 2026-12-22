@@ -185,26 +185,28 @@ func fetch(ctx context.Context, client *http.Client, base, apikey string, lat, l
 
 // configKeys is the configuration of the plugin.
 var configKeys = map[string]plugin.Arg{
-	"apikey":  {Type: "string", Required: true, Description: "personal Tankerkönig API key"},
-	"lat":     {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
-	"lon":     {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
-	"radius":  {Type: "float", Default: 5.0, Description: "search radius in km, at most 25"},
-	"refresh": {Type: "duration", Default: "10m", Description: "how often the prices are fetched, at least 5m"},
-	"span":    {Type: "duration", Default: "168h", Description: "how much price history to keep, 1h to 168h"},
-	"base":    {Type: "string", Default: defaultBase, Description: "Tankerkönig base URL"},
+	"apikey":      {Type: "string", Required: true, Description: "personal Tankerkönig API key"},
+	"lat":         {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
+	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
+	"radius":      {Type: "float", Default: 5.0, Description: "search radius in km, at most 25"},
+	"refresh":     {Type: "duration", Default: "10m", Description: "how often the prices are fetched, at least 5m"},
+	"span":        {Type: "duration", Default: "168h", Description: "how much price history to keep, 1h to 168h"},
+	"base":        {Type: "string", Default: defaultBase, Description: "Tankerkönig base URL"},
+	"stale_after": {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
 }
 
 // fuel is the plugin.
 type fuel struct {
 	plugin.Demand
 
-	apikey  string
-	lat     float64
-	lon     float64
-	radius  float64
-	refresh time.Duration
-	span    time.Duration
-	base    string
+	apikey     string
+	lat        float64
+	lon        float64
+	radius     float64
+	refresh    time.Duration
+	span       time.Duration
+	staleAfter time.Duration
+	base       string
 
 	// clock reads the time; tests replace it.
 	clock func() time.Time
@@ -290,7 +292,14 @@ func (f *fuel) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if span < minSpan || span > maxSpan {
 		return fmt.Errorf("span must be within %s..%s", minSpan, maxSpan)
 	}
-	f.refresh, f.span = refresh, span
+	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
+	if err != nil {
+		return err
+	}
+	if staleAfter < refresh {
+		return errors.New("stale_after must be at least refresh")
+	}
+	f.refresh, f.staleAfter, f.span = refresh, staleAfter, span
 	f.base = cfg.String("base", defaultBase)
 	f.series = history{}
 	return nil
@@ -370,6 +379,14 @@ func (f *fuel) Prepare(req *plugin.Request) error {
 	defer f.mu.Unlock()
 	if f.data == nil {
 		return f.loadErr
+	}
+	if f.staleAfter > 0 && !f.fetched.IsZero() {
+		if age := f.now().Sub(f.fetched); age > f.staleAfter {
+			if f.loadErr != nil {
+				return fmt.Errorf("fuel data is stale: last update %s ago: %w", age.Round(time.Second), f.loadErr)
+			}
+			return fmt.Errorf("fuel data is stale: last update %s ago", age.Round(time.Second))
+		}
 	}
 	f.cur, f.curAt = f.data, f.fetched
 	f.curHist = copyHistory(f.series)

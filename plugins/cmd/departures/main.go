@@ -56,6 +56,7 @@ var configKeys = map[string]plugin.Arg{
 	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
 	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
 	"refresh":      {Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
+	"stale_after":  {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
 	"walk_minutes": {Type: "int", Default: 0, Description: "hide departures leaving sooner than this many minutes"},
 }
 
@@ -78,6 +79,7 @@ type stop struct {
 	locality string // the locality of the stop, e.g. "City"
 
 	data     []departure
+	at       time.Time
 	coord    point
 	hasCoord bool
 	err      error
@@ -92,6 +94,7 @@ type stopView struct {
 	vias       []stopRef
 	err        error
 	loaded     bool // data arrived at least once
+	stale      bool // the last data is older than stale_after
 	name       string
 	only       string
 	locality   string
@@ -138,6 +141,7 @@ type departures struct {
 	lines   []string
 	max     int
 	refresh time.Duration
+	stale   time.Duration
 	walk    time.Duration
 
 	mu    sync.Mutex
@@ -373,6 +377,13 @@ func (p *departures) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if refresh < 30*time.Second {
 		return errors.New("refresh must be at least 30s")
 	}
+	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
+	if err != nil {
+		return err
+	}
+	if staleAfter < refresh {
+		return errors.New("stale_after must be at least refresh")
+	}
 	max := cfg.Int("max", 8)
 	if max < 1 || max > 20 {
 		return errors.New("max must be between 1 and 20")
@@ -385,7 +396,7 @@ func (p *departures) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if err != nil {
 		return err
 	}
-	p.base, p.stops, p.max, p.refresh, p.walk = u.String(), stops, max, refresh, time.Duration(walk)*time.Minute
+	p.base, p.stops, p.max, p.refresh, p.stale, p.walk = u.String(), stops, max, refresh, staleAfter, time.Duration(walk)*time.Minute
 	p.lines = cfg.Strings("lines")
 	return nil
 }
@@ -510,7 +521,7 @@ func (p *departures) poll(ctx context.Context, s *stop) {
 		s.err = err
 		return
 	}
-	s.data, s.err, s.lastLog = deps, nil, ""
+	s.data, s.at, s.err, s.lastLog = deps, time.Now(), nil, ""
 }
 
 // errorText names the stop when there is more than one.
@@ -956,6 +967,16 @@ func (p *departures) view(s *stop, now time.Time) *stopView {
 		only:       s.only,
 		locality:   s.locality,
 	}
+	if v.loaded && p.stale > 0 && !s.at.IsZero() {
+		if age := time.Since(s.at); age > p.stale {
+			v.stale = true
+			if s.err != nil {
+				v.err = fmt.Errorf("departures are stale: last update %s ago: %w", age.Round(time.Second), s.err)
+			} else {
+				v.err = fmt.Errorf("departures are stale: last update %s ago", age.Round(time.Second))
+			}
+		}
+	}
 	v.fill(s.spec)
 	v.list = balancedDepartures(v.sections(v.all), p.max)
 	return v
@@ -974,7 +995,7 @@ func (p *departures) selected(w plugin.WidgetRequest) (*stopView, error) {
 	if !ok {
 		return nil, fmt.Errorf("stop: %q is not one of the configured stops", name)
 	}
-	if v.err != nil && !v.loaded {
+	if v.failed() {
 		return nil, v.err
 	}
 	vias, err := p.selectionVias(w)
@@ -1028,6 +1049,12 @@ func (v *stopView) fill(spec stopSpec) {
 			v.only = v.name
 		}
 	}
+}
+
+// failed reports whether a stop has no usable view: either no data loaded or
+// data older than stale_after.
+func (v *stopView) failed() bool {
+	return v.err != nil && (!v.loaded || v.stale)
 }
 
 // MaxAge: the countdown moves every minute, so results live half of it.

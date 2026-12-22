@@ -39,8 +39,11 @@ Di ganztägig Clara S
 | `days` | Default 14 |
 | `max_events` | Maximum number of events |
 | `refresh` | Default `15m` |
+| `stale_after` | Maximum age of loaded data before the plugin answers an error, default `3 × refresh` |
 
 **Demand:** Paperboy names the next moment a display needs the calendars and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display shows costs no request.
+
+After `stale_after` without a successful update the plugin answers an error, so Paperboy marks its widgets stale.
 
 A link or file takes its name from `X-WR-CALNAME`, or else the host or path. The `name` of a `{name, url}` or `{name, file}` entry replaces that name. The calendar list and the `calendars` filter then select a feed without the property. A duplicate name is an error.
 
@@ -63,7 +66,7 @@ Heiligabend and Silvester appear although they are not statutory holidays. Mari�
 
 For iCloud, create an app-specific password at [account.apple.com](https://account.apple.com) and use your Apple ID as `user`. Nextcloud works with an address like `https://cloud.example.org/remote.php/dav`. The plugin follows redirects. It sends the app password only to the same host and to iCloud hosts; a redirect to any other host continues without credentials ([ADR 0141](../adr/0141-keep-caldav-credentials-on-their-hosts.md)).
 
-The plugin expands recurring events itself. If an event uses a rule it does not support (hourly, `BYWEEKNO`, `BYYEARDAY`), it skips that event and logs a warning.
+The plugin expands recurring events itself. If an event uses a rule it does not support (hourly, `BYWEEKNO`, `BYYEARDAY`), it skips that event and logs a warning once per change.
 
 ## Birthdays
 
@@ -82,7 +85,7 @@ plugins:
       calendars: [Privat]
 ```
 
-`BDAY` may be `19850412`, `1985-04-12` or a date-time; the time is ignored. A birthday without a year (`--04-12`, or Apple's `BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12`) still appears, but without an age. iCloud returns contacts in more than one addressbook ("All Contacts" and its groups); the plugin deduplicates them by `UID`. A malformed `BDAY` becomes a warning that names the contact; a contact without a birthday is skipped silently.
+`BDAY` may be `19850412`, `1985-04-12` or a date-time; the time is ignored. A birthday without a year (`--04-12`, or Apple's `BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-12`) still appears, but without an age. iCloud returns contacts in more than one addressbook ("All Contacts" and its groups); the plugin deduplicates them by `UID`. A malformed `BDAY` logs a warning that names the contact; a contact without a birthday is skipped silently.
 
 **Published birthday calendar (Nextcloud and others).** Some servers publish a read-only calendar built from the contacts: a yearly all-day event per contact that starts on the date of birth (e.g. `DTSTART;VALUE=DATE:19850412` with `RRULE:FREQ=YEARLY`). Add that calendar to `calendars` and name it in `birthday_calendars`:
 

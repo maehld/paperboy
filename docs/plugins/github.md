@@ -42,8 +42,9 @@ One fetch makes five requests per repository. They cover the repository, its
 open issues, its open pull requests, its workflow runs and the commits of the
 default branch. Every request uses `ETag` and `If-None-Match`, a 20 s timeout and a
 2 MB cap. A `304` keeps the last answer. A failed request keeps the data it
-had, and the plugin retries within two minutes. A repository that never loaded
-shows the error in the cell.
+had, and the plugin retries within two minutes. A truncated or invalid answer
+keeps the old data and ETag, so the next request fetches the full body again.
+A repository that never loaded shows the error in the cell.
 
 GitHub allows 60 requests per hour without a token. One repository at the
 default refresh costs 20 requests per hour, so a token is necessary for more

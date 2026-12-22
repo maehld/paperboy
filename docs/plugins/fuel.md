@@ -28,6 +28,7 @@ and the price history of the day:
 | `refresh` | How often the plugin fetches, default `10m`, at least `5m`. |
 | `span` | How much price history the plugin keeps, default `168h` (one week), 1h to 168h. |
 | `base` | Another Tankerkönig address. |
+| `stale_after` | Maximum age of loaded data before the plugin answers an error, default `3 × refresh`. |
 
 ```yaml
 plugins:
@@ -43,6 +44,9 @@ plugins:
 plugin fetches then, never more often than `refresh`
 ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no
 display shows costs no request.
+
+After `stale_after` without a successful update the plugin answers an error, so
+Paperboy marks its widgets stale.
 
 **Terms of use:** the API allows one request per minute and a radius of at most
 25 km. The plugin stays well below that with its minimum `refresh`. The

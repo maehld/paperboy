@@ -42,6 +42,25 @@ func testFuel() *fuel {
 	}
 }
 
+// After the first success, failures keep the prices only within stale_after.
+func TestPrepareReportsStaleData(t *testing.T) {
+	f := testFuel()
+	f.data = testStations()
+	f.ready = make(chan struct{})
+	close(f.ready)
+	f.staleAfter = 30 * time.Minute
+	f.loadErr = errors.New("tankerkoenig down")
+	f.fetched = now.Add(-10 * time.Minute)
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Timezone: "Europe/Berlin", Now: now}
+	if err := f.Prepare(req); err != nil {
+		t.Fatalf("data within stale_after: %v", err)
+	}
+	f.fetched = now.Add(-time.Hour)
+	if err := f.Prepare(req); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("err = %v, want a stale-data error", err)
+	}
+}
+
 func TestFetch(t *testing.T) {
 	var got map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
