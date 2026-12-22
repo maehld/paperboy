@@ -91,7 +91,7 @@ func (d *repoData) empty() bool {
 }
 
 // finish derives the counts from the lists and the repository answer. The
-// repository's open-issues_count holds issues and pull requests together, so
+// repository's open_issues_count holds issues and pull requests together, so
 // the open issues are what remains after the pull requests.
 func (d *repoData) finish() {
 	d.openPulls = len(d.pulls)
@@ -282,7 +282,7 @@ type label struct {
 type repoResponse struct {
 	FullName        string `json:"full_name"`
 	DefaultBranch   string `json:"default_branch"`
-	OpenIssuesCount int    `json:"open-issues_count"`
+	OpenIssuesCount int    `json:"open_issues_count"`
 }
 
 type issueResponse struct {
