@@ -115,7 +115,7 @@ void ota_boot_check(bool healthy, const char *running_version) {
   // A new image is always checked here, even when an older firmware flashed it
   // without the NVS pending marker: its partition state is PENDING_VERIFY and
   // the bootloader would otherwise roll it back. A healthy image still waits
-  // for the first successful sync before it is confirmed (ADR 0248).
+  // for the first successful sync before it is confirmed (ADR 0249).
   const std::string version = has_pending ? offered : std::string(running_version);
   if (!healthy) {
     // Do not self-confirm: reset without marking valid so the bootloader rolls

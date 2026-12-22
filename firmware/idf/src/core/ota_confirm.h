@@ -1,4 +1,4 @@
-// Bounded confirmation state of a newly installed image (ADR 0248, amending
+// Bounded confirmation state of a newly installed image (ADR 0249, amending
 // ADR 0232). Kept C-compatible so the host check runs the same code.
 #pragma once
 

@@ -1,4 +1,4 @@
-// Host check for the bounded OTA confirmation state (ADR 0248).
+// Host check for the bounded OTA confirmation state (ADR 0249).
 // Build and run from the repository root:
 //   cc -x c -std=c11 -Ifirmware/idf/src/core firmware/idf/src/core/ota_confirm.cpp firmware/idf/test/test_ota_confirm.c -o /tmp/test_ota_confirm && /tmp/test_ota_confirm
 #include "ota_confirm.h"

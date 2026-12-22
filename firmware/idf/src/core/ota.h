@@ -1,4 +1,4 @@
-// Paperboy firmware offers (ADR 0043, 0232, 0248): A/B OTA with MD5 + ESP
+// Paperboy firmware offers (ADR 0043, 0232, 0249): A/B OTA with MD5 + ESP
 // image SHA-256 verification and bootloader rollback
 // (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE).
 #pragma once

@@ -1010,7 +1010,7 @@ bootloader rollback resets the RTC block. On boot:
 
 - If a pending version matches the running version and the basic health check
   succeeds (NVS/RTC init and panel init), the new app stays unconfirmed and
-  waits for its first successful sync (ADR 0248). The sync calls
+  waits for its first successful sync (ADR 0249). The sync calls
   `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v>
   ok` to the log ring.
 - Before a sleep without a sync, the firmware retries the cycle. After three

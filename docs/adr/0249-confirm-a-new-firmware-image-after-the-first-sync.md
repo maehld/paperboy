@@ -1,4 +1,4 @@
-# 0248: Confirm a new firmware image after the first sync
+# 0249: Confirm a new firmware image after the first sync
 
 - Status: Accepted, implemented
 - Date: 2026-12-22
