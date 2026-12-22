@@ -3,11 +3,11 @@ package page
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	sdkformat "github.com/maehld/paperboy/sdk/format"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/format"
 )
@@ -278,7 +278,7 @@ func textValueParts(r Result, cell Cell, charset, lang string, now time.Time, lo
 		if err != nil {
 			return convertLines(charset, "? "+err.Error()), ""
 		}
-		text := formatNumber(number, step.precision, lang)
+		text := sdkformat.Number(number, step.precision, lang)
 		if cell.Flow != nil {
 			text = flowNumber(*cell.Flow, number, step.precision, lang)
 		}
@@ -419,7 +419,7 @@ func formatValue(spec plugin.ValueSpec, v plugin.Value, lang string, now time.Ti
 		if spec.Type == plugin.ValueNumber {
 			precision = spec.Precision
 		}
-		return formatNumber(*v.Number, precision, lang)
+		return sdkformat.Number(*v.Number, precision, lang)
 	case plugin.ValueText:
 		return *v.Text
 	case plugin.ValueDuration:
@@ -438,16 +438,6 @@ func formatValue(spec plugin.ValueSpec, v plugin.Value, lang string, now time.Ti
 	return "?"
 }
 
-// formatNumber writes a number with precision decimals and the decimal
-// separator of the language.
-func formatNumber(f float64, precision int, lang string) string {
-	s := strconv.FormatFloat(f, 'f', precision, 64)
-	if lang == "de" {
-		s = strings.Replace(s, ".", ",", 1)
-	}
-	return s
-}
-
 // flowNumber marks a signed number as a direction (issue #399). Positive leaves
 // the entity, so the arrow points at the number; negative enters it. A value
 // that rounds to zero keeps the plain number. The charset conversion maps the
@@ -455,9 +445,9 @@ func formatNumber(f float64, precision int, lang string) string {
 func flowNumber(flow Flow, value float64, precision int, lang string) string {
 	number := roundStep(value, precision)
 	if number == 0 {
-		return formatNumber(0, precision, lang)
+		return sdkformat.Number(0, precision, lang)
 	}
-	abs := formatNumber(math.Abs(number), precision, lang)
+	abs := sdkformat.Number(math.Abs(number), precision, lang)
 	if flow.Arrow {
 		if number > 0 {
 			return "← " + abs

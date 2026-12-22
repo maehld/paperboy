@@ -194,8 +194,9 @@ content. Both roles shrink when a card cannot hold the two lines
 ## Numbers
 
 `format.Number(value, decimals, language)` writes `12,4` in German and `12.4`
-in English. A plugin uses it instead of a local formatter, so the same value
-never gets two spellings. The package lives in
+in English. A value that rounds to zero loses its minus sign. Paperboy text
+pages and plugins use it instead of a local formatter, so the same value never
+gets two spellings. The package lives in
 [`sdk/format`](../../sdk/format) and has no drawing code.
 
 ### When a component does not fit

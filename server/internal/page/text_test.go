@@ -57,3 +57,30 @@ cells:
 		t.Fatalf("lines %q, want %q", text.Lines, want)
 	}
 }
+
+func TestTextSmallNegativeRoundsToZero(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: text
+cells:
+  - { at: [0, 0], span: [10, 1], value: a/neg }
+  - { at: [0, 1], span: [10, 1], value: a/neg, scale: kW }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := plugin.ValueSpec{Name: "neg", Type: plugin.ValueNumber, Unit: "W", Precision: 1,
+		Progression: []plugin.UnitStep{{Unit: "kW", Factor: 1000, Precision: 1}}}
+	src := valueSource(map[string]ValueResult{
+		"a/neg": {Value: plugin.NumberValue(-0.001), Spec: spec},
+	})
+	text, err := tmpl.RenderText(Display{Width: 10, Height: 2, Text: true, Language: "de"}, Context{Values: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"0,0 W", "0,0 kW"}
+	for i, line := range text.Lines {
+		if got := strings.TrimRight(line, " "); got != want[i] {
+			t.Errorf("line %d = %q, want %q", i+1, got, want[i])
+		}
+	}
+}
