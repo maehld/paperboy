@@ -236,7 +236,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |
 | `DrawMeter` | An outlined fraction bar; a missing reading gets a slash |
 | `DrawProgressRing` | A circular fraction gauge with the value and its unit inside; a light track behind the progress, a thin outline on one bit |
-| `Arrow` | A trend arrow for up, flat or down; strength 2 draws a pair |
+| `Arrow` | A trend arrow for up, flat or down, with `1` up and `-1` down; strength 2 draws a pair |
 | `Muted` | Secondary ink: dark gray on four or more levels, black on one bit |
 | `Notice` | A centered empty state |
 

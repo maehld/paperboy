@@ -818,7 +818,37 @@ func TestNotice(t *testing.T) {
 	}
 }
 
-func TestArrow(t *testing.T) {
+func inkTopBottom(img *image.Paletted) (top, bottom int) {
+	b := img.Bounds()
+	minY, maxY := b.Max.Y, b.Min.Y-1
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if int(img.ColorIndexAt(x, y)) != len(img.Palette)-1 {
+				minY = min(minY, y)
+				maxY = max(maxY, y)
+			}
+		}
+	}
+	if maxY < minY {
+		return 0, 0
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if int(img.ColorIndexAt(x, y)) == len(img.Palette)-1 {
+				continue
+			}
+			switch {
+			case 2*y < minY+maxY:
+				top++
+			case 2*y > minY+maxY:
+				bottom++
+			}
+		}
+	}
+	return top, bottom
+}
+
+func TestArrowDraws(t *testing.T) {
 	for _, dir := range []int{-1, 0, 1} {
 		for _, strength := range []int{1, 2} {
 			img := render.NewCanvas(40, 40, 2)
@@ -826,6 +856,46 @@ func TestArrow(t *testing.T) {
 			if ink(img) == 0 {
 				t.Fatalf("arrow dir %d strength %d left the canvas empty", dir, strength)
 			}
+		}
+	}
+}
+
+func TestArrowDirection(t *testing.T) {
+	for _, strength := range []int{1, 2} {
+		up := render.NewCanvas(40, 40, 2)
+		Arrow(up, 20, 20, 20, 1, strength)
+		top, bottom := inkTopBottom(up)
+		if top <= bottom {
+			t.Errorf("up arrow (strength %d) has %d px above and %d below the centre", strength, top, bottom)
+		}
+		down := render.NewCanvas(40, 40, 2)
+		Arrow(down, 20, 20, 20, -1, strength)
+		top, bottom = inkTopBottom(down)
+		if bottom <= top {
+			t.Errorf("down arrow (strength %d) has %d px above and %d below the centre", strength, top, bottom)
+		}
+	}
+}
+
+func TestTileTrendDirection(t *testing.T) {
+	for _, tc := range []struct {
+		trend   int
+		wantTop bool
+	}{
+		{1, true},
+		{-1, false},
+	} {
+		img := render.NewCanvas(80, 40, 2)
+		tile := Tile{Value: " ", Trend: tc.trend}
+		if !Tiles(img, img.Rect, []Tile{tile}, NewScale(16, 40), TileOptions{Columns: 1}) {
+			t.Fatalf("tile with trend %d did not draw", tc.trend)
+		}
+		top, bottom := inkTopBottom(img)
+		if tc.wantTop && top <= bottom {
+			t.Errorf("tile with trend %d has %d px above and %d below; want an up arrow", tc.trend, top, bottom)
+		}
+		if !tc.wantTop && bottom <= top {
+			t.Errorf("tile with trend %d has %d px above and %d below; want a down arrow", tc.trend, top, bottom)
 		}
 	}
 }

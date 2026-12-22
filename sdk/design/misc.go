@@ -34,7 +34,7 @@ func Notice(dst *image.Paletted, r image.Rectangle, text string, s Scale) bool {
 	return true
 }
 
-// Arrow draws a trend arrow: direction -1 up, 0 flat, 1 down. A strength of
+// Arrow draws a trend arrow: direction 1 up, 0 flat, -1 down. A strength of
 // two draws a pair of arrows, as a strong rise or fall.
 func Arrow(dst *image.Paletted, cx, cy, size, direction, strength int) {
 	if size < render.MinSize || strength < 1 {
@@ -57,12 +57,12 @@ func Arrow(dst *image.Paletted, cx, cy, size, direction, strength int) {
 	head := float64(size) * 0.3
 	cxf, cyf := float64(cx), float64(cy)
 	switch direction {
-	case -1: // up
+	case 1: // up
 		tipY := cyf - length/2
 		render.Segment(dst, cx, int(cyf+length/2), cx, int(tipY), thickness, false)
 		render.Segment(dst, cx, int(tipY), int(cxf-head), int(tipY+head), thickness, false)
 		render.Segment(dst, cx, int(tipY), int(cxf+head), int(tipY+head), thickness, false)
-	case 1: // down
+	case -1: // down
 		tipY := cyf + length/2
 		render.Segment(dst, cx, int(cyf-length/2), cx, int(tipY), thickness, false)
 		render.Segment(dst, cx, int(tipY), int(cxf-head), int(tipY-head), thickness, false)

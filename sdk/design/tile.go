@@ -14,7 +14,7 @@ type Tile struct {
 	Value  string
 	Unit   string
 	Detail string
-	// Trend is -1 down, 0 none, 1 up.
+	// Trend is -1 down, 0 none, 1 up, the same convention as Arrow.
 	Trend int
 }
 
