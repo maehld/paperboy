@@ -162,6 +162,7 @@ The hardware side: what a panel can do and how the firmware talks to it. See [`0
 | [0244](0244-device-actions-and-wake-settings-in-the-device-web-ui.md) | Device actions and wake settings in the device web UI | Accepted, implemented; adds the Device Actions card with Sleep now, Signal, Restart and confirmed Factory reset, groups touch and motion switches in Wake settings, removes explanatory hint paragraphs, and adds local beep and blink, restart with settings kept, and factory reset of the `paperboy` NVS namespace and RTC state |
 | [0245](0245-tune-sticky-motion-wake-for-pickup-detection.md) | Tune Sticky motion wake for pickup detection | Accepted, implemented; amends ADR 0242 with the high-pass wake-up filter, WK_THS = 2 (154 mg), no duration, a 200 ms settle wait and arming results in the device log ring |
 | [0246](0246-give-motion-wakes-the-input-listen-window.md) | Give motion wakes the input listen window | Accepted, implemented; amends ADR 0242 so a motion wake answers `listen_s: 20` and stays reachable for the next input |
+| [0247](0247-configure-the-sticky-motion-wake-high-pass-filter.md) | Configure the Sticky motion wake high-pass filter | Accepted, implemented; hardware verification open: amends ADR 0245 with CTRL8_XL high-pass path at ODR / 9, two consecutive samples and a 700 ms settling wait |
 
 ## Operator UI and editors
 
