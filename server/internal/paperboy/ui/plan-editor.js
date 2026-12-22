@@ -21,6 +21,7 @@
     rename: start.rename || null, // endpoint and confirmation for a rename (ADR 0079)
     readOnly: false,
     dirty: false,
+    revision: 0, // counts edits so a pending save does not replace newer ones
   };
 
   let triggerNodes = [];
@@ -61,6 +62,7 @@
 
   function changed() {
     state.dirty = true;
+    state.revision++;
     setStatus('unsaved changes', '');
     updateWhere();
     updateSave();
@@ -1357,6 +1359,7 @@
 
   async function save() {
     if (!state.plan) return;
+    const revision = state.revision;
     setStatus('saving…', '');
     let res;
     try {
@@ -1384,11 +1387,21 @@
       setStatus(doc.error || 'save failed (' + res.status + ')', 'error');
       return;
     }
+    const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
-    if (doc.plan) state.plan = normalize(doc.plan);
     state.isNew = false;
-    state.dirty = false;
     showWarnings([]);
+    if (changedSince) {
+      // The operator kept editing while the request ran: keep the newer draft
+      // and the dirty state, but take the hash of the saved file.
+      state.dirty = true;
+      updateWhere();
+      updateSave();
+      setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
+      return;
+    }
+    if (doc.plan) state.plan = normalize(doc.plan);
+    state.dirty = false;
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     renderAll();
   }
