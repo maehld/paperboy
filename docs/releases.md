@@ -36,7 +36,7 @@ git tag firmware-2026.11.21 && git push origin firmware-2026.11.21
 
 You can also start a release in the GitHub Actions UI: *Release* → *Run workflow*, choose the train, the version and the branch. The workflow creates the tag with the release; an empty version is today in UTC for plugins and firmware.
 
-The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds the `lcd2004` ESPHome image and every own IDF board, signs the own-family images with the `OTA_SIGNING_KEY` secret and attaches `paperboy-factory-firmware.zip` beside the OTA bundle ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)). Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease, an older final server release and a plugin or firmware release do not take the badge. The Docker tag `latest` names the newest final server release; an older final release leaves it unchanged. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
+The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds the `lcd2004` ESPHome image and every own IDF board, signs the own-family images in the protected `firmware-signing` environment with the `OTA_SIGNING_KEY` secret and attaches `paperboy-factory-firmware.zip` beside the OTA bundle ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md), [ADR 0255](adr/0255-isolate-firmware-signing.md)). Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease, an older final server release and a plugin or firmware release do not take the badge. The Docker tag `latest` names the newest final server release; an older final release leaves it unchanged. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
 
 ## Upgrading to v4
 
@@ -107,7 +107,7 @@ A bare `download:` key is enough. It uses the official source and checks every 2
 
 Own-family images need an Ed25519-signed manifest `<image>.manifest` next to the image ([ADR 0234](adr/0234-signed-ota-manifests.md)). The manifest is a fixed LF text format with schema, hardware, family, version, image SHA-256, key id and signature. Paperboy validates the format, fields, image SHA-256 and signature format; the firmware verifies the signature against the public keys pinned in `firmware/idf/src/core/ota_keys.h`.
 
-The private signing key is a 32-byte Ed25519 seed stored as 64 hex characters in a mode 0600 file outside the repository, for example `~/.config/paperboy/ota-signing-key`. Keep it out of the repository, build artifacts, logs and the Paperboy server. Back it up safely. Store the same file content as the GitHub Actions secret `OTA_SIGNING_KEY` for release automation.
+The private signing key is a 32-byte Ed25519 seed stored as 64 hex characters in a mode 0600 file outside the repository, for example `~/.config/paperboy/ota-signing-key`. Keep it out of the repository, build artifacts, logs and the Paperboy server. Back it up safely. Store the same file content as the GitHub Actions secret `OTA_SIGNING_KEY` in the protected environment `firmware-signing` for release automation.
 
 Generate a new key pair with the Go tool:
 
@@ -127,25 +127,25 @@ scripts/sign-idf-firmware.sh bin/firmware ~/.config/paperboy/ota-signing-key
 
 The manifest lands next to the image as `<image>.manifest`. A signed manifest placed by hand in `bin/firmware/` works the same way. Verify a manifest with `ota-sign verify -manifest <file> -image <image> -public-key <64 hex>`. The command needs at least one trusted public key and verifies the signature.
 
-To store the key in GitHub Actions, set the secret from the key file without printing it:
+Create the environment `firmware-signing` in the repository settings with required reviewers and deployment rules for the trusted branches and tags. To store the key in GitHub Actions, set the environment secret from the key file without printing it:
 
 ```sh
-gh secret set OTA_SIGNING_KEY < ~/.config/paperboy/ota-signing-key
+gh secret set OTA_SIGNING_KEY --env firmware-signing < ~/.config/paperboy/ota-signing-key
 ```
 
-A firmware release runs `scripts/sign-idf-firmware.sh` on every own-family OTA image ([ADR 0235](adr/0235-build-and-release-the-own-idf-firmware.md)). `release.yml` calls the *Firmware* workflow with `secrets: inherit` and `release: true`. The workflow writes `OTA_SIGNING_KEY` to a mode 0600 temporary file on the runner, calls the script and removes the file on every exit path. A missing secret fails the release, and the bundle requires a manifest for every own-family image. Pull request, `main` and manual non-release builds compile without the secret; their own-family images stay unsigned and are not release assets. The image name comes from `firmware/idf/VERSION`; the manifest carries the same version. Factory images need no manifest and are not signed; the signing script skips `*-factory.bin` files ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)). The factory images ship in the separate flat `paperboy-factory-firmware.zip`.
+A firmware release signs every own-family OTA image in the isolated `sign` job of the *Firmware* workflow ([ADR 0235](adr/0235-build-and-release-the-own-idf-firmware.md), [ADR 0255](adr/0255-isolate-firmware-signing.md)). `release.yml` calls the *Firmware* workflow with `release: true` and passes only `OTA_SIGNING_KEY`. The `sign` job runs in the protected `firmware-signing` environment on a fresh runner without a checkout or repository build code. It downloads only the compiled own-family images, writes `OTA_SIGNING_KEY` to a mode 0600 temporary directory, produces the manifests with OpenSSL and removes the directory on every exit path. A missing secret fails the release, and the bundle requires a manifest for every own-family image. Pull request, `main` and manual non-release builds compile without the secret; their own-family images stay unsigned and are not release assets. The image name comes from `firmware/idf/VERSION`; the manifest carries the same version. Factory images need no manifest and are not signed; the signing job skips `*-factory.bin` files ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md)). The factory images ship in the separate flat `paperboy-factory-firmware.zip`. Local signing uses `scripts/sign-idf-firmware.sh` or `server/cmd/ota-sign`.
 
 **Rotate a key** in this order:
 
 1. Generate a new key with `ota-sign keygen`.
 2. Add the new public key to `ota_keys.h` and build a firmware that trusts both the old and the new key.
 3. Sign that firmware with the old key, because devices in the field trust only the old key, and release it.
-4. After the rollout, sign new images with the new key and update the `OTA_SIGNING_KEY` secret.
+4. After the rollout, sign new images with the new key and update the `OTA_SIGNING_KEY` secret in `firmware-signing`.
 5. Remove the old public key in a later firmware once no device needs it.
 
 **Revoke a key** after a compromise:
 
 1. Remove the compromised key id from `ota_keys.h`.
 2. Build a firmware signed by a remaining trusted key and release it. Devices reject the removed key id as unknown or revoked.
-3. Replace the `OTA_SIGNING_KEY` secret with a new key and re-sign images.
+3. Replace the `OTA_SIGNING_KEY` secret in `firmware-signing` with a new key and re-sign images.
 4. If no trusted key remains, restore devices over USB. A device with no pinned key cannot accept an OTA update.

@@ -233,7 +233,8 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.train == 'firmware'
     uses: ./.github/workflows/firmware.yml
-    secrets: inherit
+    secrets:
+      OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
     with:
       release: true
 

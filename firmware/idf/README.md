@@ -251,13 +251,17 @@ the operator steps are in [Releases and downloads](../../docs/releases.md).
 
 A release of the firmware train signs every own-family OTA image with
 `OTA_SIGNING_KEY`. `release.yml` calls the *Firmware* workflow with
-`secrets: inherit` and `release: true`. The build writes the secret to a mode
-0600 temporary file in the runner, calls `scripts/sign-idf-firmware.sh` and
-removes the file. A missing secret fails the release; the bundle requires a
+`release: true` and passes only `OTA_SIGNING_KEY`. The signing job runs in the
+protected `firmware-signing` environment on a fresh runner without a checkout
+or repository build code ([ADR 0255](../../docs/adr/0255-isolate-firmware-signing.md)).
+It downloads the compiled images, writes the secret to a mode 0600 temporary
+directory, produces each manifest with OpenSSL and removes the directory on
+every exit path. A missing secret fails the release; the bundle requires a
 signed manifest for every own-family image. Pull request, `main` and manual
 non-release builds compile without the secret and leave own-family images
-unsigned. Factory images stay outside the bundle and unsigned; the signing
-script skips `*-factory.bin` files (ADR 0237).
+unsigned. Factory images stay outside the bundle and unsigned; the signing job
+skips `*-factory.bin` files (ADR 0237). Local signing still uses
+`scripts/sign-idf-firmware.sh` and `server/cmd/ota-sign`.
 
 ## Hardware map
 

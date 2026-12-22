@@ -5,9 +5,10 @@
 #
 #   scripts/sign-idf-firmware.sh <firmware-dir> [key-file]
 #
-# key-file defaults to $OTA_SIGNING_KEY_FILE. Release automation writes the
-# GitHub Actions secret to a 0600 file outside the repository and passes that
-# path. The private key never enters the repository or the Paperboy server.
+# key-file defaults to $OTA_SIGNING_KEY_FILE. This script is for local signing
+# and is not called by the release workflow, which signs in an isolated job
+# without repository code (ADR 0255). The private key never enters the
+# repository or the Paperboy server.
 set -eu
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
