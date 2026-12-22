@@ -16,6 +16,7 @@
 #include "display.h"
 #include "motion_wake.h"
 #include "net.h"
+#include "ota_keys.h"
 #include "proto.h"
 #include "provision.h"
 #include "sensors.h"
@@ -574,6 +575,14 @@ std::string diagnostics_html() {
   };
   row("Firmware", PAPERBOY_FW_VERSION);
   row("Family", PB_FIRMWARE_FAMILY);
+  std::string trusted_keys;
+  for (size_t i = 0; i < PB_OTA_KEY_COUNT; i++) {
+    if (!trusted_keys.empty()) {
+      trusted_keys += ", ";
+    }
+    trusted_keys += PB_OTA_KEYS[i].key_id;
+  }
+  row("Trusted OTA keys", trusted_keys.empty() ? "(none)" : trusted_keys);
   row("Hardware", std::string(PAPERBOY_HARDWARE) + " (" + std::to_string(BOARD_WIDTH) + " x " +
                       std::to_string(BOARD_HEIGHT) + (BOARD_TEXT_DISPLAY ? " chars)" : ")"));
   row("MAC", pb_mac_pretty());

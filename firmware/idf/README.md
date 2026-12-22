@@ -532,7 +532,8 @@ missing token or header answers `403`.
   hotspot.
 - **Wi-Fi:** forget clears `wifi_ssid` and `wifi_pass` and returns to the setup
   hotspot.
-- **Diagnostics:** shows firmware version, family (`idf`), hardware, MAC, IP, Wi-Fi SSID and
+- **Diagnostics:** shows firmware version, family (`idf`), trusted OTA key IDs
+  (comma-separated), hardware, MAC, IP, Wi-Fi SSID and
   RSSI, battery, room readings, pairing code if present, touch wake, motion
   wake, boot reason and the log ring.
 - The UI shows no device key, no web code, no Wi-Fi password and no upload or OTA route.
