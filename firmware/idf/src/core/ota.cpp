@@ -18,6 +18,7 @@
 
 #include "board.h"
 #include "display.h"
+#include "ota_confirm.h"
 #include "ota_manifest.h"
 #include "proto.h"
 #include "version.h"
@@ -29,6 +30,9 @@ constexpr const char *TAG = "ota";
 // The download chunk lives in BSS instead of the main task stack (the Ed25519
 // manifest verification already needs a deep chain; see sdkconfig.defaults).
 uint8_t g_ota_download_chunk[2048];
+
+PbOtaConfirmState g_confirm = {false, 0};
+std::string g_confirm_version;
 
 std::string lower_hex(const unsigned char *data, size_t len) {
   static const char *digits = "0123456789abcdef";
@@ -56,6 +60,20 @@ bool fail_update(const std::string &version, const std::string &why) {
   ESP_LOGE(TAG, "firmware update to %s failed: %s", version.c_str(), why.c_str());
   pb_note_for_next_wake("firmware update to " + version + " failed");
   return false;
+}
+
+void confirm_image(const std::string &version, const char *log_message, const char *pb_level,
+                   const std::string &pb_message) {
+  const esp_err_t mark = esp_ota_mark_app_valid_cancel_rollback();
+  if (mark != ESP_OK) {
+    ESP_LOGE(TAG, "esp_ota_mark_app_valid_cancel_rollback failed: %s", esp_err_to_name(mark));
+    pb_log("error", "firmware update to " + version + " failed");
+    pb_clear_pending_ota();
+    return;
+  }
+  ESP_LOGI(TAG, "firmware update to %s %s", version.c_str(), log_message);
+  pb_log(pb_level, pb_message);
+  pb_clear_pending_ota();
 }
 
 }  // namespace
@@ -94,9 +112,10 @@ void ota_boot_check(bool healthy, const char *running_version) {
     return;
   }
 
-  // A new image is always marked valid here, even when an older firmware
-  // flashed it without the NVS pending marker: its partition state is
-  // PENDING_VERIFY and the bootloader would otherwise roll it back.
+  // A new image is always checked here, even when an older firmware flashed it
+  // without the NVS pending marker: its partition state is PENDING_VERIFY and
+  // the bootloader would otherwise roll it back. A healthy image still waits
+  // for the first successful sync before it is confirmed (ADR 0248).
   const std::string version = has_pending ? offered : std::string(running_version);
   if (!healthy) {
     // Do not self-confirm: reset without marking valid so the bootloader rolls
@@ -107,18 +126,31 @@ void ota_boot_check(bool healthy, const char *running_version) {
     esp_restart();
   }
 
-  const esp_err_t mark = esp_ota_mark_app_valid_cancel_rollback();
-  if (mark != ESP_OK) {
-    ESP_LOGE(TAG, "esp_ota_mark_app_valid_cancel_rollback failed: %s", esp_err_to_name(mark));
-    pb_log("error", "firmware update to " + version + " failed");
-    pb_clear_pending_ota();
+  g_confirm_version = version;
+  pb_ota_confirm_begin(&g_confirm);
+  ESP_LOGI(TAG, "firmware update to %s booted; waiting for sync", version.c_str());
+}
+
+void ota_sync_ok() {
+  if (!pb_ota_confirm_sync(&g_confirm)) {
     return;
   }
-  ESP_LOGI(TAG, "firmware update to %s ok", version.c_str());
-  pb_log("info", "firmware update to " + version + " ok");
-  if (has_pending) {
-    pb_clear_pending_ota();
+  confirm_image(g_confirm_version, "ok", "info", "firmware update to " + g_confirm_version + " ok");
+}
+
+bool ota_note_unconfirmed_start() {
+  if (!pb_ota_confirm_pending(&g_confirm)) {
+    return true;
   }
+  const uint32_t starts = g_confirm.unconfirmed + 1;
+  if (!pb_ota_confirm_unconfirmed(&g_confirm)) {
+    return false;
+  }
+  ESP_LOGW(TAG, "no sync after %u unconfirmed starts; confirming firmware %s to avoid rollback",
+           static_cast<unsigned>(starts), g_confirm_version.c_str());
+  confirm_image(g_confirm_version, "confirmed without sync", "warn",
+                "firmware update to " + g_confirm_version + " confirmed without sync");
+  return true;
 }
 
 bool ota_install(const std::string &base_url, const std::string &version, const std::string &path,

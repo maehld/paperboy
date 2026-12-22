@@ -1007,11 +1007,16 @@ Before restarting, the firmware stores the offered version in NVS, because a
 bootloader rollback resets the RTC block. On boot:
 
 - If a pending version matches the running version and the basic health check
-  succeeds (NVS/RTC init and panel init), the new app calls
+  succeeds (NVS/RTC init and panel init), the new app stays unconfirmed and
+  waits for its first successful sync (ADR 0248). The sync calls
   `esp_ota_mark_app_valid_cancel_rollback()` and writes `firmware update to <v>
   ok` to the log ring.
+- Before a sleep without a sync, the firmware retries the cycle. After three
+  unconfirmed starts it confirms the image without a sync and writes
+  `firmware update to <v> confirmed without sync` as a warning. A pure Wi-Fi
+  outage therefore does not roll the update back.
 - If the health check fails, it restarts without confirming, so the bootloader
-  rolls back.
+  rolls back. A power loss or crash before confirmation rolls back too.
 - If the pending version differs from the running version (the old image
   booted after rollback), or the running partition state is invalid/aborted, it
   writes `firmware update to <v> failed` to the RTC log ring and clears the

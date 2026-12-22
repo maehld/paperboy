@@ -53,6 +53,7 @@ idf_component_register(
         "core/motion_wake.cpp"
         "core/net.cpp"
         "core/ota.cpp"
+        "core/ota_confirm.cpp"
         "core/ota_manifest.cpp"
         "core/ota_rules.cpp"
         "core/panel_settings.cpp"

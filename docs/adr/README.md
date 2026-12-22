@@ -163,6 +163,7 @@ The hardware side: what a panel can do and how the firmware talks to it. See [`0
 | [0245](0245-tune-sticky-motion-wake-for-pickup-detection.md) | Tune Sticky motion wake for pickup detection | Accepted, implemented; amends ADR 0242 with the high-pass wake-up filter, WK_THS = 2 (154 mg), no duration, a 200 ms settle wait and arming results in the device log ring |
 | [0246](0246-give-motion-wakes-the-input-listen-window.md) | Give motion wakes the input listen window | Accepted, implemented; amends ADR 0242 so a motion wake answers `listen_s: 20` and stays reachable for the next input |
 | [0247](0247-configure-the-sticky-motion-wake-high-pass-filter.md) | Configure the Sticky motion wake high-pass filter | Accepted, implemented; hardware verification open: amends ADR 0245 with CTRL8_XL high-pass path at ODR / 9, two consecutive samples and a 700 ms settling wait |
+| [0248](0248-confirm-a-new-firmware-image-after-the-first-sync.md) | Confirm a new firmware image after the first sync | Accepted, implemented; amends [ADR 0232](0232-own-idf-firmware-family.md) and [ADR 0234](0234-signed-ota-manifests.md): a healthy pending image waits for the first successful sync, and after three unconfirmed starts without a sync the firmware confirms it to keep a Wi-Fi outage from rolling it back |
 
 ## Operator UI and editors
 
