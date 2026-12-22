@@ -75,8 +75,8 @@ func sameSpec(a, b Spec) bool { return reflect.DeepEqual(a, b) }
 // the answer. A timeout kills the process, because a plugin that does not
 // answer would block every later request. The answer time and the outcome are
 // what the runtime page reports (ADR 0104).
-func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request) (plugin.Message, error) {
-	p, err := h.process(spec)
+func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request, configGen int) (plugin.Message, error) {
+	p, err := h.process(spec, configGen)
 	if err != nil {
 		h.note(spec.Name, err)
 		return plugin.Message{}, err
@@ -85,16 +85,42 @@ func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request) (plugin.
 	m, err := p.request(ctx, req)
 	h.registry().Observe("plugin."+spec.Name+".answer", time.Since(start))
 	h.note(spec.Name, err)
-	if err != nil && (p.exited() || errors.Is(err, errTimeout) || errors.Is(err, errWrite)) {
+	if err != nil && (p.exited() || errors.Is(err, errTimeout) || errors.Is(err, errWrite) || errors.Is(err, errProcess)) {
 		h.drop(p)
 	}
 	return m, err
 }
 
 var (
-	errTimeout = errors.New("no answer in time; plugin restarted")
-	errWrite   = errors.New("write request")
+	errTimeout       = errors.New("no answer in time; plugin restarted")
+	errWrite         = errors.New("write request")
+	errProcess       = errors.New("plugin process failed")
+	errPlugin        = errors.New("plugin error")
+	errConfigChanged = errors.New("configuration changed")
 )
+
+// classifiedError attaches a kind to an error without changing its message.
+type classifiedError struct {
+	err  error
+	kind error
+}
+
+func (e classifiedError) Error() string   { return e.err.Error() }
+func (e classifiedError) Unwrap() []error { return []error{e.err, e.kind} }
+
+func classify(err, kind error) error {
+	if err == nil {
+		return nil
+	}
+	return classifiedError{err: err, kind: kind}
+}
+
+// isPluginFailure reports whether err means the transport or the plugin
+// process failed. A canceled caller or an error the plugin reported in an
+// answer do not pause the plugin (issue #849).
+func isPluginFailure(err error) bool {
+	return errors.Is(err, errTimeout) || errors.Is(err, errWrite) || errors.Is(err, errProcess)
+}
 
 // configure sends the plugin its configuration; the plugin is only used when
 // it accepts it. It then receives what it stored last time in one state
@@ -115,13 +141,58 @@ func (p *process) configure(spec Spec, env Env) error {
 	return err
 }
 
+func (p *process) timeout() time.Duration {
+	if p.spec.Timeout > 0 {
+		return p.spec.Timeout
+	}
+	return DefaultTimeout
+}
+
+// kill ends the plugin process at once and closes its input.
+func (p *process) kill() {
+	if p.stdin != nil {
+		p.stdin.Close()
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		p.cmd.Process.Kill()
+	}
+	if p.cancel != nil {
+		p.cancel()
+	}
+}
+
+// writeLine writes one complete line under the write lock. The timer bounds
+// the write, so a plugin that stops reading stdin cannot block the host; an
+// expired write kills the process (issue #850).
+func (p *process) writeLine(ctx context.Context, line []byte, timer *time.Timer, timeout time.Duration) error {
+	done := make(chan error, 1)
+	go func() {
+		p.writeMu.Lock()
+		_, err := p.stdin.Write(line)
+		p.writeMu.Unlock()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+		}
+		return nil
+	case <-timer.C:
+		p.kill()
+		return fmt.Errorf("%w (%s)", errTimeout, timeout)
+	case <-p.done:
+		p.kill()
+		return classify(p.exitError(errors.New("plugin exited")), errProcess)
+	case <-ctx.Done():
+		p.kill()
+		return ctx.Err()
+	}
+}
+
 // request sends one request and waits for its answer.
 func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Message, error) {
-	spec := p.spec
-	timeout := spec.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
+	timeout := p.timeout()
 	call := &pendingCall{ch: make(chan captured, 1), start: time.Now()}
 	p.mu.Lock()
 	p.next++
@@ -146,17 +217,13 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 	if recording {
 		preview = requestPreview(req)
 	}
-	p.writeMu.Lock()
-	_, err = p.stdin.Write(append(line, '\n'))
-	p.writeMu.Unlock()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	p.wire.sent(req.ID, req.Action, int64(len(line)+1), preview, recording, time.Now())
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errWrite, p.exitError(err))
+	if err := p.writeLine(ctx, append(line, '\n'), timer, timeout); err != nil {
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 	select {
 	case answer := <-call.ch:
 		m := answer.msg
@@ -168,23 +235,24 @@ func (p *process) request(ctx context.Context, req plugin.Request) (plugin.Messa
 			preview = answerPreview(m)
 		}
 		if err := m.CheckVersion(); err != nil {
+			err = classify(err, errPlugin)
 			p.warnVersion(err)
 			p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), err, preview, recording, time.Now())
 			return m, err
 		}
 		if m.Error != "" {
-			err := errors.New(m.Error)
+			err := classify(errors.New(m.Error), errPlugin)
 			p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), err, preview, recording, time.Now())
 			return m, err
 		}
 		p.wire.answered(req.ID, req.Action, answer.bytes, time.Since(call.start), nil, preview, recording, time.Now())
 		return m, nil
 	case <-p.done:
-		err := p.exitError(errors.New("plugin exited"))
+		err := classify(p.exitError(errors.New("plugin exited")), errProcess)
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
 	case <-timer.C:
-		go p.stop()
+		p.kill()
 		err := fmt.Errorf("%w (%s)", errTimeout, timeout)
 		p.wire.failed(req.ID, req.Action, time.Since(call.start), err, recording, time.Now())
 		return plugin.Message{}, err
@@ -207,20 +275,32 @@ func (p *process) sendEvent(ev plugin.Event) error {
 	if err != nil {
 		return err
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	if _, err := p.stdin.Write(append(line, '\n')); err != nil {
-		return fmt.Errorf("%w: %w", errWrite, p.exitError(err))
-	}
-	return nil
+	timeout := p.timeout()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	return p.writeLine(context.Background(), append(line, '\n'), timer, timeout)
 }
 
-// process returns the running process of a plugin or starts one.
-func (h *Host) process(spec Spec) (*process, error) {
+// process returns the running process of a plugin or starts one. The host
+// lock protects only the lookup and the registration; configure can take a
+// while, so it runs under the plugin's start lock and without the host lock.
+func (h *Host) process(spec Spec, configGen int) (*process, error) {
+	startLock := h.startLock(spec.Name)
+	startLock.Lock()
+	defer startLock.Unlock()
+
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	if h.configGen != configGen {
+		h.mu.Unlock()
+		return nil, errConfigChanged
+	}
+	if current, ok := h.specs[spec.Name]; !ok || !sameSpec(current, spec) {
+		h.mu.Unlock()
+		return nil, errConfigChanged
+	}
 	if p, ok := h.procs[spec.Name]; ok {
 		if sameSpec(p.spec, spec) && !p.exited() {
+			h.mu.Unlock()
 			return p, nil
 		}
 		go p.stop()
@@ -232,19 +312,37 @@ func (h *Host) process(spec Spec) (*process, error) {
 		base = context.Background()
 	}
 	if base.Err() != nil {
+		h.mu.Unlock()
 		return nil, base.Err()
 	}
+	env := h.env
+	h.mu.Unlock()
+
 	p, err := startProcess(base, spec, h.expire, h.recordExit, h.wireNamed(spec.Name))
 	if err != nil {
-		return nil, err
+		if base.Err() != nil {
+			return nil, base.Err()
+		}
+		return nil, classify(err, errProcess)
 	}
-	if err := p.configure(spec, h.env); err != nil {
+	if err := p.configure(spec, env); err != nil {
 		go p.stop()
-		return nil, fmt.Errorf("configure: %w", err)
+		return nil, classify(fmt.Errorf("configure: %w", err), errProcess)
 	}
 	// A new process may be another program, after a crash, a timeout or a
 	// replaced file: its declarations and the results the old one cached do
-	// not belong together (issue #285). Callers hold h.mu.
+	// not belong together (issue #285).
+	h.mu.Lock()
+	if current, ok := h.specs[spec.Name]; h.configGen != configGen || !ok || !sameSpec(current, spec) {
+		h.mu.Unlock()
+		go p.stop()
+		return nil, errConfigChanged
+	}
+	if base.Err() != nil {
+		h.mu.Unlock()
+		go p.stop()
+		return nil, base.Err()
+	}
 	h.nextDeclarations(spec.Name)
 	for k, e := range h.cache {
 		if e.job.plugin == spec.Name {
@@ -260,6 +358,7 @@ func (h *Host) process(spec Spec) (*process, error) {
 		h.starts = map[string]int{}
 	}
 	h.starts[spec.Name]++
+	h.mu.Unlock()
 	return p, nil
 }
 

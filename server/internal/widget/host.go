@@ -98,23 +98,25 @@ type Host struct {
 	// whose cell left the page. Nil keeps the page-level rule.
 	PageCells func() map[string]map[string]bool
 
-	mu       sync.Mutex
-	ctx      context.Context // ends all plugin processes; nil = never
-	specs    map[string]Spec // last configuration, for background refreshes
-	env      Env
-	cache    map[string]*entry
-	procs    map[string]*process
-	sent     map[string]*time.Time  // plugin -> last schedule; nil = cleared
-	running  map[string]*sync.Mutex // one request per plugin at a time
-	failing  map[string]time.Time   // plugin -> no new request before
-	changes  map[string]int         // plugin -> number of "changed" events
-	mismatch map[string]bool        // plugin -> version mismatch already logged
-	blobNote map[string]bool        // plugin -> undeclared blobs already logged
-	descs    map[string]descEntry   // plugin -> last describe answer, for values
-	lastExit map[string]ExitInfo    // plugin -> how its last process ended (issue #306)
-	declGen  map[string]int         // plugin -> generation of its declaration; cached values of an older one are stale
-	builtMu  sync.Mutex
-	builtCfg map[string]bool
+	mu        sync.Mutex
+	ctx       context.Context // ends all plugin processes; nil = never
+	specs     map[string]Spec // last configuration, for background refreshes
+	env       Env
+	cache     map[string]*entry
+	procs     map[string]*process
+	sent      map[string]*time.Time  // plugin -> last schedule; nil = cleared
+	running   map[string]*sync.Mutex // one request per plugin at a time
+	starting  map[string]*sync.Mutex // one process start per plugin at a time
+	failing   map[string]time.Time   // plugin -> no new request before
+	changes   map[string]int         // plugin -> number of "changed" events
+	mismatch  map[string]bool        // plugin -> version mismatch already logged
+	blobNote  map[string]bool        // plugin -> undeclared blobs already logged
+	descs     map[string]descEntry   // plugin -> last describe answer, for values
+	lastExit  map[string]ExitInfo    // plugin -> how its last process ended (issue #306)
+	declGen   map[string]int         // plugin -> generation of its declaration; cached values of an older one are stale
+	configGen int                    // incremented by Configure; in-flight requests check it
+	builtMu   sync.Mutex
+	builtCfg  map[string]bool
 
 	// wires holds the traffic counters and the optional payload capture of
 	// each plugin for the runtime view (ADR 0220). It survives a process
@@ -271,6 +273,7 @@ func (h *Host) Start(ctx context.Context) {
 // stop and start again on the next request.
 func (h *Host) Configure(specs map[string]Spec, env Env) {
 	h.mu.Lock()
+	h.configGen++
 	old := h.specs
 	h.specs, h.env = specs, env
 	var stop []*process
@@ -343,7 +346,7 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, page.CacheCounts) {
 	var counts page.CacheCounts
 	h.mu.Lock()
-	specs, env := h.specs, h.env
+	specs, env, configGen := h.specs, h.env, h.configGen
 	h.mu.Unlock()
 	action, levels := plugin.ActionRender, b.Levels
 	out := make([]page.Result, len(b.Widgets))
@@ -378,7 +381,7 @@ func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, p
 			}
 			return
 		}
-		h.fetchPlugin(ctx, spec, env, jobs, idx, out, &counts)
+		h.fetchPlugin(ctx, spec, env, configGen, jobs, idx, out, &counts)
 	})
 	return out, counts
 }
@@ -398,7 +401,7 @@ func (h *Host) FetchValues(ctx context.Context, b page.ValueBatch) []page.Result
 func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]page.Result, page.CacheCounts) {
 	var counts page.CacheCounts
 	h.mu.Lock()
-	specs, env := h.specs, h.env
+	specs, env, configGen := h.specs, h.env, h.configGen
 	h.mu.Unlock()
 	out := make([]page.Result, len(b.Values))
 	byPlugin := map[string][]int{}
@@ -412,7 +415,7 @@ func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]pag
 	sort.Strings(names)
 	forEachPlugin(names, func(name string) {
 		idx := byPlugin[name]
-		decl, err := h.description(ctx, name)
+		decl, err := h.description(ctx, name, configGen)
 		if err != nil {
 			for _, i := range idx {
 				out[i] = page.Result{Err: err}
@@ -450,26 +453,34 @@ func (h *Host) FetchValuesCounted(ctx context.Context, b page.ValueBatch) ([]pag
 			}
 			return
 		}
-		h.fetchPlugin(ctx, spec, env, jobs, jobIdx, out, &counts)
+		h.fetchPlugin(ctx, spec, env, configGen, jobs, jobIdx, out, &counts)
 	})
 	return out, counts
 }
 
 // description returns a cached describe answer, so a text page that polls
 // every second does not ask the plugin for its value declarations every time.
-func (h *Host) description(ctx context.Context, name string) (declaration, error) {
+func (h *Host) description(ctx context.Context, name string, configGen int) (declaration, error) {
 	h.mu.Lock()
+	if h.configGen != configGen {
+		h.mu.Unlock()
+		return declaration{}, errConfigChanged
+	}
 	if e, ok := h.descs[name]; ok && h.now().Sub(e.at) < describeTTL {
 		d := declaration{desc: e.desc, gen: h.declGen[name]}
 		h.mu.Unlock()
 		return d, nil
 	}
 	h.mu.Unlock()
-	d, err := h.Describe(ctx, name)
+	d, err := h.describeAt(ctx, name, configGen)
 	if err != nil {
 		return declaration{}, err
 	}
 	h.mu.Lock()
+	if h.configGen != configGen {
+		h.mu.Unlock()
+		return declaration{}, errConfigChanged
+	}
 	if h.descs == nil {
 		h.descs = map[string]descEntry{}
 	}
@@ -498,17 +509,22 @@ func (h *Host) nextDeclarations(name string) int {
 
 // fetchPlugin answers the jobs of one plugin; jobs[n] belongs to the batch
 // index idx[n], which is where its result goes.
-func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, idx []int, out []page.Result, counts *page.CacheCounts) {
+func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen int, jobs []job, idx []int, out []page.Result, counts *page.CacheCounts) {
 	now := h.now()
 	logDebug := debugCacheEnabled()
 	var missing []job
 	var missingIdx []int
 	var events []cacheLog
+	staleConfig := false
 	// A panic must not leave the lock behind: a recovered render still ends
 	// in this process.
 	func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		if h.configGen != configGen {
+			staleConfig = true
+			return
+		}
 		for n, i := range idx {
 			j := jobs[n]
 			key := j.key(env)
@@ -572,21 +588,29 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, 
 		}
 	}()
 	emitCacheLogs(events)
+	if staleConfig {
+		for _, i := range idx {
+			out[i] = page.Result{Err: errConfigChanged}
+		}
+		return
+	}
 	if len(missing) == 0 {
 		return
 	}
-	results, err := h.run(ctx, spec, env, missing, "request")
+	results, _ := h.run(ctx, spec, env, configGen, missing, "request")
 	var stale []cacheLog
 	for n, i := range missingIdx {
-		if err == nil && results[n].Err == nil {
+		if results[n].Err == nil {
 			out[i] = results[n]
 			continue
 		}
-		reason := err
-		if reason == nil {
-			reason = results[n].Err
-		}
+		reason := results[n].Err
 		h.mu.Lock()
+		if h.configGen != configGen {
+			h.mu.Unlock()
+			out[i] = page.Result{Err: errConfigChanged}
+			continue
+		}
 		e, ok := h.cache[missing[n].key(env)]
 		var uses int64
 		if ok {
@@ -611,19 +635,30 @@ func (e *entry) result(stale bool) page.Result {
 }
 
 // run sends the jobs of one plugin and request header group, stores the
-// results and returns them in order. err is set when the request failed as
-// a whole.
-func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin string) ([]page.Result, error) {
+// results and returns them in order. A failed group marks its own widgets;
+// other groups keep their results. err names the first group error.
+func (h *Host) run(ctx context.Context, spec Spec, env Env, configGen int, jobs []job, origin string) ([]page.Result, error) {
 	defer h.slot(spec.Name)()
 
+	out := make([]page.Result, len(jobs))
 	h.mu.Lock()
+	current := h.configGen == configGen
 	blocked := h.now().Before(h.failing[spec.Name])
 	gen := h.changes[spec.Name]
 	h.mu.Unlock()
-	if blocked {
-		return nil, errors.New("failed recently, retrying later")
+	if !current {
+		for i := range out {
+			out[i] = page.Result{Err: errConfigChanged}
+		}
+		return out, errConfigChanged
 	}
-	out := make([]page.Result, len(jobs))
+	if blocked {
+		err := errors.New("failed recently, retrying later")
+		for i := range out {
+			out[i] = page.Result{Err: err}
+		}
+		return out, err
+	}
 	groups := map[string][]int{}
 	var order []string
 	for i, j := range jobs {
@@ -633,7 +668,9 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 		}
 		groups[g] = append(groups[g], i)
 	}
-	for _, g := range order {
+	var firstErr error
+	answered := false
+	for gi, g := range order {
 		idx := groups[g]
 		first := jobs[idx[0]]
 		req := plugin.Request{Version: plugin.Version, Action: first.action, Language: env.Language,
@@ -649,14 +686,40 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 			}
 		}
 		start := time.Now()
-		msg, err := h.call(ctx, spec, req)
+		msg, err := h.call(ctx, spec, req, configGen)
 		if err == nil && first.action != plugin.ActionValues && len(msg.Widgets) != len(idx) {
-			err = fmt.Errorf("%d results for %d widgets", len(msg.Widgets), len(idx))
+			err = classify(fmt.Errorf("%d results for %d widgets", len(msg.Widgets), len(idx)), errPlugin)
 		}
 		if err != nil {
-			h.fail(spec.Name, err)
-			return nil, err
+			if !h.isCurrentConfig(configGen) {
+				err = errConfigChanged
+			}
+			if isPluginFailure(err) || ctx.Err() != nil || errors.Is(err, errConfigChanged) {
+				if isPluginFailure(err) && h.isCurrentConfig(configGen) {
+					h.fail(spec.Name, err)
+				}
+				for _, rest := range order[gi:] {
+					for _, i := range groups[rest] {
+						out[i] = page.Result{Err: err}
+					}
+				}
+				if firstErr == nil {
+					firstErr = err
+				}
+				break
+			}
+			if errors.Is(err, errPlugin) {
+				answered = true
+			}
+			for _, i := range idx {
+				out[i] = page.Result{Err: err}
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
+		answered = true
 		maxAge := DefaultMaxAge
 		if msg.MaxAge > 0 {
 			maxAge = time.Duration(msg.MaxAge) * time.Second
@@ -682,7 +745,7 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 			out[i] = r
 			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
 				created: now, expires: expires, maxAge: maxAge, lastUsed: now}
-			if stored, uses := h.store(j, env, e, gen, origin); stored && debugCacheEnabled() {
+			if stored, uses := h.store(j, env, e, configGen, gen, origin); stored && debugCacheEnabled() {
 				slog.Debug("widget created", append(cacheJobAttrs(j),
 					"reason", origin, "max_age", maxAge, "took", time.Since(start), "uses", uses)...)
 			}
@@ -692,8 +755,10 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 		}
 		slog.Debug("plugin answered", "plugin", spec.Name, "widgets", len(idx), "took", time.Since(start))
 	}
-	h.recover(spec.Name)
-	return out, nil
+	if answered && h.isCurrentConfig(configGen) {
+		h.recover(spec.Name)
+	}
+	return out, firstErr
 }
 
 func cmp(a, b error) error {
@@ -818,23 +883,47 @@ func (h *Host) builtin(name string, handler plugin.Handler, jobs []job, idx []in
 
 // Describe asks a plugin which widgets it offers.
 func (h *Host) Describe(ctx context.Context, name string) (*plugin.Description, error) {
+	h.mu.Lock()
+	configGen := h.configGen
+	h.mu.Unlock()
+	return h.describeAt(ctx, name, configGen)
+}
+
+func (h *Host) describeAt(ctx context.Context, name string, configGen int) (*plugin.Description, error) {
 	if handler, ok := h.Builtin[name]; ok {
 		d := handler.Describe()
 		return &d, nil
 	}
 	h.mu.Lock()
+	if h.configGen != configGen {
+		h.mu.Unlock()
+		return nil, errConfigChanged
+	}
 	spec, ok := h.specs[name]
+	blocked := ok && h.now().Before(h.failing[name])
 	h.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("plugin %q is not configured", name)
 	}
+	if blocked {
+		return nil, errors.New("failed recently, retrying later")
+	}
 	defer h.slot(name)()
-	msg, err := h.call(ctx, spec, plugin.Request{Version: plugin.Version, Action: plugin.ActionDescribe, Now: h.now()})
+	msg, err := h.call(ctx, spec, plugin.Request{Version: plugin.Version, Action: plugin.ActionDescribe, Now: h.now()}, configGen)
 	if err != nil {
+		if !h.isCurrentConfig(configGen) {
+			return nil, errConfigChanged
+		}
+		if isPluginFailure(err) {
+			h.fail(name, err)
+		}
 		return nil, err
 	}
 	if msg.Description == nil {
 		return nil, errors.New("answer without description")
+	}
+	if !h.isCurrentConfig(configGen) {
+		return nil, errConfigChanged
 	}
 	// A downloaded program carries its version in the file name only; the
 	// describe answer is the only check of the two (ADR 0060, 0075).
@@ -842,6 +931,7 @@ func (h *Host) Describe(ctx context.Context, name string) (*plugin.Description, 
 		h.versionMismatch(name, spec.Version, reported)
 	}
 	h.checkBlobs(spec, msg.Description.Blobs)
+	h.recover(name)
 	return msg.Description, nil
 }
 
@@ -940,7 +1030,7 @@ func (h *Host) maintain(ctx context.Context) {
 		pageCells = h.PageCells()
 	}
 	h.mu.Lock()
-	env, specs := h.env, h.specs
+	env, specs, configGen := h.env, h.specs, h.configGen
 	var due []job
 	var events []cacheLog
 	maintDebug := debugCacheEnabled()
@@ -1010,7 +1100,7 @@ func (h *Host) maintain(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		if _, err := h.run(ctx, spec, env, jobs, "background"); err != nil {
+		if _, err := h.run(ctx, spec, env, configGen, jobs, "background"); err != nil {
 			slog.Debug("background refresh failed", "plugin", name, "error", err)
 		}
 	}
@@ -1139,9 +1229,12 @@ func (h *Host) evict() []cacheLog {
 // entry expired at once, even when the event reached the cache before the
 // result (issue found with TestHostChangedEventRefreshesInBackground). It
 // reports whether the result was stored.
-func (h *Host) store(j job, env Env, e *entry, gen int, origin string) (bool, int64) {
+func (h *Host) store(j job, env Env, e *entry, configGen, gen int, origin string) (bool, int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.configGen != configGen {
+		return false, 0 // the configuration changed while the plugin answered
+	}
 	if j.action == plugin.ActionValues {
 		if j.declGen != h.declGen[j.plugin] {
 			return false, 0 // the declaration changed while the plugin answered
@@ -1212,6 +1305,20 @@ func (h *Host) pluginLock(name string) *sync.Mutex {
 	return l
 }
 
+func (h *Host) startLock(name string) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.starting == nil {
+		h.starting = map[string]*sync.Mutex{}
+	}
+	l, ok := h.starting[name]
+	if !ok {
+		l = &sync.Mutex{}
+		h.starting[name] = l
+	}
+	return l
+}
+
 func (h *Host) fail(name string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1222,6 +1329,12 @@ func (h *Host) fail(name string, err error) {
 		slog.Warn("plugin failed", "plugin", name, "error", err)
 	}
 	h.failing[name] = h.now().Add(retryAfter)
+}
+
+func (h *Host) isCurrentConfig(configGen int) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.configGen == configGen
 }
 
 func (h *Host) recover(name string) {

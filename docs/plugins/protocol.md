@@ -368,7 +368,8 @@ because it holds drawn results, not data.
 State is part of the protocol ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)). Paperboy keeps it, and a
 plugin never writes a file. Paperboy reads the stored state before `configure`,
 so an answer to `configure` cannot replace it. A plugin starts its background
-work after the `state` request and sees the restored state there.
+work after the `state` request and sees the restored state there. The SDK sends
+the answer before it calls `Start`, so an early `changed` event follows the answer.
 
 - **`state`** is a JSON object of at most 256 KiB. The `state` request carries
   the stored one; every answer and event may send a new one. A missing `state`

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -34,6 +35,11 @@ func TestMain(m *testing.M) {
 
 func fakePlugin(mode string) {
 	appendFile(os.Getenv("FAKE_STARTS"))
+	if mode == "noread" {
+		for {
+			time.Sleep(time.Hour)
+		}
+	}
 	if mode == "fail" {
 		os.Stderr.WriteString("broken")
 		os.Exit(1)
@@ -63,6 +69,14 @@ func fakePlugin(mode string) {
 		var req plugin.Request
 		json.Unmarshal(sc.Bytes(), &req)
 		if req.Action == plugin.ActionConfigure {
+			if mode == "slowconfig" {
+				fakeGate()
+			}
+			if mode == "changedconfig" {
+				// An older SDK sent Start before the configure answer, so a
+				// changed event could arrive first (issue #836).
+				enc.Encode(plugin.Message{Version: version, Event: plugin.EventChanged, Changed: []string{"a"}})
+			}
 			if mode == "badconfig" || req.Config["ok"] != true {
 				enc.Encode(plugin.Message{ID: req.ID, Version: version, Error: "config rejected"})
 				continue
@@ -117,8 +131,15 @@ func fakePlugin(mode string) {
 			enc.Encode(plugin.Message{ID: req.ID, Version: version, Description: &d})
 			continue
 		}
+		if mode == "gate" {
+			fakeGate()
+		}
 		appendFile(os.Getenv("FAKE_COUNT"))
-		if mode == "values" && req.Action == plugin.ActionValues {
+		if (mode == "values" || mode == "rejectargs") && req.Action == plugin.ActionValues {
+			if mode == "rejectargs" && req.ValueArgs["bad"] == true {
+				enc.Encode(plugin.Message{ID: req.ID, Version: version, Error: "invalid arguments"})
+				continue
+			}
 			msg := plugin.Message{ID: req.ID, Version: version, MaxAge: maxAge(), Values: map[string]plugin.Value{}}
 			for _, name := range req.Values {
 				switch name {
@@ -187,6 +208,18 @@ func fakePlugin(mode string) {
 		if mode == "changed" {
 			enc.Encode(plugin.Message{Version: version, Event: plugin.EventChanged, Changed: []string{"a"}})
 		}
+	}
+}
+
+// fakeGate makes a fake plugin wait for FAKE_GATE_RELEASE after it writes
+// FAKE_GATE_READY, so a test can run work while a request is in flight.
+func fakeGate() {
+	ready, release := os.Getenv("FAKE_GATE_READY"), os.Getenv("FAKE_GATE_RELEASE")
+	if ready != "" {
+		os.WriteFile(ready, []byte("x"), 0o644)
+	}
+	if release != "" {
+		waitForFile(release, func(s string) bool { return s != "" })
 	}
 }
 
@@ -990,6 +1023,303 @@ func TestHostBuiltin(t *testing.T) {
 	}
 	if d, err := h.Describe(context.Background(), "b"); err != nil || d.Title != "b" {
 		t.Fatalf("describe: %v %v", d, err)
+	}
+}
+
+// TestHostBoundsStdinWriteAtStartup checks that a plugin which stops reading
+// stdin cannot block its start; the write timeout kills it (issue #850).
+func TestHostBoundsStdinWriteAtStartup(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("noread")
+	spec := specs["fake"]
+	spec.Timeout = 300 * time.Millisecond
+	spec.Config = map[string]any{"ok": true, "big": strings.Repeat("x", 512<<10)}
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	start := time.Now()
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	select {
+	case out := <-done:
+		if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "no answer") {
+			t.Fatalf("want a write timeout, got %+v", out[0])
+		}
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Fatalf("write timeout took %s", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("write to plugin stdin blocked")
+	}
+	h.mu.Lock()
+	n := len(h.procs)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatal("a plugin that timed out during configure was registered")
+	}
+}
+
+// gateSpecs returns specs for a mode with a gate on render requests and the
+// paths that control it.
+func gateSpecs(t *testing.T, mode string) (map[string]Spec, string, string) {
+	t.Helper()
+	f := newFake(t)
+	dir := t.TempDir()
+	ready, release := filepath.Join(dir, "ready"), filepath.Join(dir, "release")
+	specs := f.spec(mode)
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	return specs, ready, release
+}
+
+// TestHostConfigChangeDropsInFlightResult checks that an in-flight result of
+// an older configuration never enters the cache (issue #851).
+func TestHostConfigChangeDropsInFlightResult(t *testing.T) {
+	specs, ready, release := gateSpecs(t, "gate")
+	spec := specs["fake"]
+	starts := spec.Env["FAKE_STARTS"]
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "the render request to reach the plugin")
+	changed := spec
+	changed.Config = map[string]any{"ok": true, "version": 2}
+	h.Configure(map[string]Spec{"fake": changed}, Env{Language: "de", Timezone: "UTC"})
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the in-flight fetch did not finish")
+	}
+	h.mu.Lock()
+	entries := len(h.cache)
+	h.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("an in-flight result entered the cache after a configuration change: %d entries", entries)
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err != nil || out[0].Image == nil {
+		t.Fatalf("fetch with the new configuration: %+v", out[0])
+	}
+	if n := runs(starts); n != 2 {
+		t.Fatalf("plugin started %d times, want 2", n)
+	}
+}
+
+// TestHostStaleSnapshotDoesNotStartPlugin checks that a removed plugin does
+// not start from a snapshot of the old configuration (issue #851).
+func TestHostStaleSnapshotDoesNotStartPlugin(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	h.mu.Lock()
+	oldSpec, oldGen := h.specs["fake"], h.configGen
+	h.mu.Unlock()
+	h.Configure(map[string]Spec{}, Env{Language: "de", Timezone: "UTC"})
+	p, err := h.process(oldSpec, oldGen)
+	if !errors.Is(err, errConfigChanged) || p != nil {
+		t.Fatalf("stale process start: p=%v err=%v", p, err)
+	}
+	if n := runs(f.starts); n != 0 {
+		t.Fatalf("a removed plugin started %d times from a stale snapshot", n)
+	}
+	out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4)))
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "not configured") {
+		t.Fatalf("removed plugin fetch: %+v", out[0])
+	}
+}
+
+// TestHostConfigChangeDuringConfigureDoesNotRegisterPlugin checks that a
+// process removed while it configures is stopped and never registered
+// (issue #851).
+func TestHostConfigChangeDuringConfigureDoesNotRegisterPlugin(t *testing.T) {
+	specs, ready, release := gateSpecs(t, "slowconfig")
+	starts := specs["fake"].Env["FAKE_STARTS"]
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "configure to reach the plugin")
+	h.Configure(map[string]Spec{}, Env{Language: "de", Timezone: "UTC"})
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		if out[0].Err == nil {
+			t.Fatalf("a removed plugin answered: %+v", out[0])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the in-flight fetch did not finish")
+	}
+	h.mu.Lock()
+	n := len(h.procs)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatal("a plugin removed during configure was registered")
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err == nil {
+		t.Fatalf("removed plugin answered: %+v", out[0])
+	}
+	if n := runs(starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
+	}
+}
+
+// TestHostChangedEventDuringConfigure checks that a plugin which reports a
+// changed event before its configure answer still starts (issue #836).
+func TestHostChangedEventDuringConfigure(t *testing.T) {
+	f := newFake(t)
+	specs := f.spec("changedconfig")
+	spec := specs["fake"]
+	spec.Timeout = 2 * time.Second
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4)))
+	if out[0].Err != nil || out[0].Image == nil {
+		t.Fatalf("plugin with an early changed event failed: %+v", out[0])
+	}
+}
+
+// TestHostStaysResponsiveWhileAPluginConfigures checks that configure does not
+// hold the host lock (issue #836).
+func TestHostStaysResponsiveWhileAPluginConfigures(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	specs := f.spec("slowconfig")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "plugin configure to start")
+	statsDone := make(chan struct{})
+	go func() {
+		h.Stats(time.Now())
+		close(statsDone)
+	}()
+	select {
+	case <-statsDone:
+	case <-time.After(time.Second):
+		t.Fatal("Stats blocked while a plugin configured")
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		if out[0].Err != nil || out[0].Image == nil {
+			t.Fatalf("fetch: %+v", out[0])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("fetch did not finish after configure")
+	}
+}
+
+// TestHostKeepsPartialGroupResults checks that a plugin-reported error for one
+// argument set marks only that group and does not pause the plugin (issue #849).
+func TestHostKeepsPartialGroupResults(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("rejectargs"))
+	b := page.ValueBatch{Values: []page.ValueRequest{
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": false, "n": 1}},
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": true, "n": 2}},
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": false, "n": 3}},
+	}}
+	out := h.FetchValues(context.Background(), b)
+	if len(out) != 3 {
+		t.Fatalf("results: %+v", out)
+	}
+	if out[0].Err != nil || out[0].Value == nil || *out[0].Value.Text != "map[bad:false n:1]" {
+		t.Fatalf("first group lost its result: %+v", out[0])
+	}
+	if out[1].Err == nil || !strings.Contains(out[1].Err.Error(), "invalid arguments") {
+		t.Fatalf("second group: %+v", out[1])
+	}
+	if out[2].Err != nil || out[2].Value == nil || *out[2].Value.Text != "map[bad:false n:3]" {
+		t.Fatalf("third group lost its result: %+v", out[2])
+	}
+	h.mu.Lock()
+	_, failing := h.failing["fake"]
+	h.mu.Unlock()
+	if failing {
+		t.Fatal("a plugin-reported error paused the plugin")
+	}
+	if out := h.FetchValues(context.Background(), page.ValueBatch{Values: []page.ValueRequest{{Plugin: "fake", Name: "a"}}}); out[0].Err != nil {
+		t.Fatalf("the plugin was paused: %+v", out[0])
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
+	}
+}
+
+// TestHostClientCancelDoesNotPausePlugin checks that a canceled request does
+// not pause or restart the plugin process (issue #849).
+func TestHostClientCancelDoesNotPausePlugin(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	specs := f.spec("gate")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(ctx, batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "the request to reach the plugin")
+	cancel()
+	select {
+	case out := <-done:
+		if out[0].Err == nil {
+			t.Fatalf("a canceled request must fail: %+v", out[0])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled fetch did not return")
+	}
+	h.mu.Lock()
+	_, failing := h.failing["fake"]
+	h.mu.Unlock()
+	if failing {
+		t.Fatal("a client cancel paused the plugin")
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err != nil {
+		t.Fatalf("fetch after the cancel: %+v", out[0])
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
+	}
+}
+
+// TestHostDescribeRespectsFailurePause checks that describe does not ask a
+// failing plugin before its pause ends (issue #836).
+func TestHostDescribeRespectsFailurePause(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	h.mu.Lock()
+	h.failing = map[string]time.Time{"fake": time.Now().Add(time.Minute)}
+	h.mu.Unlock()
+	if _, err := h.Describe(context.Background(), "fake"); err == nil || !strings.Contains(err.Error(), "failed recently") {
+		t.Fatalf("describe ignored the failure pause: %v", err)
+	}
+	if n := runs(f.starts); n != 0 {
+		t.Fatalf("a failing plugin was started %d times", n)
+	}
+	h.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	if _, err := h.Describe(context.Background(), "fake"); err != nil {
+		t.Fatalf("describe after the pause: %v", err)
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("starts = %d, want 1", n)
 	}
 }
 
