@@ -323,11 +323,7 @@ func (x *syncSession) apply() {
 	x.critical = st.BatteryLevel == batteryCritical
 	if !opt.virtual {
 		s.settleFirmwareLocked(d, st)
-		var volts float64
-		if req.Battery != nil {
-			volts = req.Battery.Volts
-		}
-		x.offer = s.offerFirmwareLocked(d, st, cfg, opt.firmware, volts, req.Battery != nil, now)
+		x.offer = s.offerFirmwareLocked(d, st, cfg, opt.firmware, req.Battery, now)
 	}
 
 	x.input = req.Reason == "button" || req.Reason == "touch" || req.Reason == "motion" || req.Reason == "menu" ||

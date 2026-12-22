@@ -318,6 +318,27 @@ func TestFirmwareOfferConditions(t *testing.T) {
 	}
 }
 
+// TestFirmwareGateUsesCurrentBatteryReading verifies that a stored high
+// percentage does not open the update gate when the sync reports no battery.
+func TestFirmwareGateUsesCurrentBatteryReading(t *testing.T) {
+	s, dev := firmwareServer(t)
+	high := 80.0
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &high}
+	if offerOf(displayPage(t, s, dev)) == nil {
+		t.Fatal("a fresh high battery reading must allow an offer")
+	}
+	// The state keeps the last percentage, but the gate must not use it.
+	dev.req.Battery = nil
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a sync without battery must not offer an update: %v", offer)
+	}
+	// A fresh low voltage blocks as well, whatever the stored percentage says.
+	dev.req.Battery = &syncBattery{Volts: 3.5}
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a fresh low battery reading must block the offer: %v", offer)
+	}
+}
+
 // TestFirmwarePinWithoutImage offers nothing and names the pin once in the log
 // (ADR 0188). A typo in the device file must not disable updates silently.
 func TestFirmwarePinWithoutImage(t *testing.T) {
