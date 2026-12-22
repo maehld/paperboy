@@ -10,6 +10,7 @@
 #include <sys/time.h>
 
 #include <cJSON.h>
+#include <esp_attr.h>
 #include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -22,6 +23,9 @@
 #include <nvs.h>
 #include <nvs_flash.h>
 
+#include "reset_policy.h"
+#include "retry_policy.h"
+
 namespace {
 
 constexpr const char *TAG = "paperboy";
@@ -33,10 +37,12 @@ struct PbLogLine {
   char message[PB_LOG_MESSAGE];
 };
 
-// One RTC memory block. It survives deep sleep and software resets; the magic
-// guards the layout across firmware changes. The magic is bumped whenever the
-// layout changes, and a mismatch resets the block including the shown hash
-// (the panel may show an image of the previous firmware).
+// One RTC noinit memory block. RTC_NOINIT keeps it through deep sleep,
+// panics, watchdogs and software resets; a cold power loss or lost RTC
+// retention leaves unknown bytes. The magic guards that cold start and layout
+// changes across firmware changes. The magic is bumped whenever the layout
+// changes, and a mismatch resets the block including the shown hash (the
+// panel may show an image of the previous firmware).
 struct PbRtcState {
   char shown_hash[32];
   int refresh_s;
@@ -65,16 +71,21 @@ struct PbRtcState {
   char setup_reason[16];
   uint32_t setup_shown_hash;
   uint8_t setup_slow;
+
+  uint8_t sync_failures;
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF5" bumps the RTC layout for the persisted rotation.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444635;  // "IDF5"
+// resets the RTC block. "IDF6" bumps the RTC layout for the failed-sync
+// backoff counter.
+constexpr uint32_t PB_RTC_MAGIC = 0x49444636;  // "IDF6"
 
-RTC_DATA_ATTR static PbRtcState pb_rtc;
-RTC_DATA_ATTR static uint32_t pb_rtc_magic;
+RTC_NOINIT_ATTR static PbRtcState pb_rtc;
+RTC_NOINIT_ATTR static uint32_t pb_rtc_magic;
 
 static bool s_nvs_ok = false;
+static uint8_t s_crash_count = 0;
+static bool s_crash_loop = false;
 static int s_rotation = 0;
 static uint32_t s_time_last = 0;
 static char s_pair_code[16] = {};
@@ -121,6 +132,84 @@ uint32_t pb_next_session() {
   }
   nvs_close(handle);
   return session;
+}
+
+PbResetKind reset_kind_from_esp(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON:
+      return PB_RESET_POWER_ON;
+    case ESP_RST_DEEPSLEEP:
+      return PB_RESET_DEEP_SLEEP;
+    case ESP_RST_SW:
+    case ESP_RST_EXT:
+      return PB_RESET_CLEAN;
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_BROWNOUT:
+      return PB_RESET_CRASH;
+    default:
+      return PB_RESET_OTHER;
+  }
+}
+
+void crash_count_update_at_boot() {
+  if (!s_nvs_ok) {
+    s_crash_count = 0;
+    s_crash_loop = false;
+    return;
+  }
+  nvs_handle_t handle;
+  if (nvs_open("paperboy", NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGW(TAG, "crash counter unavailable: nvs_open");
+    s_crash_count = 0;
+    s_crash_loop = false;
+    return;
+  }
+  uint8_t stored = 0;
+  const esp_err_t read = nvs_get_u8(handle, "crash_count", &stored);
+  if (read != ESP_OK && read != ESP_ERR_NVS_NOT_FOUND) {
+    ESP_LOGW(TAG, "crash counter unreadable: %s", esp_err_to_name(read));
+    stored = 0;
+  }
+  const PbResetKind kind = reset_kind_from_esp(esp_reset_reason());
+  const uint8_t next = pb_crash_count_after_boot(stored, kind);
+  if (next != stored) {
+    esp_err_t write = nvs_set_u8(handle, "crash_count", next);
+    if (write == ESP_OK) {
+      write = nvs_commit(handle);
+    }
+    if (write != ESP_OK) {
+      ESP_LOGW(TAG, "crash counter not saved: %s", esp_err_to_name(write));
+    }
+  }
+  nvs_close(handle);
+  s_crash_count = next;
+  s_crash_loop = pb_crash_loop_sleeps(next, kind);
+}
+
+void crash_count_clear() {
+  if (s_crash_count == 0) {
+    return;
+  }
+  s_crash_count = 0;
+  s_crash_loop = false;
+  if (!s_nvs_ok) {
+    return;
+  }
+  nvs_handle_t handle;
+  if (nvs_open("paperboy", NVS_READWRITE, &handle) != ESP_OK) {
+    return;
+  }
+  esp_err_t write = nvs_set_u8(handle, "crash_count", 0);
+  if (write == ESP_OK) {
+    write = nvs_commit(handle);
+  }
+  if (write != ESP_OK) {
+    ESP_LOGW(TAG, "crash counter not cleared: %s", esp_err_to_name(write));
+  }
+  nvs_close(handle);
 }
 
 const char *pb_log_level_name(uint8_t level) {
@@ -214,11 +303,16 @@ void pb_init() {
   if (!s_nvs_ok) {
     ESP_LOGW(TAG, "NVS unavailable: %s", esp_err_to_name(err));
   }
+  crash_count_update_at_boot();
 
   if (pb_rtc_magic == PB_RTC_MAGIC) {
+    // The one-shot sleep duration is consumed by the wake that booted. A
+    // non-deep-sleep reset also cancels the pending one-shot reason.
+    pb_rtc.next_s = 0;
     // A power-on or software reset starts the fast setup window again, while
     // a deep-sleep wake keeps the five-minute retry state (ADR 0109).
     if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+      pb_rtc.next_reason[0] = 0;
       pb_rtc.setup_reason[0] = 0;
       pb_rtc.setup_slow = 0;
       pb_rtc.setup_shown_hash = 0;
@@ -240,6 +334,7 @@ void pb_init() {
   pb_rtc.setup_reason[0] = 0;
   pb_rtc.setup_shown_hash = 0;
   pb_rtc.setup_slow = 0;
+  pb_rtc.sync_failures = 0;
   // The panel may show an image that this firmware layout does not know: let
   // the next sync repaint it.
   pb_rtc.shown_hash[0] = 0;
@@ -252,6 +347,8 @@ void pb_clear_rtc_state() {
   PbLock lock;
   std::memset(&pb_rtc, 0, sizeof(pb_rtc));
   pb_rtc_magic = 0;
+  s_crash_count = 0;
+  s_crash_loop = false;
   s_rotation = 0;
   s_time_last = 0;
   s_pair_code[0] = 0;
@@ -302,6 +399,10 @@ const char *pb_reset_reason() {
       return "unknown";
   }
 }
+
+bool pb_power_on_boot() { return reset_kind_from_esp(esp_reset_reason()) == PB_RESET_POWER_ON; }
+
+bool pb_crash_loop_active() { return s_crash_loop; }
 
 void pb_note_boot() {
   const char *reason = pb_reset_reason();
@@ -475,6 +576,15 @@ uint32_t pb_sleep_seconds() {
     return pb_rtc.next_s;
   }
   return pb_rtc.refresh_s > 0 ? static_cast<uint32_t>(pb_rtc.refresh_s) : 600U;
+}
+
+void pb_note_sync_failure() {
+  PbLock lock;
+  if (pb_rtc.sync_failures < 255) {
+    pb_rtc.sync_failures++;
+  }
+  pb_rtc.next_s = 0;
+  pb_rtc.refresh_s = static_cast<int>(pb_failed_sync_sleep_s(pb_rtc.sync_failures));
 }
 
 std::string pb_setup_reason() { return std::string(pb_rtc.setup_reason); }
@@ -663,9 +773,13 @@ std::string pb_sync_body(const std::string &firmware, const std::string &hardwar
 }
 
 void pb_sync_done() {
-  PbLock lock;
-  pb_events_drop_sent();
-  pb_rtc.log_sent = pb_rtc.log_queued;
+  {
+    PbLock lock;
+    pb_events_drop_sent();
+    pb_rtc.log_sent = pb_rtc.log_queued;
+    pb_rtc.sync_failures = 0;
+  }
+  crash_count_clear();
 }
 
 bool pb_parse_register(const std::string &body, std::string &key, std::string &pair_code) {

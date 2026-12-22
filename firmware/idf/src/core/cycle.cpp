@@ -804,6 +804,7 @@ int do_sync_attempts(const std::string &base) {
   }
   pb_time("sync");
   if (result != 1) {
+    pb_note_sync_failure();
     return CycleOutcome::SleepNow;
   }
   pb_clear_setup();
@@ -1239,10 +1240,18 @@ void app_run_text(bool display_ok) {
   pb_note_boot();
   pb_time("boot");
 
+  if (pb_crash_loop_active()) {
+    ESP_LOGW(TAG, "crash loop detected; waiting before retrying");
+    pb_log("warn", "crash loop: waiting before retrying");
+    pb_clear_wake();
+    const Provision wait_prov = provision_get();
+    wait_for_provision_change(60000, wait_prov, pb_base(wait_prov.url));
+  }
+
   if (!display_ok) {
     pb_clear_shown();
     ESP_LOGE(TAG, "panel init failed; continuing without display");
-  } else if (display_show_splash()) {
+  } else if (pb_power_on_boot() && display_show_splash()) {
     pb_time("splash");
     vTaskDelay(pdMS_TO_TICKS(1500));
   }
@@ -1543,6 +1552,15 @@ void app_run() {
   pb_note_boot();
   pb_time("boot");
 
+  if (pb_crash_loop_active()) {
+    ESP_LOGW(TAG, "crash loop detected; sleeping instead of starting a cycle");
+    pb_log("warn", "crash loop: sleeping");
+    pb_clear_wake();
+    const uint32_t sleep_s = std::max<uint32_t>(pb_sleep_seconds(), 60U);
+    display_sleep();
+    board_enter_deep_sleep(sleep_s);
+  }
+
   if (!display_ok) {
     // No panel, no valid shown page: force a repaint on the next wake where
     // display_init() succeeds instead of trusting the RTC shown hash.
@@ -1555,7 +1573,7 @@ void app_run() {
   if (g_wake_reason == "button" || g_wake_reason == "touch") {
     note_local_activity();
   }
-  if (g_wake_reason == "powercycle" && display_ok) {
+  if (g_wake_reason == "powercycle" && pb_power_on_boot() && display_ok) {
     if (display_show_splash()) {
       pb_time("splash");
       vTaskDelay(pdMS_TO_TICKS(5000));
@@ -1595,6 +1613,7 @@ void app_run() {
         if (!net_connected() || !net_uses(prov)) {
           if (!net_connect(prov, true, 15000)) {
             pb_note_for_next_wake("no Wi-Fi connection");
+            pb_note_sync_failure();
             ESP_LOGW(TAG, "no Wi-Fi connection");
             if (pb_shown_hash().empty()) {
               show_diagnostic(setup_text("NO WIFI CONNECTION\nSLEEPING", prov, base, mac));
@@ -1693,6 +1712,7 @@ void app_run() {
     if (!net_connected() || !net_uses(prov)) {
       if (!net_connect(prov, true, 15000)) {
         pb_note_for_next_wake("no Wi-Fi connection");
+        pb_note_sync_failure();
         ESP_LOGW(TAG, "no Wi-Fi connection");
         // Keep an existing page on the panel. Only a device that has never
         // shown a page gets the diagnostic text for bring-up.
@@ -1713,6 +1733,7 @@ void app_run() {
     base = pb_base(prov.url);
     if (!ensure_clock(base)) {
       pb_note_for_next_wake("no clock for https");
+      pb_note_sync_failure();
       ESP_LOGW(TAG, "no clock for https; sleeping");
       if (pb_shown_hash().empty()) {
         show_diagnostic(setup_text("NO CLOCK FOR HTTPS\nCHECK NTP OR USE HTTP://", prov, base, mac));
