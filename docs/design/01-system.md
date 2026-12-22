@@ -25,7 +25,7 @@ Paperboy imports no package of another service. A plugin that needs another serv
 
 ## Process model
 
-Paperboy is a single process with a single HTTP listener. The device API and the operator UI share that listener. The routes decide which of the two a request belongs to. So the device API stays open while the UI has a password ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md)).
+Paperboy is a single process with a single HTTP listener. The device API and the operator UI share that listener. The routes decide which of the two a request belongs to. So the device API stays open while the UI has a password ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md)). HTTP responses use a 30 s write deadline by default. Routes that wait for plugins raise it to two plugin timeouts plus a margin. File streams such as firmware and page downloads use a 15-minute deadline.
 
 A plugin is a child process. Paperboy starts it on first use, sends its configuration once and keeps it running. A plugin that exits or does not answer within its `timeout` is killed and started again ([ADR 0049](../adr/0049-plugin-widgets.md)).
 

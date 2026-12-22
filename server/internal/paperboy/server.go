@@ -312,10 +312,10 @@ func (s *Server) uiRoutes() []route {
 	}
 }
 
-func newMux(routes []route) *http.ServeMux {
+func (s *Server) newMux(routes []route) *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, r := range routes {
-		mux.HandleFunc(r.pattern, r.handle)
+		mux.HandleFunc(r.pattern, s.wrapDeadline(routeDeadline(r.pattern), r.handle))
 	}
 	return mux
 }
@@ -326,9 +326,9 @@ func newMux(routes []route) *http.ServeMux {
 // route is therefore protected by construction, and a route can only be open
 // when it is listed in deviceRoutes.
 func (s *Server) Handler() http.Handler {
-	uiMux := newMux(s.uiRoutes())
+	uiMux := s.newMux(s.uiRoutes())
 	ui := s.requireUI(uiMux)
-	devices := newMux(s.deviceRoutes())
+	devices := s.newMux(s.deviceRoutes())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every answer refuses framing and content sniffing (ADR 0136): a
 		// framed UI would send same-origin writes and pass the CSRF check.
