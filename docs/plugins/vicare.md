@@ -115,7 +115,7 @@ tokens as plugin state ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md
 [what a plugin keeps](../design/05-plugins.md#what-a-plugin-keeps)). A Paperboy
 restart within the refresh interval therefore costs no request and shows the
 last state at once. A changed configuration discards the state; the fingerprint
-covers the client ID, the IDs and the seed token.
+covers the client ID, the configured IDs and the seed token.
 
 **Tokens:** Viessmann rotates the refresh token. The plugin keeps the current
 one in `state/plugins/vicare/state.json` and renews the access token itself, so

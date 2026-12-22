@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -104,20 +106,35 @@ func TestConfigureRaisesAShortRefresh(t *testing.T) {
 	}
 }
 
+func configurePlugin(t *testing.T, cfg plugin.Values) *vicare {
+	t.Helper()
+	v := &vicare{base: defaultBase, iam: defaultIAM}
+	if err := v.Configure(cfg, &plugin.Request{Version: 10}); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func TestFingerprintFollowsTheConfiguration(t *testing.T) {
-	a := &vicare{clientID: "c", seedRefresh: "r"}
-	b := &vicare{clientID: "c", seedRefresh: "r", device: "0"}
-	c := &vicare{clientID: "c", seedRefresh: "other"}
-	if a.fingerprint() != (&vicare{clientID: "c", seedRefresh: "r"}).fingerprint() {
+	a := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "r"})
+	b := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "r", "device": "0"})
+	c := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "other"})
+	if a.fingerprint() != configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "r"}).fingerprint() {
 		t.Fatal("the same configuration must have the same fingerprint")
 	}
 	if a.fingerprint() == b.fingerprint() || a.fingerprint() == c.fingerprint() {
 		t.Fatal("another configuration must have another fingerprint")
 	}
+	// Discovered IDs do not change the fingerprint of the configuration.
+	before := a.fingerprint()
+	a.installation, a.gateway, a.device, a.identified = "1", "GW", "0", true
+	if a.fingerprint() != before {
+		t.Fatal("discovered IDs must not change the fingerprint")
+	}
 }
 
 func TestLoadStateTakesOverTheSnapshotAndTokens(t *testing.T) {
-	v := &vicare{clientID: "c", seedRefresh: "r"}
+	v := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "r"})
 	st := storedState{
 		Version: stateVersion, Key: v.fingerprint(),
 		Installation: "1", Gateway: "GW", Device: "0", Model: "Vitocal",
@@ -138,7 +155,7 @@ func TestLoadStateTakesOverTheSnapshotAndTokens(t *testing.T) {
 		t.Fatalf("loaded %+v", v)
 	}
 
-	other := &vicare{clientID: "c", seedRefresh: "another"}
+	other := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "another"})
 	if err := other.LoadState(data, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +164,46 @@ func TestLoadStateTakesOverTheSnapshotAndTokens(t *testing.T) {
 	}
 }
 
+func TestStateSurvivesRestartAfterDiscovery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/iot/v2/equipment/installations"):
+			w.Write([]byte(installationsAnswer()))
+		case strings.Contains(r.URL.Path, "/features"):
+			w.Write([]byte(featuresJSON))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := plugin.Values{"client_id": "client", "refresh_token": "seed", "base": srv.URL, "iam": srv.URL}
+	first := configurePlugin(t, cfg)
+	first.client = srv.Client()
+	first.tokens = &tokens{Access: "a", Refresh: "rotated", Expiry: time.Now().Add(time.Hour)}
+	if _, _, err := first.fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if first.installation != "111" || first.gateway != "GW1" || first.device != "0" || !first.identified {
+		t.Fatalf("discovered %q %q %q identified=%v", first.installation, first.gateway, first.device, first.identified)
+	}
+	data := first.State()
+	if data == nil {
+		t.Fatal("discovery queued no state")
+	}
+
+	restarted := configurePlugin(t, cfg)
+	if err := restarted.LoadState(data, nil); err != nil {
+		t.Fatal(err)
+	}
+	if restarted.installation != "111" || restarted.gateway != "GW1" || restarted.device != "0" ||
+		!restarted.identified || restarted.tokens == nil || restarted.tokens.Refresh != "rotated" {
+		t.Fatalf("restarted plugin loaded %+v", restarted)
+	}
+}
+
 func TestStateReportsPendingOnlyOnce(t *testing.T) {
-	v := &vicare{clientID: "c", seedRefresh: "r"}
+	v := configurePlugin(t, plugin.Values{"client_id": "c", "refresh_token": "r"})
 	v.mu.Lock()
 	v.fetched = time.Now()
 	v.queueLocked()
