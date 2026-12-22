@@ -128,6 +128,9 @@ type vicare struct {
 	email       string
 	password    string
 	refresh     time.Duration
+	// configKey is the fingerprint of the configured values. Configure sets
+	// it once, so IDs discovered later do not change the key.
+	configKey string
 
 	readyOnce sync.Once
 	ready     chan struct{}
@@ -261,6 +264,7 @@ func (v *vicare) Configure(cfg plugin.Values, req *plugin.Request) error {
 	v.installation = strings.TrimSpace(cfg.String("installation", ""))
 	v.gateway = strings.TrimSpace(cfg.String("gateway", ""))
 	v.device = strings.TrimSpace(cfg.String("device", ""))
+	v.configKey = stateFingerprint(v.clientID, v.email, v.installation, v.gateway, v.device, v.seedRefresh)
 
 	base := strings.TrimRight(strings.TrimSpace(cfg.String("base", defaultBase)), "/")
 	if base == "" {
@@ -284,13 +288,19 @@ func (v *vicare) Configure(cfg plugin.Values, req *plugin.Request) error {
 	return nil
 }
 
-// fingerprint identifies the configuration in the stored state without
-// keeping the seed token in it.
+// fingerprint identifies the configured values in the stored state without
+// keeping the seed token in it. Configure computes it once from the configured
+// IDs, so IDs discovered from the account do not change it.
 func (v *vicare) fingerprint() string {
+	return v.configKey
+}
+
+// stateFingerprint hashes the values that identify the configuration.
+func stateFingerprint(clientID, email, installation, gateway, device, seedRefresh string) string {
 	// The password stays out: a changed password does not invalidate the
 	// stored token chain, but another account does.
 	sum := sha256.Sum256([]byte(strings.Join([]string{
-		v.clientID, v.email, v.installation, v.gateway, v.device, v.seedRefresh,
+		clientID, email, installation, gateway, device, seedRefresh,
 	}, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }

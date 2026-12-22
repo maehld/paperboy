@@ -290,7 +290,11 @@ func (z *zones) parseDates(p property) ([]dateValue, error) {
 			continue
 		}
 		if p.Params["VALUE"] == "PERIOD" || strings.Contains(part, "/") {
-			part = part[:strings.IndexByte(part, '/')]
+			start, _, ok := strings.Cut(part, "/")
+			if !ok {
+				return nil, fmt.Errorf("invalid period %q", strings.TrimSpace(part))
+			}
+			part = start
 		}
 		d, err := z.parseDate(part, p.Params)
 		if err != nil {

@@ -241,6 +241,23 @@ func TestUnsupportedRuleIsSkippedWithWarning(t *testing.T) {
 	}
 }
 
+func TestMalformedPeriodIsSkippedWithWarning(t *testing.T) {
+	data := ics(
+		vevent("UID:bad", "SUMMARY:Kaputte Serie", "DTSTART:20261105T080000Z",
+			"RDATE;VALUE=PERIOD:20261106T080000Z"),
+		vevent("UID:ok", "SUMMARY:Okay", "DTSTART:20261105T090000Z",
+			"RDATE;VALUE=PERIOD:20261107T080000Z/PT1H"),
+	)
+	from := time.Date(2026, 11, 5, 0, 0, 0, 0, berlin)
+	list, warn := expandICS(t, data, from, from.AddDate(0, 0, 3))
+	if got := starts(list); !reflect.DeepEqual(got, []string{"2026-11-05 10:00", "2026-11-07 09:00"}) {
+		t.Fatalf("starts %v", got)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], "Kaputte Serie") || !strings.Contains(warn[0], "RDATE") {
+		t.Fatalf("warnings %v", warn)
+	}
+}
+
 func TestWindowsAndUnknownZones(t *testing.T) {
 	z := newZones(berlin)
 	d, err := z.parseDate("20260701T090000", map[string]string{"TZID": "Pacific Standard Time"})
