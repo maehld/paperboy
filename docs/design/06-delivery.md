@@ -81,7 +81,7 @@ One check builds one client for its train and then:
 4. Installs every image of the newest firmware bundle as `bin/firmware/<hardware>-esphome-v<version>.bin` or `<hardware>-idf-v<version>.bin` ([ADR 0061](../adr/0061-install-every-bundle-image.md), [ADR 0232](../adr/0232-own-idf-firmware-family.md), [ADR 0236](../adr/0236-name-firmware-images-by-family.md)). Legacy `<hardware>-v<version>.bin` files stay valid ESPHome images ([ADR 0236](../adr/0236-name-firmware-images-by-family.md)). A device pin selects the offered image and does not restrict the download ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)). Own-family images bring their signed `<image>.manifest` next to them ([ADR 0234](../adr/0234-signed-ota-manifests.md)); Paperboy withholds an own-family image whose manifest is missing or invalid.
 5. Verifies each archive's `.part` file against the release's `SHA256SUMS` before it gets its final cache name. Unpacks it one level below `bin/plugins/` or `bin/firmware/`, with protection against `..`, absolute paths, links and oversized entries. An existing file is never overwritten.
 
-One asset may be at most 128 MiB, and one file inside an archive at most 32 MiB. A larger asset fails the check.
+One asset may be at most 128 MiB, and one file inside an archive at most 32 MiB. A larger asset fails the check. A transfer has no total deadline and may run as long as it keeps sending bytes. It fails after 30 seconds without data.
 
 A train with nothing to install still reads its source and records the check and the bundle it would use. A lock per train prevents two checks of the same train from overlapping, and a failure in one train neither blocks nor hides the other.
 

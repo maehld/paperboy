@@ -40,6 +40,10 @@ const (
 	maxAsset = 128 << 20
 	// maxEntry caps one file inside an archive.
 	maxEntry = 32 << 20
+	// DefaultIdleTimeout is the longest a response may stall without bytes.
+	// There is no total request timeout: a slow transfer may take as long as
+	// it keeps making progress, up to maxAsset.
+	DefaultIdleTimeout = 30 * time.Second
 )
 
 // Asset is one file of a release.
@@ -68,11 +72,12 @@ func (r Release) Asset(name string) (Asset, bool) {
 
 // Client talks to the release API of one repository.
 type Client struct {
-	Source string // https://github.com/maehld/paperboy, or the API base of a mirror
-	Token  string // optional bearer token
-	Dir    string // cache directory: <instance>/cache/releases/<train>
-	Tmp    string // staging directory: <instance>/cache/tmp; empty = write target+".part"
-	HTTP   *http.Client
+	Source      string // https://github.com/maehld/paperboy, or the API base of a mirror
+	Token       string // optional bearer token
+	Dir         string // cache directory: <instance>/cache/releases/<train>
+	Tmp         string // staging directory: <instance>/cache/tmp; empty = write target+".part"
+	HTTP        *http.Client
+	IdleTimeout time.Duration // longest wait for response bytes; 0 disables
 
 	mu   sync.Mutex
 	sums map[string]map[string]string // tag -> SHA256SUMS by file name
@@ -84,7 +89,15 @@ func New(source, token, dir string) *Client {
 	if source == "" {
 		source = OfficialSource
 	}
-	return &Client{Source: source, Token: token, Dir: dir, HTTP: &http.Client{Timeout: 2 * time.Minute}}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = DefaultIdleTimeout
+	return &Client{
+		Source:      source,
+		Token:       token,
+		Dir:         dir,
+		HTTP:        &http.Client{Transport: transport},
+		IdleTimeout: DefaultIdleTimeout,
+	}
 }
 
 // cacheFile is what the client remembers between checks (ADR 0060).
@@ -110,7 +123,7 @@ func (c *Client) List(ctx context.Context) ([]Release, error) {
 	if cache.ETag != "" {
 		req.Header.Set("If-None-Match", cache.ETag)
 	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -502,7 +515,7 @@ func (c *Client) download(ctx context.Context, rawURL, target string) (string, e
 	}
 	c.authorize(req)
 	req.Header.Set("Accept", "application/octet-stream")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return "", err
 	}
@@ -531,6 +544,112 @@ func (c *Client) download(ctx context.Context, rawURL, target string) (string, e
 		return "", err
 	}
 	return tmp, nil
+}
+
+// do runs a request and cancels it when the response stalls for IdleTimeout.
+// There is no total deadline, so a slow but moving transfer can finish.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.IdleTimeout <= 0 {
+		return c.HTTP.Do(req)
+	}
+	ctx, cancel := context.WithCancel(req.Context())
+	resp, err := c.HTTP.Do(req.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = newIdleBody(resp.Body, c.IdleTimeout, cancel)
+	return resp, nil
+}
+
+// idleBody fails a read that waits longer than idle for bytes and cancels the
+// request. A transfer that keeps sending data resets the timer on each read.
+type idleBody struct {
+	body   io.ReadCloser
+	idle   time.Duration
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	gen     uint64
+	timer   *time.Timer
+	stalled bool
+	closed  bool
+}
+
+func newIdleBody(body io.ReadCloser, idle time.Duration, cancel context.CancelFunc) *idleBody {
+	return &idleBody{body: body, idle: idle, cancel: cancel}
+}
+
+func (b *idleBody) stallError() error {
+	return fmt.Errorf("response stalled: no data for %s", b.idle)
+}
+
+func (b *idleBody) expire(gen uint64) {
+	b.mu.Lock()
+	if b.closed || b.stalled || b.gen != gen {
+		b.mu.Unlock()
+		return
+	}
+	b.stalled = true
+	b.mu.Unlock()
+	b.cancel()
+	b.body.Close()
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	if b.stalled {
+		b.mu.Unlock()
+		return 0, b.stallError()
+	}
+	if b.closed {
+		b.mu.Unlock()
+		return 0, io.ErrClosedPipe
+	}
+	b.gen++
+	gen := b.gen
+	b.mu.Unlock()
+
+	timer := time.AfterFunc(b.idle, func() { b.expire(gen) })
+	b.mu.Lock()
+	if b.gen == gen {
+		b.timer = timer
+	}
+	b.mu.Unlock()
+
+	n, err := b.body.Read(p)
+
+	b.mu.Lock()
+	if b.gen == gen {
+		b.gen++
+	}
+	if b.timer == timer {
+		b.timer = nil
+	}
+	stalled := b.stalled
+	b.mu.Unlock()
+	timer.Stop()
+	if stalled {
+		return n, b.stallError()
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil
+	}
+	b.closed = true
+	timer := b.timer
+	b.timer = nil
+	b.mu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	b.cancel()
+	return b.body.Close()
 }
 
 // copyCapped copies src into dst and fails when src carries more than limit
@@ -568,7 +687,7 @@ func (c *Client) checksums(ctx context.Context, rel Release) (map[string]string,
 	}
 	c.authorize(req)
 	req.Header.Set("Accept", "application/octet-stream")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
