@@ -42,7 +42,7 @@ Concurrency rule: a device request takes the configuration before it locks the s
 
 Paperboy replaces every file below `state/` through a unique temporary file and a rename. Two editors, a repeated sync or a plugin that saves at the same time therefore leave a complete file, never a mix.
 
-Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. The notice pages hold at most 500 entries and drop the least recently used. The saved expose previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
+Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. A reused render refreshes its timestamp, so a page in use does not age out. The notice pages hold at most 500 entries and drop the least recently used. The saved expose previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
 
 ## Data flow
 

@@ -165,8 +165,14 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	key += statusMessageKey(message, messageKind, rendered.Stale)
 	s.mu.Lock()
 	prev := s.rendered[key]
+	reused := prev != nil && prev.rect == rendered.Image.Rect && bytes.Equal(prev.pix, rendered.Image.Pix)
+	if reused {
+		// A reused render is in use now: refresh its timestamp so the prune in
+		// storePage does not drop it as stale (ADR 0139).
+		prev.at = time.Now()
+	}
 	s.mu.Unlock()
-	if prev != nil && prev.rect == rendered.Image.Rect && bytes.Equal(prev.pix, rendered.Image.Pix) {
+	if reused {
 		s.notePageRender("reused")
 		slog.Debug("page rendered", "profile", profile, "page", name, "device", device,
 			"purpose", purpose, "outcome", "reused", "took", time.Since(start),
