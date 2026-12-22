@@ -42,14 +42,14 @@ type agpProfile struct {
 }
 
 // buildAGP folds the readings of the last days onto the 24-hour grid. A slot
-// with readings of fewer than agpMinDays days stays empty, so a short history
-// draws no invented band.
+// counts the distinct days with readings; with fewer than agpBandDays it
+// draws no band, so a short history draws no invented band.
 func buildAGP(rs []reading, now time.Time, days int, loc *time.Location, l limits) agpProfile {
 	var p agpProfile
 	start := now.Add(-time.Duration(days) * 24 * time.Hour)
 	type bucket struct {
-		values      []float64
-		first, last time.Time
+		values []float64
+		days   map[int]struct{}
 	}
 	var buckets [agpBins]bucket
 	window := make([]reading, 0, len(rs))
@@ -62,12 +62,10 @@ func buildAGP(rs []reading, now time.Time, days int, loc *time.Location, l limit
 		slot := min((local.Hour()*60+local.Minute())*agpBins/(24*60), agpBins-1)
 		b := &buckets[slot]
 		b.values = append(b.values, r.value)
-		if b.first.IsZero() || r.at.Before(b.first) {
-			b.first = r.at
+		if b.days == nil {
+			b.days = map[int]struct{}{}
 		}
-		if r.at.After(b.last) {
-			b.last = r.at
-		}
+		b.days[int(now.Sub(r.at)/(24*time.Hour))] = struct{}{}
 	}
 	p.readings = len(window)
 	p.days = coveredDays(window, now, days)
@@ -76,7 +74,7 @@ func buildAGP(rs []reading, now time.Time, days int, loc *time.Location, l limit
 		if len(b.values) == 0 {
 			continue
 		}
-		days := 1 + int(b.last.Sub(b.first)/(24*time.Hour))
+		days := len(b.days)
 		sort.Float64s(b.values)
 		p.slots[i] = agpSlot{
 			p5:     percentile(b.values, 0.05),
