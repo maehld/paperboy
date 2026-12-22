@@ -216,7 +216,7 @@ A preview without a device gets a sample device ([ADR 0123](../adr/0123-a-sample
 
 ## Pages to the device
 
-A composed page is served as `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). Both carry the device key and only serve the display type of the downloading device ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md)). A notice is `/hints/{hash}.png` in the same two formats.
+A composed page is served as `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). Both carry the device key. They only serve a render of the downloading device's display type and the named page, and a device-scoped render only that device ([ADR 0097](../adr/0097-page-downloads-take-the-device-key.md), [0115](../adr/0115-device-status-in-a-widget.md)). A notice is `/hints/{hash}.png` in the same two formats.
 
 - Rendered pages live in memory only. After a restart the card omits `last_page_url` and falls back to the page preview.
 - QOI fits the firmware's response buffer: 512 KiB for the 800 × 480 panels and 1 MiB for the E1003 ([ADR 0088](../adr/0088-pages-that-do-not-fit-the-buffer.md), [0105](../adr/0105-sixteen-gray-levels.md)). A paletted page costs at most one QOI byte per pixel, so the 800 × 480 pages fit. A page above the limit loses its dither and logs a line.

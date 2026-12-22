@@ -229,6 +229,15 @@ func statusMessageKey(message, kind string, stale []string) string {
 	return "/message/" + hashBytes([]byte(key+"\x00"+kind))
 }
 
+// scopedDevice returns the device id when the page draws the device it is
+// rendered for (ADR 0115).
+func scopedDevice(t *page.Template, line *page.StatusBar, status *plugin.ServerStatus) (string, bool) {
+	if status != nil && status.CurrentDeviceStatus != nil && t != nil && deviceScoped(t, line) {
+		return status.CurrentDeviceStatus.ID, true
+	}
+	return "", false
+}
+
 // statusKey is the render cache key of a page: the page alone, the page with
 // the position of its status bar (ADR 0195), or the page with the device when
 // the page shows that device (ADR 0115).
@@ -237,8 +246,8 @@ func statusKey(profile, name string, t *page.Template, line *page.StatusBar, foo
 	if footer {
 		key += "/footer"
 	}
-	if status != nil && status.CurrentDeviceStatus != nil && t != nil && deviceScoped(t, line) {
-		key += "/" + status.CurrentDeviceStatus.ID
+	if id, ok := scopedDevice(t, line, status); ok {
+		key += "/" + id
 	}
 	return key
 }

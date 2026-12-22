@@ -216,19 +216,25 @@ func TestSelectedDeviceIDsAndScope(t *testing.T) {
 
 func TestRenderedPagesByHash(t *testing.T) {
 	s := &Server{rendered: map[string]*renderedPage{}, renderedHash: map[string]*renderedPage{}}
-	a := &renderedPage{key: "small/eins/kueche", hash: "aaa"}
-	b := &renderedPage{key: "small/eins/wohnzimmer", hash: "bbb"}
+	a := &renderedPage{profile: "small", page: "eins", device: "kueche", key: "small/eins/kueche", hash: "aaa"}
+	b := &renderedPage{profile: "small", page: "eins", device: "wohnzimmer", key: "small/eins/wohnzimmer", hash: "bbb"}
 	s.storePage("small", "eins", a)
 	s.storePage("small", "eins", b)
-	if s.renderedPageLocked("small", "eins", "aaa") != a || s.renderedPageLocked("small", "eins", "bbb") != b {
-		t.Fatal("both device renders must stay reachable by hash")
+	if s.renderedPageLocked("small", "eins", "kueche", "aaa") != a || s.renderedPageLocked("small", "eins", "wohnzimmer", "bbb") != b {
+		t.Fatal("both device renders must stay reachable by hash for their own device")
 	}
-	c := &renderedPage{key: "small/eins/kueche", hash: "ccc"}
+	if s.renderedPageLocked("small", "eins", "wohnzimmer", "aaa") != nil {
+		t.Error("another device must not reach the render by its hash")
+	}
+	if s.renderedPageLocked("small", "zwei", "kueche", "aaa") != nil || s.renderedPageLocked("other", "eins", "kueche", "aaa") != nil {
+		t.Error("another page or display type must not reach the render by its hash")
+	}
+	c := &renderedPage{profile: "small", page: "eins", device: "kueche", key: "small/eins/kueche", hash: "ccc"}
 	s.storePage("small", "eins", c)
-	if s.renderedPageLocked("small", "eins", "aaa") != nil {
+	if s.renderedPageLocked("small", "eins", "kueche", "aaa") != nil {
 		t.Error("the replaced render of kueche must go")
 	}
-	if s.renderedPageLocked("small", "eins", "bbb") != b || s.renderedPageLocked("small", "eins", "ccc") != c {
+	if s.renderedPageLocked("small", "eins", "wohnzimmer", "bbb") != b || s.renderedPageLocked("small", "eins", "kueche", "ccc") != c {
 		t.Error("the other device's render must stay")
 	}
 }
