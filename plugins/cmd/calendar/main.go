@@ -267,8 +267,11 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		names = append(names, source)
 		all = append(all, birthdayOccurrences(birthdays, source, from, to, o.location)...)
 	}
+	// ICS links are third-party feeds and never receive the CalDAV or CardDAV
+	// app password, even when the link points at the same host.
+	plain := newClient("", "")
 	for _, src := range o.ics {
-		raw, err := c.fetchICS(ctx, src.URL)
+		raw, err := plain.fetchICS(ctx, src.URL)
 		if err != nil {
 			return branch{}, nil, fmt.Errorf("iCalendar link: %w", err)
 		}
