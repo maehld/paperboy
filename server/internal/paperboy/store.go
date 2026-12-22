@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -155,11 +156,25 @@ type pendingAlert struct {
 
 func writeAtomic(path string, data []byte) error { return atomicWrite(path, data, 0o755, 0o644) }
 
+// parseMAC parses an EUI-48 or EUI-64 MAC address. net.ParseMAC also accepts
+// 20-byte InfiniBand addresses, but a state key is 12 or 16 hex digits
+// (ADR 0080), so 20-byte addresses are rejected here.
+func parseMAC(mac string) (net.HardwareAddr, error) {
+	hw, err := net.ParseMAC(strings.TrimSpace(mac))
+	if err != nil {
+		return nil, err
+	}
+	if len(hw) != 6 && len(hw) != 8 {
+		return nil, fmt.Errorf("MAC address has %d bytes; expected 6 or 8", len(hw))
+	}
+	return hw, nil
+}
+
 // deviceStateKey turns a MAC address into the key of its state file: upper case
 // hex without separators, e.g. A0B1C2D3E4F5 (ADR 0080). The MAC is stable when
 // a device file is renamed, so the state follows the hardware.
 func deviceStateKey(mac string) (string, error) {
-	hw, err := net.ParseMAC(strings.TrimSpace(mac))
+	hw, err := parseMAC(mac)
 	if err != nil {
 		return "", err
 	}

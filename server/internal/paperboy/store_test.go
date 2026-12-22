@@ -20,8 +20,37 @@ func TestDeviceStateKey(t *testing.T) {
 	if _, err := deviceStateKey("kueche"); err == nil {
 		t.Fatal("a device id is no MAC")
 	}
+	if _, err := deviceStateKey("00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"); err == nil {
+		t.Fatal("a 20-byte InfiniBand address is no state key")
+	}
 	if got := formatStateKey("AABBCCDDEE01"); got != "AA:BB:CC:DD:EE:01" {
 		t.Fatalf("formatted MAC: %q", got)
+	}
+}
+
+// TestDeviceStateKeyRoundTripAcrossRestart loads one state file for every
+// accepted MAC length after a restart.
+func TestDeviceStateKeyRoundTripAcrossRestart(t *testing.T) {
+	for _, mac := range []string{"aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:01:02:03"} {
+		key, err := deviceStateKey(mac)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !validStateKey(key) {
+			t.Fatalf("%s: key %q is rejected", mac, key)
+		}
+		dir := t.TempDir()
+		path := deviceStateFile(dir, key)
+		if err := os.WriteFile(path, []byte(`{"api_key":"key"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		state, err := loadDeviceStates(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := state[key]; st == nil || st.APIKey != "key" {
+			t.Fatalf("%s: state after restart: %+v", mac, state)
+		}
 	}
 }
 

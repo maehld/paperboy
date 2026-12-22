@@ -366,6 +366,11 @@ func TestDeviceAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodPut, "/api/devices/kueche", deviceSave{Device: &bad}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid MAC: %d", rec.Code)
 	}
+	bad = edited
+	bad.MAC = "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+	if rec := request(t, s, http.MethodPut, "/api/devices/kueche", deviceSave{Device: &bad}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("20-byte MAC: %d", rec.Code)
+	}
 	if rec := request(t, s, http.MethodPut, "/api/devices/kueche", `{"device":{"display_type":"small","mac":"aa:bb:cc:dd:ee:03"},"nope":1}`, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d", rec.Code)
 	}

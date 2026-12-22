@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -451,7 +450,7 @@ func (c *Config) normalizeDevice(d *Device) error {
 	switch d.Type {
 	case "", TypePaperboy:
 		d.Type = TypePaperboy
-		mac, err := net.ParseMAC(d.MAC)
+		mac, err := parseMAC(d.MAC)
 		if err != nil {
 			return fmt.Errorf("device %s: invalid MAC address", d.ID)
 		}

@@ -55,7 +55,7 @@ A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devi
 |---|---|
 | `display_type` | Name of a file under `config/displays/` |
 | `protocol` | `paperboy`, the only protocol |
-| `mac` | The MAC the device registers with; one device per MAC |
+| `mac` | The MAC the device registers with; one device per MAC. An EUI-48 or EUI-64 address is valid; a 20-byte address is rejected |
 | `plan` | Name of a file under `config/plans/` |
 | `refresh` | Seconds between syncs, down to 1 |
 | `power` | Overrides the display type ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
