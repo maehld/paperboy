@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -981,6 +982,114 @@ func TestHostBoundsStdinWriteAtStartup(t *testing.T) {
 	h.mu.Unlock()
 	if n != 0 {
 		t.Fatal("a plugin that timed out during configure was registered")
+	}
+}
+
+// gateSpecs returns specs for a mode with a gate on render requests and the
+// paths that control it.
+func gateSpecs(t *testing.T, mode string) (map[string]Spec, string, string) {
+	t.Helper()
+	f := newFake(t)
+	dir := t.TempDir()
+	ready, release := filepath.Join(dir, "ready"), filepath.Join(dir, "release")
+	specs := f.spec(mode)
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	return specs, ready, release
+}
+
+// TestHostConfigChangeDropsInFlightResult checks that an in-flight result of
+// an older configuration never enters the cache (issue #851).
+func TestHostConfigChangeDropsInFlightResult(t *testing.T) {
+	specs, ready, release := gateSpecs(t, "gate")
+	spec := specs["fake"]
+	starts := spec.Env["FAKE_STARTS"]
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "the render request to reach the plugin")
+	changed := spec
+	changed.Config = map[string]any{"ok": true, "version": 2}
+	h.Configure(map[string]Spec{"fake": changed}, Env{Language: "de", Timezone: "UTC"})
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the in-flight fetch did not finish")
+	}
+	h.mu.Lock()
+	entries := len(h.cache)
+	h.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("an in-flight result entered the cache after a configuration change: %d entries", entries)
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err != nil || out[0].Image == nil {
+		t.Fatalf("fetch with the new configuration: %+v", out[0])
+	}
+	if n := runs(starts); n != 2 {
+		t.Fatalf("plugin started %d times, want 2", n)
+	}
+}
+
+// TestHostStaleSnapshotDoesNotStartPlugin checks that a removed plugin does
+// not start from a snapshot of the old configuration (issue #851).
+func TestHostStaleSnapshotDoesNotStartPlugin(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	h.mu.Lock()
+	oldSpec, oldGen := h.specs["fake"], h.configGen
+	h.mu.Unlock()
+	h.Configure(map[string]Spec{}, Env{Language: "de", Timezone: "UTC"})
+	p, err := h.process(oldSpec, oldGen)
+	if !errors.Is(err, errConfigChanged) || p != nil {
+		t.Fatalf("stale process start: p=%v err=%v", p, err)
+	}
+	if n := runs(f.starts); n != 0 {
+		t.Fatalf("a removed plugin started %d times from a stale snapshot", n)
+	}
+	out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4)))
+	if out[0].Err == nil || !strings.Contains(out[0].Err.Error(), "not configured") {
+		t.Fatalf("removed plugin fetch: %+v", out[0])
+	}
+}
+
+// TestHostConfigChangeDuringConfigureDoesNotRegisterPlugin checks that a
+// process removed while it configures is stopped and never registered
+// (issue #851).
+func TestHostConfigChangeDuringConfigureDoesNotRegisterPlugin(t *testing.T) {
+	specs, ready, release := gateSpecs(t, "slowconfig")
+	starts := specs["fake"].Env["FAKE_STARTS"]
+	h := newHost(t, specs)
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "configure to reach the plugin")
+	h.Configure(map[string]Spec{}, Env{Language: "de", Timezone: "UTC"})
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		if out[0].Err == nil {
+			t.Fatalf("a removed plugin answered: %+v", out[0])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the in-flight fetch did not finish")
+	}
+	h.mu.Lock()
+	n := len(h.procs)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatal("a plugin removed during configure was registered")
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err == nil {
+		t.Fatalf("removed plugin answered: %+v", out[0])
+	}
+	if n := runs(starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
 	}
 }
 

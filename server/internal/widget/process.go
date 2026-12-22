@@ -75,8 +75,8 @@ func sameSpec(a, b Spec) bool { return reflect.DeepEqual(a, b) }
 // the answer. A timeout kills the process, because a plugin that does not
 // answer would block every later request. The answer time and the outcome are
 // what the runtime page reports (ADR 0104).
-func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request) (plugin.Message, error) {
-	p, err := h.process(spec)
+func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request, configGen int) (plugin.Message, error) {
+	p, err := h.process(spec, configGen)
 	if err != nil {
 		h.note(spec.Name, err)
 		return plugin.Message{}, err
@@ -92,10 +92,11 @@ func (h *Host) call(ctx context.Context, spec Spec, req plugin.Request) (plugin.
 }
 
 var (
-	errTimeout = errors.New("no answer in time; plugin restarted")
-	errWrite   = errors.New("write request")
-	errProcess = errors.New("plugin process failed")
-	errPlugin  = errors.New("plugin error")
+	errTimeout       = errors.New("no answer in time; plugin restarted")
+	errWrite         = errors.New("write request")
+	errProcess       = errors.New("plugin process failed")
+	errPlugin        = errors.New("plugin error")
+	errConfigChanged = errors.New("configuration changed")
 )
 
 // classifiedError attaches a kind to an error without changing its message.
@@ -283,12 +284,20 @@ func (p *process) sendEvent(ev plugin.Event) error {
 // process returns the running process of a plugin or starts one. The host
 // lock protects only the lookup and the registration; configure can take a
 // while, so it runs under the plugin's start lock and without the host lock.
-func (h *Host) process(spec Spec) (*process, error) {
+func (h *Host) process(spec Spec, configGen int) (*process, error) {
 	startLock := h.startLock(spec.Name)
 	startLock.Lock()
 	defer startLock.Unlock()
 
 	h.mu.Lock()
+	if h.configGen != configGen {
+		h.mu.Unlock()
+		return nil, errConfigChanged
+	}
+	if current, ok := h.specs[spec.Name]; !ok || !sameSpec(current, spec) {
+		h.mu.Unlock()
+		return nil, errConfigChanged
+	}
 	if p, ok := h.procs[spec.Name]; ok {
 		if sameSpec(p.spec, spec) && !p.exited() {
 			h.mu.Unlock()
@@ -324,6 +333,16 @@ func (h *Host) process(spec Spec) (*process, error) {
 	// replaced file: its declarations and the results the old one cached do
 	// not belong together (issue #285).
 	h.mu.Lock()
+	if current, ok := h.specs[spec.Name]; h.configGen != configGen || !ok || !sameSpec(current, spec) {
+		h.mu.Unlock()
+		go p.stop()
+		return nil, errConfigChanged
+	}
+	if base.Err() != nil {
+		h.mu.Unlock()
+		go p.stop()
+		return nil, base.Err()
+	}
 	h.nextDeclarations(spec.Name)
 	for k, e := range h.cache {
 		if e.job.plugin == spec.Name {
