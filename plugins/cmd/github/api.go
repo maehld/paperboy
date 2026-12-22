@@ -235,12 +235,13 @@ func (p *github) get(ctx context.Context, path string, etag *string, out any) (m
 	case resp.StatusCode != http.StatusOK:
 		return false, false, apiError(resp)
 	}
-	if tag := resp.Header.Get("ETag"); tag != "" {
-		*etag = tag
-	}
 	next = strings.Contains(resp.Header.Get("Link"), `rel="next"`)
+	tag := resp.Header.Get("ETag")
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out); err != nil {
 		return false, false, fmt.Errorf("answer: %w", err)
+	}
+	if tag != "" {
+		*etag = tag
 	}
 	return true, next, nil
 }
