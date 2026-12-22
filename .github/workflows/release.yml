@@ -48,6 +48,7 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       minor: ${{ steps.tag.outputs.minor }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
+      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -96,12 +97,32 @@ jobs:
             *-*) prerelease=true; minor="" ;;
             *)   prerelease=false; minor="${version%.*}" ;;
           esac
+          # Only a final server release newer than every existing final server
+          # release moves the moving tags (ADR 0248).
+          latest=false
+          if [ "$train" = server ] && [ "$prerelease" = false ]; then
+            latest=true
+            current="${version#v}"
+            for other in $(git tag -l 'server-v*'); do
+              [ "$other" = "$tag" ] && continue
+              case "$other" in
+                server-v*-*) continue ;;
+                server-v*) other_version="${other#server-v}" ;;
+                *) continue ;;
+              esac
+              if [ "$(printf '%s\n%s\n' "$current" "$other_version" | sort -V | tail -n1)" != "$current" ]; then
+                latest=false
+                break
+              fi
+            done
+          fi
           {
             echo "tag=$tag"
             echo "train=$train"
             echo "version=$version"
             echo "minor=$minor"
             echo "prerelease=$prerelease"
+            echo "latest=$latest"
           } >> "$GITHUB_OUTPUT"
 
   server:
@@ -186,7 +207,8 @@ jobs:
             # The moving X.Y tag stays with the last final release (ADR 0089).
             type=raw,value=${{ needs.prepare.outputs.minor }},enable=${{ needs.prepare.outputs.prerelease == 'false' }}
             type=sha,prefix=sha-,format=short
-            type=raw,value=latest,enable=${{ needs.prepare.outputs.prerelease == 'false' }}
+            # The moving latest tag follows the newest final server release (ADR 0248).
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.prerelease == 'false' && needs.prepare.outputs.latest == 'true' }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -342,7 +364,8 @@ jobs:
           echo "path=$RUNNER_TEMP/body.md" >> "$GITHUB_OUTPUT"
 
       # The newest final server release carries GitHub's "Latest" badge. A
-      # prerelease and a plugin or firmware release do not claim it (ADR 0149).
+      # prerelease, an older final release and a plugin or firmware release do
+      # not claim it (ADR 0149, 0248).
       - name: Release with generated notes
         if: needs.prepare.outputs.train == 'server'
         uses: softprops/action-gh-release@v2
@@ -353,12 +376,12 @@ jobs:
             ## Container image
             The primary server artifact is the container image:
             `ghcr.io/${{ github.repository }}:${{ needs.prepare.outputs.version }}`
-            ${{ needs.prepare.outputs.prerelease == 'false' && format('Also tagged `:{0}` and `:latest`.', needs.prepare.outputs.minor) || 'A prerelease, not tagged `latest`.' }}
+            ${{ needs.prepare.outputs.prerelease == 'true' && 'A prerelease, not tagged `latest`.' || (needs.prepare.outputs.latest == 'true' && format('Also tagged `:{0}` and `:latest`.', needs.prepare.outputs.minor) || format('Also tagged `:{0}`. The `:latest` tag stays with the newest final release.', needs.prepare.outputs.minor)) }}
             The binaries are attached as secondary assets.
           generate_release_notes: true
           previous_tag: ${{ steps.previous.outputs.tag }}
           prerelease: ${{ needs.prepare.outputs.prerelease }}
-          make_latest: ${{ needs.prepare.outputs.prerelease == 'false' }}
+          make_latest: ${{ needs.prepare.outputs.prerelease == 'false' && needs.prepare.outputs.latest == 'true' }}
           files: dist/*
 
       - name: Release with asset notes
