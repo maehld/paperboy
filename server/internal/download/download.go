@@ -215,27 +215,31 @@ func (c *Client) Fetch(ctx context.Context, rel Release, name string) (string, e
 		return "", err
 	}
 	target := filepath.Join(c.Dir, rel.Tag+"-"+name)
-	if err := c.download(ctx, asset.URL, target); err != nil {
+	part, err := c.download(ctx, asset.URL, target)
+	if err != nil {
+		return "", err
+	}
+	fail := func(err error) (string, error) {
+		os.Remove(part)
 		return "", err
 	}
 	sums, err := c.checksums(ctx, rel)
 	if err != nil {
-		os.Remove(target)
-		return "", err
+		return fail(err)
 	}
 	want, ok := sums[name]
 	if !ok {
-		os.Remove(target)
-		return "", fmt.Errorf("%s: %s is missing in SHA256SUMS", rel.Tag, name)
+		return fail(fmt.Errorf("%s: %s is missing in SHA256SUMS", rel.Tag, name))
 	}
-	got, err := fileSHA256(target)
+	got, err := fileSHA256(part)
 	if err != nil {
-		os.Remove(target)
-		return "", err
+		return fail(err)
 	}
 	if !strings.EqualFold(got, want) {
-		os.Remove(target)
-		return "", fmt.Errorf("%s: checksum mismatch for %s", rel.Tag, name)
+		return fail(fmt.Errorf("%s: checksum mismatch for %s", rel.Tag, name))
+	}
+	if err := os.Rename(part, target); err != nil {
+		return fail(err)
 	}
 	return target, nil
 }
@@ -488,43 +492,45 @@ func listZip(name string) ([]string, error) {
 	return entries, nil
 }
 
-// download streams a URL into target.
-func (c *Client) download(ctx context.Context, rawURL, target string) error {
+// download streams a URL into a .part file next to target or in the staging
+// directory and returns its path. The caller verifies the content before it
+// renames the part file to target.
+func (c *Client) download(ctx context.Context, rawURL, target string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	c.authorize(req)
 	req.Header.Set("Accept", "application/octet-stream")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", rawURL, resp.Status)
+		return "", fmt.Errorf("%s: %s", rawURL, resp.Status)
 	}
 	tmp := target + ".part"
 	if c.Tmp != "" {
 		if err := os.MkdirAll(c.Tmp, 0o755); err != nil {
-			return err
+			return "", err
 		}
 		tmp = filepath.Join(c.Tmp, filepath.Base(target)+".part")
 	}
 	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := copyCapped(file, resp.Body, maxAsset); err != nil {
 		file.Close()
 		os.Remove(tmp)
-		return fmt.Errorf("%s: %w", rawURL, err)
+		return "", fmt.Errorf("%s: %w", rawURL, err)
 	}
 	if err := file.Close(); err != nil {
 		os.Remove(tmp)
-		return err
+		return "", err
 	}
-	return os.Rename(tmp, target)
+	return tmp, nil
 }
 
 // copyCapped copies src into dst and fails when src carries more than limit

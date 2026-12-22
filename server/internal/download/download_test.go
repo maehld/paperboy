@@ -350,6 +350,66 @@ func TestFetchVerifiesChecksum(t *testing.T) {
 	}
 }
 
+// TestFetchVerifiesBeforeFinalName verifies that the checksum runs while the
+// archive still has its .part name and a mismatch never creates the final file.
+func TestFetchVerifiesBeforeFinalName(t *testing.T) {
+	data := []byte("bundle")
+	for _, staged := range []bool{false, true} {
+		name := "staging directory"
+		if !staged {
+			name = "target directory"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tmp := ""
+			if staged {
+				tmp = t.TempDir()
+			}
+			final := filepath.Join(dir, "v2.1.0-"+FirmwareAsset)
+			part := final + ".part"
+			if staged {
+				part = filepath.Join(tmp, "v2.1.0-"+FirmwareAsset+".part")
+			}
+			var sawFinal, sawPart atomic.Bool
+			mux := http.NewServeMux()
+			mux.HandleFunc("/bundle", func(w http.ResponseWriter, r *http.Request) {
+				w.Write(data)
+			})
+			mux.HandleFunc("/sums", func(w http.ResponseWriter, r *http.Request) {
+				_, err := os.Stat(final)
+				sawFinal.Store(err == nil)
+				_, err = os.Stat(part)
+				sawPart.Store(err == nil)
+				w.Write([]byte(strings.Repeat("0", 64) + "  " + FirmwareAsset + "\n"))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			c := New(srv.URL, "", dir)
+			c.Tmp = tmp
+			rel := Release{Tag: "v2.1.0", Assets: []Asset{
+				{Name: FirmwareAsset, URL: srv.URL + "/bundle"},
+				{Name: "SHA256SUMS", URL: srv.URL + "/sums"},
+			}}
+			if _, err := c.Fetch(context.Background(), rel, FirmwareAsset); err == nil ||
+				!strings.Contains(err.Error(), "checksum mismatch") {
+				t.Fatalf("wrong checksum must fail: %v", err)
+			}
+			if sawFinal.Load() {
+				t.Fatal("the archive had its final name before the checksum was verified")
+			}
+			if !sawPart.Load() {
+				t.Fatal("the checksum must read the staged .part file")
+			}
+			if _, err := os.Stat(final); !os.IsNotExist(err) {
+				t.Fatalf("a file with a wrong checksum must leave no final name: %v", err)
+			}
+			if _, err := os.Stat(part); !os.IsNotExist(err) {
+				t.Fatalf("a file with a wrong checksum must leave no part file: %v", err)
+			}
+		})
+	}
+}
+
 func TestCopyCappedRefusesOversizedAsset(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
