@@ -50,6 +50,7 @@ var configKeys = map[string]plugin.Arg{
 	"url":             {Type: "string", Required: true, Description: "evcc base URL, e.g. http://evcc:7070"},
 	"refresh":         {Type: "duration", Default: "30s", Description: "how often /api/state is read"},
 	"history_refresh": {Type: "duration", Default: "15m", Description: "how often the energy history (/api/history/energy) is read"},
+	"stale_after":     {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
 }
 
 // state is the part of /api/state the widgets use. Newer evcc versions answer
@@ -145,6 +146,7 @@ type evcc struct {
 	refresh time.Duration
 
 	historyRefresh time.Duration
+	staleAfter     time.Duration
 
 	mu      sync.Mutex
 	data    *state
@@ -246,10 +248,17 @@ func (e *evcc) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if historyRefresh < time.Minute {
 		return errors.New("history_refresh must be at least 1m")
 	}
+	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
+	if err != nil {
+		return err
+	}
+	if staleAfter < refresh {
+		return errors.New("stale_after must be at least refresh")
+	}
 	// Describe has no language of its own; the configure request is where the
 	// plugin learns it, so the arg labels match the widgets.
 	e.lang = req.Lang()
-	e.base, e.refresh, e.historyRefresh = u.String(), refresh, historyRefresh
+	e.base, e.refresh, e.historyRefresh, e.staleAfter = u.String(), refresh, historyRefresh, staleAfter
 	return nil
 }
 
@@ -380,6 +389,14 @@ func (e *evcc) Prepare(req *plugin.Request) error {
 	defer e.mu.Unlock()
 	if e.data == nil {
 		return e.loadErr
+	}
+	if e.staleAfter > 0 && !e.at.IsZero() {
+		if age := time.Since(e.at); age > e.staleAfter {
+			if e.loadErr != nil {
+				return fmt.Errorf("evcc data is stale: last update %s ago: %w", age.Round(time.Second), e.loadErr)
+			}
+			return fmt.Errorf("evcc data is stale: last update %s ago", age.Round(time.Second))
+		}
 	}
 	e.cur, e.req, e.lang = e.data, req, req.Lang()
 	return nil

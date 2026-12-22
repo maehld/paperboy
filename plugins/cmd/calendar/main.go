@@ -44,20 +44,21 @@ type icsSource struct {
 }
 
 type options struct {
-	caldav    string
-	carddav   string
-	user      string
-	password  string
-	calendars []string
-	birthdays []string
-	ics       []icsSource
-	days      int
-	maxEvents int
-	language  string
-	location  *time.Location
-	icsFiles  []icsSource
-	holidays  []string
-	refresh   time.Duration
+	caldav     string
+	carddav    string
+	user       string
+	password   string
+	calendars  []string
+	birthdays  []string
+	ics        []icsSource
+	days       int
+	maxEvents  int
+	language   string
+	location   *time.Location
+	icsFiles   []icsSource
+	holidays   []string
+	refresh    time.Duration
+	staleAfter time.Duration
 }
 
 func main() {
@@ -78,6 +79,7 @@ var configKeys = map[string]plugin.Arg{
 	"days":               {Type: "int", Default: 14, Description: "days from today the agenda covers"},
 	"max_events":         {Type: "int", Default: 200},
 	"refresh":            {Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
+	"stale_after":        {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
 }
 
 // parseConfig turns the config section into options.
@@ -114,7 +116,14 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 	if err != nil {
 		return o, err
 	}
-	o.refresh = refresh
+	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
+	if err != nil {
+		return o, err
+	}
+	if staleAfter < refresh {
+		return o, errors.New("stale_after must be at least refresh")
+	}
+	o.refresh, o.staleAfter = refresh, staleAfter
 	o.language, o.location = language, loc
 	if o.caldav == "" && o.carddav == "" && len(o.ics) == 0 && len(o.icsFiles) == 0 && len(o.holidays) == 0 {
 		return o, errors.New("caldav, carddav, ics, ics_files or holidays is required")

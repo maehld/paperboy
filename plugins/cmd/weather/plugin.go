@@ -156,10 +156,11 @@ func glyphMask(face font.Face, r rune) *render.Mask {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"lat":     {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
-	"lon":     {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
-	"base":    {Type: "string", Default: defaultBase, Description: "Open-Meteo base URL"},
-	"refresh": {Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
+	"lat":         {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
+	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
+	"base":        {Type: "string", Default: defaultBase, Description: "Open-Meteo base URL"},
+	"refresh":     {Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
+	"stale_after": {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
 }
 
 // weather is the plugin. The forecast is fetched with the configured
@@ -167,13 +168,15 @@ var configKeys = map[string]plugin.Arg{
 type weather struct {
 	plugin.Demand
 
-	lat, lon float64
-	base     string
-	refresh  time.Duration
-	language string
+	lat, lon   float64
+	base       string
+	refresh    time.Duration
+	staleAfter time.Duration
+	language   string
 
 	mu      sync.Mutex
 	data    *branch
+	at      time.Time
 	loadErr error
 	ready   chan struct{}
 
@@ -370,7 +373,14 @@ func (w *weather) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if refresh < time.Minute {
 		return errors.New("refresh must be at least 1m")
 	}
-	w.refresh, w.language = refresh, req.Lang()
+	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
+	if err != nil {
+		return err
+	}
+	if staleAfter < refresh {
+		return errors.New("stale_after must be at least refresh")
+	}
+	w.refresh, w.staleAfter, w.language = refresh, staleAfter, req.Lang()
 	return nil
 }
 
@@ -402,7 +412,7 @@ func (w *weather) Start(ctx context.Context, notify func(widgets ...string)) {
 				w.loadErr = err
 				fmt.Fprintln(os.Stderr, "weather:", err)
 			} else {
-				w.data, w.loadErr = &b, nil
+				w.data, w.at, w.loadErr = &b, time.Now(), nil
 			}
 			w.mu.Unlock()
 			if err == nil {
@@ -441,6 +451,14 @@ func (w *weather) Prepare(req *plugin.Request) error {
 	defer w.mu.Unlock()
 	if w.data == nil {
 		return w.loadErr
+	}
+	if w.staleAfter > 0 && !w.at.IsZero() {
+		if age := time.Since(w.at); age > w.staleAfter {
+			if w.loadErr != nil {
+				return fmt.Errorf("weather data is stale: last update %s ago: %w", age.Round(time.Second), w.loadErr)
+			}
+			return fmt.Errorf("weather data is stale: last update %s ago", age.Round(time.Second))
+		}
 	}
 	w.cur, w.req, w.loc, w.lang = w.data, req, req.Location(), req.Lang()
 	return nil

@@ -317,6 +317,35 @@ func first(t *testing.T, p *departures) *stopView {
 	return v
 }
 
+// A failing stop keeps its last departures only within stale_after.
+func TestPrepareReportsStaleData(t *testing.T) {
+	p, req, _ := configured(t, plugin.Values{}, "dm.json")
+	p.mu.Lock()
+	s := p.stops[0]
+	s.at = time.Now().Add(-p.stale / 2)
+	s.err = errors.New("EFA down")
+	p.mu.Unlock()
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures"}); err != nil {
+		t.Fatalf("data within stale_after: %v", err)
+	}
+
+	p.mu.Lock()
+	s.at = time.Now().Add(-p.stale - time.Second)
+	p.mu.Unlock()
+	if err := p.Prepare(req); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if _, err := p.selected(plugin.WidgetRequest{Widget: "departures"}); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("err = %v, want a stale-data error", err)
+	}
+	if _, err := p.chooseNext(plugin.WidgetRequest{Widget: "next"}, req.Now); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("next err = %v, want a stale-data error", err)
+	}
+}
+
 func TestMultipleStops(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

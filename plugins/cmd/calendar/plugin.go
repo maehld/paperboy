@@ -33,6 +33,7 @@ type calendarPlugin struct {
 	mu              sync.Mutex
 	loaded          []event
 	loadedCalendars []string
+	at              time.Time
 	loadErr         error
 	ready           chan struct{} // closed after the first load
 }
@@ -67,7 +68,7 @@ func (p *calendarPlugin) Start(ctx context.Context, notify func(widgets ...strin
 				p.loadErr = err
 				fmt.Fprintln(os.Stderr, "calendar:", err)
 			} else {
-				p.loaded, p.loadedCalendars, p.loadErr = b.Events, b.Calendars, nil
+				p.loaded, p.loadedCalendars, p.at, p.loadErr = b.Events, b.Calendars, time.Now(), nil
 			}
 			p.mu.Unlock()
 			if err == nil {
@@ -279,6 +280,14 @@ func (p *calendarPlugin) Prepare(req *plugin.Request) error {
 	defer p.mu.Unlock()
 	if p.loaded == nil && p.loadErr != nil {
 		return p.loadErr
+	}
+	if p.opts.staleAfter > 0 && !p.at.IsZero() {
+		if age := time.Since(p.at); age > p.opts.staleAfter {
+			if p.loadErr != nil {
+				return fmt.Errorf("calendar data is stale: last update %s ago: %w", age.Round(time.Second), p.loadErr)
+			}
+			return fmt.Errorf("calendar data is stale: last update %s ago", age.Round(time.Second))
+		}
 	}
 	p.events = p.loaded
 	p.calendars = p.loadedCalendars

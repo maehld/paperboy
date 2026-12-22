@@ -172,6 +172,33 @@ func TestFetchAndBranch(t *testing.T) {
 	}
 }
 
+// After the first success, failures keep the forecast only within stale_after.
+func TestPrepareReportsStaleData(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	req := &plugin.Request{Version: plugin.Version, Language: "de", Timezone: "Europe/Berlin"}
+	w := &weather{ready: make(chan struct{})}
+	if err := w.Configure(plugin.Values{"lat": 52.52, "lon": 13.4, "base": base}, req); err != nil {
+		t.Fatal(err)
+	}
+	b, err := w.load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(w.ready)
+	w.mu.Lock()
+	w.data, w.at, w.loadErr = &b, time.Now().Add(-w.staleAfter-time.Second), errors.New("open-meteo down")
+	w.mu.Unlock()
+	if err := w.Prepare(req); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("err = %v, want a stale-data error", err)
+	}
+	w.mu.Lock()
+	w.at = time.Now().Add(-w.staleAfter / 2)
+	w.mu.Unlock()
+	if err := w.Prepare(req); err != nil {
+		t.Fatalf("data within stale_after: %v", err)
+	}
+}
+
 func TestFetchReportsUpstreamErrors(t *testing.T) {
 	base := serve(t, nil, http.StatusInternalServerError)
 	_, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)

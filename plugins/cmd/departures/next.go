@@ -46,7 +46,7 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 		if !ok {
 			return nextSelection{}, fmt.Errorf("stop: %q is not one of the configured stops", rawStop)
 		}
-		if v.err != nil && !v.loaded {
+		if v.failed() {
 			return nextSelection{}, v.err
 		}
 		explicit = v
@@ -58,7 +58,7 @@ func (p *departures) chooseNext(w plugin.WidgetRequest, now time.Time) (nextSele
 			if v == nil {
 				continue
 			}
-			if v.err != nil && !v.loaded {
+			if v.failed() {
 				if firstErr == nil {
 					firstErr = v.err
 				}
