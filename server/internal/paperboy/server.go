@@ -45,6 +45,11 @@ type Server struct {
 	// the last request, so a forgotten MAC leaves nothing behind.
 	deviceLocks   map[string]*stateLock
 	deviceLocksMu sync.Mutex
+	// fileLocks serializes the read-check-write cycle of editor saves per
+	// file path, so concurrent saves cannot both pass the hash check. The map
+	// drops an entry with its last user, like the device state locks.
+	fileLocks   map[string]*stateLock
+	fileLocksMu sync.Mutex
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
 	virtual map[string]*deviceState
@@ -701,8 +706,8 @@ func (s *Server) lockDevice(cfg *Config, r *http.Request) (func(), uint64) {
 	return s.lockState(d.stateKey()), st.Generation
 }
 
-// stateLock is the mutex of one device state and the number of requests that
-// hold or wait for it. The count keeps an entry until its last user leaves.
+// stateLock is a refcounted mutex for one device state or editor file: the
+// count keeps an entry until its last user leaves.
 type stateLock struct {
 	mu   sync.Mutex
 	refs int

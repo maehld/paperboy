@@ -655,6 +655,8 @@ func mergeManifestForm(current []byte, want *manifestForm, have *manifestFormSta
 // answers the state after the write and, on failure, the status the caller
 // answers.
 func (s *Server) saveManifestState(cfg *Config, body manifestSave) (manifestState, int, error) {
+	unlock := s.lockFile(cfg.ManifestPath())
+	defer unlock()
 	state, err := s.readManifestState(cfg)
 	if err != nil {
 		return state, http.StatusInternalServerError, err
@@ -917,6 +919,11 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 // installs a program the release ships, and a custom plugin arrives by hand
 // (ADR 0197).
 func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (pluginState, int, error) {
+	if !validName(name) {
+		return pluginState{}, http.StatusBadRequest, fmt.Errorf("plugin name %q: only a-z, 0-9 and -", name)
+	}
+	unlock := s.lockFile(cfg.PluginConfigPath(name))
+	defer unlock()
 	state, err := s.readPluginState(cfg, name)
 	if err != nil {
 		return state, http.StatusBadRequest, err

@@ -252,6 +252,8 @@ func (s *Server) handleHistoryRestore(w http.ResponseWriter, r *http.Request) {
 		renderHistoryPage(w, historyObjectTmpl, v, http.StatusForbidden)
 		return
 	}
+	unlock := s.lockFile(target)
+	defer unlock()
 	f, err := readHistoryTarget(target, r.PostFormValue("hash"))
 	if err != nil {
 		var conflict *hashConflictError
