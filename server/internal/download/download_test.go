@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // releaseServer serves a fake release API and the files of its releases.
@@ -348,6 +349,154 @@ func TestFetchVerifiesChecksum(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "bundle" {
 		t.Fatalf("download: %q %v", data, err)
 	}
+}
+
+// TestFetchVerifiesBeforeFinalName verifies that the checksum runs while the
+// archive still has its .part name and a mismatch never creates the final file.
+func TestFetchVerifiesBeforeFinalName(t *testing.T) {
+	data := []byte("bundle")
+	for _, staged := range []bool{false, true} {
+		name := "staging directory"
+		if !staged {
+			name = "target directory"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tmp := ""
+			if staged {
+				tmp = t.TempDir()
+			}
+			final := filepath.Join(dir, "v2.1.0-"+FirmwareAsset)
+			part := final + ".part"
+			if staged {
+				part = filepath.Join(tmp, "v2.1.0-"+FirmwareAsset+".part")
+			}
+			var sawFinal, sawPart atomic.Bool
+			mux := http.NewServeMux()
+			mux.HandleFunc("/bundle", func(w http.ResponseWriter, r *http.Request) {
+				w.Write(data)
+			})
+			mux.HandleFunc("/sums", func(w http.ResponseWriter, r *http.Request) {
+				_, err := os.Stat(final)
+				sawFinal.Store(err == nil)
+				_, err = os.Stat(part)
+				sawPart.Store(err == nil)
+				w.Write([]byte(strings.Repeat("0", 64) + "  " + FirmwareAsset + "\n"))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			c := New(srv.URL, "", dir)
+			c.Tmp = tmp
+			rel := Release{Tag: "v2.1.0", Assets: []Asset{
+				{Name: FirmwareAsset, URL: srv.URL + "/bundle"},
+				{Name: "SHA256SUMS", URL: srv.URL + "/sums"},
+			}}
+			if _, err := c.Fetch(context.Background(), rel, FirmwareAsset); err == nil ||
+				!strings.Contains(err.Error(), "checksum mismatch") {
+				t.Fatalf("wrong checksum must fail: %v", err)
+			}
+			if sawFinal.Load() {
+				t.Fatal("the archive had its final name before the checksum was verified")
+			}
+			if !sawPart.Load() {
+				t.Fatal("the checksum must read the staged .part file")
+			}
+			if _, err := os.Stat(final); !os.IsNotExist(err) {
+				t.Fatalf("a file with a wrong checksum must leave no final name: %v", err)
+			}
+			if _, err := os.Stat(part); !os.IsNotExist(err) {
+				t.Fatalf("a file with a wrong checksum must leave no part file: %v", err)
+			}
+		})
+	}
+}
+
+// TestFetchUsesIdleTimeoutInsteadOfTotalTimeout verifies that a slow transfer
+// may run longer than the idle timeout while it keeps sending bytes, and that
+// a stalled response fails at the idle timeout.
+func TestFetchUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
+	payload := []byte(strings.Repeat("x", 20))
+	sum := sha256.Sum256(payload)
+	sums := hex.EncodeToString(sum[:]) + "  " + FirmwareAsset + "\n"
+	newServer := func(t *testing.T, bundle http.HandlerFunc) *httptest.Server {
+		t.Helper()
+		mux := http.NewServeMux()
+		mux.HandleFunc("/bundle", bundle)
+		mux.HandleFunc("/sums", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(sums))
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	relFor := func(srv *httptest.Server) Release {
+		return Release{Tag: "v2.1.0", Assets: []Asset{
+			{Name: FirmwareAsset, URL: srv.URL + "/bundle"},
+			{Name: "SHA256SUMS", URL: srv.URL + "/sums"},
+		}}
+	}
+
+	t.Run("slow progress", func(t *testing.T) {
+		var srv *httptest.Server
+		srv = newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			flusher, _ := w.(http.Flusher)
+			for _, b := range payload {
+				w.Write([]byte{b})
+				if flusher != nil {
+					flusher.Flush()
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+		c := New(srv.URL, "", t.TempDir())
+		if c.HTTP.Timeout != 0 {
+			t.Fatalf("the client still has a total timeout: %s", c.HTTP.Timeout)
+		}
+		c.IdleTimeout = 40 * time.Millisecond
+		start := time.Now()
+		path, err := c.Fetch(context.Background(), relFor(srv), FirmwareAsset)
+		if err != nil {
+			t.Fatalf("a slow transfer with progress must finish: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed < c.IdleTimeout {
+			t.Fatalf("transfer took %s, shorter than the idle timeout %s", elapsed, c.IdleTimeout)
+		}
+		if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, payload) {
+			t.Fatalf("downloaded %q, err %v", data, err)
+		}
+	})
+
+	t.Run("stall", func(t *testing.T) {
+		srv := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("x"))
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-time.After(300 * time.Millisecond):
+			}
+		})
+		dir := t.TempDir()
+		tmp := t.TempDir()
+		c := New(srv.URL, "", dir)
+		c.Tmp = tmp
+		c.IdleTimeout = 50 * time.Millisecond
+		start := time.Now()
+		_, err := c.Fetch(context.Background(), relFor(srv), FirmwareAsset)
+		if err == nil || !strings.Contains(err.Error(), "stalled") {
+			t.Fatalf("a stalled response must fail at the idle timeout: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+			t.Fatalf("fetch waited %s for a stalled response", elapsed)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "v2.1.0-"+FirmwareAsset)); !os.IsNotExist(err) {
+			t.Fatalf("stalled download left a final archive: %v", err)
+		}
+		if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+			t.Fatalf("stalled download left staging files: %v %v", entries, err)
+		}
+	})
 }
 
 func TestCopyCappedRefusesOversizedAsset(t *testing.T) {

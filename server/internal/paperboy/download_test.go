@@ -102,10 +102,15 @@ func zipOf(t *testing.T, entries map[string]string) []byte {
 // pluginEntry is how the test program appears in the plugin zip: the program is
 // named <plugin>-v<version> (ADR 0075).
 func pluginEntry(version string) string {
+	return pluginEntryOf("testplugin", version)
+}
+
+// pluginEntryOf names one program of a plugin zip (ADR 0075).
+func pluginEntryOf(plugin, version string) string {
 	if runtime.GOOS == "windows" {
-		return "plugins/testplugin-v" + version + ".exe"
+		return "plugins/" + plugin + "-v" + version + ".exe"
 	}
-	return "plugins/testplugin-v" + version
+	return "plugins/" + plugin + "-v" + version
 }
 
 // downloadConfig builds an instance configuration with the download section.
@@ -357,6 +362,93 @@ func TestDownloadHonoursPins(t *testing.T) {
 		if strings.Contains(body, "<th>Pin</th>") {
 			t.Fatalf("%s still has a pin column: %s", page.path, body)
 		}
+	}
+}
+
+// TestDownloadPinResolvesAcrossReleases verifies that plugins sharing one pin
+// resolve independently across the releases: one release need not carry all
+// of them (ADR 0075).
+func TestDownloadPinResolvesAcrossReleases(t *testing.T) {
+	feed, srv := newReleaseFeed(t, "plugins-2026.11.22", "plugins-2026.11.21")
+	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{
+		pluginEntryOf("alpha", "1.2.0"): "alpha program",
+	}))
+	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{
+		pluginEntryOf("beta", "1.2.0"): "beta program",
+	}))
+	config := fmt.Sprintf(timezoneConfig, "UTC") + `
+download:
+  source: ` + srv.URL + `/repos/me/paperboy/releases
+firmware:
+  update: auto
+plugins:
+  alpha:
+    version: v1.2.0
+  beta:
+    version: v1.2.0
+`
+	s := testDownloadServer(t, config)
+	changed, err := s.downloadPlugins(context.Background(), s.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("installing the pinned plugins must report a change")
+	}
+	cfg := s.config()
+	for _, name := range []string{"alpha", "beta"} {
+		program, version := pluginProgram(cfg.PluginsDir, name, "v1.2.0")
+		want := name + "-v1.2.0" + exeSuffix()
+		if !strings.HasSuffix(program, want) || version != "v1.2.0" {
+			t.Fatalf("%s pin: program %q version %q, want suffix %q", name, program, version, want)
+		}
+	}
+}
+
+// TestDownloadUnresolvablePinKeepsOtherUpdates verifies that one pin without
+// a matching release reports its error without blocking other pins or
+// unpinned plugins (ADR 0075).
+func TestDownloadUnresolvablePinKeepsOtherUpdates(t *testing.T) {
+	feed, srv := newReleaseFeed(t, "plugins-2026.11.22")
+	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{
+		pluginEntryOf("alpha", "1.2.0"): "alpha program",
+		pluginEntryOf("fresh", "2.0.0"): "fresh program",
+	}))
+	config := fmt.Sprintf(timezoneConfig, "UTC") + `
+download:
+  source: ` + srv.URL + `/repos/me/paperboy/releases
+firmware:
+  update: auto
+plugins:
+  badone:
+    version: v0.0.0
+  badtwo:
+    version: v9.9.9
+  alpha:
+    version: v1.2.0
+  fresh:
+    timeout: 10s
+`
+	s := testDownloadServer(t, config)
+	changed, err := s.downloadPlugins(context.Background(), s.config())
+	if err == nil {
+		t.Fatal("unresolvable pins must report an error")
+	}
+	for _, want := range []string{"no release carries v0.0.0", "no release carries v9.9.9"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q lacks %q", err, want)
+		}
+	}
+	if !changed {
+		t.Fatal("the resolvable plugin and the unpinned plugin must still install")
+	}
+	cfg := s.config()
+	if program, version := pluginProgram(cfg.PluginsDir, "alpha", "v1.2.0"); version != "v1.2.0" ||
+		!strings.HasSuffix(program, "alpha-v1.2.0"+exeSuffix()) {
+		t.Fatalf("pinned plugin alpha: %q %q", program, version)
+	}
+	if program, _ := pluginProgram(cfg.PluginsDir, "fresh", ""); !strings.HasSuffix(program, "fresh-v2.0.0"+exeSuffix()) {
+		t.Fatalf("unpinned plugin fresh: %q", program)
 	}
 }
 
