@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+// maintenanceTokenFromBody reads the preview token of the delete form.
+func maintenanceTokenFromBody(t *testing.T, body string) string {
+	t.Helper()
+	const marker = `name="token" value="`
+	at := strings.Index(body, marker)
+	if at < 0 {
+		t.Fatalf("the preview has no delete token: %s", body)
+	}
+	rest := body[at+len(marker):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		t.Fatalf("the preview token is unterminated: %s", body)
+	}
+	return rest[:end]
+}
+
 // writeDeviceState puts one device state into the server and its file, the way
 // a device that is not configured would leave it.
 func writeDeviceState(t *testing.T, s *Server, key string, st *deviceState) string {
@@ -99,8 +115,9 @@ func TestMaintenanceRemovesStaleDeviceState(t *testing.T) {
 		t.Fatalf("the preview lists a state that is not stale: %s", body)
 	}
 
+	token := maintenanceTokenFromBody(t, body)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind=devices"))
+	req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind=devices&token="+token))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther {
@@ -148,8 +165,9 @@ func TestMaintenanceRemovesOrphanedBackups(t *testing.T) {
 		t.Fatalf("the preview lists a backup of an object that exists: %s", body)
 	}
 
+	token := maintenanceTokenFromBody(t, body)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind=backups"))
+	req := httptest.NewRequest(http.MethodPost, "/ui/system/maintenance/delete", strings.NewReader("kind=backups&token="+token))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusSeeOther {

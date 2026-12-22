@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -89,8 +90,9 @@ func TestPruneDeletesWhatThePreviewListed(t *testing.T) {
 		t.Fatalf("the preview counts a file it keeps: %s", body)
 	}
 
+	token := maintenanceTokenFromBody(t, body)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/ui/system/maintenance/delete", strings.NewReader("kind=inventory"))
+	req := httptest.NewRequest("POST", "/ui/system/maintenance/delete", strings.NewReader("kind=inventory&token="+token))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != 303 {
@@ -146,6 +148,64 @@ func TestPruneKeepsAPinnedImage(t *testing.T) {
 	for _, f := range remove {
 		if f.File == "sticky-esphome-v1.0.0.bin" {
 			t.Fatal("a pinned image must stay")
+		}
+	}
+}
+
+// TestMaintenanceRejectsStalePreview verifies that a file change between
+// preview and confirmation deletes nothing and lists the new preview.
+func TestMaintenanceRejectsStalePreview(t *testing.T) {
+	s := pruneServer(t)
+	cfg := s.config()
+	body := htmlRequest(t, s, "/ui/system/maintenance?preview=inventory").Body.String()
+	token := maintenanceTokenFromBody(t, body)
+	writeFiles(t, cfg.PluginsDir, "other-v0.9.0")
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/ui/system/maintenance/delete",
+		strings.NewReader("kind=inventory&token="+token))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("stale delete: %d", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "preview=inventory") || !strings.Contains(loc, "error=") ||
+		strings.Contains(loc, "done=") {
+		t.Fatalf("stale delete redirect: %q", loc)
+	}
+	for _, stay := range []string{"other-v0.9.0", "other-v1.0.0", "sticky-esphome-v1.0.0.bin"} {
+		dir := cfg.PluginsDir
+		if strings.HasSuffix(stay, ".bin") {
+			dir = cfg.FirmwareDir
+		}
+		if _, err := os.Stat(filepath.Join(dir, stay)); err != nil {
+			t.Fatalf("stale delete removed %s: %v", stay, err)
+		}
+	}
+
+	// The fresh preview names the new list, and its token deletes that list.
+	body = htmlRequest(t, s, "/ui/system/maintenance?preview=inventory").Body.String()
+	for _, want := range []string{"Delete 3 files", "other-v0.9.0", "other-v1.0.0", "sticky-esphome-v1.0.0.bin"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("fresh preview lacks %q: %s", want, body)
+		}
+	}
+	token = maintenanceTokenFromBody(t, body)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/ui/system/maintenance/delete",
+		strings.NewReader("kind=inventory&token="+token))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if loc := rec.Header().Get("Location"); loc != "/ui/system/maintenance?done=inventory&removed=3&failed=0" {
+		t.Fatalf("fresh delete redirect: %q", loc)
+	}
+	for _, gone := range []string{"other-v0.9.0", "other-v1.0.0", "sticky-esphome-v1.0.0.bin"} {
+		dir := cfg.PluginsDir
+		if strings.HasSuffix(gone, ".bin") {
+			dir = cfg.FirmwareDir
+		}
+		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s must be deleted: %v", gone, err)
 		}
 	}
 }
