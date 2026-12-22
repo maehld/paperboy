@@ -61,6 +61,11 @@ func TestPrepareReportsStaleData(t *testing.T) {
 	if err := f.Prepare(req); err == nil || !strings.Contains(err.Error(), "stale") {
 		t.Fatalf("err = %v, want a stale-data error", err)
 	}
+	// Data that is old only because no display needed the plugin stays usable.
+	f.loadErr = nil
+	if err := f.Prepare(req); err != nil {
+		t.Fatalf("idle data: %v", err)
+	}
 }
 
 func TestFetch(t *testing.T) {

@@ -160,7 +160,7 @@ var configKeys = map[string]plugin.Arg{
 	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
 	"base":        {Type: "string", Default: defaultBase, Description: "Open-Meteo base URL"},
 	"refresh":     {Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
-	"stale_after": {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
+	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // weather is the plugin. The forecast is fetched with the configured
@@ -452,12 +452,9 @@ func (w *weather) Prepare(req *plugin.Request) error {
 	if w.data == nil {
 		return w.loadErr
 	}
-	if w.staleAfter > 0 && !w.at.IsZero() {
+	if w.loadErr != nil && w.staleAfter > 0 && !w.at.IsZero() {
 		if age := time.Since(w.at); age > w.staleAfter {
-			if w.loadErr != nil {
-				return fmt.Errorf("weather data is stale: last update %s ago: %w", age.Round(time.Second), w.loadErr)
-			}
-			return fmt.Errorf("weather data is stale: last update %s ago", age.Round(time.Second))
+			return fmt.Errorf("weather data is stale: last update %s ago: %w", age.Round(time.Second), w.loadErr)
 		}
 	}
 	w.cur, w.req, w.loc, w.lang = w.data, req, req.Location(), req.Lang()

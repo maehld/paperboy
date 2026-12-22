@@ -42,6 +42,14 @@ func TestPrepareReportsStaleData(t *testing.T) {
 	if err := e.Prepare(req); err != nil {
 		t.Fatalf("data within stale_after: %v", err)
 	}
+	// Data that is old only because no display needed the plugin stays usable.
+	e.mu.Lock()
+	e.at = time.Now().Add(-e.staleAfter - time.Second)
+	e.loadErr = nil
+	e.mu.Unlock()
+	if err := e.Prepare(req); err != nil {
+		t.Fatalf("idle data: %v", err)
+	}
 }
 
 func TestParseState(t *testing.T) {

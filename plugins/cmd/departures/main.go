@@ -56,7 +56,7 @@ var configKeys = map[string]plugin.Arg{
 	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
 	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
 	"refresh":      {Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
-	"stale_after":  {Type: "duration", Description: "maximum age of loaded data before it answers an error; default 3 x refresh"},
+	"stale_after":  {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 	"walk_minutes": {Type: "int", Default: 0, Description: "hide departures leaving sooner than this many minutes"},
 }
 
@@ -967,14 +967,10 @@ func (p *departures) view(s *stop, now time.Time) *stopView {
 		only:       s.only,
 		locality:   s.locality,
 	}
-	if v.loaded && p.stale > 0 && !s.at.IsZero() {
+	if v.loaded && s.err != nil && p.stale > 0 && !s.at.IsZero() {
 		if age := time.Since(s.at); age > p.stale {
 			v.stale = true
-			if s.err != nil {
-				v.err = fmt.Errorf("departures are stale: last update %s ago: %w", age.Round(time.Second), s.err)
-			} else {
-				v.err = fmt.Errorf("departures are stale: last update %s ago", age.Round(time.Second))
-			}
+			v.err = fmt.Errorf("departures are stale: last update %s ago: %w", age.Round(time.Second), s.err)
 		}
 	}
 	v.fill(s.spec)

@@ -29,11 +29,11 @@ The example page `werte-kurz` shows weather and evcc values as tiles:
 | `lat`, `lon` | Required |
 | `refresh` | Default `15m` |
 | `base` | Another Open-Meteo address |
-| `stale_after` | Maximum age of loaded data before the plugin answers an error, default `3 × refresh` |
+| `stale_after` | Maximum age of loaded data after a failed refresh before the plugin answers an error, default `3 × refresh` |
 
 **Demand:** Paperboy names the next moment a display needs the forecast and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no display shows costs no request.
 
-After `stale_after` without a successful update the plugin answers an error, so Paperboy marks its widgets stale.
+After a failed refresh the plugin answers an error once its data is older than `stale_after`. Paperboy marks its widgets stale then.
 
 ## Widgets
 

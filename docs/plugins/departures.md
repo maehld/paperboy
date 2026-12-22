@@ -31,7 +31,7 @@ S 5 Demo, Zentralsta
 | `lines` | Optional filter: only these lines (e.g. `[355, R82]`) |
 | `max` | Number of departures the plugin keeps per stop, default 8 |
 | `refresh` | Default `60s`, at least `30s` |
-| `stale_after` | Maximum age of loaded data before the stop answers an error, default `3 × refresh` |
+| `stale_after` | Maximum age of loaded data after a failed refresh before the stop answers an error, default `3 × refresh` |
 | `walk_minutes` | Hide departures you can no longer reach |
 | `base` | Another EFA installation, e.g. `https://efa.vrr.de/standard` |
 | `backend` | Only `efa` |
@@ -51,9 +51,9 @@ plugins:
 
 One plugin polls every configured stop in parallel and keeps a failing stop's
 last departures, so the other stops and their widgets stay unaffected. A
-widget that has no `stop` shows the first configured stop. After `stale_after`
-without a successful update for a stop its widgets answer an error, so Paperboy
-marks them stale.
+widget that has no `stop` shows the first configured stop. After a failed
+refresh its widgets answer an error once that stop's data is older than
+`stale_after`. Paperboy marks them stale then.
 
 The `stops` list is the stop pool for `via` and the direction labels
 ([ADR 0228](../adr/0228-departures-use-the-configured-stop-pool.md)). The
