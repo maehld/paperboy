@@ -45,6 +45,11 @@ type Server struct {
 	// the last request, so a forgotten MAC leaves nothing behind.
 	deviceLocks   map[string]*stateLock
 	deviceLocksMu sync.Mutex
+	// fileLocks serializes the read-check-write cycle of editor saves per
+	// file path, so concurrent saves cannot both pass the hash check. The map
+	// drops an entry with its last user, like the device state locks.
+	fileLocks   map[string]*stateLock
+	fileLocksMu sync.Mutex
 	// virtual holds the state of the virtual displays, keyed by plan and
 	// display type: in memory only, never in state/devices (ADR 0091).
 	virtual map[string]*deviceState
@@ -85,8 +90,9 @@ type Server struct {
 
 	// Per-page demand and warm state (issue #711).
 	warmMu    sync.Mutex
-	warmPages map[string]time.Time // warm key → next contact
-	warmed    map[string]warmMark  // device ID → contact whose pages were warmed
+	warmPages map[string]time.Time       // warm key → next contact
+	warmCells map[string]map[string]bool // warm key → demanded cell cache keys
+	warmed    map[string]warmMark        // device ID → contact whose pages were warmed
 }
 
 // config returns the current configuration, reloading it from paperboy.yaml
@@ -131,7 +137,7 @@ func New(cfg *Config) (*Server, error) {
 		previewsDir: cfg.PreviewsDir, hints: map[string]hintPage{},
 		logs: newLogSeen(), fwNotes: map[string]string{}, pages: newPageLoader(), skipNotes: map[string]string{},
 		started: time.Now(), stats: stats.NewRegistry(), pluginCPU: map[int]*stats.Gauge{},
-		warmPages: map[string]time.Time{}, warmed: map[string]warmMark{}}
+		warmPages: map[string]time.Time{}, warmCells: map[string]map[string]bool{}, warmed: map[string]warmMark{}}
 	s.firmware = newFirmwareStore(cfg.FirmwareDir)
 	// The host answers the built-in values from the same clock as the plan and
 	// the sync, so a fixed test clock reaches them too.
@@ -152,6 +158,7 @@ func New(cfg *Config) (*Server, error) {
 	s.widgets.Now = func() time.Time { return s.now() }
 	s.widgets.Demand = s.pluginDemand
 	s.widgets.PageDemand = s.warmPageDemand
+	s.widgets.PageCells = s.warmPageCells
 	s.configurePlugins(cfg)
 	return s, nil
 }
@@ -312,10 +319,10 @@ func (s *Server) uiRoutes() []route {
 	}
 }
 
-func newMux(routes []route) *http.ServeMux {
+func (s *Server) newMux(routes []route) *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, r := range routes {
-		mux.HandleFunc(r.pattern, r.handle)
+		mux.HandleFunc(r.pattern, s.wrapDeadline(routeDeadline(r.pattern), r.handle))
 	}
 	return mux
 }
@@ -326,9 +333,9 @@ func newMux(routes []route) *http.ServeMux {
 // route is therefore protected by construction, and a route can only be open
 // when it is listed in deviceRoutes.
 func (s *Server) Handler() http.Handler {
-	uiMux := newMux(s.uiRoutes())
+	uiMux := s.newMux(s.uiRoutes())
 	ui := s.requireUI(uiMux)
-	devices := newMux(s.deviceRoutes())
+	devices := s.newMux(s.deviceRoutes())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Every answer refuses framing and content sniffing (ADR 0136): a
 		// framed UI would send same-origin writes and pass the CSRF check.
@@ -699,8 +706,8 @@ func (s *Server) lockDevice(cfg *Config, r *http.Request) (func(), uint64) {
 	return s.lockState(d.stateKey()), st.Generation
 }
 
-// stateLock is the mutex of one device state and the number of requests that
-// hold or wait for it. The count keeps an entry until its last user leaves.
+// stateLock is a refcounted mutex for one device state or editor file: the
+// count keeps an entry until its last user leaves.
 type stateLock struct {
 	mu   sync.Mutex
 	refs int

@@ -25,7 +25,7 @@ Paperboy imports no package of another service. A plugin that needs another serv
 
 ## Process model
 
-Paperboy is a single process with a single HTTP listener. The device API and the operator UI share that listener. The routes decide which of the two a request belongs to. So the device API stays open while the UI has a password ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md)).
+Paperboy is a single process with a single HTTP listener. The device API and the operator UI share that listener. The routes decide which of the two a request belongs to. So the device API stays open while the UI has a password ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md)). HTTP responses use a 30 s write deadline by default. Routes that wait for plugins raise it to two plugin timeouts plus a margin. File streams such as firmware and page downloads use a 15-minute deadline.
 
 A plugin is a child process. Paperboy starts it on first use, sends its configuration once and keeps it running. A plugin that exits or does not answer within its `timeout` is killed and started again ([ADR 0049](../adr/0049-plugin-widgets.md)).
 
@@ -38,11 +38,11 @@ Background loops keep the service warm:
 - At startup, one background pass loads saved expose previews and renders each visible image plan page once ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md)).
 - Each release train checks at startup and then once per its own interval ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
 
-Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices.
+Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices. Every change to one device state, including a queued page or a manual alert, holds that device's state lock from the snapshot through the write.
 
 Paperboy replaces every file below `state/` through a unique temporary file and a rename. Two editors, a repeated sync or a plugin that saves at the same time therefore leave a complete file, never a mix.
 
-Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. The notice pages hold at most 500 entries and drop the least recently used. The saved expose previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
+Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. A reused render refreshes its timestamp, so a page in use does not age out. The notice pages hold at most 500 entries and drop the least recently used. The saved expose previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
 
 ## Data flow
 

@@ -256,3 +256,109 @@ func TestMaintainSkipsEntryFreshAtContact(t *testing.T) {
 		t.Fatalf("a fresh entry was refreshed: %d requests, want 1", n)
 	}
 }
+
+// TestBackgroundRefreshKeepsLastUsed checks that a background refresh does not
+// count as use, so an idle entry still expires an hour after its last real use
+// (issue #852).
+func TestBackgroundRefreshKeepsLastUsed(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	base := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	now := base
+	h.Now = func() time.Time { return now }
+	b := batch(w("fake", "a", 10, 5))
+	b.WarmKey = "warm page"
+	if out := h.Fetch(context.Background(), b); out[0].Err != nil {
+		t.Fatalf("seed fetch: %v", out[0].Err)
+	}
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("seed requests: %d", n)
+	}
+	oldUsed := base.Add(-50 * time.Minute)
+	contact := base.Add(10 * time.Second)
+	h.mu.Lock()
+	for _, e := range h.cache {
+		e.expires = base
+		e.maxAge = time.Minute
+		e.lastUsed = oldUsed
+	}
+	h.mu.Unlock()
+	h.Demand = func() map[string]time.Time { return map[string]time.Time{"fake": contact} }
+	h.PageDemand = func() map[string]time.Time { return map[string]time.Time{"warm page": contact} }
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("background refresh requests: %d, want 2", n)
+	}
+	h.mu.Lock()
+	for _, e := range h.cache {
+		if !e.lastUsed.Equal(oldUsed) {
+			t.Errorf("background refresh renewed lastUsed to %v, want %v", e.lastUsed, oldUsed)
+		}
+	}
+	h.mu.Unlock()
+
+	now = oldUsed.Add(idleAfter + time.Minute)
+	h.PageDemand = func() map[string]time.Time { return map[string]time.Time{} }
+	h.maintain(context.Background())
+	_, cache := h.Stats(now)
+	if cache.IdleEvicted != 1 || cache.Entries != 0 {
+		t.Fatalf("idle eviction after background refresh: %+v", cache)
+	}
+}
+
+// TestBackgroundRefreshSkipsRemovedCells checks that a cell that left an
+// active warm page is not refreshed in the background (issue #852).
+func TestBackgroundRefreshSkipsRemovedCells(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	base := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	now := base
+	h.Now = func() time.Time { return now }
+	warm := batch(w("fake", "a", 10, 5), w("fake", "b", 10, 5))
+	warm.WarmKey = "warm page"
+	if out := h.Fetch(context.Background(), warm); out[0].Err != nil || out[1].Err != nil {
+		t.Fatalf("seed fetch: %v %v", out[0].Err, out[1].Err)
+	}
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("seed requests: %d", n)
+	}
+	keys := BatchKeys(warm, Env{Language: "de", Timezone: "UTC"})
+	if len(keys) != 2 {
+		t.Fatalf("batch keys: %d", len(keys))
+	}
+	contact := base.Add(10 * time.Second)
+	h.Demand = func() map[string]time.Time { return map[string]time.Time{"fake": contact} }
+	h.PageDemand = func() map[string]time.Time { return map[string]time.Time{"warm page": contact} }
+	h.PageCells = func() map[string]map[string]bool {
+		return map[string]map[string]bool{"warm page": {keys[0]: true}}
+	}
+	h.mu.Lock()
+	for _, e := range h.cache {
+		e.expires = base
+		e.maxAge = time.Minute
+		e.lastUsed = base
+	}
+	h.mu.Unlock()
+	h.maintain(context.Background())
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("requests: %d, want 2 (only the demanded cell refreshes)", n)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	refreshed := 0
+	for _, e := range h.cache {
+		switch e.job.widget.Widget {
+		case "a":
+			if !e.expires.Equal(base) {
+				refreshed++
+			}
+		case "b":
+			if !e.expires.Equal(base) {
+				t.Error("the removed cell was refreshed")
+			}
+		}
+	}
+	if refreshed != 1 {
+		t.Fatal("the demanded cell was not refreshed")
+	}
+}

@@ -93,6 +93,10 @@ type Host struct {
 	// page's warm key (issue #711). With it the background loop refreshes only
 	// entries of those pages; previews and unselected pages stay untouched.
 	PageDemand func() map[string]time.Time
+	// PageCells names the cache keys still in demand for each warm page, keyed
+	// by the page's warm key. With it the background loop also skips entries
+	// whose cell left the page. Nil keeps the page-level rule.
+	PageCells func() map[string]map[string]bool
 
 	mu       sync.Mutex
 	ctx      context.Context // ends all plugin processes; nil = never
@@ -179,6 +183,31 @@ func (j job) key(env Env) string {
 	device, _ := json.Marshal(j.device)
 	return fmt.Sprintf("%s|%s|%s|%d|%dx%d|%s|%s|%s|%s|%s|%s", j.plugin, j.widget.Widget, j.action, j.levels,
 		j.widget.Layout.Cell.Width, j.widget.Layout.Cell.Height, args, layout, page, env.Language, env.Timezone, device)
+}
+
+// BatchKeys returns the cache keys of the widget requests in b, as the host
+// stores them. The warm pass publishes them as the demanded cells of a page.
+func BatchKeys(b page.Batch, env Env) []string {
+	keys := make([]string, 0, len(b.Widgets))
+	for _, w := range b.Widgets {
+		j := job{plugin: w.Plugin, action: plugin.ActionRender, levels: b.Levels, page: b.Page, warmKey: b.WarmKey,
+			widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}}
+		keys = append(keys, j.key(env))
+	}
+	return keys
+}
+
+// ValueBatchKeys returns the cache keys of the value requests in b, as the
+// host stores them. The warm pass publishes them as the demanded cells of a
+// text page.
+func ValueBatchKeys(b page.ValueBatch, env Env) []string {
+	keys := make([]string, 0, len(b.Values))
+	for _, v := range b.Values {
+		j := job{plugin: v.Plugin, action: plugin.ActionValues, page: b.Page, device: b.Device, warmKey: b.WarmKey,
+			widget: plugin.WidgetRequest{Widget: v.Name, Args: v.Args}}
+		keys = append(keys, j.key(env))
+	}
+	return keys
 }
 
 // group is the batching key: the request header without the widgets. A
@@ -906,6 +935,10 @@ func (h *Host) maintain(ctx context.Context) {
 	if h.PageDemand != nil {
 		pageDemand = h.PageDemand()
 	}
+	var pageCells map[string]map[string]bool
+	if h.PageCells != nil {
+		pageCells = h.PageCells()
+	}
 	h.mu.Lock()
 	env, specs := h.env, h.specs
 	var due []job
@@ -945,6 +978,12 @@ func (h *Host) maintain(ctx context.Context) {
 			at, ok := pageDemand[e.job.warmKey]
 			if !ok || at.After(now.Add(refreshAhead)) {
 				continue
+			}
+			if pageCells != nil {
+				cells, ok := pageCells[e.job.warmKey]
+				if !ok || !cells[k] {
+					continue
+				}
 			}
 			contact := at
 			if contact.Before(now) {
@@ -1116,7 +1155,9 @@ func (h *Host) store(j job, env Env, e *entry, gen int, origin string) (bool, in
 		h.cache = map[string]*entry{}
 	}
 	if old, ok := h.cache[j.key(env)]; ok {
-		if old.lastUsed.After(e.lastUsed) {
+		// A background refresh is not a use: keep the previous timestamp so
+		// idle entries still expire (issue #852).
+		if origin == "background" || old.lastUsed.After(e.lastUsed) {
 			e.lastUsed = old.lastUsed
 		}
 		e.uses = old.uses

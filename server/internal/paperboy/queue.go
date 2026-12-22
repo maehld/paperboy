@@ -127,7 +127,9 @@ func (s *Server) handleDeviceQueueClear(w http.ResponseWriter, r *http.Request) 
 // queuePage writes the request into the device state and answers an empty
 // string on success, or a refusal code. The page must belong to the effective
 // rotation at this moment and fit the display type, so the dialog and the
-// handler agree. It writes the state outside the lock, like every state change.
+// handler agree. It takes the per-device state lock before the state lock and
+// writes the snapshot before releasing both, so an older snapshot cannot
+// overwrite a newer one on disk (ADR 0211).
 func (s *Server) queuePage(ctx context.Context, cfg *Config, d *Device, page string) string {
 	if d.Problem != "" {
 		return refuseProblem
@@ -147,6 +149,8 @@ func (s *Server) queuePage(ctx context.Context, cfg *Config, d *Device, page str
 	if page == "" || !slices.Contains(res.effective("", now), page) {
 		return refusePage
 	}
+	unlock := s.lockState(key)
+	defer unlock()
 	s.lock("queue.lock")
 	st := s.stateLocked(key)
 	until := now.Add(queuedPageLifetime)
@@ -158,9 +162,12 @@ func (s *Server) queuePage(ctx context.Context, cfg *Config, d *Device, page str
 	return ""
 }
 
-// clearQueuedPage removes the request and writes the state outside the lock.
+// clearQueuedPage removes the request and writes the state outside the state
+// lock, under the per-device state lock.
 func (s *Server) clearQueuedPage(d *Device) {
 	key := d.stateKey()
+	unlock := s.lockState(key)
+	defer unlock()
 	s.lock("queue.lock")
 	st := s.state[key]
 	if st == nil || st.PendingPage == nil {

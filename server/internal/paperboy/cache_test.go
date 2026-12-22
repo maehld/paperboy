@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -69,5 +70,46 @@ func TestPageKeyNotesAreBounded(t *testing.T) {
 	s.mu.Unlock()
 	if notes > maxPageKeyNotes {
 		t.Fatalf("page key notes: %d, cap %d", notes, maxPageKeyNotes)
+	}
+}
+
+// TestReusedRenderedPageRefreshesTimestamp checks that an unchanged page keeps
+// its download available: reusing the render refreshes its timestamp before
+// the prune, so a page in use does not age out after 24 hours (ADR 0139).
+func TestReusedRenderedPageRefreshesTimestamp(t *testing.T) {
+	s, _ := planServer(t, fastPlan)
+	dev := planDevice(t, s)
+	dev.req.Power = powerMains
+	first := displayPage(t, s, dev)
+	path := pagePath(first)
+	staleAt := time.Now().Add(-renderedTTL - time.Hour)
+	s.mu.Lock()
+	rp := s.rendered["small/eins"]
+	if rp != nil {
+		rp.at = staleAt
+	}
+	s.mu.Unlock()
+	if rp == nil {
+		t.Fatal("the first render is missing from the cache")
+	}
+	second := displayPage(t, s, dev)
+	if pagePath(second) != path {
+		t.Fatalf("unchanged page path changed: %q -> %q", path, pagePath(second))
+	}
+	s.mu.Lock()
+	again := s.rendered["small/eins"]
+	at := time.Time{}
+	if again != nil {
+		at = again.at
+	}
+	s.mu.Unlock()
+	if again != rp {
+		t.Fatal("a reused render was not kept in the cache")
+	}
+	if !at.After(staleAt) {
+		t.Fatalf("reused render kept its stale timestamp: %v", at)
+	}
+	if rec := fetchImage(t, s, path); rec.Code != http.StatusOK {
+		t.Fatalf("download after reuse: %d %s", rec.Code, rec.Body)
 	}
 }

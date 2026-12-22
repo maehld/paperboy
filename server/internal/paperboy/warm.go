@@ -11,6 +11,7 @@ import (
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/builtin"
 	"github.com/maehld/paperboy/server/internal/page"
+	"github.com/maehld/paperboy/server/internal/widget"
 )
 
 // The warm pass looks shortly before a device contact at the pages that the
@@ -96,6 +97,23 @@ func (s *Server) warmPageDemand() map[string]time.Time {
 	return out
 }
 
+// warmPageCells returns the demanded cache keys of each warm page for the
+// widget host. A cell removed from the page leaves the map, so the background
+// loop stops refreshing it (issue #852).
+func (s *Server) warmPageCells() map[string]map[string]bool {
+	s.warmMu.Lock()
+	defer s.warmMu.Unlock()
+	out := make(map[string]map[string]bool, len(s.warmCells))
+	for k, cells := range s.warmCells {
+		copied := make(map[string]bool, len(cells))
+		for cell := range cells {
+			copied[cell] = true
+		}
+		out[k] = copied
+	}
+	return out
+}
+
 // warmCache computes the warm pages of every on-schedule device near its next
 // contact, publishes their per-page demand and seeds the widget cache for a
 // device when it enters warmAhead. Plan values are read first, so a cold
@@ -108,6 +126,8 @@ func (s *Server) warmCache(ctx context.Context) {
 	now := s.now()
 	states := s.deviceStates()
 	demand := map[string]time.Time{}
+	demandCells := map[string]map[string]bool{}
+	env := widget.Env{Language: cfg.Language, Timezone: cfg.timezoneName()}
 	var devices []warmDevice
 
 	for i := range cfg.Devices {
@@ -160,6 +180,9 @@ func (s *Server) warmCache(ctx context.Context) {
 			if old, ok := demand[key]; !ok || next.Before(old) {
 				demand[key] = next
 			}
+			if _, ok := demandCells[key]; !ok {
+				demandCells[key] = s.warmCellKeys(cfg, prof, tmpl, display, pos, key, d, env)
+			}
 		}
 
 		// The next timed sync selects this page from a copy of the state.
@@ -194,6 +217,7 @@ func (s *Server) warmCache(ctx context.Context) {
 	var toWarm []warmDevice
 	s.warmMu.Lock()
 	s.warmPages = demand
+	s.warmCells = demandCells
 	for id := range s.warmed {
 		if !seenDevices[id] {
 			delete(s.warmed, id)
@@ -224,6 +248,43 @@ func (s *Server) warmCache(ctx context.Context) {
 			s.warmPage(ctx, cfg, pg)
 		}
 	}
+}
+
+// warmCellKeys computes the cache keys of the plugin cells or values of one
+// warm page, as the widget host stores them. Built-in widgets are skipped
+// because they are never cached.
+func (s *Server) warmCellKeys(cfg *Config, prof Profile, tmpl *page.Template, display page.Display,
+	pos pagePosition, key string, d *Device, env widget.Env) map[string]bool {
+	cells := map[string]bool{}
+	if prof.text() {
+		devInfo := pluginDevice(d)
+		pctx := page.Context{Page: pos.index + 1, Pages: pos.count, Device: devInfo, WarmKey: key}
+		batch := tmpl.ValuesBatch(display, pctx)
+		kept := batch.Values[:0]
+		for _, v := range batch.Values {
+			if v.Plugin != builtin.Name {
+				kept = append(kept, v)
+			}
+		}
+		batch.Values = kept
+		for _, k := range widget.ValueBatchKeys(batch, env) {
+			cells[k] = true
+		}
+		return cells
+	}
+	pctx := page.Context{Page: pos.index + 1, Pages: pos.count, WarmKey: key}
+	batch := tmpl.WarmWidgets(display, pctx)
+	kept := batch.Widgets[:0]
+	for _, w := range batch.Widgets {
+		if w.Plugin != builtin.Name {
+			kept = append(kept, w)
+		}
+	}
+	batch.Widgets = kept
+	for _, k := range widget.BatchKeys(batch, env) {
+		cells[k] = true
+	}
+	return cells
 }
 
 // warmPage requests the cached plugin cells or values of one page. Built-in

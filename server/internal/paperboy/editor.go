@@ -512,6 +512,8 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlock := s.lockFile(path)
+	defer unlock()
 	current, ok := readEditedFile(w, path, body.Hash, "page")
 	if !ok {
 		return
@@ -568,6 +570,8 @@ func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlockPage := s.lockFile(pagePath)
+	defer unlockPage()
 	cur, err := os.ReadFile(pagePath)
 	if errors.Is(err, fs.ErrNotExist) {
 		writeAPIError(w, http.StatusNotFound, "there is no page %q; create its page file first", name)
@@ -629,6 +633,8 @@ func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlockVariant := s.lockFile(variantPath)
+	defer unlockVariant()
 	if _, err := os.Stat(variantPath); err == nil {
 		writeAPIError(w, http.StatusConflict, "%s already exists", relativePath(cfg, variantPath))
 		return
@@ -700,6 +706,8 @@ func (s *Server) handleSetServes(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlock := s.lockFile(pagePath)
+	defer unlock()
 	cur, err := os.ReadFile(pagePath)
 	if errors.Is(err, fs.ErrNotExist) {
 		writeAPIError(w, http.StatusNotFound, "there is no page %q; create its page file first", name)
@@ -904,6 +912,8 @@ func (s *Server) handleSavePlan(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "written plan does not read back: %v", err)
 		return
 	}
+	unlock := s.lockFile(path)
+	defer unlock()
 	current, ok := readEditedFile(w, path, body.Hash, "plan")
 	if !ok {
 		return
@@ -1058,6 +1068,8 @@ func (s *Server) handleSaveDevice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	unlock := s.lockFile(path)
+	defer unlock()
 	current, ok := readEditedFile(w, path, body.Hash, "device")
 	if !ok {
 		return
@@ -1178,6 +1190,8 @@ func (s *Server) handleSaveDisplay(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	unlock := s.lockFile(path)
+	defer unlock()
 	current, ok := readEditedFile(w, path, body.Hash, "display type")
 	if !ok {
 		return
@@ -1246,6 +1260,8 @@ func (s *Server) handleDeleteDisplay(w http.ResponseWriter, r *http.Request) {
 // so a hand edit is never lost. References are not checked: the editor names
 // them in its confirmation and the operator decides.
 func (s *Server) deleteEditedFile(cfg *Config, kind, label, path, hash, noun string) (int, error) {
+	unlock := s.lockFile(path)
+	defer unlock()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return http.StatusNotFound, fmt.Errorf("there is no such %s", noun)
