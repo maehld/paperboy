@@ -1,10 +1,13 @@
 package paperboy
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -53,6 +56,7 @@ type inventorySection struct {
 	Firmware string
 	Files    []pruneFile // what the preview lists
 	Kept     int         // files the prune keeps
+	Token    string      // binds the delete button to this list
 }
 
 // deviceSection is the state directory: one file per MAC, including the
@@ -61,6 +65,7 @@ type deviceSection struct {
 	States  int           // state files in total
 	Orphans []staleDevice // without a device file, unseen for staleDeviceAge
 	Age     string        // staleDeviceAge as the page says it
+	Token   string        // binds the delete button to this list
 }
 
 // staleDevice is one state entry the cleanup would drop.
@@ -75,6 +80,7 @@ type staleDevice struct {
 type backupSection struct {
 	Dirs    int            // history directories in total
 	Orphans []orphanBackup // directories whose object no longer exists
+	Token   string         // binds the delete button to this list
 }
 
 // orphanBackup is one backup directory that no object uses anymore.
@@ -102,6 +108,9 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 		v.Notice = maintenanceNotice(done, r.URL.Query().Get("removed"), r.URL.Query().Get("failed"))
 	}
 	v.Error = r.URL.Query().Get("error")
+	if cfg.degraded && v.Error == "" {
+		v.Error = maintenanceDegradedReason
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -115,11 +124,16 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 func (s *Server) inventorySection(cfg *Config) inventorySection {
 	pluginFiles, pluginBytes, firmwareFiles, firmwareBytes := inventorySummary(cfg)
 	remove, kept := s.prunePlan(cfg)
+	entries := make([]string, len(remove))
+	for i, f := range remove {
+		entries[i] = f.Train + "\x00" + f.File
+	}
 	return inventorySection{
 		Plugins:  inventoryText(pluginFiles, pluginBytes),
 		Firmware: inventoryText(firmwareFiles, firmwareBytes),
 		Files:    remove,
 		Kept:     kept,
+		Token:    maintenanceToken("inventory", entries),
 	}
 }
 
@@ -142,6 +156,11 @@ func (s *Server) deviceSection(cfg *Config, now time.Time, loc *time.Location) d
 		section.Orphans = append(section.Orphans, staleDevice{Key: u.Key, MAC: u.MAC,
 			Hardware: u.Hardware, SeenText: agoText(seen, now)})
 	}
+	entries := make([]string, len(section.Orphans))
+	for i, u := range section.Orphans {
+		entries[i] = u.Key
+	}
+	section.Token = maintenanceToken("devices", entries)
 	return section
 }
 
@@ -210,20 +229,54 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 		}
 		return section.Orphans[i].Label < section.Orphans[j].Label
 	})
+	entries := make([]string, len(section.Orphans))
+	for i, old := range section.Orphans {
+		entries[i] = old.Kind + "\x00" + old.Label
+	}
+	section.Token = maintenanceToken("backups", entries)
 	return section
 }
 
+// maintenanceToken fingerprints one previewed list. The delete form carries it
+// back, so a file or configuration change between preview and confirmation
+// answers stale instead of deleting a different set.
+func maintenanceToken(kind string, entries []string) string {
+	h := sha256.New()
+	h.Write([]byte(kind))
+	h.Write([]byte{0})
+	for _, e := range entries {
+		h.Write([]byte(e))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// maintenanceDegradedReason explains why destructive maintenance is off while
+// the configuration is degraded: pins, devices and plugins are unknown then.
+const maintenanceDegradedReason = "cleanup is disabled while the configuration is degraded"
+
 // handleMaintenanceDelete runs one cleanup. It touches nothing outside the
 // three areas the preview named: a program that is still running holds its file
-// on Windows, so a failed file stays and the next click tries again.
+// on Windows, so a failed file stays and the next click tries again. A degraded
+// configuration has no devices or plugins, so its pins protect nothing and
+// every state entry looks unclaimed; it refuses every delete.
 func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
+	if cfg.degraded {
+		http.Redirect(w, r, "/ui/system/maintenance?error="+url.QueryEscape(maintenanceDegradedReason), http.StatusSeeOther)
+		return
+	}
 	kind := r.FormValue("kind")
+	token := r.FormValue("token")
 	removed, failed := 0, 0
 	switch kind {
 	case "inventory":
-		remove, _ := s.prunePlan(cfg)
-		for _, f := range remove {
+		section := s.inventorySection(cfg)
+		if token == "" || token != section.Token {
+			s.staleMaintenancePreview(w, r, kind)
+			return
+		}
+		for _, f := range section.Files {
 			if err := os.Remove(filepath.Join(f.dir, f.File)); err != nil {
 				slog.Warn("inventory file not removable", "file", f.File, "error", err)
 				failed++
@@ -233,7 +286,12 @@ func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request)
 			removed++
 		}
 	case "devices":
-		for _, u := range s.deviceSection(cfg, s.now(), timezoneOf(cfg)).Orphans {
+		section := s.deviceSection(cfg, s.now(), timezoneOf(cfg))
+		if token == "" || token != section.Token {
+			s.staleMaintenancePreview(w, r, kind)
+			return
+		}
+		for _, u := range section.Orphans {
 			if err := s.forgetDeviceState(u.Key); err != nil {
 				slog.Warn("device state not removable", "key", u.Key, "error", err)
 				failed++
@@ -243,7 +301,12 @@ func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request)
 			removed++
 		}
 	case "backups":
-		for _, old := range s.backupSection(cfg, s.now(), timezoneOf(cfg)).Orphans {
+		section := s.backupSection(cfg, s.now(), timezoneOf(cfg))
+		if token == "" || token != section.Token {
+			s.staleMaintenancePreview(w, r, kind)
+			return
+		}
+		for _, old := range section.Orphans {
 			dir := filepath.Join(cfg.HistoryDir, old.Kind, old.Label)
 			if err := os.RemoveAll(dir); err != nil {
 				slog.Warn("editor backups not removable", "dir", dir, "error", err)
@@ -258,6 +321,14 @@ func (s *Server) handleMaintenanceDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	target := fmt.Sprintf("/ui/system/maintenance?done=%s&removed=%d&failed=%d", kind, removed, failed)
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// staleMaintenancePreview rejects a delete whose preview list changed since
+// the page rendered it.
+func (s *Server) staleMaintenancePreview(w http.ResponseWriter, r *http.Request, kind string) {
+	target := "/ui/system/maintenance?preview=" + url.QueryEscape(kind) +
+		"&error=" + url.QueryEscape("the preview changed; review the list and delete again")
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 

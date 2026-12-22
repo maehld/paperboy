@@ -96,3 +96,24 @@ func TestWriteFileReplacesContent(t *testing.T) {
 		t.Fatalf("content: %q (%v)", data, err)
 	}
 }
+
+// TestWriteFileInSyncsDurableData writes a file through WriteFileIn and reads
+// it from a new open, so the synced path and directories work on this platform.
+func TestWriteFileInSyncsDurableData(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nested", "state.json")
+	if err := WriteFileIn(path, []byte("durable"), 0o755, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil {
+		t.Fatalf("synced file is readable: %v", err)
+	}
+	if fi, err := f.Stat(); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != int64(len("durable")) {
+		t.Fatalf("file after sync: %v %v", fi, err)
+	}
+}

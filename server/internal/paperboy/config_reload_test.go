@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
+	"github.com/maehld/paperboy/server/internal/atomicfile"
 )
 
 const reloadConfig = `
@@ -332,6 +334,66 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 			t.Fatal("timed out waiting for " + what)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestConfigLoaderConcurrentGets reads the configuration from many goroutines
+// while the manifest changes, and observes every update without a data race.
+func TestConfigLoaderConcurrentGets(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, reloadConfig)
+	writeDisplayFile(t, dir, "e1001", reloadDisplay)
+	s := configServer(t, dir)
+	path := filepath.Join(dir, configDirName, configFileName)
+
+	stop := make(chan struct{})
+	errs := make(chan error, 16)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				cfg := s.config()
+				if cfg == nil || (cfg.Language != "de" && cfg.Language != "en") {
+					select {
+					case errs <- fmt.Errorf("unexpected config: %v", cfg):
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+	for i := range 20 {
+		language := "de"
+		if i%2 == 1 {
+			language = "en"
+		}
+		content := strings.Replace(reloadConfig, "language: de", "language: "+language, 1)
+		content += strings.Repeat(" ", i%2)
+		if err := atomicfile.WriteFileIn(path, []byte(content), 0o755, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for s.config().Language != language {
+			if time.Now().After(deadline) {
+				t.Fatalf("configuration did not reload %q", language)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case err := <-errs:
+		t.Fatal(err)
+	default:
 	}
 }
 

@@ -574,17 +574,18 @@ func (s *Server) deviceByKeyLocked(r *http.Request, cfg *Config) (*Device, *devi
 	return nil, nil
 }
 
-// deviceFirmwarePin returns the image version the device with this key pins, or
-// "" when the device is unknown or pins nothing. The sync reads the firmware
-// directory with it before it takes the state lock (ADR 0188).
-func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) string {
+// deviceFirmwarePin returns the image version the device with this key pins
+// and whether the key belongs to a configured device. The sync rejects an
+// unknown key before it reads the firmware directory (ADR 0188). It runs before
+// the state lock is taken.
+func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, _ := s.deviceByKeyLocked(r, cfg)
 	if d == nil {
-		return ""
+		return "", false
 	}
-	return d.FirmwarePin
+	return d.FirmwarePin, true
 }
 
 // handleSync is the single request of a wake (ADR 0042): it records what the
@@ -618,8 +619,16 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	unlock, generation := s.lockDevice(cfg, r)
 	deviceLockDone()
 	defer unlock()
-	// The firmware directory is read before taking the state lock. The pin is
-	// the device's own (ADR 0188), so a short lock resolves it first.
+	// Authenticate before reading the firmware directory; an unknown key must
+	// not make the server scan images. The pin is the device's own (ADR 0188),
+	// so a short lock resolves it before the state lock.
+	pin, authenticated := s.deviceFirmwarePin(cfg, r)
+	if !authenticated {
+		outcome = "unauthorized"
+		slog.Warn("sync with unknown key; the device registers again", "remote", r.RemoteAddr)
+		http.Error(w, "unknown key", http.StatusUnauthorized)
+		return
+	}
 	var img *firmwareImage
 	firmwareDone := s.phaseTimer(trace, "sync.firmware", "firmware")
 	if req.Hardware != "" {
@@ -627,7 +636,7 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		if req.Family == firmwareFamilyIDF {
 			family = firmwareFamilyIDF
 		}
-		img, _ = s.firmware.latest(req.Hardware, family, s.deviceFirmwarePin(cfg, r))
+		img, _ = s.firmware.latest(req.Hardware, family, pin)
 	}
 	firmwareDone()
 	preflightDone := s.phaseTimer(trace, "sync.preflight", "preflight")

@@ -3,6 +3,7 @@ package paperboy
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,6 +316,44 @@ func TestFirmwareOfferConditions(t *testing.T) {
 	}
 	if info := deviceInfoOf(t, s); info["firmware_status"] != fwNone {
 		t.Fatalf("no images: %v", info)
+	}
+}
+
+// TestFirmwareGateUsesCurrentBatteryReading verifies that a stored high
+// percentage does not open the update gate when the sync reports no battery.
+func TestFirmwareGateUsesCurrentBatteryReading(t *testing.T) {
+	s, dev := firmwareServer(t)
+	high := 80.0
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &high}
+	if offerOf(displayPage(t, s, dev)) == nil {
+		t.Fatal("a fresh high battery reading must allow an offer")
+	}
+	// The state keeps the last percentage, but the gate must not use it.
+	dev.req.Battery = nil
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a sync without battery must not offer an update: %v", offer)
+	}
+	// A fresh low voltage blocks as well, whatever the stored percentage says.
+	dev.req.Battery = &syncBattery{Volts: 3.5}
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("a fresh low battery reading must block the offer: %v", offer)
+	}
+}
+
+// TestSyncInvalidKeyDoesNotReadFirmware rejects an unknown key before the
+// firmware directory is scanned.
+func TestSyncInvalidKeyDoesNotReadFirmware(t *testing.T) {
+	logs := captureLog(t)
+	s, _ := firmwareServer(t)
+	rec := syncRaw(t, s, "bogus-key", `{"reason":"timer","hardware":"sticky","firmware":"0.4.0"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sync with unknown key: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(logs(), "firmware file ignored") {
+		t.Fatalf("unknown key scanned the firmware directory:\n%s", logs())
+	}
+	if !strings.Contains(logs(), "sync with unknown key") {
+		t.Fatalf("the unknown key is not logged:\n%s", logs())
 	}
 }
 

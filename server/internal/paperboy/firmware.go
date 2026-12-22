@@ -551,7 +551,14 @@ func (s *Server) settleFirmwareLocked(d *Device, st *deviceState) {
 // offerFirmwareLocked decides whether this sync carries an update offer and
 // logs the decision when it changes. cfg is the configuration snapshot the
 // caller works with; callers hold s.mu.
-func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, img *firmwareImage, volts float64, haveVolts bool, now time.Time) *firmwareOffer {
+func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, img *firmwareImage, battery *syncBattery, now time.Time) *firmwareOffer {
+	var volts float64
+	var percent *float64
+	haveVolts := battery != nil
+	if battery != nil {
+		volts = battery.Volts
+		percent = battery.Percent
+	}
 	// A pin without an image disables updates. Say so once, so a typo in the
 	// device file leaves a trace (ADR 0188).
 	if img == nil {
@@ -583,9 +590,9 @@ func (s *Server) offerFirmwareLocked(d *Device, st *deviceState, cfg *Config, im
 			break
 		}
 		return s.makeOfferLocked(d, st, img, now)
-	case !haveVolts && st.BatteryPercent == nil:
+	case !haveVolts && percent == nil:
 		reason = "battery unknown"
-	case st.BatteryLevel != batteryOK || !batteryAllowsUpdate(st.Hardware, volts, haveVolts, st.BatteryPercent):
+	case st.BatteryLevel != batteryOK || !batteryAllowsUpdate(st.Hardware, volts, haveVolts, percent):
 		reason = "battery low"
 	case st.FirmwareOffered == img.Version && st.FirmwareOfferedMD5 == img.MD5 && st.FirmwareFailures >= firmwareFailureLimit:
 		reason = "failed " + strconv.Itoa(st.FirmwareFailures) + " times"

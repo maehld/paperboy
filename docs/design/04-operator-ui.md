@@ -115,7 +115,7 @@ The *Plugin binaries* page adds every configured plugin with its resolved progra
 - *Device state*: the state of a MAC without a device file that was not seen for 30 days. Recent entries stay, because a device that registers waits for a claim ([ADR 0080](../adr/0080-device-state-per-mac.md)).
 - *History*: the versions under `state/history/` whose page, plan, device, display type or plugin is gone ([ADR 0066](../adr/0066-page-and-plan-api.md), [0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). A save and a delete keep up to ten versions per object.
 
-The page does not poll, so a preview list cannot change under the button that deletes it. An orphaned object links its versions, and *Browse versions* opens the history.
+The page does not poll, so a preview list cannot change under the button that deletes it. The delete form carries a token of the previewed list; a changed list answers a stale-preview error and deletes nothing. While the configuration is degraded, cleanup is disabled and the page shows why: pins and devices are unknown ([ADR 0047](../adr/0047-config-reload.md)). An orphaned object links its versions, and *Browse versions* opens the history.
 
 ### History
 

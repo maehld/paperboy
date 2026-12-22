@@ -55,7 +55,7 @@ A device is a file under `config/devices/<id>.yaml` ([ADR 0070](../adr/0070-devi
 |---|---|
 | `display_type` | Name of a file under `config/displays/` |
 | `protocol` | `paperboy`, the only protocol |
-| `mac` | The MAC the device registers with; one device per MAC |
+| `mac` | The MAC the device registers with; one device per MAC. An EUI-48 or EUI-64 address is valid; a 20-byte address is rejected |
 | `plan` | Name of a file under `config/plans/` |
 | `refresh` | Seconds between syncs, down to 1 |
 | `power` | Overrides the display type ([ADR 0051](../adr/0051-power-source-refresh-policy.md)) |
@@ -128,7 +128,7 @@ The register of a configured display answers 403 with a six-character code until
 
 While the manifest is unusable (a degraded start), register, sync and text poll answer 503. The firmware keeps its key and retries, so a server problem never forces a pairing ([ADR 0047](../adr/0047-config-reload.md), [0079](../adr/0079-rename-config-items.md)).
 
-**`POST /api/device/sync`** requires the bearer key and answers 401 without it; the firmware then drops its key and registers again. The body is strict:
+**`POST /api/device/sync`** requires the bearer key and answers 401 without it; the firmware then drops its key and registers again. It checks the key before it reads the firmware directory. The body is strict:
 
 | Field | Content |
 |---|---|
@@ -192,7 +192,7 @@ The charger and the power source drive three things: the refresh floor, the char
 - `power: auto` uses the report of the device and falls back to `battery`. The report is stored as `reported_power`.
 - A change of the report or of the charger state gets one `power changed` journal line instead of one per sync.
 - The battery warning uses the code profile of the hardware type ([ADR 0183](../adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). On an image plan page below 20 % it puts a message in the status bar. The message reads *Battery low – about 2 d left* (*Akku schwach – noch ca. 2 Tage*) and names the estimated runtime when the history has one ([ADR 0184](../adr/0184-the-battery-warning-names-the-remaining-runtime.md), [0196](../adr/0196-the-status-bar-carries-the-messages.md), [0202](../adr/0202-the-weak-battery-carries-a-badge.md)). Below 10 % it replaces the page with a full-screen warning that draws the Shopicons quarter icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)). `lcd2004` runs on mains and has no warning. Unknown hardware uses 3.45 V and 3.3 V. A percentage wins over voltage; old firmware without one falls back to the profile's voltage values. The hysteresis is 2 percentage points or 0.1 V, so a reading around a threshold does not make the warning flicker.
-- The firmware update gate is part of the same profile: no offer below 30 % or 3.6 V. A wrong device file cannot lower it.
+- The firmware update gate is part of the same profile: no offer below 30 % or 3.6 V. A wrong device file cannot lower it. The gate uses only the battery reading of the current sync; a stored percentage does not open it.
 - The device card reads the last charge from the charger state or the gauge current (`charge.go`). Hardware with neither (the E1001) takes the newest rise of the hourly series (`runtime.go`); the card marks that value as estimated. It estimates the runtime from the last seven days of hourly samples (`runtime.go`). The estimate follows the gauge's capacity first, then its percentage, then the voltage with a least-squares slope.
 - The device editor draws the last 30 days of hourly samples as a curve. A collapsed chart shows the daily averages of the last year. The same panel counts wakes and redraws per day, then per month for the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md)). A redraw covers image pages; a text display only counts its wakes. A charge stays in the hourly series. The runtime estimate follows the samples after the last charge.
 

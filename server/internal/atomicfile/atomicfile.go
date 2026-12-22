@@ -2,9 +2,12 @@
 package atomicfile
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 )
 
 // WriteFileIn replaces path like WriteFile and creates missing parent
@@ -17,10 +20,12 @@ func WriteFileIn(path string, data []byte, dirPerm, perm fs.FileMode) error {
 }
 
 // WriteFile replaces path with data. It writes a unique temporary file in the
-// target directory, gives it perm, and renames it over path. A reader sees the
-// old file or the new one, never a mix, and two writers cannot interleave. The
-// caller creates the directory; the name starts with a dot, so a temporary file
-// does not show up as content.
+// target directory, syncs it, gives it perm, and renames it over path. It then
+// syncs the directory where the platform supports it. A reader sees the old
+// file or the new one, never a mix, and a power loss leaves one of them rather
+// than an empty file. Two writers cannot interleave. The caller creates the
+// directory; the name starts with a dot, so a temporary file does not show up
+// as content.
 func WriteFile(path string, data []byte, perm fs.FileMode) error {
 	dir, base := filepath.Split(path)
 	if dir == "" {
@@ -45,6 +50,10 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 		f.Close()
 		return err
 	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
 	if err := f.Close(); err != nil {
 		return err
 	}
@@ -52,5 +61,23 @@ func WriteFile(path string, data []byte, perm fs.FileMode) error {
 		return err
 	}
 	cleanup = false
-	return nil
+	return syncDir(dir)
+}
+
+// syncDir flushes a directory entry change to disk. Windows does not support
+// syncing a directory handle, so the error there is ignored.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	syncErr := d.Sync()
+	closeErr := d.Close()
+	if runtime.GOOS == "windows" {
+		return closeErr
+	}
+	if syncErr != nil && !errors.Is(syncErr, syscall.EINVAL) && !errors.Is(syncErr, syscall.ENOTSUP) {
+		return syncErr
+	}
+	return closeErr
 }

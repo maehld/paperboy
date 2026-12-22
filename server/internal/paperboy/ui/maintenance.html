@@ -49,7 +49,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
       </tbody>
     </table>
     <div class="actions">
-      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="inventory"><button class="danger" type="submit">Delete {{len .Inventory.Files}} files</button></form>
+      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="inventory"><input type="hidden" name="token" value="{{.Inventory.Token}}"><button class="danger" type="submit">Delete {{len .Inventory.Files}} files</button></form>
       <a class="button" href="/ui/system/maintenance">Cancel</a>
     </div>
     {{else}}
@@ -72,7 +72,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
       </tbody>
     </table>
     <div class="actions">
-      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="devices"><button class="danger" type="submit">Delete {{len .Devices.Orphans}} device states</button></form>
+      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="devices"><input type="hidden" name="token" value="{{.Devices.Token}}"><button class="danger" type="submit">Delete {{len .Devices.Orphans}} device states</button></form>
       <a class="button" href="/ui/system/maintenance">Cancel</a>
     </div>
     {{else}}
@@ -96,7 +96,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
       </tbody>
     </table>
     <div class="actions">
-      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="backups"><button class="danger" type="submit">Delete {{len .Backups.Orphans}} directories</button></form>
+      <form method="post" action="/ui/system/maintenance/delete"><input type="hidden" name="kind" value="backups"><input type="hidden" name="token" value="{{.Backups.Token}}"><button class="danger" type="submit">Delete {{len .Backups.Orphans}} directories</button></form>
       <a class="button" href="/ui/system/maintenance">Cancel</a>
     </div>
     {{else}}
