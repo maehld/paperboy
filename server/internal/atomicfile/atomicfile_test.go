@@ -109,7 +109,9 @@ func TestWriteFileInSyncsDurableData(t *testing.T) {
 	if err := WriteFileIn(path, []byte("durable"), 0o755, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(path)
+	// Windows FlushFileBuffers requires a writable handle, so open the new
+	// file read-write before syncing it.
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
