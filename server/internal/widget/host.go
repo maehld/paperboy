@@ -549,17 +549,14 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, jobs []job, 
 	if len(missing) == 0 {
 		return
 	}
-	results, err := h.run(ctx, spec, env, missing, "request")
+	results, _ := h.run(ctx, spec, env, missing, "request")
 	var stale []cacheLog
 	for n, i := range missingIdx {
-		if err == nil && results[n].Err == nil {
+		if results[n].Err == nil {
 			out[i] = results[n]
 			continue
 		}
-		reason := err
-		if reason == nil {
-			reason = results[n].Err
-		}
+		reason := results[n].Err
 		h.mu.Lock()
 		e, ok := h.cache[missing[n].key(env)]
 		var uses int64
@@ -585,19 +582,23 @@ func (e *entry) result(stale bool) page.Result {
 }
 
 // run sends the jobs of one plugin and request header group, stores the
-// results and returns them in order. err is set when the request failed as
-// a whole.
+// results and returns them in order. A failed group marks its own widgets;
+// other groups keep their results. err names the first group error.
 func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin string) ([]page.Result, error) {
 	defer h.slot(spec.Name)()
 
+	out := make([]page.Result, len(jobs))
 	h.mu.Lock()
 	blocked := h.now().Before(h.failing[spec.Name])
 	gen := h.changes[spec.Name]
 	h.mu.Unlock()
 	if blocked {
-		return nil, errors.New("failed recently, retrying later")
+		err := errors.New("failed recently, retrying later")
+		for i := range out {
+			out[i] = page.Result{Err: err}
+		}
+		return out, err
 	}
-	out := make([]page.Result, len(jobs))
 	groups := map[string][]int{}
 	var order []string
 	for i, j := range jobs {
@@ -607,7 +608,9 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 		}
 		groups[g] = append(groups[g], i)
 	}
-	for _, g := range order {
+	var firstErr error
+	answered := false
+	for gi, g := range order {
 		idx := groups[g]
 		first := jobs[idx[0]]
 		req := plugin.Request{Version: plugin.Version, Action: first.action, Language: env.Language,
@@ -625,12 +628,35 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 		start := time.Now()
 		msg, err := h.call(ctx, spec, req)
 		if err == nil && first.action != plugin.ActionValues && len(msg.Widgets) != len(idx) {
-			err = fmt.Errorf("%d results for %d widgets", len(msg.Widgets), len(idx))
+			err = classify(fmt.Errorf("%d results for %d widgets", len(msg.Widgets), len(idx)), errPlugin)
 		}
 		if err != nil {
-			h.fail(spec.Name, err)
-			return nil, err
+			if isPluginFailure(err) || ctx.Err() != nil {
+				if isPluginFailure(err) {
+					h.fail(spec.Name, err)
+				}
+				for _, rest := range order[gi:] {
+					for _, i := range groups[rest] {
+						out[i] = page.Result{Err: err}
+					}
+				}
+				if firstErr == nil {
+					firstErr = err
+				}
+				break
+			}
+			if errors.Is(err, errPlugin) {
+				answered = true
+			}
+			for _, i := range idx {
+				out[i] = page.Result{Err: err}
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
+		answered = true
 		maxAge := DefaultMaxAge
 		if msg.MaxAge > 0 {
 			maxAge = time.Duration(msg.MaxAge) * time.Second
@@ -666,8 +692,10 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, jobs []job, origin s
 		}
 		slog.Debug("plugin answered", "plugin", spec.Name, "widgets", len(idx), "took", time.Since(start))
 	}
-	h.recover(spec.Name)
-	return out, nil
+	if answered {
+		h.recover(spec.Name)
+	}
+	return out, firstErr
 }
 
 func cmp(a, b error) error {
@@ -809,6 +837,9 @@ func (h *Host) Describe(ctx context.Context, name string) (*plugin.Description, 
 	defer h.slot(name)()
 	msg, err := h.call(ctx, spec, plugin.Request{Version: plugin.Version, Action: plugin.ActionDescribe, Now: h.now()})
 	if err != nil {
+		if isPluginFailure(err) {
+			h.fail(name, err)
+		}
 		return nil, err
 	}
 	if msg.Description == nil {
@@ -820,6 +851,7 @@ func (h *Host) Describe(ctx context.Context, name string) (*plugin.Description, 
 		h.versionMismatch(name, spec.Version, reported)
 	}
 	h.checkBlobs(spec, msg.Description.Blobs)
+	h.recover(name)
 	return msg.Description, nil
 }
 

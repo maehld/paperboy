@@ -124,8 +124,15 @@ func fakePlugin(mode string) {
 			enc.Encode(plugin.Message{ID: req.ID, Version: version, Description: &d})
 			continue
 		}
+		if mode == "gate" {
+			fakeGate()
+		}
 		appendFile(os.Getenv("FAKE_COUNT"))
-		if mode == "values" && req.Action == plugin.ActionValues {
+		if (mode == "values" || mode == "rejectargs") && req.Action == plugin.ActionValues {
+			if mode == "rejectargs" && req.ValueArgs["bad"] == true {
+				enc.Encode(plugin.Message{ID: req.ID, Version: version, Error: "invalid arguments"})
+				continue
+			}
 			msg := plugin.Message{ID: req.ID, Version: version, MaxAge: maxAge(), Values: map[string]plugin.Value{}}
 			for _, name := range req.Values {
 				switch name {
@@ -991,6 +998,86 @@ func TestHostStaysResponsiveWhileAPluginConfigures(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("fetch did not finish after configure")
+	}
+}
+
+// TestHostKeepsPartialGroupResults checks that a plugin-reported error for one
+// argument set marks only that group and does not pause the plugin (issue #849).
+func TestHostKeepsPartialGroupResults(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("rejectargs"))
+	b := page.ValueBatch{Values: []page.ValueRequest{
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": false, "n": 1}},
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": true, "n": 2}},
+		{Plugin: "fake", Name: "echo", Args: map[string]any{"bad": false, "n": 3}},
+	}}
+	out := h.FetchValues(context.Background(), b)
+	if len(out) != 3 {
+		t.Fatalf("results: %+v", out)
+	}
+	if out[0].Err != nil || out[0].Value == nil || *out[0].Value.Text != "map[bad:false n:1]" {
+		t.Fatalf("first group lost its result: %+v", out[0])
+	}
+	if out[1].Err == nil || !strings.Contains(out[1].Err.Error(), "invalid arguments") {
+		t.Fatalf("second group: %+v", out[1])
+	}
+	if out[2].Err != nil || out[2].Value == nil || *out[2].Value.Text != "map[bad:false n:3]" {
+		t.Fatalf("third group lost its result: %+v", out[2])
+	}
+	h.mu.Lock()
+	_, failing := h.failing["fake"]
+	h.mu.Unlock()
+	if failing {
+		t.Fatal("a plugin-reported error paused the plugin")
+	}
+	if out := h.FetchValues(context.Background(), page.ValueBatch{Values: []page.ValueRequest{{Plugin: "fake", Name: "a"}}}); out[0].Err != nil {
+		t.Fatalf("the plugin was paused: %+v", out[0])
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
+	}
+}
+
+// TestHostClientCancelDoesNotPausePlugin checks that a canceled request does
+// not pause or restart the plugin process (issue #849).
+func TestHostClientCancelDoesNotPausePlugin(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	specs := f.spec("gate")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_GATE_READY"], spec.Env["FAKE_GATE_RELEASE"] = ready, release
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(ctx, batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "the request to reach the plugin")
+	cancel()
+	select {
+	case out := <-done:
+		if out[0].Err == nil {
+			t.Fatalf("a canceled request must fail: %+v", out[0])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled fetch did not return")
+	}
+	h.mu.Lock()
+	_, failing := h.failing["fake"]
+	h.mu.Unlock()
+	if failing {
+		t.Fatal("a client cancel paused the plugin")
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))); out[0].Err != nil {
+		t.Fatalf("fetch after the cancel: %+v", out[0])
+	}
+	if n := runs(f.starts); n != 1 {
+		t.Fatalf("plugin started %d times, want 1", n)
 	}
 }
 
