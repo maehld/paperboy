@@ -1307,6 +1307,7 @@ func (p *Plan) ModeAt(now time.Time) RefreshMode {
 // triggerPage is active: the pages in the rotation, plus the trigger page at
 // its declared place. An empty triggerPage gives the plain rotation.
 func (p *Plan) Effective(triggerPage string, at time.Time) []string {
+	at = at.In(p.zone())
 	out := make([]string, 0, len(p.Pages))
 	for _, pg := range p.Pages {
 		if !p.inRotation(pg, at) && pg.Name != triggerPage {
@@ -1320,6 +1321,7 @@ func (p *Plan) Effective(triggerPage string, at time.Time) []string {
 // InRotation reports whether a page of the plan belongs to the rotation at the
 // moment. A page the plan does not name is never in it.
 func (p *Plan) InRotation(name string, at time.Time) bool {
+	at = at.In(p.zone())
 	for _, pg := range p.Pages {
 		if pg.Name == name {
 			return p.inRotation(pg, at)
@@ -1364,6 +1366,7 @@ func (p *Plan) Interval(now time.Time) time.Duration {
 // show under on_refresh: first at a moment, because that page depends on the
 // display type; nil leaves it out. 0 means no edge exists within eight days.
 func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.Time) string) time.Duration {
+	now = now.In(p.zone())
 	baseFirst := ""
 	if first != nil {
 		baseFirst = first(now)
@@ -1381,6 +1384,7 @@ func (p *Plan) UntilNextChange(now time.Time, shown string, first func(at time.T
 // page cursor, so it names every such change. 0 means no edge exists within
 // eight days.
 func (p *Plan) NextChange(now time.Time) time.Duration {
+	now = now.In(p.zone())
 	before := p.Effective("", now)
 	return p.nextEdge(now, func(at time.Time) bool {
 		return !slices.Equal(before, p.Effective("", at))
