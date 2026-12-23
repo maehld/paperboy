@@ -124,17 +124,18 @@ func (m *myskoda) carName() string {
 }
 
 // remainingDuration is the time until the battery is full, from the API's
-// minutes or the moment it says the charge ends.
+// minutes or the moment it says the charge ends. It answers only while the
+// car charges and ignores a moment in the past.
 func (m *myskoda) remainingDuration() (time.Duration, bool) {
-	c := m.cur.Charging
-	if c == nil || c.Status == nil {
+	if !m.chargingInProgress() {
 		return 0, false
 	}
+	c := m.cur.Charging
 	if c.Status.RemainingMin != nil && *c.Status.RemainingMin > 0 {
 		return time.Duration(*c.Status.RemainingMin) * time.Minute, true
 	}
-	if t, ok := m.time(c.Status.FullyChargedAt); ok {
-		return max(t.Sub(m.req.Now), 0), true
+	if t, ok := m.time(c.Status.FullyChargedAt); ok && t.After(m.req.Now) {
+		return t.Sub(m.req.Now), true
 	}
 	return 0, false
 }

@@ -1012,12 +1012,20 @@ func (m *myskoda) power() (float64, bool) {
 	return 0, false
 }
 
-// remaining returns the time until the battery is full as a short text.
-func (m *myskoda) remaining() string {
+// chargingInProgress reports whether the car is charging right now. Other
+// states can still carry a stale remaining time or time of full charge.
+func (m *myskoda) chargingInProgress() bool {
 	c := m.cur.Charging
-	if c == nil || c.Status == nil {
+	return c != nil && c.Status != nil && c.Status.State != nil && *c.Status.State == "CHARGING"
+}
+
+// remaining returns the time until the battery is full as a short text while
+// the car charges.
+func (m *myskoda) remaining() string {
+	if !m.chargingInProgress() {
 		return ""
 	}
+	c := m.cur.Charging
 	if c.Status.RemainingMin != nil && *c.Status.RemainingMin > 0 {
 		min := *c.Status.RemainingMin
 		if min < 60 {
@@ -1025,7 +1033,7 @@ func (m *myskoda) remaining() string {
 		}
 		return fmt.Sprintf("%d h %02d", min/60, min%60)
 	}
-	if t, ok := m.time(c.Status.FullyChargedAt); ok {
+	if t, ok := m.time(c.Status.FullyChargedAt); ok && t.After(m.req.Now) {
 		return m.t("voll ", "full ") + t.Format("15:04")
 	}
 	return ""
