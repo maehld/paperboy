@@ -372,6 +372,37 @@ func TestUnknownEnumsAreShownAsTheyAre(t *testing.T) {
 	}
 }
 
+func TestRemainingOnlyWhileCharging(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	for _, state := range []string{"CONNECT_CABLE", "READY_FOR_CHARGING", "CONSERVING", "CHARGING_INTERRUPTED", "DISCHARGING"} {
+		s := state
+		m.cur.Charging.Status.State = &s
+		if got := m.remaining(); got != "" {
+			t.Errorf("%s: remaining = %q, want empty", state, got)
+		}
+		if d, ok := m.remainingDuration(); ok {
+			t.Errorf("%s: remainingDuration = %s, want none", state, d)
+		}
+	}
+	m.cur.Charging.Status.RemainingMin = nil
+	m.cur.Charging.Status.FullyChargedAt = "2026-11-08T09:00:00Z"
+	state := "CHARGING"
+	m.cur.Charging.Status.State = &state
+	if got := m.remaining(); got != "" {
+		t.Errorf("past full time: remaining = %q, want empty", got)
+	}
+	if d, ok := m.remainingDuration(); ok {
+		t.Errorf("past full time: remainingDuration = %s, want none", d)
+	}
+	m.cur.Charging.Status.FullyChargedAt = "2026-11-08T10:35:00Z"
+	if got := m.remaining(); got != "voll 10:35" {
+		t.Errorf("future full time: remaining = %q", got)
+	}
+	if d, ok := m.remainingDuration(); !ok || d != 35*time.Minute {
+		t.Errorf("future full time: remainingDuration = %s, %v", d, ok)
+	}
+}
+
 func TestMissingParts(t *testing.T) {
 	m := testPlugin(t, "partial.json")
 	if _, ok := m.soc(); ok {
