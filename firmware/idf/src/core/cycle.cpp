@@ -109,6 +109,14 @@ std::atomic<bool> g_input_enabled {false};
 std::atomic<bool> g_pending_button {false};
 std::atomic<bool> g_pending_touch {false};
 [[maybe_unused]] TaskHandle_t g_input_task = nullptr;
+#if !PAPERBOY_SELFTEST && !BOARD_TEXT_DISPLAY
+// Early Wi-Fi reconnect that overlaps the panel initialisation. The task only
+// runs when provisioning is complete and the main task joins it before the
+// sync loop.
+Provision g_preconnect_prov;
+std::atomic<bool> g_preconnect_done {false};
+bool g_preconnect_started = false;
+#endif
 uint32_t g_setup_fast_start = 0;
 uint32_t g_power_on_deadline_ms = 0;
 uint32_t g_last_local_activity_ms = 0;
@@ -304,6 +312,15 @@ uint32_t setup_fast_left_ms() {
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
+
+#if !PAPERBOY_SELFTEST && !BOARD_TEXT_DISPLAY
+[[maybe_unused]] void wifi_preconnect_task(void *) {
+  net_init();
+  net_connect(g_preconnect_prov, true, 5000);
+  g_preconnect_done.store(true);
+  vTaskDelete(nullptr);
+}
+#endif
 
 bool poll_inputs(bool allow_events) {
   bool queued = false;
@@ -1538,6 +1555,12 @@ void app_run() {
     touch_set_enabled(enable_inputs);
     g_input_enabled.store(enable_inputs);
     xTaskCreate(input_task, "input", 6144, nullptr, 5, &g_input_task);
+    if (enable_inputs) {
+      g_preconnect_prov = p;
+      g_preconnect_done.store(false);
+      g_preconnect_started =
+          xTaskCreate(wifi_preconnect_task, "wifi", 6144, nullptr, 4, nullptr) == pdPASS;
+    }
   }
 #endif
   pb_time_part("boot-start", boot_start);
@@ -1569,6 +1592,11 @@ void app_run() {
   touch_init();
   pb_time_part("boot-touch", touch_start);
   const uint32_t net_start = pb_millis();
+  if (g_preconnect_started) {
+    while (!g_preconnect_done.load()) {
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
+  }
   net_init();
   pb_time_part("boot-net", net_start);
 
