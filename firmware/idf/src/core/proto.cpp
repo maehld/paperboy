@@ -476,6 +476,18 @@ void pb_time(const char *step) {
   s_time_last = now;
 }
 
+// A part line reports the same absolute time and its own duration, without
+// moving the boundary between the top-level timing lines.
+void pb_time_part(const char *step, uint32_t start_ms) {
+  PbLock lock;
+  const uint32_t now = pb_millis();
+  const uint32_t elapsed = now - start_ms;
+  std::string msg = str_sprintf("timing %s: %lu ms (+%lu)", step, static_cast<unsigned long>(now),
+                                static_cast<unsigned long>(elapsed));
+  ESP_LOGI(TAG, "%s", msg.c_str());
+  pb_log("info", msg);
+}
+
 std::vector<PbLogEntry> pb_log_entries() {
   PbLock lock;
   std::vector<PbLogEntry> out;

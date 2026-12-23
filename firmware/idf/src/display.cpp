@@ -749,9 +749,11 @@ bool display_init() {
   if (panel_has_settings()) {
     panel_apply_settings(panel_settings_load());
   }
+  const uint32_t panel_start = pb_millis();
   if (!panel_init()) {
     return false;
   }
+  pb_time_part("boot-panel", panel_start);
   g_panel_ready = true;
   if (g_temperature_valid) {
     panel_set_temperature(g_temperature_c);

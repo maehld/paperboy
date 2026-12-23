@@ -910,8 +910,10 @@ int do_sync_attempts(const std::string &base) {
     g_buffer_valid = false;
     size_t len = 0;
     int status = 0;
+    const uint32_t download_start = pb_millis();
     const ImageResult ir = net_download_image(base, g_image_path, provision_get().key, g_download_buf,
                                               DOWNLOAD_BUF_SIZE, len, status);
+    pb_time_part("image-download", download_start);
     if (ir != ImageResult::Ok) {
       if (ir == ImageResult::TooLarge) {
         pb_note_for_next_wake("page not paintable: " + g_image_path);
@@ -922,7 +924,9 @@ int do_sync_attempts(const std::string &base) {
       }
       return CycleOutcome::SleepNow;
     }
+    const uint32_t decode_start = pb_millis();
     const DecodeResult decode = display_decode_qoi_overlay(g_download_buf, len, total_rotation);
+    pb_time_part("image-decode", decode_start);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
@@ -953,8 +957,10 @@ int do_sync_attempts(const std::string &base) {
     g_buffer_valid = false;
     size_t len = 0;
     int status = 0;
+    const uint32_t download_start = pb_millis();
     const ImageResult ir =
         net_download_image(base, g_image_path, provision_get().key, g_download_buf, DOWNLOAD_BUF_SIZE, len, status);
+    pb_time_part("image-download", download_start);
     if (ir != ImageResult::Ok) {
       if (ir == ImageResult::TooLarge) {
         pb_note_for_next_wake("page not paintable: " + g_image_path);
@@ -965,7 +971,9 @@ int do_sync_attempts(const std::string &base) {
       }
       return CycleOutcome::SleepNow;
     }
+    const uint32_t decode_start = pb_millis();
     const DecodeResult decode = display_decode_qoi(g_download_buf, len, total_rotation);
+    pb_time_part("image-decode", decode_start);
     if (decode == DecodeResult::NotQoi) {
       pb_note_for_next_wake("page not paintable: " + g_image_path);
       ESP_LOGE(TAG, "page is not a complete QOI image");
@@ -1517,6 +1525,7 @@ void app_run_text(bool display_ok) {
 }  // namespace
 
 void app_run() {
+  const uint32_t boot_start = pb_millis();
   pb_init();
   provision_init();
 #if !PAPERBOY_SELFTEST && !BOARD_TEXT_DISPLAY
@@ -1531,8 +1540,13 @@ void app_run() {
     xTaskCreate(input_task, "input", 6144, nullptr, 5, &g_input_task);
   }
 #endif
+  pb_time_part("boot-start", boot_start);
+  const uint32_t display_start = pb_millis();
   const bool display_ok = display_init();
+  pb_time_part("boot-display", display_start);
+  const uint32_t sensors_start = pb_millis();
   sensors_init();
+  pb_time_part("boot-sensors", sensors_start);
 
 #if PAPERBOY_SELFTEST
   // Selftest env: no networking, no provisioning; paint color bars and the
@@ -1551,12 +1565,18 @@ void app_run() {
 #elif BOARD_TEXT_DISPLAY
   app_run_text(display_ok);
 #else
+  const uint32_t touch_start = pb_millis();
   touch_init();
+  pb_time_part("boot-touch", touch_start);
+  const uint32_t net_start = pb_millis();
   net_init();
+  pb_time_part("boot-net", net_start);
 
   const bool healthy = display_ok && pb_nvs_ok();
+  const uint32_t ota_start = pb_millis();
   ota_boot_check(healthy, PAPERBOY_FW_VERSION);
   pb_note_boot();
+  pb_time_part("boot-ota", ota_start);
   pb_time("boot");
 
   if (pb_crash_loop_active()) {

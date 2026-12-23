@@ -111,6 +111,7 @@ bool pb_clock_ready(const std::string &base);
 void pb_log(const std::string &level, const std::string &message);
 void pb_note_for_next_wake(const std::string &message);
 void pb_time(const char *step);
+void pb_time_part(const char *step, uint32_t start_ms);
 std::vector<PbLogEntry> pb_log_entries();  // newest first
 
 // Input events.
