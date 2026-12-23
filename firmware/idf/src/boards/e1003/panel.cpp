@@ -76,10 +76,12 @@ uint32_t g_img_buf_addr = 0;
 
 void cs(int level) { gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), level); }
 
-// Cut both panel rails and leave CS high. Used for failures after power-up and
-// before deep sleep.
+// Cut both panel rails and drive CS and reset low. Used for failures after
+// power-up and before deep sleep, so the controller does not stay powered
+// through its input ESD diodes.
 void cut_panel_power() {
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 0);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 0);
   g_ready = false;
@@ -577,9 +579,9 @@ bool panel_init() {
     ESP_LOGE(TAG, "IT8951 busy pin config failed");
     return false;
   }
-  // Safe off state: CS and reset high, both panel rails off until SPI is up.
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
+  // Safe off state: CS, reset and both panel rails low until SPI is up.
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 0);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 0);
 

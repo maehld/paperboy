@@ -55,8 +55,9 @@ measurements that led to this firmware family.
 | `src/boards/e1001/panel.cpp` | UC8179 gray4 and full/partial mono panel backend |
 | `src/boards/e1001/touch.cpp` | No-op touch stubs because the E1001 has no touch controller |
 | `src/boards/e1001/sensors.cpp` | ADC battery voltage with the E10xx curve and SHT4x |
+| `sdkconfig.defaults` | Shared ESP32-S3 SDK config: 32 MB flash, octal PSRAM, 240 MHz, OTA rollback and TLS CA bundle |
 | `sdkconfig.e1001.defaults` | E1001 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the SHT4x |
-| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 |
+| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0; performance optimisation, 64 KB data cache with 64-byte lines and 32 KB instruction cache |
 | `src/boards/e1003/board_config.h` | E1003 pins, geometry, hardware name and compiled rotation |
 | `src/boards/e1003/board.cpp` | Panel rails, buttons, EXT1 wake, buzzer, green LED and deep-sleep holds |
 | `src/boards/e1003/panel.cpp` | IT8951 16-level GC16 full and partial panel backend |
@@ -395,12 +396,15 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
   gap. Green LED: GPIO16, active low, 150 ms on / 100 ms off / 150 ms on blink.
 - Auxiliary rails: PDM microphone GPIO38 and microSD slot power gate GPIO39,
   held low while awake and in deep sleep.
-- Deep sleep: GPIO11, 21, 38, 39, 40 (battery divider), 45 (buzzer) and 48
-  (touch reset) are driven low and held; I²C pins 19/20 are disabled; the LED
-  is left off; RTC peripherals stay on for EXT1 button wake with timer wake.
-  With touch wake enabled, GPIO48 is left to its external pull-up instead of
-  being driven and held low, and INT GPIO2 joins EXT1. This matches
-  `e1003.yaml` and still needs a current and wake verification on hardware.
+- Deep sleep: GPIO10 (panel CS) and GPIO12 (panel reset) are driven low and
+  held together with GPIO11, 21, 38, 39, 40 (battery divider) and 45 (buzzer).
+  GPIO48 (touch reset) joins them when touch wake is off. I²C pins 19/20 are
+  disabled; the LED is left off; RTC peripherals stay on for EXT1 button wake
+  with timer wake. With touch wake enabled, GPIO48 is left to its external
+  pull-up instead of being driven and held low, and INT GPIO2 joins EXT1.
+  The panel controller and rails stay off while asleep, matching the off
+  window of the panel driver. This still needs a current and wake verification
+  on hardware.
 
 ### LCD2004
 
