@@ -167,6 +167,7 @@ absolute values of the audit and their class.
 | Trend minimum line and bar (1 and 2 px) | deliberate token | A thinner line or bar would vanish. The bar keeps two pixels so a rise still reads. |
 | `plot.Dy()/80` mark dot | panel-relative | The dot grows with the plot height. |
 | Meter minimum (4 × 3 px), missing slash minimum (2 px) | deliberate token | A meter below 4 × 3 px has no wall. The slash keeps two pixels so it reads. |
+| Meter target tick (wall + 1 px thick, wall + 2 px overhang) | deliberate token | A thinner tick would hide in the wall. The overhang shows it outside the outline. |
 | Arrow stroke minimum (2 px) | deliberate token | A thinner stroke would vanish at a small arrow size. |
 | One-pixel cell and row floor (1 px) | deliberate token | A zero-width cell or row has no drawing. `FitRows` returns zero rows; the drawing components return false. |
 | `Graphic.Border` minimum (1 px) | deliberate token | The graphic scale sets the stroke width. A stroke never vanishes. |
@@ -234,7 +235,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 | `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |
-| `DrawMeter` | An outlined fraction bar; a missing reading gets a slash |
+| `DrawMeter` | An outlined fraction bar with an optional target tick; a missing reading gets a slash |
 | `DrawProgressRing` | A circular fraction gauge with the value and its unit inside; a light track behind the progress, a thin outline on one bit |
 | `Arrow` | A trend arrow for up, flat or down, with `1` up and `-1` down; strength 2 draws a pair |
 | `Muted` | Secondary ink: dark gray on four or more levels, black on one bit |
@@ -243,6 +244,11 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 A component draws into an `image.Rectangle` and returns whether it drew. It
 does not import `sdk/plugin`, so it knows no widget request, no language and
 no unit. The plugin formats the strings and passes them in.
+
+`Meter` carries a fraction, an optional fill, the missing flag and an optional
+target fraction. `DrawMeter` draws the outline at the given rule width and
+fills the fraction. A target between zero and one draws a tick across both
+edges. The tick stays above and below the outline.
 
 `Values` takes an ordered list of values, each with a label, a formatted value
 and a text flag. A number uses the `Title` role and a text value the `Detail`
@@ -289,7 +295,8 @@ the same dot with `DrawMark`.
 ## Which plugins use it
 
 [`evcc`](../plugins/evcc.md) uses `Tiles` for its site widget, `Values` for
-its value lists and the graphic scale for its flow diagram.
+its value lists, `DrawMeter` for its loadpoint bar and the graphic scale for
+its flow diagram.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
 [`weather`](../plugins/weather.md) uses `DrawHero`, `DrawTrend` and `Values`.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring

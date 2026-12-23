@@ -8,11 +8,14 @@ import (
 )
 
 // Meter is an outlined bar that shows a fraction from 0 to 1. Missing marks a
-// bar without a reading with a slash, so it does not read as empty.
+// bar without a reading with a slash, so it does not read as empty. Target is
+// an optional target fraction between zero and one and draws a tick across the
+// outline.
 type Meter struct {
 	Fraction float64
 	Fill     string // solid (default), shade or hatch
 	Missing  bool
+	Target   float64
 }
 
 // DrawMeter draws the meter into r. It returns false when r has no room.
@@ -42,6 +45,12 @@ func DrawMeter(dst *image.Paletted, r image.Rectangle, m Meter, rule int) bool {
 			fill = "solid"
 		}
 		render.Fill(dst, image.Rect(inner.Min.X, inner.Min.Y, inner.Min.X+width, inner.Max.Y), fill)
+	}
+	if m.Target > 0 && m.Target < 1 {
+		x := inner.Min.X + int(math.Round(float64(inner.Dx())*m.Target))
+		tick := t + 1
+		overhang := t + 2
+		render.VLine(dst, x-tick/2, r.Min.Y-overhang, r.Max.Y+overhang, tick)
 	}
 	return true
 }

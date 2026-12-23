@@ -77,13 +77,13 @@ plugins:
 
 All widgets are for image displays; the values below give a text page the same data.
 
-- `battery`: state of charge as a large number with a bar, range, charging state and power, remaining time or time of full charge, target state of charge, and the capture time. Args: `range` (default `true`).
+- `battery`: state of charge as a large number with a bar and target marker. It shows range, charging state and power, remaining time or time of full charge, target state of charge, and capture time. Args: `range` (default `true`).
 - `charging`: charging state and power, state of charge against the target, remaining time, the current charging profile with its next charging time, capture time. Args: `profile` (default `true`).
 - `profiles`: the saved charging profiles with target state of charge and their preferred charging times and timers. The current profile is marked with `*`. Args: `max` (default 2, 1 to 5).
 - `location`: the formatted address, the coordinates, `PARKED` or `IN_MOTION` and the capture time. Args: `coords` (default `true`).
 - `climate`: air conditioning state and target temperature, the expected time to reach it, window heating, auxiliary heating and active ventilation when they run, capture time.
 - `card`: the vehicle render image dithered onto the display's gray levels (Floyd–Steinberg, like the Pokédex card) with the vehicle name and a state line (state of charge, range, charging state). Args: `name` (default `true`), `state` (default `true`). Image only.
-- `car`: a compact overview for small cells: name, optional license plate, state of charge and range, charging state, lock state, odometer, and a state-of-charge bar. Args: `plate` (default `false`).
+- `car`: a compact overview for small cells. It shows the name, optional license plate, state of charge and range, charging state, lock state and odometer. A state-of-charge bar with target marker closes the cell. Args: `plate` (default `false`).
 
 A short cell keeps the battery value, the meter and the charging state. The facts drop from the bottom, and the power leaves its line before the state loses its room. The battery label drops before the meter leaves the cell. The location keeps room for the coordinates; the address ellipsizes and the capture time drops. The remaining time and the time of full charge appear only while the car charges.
 

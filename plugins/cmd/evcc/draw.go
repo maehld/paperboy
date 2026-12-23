@@ -193,24 +193,16 @@ func (e *evcc) drawLoadpoint(w plugin.WidgetRequest, lp *loadpoint, img *image.P
 	barTop := y + int(title*0.6)
 	barH := max(int(h*0.22), int(e.req.TextPx(w)*0.3), 4)
 	bar := image.Rect(b.Min.X, barTop, b.Max.X, barTop+barH)
-	wall := loadpointWall(w.Layout.RulePx)
-	render.HLine(img, bar.Min.X, bar.Min.Y, bar.Max.X, wall)
-	render.HLine(img, bar.Min.X, bar.Max.Y-wall, bar.Max.X, wall)
-	render.VLine(img, bar.Min.X, bar.Min.Y, bar.Max.Y, wall)
-	render.VLine(img, bar.Max.X-wall, bar.Min.Y, bar.Max.Y, wall)
-	inner := bar.Inset(2 * wall)
 	soc := math.Max(0, math.Min(100, lp.VehicleSoC))
-	fill := inner
-	fill.Max.X = inner.Min.X + int(float64(inner.Dx())*soc/100)
 	style := "shade"
 	if lp.Charging {
 		style = "solid"
 	}
-	render.Fill(img, fill, style)
-	if lim := lp.EffectiveLimitSoC; lim > 0 && lim < 100 {
-		x := inner.Min.X + int(float64(inner.Dx())*lim/100)
-		render.VLine(img, x-1, bar.Min.Y-4, bar.Max.Y+4, 3)
-	}
+	design.DrawMeter(img, bar, design.Meter{
+		Fraction: soc / 100,
+		Fill:     style,
+		Target:   lp.EffectiveLimitSoC / 100,
+	}, loadpointWall(w.Layout.RulePx))
 	socText := e.num(soc, 0) + " %"
 	if lp.VehicleRange > 0 {
 		socText += " · " + e.num(lp.VehicleRange, 0) + " km"
