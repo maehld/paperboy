@@ -219,7 +219,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.13` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.14` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -591,7 +591,9 @@ URL change.
    the five-second timeout (capped at 60 s) and queued as a button event with
    `hold_ms`. All three buttons are also polled while awake (20 ms polling
    task), including during sync, download and panel refresh.
-3. **Wi-Fi** — station connect from NVS. After a successful connect the
+3. **Wi-Fi** — station connect from NVS. With complete provisioning the
+   image firmware starts the Wi-Fi reconnect in a task during the panel
+   initialisation, and joins it before the sync. After a successful connect the
    firmware stores BSSID and channel in RTC memory. Next wake it tries a fast
    reconnect (6 s). It then falls back to a scan within the 15 s cycle budget.
    For `https://` URLs SNTP (`pool.ntp.org`, `time.cloudflare.com`) provides the
@@ -696,8 +698,11 @@ timing paint: 5580 ms (+2200)
 
 A part line reports the same absolute time and its own duration in
 parentheses. It does not move the boundary of the next phase line, and
-`boot-panel` nests inside `boot-display`. A button emits `timing button: ...`,
-and an unchanged page emits `timing unchanged: ...`.
+`boot-panel` nests inside `boot-display`. On image boards `boot-net` includes
+the join wait for the parallel Wi-Fi reconnect. When the reconnect finished
+during panel init, `timing wifi` covers only the check and clock work. A
+button emits `timing button: ...`, and an unchanged page emits `timing
+unchanged: ...`.
 
 ### Text cycle (LCD2004)
 
