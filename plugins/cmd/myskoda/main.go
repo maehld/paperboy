@@ -402,7 +402,7 @@ func (m *myskoda) Describe() plugin.Description {
 				Args: map[string]plugin.Arg{
 					"plate": {Type: "bool", Default: false, Description: "show the license plate"},
 					"image": {Type: "bool", Default: false, Description: "show the vehicle image"},
-					"eta":   {Type: "string", Default: "finish", Description: "finish (fertig um), remaining (noch) or none", Enum: []any{"finish", "remaining", "none"}},
+					"eta":   {Type: "string", Default: "finish", Description: "time shown while charging: finish, remaining or none", Enum: []any{"finish", "remaining", "none"}},
 				}},
 		},
 	}
