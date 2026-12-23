@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-24
-- Builds on: [ADR 0049](0049-plugin-widgets.md) (plugin widgets), [ADR 0110](0110-pages-serve-their-kind-and-name-variants.md) (page kinds and variants), [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels)
+- Builds on: [ADR 0049](0049-plugin-widgets.md) (plugin widgets), [ADR 0110](0110-pages-serve-their-kind-and-name-variants.md) (page kinds and variants), [ADR 0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) (instance migration and snapshots), [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels)
 - Answers: issue #938
 - Supersedes: [ADR 0128](0128-a-default-grid-per-display-type.md) (a default grid per display type); the box move and resize interaction of [ADR 0085](0085-moving-and-resizing-widgets.md)
 - Amends: [ADR 0049](0049-plugin-widgets.md) (image page model and widget size hints), [ADR 0110](0110-pages-serve-their-kind-and-name-variants.md) (layout keys of pages and variants)
@@ -100,20 +100,34 @@ A ratio split does not fit a character grid, so text pages keep their model.
    `layout`.
 
 9. **Format 6 replaces the grid on image pages.** The manifest format rises to
-   6. The loader rejects format 5 with a hint to run
-   `paperboy migrate -instance <dir>`. The migration converts image page files
-   and their variants:
+   6. A new image page starts with a single pane, independent of the display
+   shape. The migration converts image page files and their variants:
 
    - An image display type loses its `grid` key.
    - A grid tiling converts to a split tree when a full horizontal or vertical
      line separates its cells recursively. Empty grid area becomes
      `paperboy/blank` leaves. The conversion snaps split ratios to hundredths.
    - A tiling without such a separating line cannot become a split tree. The
-     migration names each such page and stops before it changes the instance.
-     The operator converts those pages by hand and runs the migration again.
+     migration lists each such page and stops before it changes the instance.
+     The operator converts those pages by hand and repeats the migration.
 
-   A new image page starts with a single pane, independent of the display
-   shape.
+10. **The operator migrates from the operator UI.** Paperboy starts a supported
+    older instance in migration mode instead of refusing to start. Migration
+    mode serves only the migration page and its assets. Device routes answer
+    `503`. Plugins and background loops do not start. The migration page uses
+    the UI password and host checks of the old manifest.
+
+    The page shows the dry-run report before it writes anything. The report
+    names changed display types and pages, notes, and pages that need manual
+    conversion. A confirm button then runs the same migration as
+    `paperboy migrate`. It snapshots `config/` under `state/migrations/v5-<stamp>/`,
+    converts a staged tree, validates it and swaps it in. A failed run leaves
+    the instance unchanged and shows the error and snapshot path.
+
+    On success the server loads the new configuration and returns to normal
+    operation without a restart. The migration page then leads to the
+    dashboard. A half-finished swap keeps the migration marker and refuses a
+    normal start, as today. The CLI command stays for recovery and automation.
 
 ## Alternatives
 
@@ -135,6 +149,11 @@ A ratio split does not fit a character grid, so text pages keep their model.
 - **Keep the widget `sizes` as palette hints.** Rejected: it keeps the retired
   6 × 8 reference grid in the plugin protocol. Pixel minimums and `ErrTooSmall`
   give accurate fit checks for arbitrary pane sizes.
+- **Keep the CLI migration as the only path.** Rejected: the operator wants the
+  migration in the operator UI. The CLI remains for recovery and automation.
+- **Give each page its own version and migrate on open.** Rejected: devices
+  render pages without opening them. Both layout models would stay alive, and
+  migration on read would write files during a device sync.
 
 ## Consequences
 
@@ -153,7 +172,12 @@ A ratio split does not fit a character grid, so text pages keep their model.
   the built-in plugin. It costs no external plugin process.
 - A third becomes `0.33` or `0.67`. The border moves by less than 0.34 % of the
   pane compared with an exact third.
-- Format 6 is a breaking instance change. The migration handles slicing
-  layouts with gaps. An operator must convert non-slicing layouts by hand.
+- Format 6 is a breaking instance change. The migration UI handles slicing
+  layouts with gaps. An operator must convert non-slicing layouts such as a
+  pinwheel to another page layout by hand.
+- During migration the device API answers 503. Devices keep their current
+  screen until the migration finishes and their next sync succeeds.
+- The migration needs a writeable `config/`. A read-only instance shows the
+  report but cannot confirm the migration.
 - The editor replaces box move and resize handles with split handles and a
   divider drag. The page preview and virtual display draw from the same tree.
