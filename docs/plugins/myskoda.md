@@ -1,6 +1,6 @@
 # myskoda plugin
 
-Shows the state of a Škoda with a connected-vehicle subscription over the [MyŠkoda Public API](https://public.api.connect.skoda-auto.cz/docs). The plugin reads the vehicle in the background, keeps the last answer in memory and sends a change event when a shown value moves.
+Shows the state of a Škoda with a connected-vehicle subscription. It uses the [MyŠkoda Public API](https://public.api.connect.skoda-auto.cz/docs) or, for a shared vehicle, the unofficial account API of the MyŠkoda app ([ADR 0256](../adr/0256-a-myskoda-account-login-for-shared-vehicles.md)). The plugin reads the vehicle in the background, keeps the last answer in memory and sends a change event when a shown value moves.
 
 The API returns a snapshot: every part carries its own `carCapturedTimestamp`, so the widget shows when the car last sent its data. Parts a vehicle does not support are absent, and a field without a usable value is omitted — the widgets show `–` or leave the line out instead of inventing a value.
 
@@ -39,22 +39,39 @@ plugins:
       refresh: 1h
 ```
 
+For a shared or rental vehicle that the account does not own, use the account
+login instead:
+
+```yaml
+plugins:
+  myskoda:
+    config:
+      email: ${SKODA_EMAIL}
+      password: ${SKODA_PASSWORD}
+      vin: TMBJB9NY5RF999999
+      refresh: 1h
+```
+
 | Key | Description |
 |---|---|
-| `api_key` | Required. API key created in the MyŠkoda app, bound to the vehicle. |
+| `api_key` | API key created in the MyŠkoda app, bound to the vehicle. Required for the official API unless `email` and `password` are set. |
+| `email` | MyŠkoda account e-mail, together with `password`, for the unofficial account API. |
+| `password` | MyŠkoda account password for the unofficial account API, preferably via `${SKODA_PASSWORD}`. |
 | `vin` | Required. Vehicle identification number, 17 characters. The API has no vehicle list. |
 | `refresh` | Shortest interval between reads, default `1h`, at least `10m`; shorter values are raised to `10m` with one log line. The plugin reads only when a display needs the data ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). |
-| `base` | API base URL, default `https://public.api.connect.skoda-auto.cz`. |
+| `base` | API base URL, default `https://public.api.connect.skoda-auto.cz` with `api_key` and `https://mysmob.api.connect.skoda-auto.cz` with `email` and `password`. |
 
-**Rate limit:** the API allows 20 requests per hour and vehicle, commands included. The default of one request per hour leaves almost the whole quota free; a `429` is answered by waiting for `Retry-After` or `RateLimit-Reset`, and the last data stays on screen. A failing request is retried at the next interval, not in a loop.
+**Shared vehicles:** the Public API only permits the main user of a vehicle. A rental or shared vehicle uses the unofficial account API of the MyŠkoda app. The plugin logs in through VW Identity and keeps the tokens in memory. It then reads the old MyŠkoda endpoints. Set either `api_key` or `email` and `password`, not both. The login can ask for terms or consent in the app or website. An open prompt fails the login with a notice until it is accepted. Škoda marks the old API as out of service and can stop it at any time. The account API is unofficial and not affiliated with Škoda.
+
+**Rate limit:** the Public API allows 20 requests per hour and vehicle, commands included. The default of one request per hour leaves almost the whole quota free. A `429` is answered by waiting for `Retry-After` or `RateLimit-Reset`, and the last data stays on screen. The account API has no documented quota. One refresh sends up to nine GET requests, so the default of one hour keeps the load low. A failing request is retried at the next interval, not in a loop.
 
 **Demand:** Paperboy names the next moment a device needs the vehicle data and the plugin reads then, never more often than `refresh` ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). Between those moments it idles and answers every request from the last state. A device that syncs every 30 minutes therefore still costs one read per hour, and a page that no display shows costs none.
 
-**Key expiry:** every answer carries `X-API-Key-Expires-At`. The plugin logs one line when less than seven days are left; an expired key (`401`, `api-key-expired`) fails the widgets with a notice that names the MyŠkoda app, because a key can only be created there — there is no refresh flow. A `403` (`api-key-not-authorized`) means the key does not cover this VIN.
+**Key expiry:** every Public API answer carries `X-API-Key-Expires-At`. The plugin logs one line when less than seven days are left. An expired key (`401`, `api-key-expired`) fails the widgets with a notice. A key can only be created in the MyŠkoda app, because there is no refresh flow. A `403` (`api-key-not-authorized`) means the key does not cover this VIN.
 
-**Restarts:** the plugin keeps what it needs between restarts as plugin state and a blob ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md), [what a plugin keeps](../design/05-plugins.md#what-a-plugin-keeps)): `state/plugins/myskoda/state.json` holds the last answer, when it was loaded, the next allowed attempt, the key expiry, a fingerprint of the key and the last error, and `state/plugins/myskoda/blobs/render.png` the vehicle image. Paperboy fills both from the plugin's answers and hands them back in the `state` request after a restart. A Paperboy restart within the refresh interval therefore costs no request and shows the last state at once, and a `429` with `Retry-After` stays in force across a restart. A changed VIN or API key, or state that cannot be read, discards it; the key itself is never written.
+**Restarts:** the plugin keeps what it needs between restarts as plugin state and a blob ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md), [what a plugin keeps](../design/05-plugins.md#what-a-plugin-keeps)). `state/plugins/myskoda/state.json` holds the last answer and the times. It also holds the key expiry, a fingerprint of the credentials and the last error. `state/plugins/myskoda/blobs/render.png` holds the vehicle image. Paperboy fills both from the plugin's answers and hands them back in the `state` request after a restart. A restart within the refresh interval therefore costs no request and shows the last state at once. A `429` with `Retry-After` stays in force across a restart. A changed VIN or credentials, or unreadable state, discards it. The secret itself is never written. Account tokens live in memory only, so a restart logs in again on the next due fetch.
 
-**Licence:** the MyŠkoda Public API is for personal use only. Commercial use, resale or redistribution is not allowed.
+**Licence:** the MyŠkoda Public API is for personal use only. Commercial use, resale or redistribution is not allowed. The account API is unofficial and not documented or supported by Škoda.
 
 ## Widgets
 
@@ -70,7 +87,7 @@ All widgets are for image displays; the values below give a text page the same d
 
 A short cell keeps the battery value, the meter and the charging state. The facts drop from the bottom, and the power leaves its line before the state loses its room. The battery label drops before the meter leaves the cell. The location keeps room for the coordinates; the address ellipsizes and the capture time drops.
 
-The render image comes from `info.renderUrl` and is downloaded once per URL, cached in memory and never committed; a missing image (`RENDER_UNAVAILABLE`) leaves the card without it instead of failing. The API key is not sent to the image host.
+The render image comes from `info.renderUrl` and is downloaded once per URL. It is cached in memory and never committed; a missing image (`RENDER_UNAVAILABLE`) leaves the card without it instead of failing. The API key is not sent to the image host. With the account API the plugin takes `renders` or `compositeRenders` of the vehicle information.
 
 The charging state comes from `charging.status.state` and keeps short labels, because it shares a line with the power: `Getrennt` (`CONNECT_CABLE`), `Bereit` (`READY_FOR_CHARGING`), `Lädt`, `Erhaltung` (`CONSERVING`), `Entlädt` and `Unterbrochen` (`CHARGING_INTERRUPTED`); in English `Unplugged`, `Ready`, `Charging`, `Holding`, `Discharging`, `Interrupted`. An unknown value is shown as it is. Whether the cable is connected is already part of that state, so no widget repeats it from `plugConnectionState`.
 

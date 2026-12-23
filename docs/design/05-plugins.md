@@ -140,7 +140,7 @@ Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in 
 | [`fuel`](../plugins/fuel.md) | Tankerkönig (MTS-K) | `prices`, `cheapest`, `history`, values `price`, `station`, `distance`, `open`, `list`, `updated` |
 | [`evcc`](../plugins/evcc.md) | evcc `/api/state` and its energy history | `site`, `flow` and `balance` (with `period`), `loadpoint`, `forecast`, `history`, `chart`, `values` |
 | [`departures`](../plugins/departures.md) | EFA rapidJSON | `departures`, `next` |
-| [`myskoda`](../plugins/myskoda.md) | MyŠkoda Public API | `battery`, `charging`, `profiles`, `location`, `climate`, `card`, `car` |
+| [`myskoda`](../plugins/myskoda.md) | MyŠkoda Public API and unofficial account API | `battery`, `charging`, `profiles`, `location`, `climate`, `card`, `car` |
 | [`dexcom`](../plugins/dexcom.md) | Dexcom Share | `glucose` (with the child-friendly `sign` smiley, outline or solid), `graph`, `values`, value `state` with the keys `normal`, `low`, `high`, `urgent` |
 | [`vicare`](../plugins/vicare.md) | ViCare cloud API | `heating`, `values`, `dhw`, `burner`, `overview`, `curve` |
 | [`rss`](../plugins/rss.md) | RSS 2.0, RSS 1.0 and Atom | `feed`, `headline` |

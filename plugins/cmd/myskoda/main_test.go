@@ -75,22 +75,30 @@ func TestFixtureValues(t *testing.T) {
 
 func TestConfigure(t *testing.T) {
 	const vin = "TMBJB9NY5RF999999"
+	const email = "user@example.com"
 	tests := []struct {
 		name    string
 		cfg     plugin.Values
 		wantErr string
 		refresh time.Duration
+		account bool
+		base    string
 	}{
-		{"ok", plugin.Values{"api_key": "k", "vin": vin}, "", time.Hour},
-		{"lowercase vin", plugin.Values{"api_key": "k", "vin": strings.ToLower(vin)}, "", time.Hour},
-		{"custom refresh", plugin.Values{"api_key": "k", "vin": vin, "refresh": "15m"}, "", 15 * time.Minute},
-		{"below minimum", plugin.Values{"api_key": "k", "vin": vin, "refresh": "5m"}, "", minRefresh},
-		{"no key", plugin.Values{"vin": vin}, "api_key is required", 0},
-		{"empty key", plugin.Values{"api_key": " ", "vin": vin}, "api_key is empty", 0},
-		{"no vin", plugin.Values{"api_key": "k"}, "vin is required", 0},
-		{"short vin", plugin.Values{"api_key": "k", "vin": "ABC"}, "17 characters", 0},
-		{"bad base", plugin.Values{"api_key": "k", "vin": vin, "base": "public.api"}, "http(s)", 0},
-		{"unknown key", plugin.Values{"api_key": "k", "vin": vin, "token": "x"}, "unknown keys: token", 0},
+		{"ok", plugin.Values{"api_key": "k", "vin": vin}, "", time.Hour, false, defaultBase},
+		{"lowercase vin", plugin.Values{"api_key": "k", "vin": strings.ToLower(vin)}, "", time.Hour, false, defaultBase},
+		{"custom refresh", plugin.Values{"api_key": "k", "vin": vin, "refresh": "15m"}, "", 15 * time.Minute, false, defaultBase},
+		{"below minimum", plugin.Values{"api_key": "k", "vin": vin, "refresh": "5m"}, "", minRefresh, false, defaultBase},
+		{"account", plugin.Values{"email": email, "password": "pw", "vin": vin}, "", time.Hour, true, defaultLegacyBase},
+		{"account custom base", plugin.Values{"email": email, "password": "pw", "vin": vin, "base": "https://example.test/"}, "", time.Hour, true, "https://example.test"},
+		{"no credentials", plugin.Values{"vin": vin}, "api_key or email and password is required", 0, false, ""},
+		{"empty key", plugin.Values{"api_key": " ", "vin": vin}, "api_key or email and password is required", 0, false, ""},
+		{"email only", plugin.Values{"email": email, "vin": vin}, "password is empty", 0, false, ""},
+		{"password only", plugin.Values{"password": "pw", "vin": vin}, "email is empty", 0, false, ""},
+		{"both logins", plugin.Values{"api_key": "k", "email": email, "password": "pw", "vin": vin}, "not both", 0, false, ""},
+		{"no vin", plugin.Values{"api_key": "k"}, "vin is required", 0, false, ""},
+		{"short vin", plugin.Values{"api_key": "k", "vin": "ABC"}, "17 characters", 0, false, ""},
+		{"bad base", plugin.Values{"api_key": "k", "vin": vin, "base": "public.api"}, "http(s)", 0, false, ""},
+		{"unknown key", plugin.Values{"api_key": "k", "vin": vin, "token": "x"}, "unknown keys: token", 0, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,10 +119,32 @@ func TestConfigure(t *testing.T) {
 			if m.vin != vin {
 				t.Fatalf("vin = %q", m.vin)
 			}
-			if m.base != defaultBase {
-				t.Fatalf("base = %q", m.base)
+			if m.account != tt.account {
+				t.Fatalf("account = %v, want %v", m.account, tt.account)
+			}
+			if m.base != tt.base {
+				t.Fatalf("base = %q, want %q", m.base, tt.base)
+			}
+			if tt.account && m.identity != defaultIdentityBase {
+				t.Fatalf("identity = %q", m.identity)
 			}
 		})
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	m := &myskoda{apiKey: "key"}
+	public := m.fingerprint()
+	if public != "2c70e12b7a0646f9" {
+		t.Fatalf("public fingerprint changed: %q", public)
+	}
+	account := &myskoda{account: true, email: "user@example.com", password: "pw"}
+	if account.fingerprint() == public {
+		t.Fatal("account and public fingerprints must differ")
+	}
+	account.password = "changed"
+	if account.fingerprint() == (&myskoda{account: true, email: "user@example.com", password: "pw"}).fingerprint() {
+		t.Fatal("a changed password must discard the state")
 	}
 }
 

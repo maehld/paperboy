@@ -62,7 +62,7 @@ var pluginSources = map[string]aboutPlugin{
 	"evcc":       {Source: "the operator's evcc", URL: "https://evcc.io"},
 	"fuel":       {Source: "Tankerkönig (MTS-K)", URL: "https://creativecommons.tankerkoenig.de"},
 	"github":     {Source: "the GitHub REST API", URL: "https://docs.github.com/rest"},
-	"myskoda":    {Source: "the MyŠkoda Public API", URL: "https://public.api.connect.skoda-auto.cz/docs"},
+	"myskoda":    {Source: "the MyŠkoda Public API and the unofficial account API", URL: "https://public.api.connect.skoda-auto.cz/docs"},
 	"paperboy":   {Source: "none, it runs in Paperboy"},
 	"pokedex":    {Source: "PokéAPI", URL: "https://pokeapi.co"},
 	"prusalink":  {Source: "the operator's Prusa printer"},
