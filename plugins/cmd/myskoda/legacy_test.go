@@ -325,7 +325,7 @@ func TestLegacyLoginNeedsConsent(t *testing.T) {
 		writeLegacyLoginPage(w, "csrf-2", "hmac-2", "relay-2", "login/authenticate")
 	})
 	mux.HandleFunc("/signin-service/v1/"+legacyClientID+"/login/authenticate", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", "/consent/marketing/terms-and-conditions")
+		w.Header().Set("Location", "/consent/terms-and-conditions")
 		w.WriteHeader(http.StatusFound)
 	})
 	srv := httptest.NewServer(mux)
@@ -336,6 +336,95 @@ func TestLegacyLoginNeedsConsent(t *testing.T) {
 	}
 	if _, err := m.legacyAccessToken(context.Background()); err == nil || !strings.Contains(err.Error(), "consent") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLegacySkipsMarketingConsent(t *testing.T) {
+	access := legacyJWT(time.Now().Add(time.Hour))
+	var oidcState atomic.Value
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oidc/v1/authorize", func(w http.ResponseWriter, r *http.Request) {
+		oidcState.Store(r.URL.Query().Get("state"))
+		writeLegacyLoginPage(w, "csrf-1", "hmac-1", "relay-1", "")
+	})
+	mux.HandleFunc("/signin-service/v1/"+legacyClientID+"/login/identifier", func(w http.ResponseWriter, r *http.Request) {
+		writeLegacyLoginPage(w, "csrf-2", "hmac-2", "relay-2", "login/authenticate")
+	})
+	mux.HandleFunc("/signin-service/v1/"+legacyClientID+"/login/authenticate", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/consent/marketing/step?callback=%2Fcallback%3Fspace%3Dhello+world")
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("space") != "hello world" {
+			t.Errorf("callback query = %q", r.URL.RawQuery)
+		}
+		w.Header().Set("Location", "myskoda://redirect/login/?code=code-m&state="+oidcState.Load().(string))
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/api/v1/authentication/exchange-authorization-code", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"accessToken":%q,"refreshToken":"refresh-m"}`, access)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	m := &myskoda{
+		client: srv.Client(), base: srv.URL, identity: srv.URL,
+		email: "user@example.com", password: "secret", vin: "TMBJB9NY5RF999999", account: true,
+	}
+	if got, err := m.legacyAccessToken(context.Background()); err != nil || got != access {
+		t.Fatalf("access token = %q, %v", got, err)
+	}
+}
+
+func TestLegacySkipsAuth0MarketingConsent(t *testing.T) {
+	access := legacyJWT(time.Now().Add(time.Hour))
+	var oidcState atomic.Value
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oidc/v1/authorize", func(w http.ResponseWriter, r *http.Request) {
+		oidcState.Store(r.URL.Query().Get("state"))
+		w.Write([]byte(`<html><body><form method="post" action="/u/login?state=ignored">
+			<input type="hidden" name="state" value="state-1"/></form></body></html>`))
+	})
+	mux.HandleFunc("/u/login", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/v2/login/ui/marketing-consent")
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/v2/login/ui/marketing-consent", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<script>window._IDK = {"Data":{"channels":[
+			{"channelId":"c1","channelType":"BOUND_TO_BASIC_AGREEMENT"},
+			{"channelId":"c2","channelType":"OTHER"}],
+			"state":"st","relayStateToken":"rs","mdKey":"mk","mdLanguage":"en"}};</script>`))
+	})
+	mux.HandleFunc("/v2/login/ui/marketing-consent/skip", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
+		want := map[string]string{
+			"channelc1": "true", "channelc2": "not_used",
+			"state": "st", "relayState": "rs", "mdKey": "mk", "mdLanguage": "en",
+		}
+		for k, v := range want {
+			if r.Form.Get(k) != v {
+				t.Errorf("skip form %s = %q, want %q", k, r.Form.Get(k), v)
+			}
+		}
+		w.Header().Set("Location", "/callback")
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "myskoda://redirect/login/?code=code-m&state="+oidcState.Load().(string))
+		w.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/api/v1/authentication/exchange-authorization-code", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"accessToken":%q,"refreshToken":"refresh-m"}`, access)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	m := &myskoda{
+		client: srv.Client(), base: srv.URL, identity: srv.URL,
+		email: "user@example.com", password: "secret", vin: "TMBJB9NY5RF999999", account: true,
+	}
+	if got, err := m.legacyAccessToken(context.Background()); err != nil || got != access {
+		t.Fatalf("access token = %q, %v", got, err)
 	}
 }
 
