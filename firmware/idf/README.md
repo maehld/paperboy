@@ -55,8 +55,9 @@ measurements that led to this firmware family.
 | `src/boards/e1001/panel.cpp` | UC8179 gray4 and full/partial mono panel backend |
 | `src/boards/e1001/touch.cpp` | No-op touch stubs because the E1001 has no touch controller |
 | `src/boards/e1001/sensors.cpp` | ADC battery voltage with the E10xx curve and SHT4x |
+| `sdkconfig.defaults` | Shared ESP32-S3 SDK config: 32 MB flash, octal PSRAM, 240 MHz, OTA rollback and TLS CA bundle |
 | `sdkconfig.e1001.defaults` | E1001 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the SHT4x |
-| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0 |
+| `sdkconfig.e1003.defaults` | E1003 SDK config layer: disables USB Serial/JTAG so GPIO19/20 serve the shared I²C0; performance optimisation, 64 KB data cache with 64-byte lines and 32 KB instruction cache |
 | `src/boards/e1003/board_config.h` | E1003 pins, geometry, hardware name and compiled rotation |
 | `src/boards/e1003/board.cpp` | Panel rails, buttons, EXT1 wake, buzzer, green LED and deep-sleep holds |
 | `src/boards/e1003/panel.cpp` | IT8951 16-level GC16 full and partial panel backend |
@@ -206,8 +207,11 @@ The two `e1001` environments layer `sdkconfig.e1001.defaults` after
 environments layer `sdkconfig.e1003.defaults` in the same way. Both layers
 disable the USB Serial/JTAG module so its PHY pads do not occupy GPIO19/20,
 which carry the I2C bus. The console and provisioning port stay on UART0. The
-two `lcd2004` environments use `sdkconfig.lcd2004.defaults` for the classic
-ESP32 target with 4 MB flash, no PSRAM and `partitions_lcd2004.csv`.
+shared `sdkconfig.defaults` selects 240 MHz for the ESP32-S3 boards. The
+`e1003` image adds performance optimisation, a 64 KB data cache with 64-byte
+lines and a 32 KB instruction cache. The two `lcd2004` environments use
+`sdkconfig.lcd2004.defaults` for the classic ESP32 target with 4 MB flash, no
+PSRAM and `partitions_lcd2004.csv`.
 
 The Sticky and the E1001 use the 800 x 480 status-screen sizes. The E1003
 scales that layout and its generated fonts by 2.5, matching the diagonal pixel
@@ -215,7 +219,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.12` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.13` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -392,12 +396,15 @@ follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
   gap. Green LED: GPIO16, active low, 150 ms on / 100 ms off / 150 ms on blink.
 - Auxiliary rails: PDM microphone GPIO38 and microSD slot power gate GPIO39,
   held low while awake and in deep sleep.
-- Deep sleep: GPIO11, 21, 38, 39, 40 (battery divider), 45 (buzzer) and 48
-  (touch reset) are driven low and held; I²C pins 19/20 are disabled; the LED
-  is left off; RTC peripherals stay on for EXT1 button wake with timer wake.
-  With touch wake enabled, GPIO48 is left to its external pull-up instead of
-  being driven and held low, and INT GPIO2 joins EXT1. This matches
-  `e1003.yaml` and still needs a current and wake verification on hardware.
+- Deep sleep: GPIO10 (panel CS) and GPIO12 (panel reset) are driven low and
+  held together with GPIO11, 21, 38, 39, 40 (battery divider) and 45 (buzzer).
+  GPIO48 (touch reset) joins them when touch wake is off. I²C pins 19/20 are
+  disabled; the LED is left off; RTC peripherals stay on for EXT1 button wake
+  with timer wake. With touch wake enabled, GPIO48 is left to its external
+  pull-up instead of being driven and held low, and INT GPIO2 joins EXT1.
+  The panel controller and rails stay off while asleep, matching the off
+  window of the panel driver. This still needs a current and wake verification
+  on hardware.
 
 ### LCD2004
 
@@ -786,19 +793,23 @@ data) with manual CS and 16-bit big-endian words:
   X pixel, `0x0` = black through `0xF` = white; 1,314,144 bytes in PSRAM.
 - **Protocol:** command preamble `0x6000`, data preamble `0x0000`, read
   preamble `0x1000` plus dummy; HRDY GPIO13 is HIGH when ready. Initialisation
-  always power-cycles the controller with CS high while the rails are off,
-  toggles reset, waits a 300 ms ROM boot wait (500 ms off, 1.5 s long-off
-  retry), settles 10 ms after `SYS_RUN`, validates `GET_DEV_INFO` against
-  1872 × 1404, and stores the image buffer address. It does not soft-attach to
-  a controller whose HRDY is high: a wedged IT8951 still answers
-  `GET_DEV_INFO`, then every paint times out at `LD_IMG_END`. It
-  reads the stored VCOM, writes VCOM with selector `0x0002` at 1400 mV, checks
-  the read-back, falls back to selector `0x0001`, and fails panel init (cutting
-  the rails) if no selector reads back 1400 mV. It then enables packed writes
-  (`REG_I80CPCR=1`) and forces the waveform temperature to 16 °C (`CMD_TEMP`,
-  matching `e1003.yaml`). A failure after power-up cuts both panel rails. The
-  SHT4x reading is reported to Paperboy and does not change the forced LUT
-  temperature.
+  always power-cycles the controller with CS, reset and both rail enables
+  driven low while the rails are off, so the controller discharges instead of
+  staying powered through its input diodes. The first init skips the off
+  window because deep sleep and `board_init` already left the rails off. The
+  rails come up with reset low for 200 ms, then reset is released and the
+  driver polls HRDY. The 1.5 s long-off retry stays as a fallback. It settles
+  10 ms after `SYS_RUN`, validates `GET_DEV_INFO` against 1872 × 1404, and
+  stores the image buffer address. A failed attach writes the failed step
+  into the log ring. It does not soft-attach to a controller whose HRDY is
+  high: a wedged IT8951 still answers `GET_DEV_INFO`, then every paint times
+  out at `LD_IMG_END`. It writes VCOM with selector `0x0002` at 1400 mV,
+  checks the read-back, falls back to selector `0x0001`, and fails panel init
+  (cutting the rails) if no selector reads back 1400 mV. It then enables
+  packed writes (`REG_I80CPCR=1`) and forces the waveform temperature to
+  16 °C (`CMD_TEMP`, matching `e1003.yaml`). A failure after power-up cuts
+  both panel rails. The SHT4x reading is reported to Paperboy and does not
+  change the forced LUT temperature.
 - **Mirror and rotation:** the panel batch mirrors X, so rows stream reversed
   with nibbles swapped and partial rectangles align in mirrored controller X
   coordinates. The framebuffer is in the compiled orientation 0; QOI pages
@@ -813,8 +824,10 @@ data) with manual CS and 16-bit big-endian words:
 - **QOI mapping:** 16-level QOI pages map the same luma
   `(r*77 + g*150 + b*29) >> 8` to nibble `(luma * 15 + 127) / 255`, so
   Paperboy's 0/85/170/255 four-level palette becomes 0/5/10/15 and 16-level
-  pages keep their tones. The page has no raw gray4 path. The 1 MiB download
-  buffer matches the server's QOI limit (ADR 0105).
+  pages keep their tones. Rotation 0 and 180 write each packed byte directly
+  without a white clear, per-pixel rotation or read-modify-write. The page has
+  no raw gray4 path. The 1 MiB download buffer matches the server's QOI limit
+  (ADR 0105).
 - **Partial refresh:** partial updates use GC16 only (the reduced grayscale
   waveforms render incorrectly on these panels). The driver snaps X to
   32-pixel chunks in controller coordinates: with the mirrored X axis logical

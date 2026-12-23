@@ -145,10 +145,10 @@ void board_init() {
   // including the button inputs and the I2C pads.
   gpio_deep_sleep_hold_dis();
   const int held_pins[] = {
-      PIN_EPD_EN,       PIN_EPD_VCC_EN,    PIN_LED,         PIN_MIC_EN,
-      PIN_SD_EN,        PIN_BATTERY_ENABLE, PIN_BUZZER,     PIN_TOUCH_RST,
-      PIN_SENSOR_SCL,   PIN_SENSOR_SDA,    PIN_BUTTON_HOME, PIN_BUTTON_PREVIOUS,
-      PIN_BUTTON_NEXT,
+      PIN_EPD_CS,       PIN_EPD_RST,       PIN_EPD_EN,       PIN_EPD_VCC_EN,
+      PIN_LED,          PIN_MIC_EN,        PIN_SD_EN,        PIN_BATTERY_ENABLE,
+      PIN_BUZZER,       PIN_TOUCH_RST,     PIN_SENSOR_SCL,   PIN_SENSOR_SDA,
+      PIN_BUTTON_HOME,  PIN_BUTTON_PREVIOUS, PIN_BUTTON_NEXT,
   };
   for (int pin : held_pins) {
     gpio_hold_dis(static_cast<gpio_num_t>(pin));
@@ -157,6 +157,8 @@ void board_init() {
   // Battery divider enable on (e1003.yaml output battery_enable), rails off
   // until the panel driver brings them up, LED off (active low), buzzer idle.
   configure_output(PIN_BATTERY_ENABLE, 1);
+  configure_output(PIN_EPD_CS, 0);
+  configure_output(PIN_EPD_RST, 0);
   configure_output(PIN_EPD_EN, 0);
   configure_output(PIN_EPD_VCC_EN, 0);
   configure_output(PIN_MIC_EN, 0);
@@ -295,6 +297,8 @@ void sleep_delay_ms(void *ctx, uint32_t ms) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
   }
   configure_output(PIN_LED, 1);  // LED off, not held (e1003.yaml omits GPIO16)
+  configure_output(PIN_EPD_CS, 0);
+  configure_output(PIN_EPD_RST, 0);
   configure_output(PIN_EPD_EN, 0);
   configure_output(PIN_EPD_VCC_EN, 0);
   configure_output(PIN_MIC_EN, 0);
@@ -310,8 +314,8 @@ void sleep_delay_ms(void *ctx, uint32_t ms) {
   gpio_set_direction(static_cast<gpio_num_t>(PIN_SENSOR_SCL), GPIO_MODE_DISABLE);
   gpio_set_direction(static_cast<gpio_num_t>(PIN_SENSOR_SDA), GPIO_MODE_DISABLE);
 
-  for (int pin : {PIN_EPD_EN, PIN_EPD_VCC_EN, PIN_MIC_EN, PIN_SD_EN, PIN_BATTERY_ENABLE,
-                  PIN_BUZZER, PIN_TOUCH_RST}) {
+  for (int pin : {PIN_EPD_CS, PIN_EPD_RST, PIN_EPD_EN, PIN_EPD_VCC_EN, PIN_MIC_EN, PIN_SD_EN,
+                  PIN_BATTERY_ENABLE, PIN_BUZZER, PIN_TOUCH_RST}) {
     if (pin == PIN_TOUCH_RST && touch_wake) {
       continue;
     }

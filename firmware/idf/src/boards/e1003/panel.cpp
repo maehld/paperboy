@@ -62,9 +62,7 @@ constexpr bool EPD_MIRROR_X = true;
 
 constexpr int64_t WAIT_READY_TIMEOUT_US = 3000LL * 1000;
 constexpr int64_t WAIT_LUT_TIMEOUT_US = 30000LL * 1000;
-// IT8951 ROM boot floor after reset release (ESPHome reference) and the
-// settle time after SYS_RUN before any UST/LUT register is polled.
-constexpr uint32_t RESET_BOOT_WAIT_MS = 300;
+// The settle time after SYS_RUN before any UST/LUT register is polled.
 constexpr uint32_t SYS_RUN_SETTLE_MS = 10;
 // Partial refresh snaps X to 32-pixel chunks in controller coordinates.
 constexpr int PARTIAL_X_ALIGN = 32;
@@ -78,10 +76,12 @@ uint32_t g_img_buf_addr = 0;
 
 void cs(int level) { gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), level); }
 
-// Cut both panel rails and leave CS high. Used for failures after power-up and
-// before deep sleep.
+// Cut both panel rails and drive CS and reset low. Used for failures after
+// power-up and before deep sleep, so the controller does not stay powered
+// through its input ESD diodes.
 void cut_panel_power() {
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 0);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 0);
   g_ready = false;
@@ -279,12 +279,6 @@ bool write_vcom(uint16_t selector, uint16_t mv) {
 }
 
 bool set_vcom_and_temp() {
-  uint16_t stored = 0;
-  if (!read_vcom(stored, "stored value")) {
-    return false;
-  }
-  ESP_LOGI(TAG, "stored VCOM %u mV", stored);
-
   bool vcom_ok = false;
   uint16_t readback = 0;
   if (write_vcom(EPD_VCOM_SELECTOR, EPD_VCOM_MV) &&
@@ -337,7 +331,7 @@ bool sys_run_and_settle() {
   return true;
 }
 
-bool attach_controller(uint16_t info[20]) {
+bool attach_controller(uint16_t info[20], uint32_t first_off_ms) {
   bool attached = false;
 
   // Always power-cycle and reset the controller. A soft attach to a live
@@ -349,30 +343,43 @@ bool attach_controller(uint16_t info[20]) {
     if (attempt > 0) {
       ESP_LOGW(TAG, "IT8951 still unresponsive; long power-off retry");
     }
-    // Power off with CS high (and reset high) during the off window. Then let
-    // the ROM settle for 300 ms after reset release before polling HRDY.
-    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
-    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
+    // Drive CS, reset and both rail enables low during the off window. High
+    // lines keep the controller parasitically powered through its input ESD
+    // diodes, so the controller never discharges.
+    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 0);
+    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 0);
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 0);
-    vTaskDelay(pdMS_TO_TICKS(attempt == 0 ? 500 : 1500));
+    const uint32_t off_ms = attempt == 0 ? first_off_ms : 1500;
+    if (off_ms > 0) {
+      vTaskDelay(pdMS_TO_TICKS(off_ms));
+    }
+    // Power the rails with reset held low and CS deselected, so the rails
+    // settle before the controller starts its ROM boot.
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 1);
-    vTaskDelay(pdMS_TO_TICKS(50));
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
+    vTaskDelay(pdMS_TO_TICKS(200));
     gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
     vTaskDelay(pdMS_TO_TICKS(10));
-    gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
-    vTaskDelay(pdMS_TO_TICKS(RESET_BOOT_WAIT_MS));
     g_hung = false;
-    if (!wait_ready("reset")) {
-      continue;
-    }
-    if (sys_run_and_settle() && read_dev_info(info) && info[0] == BOARD_WIDTH &&
-        info[1] == BOARD_HEIGHT) {
+    const bool ready = wait_ready("reset");
+    const bool run = ready && sys_run_and_settle();
+    const bool read = run && read_dev_info(info);
+    const char *why = nullptr;
+    if (!ready) {
+      why = "HRDY";
+    } else if (!run) {
+      why = "SYS_RUN";
+    } else if (!read) {
+      why = "GET_DEV_INFO";
+    } else if (info[0] != BOARD_WIDTH || info[1] != BOARD_HEIGHT) {
+      why = "dimensions";
+    } else {
       attached = true;
+    }
+    if (!attached) {
+      pb_log("warn", std::string("IT8951 attach ") + std::to_string(attempt + 1) + " failed: " + why);
     }
   }
   if (!attached) pb_log("error", "IT8951 attach failed");
@@ -503,8 +510,8 @@ bool paint_rect(const uint8_t *fb, int x, int y, int w, int h, bool du) {
   return true;
 }
 
-bool start_controller(uint16_t info[20]) {
-  if (!attach_controller(info)) {
+bool start_controller(uint16_t info[20], uint32_t first_off_ms) {
+  if (!attach_controller(info, first_off_ms)) {
     ESP_LOGE(TAG, "IT8951 init failed (dev info %ux%u)", info[0], info[1]);
     pb_log("error", "IT8951 attach failed");
     cut_panel_power();
@@ -525,7 +532,7 @@ bool reset_controller() {
   cut_panel_power();
   vTaskDelay(pdMS_TO_TICKS(50));
   uint16_t info[20] = {};
-  if (!start_controller(info)) {
+  if (!start_controller(info, 500)) {
     return false;
   }
   g_ready = true;
@@ -572,9 +579,9 @@ bool panel_init() {
     ESP_LOGE(TAG, "IT8951 busy pin config failed");
     return false;
   }
-  // Safe off state: CS and reset high, both panel rails off until SPI is up.
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
+  // Safe off state: CS, reset and both panel rails low until SPI is up.
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 0);
+  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 0);
   gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 0);
 
@@ -616,14 +623,9 @@ bool panel_init() {
     }
   }
 
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_CS), 1);
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_RST), 1);
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_EN), 1);
-  gpio_set_level(static_cast<gpio_num_t>(PIN_EPD_VCC_EN), 1);
-  vTaskDelay(pdMS_TO_TICKS(20));
-
   uint16_t info[20] = {};
-  if (!start_controller(info)) {
+  // The rails are already off from deep sleep and board_init's settle window.
+  if (!start_controller(info, 0)) {
     return false;
   }
   ESP_LOGI(TAG, "IT8951 ready: %dx%d 4bpp (16 levels), GC16 full/partial, cmd %d MHz data %d MHz",
