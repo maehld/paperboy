@@ -134,9 +134,12 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		Issues:     s.firmware.invalidNames()}
 	s.fillCheck(&v, cfg, loc, trainFirmware)
 	for _, img := range s.firmware.installed() {
+		s.mu.Lock()
+		pinnedBy := devicesPinning(cfg, s.state, &img)
+		s.mu.Unlock()
 		row := downloadFirmwareRow{Hardware: img.Hardware, Family: img.Family, Version: img.Version, File: img.File,
 			Downloaded: fileTime(img.path, s.now(), loc),
-			PinnedBy:   devicesPinning(cfg, img.Version)}
+			PinnedBy:   pinnedBy}
 		row.Pinned = len(row.PinnedBy) > 0
 		row.OutsideChannel = cfg.Download != nil && !row.Pinned &&
 			outsideChannel(cfg.Download.FirmwareChannel, row.Version)
