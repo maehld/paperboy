@@ -538,8 +538,21 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 			}
 			return code, nil
 		}
-		if strings.Contains(loc, "terms-and-conditions") || strings.Contains(next.Path, "/consent/") {
-			return "", errors.New("login needs consent: open the MyŠkoda app or website, accept the pending prompt and retry")
+		if strings.Contains(next.Path, "/consent/marketing/") {
+			// VW periodically interjects an optional marketing consent page
+			// after a successful login. Skip it without consenting (like evcc).
+			callback := next.Query().Get("callback")
+			if callback == "" {
+				return "", errors.New("marketing consent page is missing callback url")
+			}
+			cb, err := next.Parse(callback)
+			if err != nil {
+				return "", fmt.Errorf("marketing consent callback: %w", err)
+			}
+			cb.RawQuery = cb.Query().Encode()
+			next = cb
+		} else if strings.Contains(loc, "terms-and-conditions") || strings.Contains(next.Path, "/consent/") {
+			return "", errors.New("login needs consent: open the MyŠkoda app or website, accept the pending terms and retry")
 		}
 		if !legacyAllowedLoginURL(next, identity) {
 			return "", fmt.Errorf("unexpected login redirect: %s", next.Scheme)
@@ -558,6 +571,14 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 			return "", readErr
 		}
 		if resp.StatusCode == http.StatusOK && resp.Header.Get("Location") == "" {
+			if resp.Request != nil && legacyAuth0MarketingConsentPage(resp.Request.URL, identity) {
+				resp, body, err = legacySkipAuth0Marketing(ctx, client, resp.Request.URL, body)
+				if err != nil {
+					return "", err
+				}
+				current = resp.Request.URL
+				continue
+			}
 			if page, perr := parseLegacyIDK(body); perr == nil && page.Template.errorText() != "" {
 				return "", fmt.Errorf("login failed: %s", page.Template.errorText())
 			}
@@ -566,6 +587,87 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 		current = next
 	}
 	return "", errors.New("too many login redirects")
+}
+
+// legacyAuth0MarketingConsentPage reports whether the page is the Auth0
+// marketing consent prompt that VW can interject after login.
+func legacyAuth0MarketingConsentPage(u *url.URL, identity string) bool {
+	return u != nil && legacyIdentityPage(u, identity) && u.Path == "/v2/login/ui/marketing-consent"
+}
+
+// legacySkipAuth0Marketing declines the Auth0 marketing consent page without
+// consenting. It builds the skip form from the window._IDK data of the page,
+// like evcc's SkipAuth0MarketingConsent.
+func legacySkipAuth0Marketing(ctx context.Context, client *http.Client, page *url.URL, body []byte) (*http.Response, []byte, error) {
+	s := string(body)
+	start := strings.Index(s, "window._IDK")
+	if start < 0 {
+		return nil, nil, errors.New("marketing consent page data not found")
+	}
+	rest := s[start:]
+	open := strings.Index(rest, "{")
+	if open < 0 {
+		return nil, nil, errors.New("marketing consent page data not found")
+	}
+	raw, ok := legacyBalancedObject(rest[open:])
+	if !ok {
+		return nil, nil, errors.New("marketing consent page data not found")
+	}
+	var data struct {
+		Data struct {
+			Channels []struct {
+				ChannelID   string `json:"channelId"`
+				ChannelType string `json:"channelType"`
+			} `json:"channels"`
+			State           string `json:"state"`
+			RelayStateToken string `json:"relayStateToken"`
+			MdKey           string `json:"mdKey"`
+			MdLanguage      string `json:"mdLanguage"`
+		} `json:"Data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
+		return nil, nil, fmt.Errorf("marketing consent page data: %w", err)
+	}
+	form := url.Values{}
+	for _, channel := range data.Data.Channels {
+		if channel.ChannelID == "" {
+			continue
+		}
+		value := "not_used"
+		if channel.ChannelType == "BOUND_TO_BASIC_AGREEMENT" {
+			value = "true"
+		}
+		form.Set("channel"+channel.ChannelID, value)
+	}
+	for k, v := range map[string]string{
+		"state":      data.Data.State,
+		"relayState": data.Data.RelayStateToken,
+		"mdKey":      data.Data.MdKey,
+		"mdLanguage": data.Data.MdLanguage,
+	} {
+		if v != "" {
+			form.Set(k, v)
+		}
+	}
+	skipURL := page.ResolveReference(&url.URL{Path: "marketing-consent/skip"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, skipURL.String(), strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, nil, fmt.Errorf("login: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("login: %w", err)
+	}
+	answer, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, nil, fmt.Errorf("login: %w", readErr)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, nil, fmt.Errorf("login failed: HTTP %d", resp.StatusCode)
+	}
+	return resp, answer, nil
 }
 
 // legacyUniversalCode submits credentials to the Auth0 universal login page
