@@ -1,6 +1,7 @@
 // Command myskoda is a Paperboy plugin (ADR 0049) for the MyŠkoda Public API
-// (https://public.api.connect.skoda-auto.cz/docs). It reads the vehicle state
-// in the background and draws:
+// (https://public.api.connect.skoda-auto.cz/docs) and for the unofficial
+// MyŠkoda account API of the MyŠkoda app. It reads the vehicle state in the
+// background and draws:
 //
 //   - "battery": state of charge, range and charging progress,
 //   - "charging": charging state, plug, power, target and the current profile,
@@ -13,8 +14,10 @@
 // All widgets are for image displays; the values below give a text page the
 // same data.
 //
-// The API is rate-limited to 20 requests per hour per VIN and needs an API key
-// created in the MyŠkoda app. It is meant for personal use only.
+// The Public API is rate-limited to 20 requests per hour per VIN and needs an
+// API key created in the MyŠkoda app. It is meant for personal use only. A
+// shared vehicle that the account does not own uses the unofficial account API
+// with the MyŠkoda account email and password instead (ADR 0256).
 //
 //	plugins:
 //	  myskoda:
@@ -22,6 +25,15 @@
 //	      api_key: ${SKODA_API_KEY}
 //	      vin: TMBJB9NY5RF999999
 //	      refresh: 1h
+//
+// Or without the official API key:
+//
+//	plugins:
+//	  myskoda:
+//	    config:
+//	      email: ${SKODA_EMAIL}
+//	      password: ${SKODA_PASSWORD}
+//	      vin: TMBJB9NY5RF999999
 package main
 
 import (
@@ -52,7 +64,9 @@ import (
 )
 
 const (
-	defaultBase = "https://public.api.connect.skoda-auto.cz"
+	defaultBase         = "https://public.api.connect.skoda-auto.cz"
+	defaultLegacyBase   = "https://mysmob.api.connect.skoda-auto.cz"
+	defaultIdentityBase = "https://identity.vwgroup.io"
 	// includes are the parts the widgets draw; everything else stays out of
 	// the answer, so unsupported parts are absent instead of reported.
 	includes = "info,status,odometer,parkingPosition,airConditioning,auxiliaryHeating,activeVentilation,charging,chargingProfiles,operations"
@@ -79,10 +93,12 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"api_key": {Type: "string", Required: true, Description: "API key from the MyŠkoda app, bound to the vehicle"},
-	"vin":     {Type: "string", Required: true, Description: "vehicle identification number, 17 characters"},
-	"refresh": {Type: "duration", Default: "1h", Description: "how often the vehicle state is read, at least 10m"},
-	"base":    {Type: "string", Default: defaultBase, Description: "API base URL"},
+	"api_key":  {Type: "string", Description: "API key from the MyŠkoda app, bound to the vehicle"},
+	"email":    {Type: "string", Description: "MyŠkoda account e-mail; with password uses the unofficial API for shared vehicles"},
+	"password": {Type: "string", Description: "MyŠkoda account password for the unofficial API, preferably via ${SKODA_PASSWORD}"},
+	"vin":      {Type: "string", Required: true, Description: "vehicle identification number, 17 characters"},
+	"refresh":  {Type: "duration", Default: "1h", Description: "how often the vehicle state is read, at least 10m"},
+	"base":     {Type: "string", Description: "API base URL; default depends on the login mode"},
 }
 
 // ---- API answer ----
@@ -274,8 +290,8 @@ const stateVersion = 1
 const blobRender = "render.png"
 
 // storedState is what the plugin keeps between restarts (ADR 0081). It holds
-// no secret: the API key appears as a fingerprint only, so a changed key
-// throws the state away instead of trusting data fetched with another one.
+// no secret: the credentials appear as a fingerprint only, so changed
+// credentials throw the state away instead of trusting data fetched with them.
 type storedState struct {
 	Version     int       `json:"version"`
 	VIN         string    `json:"vin"`
@@ -300,6 +316,16 @@ type myskoda struct {
 	vin     string
 	base    string
 	refresh time.Duration
+
+	// account mode uses the unofficial MyŠkoda account API (ADR 0256).
+	account      bool
+	email        string
+	password     string
+	identity     string
+	authMu       sync.Mutex
+	auth         legacyToken
+	authErr      error
+	authErrUntil time.Time
 
 	readyOnce sync.Once
 
@@ -405,14 +431,34 @@ func (m *myskoda) Configure(cfg plugin.Values, req *plugin.Request) error {
 		return err
 	}
 	m.apiKey = strings.TrimSpace(cfg.String("api_key", ""))
-	if m.apiKey == "" {
-		return errors.New("api_key is empty")
+	m.email = strings.TrimSpace(cfg.String("email", ""))
+	m.password = cfg.String("password", "")
+	switch {
+	case m.apiKey != "" && (m.email != "" || m.password != ""):
+		return errors.New("use either api_key or email and password, not both")
+	case m.apiKey != "":
+		m.account = false
+	case m.email != "" && m.password != "":
+		m.account = true
+	case m.email != "":
+		return errors.New("password is empty for the configured email")
+	case m.password != "":
+		return errors.New("email is empty for the configured password")
+	default:
+		return errors.New("api_key or email and password is required")
 	}
 	m.vin = strings.ToUpper(strings.TrimSpace(cfg.String("vin", "")))
 	if len(m.vin) != 17 {
 		return fmt.Errorf("vin: expected 17 characters, got %d", len(m.vin))
 	}
-	base, err := url.Parse(strings.TrimRight(cfg.String("base", defaultBase), "/"))
+	baseDefault := defaultBase
+	if m.account {
+		baseDefault = defaultLegacyBase
+		if m.identity == "" {
+			m.identity = defaultIdentityBase
+		}
+	}
+	base, err := url.Parse(strings.TrimRight(cfg.String("base", baseDefault), "/"))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
 		return errors.New("base: expected http(s)://host")
 	}
@@ -430,9 +476,9 @@ func (m *myskoda) Configure(cfg plugin.Values, req *plugin.Request) error {
 
 // LoadState takes over the state and the render blob Paperboy stored last time
 // (ADR 0081), so the first page after a restart has data and a restart within
-// the refresh interval costs no request. A state of another vehicle, another
-// key, another format, or one that cannot be read is ignored and replaced by
-// the next run.
+// the refresh interval costs no request. A state of another vehicle, other
+// credentials, another format, or one that cannot be read is ignored and
+// replaced by the next run.
 func (m *myskoda) LoadState(state json.RawMessage, blobs map[string][]byte) error {
 	if len(state) == 0 {
 		return nil
@@ -450,7 +496,7 @@ func (m *myskoda) LoadState(state json.RawMessage, blobs map[string][]byte) erro
 		fmt.Fprintln(os.Stderr, "myskoda: ignoring the stored state of another vehicle")
 		return nil
 	case s.Key != m.fingerprint():
-		fmt.Fprintln(os.Stderr, "myskoda: ignoring the stored state of another API key")
+		fmt.Fprintln(os.Stderr, "myskoda: ignoring the stored state of another configuration")
 		return nil
 	}
 	// The timing counts even without data: a wait the API asked for outlasts a
@@ -479,8 +525,14 @@ func (m *myskoda) LoadState(state json.RawMessage, blobs map[string][]byte) erro
 	return nil
 }
 
-// fingerprint identifies the API key in the stored state without keeping it.
+// fingerprint identifies the credentials in the stored state without keeping
+// them. The public mode keeps the former hash of the key, so an existing state
+// stays valid; the account mode also follows a password change.
 func (m *myskoda) fingerprint() string {
+	if m.account {
+		sum := sha256.Sum256([]byte("account\x00" + strings.ToLower(m.email) + "\x00" + m.password))
+		return hex.EncodeToString(sum[:8])
+	}
 	sum := sha256.Sum256([]byte(m.apiKey))
 	return hex.EncodeToString(sum[:8])
 }
@@ -514,7 +566,7 @@ func (m *myskoda) State() json.RawMessage {
 }
 
 // Blobs returns a new render image for Paperboy to keep, nil when there is
-// none (ADR 0081). The API key is never part of it.
+// none (ADR 0081). The credentials are never part of it.
 func (m *myskoda) Blobs() map[string][]byte {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -658,8 +710,8 @@ func (m *myskoda) due() time.Time {
 // signalReady tells Prepare that the state is there, once.
 func (m *myskoda) signalReady() { m.readyOnce.Do(func() { close(m.ready) }) }
 
-// downloadImage reads the vehicle render. It sends no API key: the URL is a
-// plain image address, and the key belongs to the API host only.
+// downloadImage reads the vehicle render. It sends no credentials: the URL is
+// a plain image address, and the key belongs to the API host only.
 func (m *myskoda) downloadImage(ctx context.Context, u string) (image.Image, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -733,6 +785,9 @@ func (e *apiError) Error() string {
 // fetch reads the vehicle state. A 429 answer carries the wait from
 // Retry-After; an exhausted quota carries RateLimit-Reset.
 func (m *myskoda) fetch(ctx context.Context) (answer, error) {
+	if m.account {
+		return m.fetchLegacy(ctx)
+	}
 	var ans answer
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()

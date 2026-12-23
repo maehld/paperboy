@@ -75,6 +75,9 @@ defaults:
 #     api_key: ${SKODA_API_KEY}
 #     vin: TMBJB9NY5RF999999
 #     refresh: 1h
+#   For a shared vehicle, use email and password instead of api_key:
+#     email: ${SKODA_EMAIL}
+#     password: ${SKODA_PASSWORD}
 #
 # config/plugins/vicare.yaml
 #   config:
