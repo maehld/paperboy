@@ -107,17 +107,14 @@ func (p *prusalink) Describe() plugin.Description {
 			{
 				Widget: "printer", Title: "State, progress and temperatures", Kinds: image,
 				MinWidth: 160, MinHeight: 70,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}},
 			},
 			{
 				Widget: "progress", Title: "Progress as a ring", Kinds: image,
 				MinWidth: 130, MinHeight: 90,
-				Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}},
 			},
 			{
 				Widget: "temperatures", Title: "Nozzle and bed temperature", Kinds: image,
 				MinWidth: 150, MinHeight: 70,
-				Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}},
 			},
 		},
 	}

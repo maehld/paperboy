@@ -232,7 +232,7 @@ func TestDescribeDeclaresWidgetsAndValues(t *testing.T) {
 	names := map[string]bool{}
 	for _, w := range d.Widgets {
 		names[w.Widget] = true
-		if len(w.Sizes) == 0 || w.MinWidth == 0 || len(w.Kinds) == 0 {
+		if w.MinWidth == 0 || w.MinHeight == 0 || len(w.Kinds) == 0 {
 			t.Errorf("%s: incomplete declaration %+v", w.Widget, w)
 		}
 	}

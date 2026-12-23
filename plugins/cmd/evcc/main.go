@@ -173,41 +173,34 @@ func (e *evcc) Describe() plugin.Description {
 		Values:  valueSpecs(),
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "site", Title: "Energy flow", Kinds: image, MinWidth: 200, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
 					"columns": {Type: "int", Default: 2, Description: "tiles per row: 2 or 4", Enum: []any{2, 4}},
 				}},
 			{Widget: "flow", Title: "Energy flow diagram", Kinds: image, MinWidth: 240, MinHeight: 200,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}},
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "now", Description: "now, today, yesterday, week, last_week, month, last_month, year or last_year", Enum: periods},
 				}},
 			{Widget: "balance", Title: "Energy balance", Kinds: image, MinWidth: 260, MinHeight: 120,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}},
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "now", Description: "now, today, yesterday, week, last_week, month, last_month, year or last_year", Enum: periods},
 				}},
 			{Widget: "loadpoint", Title: "Charging point", Kinds: image, MinWidth: 200, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
 					"index": {Type: "int", Default: 0, Description: "loadpoint, counted from 0"},
 				}},
 			{Widget: "history", Title: "Energy history", Kinds: image, MinWidth: 160, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 2, Rows: 4}, {Columns: 2, Rows: 7}, {Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},
 				Args: map[string]plugin.Arg{
 					"source": {Type: "string", Default: "pv", Description: "pv, battery, loadpoint, grid or home", Enum: []any{"pv", "battery", "loadpoint", "grid", "home"}},
 					"metric": {Type: "string", Default: "energy", Description: "energy, or return for battery discharge and grid export", Enum: []any{"energy", "return"}},
 					"index":  {Type: "int", Default: 0, Description: "loadpoint, counted from 0 (source loadpoint)"},
 				}},
 			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 120, MinHeight: 40,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 1}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
 					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: []any{"pv", "home", "grid", "battery"}, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(e.lang)},
 					"columns": {Type: "int", Default: 1, Description: "kept for older pages; the cell decides the layout", Enum: []any{1, 2, 3, 4}},
 				}},
 			{Widget: "chart", Title: "Energy chart", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}},
 				Args: map[string]plugin.Arg{
 					"source": {Type: "string", Default: "pv", Description: "pv, battery, loadpoint, grid or home", Enum: []any{"pv", "battery", "loadpoint", "grid", "home"}},
 					"metric": {Type: "string", Default: "energy", Description: "energy, or return for battery discharge and grid export", Enum: []any{"energy", "return"}},
@@ -215,7 +208,6 @@ func (e *evcc) Describe() plugin.Description {
 					"period": {Type: "string", Default: "year", Description: "today, yesterday, week, last_week, month, last_month, year or last_year", Enum: []any{"today", "yesterday", "week", "last_week", "month", "last_month", "year", "last_year"}},
 				}},
 			{Widget: "forecast", Title: "Solar forecast and grid price", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
 					"hours": {Type: "int", Default: 24, Description: "hours ahead, 6 to 48"},
 				}},

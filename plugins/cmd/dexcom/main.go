@@ -175,13 +175,11 @@ func (d *dexcom) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "glucose", Title: "Glucose reading", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}},
 				MinWidth: 120, MinHeight: 80,
 				Args: map[string]plugin.Arg{"sign": signArg},
 			},
 			{
 				Widget: "graph", Title: "Glucose history", Kinds: []string{plugin.KindImage},
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 3}},
 				MinWidth: 200, MinHeight: 120,
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "day", Enum: []any{"day", "hour"},
@@ -194,7 +192,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "agp", Title: "Glucose profile (AGP)", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}},
 				MinWidth: 300, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"days": {Type: "int", Default: 14,
@@ -203,8 +200,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "ranges", Title: "Time in ranges", Kinds: image,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 2}, {Columns: 6, Rows: 1},
-					{Columns: 2, Rows: 5}},
 				MinWidth: 160, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"days": {Type: "int", Default: 14,
@@ -213,7 +208,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "values", Title: "Glucose values", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}},
 				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"title": {Type: "string", Description: "heading, empty for none"},

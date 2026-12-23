@@ -180,7 +180,7 @@ func TestNextDescribe(t *testing.T) {
 	if next == nil {
 		t.Fatal("no next widget declared")
 	}
-	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage || len(next.Sizes) != 4 {
+	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage {
 		t.Errorf("next declaration = %+v", next)
 	}
 	for _, name := range []string{"stop", "header", "time", "locality", "direction", "to", "via"} {

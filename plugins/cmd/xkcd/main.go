@@ -160,7 +160,6 @@ func (x *xkcd) Describe() plugin.Description {
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "comic", Title: "Comic", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 100,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 4}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 8}, {Columns: 3, Rows: 4}},
 				Args: map[string]plugin.Arg{
 					"title": {Type: "bool", Default: false, Description: "show number and title above the comic"},
 					"alt":   {Type: "bool", Default: false, Description: "show the alt text below the comic"},

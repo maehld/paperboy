@@ -76,14 +76,8 @@ func TestBannerDescribed(t *testing.T) {
 		if inv, ok := w.Args["invert"]; !ok || inv.Default != false {
 			t.Errorf("banner invert arg: %+v", inv)
 		}
-		full := false
-		for _, s := range w.Sizes {
-			if s.Columns == 6 && s.Rows == 8 {
-				full = true
-			}
-		}
-		if !full {
-			t.Errorf("banner sizes do not include 6x8: %+v", w.Sizes)
+		if len(w.Kinds) != 1 || w.Kinds[0] != plugin.KindImage {
+			t.Errorf("banner kinds: %v, want image", w.Kinds)
 		}
 		return
 	}

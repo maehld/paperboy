@@ -84,7 +84,6 @@ func (countdown) Describe() plugin.Description {
 			Widget:    "countdown",
 			Title:     "Days to a date",
 			Kinds:     []string{plugin.KindImage},
-			Sizes:     []plugin.Span{{Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}},
 			MinWidth:  120,
 			MinHeight: 40,
 			Args:      widgetArgs,

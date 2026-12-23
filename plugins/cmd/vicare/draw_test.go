@@ -10,13 +10,8 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-// cellWidth and cellHeight are one cell of the reference grid on the e1001
-// display (800x480 at 125 ppi).
-const (
-	cellWidth  = 800 / 6
-	cellHeight = 480 / 8
-	textPx     = 16.0 * 125.0 / 72.0
-)
+// textPx is the base text height of the e1001 display at 125 ppi.
+const textPx = 16.0 * 125.0 / 72.0
 
 // drawWidget draws one widget into a canvas of the cell size.
 func drawWidget(t *testing.T, v *vicare, name string, w, h int, args map[string]any) (*image.Paletted, error) {
@@ -61,12 +56,13 @@ func inkBoxIn(img *image.Paletted, r image.Rectangle) image.Rectangle {
 	return box
 }
 
-func TestRenderEveryWidgetAtEverySize(t *testing.T) {
+func TestRenderEveryWidgetAtSeveralSizes(t *testing.T) {
+	sizes := []image.Point{{266, 120}, {399, 180}, {798, 180}}
 	for _, lang := range []string{"de", "en"} {
 		v := testPlugin(t, lang)
 		for _, wi := range v.Describe().Widgets {
-			for _, span := range wi.Sizes {
-				w, h := span.Columns*cellWidth, span.Rows*cellHeight
+			for _, size := range sizes {
+				w, h := size.X, size.Y
 				img, err := drawWidget(t, v, wi.Widget, w, h, nil)
 				if err != nil {
 					t.Fatalf("%s %dx%d (%s): %v", wi.Widget, w, h, lang, err)
