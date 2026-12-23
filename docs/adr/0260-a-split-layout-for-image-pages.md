@@ -87,13 +87,25 @@ A ratio split does not fit a character grid, so text pages keep their model.
    leaf, so a divider line can border it. An empty pane replaces the gaps of
    the grid.
 
-7. **The editor splits and collapses panes.** The first placed widget fills the
-   page. Adding a widget splits the selected pane into two equal parts at
-   `ratio: 0.5`. The operator chooses the direction row or column. Removing a
-   widget collapses the parent split, and the sibling takes the pane's area.
+7. **The editor works with pointer and with fields.** The first placed widget
+   fills the page. A palette widget drags onto a pane. A drop on an edge splits
+   the pane along that edge, drops the widget into the new half and starts at
+   `ratio: 0.5`. A drop on the center replaces the widget of the pane. The
+   board highlights the target: the whole pane for a replace or the half for a
+   split. A placed widget drags onto another pane to swap the two widgets.
+   Removing a widget collapses the parent split, and the sibling takes the
+   pane's area. Adding to the selected pane offers row and column splits.
+
    The split line is a drag handle. A drag snaps to 1 % steps and shows the
    shares in a tooltip. Arrow keys move the line by 1 %. A double click returns
-   the split to 50/50. Undo and redo cover split, collapse and ratio changes.
+   the split to 50/50.
+
+   The inspector has editable fields for the selected node. A split has a
+   `Split` field for `row` or `column` and a `Ratio` field from 0.01 to 0.99
+   with at most two decimals. An invalid value shows a hint and leaves the
+   model unchanged. A widget leaf keeps its widget arguments. The fields give
+   exact values and a path without a pointer. Undo and redo cover pointer
+   edits, field edits, split, collapse and ratio changes.
 
 8. **Text pages keep their character grid.** A text page still carries boxes
    with `at`, `span`, a text or value and an overflow policy. It has no
