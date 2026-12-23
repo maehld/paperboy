@@ -690,39 +690,67 @@ func TestMeter(t *testing.T) {
 	}
 	inner := r.Inset(3)
 	x := inner.Min.X + inner.Dx()/2
-	if tick.ColorIndexAt(x, r.Min.Y-4) != 0 || tick.ColorIndexAt(x, r.Max.Y+3) != 0 {
-		t.Fatal("target tick does not cross both edges")
+	if tick.ColorIndexAt(x, r.Min.Y) != 0 || tick.ColorIndexAt(x, r.Max.Y-1) != 0 {
+		t.Fatal("target tick does not reach both edges")
 	}
-	if tick.ColorIndexAt(x, r.Min.Y-5) == 0 {
-		t.Fatal("target tick extends too far")
+	for y := 0; y < tick.Rect.Dy(); y++ {
+		if tick.ColorIndexAt(x, y) == 0 && (y < r.Min.Y || y >= r.Max.Y) {
+			t.Fatalf("target tick extends outside the meter at y=%d", y)
+		}
 	}
 	for _, target := range []float64{-0.5, 0, 1, 1.5} {
 		plain := render.NewCanvas(120, 40, 4)
 		DrawMeter(plain, r, Meter{Fraction: 0.5, Target: target}, 2)
-		if plain.ColorIndexAt(x, r.Min.Y-4) == 0 {
-			t.Fatalf("target %v drew a tick", target)
+		if plain.ColorIndexAt(x, r.Min.Y) == 0 && plain.ColorIndexAt(x, r.Min.Y+1) == 0 && plain.ColorIndexAt(x, r.Min.Y+2) == 0 && plain.ColorIndexAt(x, r.Min.Y+3) == 0 {
+			t.Fatalf("target %v drew a tick above the top wall", target)
 		}
 	}
 
 	quarter := render.NewCanvas(120, 40, 4)
-	DrawMeter(quarter, r, Meter{Fraction: 0.5, Target: 0.25}, 2)
-	qx := inner.Min.X + (inner.Dx()+2)/4
-	if quarter.ColorIndexAt(qx, r.Min.Y-4) != 0 || quarter.ColorIndexAt(x, r.Min.Y-4) == 0 {
-		t.Fatal("target tick is not at the target fraction")
+	DrawMeter(quarter, r, Meter{Target: 0.25}, 2)
+	qx := inner.Min.X + int(math.Round(float64(inner.Dx())*0.25))
+	want := qx - 1
+	mid := (r.Min.Y + r.Max.Y) / 2
+	found := -1
+	for col := inner.Min.X; col < inner.Max.X; col++ {
+		if quarter.ColorIndexAt(col, mid) == 0 && quarter.ColorIndexAt(col-1, mid) != 0 {
+			found = col
+			break
+		}
+	}
+	if found < 0 {
+		t.Fatal("quarter target drew no tick")
+	}
+	if found != want {
+		t.Fatalf("quarter target tick starts at %d, want %d", found, want)
+	}
+
+	solid := render.NewCanvas(120, 40, 4)
+	DrawMeter(solid, r, Meter{Fraction: 1, Fill: "solid", Target: 0.5}, 2)
+	tx := x - 1
+	gapLeft, gapRight := tx-1, tx+3
+	if solid.ColorIndexAt(tx, mid) != 0 {
+		t.Fatal("target tick is not drawn over the fill")
+	}
+	if solid.ColorIndexAt(gapLeft, mid) == 0 || solid.ColorIndexAt(gapRight, mid) == 0 {
+		t.Fatal("target tick has no white gap over the fill")
 	}
 
 	missing := render.NewCanvas(120, 40, 4)
 	DrawMeter(missing, r, Meter{Missing: true, Target: 0.5}, 2)
-	if missing.ColorIndexAt(x, r.Min.Y-4) == 0 {
+	if missing.ColorIndexAt(x, inner.Min.Y+1) == 0 {
 		t.Fatal("a missing meter drew a target tick")
 	}
 
 	thick := render.NewCanvas(120, 50, 4)
 	tr := image.Rect(10, 12, 110, 38)
-	DrawMeter(thick, tr, Meter{Fraction: 0.5, Target: 0.5}, 4)
-	tx := tr.Inset(5).Min.X + tr.Inset(5).Dx()/2
-	if thick.ColorIndexAt(tx, tr.Min.Y-6) != 0 || thick.ColorIndexAt(tx, tr.Min.Y-7) == 0 {
+	DrawMeter(thick, tr, Meter{Target: 0.5}, 4)
+	tx = tr.Inset(5).Min.X + tr.Inset(5).Dx()/2
+	if thick.ColorIndexAt(tx, tr.Min.Y) != 0 || thick.ColorIndexAt(tx, tr.Min.Y-1) == 0 {
 		t.Fatal("target tick does not follow the wall width")
+	}
+	if thick.ColorIndexAt(tx, tr.Min.Y-1) == 0 {
+		t.Fatal("thick target tick extends above the meter")
 	}
 }
 

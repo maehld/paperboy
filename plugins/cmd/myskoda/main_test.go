@@ -395,7 +395,7 @@ func TestRemainingOnlyWhileCharging(t *testing.T) {
 		t.Errorf("past full time: remainingDuration = %s, want none", d)
 	}
 	m.cur.Charging.Status.FullyChargedAt = "2026-11-08T10:35:00Z"
-	if got := m.remaining(); got != "voll 10:35" {
+	if got := m.remaining(); got != "35 min" {
 		t.Errorf("future full time: remaining = %q", got)
 	}
 	if d, ok := m.remainingDuration(); !ok || d != 35*time.Minute {
@@ -505,14 +505,19 @@ func TestProtocol(t *testing.T) {
 	for _, w := range desc.Description.Widgets {
 		names[w.Widget] = true
 	}
-	for _, want := range []string{"battery", "charging", "profiles", "location", "climate", "card", "car"} {
+	for _, want := range []string{"values", "profiles", "car"} {
 		if !names[want] {
 			t.Errorf("describe lacks %q", want)
 		}
 	}
+	for _, gone := range []string{"battery", "charging", "location", "climate", "card"} {
+		if names[gone] {
+			t.Errorf("describe still lists %q", gone)
+		}
+	}
 
 	req.Action, req.Levels = plugin.ActionRender, 4
-	req.Widgets = []plugin.WidgetRequest{{Widget: "card",
+	req.Widgets = []plugin.WidgetRequest{{Widget: "car",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 600, Height: 400}, PaddingPx: 5, RulePx: 2, BodyPx: 20}}}
 	msg := plugin.Handle(m, req)
 	if msg.Error != "" || len(msg.Widgets) != 1 || msg.Widgets[0].Error != "" || len(msg.Widgets[0].PNG) == 0 {
@@ -561,7 +566,7 @@ func TestProtocolWithoutData(t *testing.T) {
 	t.Cleanup(cancel)
 	m.Start(ctx, func(...string) {})
 	msg := plugin.Handle(m, &plugin.Request{Action: plugin.ActionRender, Levels: 2,
-		Widgets: []plugin.WidgetRequest{{Widget: "battery",
+		Widgets: []plugin.WidgetRequest{{Widget: "car",
 			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 100}}}}})
 	if msg.Error == "" || !strings.Contains(msg.Error, "MyŠkoda app") {
 		t.Fatalf("%+v", msg)

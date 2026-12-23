@@ -2,6 +2,7 @@ package design
 
 import (
 	"image"
+	"image/color"
 	"math"
 
 	"github.com/maehld/paperboy/sdk/render"
@@ -9,8 +10,8 @@ import (
 
 // Meter is an outlined bar that shows a fraction from 0 to 1. Missing marks a
 // bar without a reading with a slash, so it does not read as empty. Target is
-// an optional target fraction between zero and one and draws a tick across the
-// outline.
+// an optional target fraction between zero and one and draws a tick inside the
+// bar.
 type Meter struct {
 	Fraction float64
 	Fill     string // solid (default), shade or hatch
@@ -49,8 +50,12 @@ func DrawMeter(dst *image.Paletted, r image.Rectangle, m Meter, rule int) bool {
 	if m.Target > 0 && m.Target < 1 {
 		x := inner.Min.X + int(math.Round(float64(inner.Dx())*m.Target))
 		tick := t + 1
-		overhang := t + 2
-		render.VLine(dst, x-tick/2, r.Min.Y-overhang, r.Max.Y+overhang, tick)
+		tx := min(max(x-tick/2, inner.Min.X), max(inner.Max.X-tick, inner.Min.X))
+		// Clear one pixel on each side of the tick inside the fill so the
+		// target stays visible when the fill has passed it.
+		gap := image.Rect(tx-1, inner.Min.Y, tx+tick+1, inner.Max.Y).Intersect(inner)
+		render.FillColor(dst, gap, color.White)
+		render.VLine(dst, tx, r.Min.Y, r.Max.Y, tick)
 	}
 	return true
 }

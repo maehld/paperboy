@@ -3,13 +3,9 @@
 // MyŠkoda account API of the MyŠkoda app. It reads the vehicle state in the
 // background and draws:
 //
-//   - "battery": state of charge, range and charging progress,
-//   - "charging": charging state, plug, power, target and the current profile,
+//   - "values": the vehicle values as tiles or as a list,
 //   - "profiles": the saved charging profiles with their targets and timers,
-//   - "location": parking position and address,
-//   - "climate": air conditioning, window heating, auxiliary heating,
-//   - "card": the vehicle render image with a compact state line,
-//   - "car": a compact overview for small cells.
+//   - "car": state of charge, range, meter, optional image and charging line.
 //
 // All widgets are for image displays; the values below give a text page the
 // same data.
@@ -286,7 +282,7 @@ type supplement struct {
 const stateVersion = 1
 
 // blobRender is the render image of the vehicle, kept as a plugin blob so the
-// card survives a restart without a download (ADR 0081).
+// car survives a restart without a download (ADR 0081).
 const blobRender = "render.png"
 
 // storedState is what the plugin keeps between restarts (ADR 0081). It holds
@@ -311,11 +307,12 @@ type storedState struct {
 type myskoda struct {
 	plugin.Demand
 
-	client  *http.Client
-	apiKey  string
-	vin     string
-	base    string
-	refresh time.Duration
+	client   *http.Client
+	apiKey   string
+	vin      string
+	base     string
+	refresh  time.Duration
+	language string
 
 	// account mode uses the unofficial MyŠkoda account API (ADR 0256).
 	account      bool
@@ -369,8 +366,11 @@ func (m *myskoda) Describe() plugin.Description {
 			{Name: "battery-soc", Title: "State of charge", Type: plugin.ValueNumber, Unit: "%", Precision: 0},
 			{Name: "battery-range", Title: "Range", Type: plugin.ValueNumber, Unit: "km", Precision: 0},
 			{Name: "charge-state", Title: "Charging state", Type: plugin.ValueText},
+			{Name: "charge-state-key", Title: "Charging state key", Type: plugin.ValueEnum, Enum: chargeStateKeys()},
 			{Name: "charge-power", Title: "Charge power", Type: plugin.ValueNumber, Unit: "kW", Precision: 1},
 			{Name: "charge-remaining", Title: "Time to full", Type: plugin.ValueDuration},
+			{Name: "charge-finish", Title: "Time of full charge", Type: plugin.ValueTimestamp},
+			{Name: "charge-next", Title: "Next charging time", Type: plugin.ValueText},
 			{Name: "charge-target", Title: "Target state of charge", Type: plugin.ValueNumber, Unit: "%", Precision: 0},
 			{Name: "car-name", Title: "Vehicle name", Type: plugin.ValueText},
 			{Name: "license-plate", Title: "License plate", Type: plugin.ValueText},
@@ -386,38 +386,23 @@ func (m *myskoda) Describe() plugin.Description {
 			{Name: "captured", Title: "Data from", Type: plugin.ValueTimestamp},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "battery", Title: "Battery and range", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}, {Columns: 2, Rows: 2}},
+			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
-					"range": {Type: "bool", Default: true, Description: "show the remaining range"},
-				}},
-			{Widget: "charging", Title: "Charging", Kinds: image, MinWidth: 200, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}},
-				Args: map[string]plugin.Arg{
-					"profile": {Type: "bool", Default: true, Description: "show the current charging profile"},
+					"title":  {Type: "string", Description: "heading, empty for none"},
+					"values": {Type: "list", Default: defaultValueKeys, Description: "the values to show, in order", Enum: valueEnum(), EnumLabels: valueLabels(m.language)},
 				}},
 			{Widget: "profiles", Title: "Charging profiles", Kinds: image, MinWidth: 200, MinHeight: 100,
 				Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}},
 				Args: map[string]plugin.Arg{
 					"max": {Type: "int", Default: 2, Description: "profiles to show, 1 to 5"},
 				}},
-			{Widget: "location", Title: "Parking position", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}},
-				Args: map[string]plugin.Arg{
-					"coords": {Type: "bool", Default: true, Description: "show the coordinates"},
-				}},
-			{Widget: "climate", Title: "Air conditioning", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 2}}},
-			{Widget: "card", Title: "Vehicle image", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 150,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}, {Columns: 3, Rows: 4}},
-				Args: map[string]plugin.Arg{
-					"name":  {Type: "bool", Default: true, Description: "show the vehicle name"},
-					"state": {Type: "bool", Default: true, Description: "show state of charge, range and charging state"},
-				}},
 			{Widget: "car", Title: "Vehicle overview", Kinds: image, MinWidth: 160, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 2, Rows: 2}, {Columns: 6, Rows: 2}},
+				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 2, Rows: 2}, {Columns: 6, Rows: 2}, {Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}},
 				Args: map[string]plugin.Arg{
 					"plate": {Type: "bool", Default: false, Description: "show the license plate"},
+					"image": {Type: "bool", Default: false, Description: "show the vehicle image"},
+					"eta":   {Type: "string", Default: "finish", Description: "finish (fertig um), remaining (noch) or none", Enum: []any{"finish", "remaining", "none"}},
 				}},
 		},
 	}
@@ -471,6 +456,7 @@ func (m *myskoda) Configure(cfg plugin.Values, req *plugin.Request) error {
 		refresh = minRefresh
 	}
 	m.base, m.refresh = base.String(), refresh
+	m.language = req.Lang()
 	return nil
 }
 
@@ -959,6 +945,35 @@ func (m *myskoda) chargeState() string {
 	}
 }
 
+// chargeStateKeys are the stable keys of charging.status.state for plan
+// conditions.
+func chargeStateKeys() []string {
+	return []string{"unplugged", "ready", "charging", "holding", "discharging", "interrupted", "unknown"}
+}
+
+// chargeStateKey maps charging.status.state to a stable key for plan
+// conditions. An unknown value becomes unknown, so the enum answer stays valid.
+func (m *myskoda) chargeStateKey() string {
+	if m.cur.Charging == nil || m.cur.Charging.Status == nil || m.cur.Charging.Status.State == nil {
+		return "unknown"
+	}
+	switch *m.cur.Charging.Status.State {
+	case "CONNECT_CABLE":
+		return "unplugged"
+	case "READY_FOR_CHARGING":
+		return "ready"
+	case "CHARGING":
+		return "charging"
+	case "CONSERVING":
+		return "holding"
+	case "DISCHARGING":
+		return "discharging"
+	case "CHARGING_INTERRUPTED":
+		return "interrupted"
+	}
+	return "unknown"
+}
+
 // climateState names airConditioning.state.
 func (m *myskoda) climateState() string {
 	if m.cur.AirConditioning == nil {
@@ -1022,21 +1037,23 @@ func (m *myskoda) chargingInProgress() bool {
 // remaining returns the time until the battery is full as a short text while
 // the car charges.
 func (m *myskoda) remaining() string {
-	if !m.chargingInProgress() {
+	d, ok := m.remainingDuration()
+	if !ok {
 		return ""
 	}
-	c := m.cur.Charging
-	if c.Status.RemainingMin != nil && *c.Status.RemainingMin > 0 {
-		min := *c.Status.RemainingMin
-		if min < 60 {
-			return fmt.Sprintf("%d min", min)
-		}
-		return fmt.Sprintf("%d h %02d", min/60, min%60)
+	return durationText(d)
+}
+
+// durationText formats a duration as minutes or hours and minutes.
+func durationText(d time.Duration) string {
+	min := int(math.Round(d.Minutes()))
+	if min <= 0 {
+		return ""
 	}
-	if t, ok := m.time(c.Status.FullyChargedAt); ok && t.After(m.req.Now) {
-		return m.t("voll ", "full ") + t.Format("15:04")
+	if min < 60 {
+		return fmt.Sprintf("%d min", min)
 	}
-	return ""
+	return fmt.Sprintf("%d h %02d", min/60, min%60)
 }
 
 // time parses an API timestamp and returns it in the request's timezone.

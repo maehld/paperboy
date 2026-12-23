@@ -167,7 +167,7 @@ absolute values of the audit and their class.
 | Trend minimum line and bar (1 and 2 px) | deliberate token | A thinner line or bar would vanish. The bar keeps two pixels so a rise still reads. |
 | `plot.Dy()/80` mark dot | panel-relative | The dot grows with the plot height. |
 | Meter minimum (4 × 3 px), missing slash minimum (2 px) | deliberate token | A meter below 4 × 3 px has no wall. The slash keeps two pixels so it reads. |
-| Meter target tick (wall + 1 px thick, wall + 2 px overhang) | deliberate token | A thinner tick would hide in the wall. The overhang shows it outside the outline. |
+| Meter target tick (wall + 1 px thick, 1 px white gap on each side inside the bar) | deliberate token | The tick stays inside the bar. The gap keeps it visible over the fill. |
 | Charge bar height in evcc and myskoda (0.22 × cell height, at least 0.3 × `Body` and 4 px) | panel-relative | The bar takes a visible share of a large cell and keeps a minimum for tiny cells. |
 | Arrow stroke minimum (2 px) | deliberate token | A thinner stroke would vanish at a small arrow size. |
 | One-pixel cell and row floor (1 px) | deliberate token | A zero-width cell or row has no drawing. `FitRows` returns zero rows; the drawing components return false. |
@@ -248,8 +248,10 @@ no unit. The plugin formats the strings and passes them in.
 
 `Meter` carries a fraction, an optional fill, the missing flag and an optional
 target fraction. `DrawMeter` draws the outline at the given rule width and
-fills the fraction. A target between zero and one draws a tick across both
-edges. The tick stays above and below the outline.
+fills the fraction. A target between zero and one draws a tick inside the bar
+between the top and bottom edges ([ADR 0260](../adr/0260-keep-the-meter-target-inside-the-bar.md)).
+The tick is thicker than the wall and has a white gap on each side inside the
+fill.
 
 `Values` takes an ordered list of values, each with a label, a formatted value
 and a text flag. A number uses the `Title` role and a text value the `Detail`
@@ -307,7 +309,7 @@ The built-in [`paperboy`](../plugins/paperboy.md) uses `DrawHero` for its
 [`github`](../plugins/github.md), [`rss`](../plugins/rss.md) and
 [`departures`](../plugins/departures.md) use the type scale for their dense
 lists; `departures` uses `DrawHero` for its `next` widget.
-[`myskoda`](../plugins/myskoda.md) uses the scale, the meter and the
+[`myskoda`](../plugins/myskoda.md) uses the scale, `Values`, the meter and the
 secondary ink. [`prusalink`](../plugins/prusalink.md) uses the scale, the
 progress ring, the meter and the secondary ink.
 [`vicare`](../plugins/vicare.md) uses the scale and `Values`.
@@ -357,7 +359,7 @@ directly. `next` and `previous` move the selection and the window; a short
 
 [ADR 0151](../adr/0151-a-shared-design-language-for-plugin-widgets.md) (the
 design language, extended by [ADR 0152](../adr/0152-a-tiny-role-for-dense-lists.md)
-with `Tiny`) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
+with `Tiny`) · [0260](../adr/0260-keep-the-meter-target-inside-the-bar.md) (the meter target inside the bar) · [0203](../adr/0203-a-shared-values-widget.md) (the shared
 values widget) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets) ·
 [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) ·
 [0107](../adr/0107-plugin-builds-reach-installations.md) (plugin versions) ·

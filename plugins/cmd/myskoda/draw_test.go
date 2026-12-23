@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
@@ -40,7 +41,7 @@ func ink(img *image.Paletted) float64 {
 func TestRenderWidgets(t *testing.T) {
 	for _, fixture := range []string{"enyaq.json", "partial.json", "motion.json"} {
 		m := testPlugin(t, fixture)
-		for _, name := range []string{"battery", "charging", "profiles", "location", "climate", "car"} {
+		for _, name := range []string{"values", "profiles", "car"} {
 			for _, size := range []image.Point{{X: 400, Y: 300}, {X: 200, Y: 120}, {X: 260, Y: 200}} {
 				for _, levels := range []int{2, 4, 16} {
 					img := renderWidget(t, m, name, size.X, size.Y, levels, nil)
@@ -53,34 +54,92 @@ func TestRenderWidgets(t *testing.T) {
 	}
 }
 
-func TestRenderCardWithoutImage(t *testing.T) {
-	m := testPlugin(t, "partial.json")
-	img := renderWidget(t, m, "card", 400, 300, 4, nil)
-	if got := ink(img); got < 0.001 {
-		t.Fatal("card without image drew nothing")
+func TestValuesWidget(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	img := renderWidget(t, m, "values", 600, 200, 4, map[string]any{"title": "Auto"})
+	if ink(img) == 0 {
+		t.Fatal("values widget drew nothing")
+	}
+	empty := renderWidget(t, m, "values", 600, 200, 4, map[string]any{"values": []any{}})
+	if ink(empty) != 0 {
+		t.Fatal("an explicit empty values list drew something")
+	}
+	img = render.NewCanvas(200, 120, 2)
+	w := plugin.WidgetRequest{Widget: "values",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 120}, PaddingPx: 5, RulePx: 2, BodyPx: 16},
+		Args:   map[string]any{"values": []any{"nope"}}}
+	if err := m.Render(m.req, w, img); !errors.Is(err, plugin.ErrUnknownValue) {
+		t.Fatalf("unknown value: %v", err)
 	}
 }
 
-func TestRenderCardWithImage(t *testing.T) {
+func TestValueKeys(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
-	src := image.NewGray(image.Rect(0, 0, 120, 60))
-	for y := 0; y < 60; y++ {
-		for x := 0; x < 120; x++ {
-			src.SetGray(x, y, color.Gray{Y: uint8(x * 2)})
+	w := plugin.WidgetRequest{Widget: "values", Args: map[string]any{}}
+	if got := m.valueKeys(w); strings.Join(got, ",") != "battery-soc,battery-range,charge-state,charge-power" {
+		t.Fatalf("default keys = %v", got)
+	}
+	w.Args["values"] = []any{"odometer", "battery-soc"}
+	if got := m.valueKeys(w); strings.Join(got, ",") != "odometer,battery-soc" {
+		t.Fatalf("selected keys = %v", got)
+	}
+	w.Args["values"] = []any{}
+	if got := m.valueKeys(w); len(got) != 0 {
+		t.Fatalf("empty keys = %v", got)
+	}
+}
+
+func TestDescribeValueSpecsAndLabels(t *testing.T) {
+	m := &myskoda{language: "de"}
+	desc := m.Describe()
+	var stateKey *plugin.ValueSpec
+	for i := range desc.Values {
+		if desc.Values[i].Name == "charge-state-key" {
+			stateKey = &desc.Values[i]
 		}
 	}
-	m.img = &supplement{img: src, url: m.cur.RenderURL}
-	img := renderWidget(t, m, "card", 400, 300, 4, nil)
-	if got := ink(img); got < 0.05 {
-		t.Fatalf("card with image: ink = %.3f", got)
+	if stateKey == nil || stateKey.Type != plugin.ValueEnum || len(stateKey.Enum) != 7 {
+		t.Fatalf("charge-state-key = %+v", stateKey)
 	}
+	for _, widget := range desc.Widgets {
+		if widget.Widget != "values" {
+			continue
+		}
+		labels := widget.Args["values"].EnumLabels
+		if labels["battery-soc"] != "Akku" || labels["charge-next"] != "Nächste Ladung" {
+			t.Fatalf("value labels = %v", labels)
+		}
+		return
+	}
+	t.Fatal("describe lacks the values widget")
 }
 
-func TestRenderCardArgs(t *testing.T) {
+func TestValuesWidgetFacts(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
-	withoutText := renderWidget(t, m, "card", 400, 300, 2, map[string]any{"name": false, "state": false})
-	if got := ink(withoutText); got != 0 {
-		t.Fatalf("card without text and image: ink = %.3f", got)
+	for _, tc := range []struct{ key, label, value string }{
+		{"battery-soc", "Akku", "71 %"},
+		{"battery-range", "Reichweite", "249 km"},
+		{"charge-state", "Ladestatus", "Lädt"},
+		{"charge-power", "Ladeleistung", "20,2 kW"},
+		{"charge-remaining", "Restzeit", "1 h 15"},
+		{"charge-finish", "Fertig um", "11:15"},
+		{"charge-next", "Nächste Ladung", "04:30"},
+		{"charge-target", "Ladeziel", "80 %"},
+		{"lock-state", "Türen", "Verriegelt"},
+		{"odometer", "Kilometerstand", "12.753 km"},
+		{"latitude", "Breite", "51,96070 °"},
+		{"climate-temperature", "Klimasoll", "22,5 °C"},
+	} {
+		f := m.valueFact(tc.key)
+		if f.Label != tc.label || f.Value != tc.value {
+			t.Errorf("%s = %q / %q, want %q / %q", tc.key, f.Label, f.Value, tc.label, tc.value)
+		}
+	}
+	m.req.Language = "en"
+	m.lang = "en"
+	f := m.valueFact("battery-range")
+	if f.Label != "Range" {
+		t.Errorf("English label = %q", f.Label)
 	}
 }
 
@@ -92,13 +151,20 @@ func TestRenderUnknownWidget(t *testing.T) {
 	if err == nil {
 		t.Fatal("unknown widget accepted")
 	}
+	for _, removed := range []string{"battery", "charging", "location", "climate", "card"} {
+		err := m.Render(m.req, plugin.WidgetRequest{Widget: removed,
+			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 400, Height: 300}}}, render.NewCanvas(400, 300, 4))
+		if !errors.Is(err, plugin.ErrUnknownWidget) {
+			t.Errorf("%s: error = %v, want ErrUnknownWidget", removed, err)
+		}
+	}
 }
 
 func TestValues(t *testing.T) {
 	for _, fixture := range []string{"enyaq.json", "partial.json", "motion.json"} {
 		m := testPlugin(t, fixture)
-		names := []string{"battery-soc", "battery-range", "charge-state", "charge-power", "charge-remaining",
-			"charge-target", "car-name", "license-plate", "lock-state", "odometer", "location",
+		names := []string{"battery-soc", "battery-range", "charge-state", "charge-state-key", "charge-power", "charge-remaining",
+			"charge-finish", "charge-next", "charge-target", "car-name", "license-plate", "lock-state", "odometer", "location",
 			"latitude", "longitude", "climate-state", "climate-temperature", "climate-reach", "profiles", "captured"}
 		values, err := m.Values(&plugin.Request{Language: "de", Values: names})
 		if err != nil {
@@ -111,7 +177,7 @@ func TestValues(t *testing.T) {
 		}
 	}
 	m := testPlugin(t, "enyaq.json")
-	values, err := m.Values(&plugin.Request{Language: "de", Values: []string{"battery-soc", "battery-range", "charge-power", "odometer"}})
+	values, err := m.Values(&plugin.Request{Language: "de", Values: []string{"battery-soc", "battery-range", "charge-power", "odometer", "charge-finish", "charge-next"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +190,47 @@ func TestValues(t *testing.T) {
 	if v := values["charge-power"]; v.Number == nil || *v.Number != 20.2 {
 		t.Errorf("charge-power = %+v", v)
 	}
+	if v := values["charge-finish"]; v.Timestamp == nil {
+		t.Errorf("charge-finish = %+v", v)
+	} else if parsed, err := time.Parse(time.RFC3339, *v.Timestamp); err != nil || parsed.In(time.UTC).Format("15:04") != "11:15" {
+		t.Errorf("charge-finish = %q (%v)", *v.Timestamp, err)
+	}
+	if v := values["charge-next"]; v.Text == nil || *v.Text != "04:30" {
+		t.Errorf("charge-next = %+v", v)
+	}
 	if _, err := m.Values(&plugin.Request{Values: []string{"nope"}}); !errors.Is(err, plugin.ErrUnknownValue) {
 		t.Errorf("unknown value: %v", err)
+	}
+}
+
+func TestChargeStateKey(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	for state, key := range map[string]string{
+		"CONNECT_CABLE":        "unplugged",
+		"READY_FOR_CHARGING":   "ready",
+		"CHARGING":             "charging",
+		"CONSERVING":           "holding",
+		"DISCHARGING":          "discharging",
+		"CHARGING_INTERRUPTED": "interrupted",
+		"SOMETHING_NEW":        "unknown",
+	} {
+		s := state
+		m.cur.Charging.Status.State = &s
+		values, err := m.Values(&plugin.Request{Values: []string{"charge-state-key"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := values["charge-state-key"]; v.Enum == nil || *v.Enum != key {
+			t.Errorf("%s = %+v, want %q", state, v, key)
+		}
+	}
+	m.cur.Charging = nil
+	values, err := m.Values(&plugin.Request{Values: []string{"charge-state-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := values["charge-state-key"]; v.Enum == nil || *v.Enum != "unknown" {
+		t.Errorf("missing charging = %+v", v)
 	}
 }
 
@@ -149,9 +254,78 @@ func TestChargingDoesNotRepeatTheCable(t *testing.T) {
 	}
 }
 
+func TestCarChargingLine(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	if got := m.carChargingLine("finish"); got != "Lädt · 20,2 kW · fertig um 11:15" {
+		t.Fatalf("finish line = %q", got)
+	}
+	if got := m.carChargingLine("remaining"); got != "Lädt · 20,2 kW · noch 1 h 15" {
+		t.Fatalf("remaining line = %q", got)
+	}
+	if got := m.carChargingLine("none"); got != "Lädt · 20,2 kW" {
+		t.Fatalf("line without eta = %q", got)
+	}
+	for _, state := range []string{"CONNECT_CABLE", "READY_FOR_CHARGING", "CONSERVING", "DISCHARGING", "CHARGING_INTERRUPTED"} {
+		m := testPlugin(t, "enyaq.json")
+		s := state
+		m.cur.Charging.Status.State = &s
+		for _, eta := range []string{"finish", "remaining", "none"} {
+			if got := m.carChargingLine(eta); got != "" {
+				t.Errorf("%s/%s: line = %q, want empty", state, eta, got)
+			}
+		}
+	}
+	m = testPlugin(t, "enyaq.json")
+	m.cur.Charging.Status.RemainingMin = nil
+	m.cur.Charging.Status.FullyChargedAt = "2026-11-08T10:35:00Z"
+	if got := m.carChargingLine("finish"); got != "Lädt · 20,2 kW · fertig um 10:35" {
+		t.Fatalf("full-time line = %q", got)
+	}
+	m.cur.Charging.Status.FullyChargedAt = "2026-11-09T01:35:00Z"
+	if got := m.carChargingLine("finish"); got != "Lädt · 20,2 kW · fertig morgen 01:35" {
+		t.Fatalf("tomorrow line = %q", got)
+	}
+	m.req.Language = "en"
+	m.lang = "en"
+	remaining := 75
+	m.cur.Charging.Status.RemainingMin = &remaining
+	if got := m.carChargingLine("finish"); got != "Charging · 20.2 kW · full at 11:15" {
+		t.Fatalf("English line = %q", got)
+	}
+}
+
+func TestCarEtaArgs(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	finish := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "finish"})
+	remaining := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "remaining"})
+	none := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "none"})
+	if ink(finish) <= ink(none) || ink(remaining) <= ink(none) {
+		t.Fatalf("eta text missing: finish %.4f, remaining %.4f, none %.4f", ink(finish), ink(remaining), ink(none))
+	}
+}
+
+func TestCarImageOption(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	plain := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"plate": true})
+	src := image.NewGray(image.Rect(0, 0, 120, 60))
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 120; x++ {
+			src.SetGray(x, y, color.Gray{Y: uint8(x * 2)})
+		}
+	}
+	m.img = &supplement{img: src}
+	withImage := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"plate": true, "image": true})
+	if ink(withImage) <= ink(plain) {
+		t.Fatalf("car image added no ink: %.3f vs %.3f", ink(withImage), ink(plain))
+	}
+	if got := renderWidget(t, m, "car", 400, 240, 2, map[string]any{"image": true}); ink(got) == 0 {
+		t.Fatal("car with image on a tall cell drew nothing")
+	}
+}
+
 func TestTinyCellsReportTooSmall(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
-	for _, name := range []string{"battery", "charging", "profiles", "location", "climate", "card", "car"} {
+	for _, name := range []string{"values", "profiles", "car"} {
 		img := render.NewCanvas(12, 8, 2)
 		w := plugin.WidgetRequest{Widget: name,
 			Layout: plugin.Layout{Cell: plugin.CellSize{Width: 12, Height: 8}, PaddingPx: 5, RulePx: 2, BodyPx: 16}}
@@ -344,8 +518,8 @@ func inkBands(img *image.Paletted) []inkBand {
 	return bands
 }
 
-// The widget minimums follow the body text: the former 40 px width and 20, 24
-// and 30 px heights reproduce at a body of 16 px and double with the body.
+// The widget minimums follow the body text: the former 40 px width and 20 and
+// 30 px heights reproduce at a body of 16 px and double with the body.
 func TestCellMinimumsFollowTheBodyText(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -354,7 +528,6 @@ func TestCellMinimumsFollowTheBodyText(t *testing.T) {
 	}{
 		{"width", minCellWidthShare, 40, 80},
 		{"height", minCellHeightShare, 20, 40},
-		{"charging height", minChargingHeightShare, 24, 48},
 		{"tall height", minTallCellHeightShare, 30, 60},
 		{"gap", minGapShare, 2, 4},
 		{"tight gap", minTightGapShare, 1, 2},
@@ -372,36 +545,6 @@ func TestCellMinimumsFollowTheBodyText(t *testing.T) {
 	if got := lineGap(32, 0.05, minTightGapShare); got != 2 {
 		t.Errorf("tight gap at a body of 32 px = %d, want 2", got)
 	}
-	// A cell exactly at the old floor keeps its widget; one pixel less does
-	// not, at either scale.
-	for _, tc := range []struct {
-		name           string
-		share          float64
-		smallW, smallH int
-	}{
-		{"20 px height", minCellHeightShare, 40, 20},
-		{"24 px height", minChargingHeightShare, 40, 24},
-		{"30 px height", minTallCellHeightShare, 40, 30},
-	} {
-		for _, cell := range []struct {
-			name          string
-			body          float64
-			width, height int
-		}{
-			{"100 %", 16, tc.smallW, tc.smallH},
-			{"200 %", 32, tc.smallW * 2, tc.smallH * 2},
-		} {
-			if !cellFits(image.Rect(0, 0, cell.width, cell.height), cell.body, tc.share) {
-				t.Errorf("%s at %s: a cell at the minimum does not fit", tc.name, cell.name)
-			}
-			if cellFits(image.Rect(0, 0, cell.width-1, cell.height), cell.body, tc.share) {
-				t.Errorf("%s at %s: a cell below the minimum fits", tc.name, cell.name)
-			}
-			if cellFits(image.Rect(0, 0, cell.width, cell.height-1), cell.body, tc.share) {
-				t.Errorf("%s at %s: a cell below the minimum fits", tc.name, cell.name)
-			}
-		}
-	}
 }
 
 // The old absolute 40 px width and 20 to 30 px height gates would draw a
@@ -414,23 +557,11 @@ func TestWidgetGatesKeepTheBodyScale(t *testing.T) {
 		widget string
 		height int // at a body of 16 px, doubled at 32 px
 	}{
-		{"battery", 30},
-		{"charging", 24},
 		{"profiles", 20},
-		{"location", 20},
-		{"climate", 20},
-		{"card", 30},
-		{"car", 20},
-	}
-	src := image.NewGray(image.Rect(0, 0, 120, 60))
-	for y := 0; y < 60; y++ {
-		for x := 0; x < 120; x++ {
-			src.SetGray(x, y, color.Gray{Y: uint8(x * 2)})
-		}
+		{"car", 30},
 	}
 	for _, gate := range gates {
 		m := testPlugin(t, "enyaq.json")
-		m.img = &supplement{img: src}
 		for _, tc := range []struct {
 			name          string
 			body          float64
@@ -465,28 +596,6 @@ func TestWidgetGatesKeepTheBodyScale(t *testing.T) {
 	}
 }
 
-// The two Detail lines of the climate widget have the same top ink edge, so
-// their distance is one line pitch: 31 px at a body of 32 px plus the 4 px
-// gap. The old 3 px gap would put the second line one pixel higher.
-func TestClimateLineGapAtTwiceTheBody(t *testing.T) {
-	m := testPlugin(t, "enyaq.json")
-	m.req.Page = plugin.PageInfo{Width: 800, Height: 480}
-	img, err := renderInner(t, m, "climate", 32, 300, 300)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bands := inkBands(img)
-	if len(bands) < 3 {
-		t.Fatalf("only %d ink bands, want the Body, Detail and Detail lines", len(bands))
-	}
-	detail := fact{size: design.NewScale(32, 300).Detail}
-	want := factLine(detail) + 4
-	if got := bands[2].top - bands[1].top; got != want {
-		t.Errorf("the Detail lines are %d px apart, want %d: %d px line plus the 4 px gap",
-			got, want, factLine(detail))
-	}
-}
-
 // The same page keeps every widget's branch and content at twice the panel
 // resolution and twice the body text: 800 x 480 at 100 % and 1600 x 960 at
 // 200 %. The ink keeps the same edge shares of the cell and the same density.
@@ -494,7 +603,7 @@ func TestWidgetsKeepTheirContentAtTwiceTheScale(t *testing.T) {
 	small := testDisplay{"100 %", 800, 480, 1, 4}
 	large := testDisplay{"200 %", 1600, 960, 2, 4}
 	for _, fixture := range []string{"enyaq.json", "partial.json", "motion.json"} {
-		for _, name := range []string{"battery", "charging", "profiles", "location", "climate", "card", "car"} {
+		for _, name := range []string{"values", "profiles", "car"} {
 			for _, span := range []struct {
 				name       string
 				cols, rows int
@@ -539,105 +648,37 @@ func TestWidgetsKeepTheirContentAtTwiceTheScale(t *testing.T) {
 	}
 }
 
-// The battery stays inside its cell at the example view distances: the facts
-// start at the top edge and drop from the bottom instead. The 6 x 2 preview is
-// the flat case from the docs, the 2 x 3 span the cell of the auto page.
-func TestBatteryFitsTheCellAtTheViewDistance(t *testing.T) {
+// The car stays inside its cell at the example view distances.
+func TestCarFitsTheCellAtTheViewDistance(t *testing.T) {
 	for _, d := range myskodaDisplays {
 		t.Run(d.name, func(t *testing.T) {
 			m := testPlugin(t, "enyaq.json")
-			pw, ph := d.previewCell(6, 2)
-			cw, ch := d.pageCell(2, 3)
-			for _, c := range []struct {
-				name   string
-				width  int
-				height int
-			}{
-				{"preview", pw, ph},
-				{"page", cw, ch},
-			} {
-				w, h := c.width, c.height
-				img := renderAt(t, m, "battery", d, w, h)
+			src := image.NewGray(image.Rect(0, 0, 120, 60))
+			for y := 0; y < 60; y++ {
+				for x := 0; x < 120; x++ {
+					src.SetGray(x, y, color.Gray{Y: uint8(x * 2)})
+				}
+			}
+			m.img = &supplement{img: src}
+			for _, span := range []struct{ cols, rows int }{{6, 2}, {3, 3}, {2, 2}, {3, 4}} {
+				w, h := d.pageCell(span.cols, span.rows)
+				m.req.Page = plugin.PageInfo{Width: d.width, Height: d.height}
+				img := render.NewCanvas(w, h, d.levels)
+				req := plugin.WidgetRequest{Widget: "car", Layout: d.layout(w, h),
+					Args: map[string]any{"plate": true, "image": true}}
+				if err := m.Render(m.req, req, img); err != nil {
+					t.Fatalf("%dx%d: %v", w, h, err)
+				}
 				if rectHasInk(img, image.Rect(0, 0, w, 1)) {
-					t.Errorf("%s %dx%d: the top row is clipped", c.name, w, h)
+					t.Errorf("%dx%d: the top row is clipped", w, h)
 				}
 				if rectHasInk(img, image.Rect(0, h-1, w, h)) {
-					t.Errorf("%s %dx%d: the bottom row is clipped", c.name, w, h)
+					t.Errorf("%dx%d: the bottom row is clipped", w, h)
 				}
 				if !rectHasInk(img, img.Rect) {
-					t.Errorf("%s %dx%d: the cell stayed empty", c.name, w, h)
+					t.Errorf("%dx%d: the cell stayed empty", w, h)
 				}
 			}
 		})
-	}
-}
-
-// The location leaves the coordinates their room, so the bottom page edge
-// stays white.
-func TestLocationFitsTheCellAtTheViewDistance(t *testing.T) {
-	for _, d := range myskodaDisplays {
-		t.Run(d.name, func(t *testing.T) {
-			m := testPlugin(t, "enyaq.json")
-			w, h := d.pageCell(3, 3)
-			img := renderAt(t, m, "location", d, w, h)
-			if rectHasInk(img, image.Rect(0, 0, w, 1)) {
-				t.Errorf("%dx%d: the top row is clipped", w, h)
-			}
-			if rectHasInk(img, image.Rect(0, h-1, w, h)) {
-				t.Errorf("%dx%d: the bottom row is clipped", w, h)
-			}
-			if !rectHasInk(img, img.Rect) {
-				t.Errorf("%dx%d: the cell stayed empty", w, h)
-			}
-		})
-	}
-}
-
-// A fact keeps its own text when the addition does not leave room: the state
-// drops before it starts, the power after it.
-func TestFactKeepsItsTextBeforeTheAddition(t *testing.T) {
-	img := render.NewCanvas(126, 50, 2)
-	drawFacts(img, img.Rect, []fact{{text: "Lädt", size: 22.56, bold: true, right: "20,2 kW"}}, 4)
-	if !rectHasInk(img, image.Rect(0, 0, 20, 50)) {
-		t.Fatal("the fact text is missing")
-	}
-	if rectHasInk(img, image.Rect(90, 0, 126, 50)) {
-		t.Error("the addition kept its room and clipped the text")
-	}
-}
-
-// The flat e1001 page cell leaves 99 px inside. The second fact row must draw
-// there: fitting, height and drawing share the same rule.
-func TestBatteryFactsFillTheFlatPageCell(t *testing.T) {
-	d := myskodaDisplays[0]
-	m := testPlugin(t, "enyaq.json")
-	w, h := d.pageCell(6, 2)
-	if w != 800 || h != 111 {
-		t.Fatalf("cell = %dx%d, want 800x111", w, h)
-	}
-	img := renderAt(t, m, "battery", d, w, h)
-
-	layout := d.layout(w, h)
-	b := image.Rect(layout.PaddingPx, layout.PaddingPx, w-layout.PaddingPx, h-layout.PaddingPx)
-	scale := design.NewScale(layout.BodyPx, b.Dy())
-	gap := max(int(math.Round(layout.BodyPx*0.1)), 2)
-	widget := plugin.WidgetRequest{Widget: "battery", Layout: layout}
-	facts := fitFacts(m.batteryFacts(widget, scale), b.Dy(), gap)
-	if len(facts) < 2 {
-		t.Fatalf("only %d facts fit %d px", len(facts), b.Dy())
-	}
-	height := factsHeight(facts, gap)
-	if height > b.Dy() {
-		t.Fatalf("facts claim %d px in %d px", height, b.Dy())
-	}
-
-	meterW := b.Dx() * 45 / 100
-	block := image.Rect(b.Min.X+meterW+gap*2, b.Min.Y+(b.Dy()-height)/2, b.Max.X, b.Max.Y)
-	second := block.Min.Y + factLine(facts[0]) + gap
-	if !rectHasInk(img, image.Rect(block.Min.X, second, block.Max.X, second+factLine(facts[1]))) {
-		t.Error("the second fitted fact row is missing")
-	}
-	if rectHasInk(img, image.Rect(0, 0, w, 1)) || rectHasInk(img, image.Rect(0, h-1, w, h)) {
-		t.Error("the meter is clipped at the cell edge")
 	}
 }
