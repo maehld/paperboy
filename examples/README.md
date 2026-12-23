@@ -30,9 +30,9 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `laden.yaml` - evcc: energy flow, the charging point and the forecast;
   `laden.lcd2004.yaml` shows PV, home and the first charging point from the
   evcc values on 20×4.
-- `auto.yaml` - myskoda: battery, charging, climate, the vehicle image, charging
-  plans and position; `auto.lcd2004.yaml` shows battery, charging and climate
-  from the myskoda values on 20×4.
+- `auto.yaml` - myskoda: the vehicle overview with image, values and charging
+  plans; `auto.lcd2004.yaml` shows battery, charging and climate from the
+  myskoda values on 20×4.
 - `heizung.yaml` - vicare: the heating circuit, the hot water, the compressor
   and the heating curve; `heizung.lcd2004.yaml` shows outside, room, hot water,
   flow, the burner and the program on 20×4.

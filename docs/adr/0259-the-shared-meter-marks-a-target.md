@@ -1,6 +1,6 @@
 # 0259: The shared meter marks a target
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; the tick size and position superseded by [ADR 0260](0260-keep-the-meter-target-inside-the-bar.md)
 - Date: 2026-12-23
 - Builds on: [ADR 0151](0151-a-shared-design-language-for-plugin-widgets.md) (shared design language), [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (pen tokens)
 - Answers: issue #934

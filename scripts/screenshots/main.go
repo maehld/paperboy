@@ -81,6 +81,7 @@ var widgetArgs = map[string]map[string]string{
 	"dexcom/graph":          {"mark": "both"},
 	"dexcom/glucose":        {"sign": "outline"},
 	"fuel/history":          {"span": "24h", "mark": "both"},
+	"myskoda/car":           {"image": "true", "plate": "true"},
 	"paperboy/banner":       {"emoji": "🎂", "title": "Happy Birthday", "subtitle": "Anna"},
 	"paperboy/header":       {"title": "Übersicht"},
 	"paperboy/title":        {"title": "Übersicht"},

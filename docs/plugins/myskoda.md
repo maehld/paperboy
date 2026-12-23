@@ -11,13 +11,9 @@ and on a 20 × 4 character display:
 
 ![The car page](../images/plugins/myskoda/page-auto.png)
 
-| `battery` | `charging` | `climate` | `card` |
-|---|---|---|---|
-| ![battery](../images/plugins/myskoda/battery.png) | ![charging](../images/plugins/myskoda/charging.png) | ![climate](../images/plugins/myskoda/climate.png) | ![card](../images/plugins/myskoda/card.png) |
-
-| `profiles` | `location` | `car` |
+| `values` | `profiles` | `car` |
 |---|---|---|
-| ![profiles](../images/plugins/myskoda/profiles.png) | ![location](../images/plugins/myskoda/location.png) | ![car](../images/plugins/myskoda/car.png) |
+| ![values](../images/plugins/myskoda/values.png) | ![profiles](../images/plugins/myskoda/profiles.png) | ![car](../images/plugins/myskoda/car.png) |
 
 The `auto` text page on a 20 × 4 display:
 
@@ -77,19 +73,15 @@ plugins:
 
 All widgets are for image displays; the values below give a text page the same data.
 
-- `battery`: state of charge as a large number with a bar and target marker. It shows range, charging state and power, remaining time or time of full charge, target state of charge, and capture time. Args: `range` (default `true`).
-- `charging`: charging state and power, state of charge against the target, remaining time, the current charging profile with its next charging time, capture time. Args: `profile` (default `true`).
+- `values`: the selected values as tiles in a wide cell and as a list in a narrow or tall cell. More than eight values draw a list. Args: `title` names the heading; an empty title draws none. `values` is the ordered list of value keys; without it the widget shows state of charge, range, charging state and charge power. The order is the priority, so the last values drop first when the cell is too small. `profiles` and `charge-state-key` are not widget keys.
 - `profiles`: the saved charging profiles with target state of charge and their preferred charging times and timers. The current profile is marked with `*`. Args: `max` (default 2, 1 to 5).
-- `location`: the formatted address, the coordinates, `PARKED` or `IN_MOTION` and the capture time. Args: `coords` (default `true`).
-- `climate`: air conditioning state and target temperature, the expected time to reach it, window heating, auxiliary heating and active ventilation when they run, capture time.
-- `card`: the vehicle render image dithered onto the display's gray levels (Floyd–Steinberg, like the Pokédex card) with the vehicle name and a state line (state of charge, range, charging state). Args: `name` (default `true`), `state` (default `true`). Image only.
-- `car`: a compact overview for small cells. It shows the name, optional license plate, state of charge and range, charging state, lock state and odometer. A state-of-charge bar with target marker closes the cell. Args: `plate` (default `false`).
+- `car`: state of charge, range and the state-of-charge meter with target marker. It shows the vehicle name, an optional license plate (`plate`, default `false`) and an optional render image (`image`, default `false`). It draws the charging line only while the car charges. The charging line reads `Lädt · power · finish time`; `eta` selects `finish` (default), `remaining` or `none`. The bar fills solid while charging and shaded otherwise. The cell shrinks the type as a group when it is too short.
 
-A short cell keeps the battery value, the meter and the charging state. The facts drop from the bottom, and the power leaves its line before the state loses its room. The battery label drops before the meter leaves the cell. The location keeps room for the coordinates; the address ellipsizes and the capture time drops. The remaining time and the time of full charge appear only while the car charges.
+The charging line shows no state while the car is idle. It hides the finish time when no time is known.
 
-The render image comes from `info.renderUrl` and is downloaded once per URL. It is cached in memory and never committed; a missing image (`RENDER_UNAVAILABLE`) leaves the card without it instead of failing. The API key is not sent to the image host. With the account API the plugin takes `renders` or `compositeRenders` of the vehicle information.
+The render image comes from `info.renderUrl` and is downloaded once per URL. It is cached in memory and never committed; a missing image (`RENDER_UNAVAILABLE`) leaves the car without it instead of failing. The API key is not sent to the image host. With the account API the plugin takes `renders` or `compositeRenders` of the vehicle information.
 
-The charging state comes from `charging.status.state` and keeps short labels, because it shares a line with the power: `Getrennt` (`CONNECT_CABLE`), `Bereit` (`READY_FOR_CHARGING`), `Lädt`, `Erhaltung` (`CONSERVING`), `Entlädt` and `Unterbrochen` (`CHARGING_INTERRUPTED`); in English `Unplugged`, `Ready`, `Charging`, `Holding`, `Discharging`, `Interrupted`. An unknown value is shown as it is. Whether the cable is connected is already part of that state, so no widget repeats it from `plugConnectionState`.
+The charging state comes from `charging.status.state`: `Getrennt` (`CONNECT_CABLE`), `Bereit` (`READY_FOR_CHARGING`), `Lädt`, `Erhaltung` (`CONSERVING`), `Entlädt` and `Unterbrochen` (`CHARGING_INTERRUPTED`); in English `Unplugged`, `Ready`, `Charging`, `Holding`, `Discharging`, `Interrupted`. An unknown value is shown as it is. The `values` widget and text pages show these labels. The `charge-state-key` value gives plans a stable enum key instead.
 
 ## Values
 
@@ -100,8 +92,11 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `battery-soc` | number | % | 0 | state of charge |
 | `battery-range` | number | km | 0 | remaining range |
 | `charge-state` | text | | | charging state |
+| `charge-state-key` | enum | | | stable key for a plan condition: `unplugged`, `ready`, `charging`, `holding`, `discharging`, `interrupted` or `unknown` |
 | `charge-power` | number | kW | 1 | charge power |
 | `charge-remaining` | duration | | | time to full |
+| `charge-finish` | timestamp | | | time of full charge |
+| `charge-next` | text | | | next charging time of the current profile, e.g. `04:30` |
 | `charge-target` | number | % | 0 | target state of charge |
 | `car-name` | text | | | vehicle name, or the VIN |
 | `license-plate` | text | | | license plate |
@@ -114,6 +109,8 @@ A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-va
 | `climate-reach` | timestamp | | | when the target temperature is reached |
 | `profiles` | text | | | one line per charging profile: name, target and times |
 | `captured` | timestamp | | | when the car sent its newest state |
+
+A plan condition can check the charging state with `charge-state-key`. For example, `when: [{ value: myskoda/charge-state-key, is: [charging] }]` shows a page while the car charges.
 
 ## Differences from the MyŠkoda app
 
