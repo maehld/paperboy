@@ -132,7 +132,7 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 
 	facts := m.batteryFacts(w, scale)
 	labelH := int(scale.Detail * 1.05)
-	barH := max(int(scale.Body*0.6), wall*3+2)
+	barH := meterHeight(b.Dy(), scale)
 	wide := b.Dx() >= b.Dy()*13/10
 
 	value := "–"
@@ -188,6 +188,11 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 	top += barH + gap
 	drawFacts(img, image.Rect(b.Min.X, top, b.Max.X, b.Max.Y), facts, gap)
 	return nil
+}
+
+// meterHeight sizes the state-of-charge bar like the evcc loadpoint bar.
+func meterHeight(height int, s design.Scale) int {
+	return max(int(float64(height)*0.22), int(s.Body*0.3), 4)
 }
 
 // meter builds a state-of-charge bar with the target marker. The bar fills
@@ -652,7 +657,7 @@ func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
 	area := b
 	if soc, ok := m.soc(); ok {
 		wall := design.NewPen(w.Layout.RulePx).Frame
-		barH := max(int(scale.Body*0.35), wall*3+2)
+		barH := meterHeight(b.Dy(), scale)
 		if b.Dy() > barH*3 {
 			bar := image.Rect(b.Min.X, b.Max.Y-barH, b.Max.X, b.Max.Y)
 			design.DrawMeter(img, bar, m.meter(soc), wall)

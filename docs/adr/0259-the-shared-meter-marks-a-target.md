@@ -25,7 +25,9 @@ bar looked thinner and had no limit marker.
    and solid or shaded fill. Its local outline and tick drawing is removed.
 4. The `myskoda` state-of-charge bars in `battery` and `car` use the shared
    meter with the target fraction, the frame wall and a solid fill while
-   charging. The fill is shaded in other states.
+   charging. The fill is shaded in other states. The bar height takes 22 % of
+   the cell height, at least 0.3 × `Body` and 4 px, like the evcc loadpoint
+   bar.
 5. The design gallery shows the plain, targeted and missing meters. The plugin
    example screenshots show the new bars. The design document lists the tick
    token. Every plugin that imports `sdk/design` raises its version.
@@ -35,7 +37,8 @@ bar looked thinner and had no limit marker.
 - Both plugins draw the same state-of-charge bar and the target tick.
 - A meter without a target keeps the former look; countdown and hero meters do
   not change.
-- The thicker frame needs a taller bar to keep an inner fill. The myskoda bar
-  heights grow with the wall.
+- The thicker frame needs a taller bar to keep an inner fill. The shared bar
+  height follows the cell, so a large panel gets a bold gauge and a small cell
+  keeps its minimum.
 - A plugin that imports `sdk/design` receives the optional field at compile
   time. The protocol does not change.
