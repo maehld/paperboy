@@ -181,6 +181,29 @@ func TestProfilesEmpty(t *testing.T) {
 	}
 }
 
+func TestMeterTargetAndFill(t *testing.T) {
+	if got := meterHeight(400, design.NewScale(25, 400)); got != 88 {
+		t.Fatalf("meterHeight(400) = %d, want 88", got)
+	}
+	if got := meterHeight(10, design.NewScale(16, 10)); got != 4 {
+		t.Fatalf("meterHeight(10) = %d, want 4", got)
+	}
+	m := testPlugin(t, "enyaq.json")
+	got := m.meter(71)
+	if got.Fraction != 0.71 || got.Target != 0.8 || got.Fill != "solid" {
+		t.Fatalf("charging meter = %+v", got)
+	}
+	state := "CONSERVING"
+	m.cur.Charging.Status.State = &state
+	if got := m.meter(71); got.Fill != "shade" || got.Target != 0.8 {
+		t.Fatalf("idle meter = %+v", got)
+	}
+	m.cur.Charging.Settings.TargetSoC = nil
+	if got := m.meter(71); got.Target != 0 {
+		t.Fatalf("meter without target = %+v", got)
+	}
+}
+
 func TestProfileListLimit(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
 	if got := len(m.profileList(1)); got != 1 {

@@ -126,13 +126,13 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(body, b.Dy())
-	rule := max(w.Layout.RulePx, 1)
+	wall := design.NewPen(w.Layout.RulePx).Frame
 	gap := lineGap(body, 0.1, minGapShare)
 	soc, hasSoC := m.soc()
 
 	facts := m.batteryFacts(w, scale)
 	labelH := int(scale.Detail * 1.05)
-	barH := max(int(scale.Body*0.35), rule*2+4)
+	barH := meterHeight(b.Dy(), scale)
 	wide := b.Dx() >= b.Dy()*13/10
 
 	value := "–"
@@ -161,7 +161,7 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 			meterW, color.Black, render.Left)
 		if hasSoC {
 			bar := image.Rect(b.Min.X, valueTop+gap, b.Min.X+meterW, valueTop+gap+barH)
-			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, rule)
+			design.DrawMeter(img, bar, m.meter(soc), wall)
 		}
 		facts = fitFacts(facts, b.Dy(), gap)
 		factsH := factsHeight(facts, gap)
@@ -183,11 +183,29 @@ func (m *myskoda) drawBattery(w plugin.WidgetRequest, img *image.Paletted) error
 		b.Dx(), color.Black, render.Left)
 	top := y + labelH + int(big) + gap
 	if hasSoC {
-		design.DrawMeter(img, image.Rect(b.Min.X, top, b.Max.X, top+barH), design.Meter{Fraction: float64(soc) / 100}, rule)
+		design.DrawMeter(img, image.Rect(b.Min.X, top, b.Max.X, top+barH), m.meter(soc), wall)
 	}
 	top += barH + gap
 	drawFacts(img, image.Rect(b.Min.X, top, b.Max.X, b.Max.Y), facts, gap)
 	return nil
+}
+
+// meterHeight sizes the state-of-charge bar like the evcc loadpoint bar.
+func meterHeight(height int, s design.Scale) int {
+	return max(int(float64(height)*0.22), int(s.Body*0.3), 4)
+}
+
+// meter builds a state-of-charge bar with the target marker. The bar fills
+// solid while the car charges and shaded otherwise.
+func (m *myskoda) meter(soc int) design.Meter {
+	out := design.Meter{Fraction: float64(soc) / 100, Fill: "shade"}
+	if c := m.cur.Charging; c != nil && c.Status != nil && c.Status.State != nil && *c.Status.State == "CHARGING" {
+		out.Fill = "solid"
+	}
+	if target, ok := m.targetSoC(); ok {
+		out.Target = float64(target) / 100
+	}
+	return out
 }
 
 // fitFacts keeps the longest prefix of facts that fits maxHeight.
@@ -638,10 +656,11 @@ func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	area := b
 	if soc, ok := m.soc(); ok {
-		barH := max(int(scale.Body*0.3), 3)
+		wall := design.NewPen(w.Layout.RulePx).Frame
+		barH := meterHeight(b.Dy(), scale)
 		if b.Dy() > barH*3 {
 			bar := image.Rect(b.Min.X, b.Max.Y-barH, b.Max.X, b.Max.Y)
-			design.DrawMeter(img, bar, design.Meter{Fraction: float64(soc) / 100}, max(w.Layout.RulePx, 1))
+			design.DrawMeter(img, bar, m.meter(soc), wall)
 			area.Max.Y = bar.Min.Y - gap
 		}
 	}

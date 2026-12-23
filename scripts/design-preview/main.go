@@ -155,8 +155,10 @@ func drawHero(img *image.Paletted, r image.Rectangle, s design.Scale) {
 
 func drawMisc(img *image.Paletted, r image.Rectangle, s design.Scale) {
 	render.TextAt(img, "Meter, arrows, notice", r.Min.X, r.Min.Y+int(s.Body*0.95), s.Body, true, render.Black, render.Left)
-	design.DrawMeter(img, image.Rect(r.Min.X, r.Min.Y+50, r.Min.X+250, r.Min.Y+78), design.Meter{Fraction: 0.64}, 2)
-	design.DrawMeter(img, image.Rect(r.Min.X+270, r.Min.Y+50, r.Min.X+520, r.Min.Y+78), design.Meter{Missing: true}, 2)
+	design.DrawMeter(img, image.Rect(r.Min.X, r.Min.Y+50, r.Min.X+160, r.Min.Y+78), design.Meter{Fraction: 0.64}, 2)
+	design.DrawMeter(img, image.Rect(r.Min.X+180, r.Min.Y+50, r.Min.X+340, r.Min.Y+78),
+		design.Meter{Fraction: 0.64, Fill: "shade", Target: 0.8}, 2)
+	design.DrawMeter(img, image.Rect(r.Min.X+360, r.Min.Y+50, r.Min.X+520, r.Min.Y+78), design.Meter{Missing: true}, 2)
 	for i, dir := range []int{-1, 0, 1} {
 		design.Arrow(img, r.Min.X+i*30, r.Min.Y+88, 24, dir, 1)
 		design.Arrow(img, r.Min.X+100+i*30, r.Min.Y+88, 24, dir, 2)
