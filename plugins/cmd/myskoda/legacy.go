@@ -551,8 +551,6 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 			}
 			cb.RawQuery = cb.Query().Encode()
 			next = cb
-		} else if strings.Contains(loc, "terms-and-conditions") || strings.Contains(next.Path, "/consent/") {
-			return "", errors.New("login needs consent: open the MyŠkoda app or website, accept the pending terms and retry")
 		}
 		if !legacyAllowedLoginURL(next, identity) {
 			return "", fmt.Errorf("unexpected login redirect: %s", next.Scheme)
@@ -571,13 +569,20 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 			return "", readErr
 		}
 		if resp.StatusCode == http.StatusOK && resp.Header.Get("Location") == "" {
-			if resp.Request != nil && legacyAuth0MarketingConsentPage(resp.Request.URL, identity) {
-				resp, body, err = legacySkipAuth0Marketing(ctx, client, resp.Request.URL, body)
+			finalURL := next
+			if resp.Request != nil {
+				finalURL = resp.Request.URL
+			}
+			if legacyAuth0MarketingConsentPage(finalURL, identity) {
+				resp, body, err = legacySkipAuth0Marketing(ctx, client, finalURL, body)
 				if err != nil {
 					return "", err
 				}
 				current = resp.Request.URL
 				continue
+			}
+			if legacyConsentPage(finalURL) {
+				return "", fmt.Errorf("login needs consent at %s: open the MyŠkoda app or website, accept the pending terms and retry", finalURL.Path)
 			}
 			if page, perr := parseLegacyIDK(body); perr == nil && page.Template.errorText() != "" {
 				return "", fmt.Errorf("login failed: %s", page.Template.errorText())
@@ -587,6 +592,17 @@ func legacyAuthCode(ctx context.Context, client *http.Client, identity string, r
 		current = next
 	}
 	return "", errors.New("too many login redirects")
+}
+
+// legacyConsentPage reports whether the final login page asks for a terms
+// confirmation. Intermediate redirects through /consent/ belong to the normal
+// login and are followed first.
+func legacyConsentPage(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	return u.Query().Get("updated") != "" || strings.Contains(u.Path, "/consent/") ||
+		strings.Contains(u.Path, "terms-and-conditions")
 }
 
 // legacyAuth0MarketingConsentPage reports whether the page is the Auth0
