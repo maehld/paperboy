@@ -1555,7 +1555,7 @@ void app_run() {
     touch_set_enabled(enable_inputs);
     g_input_enabled.store(enable_inputs);
     xTaskCreate(input_task, "input", 6144, nullptr, 5, &g_input_task);
-    if (enable_inputs) {
+    if (enable_inputs && !pb_crash_loop_active()) {
       g_preconnect_prov = p;
       g_preconnect_done.store(false);
       g_preconnect_started =

@@ -698,8 +698,11 @@ timing paint: 5580 ms (+2200)
 
 A part line reports the same absolute time and its own duration in
 parentheses. It does not move the boundary of the next phase line, and
-`boot-panel` nests inside `boot-display`. A button emits `timing button: ...`,
-and an unchanged page emits `timing unchanged: ...`.
+`boot-panel` nests inside `boot-display`. On image boards `boot-net` includes
+the join wait for the parallel Wi-Fi reconnect. When the reconnect finished
+during panel init, `timing wifi` covers only the check and clock work. A
+button emits `timing button: ...`, and an unchanged page emits `timing
+unchanged: ...`.
 
 ### Text cycle (LCD2004)
 
