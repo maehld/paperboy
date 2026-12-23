@@ -90,6 +90,7 @@ The content model: what a page is, what draws in it and when it is shown. See [`
 | [0193](0193-a-refresh-window-names-its-own-mode.md) | A refresh window names its own on_refresh | Accepted, implemented; amends point 2 of [ADR-0158](0158-plans-are-pages-refresh-windows-and-triggers.md) and point 9 of [ADR-0192](0192-visible-windows-give-a-plan-its-rotation.md), lets a refresh entry override the plan mode and wakes the device when only the mode changes |
 | [0200](0200-a-trigger-shows-its-page-once-or-always.md) | A trigger shows its page once or always | Accepted, implemented; adds `show` to a trigger and `trigger_shown` to the device state, keeps `alert` independent and leaves the target page as the trigger identity |
 | [0227](0227-a-banner-widget-for-large-emoji.md) | A banner widget for a large emoji | Accepted, implemented; adds `paperboy/banner` with `emoji`, `title`, `subtitle` and `invert`, fits the emoji by glyph ink and the text by the display scale, and returns `ErrTooSmall` without room |
+| [0260](0260-a-split-layout-for-image-pages.md) | A split layout for image pages | Proposed; replaces the image page grid with a split tree of ratios, adds `paperboy/blank`, and adds format 6 with a grid migration |
 
 ## Devices and the device protocol
 
