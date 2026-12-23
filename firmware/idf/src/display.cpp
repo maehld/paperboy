@@ -809,8 +809,41 @@ DecodeResult display_decode_qoi(const uint8_t *data, size_t len, int total_rotat
     ESP_LOGE(TAG, "QOI %ux%u does not fit rotated panel %dx%d", width, height, expected_w, expected_h);
     return DecodeResult::DoesNotFit;
   }
-  std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   const int rotation = normalize_rotation(total_rotation);
+#if PAPERBOY_BOARD_E1003
+  // Rotation 0 and 180 write every packed byte directly, without the white
+  // clear, a per-pixel rotation switch or a read-modify-write. The width is
+  // even, so each pair of page pixels fills one byte of the panel buffer.
+  if (rotation == 0) {
+    uint8_t high = 0;
+    const bool ok = qoi_decode(data, len, width, height, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+      const uint8_t level = qoi_panel_level(r, g, b);
+      if ((x & 1) == 0) {
+        high = static_cast<uint8_t>(level << 4);
+      } else {
+        g_panel_buf[static_cast<size_t>(y) * BOARD_FRAME_STRIDE + (x >> 1)] =
+            static_cast<uint8_t>(high | level);
+      }
+    });
+    return ok ? DecodeResult::Ok : DecodeResult::NotQoi;
+  }
+  if (rotation == 180) {
+    uint8_t low = 0;
+    const bool ok = qoi_decode(data, len, width, height, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+      const uint8_t level = qoi_panel_level(r, g, b);
+      if ((x & 1) == 0) {
+        low = level;
+      } else {
+        const size_t row = static_cast<size_t>(BOARD_HEIGHT - 1 - y);
+        const size_t byte = static_cast<size_t>(BOARD_FRAME_STRIDE - 1 - (x >> 1));
+        g_panel_buf[row * BOARD_FRAME_STRIDE + byte] =
+            static_cast<uint8_t>((level << 4) | low);
+      }
+    });
+    return ok ? DecodeResult::Ok : DecodeResult::NotQoi;
+  }
+#endif
+  std::memset(g_panel_buf, 0xFF, BOARD_FRAME_BYTES);
   if (!qoi_decode(data, len, width, height, [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
         const uint8_t level = qoi_panel_level(r, g, b);
         set_rotated_pixel(x, y, expected_w, expected_h, rotation, level);
