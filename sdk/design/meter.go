@@ -10,8 +10,8 @@ import (
 
 // Meter is an outlined bar that shows a fraction from 0 to 1. Missing marks a
 // bar without a reading with a slash, so it does not read as empty. Target is
-// an optional target fraction between zero and one and draws a tick across the
-// outline.
+// an optional target fraction between zero and one and draws a tick inside the
+// bar.
 type Meter struct {
 	Fraction float64
 	Fill     string // solid (default), shade or hatch

@@ -1020,7 +1020,7 @@ func (m *mock) placeholder(w http.ResponseWriter, kind string) {
 	png.Encode(w, img)
 }
 
-// carArt is the side view the myskoda card shows.
+// carArt is the side view the myskoda car shows.
 func carArt() *image.RGBA {
 	const w, h = 640, 300
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

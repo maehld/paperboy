@@ -73,6 +73,47 @@ func TestValuesWidget(t *testing.T) {
 	}
 }
 
+func TestValueKeys(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	w := plugin.WidgetRequest{Widget: "values", Args: map[string]any{}}
+	if got := m.valueKeys(w); strings.Join(got, ",") != "battery-soc,battery-range,charge-state,charge-power" {
+		t.Fatalf("default keys = %v", got)
+	}
+	w.Args["values"] = []any{"odometer", "battery-soc"}
+	if got := m.valueKeys(w); strings.Join(got, ",") != "odometer,battery-soc" {
+		t.Fatalf("selected keys = %v", got)
+	}
+	w.Args["values"] = []any{}
+	if got := m.valueKeys(w); len(got) != 0 {
+		t.Fatalf("empty keys = %v", got)
+	}
+}
+
+func TestDescribeValueSpecsAndLabels(t *testing.T) {
+	m := &myskoda{language: "de"}
+	desc := m.Describe()
+	var stateKey *plugin.ValueSpec
+	for i := range desc.Values {
+		if desc.Values[i].Name == "charge-state-key" {
+			stateKey = &desc.Values[i]
+		}
+	}
+	if stateKey == nil || stateKey.Type != plugin.ValueEnum || len(stateKey.Enum) != 7 {
+		t.Fatalf("charge-state-key = %+v", stateKey)
+	}
+	for _, widget := range desc.Widgets {
+		if widget.Widget != "values" {
+			continue
+		}
+		labels := widget.Args["values"].EnumLabels
+		if labels["battery-soc"] != "Akku" || labels["charge-next"] != "Nächste Ladung" {
+			t.Fatalf("value labels = %v", labels)
+		}
+		return
+	}
+	t.Fatal("describe lacks the values widget")
+}
+
 func TestValuesWidgetFacts(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
 	for _, tc := range []struct{ key, label, value string }{
@@ -250,6 +291,16 @@ func TestCarChargingLine(t *testing.T) {
 	m.cur.Charging.Status.RemainingMin = &remaining
 	if got := m.carChargingLine("finish"); got != "Charging · 20.2 kW · full at 11:15" {
 		t.Fatalf("English line = %q", got)
+	}
+}
+
+func TestCarEtaArgs(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	finish := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "finish"})
+	remaining := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "remaining"})
+	none := renderWidget(t, m, "car", 800, 120, 4, map[string]any{"eta": "none"})
+	if ink(finish) <= ink(none) || ink(remaining) <= ink(none) {
+		t.Fatalf("eta text missing: finish %.4f, remaining %.4f, none %.4f", ink(finish), ink(remaining), ink(none))
 	}
 }
 

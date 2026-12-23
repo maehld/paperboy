@@ -3,13 +3,9 @@
 // MyŠkoda account API of the MyŠkoda app. It reads the vehicle state in the
 // background and draws:
 //
-//   - "battery": state of charge, range and charging progress,
-//   - "charging": charging state, plug, power, target and the current profile,
+//   - "values": the vehicle values as tiles or as a list,
 //   - "profiles": the saved charging profiles with their targets and timers,
-//   - "location": parking position and address,
-//   - "climate": air conditioning, window heating, auxiliary heating,
-//   - "card": the vehicle render image with a compact state line,
-//   - "car": a compact overview for small cells.
+//   - "car": state of charge, range, meter, optional image and charging line.
 //
 // All widgets are for image displays; the values below give a text page the
 // same data.
@@ -286,7 +282,7 @@ type supplement struct {
 const stateVersion = 1
 
 // blobRender is the render image of the vehicle, kept as a plugin blob so the
-// card survives a restart without a download (ADR 0081).
+// car survives a restart without a download (ADR 0081).
 const blobRender = "render.png"
 
 // storedState is what the plugin keeps between restarts (ADR 0081). It holds
