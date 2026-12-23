@@ -215,7 +215,7 @@ count of its 1872 x 1404 panel. The board config carries `BOARD_UI_SCALE_NUM`
 and `BOARD_UI_SCALE_DEN`; `display.cpp` applies the scale to the splash, setup
 and update screens.
 
-`VERSION` holds one SemVer version line, `0.5.8` today. `extra_env.py`
+`VERSION` holds one SemVer version line, `0.5.12` today. `extra_env.py`
 reads and validates it and passes `PAPERBOY_FW_VERSION` to every environment.
 `platformio.ini` and `src/version.h` carry no second version; a build without
 the script reports `dev`. The reported firmware version, the register body, the
@@ -553,8 +553,11 @@ URL change.
    enables the battery divider, parks the microphone rail and keeps the green
    LED off. On E1003 it keeps the panel rails off until the panel driver powers
    them, enables the battery divider, parks the microphone and SD rails, and
-   decodes the wake cause/pin. A boot `timing boot: N ms (+0)` line is emitted
-   after panel, sensor, touch and network initialisation. The RTC noinit memory
+   decodes the wake cause/pin. Part lines `timing boot-start`, `boot-display`,
+   `boot-panel`, `boot-sensors`, `boot-touch`, `boot-net` and `boot-ota` split
+   the init stages, and `boot-panel` nests inside `boot-display`. A boot
+   `timing boot: N ms (+0)` line is emitted after panel, sensor, touch and
+   network initialisation. The RTC noinit memory
    block has a magic. It survives deep sleep, panic, watchdog and software
    resets; a cold power loss, lost RTC retention or a layout mismatch
    reinitializes it (ADR 0252). A layout mismatch clears the shown hash, event
@@ -630,7 +633,9 @@ URL change.
 9. **Changed page** — downloads `<url><image.path>?format=qoi` with the device
    key, decodes/rotates into the PSRAM panel buffer (96 KiB gray4 on Sticky and
    E1001, 1.3 MiB gray16 on E1003), logs `timing image` (this includes download
-   + decode + rotation), paints and logs `timing paint`. The shown hash is stored
+   + decode + rotation), paints and logs `timing paint`. Part lines
+   `timing image-download` and `timing image-decode` split the download from
+   decode and rotation. The shown hash is stored
    only after a successful paint. A page with `image.mode: "mono"` uses the
    overlay path instead (see below).
 10. **Signal and input** — `beep` plays the triple tone after the paint (or
@@ -666,15 +671,26 @@ URL change.
 Timing lines have the ESPHome format:
 
 ```text
-timing boot: 412 ms (+0)
-timing wifi: 1200 ms (+788)
-timing sync: 1300 ms (+100)
-timing image: 1380 ms (+80)
-timing paint: 3400 ms (+2020)
+timing boot-start: 120 ms (+120)
+timing boot-display: 1050 ms (+930)
+timing boot-panel: 1040 ms (+910)
+timing boot-sensors: 1100 ms (+50)
+timing boot-touch: 1200 ms (+100)
+timing boot-net: 1300 ms (+100)
+timing boot-ota: 1310 ms (+10)
+timing boot: 1310 ms (+0)
+timing wifi: 2500 ms (+1190)
+timing sync: 2600 ms (+100)
+timing image-download: 2800 ms (+200)
+timing image-decode: 3380 ms (+580)
+timing image: 3380 ms (+780)
+timing paint: 5580 ms (+2200)
 ```
 
-A button emits `timing button: ...`, and an unchanged page emits `timing
-unchanged: ...`.
+A part line reports the same absolute time and its own duration in
+parentheses. It does not move the boundary of the next phase line, and
+`boot-panel` nests inside `boot-display`. A button emits `timing button: ...`,
+and an unchanged page emits `timing unchanged: ...`.
 
 ### Text cycle (LCD2004)
 
@@ -854,7 +870,9 @@ E1001 runs the UC8179 partial path for changed rectangles.
   overlay QOI. The display resets partial state on boot and display init. Both
   Sticky and E1001 force a full mono refresh after 20 partial refreshes.
 - **Timing:** `timing image` covers the overlay or patch downloads and decode.
-  `timing paint` covers the panel refresh. The timing line format is unchanged.
+  `timing paint` covers the panel refresh. A full overlay logs the
+  `image-download` and `image-decode` part lines; the patch path does not. The
+  timing line format is unchanged.
 
 ### E1003 gray16 overlay
 
