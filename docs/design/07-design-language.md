@@ -168,7 +168,7 @@ absolute values of the audit and their class.
 | `plot.Dy()/80` mark dot | panel-relative | The dot grows with the plot height. |
 | Meter minimum (4 × 3 px), missing slash minimum (2 px) | deliberate token | A meter below 4 × 3 px has no wall. The slash keeps two pixels so it reads. |
 | Meter target tick (wall + 1 px thick, wall + 2 px overhang) | deliberate token | A thinner tick would hide in the wall. The overhang shows it outside the outline. |
-| Charge bar height in evcc and myskoda (0.22 × cell height, at least 0.3 × `Body` and 4 px) | panel-relative | The bar takes a visible share of a large cell and keeps an inner fill at the floor. |
+| Charge bar height in evcc and myskoda (0.22 × cell height, at least 0.3 × `Body` and 4 px) | panel-relative | The bar takes a visible share of a large cell and keeps a minimum for tiny cells. |
 | Arrow stroke minimum (2 px) | deliberate token | A thinner stroke would vanish at a small arrow size. |
 | One-pixel cell and row floor (1 px) | deliberate token | A zero-width cell or row has no drawing. `FitRows` returns zero rows; the drawing components return false. |
 | `Graphic.Border` minimum (1 px) | deliberate token | The graphic scale sets the stroke width. A stroke never vanishes. |
