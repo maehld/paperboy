@@ -145,17 +145,20 @@ func deviceFirmwareVersions(cfg *Config) []semver.Version {
 	return out
 }
 
-// devicesPinning names the devices that pin one image version.
-func devicesPinning(cfg *Config, version string) []string {
-	want, ok := semver.Parse(version)
-	if !ok {
-		return nil
-	}
+// devicesPinning names the devices that pin one image: the version, the
+// hardware and the firmware family of the device state must match (ADR 0188).
+func devicesPinning(cfg *Config, states map[string]*deviceState, img *firmwareImage) []string {
 	var ids []string
 	for _, d := range cfg.Devices {
-		if v, ok := pinVersion(d.FirmwarePin); ok && semver.Compare(v, want) == 0 {
-			ids = append(ids, d.ID)
+		v, ok := pinVersion(d.FirmwarePin)
+		if !ok || semver.Compare(v, img.ver) != 0 {
+			continue
 		}
+		st := states[d.stateKey()]
+		if st == nil || st.Hardware != img.Hardware || deviceFirmwareFamily(*st) != img.Family {
+			continue
+		}
+		ids = append(ids, d.ID)
 	}
 	return ids
 }

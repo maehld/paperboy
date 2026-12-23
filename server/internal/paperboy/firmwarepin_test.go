@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/maehld/paperboy/server/internal/semver"
 )
 
 // pinManifest carries the instance-wide pin of ADR 0060, which ADR 0188 moved
@@ -29,6 +31,74 @@ func pinServer(t *testing.T) *Server {
 		"devices/b.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0B\"\nfirmware: hold\n",
 		"devices/c.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0C\"\nfirmware: v1.0.0\n",
 	})
+}
+
+// TestFirmwarePinHintMatchesHardware checks that a device pin marks only the
+// image of the device's hardware and family (ADR 0188), not every image of
+// that version.
+func TestFirmwarePinHintMatchesHardware(t *testing.T) {
+	s := configEditorServer(t, baseManifest, map[string]string{
+		"devices/e1003.yaml":  "display_type: small\nmac: \"AA:BB:CC:DD:EE:01\"\nfirmware: v0.5.11\n",
+		"devices/sticky.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:02\"\nfirmware: v0.5.11\n",
+	})
+	dir := s.config().FirmwareDir
+	for _, hw := range []string{"e1001", "e1003", "lcd2004", "sticky"} {
+		writePageFile(t, filepath.Join(dir, hw+"-esphome-v0.5.11.bin"), "image")
+	}
+	for mac, hardware := range map[string]string{
+		"AA:BB:CC:DD:EE:01": "e1003",
+		"AA:BB:CC:DD:EE:02": "sticky",
+	} {
+		key, err := deviceStateKey(mac)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeDeviceState(t, s, key, &deviceState{Hardware: hardware})
+	}
+	body := htmlRequest(t, s, "/ui/system/firmware").Body.String()
+	row := func(hardware string) string {
+		marker := `<td data-label="Hardware">` + hardware + `</td>`
+		_, rest, ok := strings.Cut(body, marker)
+		if !ok {
+			t.Fatalf("firmware page lacks %s: %s", hardware, body)
+		}
+		row, _, _ := strings.Cut(rest, "</tr>")
+		return marker + row
+	}
+	if got := row("e1003"); !strings.Contains(got, "(pinned by e1003)") {
+		t.Fatalf("e1003 row lacks its pin: %s", got)
+	}
+	if got := row("sticky"); !strings.Contains(got, "(pinned by sticky)") || strings.Contains(got, "e1003") {
+		t.Fatalf("sticky row: %s", got)
+	}
+	for _, hardware := range []string{"e1001", "lcd2004"} {
+		if got := row(hardware); strings.Contains(got, "pinned by") {
+			t.Fatalf("%s row must not be pinned: %s", hardware, got)
+		}
+	}
+}
+
+// TestDevicesPinningMatchesFamily keeps an image of another family unmarked.
+func TestDevicesPinningMatchesFamily(t *testing.T) {
+	const mac = "AA:BB:CC:DD:EE:01"
+	cfg := &Config{Devices: []Device{{ID: "e1003", MAC: mac, FirmwarePin: "v0.5.11"}}}
+	key, err := deviceStateKey(mac)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]*deviceState{key: {Hardware: "e1003", FirmwareFamily: firmwareFamilyIDF}}
+	ver, ok := semver.Parse("0.5.11")
+	if !ok {
+		t.Fatal("invalid test version")
+	}
+	other := &firmwareImage{Hardware: "e1003", Family: firmwareFamilyESPHome, Version: "0.5.11", ver: ver}
+	if ids := devicesPinning(cfg, states, other); len(ids) != 0 {
+		t.Fatalf("wrong family pinned: %v", ids)
+	}
+	own := &firmwareImage{Hardware: "e1003", Family: firmwareFamilyIDF, Version: "0.5.11", ver: ver}
+	if ids := devicesPinning(cfg, states, own); len(ids) != 1 || ids[0] != "e1003" {
+		t.Fatalf("own family pin: %v", ids)
+	}
 }
 
 // TestPinDevicesMovesTheInstancePin moves the pin to the unpinned device, keeps
