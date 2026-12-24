@@ -61,7 +61,6 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .icon-button[aria-pressed="true"] { border-color: var(--pb-accent); background: var(--pb-accent-bg); color: var(--pb-accent); }
 .icon-button.danger { color: var(--pb-error); }
 .icon-button.danger:hover:not(:disabled) { background: var(--pb-error-bg); }
-.segmented { display: inline-flex; gap: .25rem; }
 .split-pair { margin: -.2rem 0 .5rem; font-size: .78rem; overflow-wrap: anywhere; }
 .weights { margin: .45rem 0 .3rem; }
 .weight-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.4rem 4rem 2.6rem; gap: .35rem; align-items: center; font-size: .8rem; margin-bottom: .25rem; }
@@ -256,7 +255,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
       <div id="style-fields"{{if .TextPage}} hidden{{end}}>
         <h4>Lines</h4>
-        <label class="check"><input id="divider" type="checkbox"> Lines between cells</label>
+        <label class="check"><input id="divider" type="checkbox"> Lines between panes</label>
       </div>
       {{if .TextPage}}<label class="field"><span>overflow</span><select id="overflow"><option value="strip">strip</option><option value="wrap">wrap</option><option value="scroll">scroll</option></select></label>{{end}}
     </section>
@@ -292,7 +291,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
             {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
           </div>
           <span class="action-sep" aria-hidden="true"></span>{{end}}
-          <button type="button" id="show-cells" class="icon-button" title="Show the pane boxes over the page" aria-label="Show the pane boxes over the page" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
+          <button type="button" id="show-cells" class="icon-button" title="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-label="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
           <span class="history-actions" id="history-actions">
             <button type="button" id="undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
             <button type="button" id="redo" class="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-redo"/></svg></button>

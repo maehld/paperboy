@@ -550,10 +550,10 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(window.document.getElementById("status").textContent === "unsaved changes", "a valid weight did not apply");
     check(Array.from(layoutCard.querySelectorAll(".weight-share")).map((n) => n.textContent).join(",") === "75 %,25 %",
       "the weight shares did not follow the fields");
-    // The split direction is an icon toggle, not a select.
-    const type = window.document.querySelector('#layout-card .segmented [data-split="row"]');
+    // The split direction is a header icon toggle, not a select.
+    const type = window.document.querySelector('#layout-card .panel-actions [data-split="row"]');
     check(!!type && type.getAttribute("aria-pressed") === "true", "the layout card does not show the row split as active");
-    const column = window.document.querySelector('#layout-card .segmented [data-split="column"]');
+    const column = window.document.querySelector('#layout-card .panel-actions [data-split="column"]');
     check(!!column && !!column.querySelector("svg use"), "the split direction has no column icon");
     column.click();
     mockBoard(window);
@@ -569,7 +569,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
     check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
       "the selected pane does not directly edit its own sizing row");
-    check(!window.document.querySelector('#layout-card .segmented'),
+    check(!window.document.querySelector('#layout-card [data-split]'),
       "the selected pane duplicates the split direction buttons");
     check(!!window.document.querySelector('#layout-card [data-action="edit-panes"] use[href="#i-pencil"]'),
       "the selected pane lacks the Edit all panes pencil action");

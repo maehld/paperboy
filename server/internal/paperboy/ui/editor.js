@@ -2564,16 +2564,6 @@
     return head;
   }
 
-  // fieldBox is a field whose control is a group of buttons, not an input.
-  function fieldBox(label, control) {
-    const l = document.createElement('div');
-    l.className = 'field';
-    const span = document.createElement('span');
-    span.textContent = label;
-    l.append(span, control);
-    return l;
-  }
-
   function renderWidgetInspector() {
     const box = el('inspector');
     box.innerHTML = '';
@@ -2653,6 +2643,18 @@
         actions.push(iconButton('pencil', 'Edit all panes', () => selectPath(parentPath.slice()),
           { dataset: { action: 'edit-panes' } }));
       }
+    } else if (node && node.split) {
+      const path = state.selectedPath.slice();
+      for (const [value, icon, label] of [
+        ['row', 'split-row', 'row: side by side'],
+        ['column', 'split-column', 'column: top and bottom'],
+      ]) {
+        actions.push(iconButton(icon, label, () => {
+          setSplitType(path, value);
+          const next = box.querySelector('.panel-actions [data-split="' + value + '"]');
+          if (next) next.focus();
+        }, { pressed: node.split === value, dataset: { split: value } }));
+      }
     }
     box.appendChild(panelHead('Layout', actions));
     if (!node) {
@@ -2695,27 +2697,6 @@
       where.className = 'muted';
       where.textContent = split.split + ' split · ' + split.children.length + ' panes';
       box.appendChild(where);
-    }
-
-    // A selected pane already carries the split actions in the card header;
-    // only a selected split shows its direction toggle here.
-    if (typeof ownIndex !== 'number') {
-      const type = document.createElement('div');
-      type.className = 'segmented';
-      type.setAttribute('role', 'group');
-      type.setAttribute('aria-label', 'Split direction');
-      for (const [value, icon, label] of [
-        ['row', 'split-row', 'row: side by side'],
-        ['column', 'split-column', 'column: top and bottom'],
-      ]) {
-        const b = iconButton(icon, label, () => {
-          setSplitType(path, value);
-          const next = box.querySelector('.segmented [data-split="' + value + '"]');
-          if (next) next.focus();
-        }, { pressed: split.split === value, dataset: { split: value } });
-        type.appendChild(b);
-      }
-      box.appendChild(fieldBox('Split', type));
     }
 
     const list = document.createElement('div');
