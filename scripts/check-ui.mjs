@@ -609,8 +609,10 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "the selected pane does not directly edit its own sizing row");
     check(!window.document.querySelector('#layout-card [data-split]'),
       "the selected pane duplicates the split direction buttons");
-    check(!!window.document.querySelector('#layout-card [data-action="edit-panes"] use[href="#i-pencil"]'),
-      "the selected pane lacks the Edit all panes pencil action");
+    check(!!window.document.querySelector('#layout-card .tree-node.selected[data-path="[0]"]'),
+      "the layout tree does not mark the selected pane");
+    check(!window.document.querySelector('#layout-card [data-action="edit-panes"]'),
+      "the pencil action is still present beside the layout tree");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
     // Click the divider again to continue with undo and redo.
@@ -624,6 +626,54 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(divider && divider.getAttribute("aria-valuetext") === "75 % / 25 %" && divider.classList.contains("vertical"), "undo did not restore the split");
     window.document.getElementById("redo").click();
     check(window.document.getElementById("status").textContent === "unsaved changes", "redo did not mark the page dirty");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // The layout tree lists splits and panes, marks the selection and selects
+  // nodes on the board when clicked.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "column",
+      children: [
+        { split: "row", children: [
+          { widget: "demo/clock", args: {} },
+          { widget: "demo/chart", args: {} },
+        ] },
+        { widget: "extra/gauge", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    let card = window.document.getElementById("layout-card");
+    let nodes = Array.from(card.querySelectorAll(".tree-node"));
+    check(nodes.length === 5, "the layout tree does not list every split and pane: " + nodes.length);
+    check(!!card.querySelector('.tree-node.selected[data-path="[0,0]"]'),
+      "the layout tree does not mark the first pane");
+    const chartNode = nodes.find((n) => n.textContent.includes("demo/chart"));
+    chartNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[0,1]"]'),
+      "clicking a tree pane does not select it");
+    check(!!card.querySelector('#layout-card input[aria-label="Weight 2"]') && !card.querySelector("[data-split]"),
+      "the tree-selected pane does not show its own sizing row");
+    const selectedPane = window.document.querySelector("#board .cell.pane.selected");
+    check(!!selectedPane && selectedPane.dataset.path === "[0,1]", "the board did not follow the tree selection");
+    const rootNode = card.querySelector('.tree-node[data-path="[]"]');
+    rootNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[]"]'),
+      "clicking the root split in the tree does not select it");
+    check(!!card.querySelector('.panel-actions [data-split="column"][aria-pressed="true"]') &&
+      !!card.querySelector('input[aria-label="Weight 1"]') && !!card.querySelector('input[aria-label="Weight 2"]'),
+      "the tree-selected split does not show its direction and all children");
+    const rowNode = card.querySelector('.tree-node[data-path="[0]"]');
+    rowNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[0]"]') &&
+      !!card.querySelector('.panel-actions [data-split="row"][aria-pressed="true"]'),
+      "clicking a nested split in the tree does not select it");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

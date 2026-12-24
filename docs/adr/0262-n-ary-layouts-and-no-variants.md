@@ -36,10 +36,11 @@ aspect while the remaining widgets fill the rest.
    children keep their size.
 4. **The page editor edits the n-ary tree directly.** A matching split receives
    a new child at the chosen edge. Removing a child collapses a split with one
-   child left. Selecting a split shows its direction and one sizing row per
-   child: fill weight, base pixels or aspect, and its share. Selecting a pane
-   edits its own sizing row directly, with a pencil icon button for the whole
-   split. Text pages keep their character grid.
+   child left. The Layout card starts with a tree of splits and panes; a click
+   selects a node on the board and in the fields below. Selecting a split
+   shows its direction and one sizing row per child: fill weight, base pixels
+   or aspect, and its share. Selecting a pane edits its own sizing row. Text
+   pages keep their character grid.
 5. **One page serves every display type of its kind.** A page name is one file,
    one kind and one layout. The `variants` key is rejected with a hint. Plans
    and devices stay display-type agnostic; text and image pages are separate

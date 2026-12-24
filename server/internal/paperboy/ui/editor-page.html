@@ -62,6 +62,18 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .icon-button.danger { color: var(--pb-error); }
 .icon-button.danger:hover:not(:disabled) { background: var(--pb-error-bg); }
 .split-pair { margin: -.2rem 0 .5rem; font-size: .78rem; overflow-wrap: anywhere; }
+.layout-tree-wrap { max-height: 12rem; overflow: auto; margin: 0 0 .6rem; padding-right: .15rem; }
+.layout-tree, .layout-tree-children { list-style: none; margin: 0; padding: 0; }
+.layout-tree-children { margin-left: .5rem; padding-left: .5rem; border-left: 1px solid var(--pb-hairline); }
+.tree-node { display: flex; align-items: center; gap: .3rem; width: 100%; padding: .15rem .25rem; border: 0; border-radius: 4px; background: transparent; color: var(--pb-ink-muted); font: inherit; font-size: .78rem; text-align: left; cursor: pointer; }
+.tree-node:hover { background: var(--pb-surface-hover); color: var(--pb-ink); }
+.tree-node:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: -2px; }
+.tree-node.selected { background: var(--pb-accent-bg); color: var(--pb-accent); font-weight: 600; }
+.tree-icon { width: 14px; height: 14px; flex: none; }
+.tree-dot { width: 6px; height: 6px; margin: 0 4px; border-radius: 2px; background: var(--pb-hairline-strong); flex: none; }
+.tree-node.selected .tree-dot { background: var(--pb-accent); }
+.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-count { margin-left: auto; color: var(--pb-ink-faint); font-size: .72rem; }
 .weights { margin: .45rem 0 .3rem; }
 .weight-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.4rem 4rem 2.6rem; gap: .35rem; align-items: center; font-size: .8rem; margin-bottom: .25rem; }
 .weight-row select { min-width: 0; padding: .05rem .1rem; font-size: .75rem; }
@@ -226,12 +238,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
       <path d="M15.5 7.5 20 12l-4.5 4.5"/>
       <path d="M20 12h-9a5 5 0 0 0-5 5v1.5"/>
-    </g>
-  </symbol>
-  <symbol id="i-pencil" viewBox="0 0 24 24">
-    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M4.5 19.5 5.3 15.6 16.4 4.5l3.1 3.1L8.4 18.7 4.5 19.5Z"/>
-      <path d="M14.5 6.4l3.1 3.1"/>
     </g>
   </symbol>
   <symbol id="i-trash" viewBox="0 0 24 24">

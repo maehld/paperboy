@@ -2692,25 +2692,75 @@
     renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
   }
 
+  // layoutTree builds the compact outline of the layout. A click selects the
+  // node on the board and in the fields below, so deep splits stay reachable.
+  function layoutTree(root) {
+    const outline = document.createElement('div');
+    outline.className = 'layout-tree-wrap';
+    const build = (node, path) => {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tree-node' + (samePath(path, state.selectedPath) ? ' selected' : '');
+      button.dataset.path = JSON.stringify(path);
+      button.addEventListener('click', () => selectPath(path.slice()));
+      if (node && typeof node.widget === 'string') {
+        const dot = document.createElement('span');
+        dot.className = 'tree-dot';
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.widget;
+        button.append(dot, name);
+        li.appendChild(button);
+        return li;
+      }
+      if (node && node.split) {
+        const icon = document.createElementNS(SVG_NS, 'svg');
+        icon.setAttribute('class', 'tree-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        const use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', '#i-split-' + node.split);
+        icon.appendChild(use);
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.split;
+        const count = document.createElement('span');
+        count.className = 'tree-count';
+        count.textContent = String((node.children || []).length);
+        button.append(icon, name, count);
+        li.appendChild(button);
+        const children = document.createElement('ul');
+        children.className = 'layout-tree-children';
+        (node.children || []).forEach((child, i) => {
+          children.appendChild(build(child, path.concat(i)));
+        });
+        li.appendChild(children);
+        return li;
+      }
+      return li;
+    };
+    const list = document.createElement('ul');
+    list.className = 'layout-tree';
+    list.appendChild(build(root, []));
+    outline.appendChild(list);
+    return outline;
+  }
+
   // renderLayoutCard edits the split tree around the selected node: split
-  // actions for a pane, and orientation and weights for a selected split.
+  // actions for a pane, orientation for a selected split, a layout tree for
+  // navigation, and the sizing rows of the selected node.
   function renderLayoutCard() {
     const box = el('layout-card');
     if (!box) return;
     box.innerHTML = '';
     const node = selectedNode();
-    const parentPath = state.selectedPath && state.selectedPath.length ? state.selectedPath.slice(0, -1) : null;
-    const parent = parentPath ? nodeAt(parentPath) : null;
     const actions = [];
     if (node && typeof node.widget === 'string') {
       actions.push(iconButton('split-row', 'Split row (side by side)', () => splitSelectedLeaf('row'),
         { dataset: { action: 'split-row' } }));
       actions.push(iconButton('split-column', 'Split column (stacked)', () => splitSelectedLeaf('column'),
         { dataset: { action: 'split-column' } }));
-      if (parent && parent.split) {
-        actions.push(iconButton('pencil', 'Edit all panes', () => selectPath(parentPath.slice()),
-          { dataset: { action: 'edit-panes' } }));
-      }
     } else if (node && node.split) {
       const path = state.selectedPath.slice();
       for (const [value, icon, label] of [
@@ -2725,14 +2775,17 @@
       }
     }
     box.appendChild(panelHead('Layout', actions));
+    const layout = state.template && state.template.layout;
+    if (layout) box.appendChild(layoutTree(layout));
     if (!node) {
       const p = document.createElement('p');
       p.className = 'empty';
-      p.textContent = 'Select a pane or a split line to change its layout.';
+      p.textContent = 'Select a pane or a split to change its layout.';
       box.appendChild(p);
       return;
     }
     if (typeof node.widget === 'string') {
+      const parent = state.selectedPath && state.selectedPath.length ? nodeAt(state.selectedPath.slice(0, -1)) : null;
       if (!parent || !parent.split) {
         const p = document.createElement('p');
         p.className = 'muted';
@@ -2749,7 +2802,7 @@
       pair.className = 'muted split-pair';
       pair.textContent = parent.children.map(layoutNodeLabel).join(' · ');
       box.appendChild(pair);
-      renderSplitFields(box, parent, parentPath, own);
+      renderSplitFields(box, parent, state.selectedPath.slice(0, -1), own);
       return;
     }
     renderSplitFields(box, node, state.selectedPath.slice());
