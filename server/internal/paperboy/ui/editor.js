@@ -859,8 +859,33 @@
         div.classList.toggle('selected', samePath(JSON.parse(div.dataset.path || 'null'), path));
       }
     }
+    updateSplitSelection();
     renderInspector();
     if (node && typeof node.widget === 'string') followSelectionPath(path);
+  }
+
+  // updateSplitSelection outlines the whole area of the selected split, so a
+  // row or column is visible as a container and not only as one blue line.
+  function updateSplitSelection() {
+    const grid = document.getElementById('board-grid');
+    if (!grid) return;
+    let marker = grid.querySelector('.split-selection');
+    const node = selectedNode();
+    const sp = node && node.split ? splitPixel(state.selectedPath) : null;
+    if (!sp) {
+      if (marker) marker.remove();
+      return;
+    }
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.className = 'split-selection';
+      grid.prepend(marker);
+    }
+    const area = layoutGeometry().area;
+    marker.style.left = ((sp.rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
+    marker.style.top = ((sp.rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
+    marker.style.width = (sp.rect.w / Math.max(1, area.w) * 100) + '%';
+    marker.style.height = (sp.rect.h / Math.max(1, area.h) * 100) + '%';
   }
 
   function followSelectionPath(path) {
@@ -881,6 +906,7 @@
     if (board) {
       for (const node of board.querySelectorAll('.selected')) node.classList.remove('selected');
     }
+    updateSplitSelection();
     renderInspector();
   }
 
@@ -2264,6 +2290,7 @@
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
     if (cellsHidden()) note += ' · overlay hidden';
+    updateSplitSelection();
     el('board-note').textContent = note;
     if (focusedDivider) {
       for (const div of grid.querySelectorAll('.divider')) {
@@ -2794,14 +2821,6 @@
         return;
       }
       const own = state.selectedPath[state.selectedPath.length - 1];
-      const where = document.createElement('p');
-      where.className = 'muted';
-      where.textContent = parent.split + ' split · ' + parent.children.length + ' panes';
-      box.appendChild(where);
-      const pair = document.createElement('p');
-      pair.className = 'muted split-pair';
-      pair.textContent = parent.children.map(layoutNodeLabel).join(' · ');
-      box.appendChild(pair);
       renderSplitFields(box, parent, state.selectedPath.slice(0, -1), own);
       return;
     }
@@ -2813,13 +2832,6 @@
   // values validate like the file parser (ADR 0262). ownIndex limits the rows
   // to one child, so a selected pane edits its own value in its Layout card.
   function renderSplitFields(box, split, path, ownIndex) {
-    if (typeof ownIndex !== 'number') {
-      const where = document.createElement('p');
-      where.className = 'muted';
-      where.textContent = split.split + ' split · ' + split.children.length + ' panes';
-      box.appendChild(where);
-    }
-
     const list = document.createElement('div');
     list.className = 'weights';
     const shares = [];

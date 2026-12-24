@@ -601,9 +601,6 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const firstPane = window.document.querySelector("#board .cell.pane");
     firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointerup", 100, 240));
-    check(layoutCard.textContent.includes("demo/clock · demo/chart"),
-      "the layout card does not name the children of the split");
-    check(layoutCard.textContent.includes("column split · 2 panes"), "the layout card lost the parent split of the selected pane");
     const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
     check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
       "the selected pane does not directly edit its own sizing row");
@@ -656,6 +653,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     card = window.document.getElementById("layout-card");
     check(!!card.querySelector('.tree-node.selected[data-path="[0,1]"]'),
       "clicking a tree pane does not select it");
+    check(!window.document.querySelector("#board .split-selection"),
+      "a selected pane still shows a split outline");
     check(!!card.querySelector('#layout-card input[aria-label="Weight 2"]') && !card.querySelector("[data-split]"),
       "the tree-selected pane does not show its own sizing row");
     const selectedPane = window.document.querySelector("#board .cell.pane.selected");
@@ -665,6 +664,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     card = window.document.getElementById("layout-card");
     check(!!card.querySelector('.tree-node.selected[data-path="[]"]'),
       "clicking the root split in the tree does not select it");
+    check(!!window.document.querySelector("#board .split-selection"),
+      "the selected split has no visible outline");
     check(!!card.querySelector('.panel-actions [data-split="column"][aria-pressed="true"]') &&
       !!card.querySelector('input[aria-label="Weight 1"]') && !!card.querySelector('input[aria-label="Weight 2"]'),
       "the tree-selected split does not show its direction and all children");
@@ -699,8 +700,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(window.document.querySelectorAll("#board .cell.pane").length === 3, "a row split did not add a third sibling");
     check(window.document.querySelectorAll("#board .divider.vertical").length === 2, "a row of three does not draw two dividers");
     const layoutCard = window.document.getElementById("layout-card");
-    check(layoutCard.textContent.includes("row split · 3 panes") && layoutCard.textContent.includes("demo/clock · paperboy/blank · paperboy/blank"),
-      "the layout card does not name the three children");
+    const treeNames = Array.from(layoutCard.querySelectorAll(".tree-node .tree-name")).map((n) => n.textContent);
+    check(treeNames.join(",") === "row,demo/clock,paperboy/blank,paperboy/blank",
+      "the layout tree does not name the three children: " + treeNames.join(","));
     const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
     panes[2].dispatchEvent(pointer(window, "pointerdown", 700, 240));
     window.dispatchEvent(pointer(window, "pointerup", 700, 240));
