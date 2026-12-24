@@ -2,6 +2,6 @@
 # may be short. The display type comes from displays/lcd2004.yaml.
 display_type: lcd2004
 mac: "AA:BB:CC:DD:EE:02"
-plan: standard
+plan: standard-text
 refresh: 1m
 power: mains

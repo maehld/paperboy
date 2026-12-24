@@ -49,7 +49,7 @@ Format 6 replaces the image page grid with a split layout and removes the displa
 5. Read the dry-run report.
 6. Confirm *Migrate now*. The server returns to the dashboard without a restart.
 
-The migration snapshots `config/` under `state/migrations/v5-<stamp>/` for a format 5 instance; a format 4 or v3 instance keeps its `v4-` or `v3-` snapshot. It converts image pages and their variants to weighted split layouts and puts every page's widgets into one row. Empty grid cells disappear. Variants and their map stay unchanged. Text pages stay unchanged. The device API answers `503` during migration mode, and plugins stay stopped. The command `paperboy migrate -instance <dir> [--dry-run]` stays for recovery and automation and takes the stopped server.
+The migration snapshots `config/` under `state/migrations/v5-<stamp>/` for a format 5 instance; a format 4 or v3 instance keeps its `v4-` or `v3-` snapshot. It removes `variants` and puts every image page into one row of widgets. Empty grid cells disappear. Each variant file becomes a standalone page named `<page>-<label>` with the title of its parent; update any plan that needs it. Text pages keep their cells. The device API answers `503` during migration mode, and plugins stay stopped. The command `paperboy migrate -instance <dir> [--dry-run]` stays for recovery and automation and takes the stopped server.
 
 
 ## Upgrading to v4

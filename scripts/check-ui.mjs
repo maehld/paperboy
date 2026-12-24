@@ -256,8 +256,9 @@ try {
     displays: [{ name: "e1001", kind: "image", width: 800, height: 480 }],
   };
   const palette = `<input id="palette-filter" type="search"><div id="palette"></div>`;
-  const playground = `<div id="display-switch"><a data-display="e1001">e1001</a><span id="status"></span></div>
-${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre><p id="preview-error" hidden></p>
+  const playground = `<span id="status"></span><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div>
+${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre>
+<label>Width <input id="preview-width" type="number"></label><label>Height <input id="preview-height" type="number"></label><p id="preview-error" hidden></p>
 <section id="inspector"></section>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
 <button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
@@ -265,7 +266,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><input id="show-cells" type="checkbox" checked>
-<div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
+<div id="board"></div><p id="board-note"></p><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -342,7 +343,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     await sleep(10);
     const params = new URLSearchParams(window.location.search);
     check(params.get("widget") === "demo/chart", "a click in the Playground names " + params.get("widget"));
-    check(params.get("width") === "400" && params.get("height") === "240", "the Playground link lost its pixel size: " + window.location.search);
+    check(params.get("width") === "800" && params.get("height") === "480", "the Playground link lost its pixel size: " + window.location.search);
     entry(window, "clock").querySelector(".pin").click();
     check(window.localStorage.getItem("pb-pinned-widgets") === '["demo/clock"]', "the pinned list holds " + window.localStorage.getItem("pb-pinned-widgets"));
     const extraHead = section(window, "extra").querySelector(".plugin-head");
@@ -352,6 +353,38 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     filter.value = "gauge";
     filter.dispatchEvent(new window.Event("input"));
     check(entriesOf(window, "extra").length === 1 && !section(window, "demo"), "a filter does not list only the matches");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Playground: the display switch is live, keeps the widget and args, and the
+  // size fields resize the full device canvas.
+  {
+    const swStart = { ...start, display: "e1001", displays: [
+      { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
+      { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2 },
+    ] };
+    const { editorDom, window, failures } = await open("http://localhost/ui/playground?display=e1001&widget=demo/clock", playground,
+      { ...swStart, widgets_page: true });
+    window.document.querySelector('#display-switch a[data-display="e1003"]').click();
+    await sleep(30);
+    const params = new URLSearchParams(window.location.search);
+    check(params.get("display") === "e1003" && params.get("widget") === "demo/clock",
+      "the Playground display switch lost the widget or display: " + window.location.search);
+    check(window.document.getElementById("preview-where").textContent.includes("400×300 px") &&
+      window.document.getElementById("preview-where").textContent.includes("e1003 display"),
+      "the Playground preview did not follow the display type: " + window.document.getElementById("preview-where").textContent);
+    const w = window.document.getElementById("preview-width");
+    const h = window.document.getElementById("preview-height");
+    w.value = "200";
+    h.value = "100";
+    h.dispatchEvent(new window.Event("change"));
+    await sleep(30);
+    const sized = new URLSearchParams(window.location.search);
+    check(sized.get("width") === "200" && sized.get("height") === "100",
+      "the Playground size fields did not update the link: " + window.location.search);
+    check(window.document.getElementById("preview-where").textContent.includes("200×100 px"),
+      "the Playground size fields did not resize the preview");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -525,16 +558,21 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     column.click();
     mockBoard(window);
     check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
-    // Selecting a pane shows the split actions and a summary of its parent
-    // split; the direction toggle and weights belong to the selected split line.
+    // Selecting a pane shows its split actions, the parent split direction and
+    // its own sizing row directly; the full child list stays on the split line.
     const firstPane = window.document.querySelector("#board .cell.pane");
     firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointerup", 100, 240));
     check(layoutCard.textContent.includes("demo/clock · demo/chart"),
       "the layout card does not name the children of the split");
     check(layoutCard.textContent.includes("column split · 2 panes"), "the layout card lost the parent split of the selected pane");
-    check(!window.document.querySelector('#layout-card input[aria-label="Weight 1"]') && !window.document.querySelector("#layout-card .segmented"),
-      "the selected pane shows the split fields a second time");
+    const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
+    check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
+      "the selected pane does not directly edit its own sizing row");
+    check(!!window.document.querySelector('#layout-card .segmented [data-split="column"]'),
+      "the selected pane lacks the parent split direction");
+    check(!!window.document.querySelector('#layout-card .link-button'),
+      "the selected pane lacks the Edit all panes action");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
     // Click the divider again to continue with undo and redo.
@@ -553,7 +591,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   }
 
   // N-ary rows: a second split row on a child of a row adds a sibling instead
-  // of nesting.
+  // of nesting, and clicking a pane edits its own row in the Layout card.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
@@ -568,12 +606,64 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const layoutCard = window.document.getElementById("layout-card");
     check(layoutCard.textContent.includes("row split · 3 panes") && layoutCard.textContent.includes("demo/clock · paperboy/blank · paperboy/blank"),
       "the layout card does not name the three children");
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[2].dispatchEvent(pointer(window, "pointerdown", 700, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 700, 240));
+    const own = window.document.querySelector('#layout-card .weight-row.own input[aria-label="Weight 3"]');
+    check(!!own && own.value === "1" && !window.document.querySelector('#layout-card input[aria-label="Weight 1"]'),
+      "clicking the third pane does not show its own sizing row");
+    own.value = "2";
+    own.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
     const saved = getSave();
-    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3,
-      "the n-ary row was not saved: " + JSON.stringify(saved && saved.template.layout));
+    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3 &&
+      saved.template.layout.children[2].weight === 2,
+      "the edited child weight was not saved: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // The board switch previews the same unsaved draft on another display type
+  // of the page's kind, without a save or reload.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: { divider: true }, layout: {
+      split: "row",
+      children: [
+        { weight: 0.5, widget: "demo/clock", args: {} },
+        { weight: 0.5, widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const swStart = { ...start, display: "e1001", displays: [
+      { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
+      { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2, status_bar: { height: 24 } },
+    ] };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...swStart, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const title = window.document.getElementById("title");
+    title.value = "Draft";
+    title.dispatchEvent(new window.Event("input"));
+    const seen = [];
+    const baseFetch = window.fetch;
+    window.fetch = async (target, options) => {
+      seen.push(String(target));
+      return baseFetch(target, options);
+    };
+    window.document.querySelector('#display-switch a[data-display="e1003"]').click();
+    await sleep(420);
+    check(new URLSearchParams(window.location.search).get("display") === "e1003", "the display switch did not update ?display=");
+    check(window.document.getElementById("board-note").textContent.includes("400 × 300 px on e1003"),
+      "the board note did not follow the display type: " + window.document.getElementById("board-note").textContent);
+    check(window.document.getElementById("status").textContent === "unsaved changes",
+      "switching the preview display type lost the unsaved state");
+    check(title.value === "Draft", "switching the preview display type lost the draft");
+    check(window.document.querySelector('#display-switch a[data-display="e1003"]').classList.contains("active"),
+      "the display switch did not mark the new type");
+    check(seen.includes("/api/preview/e1003"), "the switch did not preview the draft on the new type: " + seen.join(","));
+    check(!seen.some((path) => path.startsWith("/api/pages/")), "switching the display type wrote the page");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -788,17 +878,6 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     await sleep(20);
     saved = getSave();
     check(saved && saved.template.style.divider === true, "divider: true does not save");
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-
-  // A variant shows the inherited title read-only.
-  {
-    const page = { file: "lcd", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
-      { ...start, file: "lcd", page_title: "Solar" }, { page });
-    const title = window.document.getElementById("title");
-    check(title.value === "Solar" && title.readOnly, "a variant does not show the inherited title read-only");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

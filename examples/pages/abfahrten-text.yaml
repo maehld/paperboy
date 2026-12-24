@@ -1,3 +1,4 @@
+title: Abfahrten
 kind: text
 cells:
 - at:
@@ -12,9 +13,15 @@ cells:
   - 1
   span:
   - 20
-  - 3
-  value: calendar/birthdays
+  - 1
+  value: departures/stop
+- at:
+  - 0
+  - 2
+  span:
+  - 20
+  - 2
+  value: departures/departures
   args:
-    days: 30
-    headings: false
+    time: clock
   overflow: scroll

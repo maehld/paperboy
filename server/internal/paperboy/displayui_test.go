@@ -44,8 +44,6 @@ func TestEditorDisplaysTab(t *testing.T) {
 func TestDisplayEditor(t *testing.T) {
 	s := editorServer(t)
 	writeDisplayFile(t, s.config().Dir, "small", "kind: image\nsize: [40, 20]\nppi: 125\n")
-	writePage(t, s, "solar", "", pageWithVariant)
-	writePage(t, s, "solar", "hochkant", variantPage)
 	writeDeviceFile(t, s.config().Dir, "flur", "display_type: small\nmac: \"AA:BB:CC:DD:EE:02\"\n")
 
 	rec := request(t, s, http.MethodGet, "/ui/display-types/small", nil, nil)
@@ -63,8 +61,7 @@ func TestDisplayEditor(t *testing.T) {
 		`id="min_refresh"`, `id="power"`, `<script src="/ui/display-editor.js"></script>`,
 		`id="status-bar-height"`, `id="status-bar-page-indicator"`, `id="status-bar-temperature"`, `id="status-bar-humidity"`, `id="status-bar-clock"`, `id="status-bar-battery"`, `id="status-bar-preview-img"`,
 		// The page names this display type: the editor links the variant.
-		`href="/ui/pages/solar?display=small&amp;file=hochkant"`, `href="/ui/devices/flur"`,
-		`"pages":["solar"]`,
+		`href="/ui/devices/flur"`,
 		"<h1>Display type small</h1>",
 	} {
 		if !strings.Contains(body, want) {

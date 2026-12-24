@@ -1,3 +1,4 @@
+title: Geburtstage
 kind: text
 cells:
 - at:
@@ -12,15 +13,9 @@ cells:
   - 1
   span:
   - 20
-  - 1
-  value: departures/stop
-- at:
-  - 0
-  - 2
-  span:
-  - 20
-  - 2
-  value: departures/departures
+  - 3
+  value: calendar/birthdays
   args:
-    time: clock
+    days: 30
+    headings: false
   overflow: scroll

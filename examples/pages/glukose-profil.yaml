@@ -21,4 +21,3 @@ layout:
         - in-band
         - count
       weight: 0.75
-    weight: 0.5

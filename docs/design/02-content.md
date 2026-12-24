@@ -6,14 +6,11 @@ A page is a split layout of panes on an image display and a character grid of bo
 
 ## Pages
 
-A page is one or more files under `config/pages/` ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). The page file `config/pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. Its `variants` map names the exceptions: the key is a display type, the value is the label of a file that serves it.
+A page is one file under `config/pages/` ([ADR 0262](../adr/0262-n-ary-layouts-and-no-variants.md)). The file `config/pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. There are no page variants. Text and image pages are separate pages with separate names.
 
 ```yaml
 title: Morning
 kind: image
-variants:
-  sticky: hochkant
-  lcd2004: lcd
 style:
   divider: true
 layout:
@@ -25,25 +22,22 @@ layout:
       split: column
       children:
         - { widget: calendar/agenda }
-        - { widget: paperboy/blank }
+        - { widget: paperboy/battery }
 ```
 
-`sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky. Several types may name one label, and a type appears once.
-
-A variant file carries `kind`, `layout` or `cells`, `status_bar` and `style`. It inherits the title and its display types from the page file. It carries neither `title` nor `variants`, and the parser rejects both with a hint (ADR 0110).
+A `row` places its children side by side. A `column` places them top to bottom. A filling child has an optional positive `weight` with at most two decimals; the default is 1. A fixed child carries `size` in base pixels or `aspect` as width / height. A child cannot combine `weight` with `size` or `aspect`, nor `size` with `aspect`. The root carries none of the three.
 
 | Key | Meaning |
 |---|---|
-| `title` | Name on the dashboard, in the plan preview and for `paperboy/title`. The page file only. |
+| `title` | Name on the dashboard, in the plan preview and for `paperboy/title` |
 | `kind` | `image` or `text`: required, the kind of the display types the file serves |
 | `status_bar` | `false` hides the display type's status bar; an absent key shows it. The old `header` and `status_line` keys read as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
-| `variants` | Display type to file label. The page file only. |
 | `style.divider` | `true` draws a rule at each split boundary at the rule width; format 5 removed the numeric width |
-| `layout` | Image pages: a split tree of `row` or `column` nodes with `children`, sizing (`weight`, `size` or `aspect`) and leaf `widget` and `args` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts.md)) |
+| `layout` | Image pages: a split tree of `row` or `column` nodes with `children`, sizing (`weight`, `size` or `aspect`) and leaf `widget` and `args` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)) |
 | `cells` | Text pages only: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
 
-Parsing is strict: an unknown key or a second YAML document is an error. A split node has at least two children; a widget leaf carries no children. A text page has no overlapping boxes. A page has no size in points and a pane has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts.md)).
+Parsing is strict: an unknown key or a second YAML document is an error. A split node has at least two children; a widget leaf carries no children. A text page has no overlapping boxes. A page has no size in points and a pane has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)).
 
 ### Typography
 
@@ -76,7 +70,7 @@ style still carries only `divider`.
 
 A widget declares only `min_width` and `min_height` in pixels, hints for the palette. The editor checks a pane against those minimums. A widget draws from its actual cell size and answers `ErrTooSmall` when it cannot. The 6 × 8 reference grid and the widget `sizes` spans are gone since protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-An image page divides the pixels outside the status bar with its layout. A `row` places its children side by side; a `column` places them top to bottom. A child is either filling or fixed. A filling child has an optional positive `weight` with at most two decimals, default `1`; the model stores hundredths. Fixed children carry either the size in base pixels (scaled by the display's `text_scale`) or an aspect ratio width / height. Filling children divide the remaining space by their weights. When fixed children exceed the area, they shrink proportionally. Every boundary is rounded from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+An image page divides the pixels outside the status bar with its layout. A `row` places its children side by side; a `column` places them top to bottom. A child is either filling or fixed. A filling child has an optional positive `weight` with at most two decimals, default `1`; the model stores hundredths. Fixed children carry either the size in base pixels (scaled by the display's `text_scale`) or an aspect ratio width / height. Filling children divide the remaining space by their weights. When fixed children exceed the area, they shrink proportionally. Fixed children that leave room with no filling child leave the rest empty. Every boundary is rounded from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
 
 ```yaml
 layout:
@@ -86,8 +80,6 @@ layout:
       widget: weather/current
     - widget: calendar/agenda   # fills the remaining height
 ```
-
-A child cannot combine `weight` with `size` or `aspect`. `size` and `aspect` cannot be combined. The root carries none of the three.
 
 ## Status bar
 
@@ -276,9 +268,7 @@ A trigger lifts its page into the extended list while it holds. The page keeps t
 
 A queued page shows one page once ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md)). The operator picks it on the device card. The next sync serves it in place of the cursor page; the cursor keeps the rotation. A trigger that decides the page, or a page-changing button, discards the request. A timed `cycle` sync advances the rotation first and applies the queued page after that. The page must still be in the effective rotation and fit the display type. A page that left the rotation resolves by `on_refresh` for that one sync. The request expires after one hour.
 
-A page that does not fit the device's display type is skipped. That is no file for the type, the other kind, or a text page whose boxes do not fit the character grid. The file the page names decides; a type that names no variant is served by the page file. The skip is logged once per display type, page and reason. No fitting page at all gives a notice page. A broken page is shown as a notice, not skipped. A render that panics is logged with its stack and answered with a notice page.
-
-A broken entry costs one display type, not the page ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). An entry for a type that no longer exists is unused: the file stays and Paperboy writes no log line. A variant file that no entry names is unused too.
+A page that does not fit the device's display type is skipped. That is the other kind, or a text page whose boxes do not fit the character grid. The page file decides. The skip is logged once per display type, page and reason. No fitting page at all gives a notice page. A broken page is shown as a notice, not skipped. A render that panics is logged with its stack and answered with a notice page.
 
 A warm pass seeds the pages the next timed sync can select shortly before the contact ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)). The warm set contains the cursor page under `on_refresh` and the successor for `cycle`. It contains the first page for `first`, a matching trigger page and a valid queued page. A trigger page is predicted with the contact time and the last known plugin values. A page that only a button can reach can be cold. Paperboy caches a parsed page by its modification time, so an edit applies with the next sync.
 
@@ -301,4 +291,4 @@ On a text page the built-in plugin provides six values. `title` is the page titl
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets), [0261](../adr/0261-a-split-layout-for-image-pages.md) (the split layout and blank), [0262](../adr/0262-n-ary-layouts.md) (n-ary layouts with weights) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) · [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels, the text scale and the page typography) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0224](../adr/0224-remove-widget-actions.md) (widget actions removed) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery widget spans), [0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md) (the battery icon) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts) · [0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md) (a queued page) · [0227](../adr/0227-a-banner-widget-for-large-emoji.md) (the banner widget)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets), [0261](../adr/0261-a-split-layout-for-image-pages.md) (the split layout and blank), [0262](../adr/0262-n-ary-layouts-and-no-variants.md) (n-ary layouts with weights and fixed sizes, no variants) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) · [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels, the text scale and the page typography) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0224](../adr/0224-remove-widget-actions.md) (widget actions removed) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery widget spans), [0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md) (the battery icon) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts) · [0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md) (a queued page) · [0227](../adr/0227-a-banner-widget-for-large-emoji.md) (the banner widget)

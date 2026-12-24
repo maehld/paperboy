@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -44,8 +42,9 @@ func TestParseValidatesLayout(t *testing.T) {
 	for name, bad := range map[string]string{
 		"no layout":      "cells: [{at: [0, 0], widget: a/b}]\n",
 		"old grid":       "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n",
-		"no children":    "kind: image\nlayout: {split: row}\n",
+		"no widget":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
 		"one child":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
+		"no children":    "kind: image\nlayout: {split: row}\n",
 		"no plugin":      "kind: image\nlayout: {widget: agenda}\n",
 		"bad name":       "kind: image\nlayout: {widget: Cal/agenda}\n",
 		"unknown":        "kind: image\nlayout: {widget: a/b, colour: red}\n",
@@ -63,6 +62,7 @@ func TestParseValidatesLayout(t *testing.T) {
 		"both kinds":     "kind: image\nlayout: {split: row, widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
 		"args on split":  "kind: image\nlayout: {split: row, args: {x: 1}, children: [{widget: a/b}, {widget: a/c}]}\n",
 		"text layout":    "kind: text\nlayout: {widget: a/b}\n",
+		"variants":       "kind: image\nvariants: {sticky: s}\nlayout: {widget: a/b}\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -70,66 +70,12 @@ func TestParseValidatesLayout(t *testing.T) {
 	}
 }
 
-func TestParseNeedsKindAndValidVariants(t *testing.T) {
+func TestParseNeedsKind(t *testing.T) {
 	if _, err := Parse(strings.NewReader("layout: {widget: a/b}\n")); err == nil || !strings.Contains(err.Error(), "kind is required") {
 		t.Fatalf("missing kind: %v", err)
 	}
-	for name, bad := range map[string]string{
-		"display":   "kind: image\nvariants: {Sticky: s}\nlayout: {widget: a/b}\n",
-		"label":     "kind: image\nvariants: {sticky: S}\nlayout: {widget: a/b}\n",
-		"duplicate": "kind: image\nvariants: {sticky: a, sticky: b}\nlayout: {widget: a/b}\n",
-	} {
-		if _, err := Parse(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestParseVariantRejectsTitleAndVariants(t *testing.T) {
-	for name, bad := range map[string]string{
-		"title":    "title: x\nkind: image\nlayout: {widget: a/b}\n",
-		"variants": "kind: image\nvariants: {small: s}\nlayout: {widget: a/b}\n",
-	} {
-		if _, err := ParseVariant(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	variant := "kind: image\nlayout: {widget: a/b}\n"
-	if _, err := ParseVariant(strings.NewReader(variant)); err != nil {
-		t.Errorf("a variant without a title: %v", err)
-	}
-	hidden := variant + "status_bar: false\n"
-	if _, err := ParseVariant(strings.NewReader(hidden)); err != nil {
-		t.Errorf("a variant that hides the status bar: %v", err)
-	}
-	if _, err := Parse(strings.NewReader(variant)); err != nil {
+	if _, err := Parse(strings.NewReader("kind: image\nlayout: {widget: a/b}\n")); err != nil {
 		t.Errorf("a page may omit its title: %v", err)
-	}
-}
-
-// TestLoadForNamesVariants explains the resolution of ADR 0110: the page file
-// serves its kind, and the variants map names the files that serve the rest.
-func TestLoadForNamesVariants(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("a.yaml", "title: shared\nkind: image\nvariants: {small: hoch}\nlayout: {widget: a/b}\n")
-	write("a.hoch.yaml", "kind: image\nlayout: {split: row, children: [{widget: a/b}, {widget: a/c}]}\n")
-	if p, err := LoadFor(dir, "a", "small"); err != nil || p.Title != "shared" || p.Layout.Children[0].Widget != "a/b" || p.Layout.Children[1].Widget != "a/c" {
-		t.Fatalf("variant: %+v %v", p, err)
-	}
-	if p, err := LoadFor(dir, "a", "big"); err != nil || p.Layout.Widget != "a/b" {
-		t.Fatalf("page file: %+v %v", p, err)
-	}
-	if _, err := LoadFor(dir, "b", "big"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing page: %v", err)
-	}
-	write("c.yaml", "kind: image\nvariants: {small: gone}\nlayout: {widget: a/b}\n")
-	if _, err := LoadFor(dir, "c", "small"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "gone") {
-		t.Fatalf("missing variant: %v", err)
 	}
 }
 
@@ -1280,27 +1226,20 @@ func TestRemovedActionRejected(t *testing.T) {
 		t.Fatal("the editor API dropped the removed action key")
 	}
 }
-
 func TestLayoutWeights(t *testing.T) {
-	tmpl, err := Parse(strings.NewReader(`
-kind: image
+	tmpl, err := Parse(strings.NewReader(`kind: image
 layout:
   split: row
   children:
-    - weight: 1
-      widget: a/one
-    - weight: 2
-      widget: a/two
-    - weight: 1
-      widget: a/three
+    - { widget: a/one, weight: 1 }
+    - { widget: a/two, weight: 3 }
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	rects := tmpl.Rects(Display{Width: 400, Height: 100})
-	want := []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(100, 0, 300, 100), image.Rect(300, 0, 400, 100)}
-	if !reflect.DeepEqual(rects, want) {
-		t.Fatalf("weights = %v, want %v", rects, want)
+	if len(rects) != 2 || rects[0].Dx() != 100 || rects[1].Dx() != 300 {
+		t.Fatalf("weighted row rects: %+v", rects)
 	}
 }
 

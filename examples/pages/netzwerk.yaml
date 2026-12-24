@@ -1,7 +1,5 @@
 title: Netzwerk
 kind: image
-variants:
-  lcd2004: lcd2004
 style:
   divider: true
 layout:
@@ -26,8 +24,6 @@ layout:
             detail: false
             focus: clients
           weight: 0.5
-        weight: 0.67
-      weight: 0.5
     - split: row
       children:
       - widget: unifi/status
@@ -38,8 +34,6 @@ layout:
         args:
           focus: devices
         weight: 0.5
-      weight: 0.5
-    weight: 0.5
   - split: column
     children:
     - split: row
@@ -52,7 +46,6 @@ layout:
         args:
           ip: true
         weight: 0.5
-      weight: 0.5
     - split: column
       children:
       - widget: unifi/status
@@ -61,5 +54,3 @@ layout:
         weight: 0.5
       - widget: unifi/wan
         weight: 0.5
-      weight: 0.5
-    weight: 0.5

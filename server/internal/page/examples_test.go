@@ -9,9 +9,7 @@ import (
 	"time"
 )
 
-// TestExamplePagesParse keeps the shipped examples in the model of ADR 0110:
-// a page file parses as a page, a variant file as a variant, and every entry of
-// a page's variants map names a file that exists.
+// TestExamplePagesParse keeps the shipped examples as standalone page files.
 func TestExamplePagesParse(t *testing.T) {
 	files, err := filepath.Glob("../../../examples/pages/*.yaml")
 	if err != nil {
@@ -25,50 +23,21 @@ func TestExamplePagesParse(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := strings.TrimSuffix(filepath.Base(file), ".yaml")
-		if strings.Contains(name, ".") {
-			if _, err := ParseVariant(strings.NewReader(string(data))); err != nil {
-				t.Errorf("%s does not read as a variant: %v", file, err)
-			}
-			continue
-		}
-		tmpl, err := Parse(strings.NewReader(string(data)))
-		if err != nil {
+		if _, err := Parse(strings.NewReader(string(data))); err != nil {
 			t.Errorf("%s does not read as a page: %v", file, err)
-			continue
-		}
-		for display, label := range tmpl.Variants {
-			variant := filepath.Join(filepath.Dir(file), name+"."+label+".yaml")
-			if _, err := os.Stat(variant); err != nil {
-				t.Errorf("%s sends %s to %s: %v", file, display, label, err)
-			}
 		}
 	}
 }
 
-// TestStickyOverviewVariantRenders loads the Sticky variant through the page
-// that names it and renders it at the Sticky size. The variant pins the seven
-// agenda rows of its compact cell (ADR 0207).
-func TestStickyOverviewVariantRenders(t *testing.T) {
-	file := filepath.Join("..", "..", "..", "examples", "pages", "uebersicht.yaml")
-	data, err := os.ReadFile(file)
+// TestStickyOverviewRenders renders the Sticky overview page at the Sticky
+// size and checks the agenda cell and its arguments (ADR 0207).
+func TestStickyOverviewRenders(t *testing.T) {
+	variantFile := filepath.Join("..", "..", "..", "examples", "pages", "uebersicht-sticky.yaml")
+	data, err := os.ReadFile(variantFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := Parse(strings.NewReader(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	label, ok := page.Variants["sticky"]
-	if !ok || label != "sticky" {
-		t.Fatalf("sticky variant = %q, %v", label, ok)
-	}
-	variantFile := filepath.Join(filepath.Dir(file), "uebersicht."+label+".yaml")
-	data, err = os.ReadFile(variantFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	variant, err := ParseVariant(strings.NewReader(string(data)))
+	variant, err := Parse(strings.NewReader(string(data)))
 	if err != nil {
 		t.Fatal(err)
 	}

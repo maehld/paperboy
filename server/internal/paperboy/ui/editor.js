@@ -23,17 +23,13 @@
     height: start.height,
     textScale: start.text_scale || 1, // base text and status bar follow it (ADR 0208)
     size: Array.isArray(start.size) && start.size.length === 2 ? start.size.slice() : null, // widget preview size in pixels
-    file: start.file || '', // label of the open file; empty: the page file
-    pageHash: start.page_hash || '', // hash of the page file, for a new variant
-    pageTitle: start.page_title || '', // the title of the page file, inherited by a variant (ADR 0110)
-    pageExists: !!start.page_exists, // the page file exists
+    pageHash: start.page_hash || '', // hash of the saved page file
+    pageExists: !!start.page_exists, // the saved page file exists
     displays: start.displays || [], // configured display types (ADR 0110)
-    named: !!start.named, // the page names this variant
     widgetsPage: !!start.widgets_page, // the widgets page: one widget, no page
     usedBy: start.usedBy || [], // plans that name the page, for the delete warning
     rename: start.rename || null, // endpoint and confirmation for a rename (ADR 0079)
     copy: start.copy || null, // endpoint of a page copy (ADR 0185)
-    orphan: start.orphan || '', // the variant has no page file (ADR 0110)
     hash: '',
     template: null,
     statusBar: null, // the preview display type's bar; the preview draws it (ADR 0168)
@@ -90,7 +86,7 @@
     }
     return true;
   };
-  const targetPath = () => 'config/pages/' + state.name + (state.file ? '.' + state.file : '') + '.yaml';
+  const targetPath = () => 'config/pages/' + state.name + '.yaml';
 
   // ---- status and where ----
 
@@ -110,26 +106,27 @@
       leaf && leaf.widget ? leaf.widget + ' · ' + size[0] + '×' + size[1] + ' px' : 'no widget yet',
       state.display + ' display',
     ].join(' · ');
+    renderPreviewSizeInputs();
   }
 
-  // previewSize is the pixel size of the Playground preview: the link's size,
-  // else half the display width and height.
+  // previewSize is the pixel size of the Playground preview: the chosen size,
+  // else the full display canvas.
   function previewSize() {
     if (state.size && state.size[0] > 0 && state.size[1] > 0) return state.size.slice();
-    return [Math.max(1, Math.round(state.width / 2)), Math.max(1, Math.round(state.height / 2))];
+    return [Math.max(1, state.width), Math.max(1, state.height)];
   }
 
-  // updateFile names the open file behind the page name: nothing for the page
-  // file, the label for a variant (ADR 0110).
-  function updateFile() {
-    const label = el('file-label');
-    if (label) label.textContent = state.file;
-  }
-
-  // orphaned reports whether the open variant has no page file any more; the
-  // editor names it and the pages list offers to assign it (ADR 0110).
-  function orphaned() {
-    return !!state.orphan;
+  // renderPreviewSizeInputs keeps the Playground size fields in step with the
+  // selected display type and the current preview canvas (issue #938).
+  function renderPreviewSizeInputs() {
+    if (!state.widgetsPage) return;
+    const w = el('preview-width'), h = el('preview-height');
+    if (!w || !h) return;
+    const size = previewSize();
+    w.max = String(Math.max(1, state.width));
+    h.max = String(Math.max(1, state.height));
+    w.value = String(size[0]);
+    h.value = String(size[1]);
   }
 
   function updateSave() {
@@ -141,8 +138,8 @@
     if (del) del.hidden = state.widgetsPage || !state.hash;
     const rename = el('rename');
     if (rename) rename.hidden = state.widgetsPage || !state.rename;
-    // Copy page… writes the saved page file and its variants under a new name;
-    // a new page, a variant and a broken file have none (ADR 0185).
+    // Copy page… writes the saved page file under a new name; a new page and a
+    // broken file have none (ADR 0185).
     const copyButton = el('copy');
     if (copyButton) copyButton.hidden = state.widgetsPage || !state.copy || state.readOnly;
   }
@@ -174,25 +171,24 @@
   function blank() {
     if (rowsPage()) {
       return {
-        title: state.file ? '' : state.name,
+        title: state.name,
         kind: 'text',
         overflow: 'strip',
         cells: [{ at: [0, 0], span: [Math.max(1, state.width), 1], text: 'Text' }],
         style: {},
       };
     }
-    return { title: state.file ? '' : state.name, kind: 'image', style: {}, layout: { widget: 'paperboy/blank', args: {} } };
+    return { title: state.name, kind: 'image', style: {}, layout: { widget: 'paperboy/blank', args: {} } };
   }
 
   // normalize keeps the model in the shape serialize writes back: two-element
-  // coordinates, args, styles and the variants map present. Text pages use
-  // cells; image pages use the split tree of ADR 0261.
+  // coordinates, args and styles present. Text pages use cells; image pages use
+  // the split tree of ADR 0261, 0262.
   function normalize(t) {
     if (rowsPage()) {
       t.kind = 'text';
       delete t.grid;
       t.style = t.style || {};
-      t.variants = t.variants || {};
       t.overflow = t.overflow || 'strip';
       t.cells = (t.cells || []).map((c) => {
         const at = Array.isArray(c.at) && c.at.length === 2 ? [Math.round(Number(c.at[0])) || 0, Math.round(Number(c.at[1])) || 0] : [0, 0];
@@ -218,7 +214,6 @@
     delete t.grid;
     delete t.cells;
     t.style = t.style || {};
-    t.variants = t.variants || {};
     if (t.status_bar !== false) delete t.status_bar;
     t.layout = normalizeLayout(t.layout || { widget: 'paperboy/blank', args: {} });
     return t;
@@ -331,8 +326,7 @@
   }
 
   // serialize builds the body of PUT /api/pages: only the fields the API
-  // knows, with the defaults Page.Encode leaves out. The page file carries the
-  // title and the variants map; a variant carries neither (ADR 0110).
+  // knows, with the defaults Page.Encode leaves out.
   function serialize() {
     const t = state.template;
     const out = rowsPage()
@@ -354,22 +348,16 @@
         return cell;
       }) }
       : { kind: 'image', style: styleOut(t.style || {}), layout: serializeLayout(t.layout, true) };
-    if (!state.file) {
-      out.title = t.title || '';
-      if (t.variants && Object.keys(t.variants).length) out.variants = t.variants;
-    }
+    out.title = t.title || '';
     if (rowsPage()) return out;
     if (t.status_bar === false) out.status_bar = false;
     return out;
   }
 
-  // previewBody builds the body of POST /api/preview. Unlike serialize it also
-  // carries the inherited title of a variant (ADR 0110). The status bar comes from
+  // previewBody builds the body of POST /api/preview. The status bar comes from
   // the display type; the page editor only shows it.
   function previewBody() {
-    const template = serialize();
-    if (state.file) template.title = state.pageTitle || '';
-    return template;
+    return serialize();
   }
 
   function widgetInfo(plugin, widget) {
@@ -942,11 +930,6 @@
     for (const id of ['title', 'divider']) {
       if (el(id)) el(id).disabled = off;
     }
-    if (el('title')) {
-      // A variant inherits the title and cannot change it (ADR 0110).
-      el('title').readOnly = state.file !== '';
-      el('title').title = state.file ? 'The page file owns the title: pages/' + state.name + '.yaml' : '';
-    }
     if (el('overflow')) el('overflow').disabled = off;
     if (!t) {
       if (el('title')) el('title').value = '';
@@ -956,7 +939,7 @@
       return;
     }
     const s = t.style || {};
-    if (el('title')) el('title').value = t.title || state.pageTitle || '';
+    if (el('title')) el('title').value = t.title || '';
     if (el('divider')) {
       el('divider').checked = s.divider === true;
       el('divider').disabled = off;
@@ -1442,8 +1425,8 @@
 
   // firstWidget names the first widget the palette offers for a display kind,
   // in the order the palette lists the plugins (the built-in status bar), so the
-  // widgets page and a new variant open with a preview instead of an error
-  // (ADR 0084, 0110).
+  // widgets page and a new page open with a preview instead of an error
+  // (ADR 0084).
   function firstWidget(kind) {
     for (const p of state.plugins) {
       const widgets = (p.description && p.description.widgets) || [];
@@ -2288,7 +2271,7 @@
     followSelection(i);
   }
 
-  // selectFirstCell marks the first cell in file order after a file, a variant
+  // selectFirstCell marks the first cell in file order after a file
   // or a new page loads. It changes no data, so the page stays clean; a page
   // without cells keeps no selection.
   function selectFirstCell() {
@@ -2691,18 +2674,27 @@
         box.appendChild(p);
         return;
       }
-      const where = document.createElement('p');
-      where.className = 'muted';
-      where.textContent = parent.split + ' split · ' + parent.children.length + ' panes';
+      const parentPath = state.selectedPath.slice(0, -1);
+      const own = state.selectedPath[state.selectedPath.length - 1];
+      const where = document.createElement('div');
+      where.className = 'split-head';
+      const title = document.createElement('p');
+      title.className = 'muted';
+      title.textContent = parent.split + ' split · ' + parent.children.length + ' panes';
+      where.appendChild(title);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'link-button';
+      open.textContent = 'Edit all panes';
+      open.title = 'Select the whole split to edit every child';
+      open.addEventListener('click', () => selectPath(parentPath.slice()));
+      where.appendChild(open);
       box.appendChild(where);
       const pair = document.createElement('p');
       pair.className = 'muted split-pair';
       pair.textContent = parent.children.map(layoutNodeLabel).join(' · ');
       box.appendChild(pair);
-      const hint = document.createElement('p');
-      hint.className = 'hint';
-      hint.textContent = 'Select the split line to change its direction or weights.';
-      box.appendChild(hint);
+      renderSplitFields(box, parent, parentPath, own);
       return;
     }
     renderSplitFields(box, node, state.selectedPath.slice());
@@ -2710,12 +2702,15 @@
 
   // renderSplitFields edits the orientation and per-child sizing of one split.
   // Each child is fill (weight), size (base pixels) or aspect (width / height);
-  // values validate like the file parser (ADR 0262).
-  function renderSplitFields(box, split, path) {
-    const where = document.createElement('p');
-    where.className = 'muted';
-    where.textContent = split.split + ' split · ' + split.children.length + ' panes';
-    box.appendChild(where);
+  // values validate like the file parser (ADR 0262). ownIndex limits the rows
+  // to one child, so a selected pane edits its own value in its Layout card.
+  function renderSplitFields(box, split, path, ownIndex) {
+    if (typeof ownIndex !== 'number') {
+      const where = document.createElement('p');
+      where.className = 'muted';
+      where.textContent = split.split + ' split · ' + split.children.length + ' panes';
+      box.appendChild(where);
+    }
 
     const type = document.createElement('div');
     type.className = 'segmented';
@@ -2778,9 +2773,11 @@
         input.title = 'Fixed aspect ratio (width / height)';
       }
     };
-    split.children.forEach((child, i) => {
+    const indices = typeof ownIndex === 'number' ? [ownIndex] : split.children.map((_, i) => i);
+    indices.forEach((i) => {
+      const child = split.children[i];
       const row = document.createElement('div');
-      row.className = 'weight-row';
+      row.className = 'weight-row' + (i === ownIndex ? ' own' : '');
       const name = document.createElement('span');
       name.className = 'weight-name';
       name.textContent = (i + 1) + '. ' + layoutNodeLabel(child);
@@ -2798,9 +2795,9 @@
       input.min = '0.01';
       const share = document.createElement('span');
       share.className = 'weight-share';
-      shares.push(share);
-      modes.push(mode);
-      inputs.push(input);
+      shares[i] = share;
+      modes[i] = mode;
+      inputs[i] = input;
       mode.addEventListener('change', () => {
         const rect = (splitPixel(path) || { rects: [] }).rects[i];
         pushUndo();
@@ -2830,7 +2827,7 @@
       row.append(name, mode, input, share);
       list.appendChild(row);
     });
-    split.children.forEach((_, i) => syncChild(i));
+    indices.forEach((i) => syncChild(i));
     box.appendChild(list);
     const hint = document.createElement('p');
     hint.className = 'error';
@@ -3381,6 +3378,51 @@
     return params;
   }
 
+  // renderDisplaySwitch marks the preview type and, on the page editor, keeps
+  // the fallback links in step with the current URL.
+  function renderDisplaySwitch() {
+    const links = el('display-switch');
+    if (!links) return;
+    for (const a of links.querySelectorAll('a[data-display]')) {
+      a.classList.toggle('active', a.dataset.display === state.display);
+      if (!state.widgetsPage) {
+        const own = new URL(location.href);
+        own.searchParams.set('display', a.dataset.display);
+        a.href = own.pathname + own.search + own.hash;
+      }
+    }
+  }
+
+  // updatePageURL records the preview type in the query without reloading, so
+  // a reload opens the same view and unsaved edits stay in memory (issue #938).
+  function updatePageURL() {
+    if (state.widgetsPage) return;
+    const url = new URL(location.href);
+    url.searchParams.set('display', state.display);
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+
+  // switchDisplay previews the current draft on another display type of the
+  // page's kind: size, text scale and status bar change, the draft does not.
+  function switchDisplay(name) {
+    const info = (state.displays || []).find((d) => d.name === name);
+    if (!info || info.kind !== state.kind || name === state.display) return;
+    state.display = name;
+    state.width = info.width;
+    state.height = info.height;
+    state.textScale = info.text_scale || 1;
+    state.statusBar = info.status_bar || null;
+    if (state.widgetsPage) {
+      if (state.size) {
+        state.size = [Math.min(state.size[0], Math.max(1, state.width)), Math.min(state.size[1], Math.max(1, state.height))];
+      }
+      updateURL();
+    } else {
+      updatePageURL();
+    }
+    renderAll();
+  }
+
   // ---- preview ----
 
   // setRendering marks the board while a preview is on its way; only the page
@@ -3608,8 +3650,7 @@
       loadWidgetsPage();
       return;
     }
-    // A new page has no file yet; it starts from the preview display type and
-    // never from another file of the page (ADR 0110).
+    // A new page has no file yet; it starts from the preview display type.
     if (start.new) {
       state.template = blank();
       state.hash = '';
@@ -3619,9 +3660,7 @@
       renderAll();
       return;
     }
-    // The open file is named exactly: without a label the page file, else the
-    // variant with that label (ADR 0110).
-    const res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '?file=' + encodeURIComponent(state.file), { cache: 'no-store' });
+    const res = await fetch('/api/pages/' + encodeURIComponent(state.name), { cache: 'no-store' });
     if (res.status === 401) {
       setStatus(signedOut(), 'error');
       return;
@@ -3640,9 +3679,8 @@
       return;
     }
     const doc = await res.json();
-    state.file = doc.file || '';
     state.hash = doc.hash || '';
-    if (!state.file) state.pageHash = state.hash;
+    state.pageHash = state.hash;
     state.dirty = false;
     if (doc.error) {
       // A broken file answers with its error and no model. Editing it would
@@ -3692,7 +3730,7 @@
     setStatus('saving…', '');
     let res;
     try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '?file=' + encodeURIComponent(state.file), {
+      res = await fetch('/api/pages/' + encodeURIComponent(state.name), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hash: state.hash, template: serialize() }),
@@ -3720,19 +3758,15 @@
       setStatus(doc.error || 'save failed (' + res.status + ')', 'error');
       return;
     }
-    const firstSave = !state.pageExists && !state.file;
+    const firstSave = !state.pageExists;
     const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
-    state.file = doc.file || '';
-    if (!state.file) {
-      state.pageHash = state.hash;
-      state.pageExists = true;
-    }
+    state.pageHash = state.hash;
+    state.pageExists = true;
     if (changedSince) {
       // The operator kept editing while the request ran: keep the newer draft
       // and the dirty state, but take the hash of the saved file.
       state.dirty = true;
-      updateFile();
       updateSave();
       setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
       return;
@@ -3741,128 +3775,18 @@
     state.dirty = false;
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     if (firstSave) {
-      // The coverage, the rename and the variant actions appear with the file.
+      // The rename and delete actions appear with the file.
       location.reload();
       return;
     }
     renderAll();
   }
 
-  // createVariant writes the layout of a display type in one action (ADR 0110).
-  // The variant starts from the display type: kind and grid come from the type,
-  // never from the open file, which is the defect of issue #238.
-  async function createVariant(display, label) {
-    const info = state.displays.find((d) => d.name === display) || {};
-    const kind = info.kind === 'text' ? 'text' : 'image';
-    const template = kind === 'text'
-      ? { kind: 'text', overflow: 'strip', cells: [{ at: [0, 0], span: [Math.max(1, info.width), 1], text: 'Text' }], style: {} }
-      : { kind: 'image', style: {}, layout: blankLeaf() };
-    setStatus('creating the variant for ' + display + '…', '');
-    let res;
-    try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '/variant?display=' + encodeURIComponent(display) +
-        '&file=' + encodeURIComponent(label), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hash: state.pageHash, template: template }),
-      });
-    } catch (e) {
-      setStatus('creating the variant failed: ' + e, 'error');
-      return;
-    }
-    if (res.status === 401) {
-      setStatus(signedOut(), 'error');
-      return;
-    }
-    let doc = {};
-    const body = await res.text();
-    try {
-      doc = JSON.parse(body);
-    } catch (e) {
-      doc.error = body.trim();
-    }
-    if (res.status === 409) {
-      setStatus('the page changed on disk — Reload shows the newest version', 'error');
-      return;
-    }
-    if (!res.ok) {
-      setStatus(doc.error || 'creating the variant failed (' + res.status + ')', 'error');
-      return;
-    }
-    state.dirty = false;
-    const params = new URLSearchParams({ display: display });
-    if (doc.file) params.set('file', doc.file);
-    location.href = pageHref(state.name, params);
-  }
-
-  // changeServes writes the file that serves one display type (ADR 0110). The
-  // empty label is the page file; the server refuses a file that does not fit
-  // the type and a page that changed since it was read.
-  async function changeServes(select) {
-    const before = select.dataset.value || '';
-    // The map is written right away and the view reloads, which would drop an
-    // unsaved layout. Ask for a save first (ADR 0110).
-    if (state.dirty) {
-      select.value = before;
-      setStatus('save the layout first; changing a variant reloads the page', 'error');
-      return;
-    }
-    const display = select.dataset.serves;
-    const file = select.value === '__none__' ? '' : select.value;
-    setStatus('changing the file for ' + display + '…', '');
-    let res;
-    try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '/serves?display=' + encodeURIComponent(display), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hash: state.pageHash, file: file }),
-      });
-    } catch (e) {
-      select.value = before;
-      setStatus('changing the file failed: ' + e, 'error');
-      return;
-    }
-    if (res.status === 401) {
-      select.value = before;
-      setStatus(signedOut(), 'error');
-      return;
-    }
-    let doc = {};
-    const body = await res.text();
-    try {
-      doc = JSON.parse(body);
-    } catch (e) {
-      doc.error = body.trim();
-    }
-    if (!res.ok) {
-      select.value = before;
-      setStatus(doc.error || 'changing the file failed (' + res.status + ')', 'error');
-      return;
-    }
-    select.dataset.value = file;
-    if (doc.hash) state.pageHash = doc.hash;
-    // The preview stays on a type the open file still serves; otherwise the
-    // next view starts from the first served type.
-    const params = new URLSearchParams(location.search);
-    const covered = (doc.coverage || []).find((c) => c.display === display);
-    const mine = covered && !covered.missing && !covered.error && (covered.file || '') === (state.file || '');
-    if (display === state.display && !mine) params.delete('display');
-    const query = params.toString();
-    location.href = location.pathname + (query ? '?' + query : '');
-  }
-
-  // blankLeaf starts a new image page or variant with the first widget the
+  // blankLeaf starts a new image page with the first widget the
   // palette offers for an image display, in one pane that fills the page.
   function blankLeaf() {
     const first = firstWidget('image');
     return { widget: first ? first.plugin + '/' + first.widget : 'paperboy/clock', args: {} };
-  }
-
-  // variantURL is one action on the open variant file: a new label or another
-  // page (ADR 0110).
-  function variantURL(action) {
-    return '/api/pages/' + encodeURIComponent(state.name) + '/variant/' + action +
-      '?from=' + encodeURIComponent(state.file);
   }
 
   // showDialogError puts the answer of a refused action into its dialog, so the
@@ -3874,74 +3798,9 @@
     box.hidden = !message;
   }
 
-  // postAction sends one variant action and answers its JSON body, or the reason
-  // the server named.
-  async function postAction(url, body) {
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      return { error: 'request failed: ' + e };
-    }
-    if (res.status === 401) return { error: signedOut() };
-    let doc = {};
-    const text = await res.text();
-    try {
-      doc = JSON.parse(text);
-    } catch (e) {
-      doc = { error: text.trim() };
-    }
-    if (!res.ok) return { error: doc.error || '(' + res.status + ')' };
-    return { doc: doc };
-  }
-
-  // openMovedFile follows a variant action: the answer names the editor link of
-  // the file at its new place, with a display type it renders (ADR 0110).
-  function openMovedFile(doc, name, label) {
-    state.dirty = false;
-    if (doc && doc.url) {
-      location.href = doc.url;
-      return;
-    }
-    const params = new URLSearchParams({ display: state.display, file: label });
-    location.href = pageHref(name, params);
-  }
-
-  // renameVariant gives the open variant a new label; the page rewrites every
-  // entry that names the old one (ADR 0110).
-  async function renameVariant(form, label) {
-    if (!label || !state.file) return;
-    setStatus('renaming the variant…', '');
-    const res = await postAction(variantURL('rename'), { name: label, hash: state.pageHash });
-    if (res.error) {
-      setStatus('rename failed: ' + res.error, 'error');
-      showDialogError(form, res.error);
-      return;
-    }
-    openMovedFile(res.doc, res.doc.name || state.name, res.doc.file || label);
-  }
-
-  // reassignVariant moves the open variant to another page and takes its entries
-  // with it (ADR 0110).
-  async function reassignVariant(form, page) {
-    if (!page || !state.file) return;
-    setStatus('moving the variant…', '');
-    const res = await postAction(variantURL('move'), { page: page, hash: state.pageHash });
-    if (res.error) {
-      setStatus('reassign failed: ' + res.error, 'error');
-      showDialogError(form, res.error);
-      return;
-    }
-    openMovedFile(res.doc, res.doc.name || page, res.doc.file || state.file);
-  }
-
-  // copyPage writes the saved page file and every variant file under a new
-  // name and opens the copy (ADR 0185). The draft stays in the editor: the
-  // action copies the file, so unsaved changes ask for a save first.
+  // copyPage writes the saved page file under a new name and opens the copy
+  // (ADR 0185). The draft stays in the editor: the action copies the file, so
+  // unsaved changes ask for a save first.
   async function copyPage() {
     if (!state.copy) return;
     if (state.dirty) {
@@ -3986,9 +3845,8 @@
     location.href = pageHref(name, params);
   }
 
-  // rename moves the page file and its variants, so the open page keeps its
-  // files under the new name; the plans that name the page keep the old name,
-  // so the confirmation names them (ADR 0079, 0113).
+  // rename moves the page file; the plans that name the page keep the old
+  // name, so the confirmation names them (ADR 0079).
   async function rename() {
     if (!state.rename) return;
     if (state.dirty && !(await pbAsk.confirm({
@@ -4037,16 +3895,12 @@
     let text = (used.length ? 'Plans that name it: ' + used.join(', ') + '.' : 'No plan names this page.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
       '\n\nA copy stays under state/history/.';
-    if (state.file && state.named) {
-      text += '\n\nThe page still names this file: its display type has no page until the file is back or the entry is removed.';
-    }
     if (!(await pbAsk.confirm({ title: 'Delete ' + targetPath() + '?', text: text, ok: 'Delete', danger: true }))) return;
     setStatus('deleting…', '');
     let res;
     try {
       res = await fetch('/api/pages/' + encodeURIComponent(state.name) +
-        '?file=' + encodeURIComponent(state.file) +
-        '&hash=' + encodeURIComponent(state.hash), { method: 'DELETE' });
+        '?hash=' + encodeURIComponent(state.hash), { method: 'DELETE' });
     } catch (e) {
       setStatus('delete failed: ' + e, 'error');
       return;
@@ -4068,10 +3922,10 @@
 
   function renderAll() {
     renderSettings();
+    renderDisplaySwitch();
     renderPalette();
     renderBoard();
     renderInspector();
-    updateFile();
     updateWhere();
     updateSave();
     schedulePreview();
@@ -4091,48 +3945,18 @@
   on('delete', 'click', remove);
   on('rename', 'click', rename);
   on('copy', 'click', copyPage);
-  // The Variants table writes the page's variants map: the select names the
-  // file of one display type (ADR 0110).
-  for (const select of document.querySelectorAll('select[data-serves]')) {
-    select.addEventListener('change', () => changeServes(select));
-  }
-  // Create variant asks for a display type and a file label, then writes an
-  // empty layout that starts from the type (ADR 0110, issue #238).
-  const variantForm = document.querySelector('form[data-create-variant]');
-  if (variantForm) {
-    const types = variantForm.querySelector('select[name=display]');
-    const label = variantForm.querySelector('input[name=label]');
-    types.addEventListener('change', () => {
-      const option = types.options[types.selectedIndex];
-      if (option) label.value = option.dataset.label || option.value;
-    });
-    variantForm.addEventListener('submit', (e) => {
+  // The page editor switches the preview display type in place, with the
+  // unsaved draft intact (issue #938). Modified clicks keep the fallback link.
+  const displaySwitch = el('display-switch');
+  if (displaySwitch) {
+    displaySwitch.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a[data-display]');
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
-      const display = types.value;
-      const file = label.value.trim();
-      if (!display || !file) return;
-      createVariant(display, file);
+      switchDisplay(a.dataset.display);
     });
   }
-  // A variant renames its label or moves to another page; both rewrite the
-  // page's variants map and move the file (ADR 0110).
-  const renameVariantForm = document.querySelector('form[data-rename-variant]');
-  if (renameVariantForm) {
-    renameVariantForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      renameVariant(renameVariantForm, renameVariantForm.querySelector('input[name=label]').value.trim());
-    });
-  }
-  const reassignForm = document.querySelector('form[data-reassign]');
-  if (reassignForm) {
-    reassignForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const page = reassignForm.querySelector('select[name=page]');
-      if (page) reassignVariant(reassignForm, page.value);
-    });
-  }
-  // The Create variant button opens its dialog; a click beside the form closes
-  // it again.
+  // A dialog opens from its button; a click beside the form closes it again.
   for (const b of document.querySelectorAll('button[data-dialog]')) {
     b.addEventListener('click', () => {
       const d = document.getElementById(b.dataset.dialog);
@@ -4154,6 +3978,25 @@
       if (e.target === d) d.close();
     });
   }
+  const changePreviewSize = () => {
+    if (!state.widgetsPage) return;
+    let w = Math.round(Number(el('preview-width').value));
+    let h = Math.round(Number(el('preview-height').value));
+    w = Number.isFinite(w) && w >= 1 ? Math.min(w, Math.max(1, state.width)) : Math.max(1, state.width);
+    h = Number.isFinite(h) && h >= 1 ? Math.min(h, Math.max(1, state.height)) : Math.max(1, state.height);
+    state.size = [w, h];
+    updateWhere();
+    updateURL();
+    schedulePreview();
+  };
+  on('preview-width', 'change', changePreviewSize);
+  on('preview-height', 'change', changePreviewSize);
+  on('preview-width', 'keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); changePreviewSize(); }
+  });
+  on('preview-height', 'keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); changePreviewSize(); }
+  });
   on('palette-filter', 'input', () => {
     state.filter = el('palette-filter').value;
     renderPalette();

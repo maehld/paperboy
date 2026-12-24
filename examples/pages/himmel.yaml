@@ -11,6 +11,5 @@ layout:
       weight: 0.5
     - widget: weather/moon
       weight: 0.5
-    weight: 0.57
   - widget: weather/hours
     weight: 0.43

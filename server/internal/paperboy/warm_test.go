@@ -65,7 +65,7 @@ func warmKeyFor(t *testing.T, s *Server, name string, pos pagePosition) string {
 		t.Fatal(err)
 	}
 	prof := cfg.Profiles[d.Profile]
-	display := s.displayFor(cfg, prof, d)
+	display := s.displayFor(cfg, d.Profile, prof, d)
 	pctx := page.Context{Page: pos.index + 1, Pages: pos.count}
 	return warmPageKey(cfg, d.Profile, name, tmpl.PageInfo(display, pctx), nil)
 }

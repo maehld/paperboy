@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -37,10 +36,9 @@ var ErrNotFound = errors.New("page not found")
 type Template struct {
 	Title string `yaml:"title" json:"title"`
 	Kind  string `yaml:"kind" json:"kind"` // image or text: the displays the page serves
-	// Variants maps a display type to the label of the file that serves it:
-	// "sticky: hochkant" means pages/<name>.hochkant.yaml (ADR 0110). Only a
-	// page file carries variants; a variant carries the layout.
-	Variants map[string]string `yaml:"variants" json:"variants,omitempty"`
+	// Variants was removed: each page is one file and one kind. The field
+	// rejects the key with a hint (ADR 0262).
+	LegacyVariants *removedKey `yaml:"variants,omitempty" json:"variants,omitempty"`
 	// LegacyGrid rejects the removed grid key with a hint instead of an
 	// unknown-field error (ADR 0261).
 	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
@@ -123,7 +121,8 @@ func (d Divider) MarshalJSON() ([]byte, error) { return json.Marshal(d.On) }
 
 // LayoutNode is one node of an image page's split tree (ADR 0261, 0262). A
 // leaf carries Widget and optional Args. A split carries Split and Children.
-// Weight applies to a child of a split and defaults to 1.
+// Weight applies to a child of a split and defaults to 1. Size and Aspect fix
+// a child's length along the split axis (ADR 0262).
 type LayoutNode struct {
 	Split    string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
 	Children []*LayoutNode  `yaml:"children,omitempty" json:"children,omitempty"`
@@ -634,13 +633,7 @@ func (c Cell) ValueKey() string { _, k, _ := strings.Cut(c.Value, "/"); return k
 const maxGrid = 80
 
 // Parse reads a page file and validates it.
-func Parse(r io.Reader) (*Template, error) { return parse(r, false) }
-
-// ParseVariant reads the file of a variant and validates it. A variant carries
-// the layout, not the title and not the variants of its page (ADR 0110).
-func ParseVariant(r io.Reader) (*Template, error) { return parse(r, true) }
-
-func parse(r io.Reader, variant bool) (*Template, error) {
+func Parse(r io.Reader) (*Template, error) {
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
@@ -655,14 +648,6 @@ func parse(r io.Reader, variant bool) (*Template, error) {
 	t.noticesSet = yamlHasKey(raw, "notices")
 	if err := t.validate(); err != nil {
 		return nil, err
-	}
-	if variant {
-		if t.Title != "" {
-			return nil, fmt.Errorf("title belongs to the page, not to its variant")
-		}
-		if len(t.Variants) > 0 {
-			return nil, fmt.Errorf("a variant cannot carry variants")
-		}
 	}
 	return &t, nil
 }
@@ -697,68 +682,6 @@ func PagePath(dir, name string) (string, error) {
 	return filepath.Join(dir, name+".yaml"), nil
 }
 
-// VariantPath is the file of a variant: pages/<name>.<label>.yaml.
-func VariantPath(dir, name, label string) (string, error) {
-	if !ValidName(name) || !ValidName(label) {
-		return "", fmt.Errorf("%w: invalid variant %q of page %q", ErrNotFound, label, name)
-	}
-	return filepath.Join(dir, name+"."+label+".yaml"), nil
-}
-
-// LoadFor reads the file that serves a display type: the variant that the page
-// names, else the page file itself. A page without a file for the type is
-// ErrNotFound, and the message names the reason (ADR 0110).
-func LoadFor(dir, name, display string) (*Template, error) {
-	p, err := PagePath(dir, name)
-	if err != nil {
-		return nil, err
-	}
-	t, err := readTemplate(p, false)
-	if err != nil {
-		return nil, err
-	}
-	label, ok := t.Variants[display]
-	if !ok {
-		return t, nil
-	}
-	vp, err := VariantPath(dir, name, label)
-	if err != nil {
-		return nil, err
-	}
-	v, err := readTemplate(vp, true)
-	if errors.Is(err, ErrNotFound) {
-		return nil, fmt.Errorf("%w: page %s names the variant %q for display type %q, but %s is missing",
-			ErrNotFound, name, label, display, filepath.Base(vp))
-	}
-	if err != nil {
-		return nil, err
-	}
-	v.Title = t.Title
-	return v, nil
-}
-
-// readTemplate opens one page file and parses it as a page or as a variant.
-func readTemplate(path string, variant bool) (*Template, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var t *Template
-	if variant {
-		t, err = ParseVariant(f)
-	} else {
-		t, err = Parse(f)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return t, nil
-}
-
 // ValidName reports whether s can be used as a page, display, plugin or
 // widget name.
 func ValidName(s string) bool { return ident.Valid(s) }
@@ -767,20 +690,15 @@ func (t *Template) validate() error {
 	if len(t.Actions) > 0 {
 		return fmt.Errorf("actions was removed: widget actions are gone (ADR 0224); remove it")
 	}
+	if t.LegacyVariants != nil {
+		return fmt.Errorf("variants was removed: each page is one file and one kind (ADR 0262)")
+	}
 	switch t.Kind {
 	case "":
 		return fmt.Errorf("kind is required: image or text")
 	case KindImage, KindText:
 	default:
 		return fmt.Errorf("kind %q: expected image or text", t.Kind)
-	}
-	for display, label := range t.Variants {
-		if !ValidName(display) {
-			return fmt.Errorf("variants: display type %q: only a-z, 0-9 and -", display)
-		}
-		if !ValidName(label) {
-			return fmt.Errorf("variants: %s: label %q: only a-z, 0-9 and -", display, label)
-		}
 	}
 	if t.Notices != nil || t.noticesSet {
 		return fmt.Errorf("notices was removed: stale widgets always show their mark (ADR 0195); remove it")

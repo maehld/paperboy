@@ -16,29 +16,20 @@ import (
 	"github.com/maehld/paperboy/server/internal/page"
 )
 
-// Format 6 replaces the image page grid with a weighted split layout (ADR 0261,
-// 0262). The conversion works on yaml.Node, so comments and ${VAR} survive. An
-// image page and its variants put their widgets in reading order into one row;
-// empty grid cells disappear. Variants and their map stay unchanged.
+// Format 6 replaces the image page grid with a split layout, removes variants
+// and puts the widgets of an image page into one row (ADR 0261, 0262). The
+// conversion works on yaml.Node, so comments and ${VAR} survive.
 
 const format5Version = 5
 
 // format6Conversion is the converted content of one config tree.
 type format6Conversion struct {
 	Files    map[string][]byte
+	Deletes  []string
 	Pages    []string
 	Displays []string
+	Variants int
 	Notes    []string
-}
-
-// migrationBlockedError lists page files that cannot convert. The simple row
-// migration converts every grid, so the list stays empty.
-type migrationBlockedError struct {
-	Pages []string
-}
-
-func (e *migrationBlockedError) Error() string {
-	return "pages that cannot become split layouts: " + strings.Join(e.Pages, ", ")
 }
 
 // convertFormat6Config converts the display type and page files of one config
@@ -79,41 +70,133 @@ func (c *format6Conversion) addDisplays(dir string) error {
 	return nil
 }
 
+func yamlScalar(s string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
+}
+
+// legacyPageParts splits a format 5 page file name into page name and variant
+// label. A name without a dot is a page file.
+func legacyPageParts(file string) (name, label string, variant, ok bool) {
+	base, found := strings.CutSuffix(file, ".yaml")
+	if !found {
+		return "", "", false, false
+	}
+	name, label, hasLabel := strings.Cut(base, ".")
+	if !page.ValidName(name) || (hasLabel && !page.ValidName(label)) {
+		return "", "", false, false
+	}
+	return name, label, hasLabel, true
+}
+
+func variantPageName(used map[string]bool, name, label string) string {
+	base := name + "-" + label
+	if len(base) > 40 {
+		keep := 40 - 1 - len(label)
+		if keep < 1 {
+			keep = 1
+		}
+		if len(name) > keep {
+			base = name[:keep] + "-" + label
+		}
+	}
+	candidate := base
+	for n := 2; used[candidate]; n++ {
+		suffix := fmt.Sprintf("-%d", n)
+		trimmed := base
+		if len(trimmed)+len(suffix) > 40 {
+			trimmed = trimmed[:40-len(suffix)]
+		}
+		candidate = trimmed + suffix
+	}
+	used[candidate] = true
+	return candidate
+}
+
 func (c *format6Conversion) addPages(dir string) error {
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		key := filepath.ToSlash(filepath.Join(pagesDirName, rel))
-		out, changed, err := convertPageFormat6(data)
-		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		if !changed {
-			return nil
-		}
-		c.Files[key] = out
-		c.Pages = append(c.Pages, filepath.ToSlash(filepath.Join(configDirName, key)))
-		return nil
-	})
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	type item struct {
+		entry os.DirEntry
+		name  string
+		label string
+		page  string
+	}
+	var items []item
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name, label, variant, ok := legacyPageParts(e.Name())
+		if !ok {
+			continue
+		}
+		if !variant {
+			used[name] = true
+		}
+		items = append(items, item{entry: e, name: name, label: label, page: e.Name()})
+	}
+	_ = items
+	// Process page files before variants so standalone names are reserved first.
+	for _, variantPass := range []bool{false, true} {
+		for _, it := range items {
+			isVariant := it.label != ""
+			if isVariant != variantPass {
+				continue
+			}
+			path := filepath.Join(dir, it.entry.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			inherited := ""
+			target := it.page
+			if isVariant {
+				parent, err := os.ReadFile(filepath.Join(dir, it.name+".yaml"))
+				if err == nil {
+					inherited = legacyTitle(parent)
+				}
+				targetName := variantPageName(used, it.name, it.label)
+				target = targetName + ".yaml"
+			}
+			out, changed, err := convertPageFormat6(data, inherited)
+			if err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			oldKey := filepath.ToSlash(filepath.Join(pagesDirName, it.entry.Name()))
+			newKey := filepath.ToSlash(filepath.Join(pagesDirName, target))
+			if isVariant && newKey != oldKey {
+				c.Deletes = append(c.Deletes, oldKey)
+				c.Variants++
+			}
+			if !changed {
+				continue
+			}
+			c.Files[newKey] = out
+			c.Pages = append(c.Pages, filepath.ToSlash(filepath.Join(configDirName, newKey)))
+		}
+	}
+	sort.Strings(c.Deletes)
+	return nil
+}
+
+func legacyTitle(data []byte) string {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return ""
+	}
+	if node := mappingValue(doc.Content[0], "title"); node != nil {
+		var title string
+		if node.Decode(&title) == nil {
+			return title
+		}
+	}
+	return ""
 }
 
 // convertDisplayFormat6 removes the grid key of an image display type.
@@ -146,13 +229,15 @@ type legacyCell6 struct {
 
 type legacyPage6 struct {
 	Kind  string        `yaml:"kind"`
+	Title string        `yaml:"title"`
 	Grid  []int         `yaml:"grid"`
 	Cells []legacyCell6 `yaml:"cells"`
 }
 
-// convertPageFormat6 converts one format 5 image page or variant to one row of
-// widgets in reading order. A text page stays byte for byte.
-func convertPageFormat6(data []byte) ([]byte, bool, error) {
+// convertPageFormat6 converts one format 5 page or variant: an image page
+// gets all its widgets in one row, variants lose their map and a variant file
+// takes the title of its parent page.
+func convertPageFormat6(data []byte, inheritedTitle string) ([]byte, bool, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, false, err
@@ -161,29 +246,39 @@ func convertPageFormat6(data []byte) ([]byte, bool, error) {
 		return data, false, nil
 	}
 	root := doc.Content[0]
-	var kind string
-	if node := mappingValue(root, "kind"); node != nil && !isNullNode(node) {
-		if err := node.Decode(&kind); err != nil {
-			return nil, false, fmt.Errorf("kind: %w", err)
-		}
+	changed := false
+	if removeMappingKey(root, "variants") {
+		changed = true
 	}
-	if kind != kindImage && kind != "" {
-		return data, false, nil
-	}
-	if mappingValue(root, "layout") != nil {
-		return data, false, nil
+	if inheritedTitle != "" && mappingValue(root, "title") == nil {
+		root.Content = append([]*yaml.Node{yamlScalar("title"), yamlScalar(inheritedTitle)}, root.Content...)
+		changed = true
 	}
 	var old legacyPage6
 	if err := yaml.Unmarshal(data, &old); err != nil {
 		return nil, false, err
+	}
+	if old.Kind == page.KindText {
+		if !changed {
+			return data, false, nil
+		}
+		out, err := marshalDocument(&doc)
+		return out, err == nil, err
+	}
+	if mappingValue(root, "layout") != nil {
+		if !changed {
+			return data, false, nil
+		}
+		out, err := marshalDocument(&doc)
+		return out, err == nil, err
 	}
 	if len(old.Cells) == 0 {
 		return nil, false, errors.New("cells missing")
 	}
 	cells := append([]legacyCell6(nil), old.Cells...)
 	sort.SliceStable(cells, func(i, j int) bool {
-		xi, yi := 0, 0
-		xj, yj := 0, 0
+		yi, yj := 0, 0
+		xi, xj := 0, 0
 		if len(cells[i].At) > 1 {
 			xi, yi = cells[i].At[0], cells[i].At[1]
 		}
@@ -213,10 +308,6 @@ func convertPageFormat6(data []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return out, true, nil
-}
-
-func yamlScalar(s string) *yaml.Node {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
 }
 
 // format6ManifestFile reads and sets the manifest format to 6.
@@ -315,7 +406,8 @@ func snapshotFormat5(l Layout, dest string) error {
 func migrationFormat6SnapshotNote() string {
 	return `This is the format 5 configuration before the migration to format 6 (ADR 0261):
 the content of config/ with the manifest, display types, pages, plans, devices and plugin files.
-The migration removes grid from display types and converts image pages to split trees.
+The migration removes grid and variants from display types and pages, converts image pages
+to one row of widgets and turns variant files into separate pages.
 state/, bin/ and cache/ are not part of this copy.
 Rollback: stop Paperboy, remove config/, then copy the files of this directory
 back to config/.
@@ -324,7 +416,7 @@ back to config/.
 
 // notes names what the conversion did, so the CLI and the UI can explain it.
 func (c *format6Conversion) notes() []string {
-	return format6Notes(len(c.Displays), len(c.Pages))
+	return format6Notes(len(c.Displays), len(c.Pages), c.Variants)
 }
 
 // convertFormat6Stage converts a staged format 5 config tree to format 6 and
@@ -334,6 +426,14 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	conv, err := convertFormat6Config(stageLayout.Config)
 	if err != nil {
 		return conv, err
+	}
+	for _, key := range conv.Deletes {
+		if _, rewritten := conv.Files[key]; rewritten {
+			continue
+		}
+		if err := os.Remove(filepath.Join(stageLayout.Config, filepath.FromSlash(key))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	keys := make([]string, 0, len(conv.Files))
 	for key := range conv.Files {
@@ -359,13 +459,16 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	return conv, nil
 }
 
-func format6Notes(displays, pages int) []string {
+func format6Notes(displays, pages, variants int) []string {
 	var notes []string
 	if displays > 0 {
 		notes = append(notes, fmt.Sprintf("grid removed from %d display type(s)", displays))
 	}
 	if pages > 0 {
-		notes = append(notes, fmt.Sprintf("%d image page file(s) converted; their widgets start in one row", pages))
+		notes = append(notes, fmt.Sprintf("%d page file(s) converted; image widgets start in one row", pages))
+	}
+	if variants > 0 {
+		notes = append(notes, fmt.Sprintf("%d variant file(s) became separate pages; update plans that need them", variants))
 	}
 	return notes
 }

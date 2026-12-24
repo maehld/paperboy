@@ -15,13 +15,10 @@ func fileExists(t *testing.T, path string) bool {
 	return err == nil
 }
 
-// TestRenamePage moves the page file and every variant file, mapped or not, in
-// one step; the labels and the variants map stay as they are (ADR 0113).
+// TestRenamePage moves the page file and guards it with the hash (ADR 0079).
 func TestRenamePage(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithVariant)
-	writePage(t, s, "solar", "hochkant", variantPage)
-	writePage(t, s, "solar", "quer", variantPage)
+	writePage(t, s, "solar", "", pageWithLayout)
 	writePage(t, s, "other", "", previewTemplate)
 
 	var page editorPage
@@ -47,26 +44,6 @@ func TestRenamePage(t *testing.T) {
 		t.Fatalf("collision: %d %s", rec.Code, rec.Body)
 	}
 
-	// One taken variant target refuses the whole set, before anything moves.
-	writePage(t, s, "sun", "quer", variantPage)
-	rec = request(t, s, http.MethodPost, "/api/pages/solar/rename?hash="+page.Hash, map[string]string{"name": "sun"}, nil)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "config/pages/sun.quer.yaml already exists") {
-		t.Fatalf("taken variant target: %d %s", rec.Code, rec.Body)
-	}
-	for _, name := range []string{"solar.yaml", "solar.hochkant.yaml", "solar.quer.yaml"} {
-		if !fileExists(t, filepath.Join(s.config().Pages, name)) {
-			t.Fatalf("a refused rename moved %s", name)
-		}
-	}
-	if fileExists(t, filepath.Join(s.config().Pages, "sun.yaml")) {
-		t.Fatal("a refused rename moved the page file")
-	}
-	if err := os.Remove(filepath.Join(s.config().Pages, "sun.quer.yaml")); err != nil {
-		t.Fatal(err)
-	}
-
-	// The page file and both variants move as one set; the answer names each
-	// file at its new place.
 	var out struct {
 		Name  string
 		Files []string
@@ -75,52 +52,30 @@ func TestRenamePage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
 	}
-	want := []string{"config/pages/sun.yaml", "config/pages/sun.hochkant.yaml", "config/pages/sun.quer.yaml"}
-	if out.Name != "sun" || len(out.Files) != len(want) {
+	if out.Name != "sun" || len(out.Files) != 1 || out.Files[0] != "config/pages/sun.yaml" {
 		t.Fatalf("answer: %+v", out)
 	}
-	for i := range want {
-		if out.Files[i] != want[i] {
-			t.Fatalf("answer files: %+v", out.Files)
-		}
-	}
 	pages := s.config().Pages
-	for _, name := range []string{"sun.yaml", "sun.hochkant.yaml", "sun.quer.yaml"} {
-		if !fileExists(t, filepath.Join(pages, name)) {
-			t.Fatalf("%s did not move", name)
-		}
+	if !fileExists(t, filepath.Join(pages, "sun.yaml")) {
+		t.Fatal("sun.yaml did not move")
 	}
-	for _, name := range []string{"solar.yaml", "solar.hochkant.yaml", "solar.quer.yaml"} {
-		if fileExists(t, filepath.Join(pages, name)) {
-			t.Fatalf("%s stayed under the old name", name)
-		}
+	if fileExists(t, filepath.Join(pages, "solar.yaml")) {
+		t.Fatal("solar.yaml stayed under the old name")
 	}
-	// Every moved file keeps a history version under its old name.
-	for _, label := range []string{"solar", "solar.hochkant", "solar.quer"} {
-		files, err := filepath.Glob(filepath.Join(s.config().HistoryDir, "pages", label, "*.yaml"))
-		if err != nil || len(files) != 1 {
-			t.Fatalf("history of the rename %s: %v %v", label, files, err)
-		}
-	}
-	// The variants map is not rewritten: small still names hochkant.
-	var moved editorPage
-	request(t, s, http.MethodGet, "/api/pages/sun", nil, &moved)
-	if moved.Variants["small"] != "hochkant" {
-		t.Fatalf("the variants map changed: %+v", moved.Variants)
+	files, err := filepath.Glob(filepath.Join(s.config().HistoryDir, "pages", "solar", "*.yaml"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("history of the rename: %v %v", files, err)
 	}
 
 	// The same name is not a rename.
 	if rec := request(t, s, http.MethodPost, "/api/pages/sun/rename", map[string]string{"name": "sun"}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("same name: %d %s", rec.Code, rec.Body)
 	}
-	// A page that does not exist is a 404; so is the old page, whose files all
-	// moved.
 	for _, name := range []string{"nope", "solar"} {
 		if rec := request(t, s, http.MethodPost, "/api/pages/"+name+"/rename", map[string]string{"name": "x"}, nil); rec.Code != http.StatusNotFound {
 			t.Fatalf("missing page %q: %d %s", name, rec.Code, rec.Body)
 		}
 	}
-	// An invalid new name is a 400.
 	if rec := request(t, s, http.MethodPost, "/api/pages/sun/rename", map[string]string{"name": "Not Valid"}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid name: %d %s", rec.Code, rec.Body)
 	}

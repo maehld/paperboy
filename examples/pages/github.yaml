@@ -23,8 +23,6 @@ layout:
           limit: 6
           repo: paperboy
         weight: 0.5
-      weight: 0.6
-    weight: 0.63
   - split: row
     children:
     - widget: github/runs
@@ -37,4 +35,3 @@ layout:
         limit: 3
         repo: paperboy
       weight: 0.5
-    weight: 0.37

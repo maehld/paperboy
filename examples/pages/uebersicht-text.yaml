@@ -1,3 +1,4 @@
+title: Übersicht
 kind: text
 cells:
 - at:
@@ -11,29 +12,34 @@ cells:
   - 0
   - 1
   span:
-  - 20
+  - 10
   - 1
-  value: unifi/state
-  labels:
-    ok: Netzwerk ok
-    attention: Updates verfügbar
-    degraded: Netzwerk gestört
+  value: weather/temperature
+- at:
+  - 10
+  - 1
+  span:
+  - 10
+  - 1
+  value: weather/condition
+  align: right
 - at:
   - 0
   - 2
   span:
   - 9
   - 1
-  value: unifi/devices
-  label: Geräte
+  value: evcc/pv
+  label: PV
 - at:
   - 9
   - 2
   span:
   - 11
   - 1
-  value: unifi/clients
-  label: Clients
+  value: evcc/home
+  label: Haus
+  scale: W
   align: right
 - at:
   - 0
@@ -41,5 +47,4 @@ cells:
   span:
   - 20
   - 1
-  value: unifi/worst
-  overflow: strip
+  value: calendar/next

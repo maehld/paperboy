@@ -1,7 +1,5 @@
 title: Auto
 kind: image
-variants:
-  lcd2004: lcd2004
 style:
   divider: true
 layout:
@@ -27,6 +25,5 @@ layout:
         - charge-next
         - charge-target
       weight: 0.6
-    weight: 0.63
   - widget: myskoda/profiles
     weight: 0.37

@@ -1,3 +1,4 @@
+title: Auto
 kind: text
 cells:
 - at:
@@ -11,18 +12,17 @@ cells:
   - 0
   - 1
   span:
-  - 9
+  - 10
   - 1
-  value: evcc/pv
-  label: PV
+  value: myskoda/battery-soc
+  label: Akku
 - at:
-  - 9
+  - 10
   - 1
   span:
-  - 11
+  - 10
   - 1
-  value: evcc/home
-  label: Haus
+  value: myskoda/battery-range
   align: right
 - at:
   - 0
@@ -30,35 +30,27 @@ cells:
   span:
   - 10
   - 1
-  value: evcc/loadpoint
+  value: myskoda/charge-state
 - at:
   - 10
   - 2
   span:
   - 10
   - 1
-  value: evcc/loadpoint-soc
+  value: myskoda/charge-power
   align: right
 - at:
   - 0
   - 3
   span:
-  - 8
+  - 10
   - 1
-  value: evcc/loadpoint-status
+  value: myskoda/climate-state
 - at:
-  - 8
+  - 10
   - 3
   span:
-  - 6
+  - 10
   - 1
-  value: evcc/loadpoint-power
-  align: right
-- at:
-  - 14
-  - 3
-  span:
-  - 6
-  - 1
-  value: evcc/remaining
+  value: myskoda/climate-temperature
   align: right

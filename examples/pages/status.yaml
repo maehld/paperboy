@@ -15,7 +15,6 @@ layout:
         - wohnzimmer
         - lcd
       weight: 0.5
-    weight: 0.57
   - split: column
     children:
     - split: row
@@ -32,8 +31,6 @@ layout:
           args:
             format: datetime
           weight: 0.5
-        weight: 0.67
-      weight: 0.33
     - split: row
       children:
       - widget: paperboy/reading
@@ -45,5 +42,3 @@ layout:
           label: true
           name: humidity
         weight: 0.5
-      weight: 0.67
-    weight: 0.43

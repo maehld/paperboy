@@ -69,6 +69,15 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .weight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pb-ink-muted); }
 .weight-row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
 .weight-share { text-align: right; color: var(--pb-ink-muted); font-variant-numeric: tabular-nums; }
+.weight-row.own .weight-name { color: var(--pb-ink); font-weight: 600; }
+.board-switch { margin: .55rem 0 0; font-size: .82rem; }
+.link-button { background: none; border: 0; padding: 0; color: var(--pb-accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.split-head { display: flex; align-items: center; gap: .5rem; }
+.split-head .muted { margin: 0; }
+.split-head .link-button { margin-left: auto; }
+.size-fields { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin-top: .55rem; font-size: .82rem; color: var(--pb-ink-muted); }
+.size-fields label { display: inline-flex; align-items: center; gap: .3rem; }
+.size-fields input { width: 4.6rem; }
 .board-panel { padding: .6rem; }
 .board-panel .panel-head { margin-bottom: .45rem; }
 .board-panel .panel-head .muted { font-size: .78rem; }
@@ -81,6 +90,7 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .cell.pane { position: absolute; cursor: grab; }
 .cell.pane .w { pointer-events: none; }
 .cell.pane .pos { pointer-events: none; }
+.cell.pane.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
 .divider.horizontal { height: 12px; transform: translateY(-50%); cursor: ns-resize; }
@@ -128,34 +138,6 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .hint { margin: .4rem 0 0; font-size: .8rem; color: var(--pb-ink-muted); }
 .warn { margin: .5rem 0; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: .85rem; }
 .warn a { color: var(--pb-accent); }
-.panel.serves table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: .78rem; }
-.panel.serves th { text-align: left; color: var(--pb-ink-muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; padding: 0 .3rem .15rem 0; }
-.panel.serves th:first-child { padding-left: 0; }
-.panel.serves th:first-child, .panel.serves td.type { width: 42%; }
-.panel.serves th:nth-child(2) { width: 18%; }
-.panel.serves td { padding: .12rem .3rem .12rem 0; vertical-align: middle; border-top: 1px solid var(--pb-surface-sunken); }
-.panel.serves td.type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.panel.serves td.type a { color: var(--pb-accent); text-decoration: none; }
-.panel.serves td.type a:hover { text-decoration: underline; }
-.panel.serves td.type a[aria-current="true"] { font-weight: 700; color: var(--pb-ink); }
-.panel.serves .open-link { font-size: .72rem; }
-.panel.serves .kind { display: inline-block; padding: 0 .22rem; border: 1px solid var(--pb-hairline); border-radius: 3px; background: var(--pb-surface-sunken); color: var(--pb-ink-muted); font-size: .68rem; }
-.panel.serves td.pick { white-space: nowrap; }
-.panel.serves td.pick select { width: 100%; min-width: 0; font-size: .78rem; padding: .05rem .1rem; }
-.panel.serves td.pick select.none { color: var(--pb-ink-faint); background: var(--pb-surface-sunken); }
-.types-label { margin: .55rem 0 .15rem; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); font-weight: 600; }
-/* The page file a variant inherits its title and its map from (ADR 0110). */
-.page-parent { margin: 0 0 .2rem; font-size: .9rem; }
-.page-parent a { color: var(--pb-accent); text-decoration: none; }
-.page-parent a:hover { text-decoration: underline; }
-.page-parent.missing { color: var(--pb-warn); font-size: .85rem; }
-ul.variant-types { margin: 0; padding-left: 1.1rem; font-size: .85rem; }
-ul.variant-types a { color: var(--pb-accent); text-decoration: none; }
-ul.variant-types a:hover { text-decoration: underline; }
-ul.variant-types a.active { font-weight: 700; color: var(--pb-ink); }
-/* The two actions of a variant sit side by side under its display types. */
-.variant-actions { display: flex; gap: .5rem; margin-top: .8rem; }
-.variant-actions button { flex: 1 1 0; }
 /* An action that belongs to a panel spans the card, with the same gap above it
    as the panel padding leaves below it. */
 .panel > button { display: block; width: 100%; margin: .8rem 0 0; }
@@ -255,13 +237,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 {{else if .NoImageDisplay}}
 <p class="warn" id="playground-notice">The Playground shows image widgets only. Every configured display type is a text display. Edit text pages under <a href="/ui/pages">Pages</a>.</p>
 {{else}}
-{{if not .WidgetsPage}}{{if .Notice}}{{if .NoticeWarn}}<p class="warn" id="file-notice">{{.Notice}}</p>{{else}}<p class="hint" id="file-notice">{{.Notice}}</p>{{end}}{{end}}
-{{if .Orphan}}<p class="warn">This file belongs to no page. Create <code>pages/{{.Name}}.yaml</code> with New page in the pages list to use it.</p>{{end}}{{end}}
 {{if .CopiedFrom}}<p class="hint" id="copy-notice">Copied from <a href="/ui/pages/{{.CopiedFrom}}">{{.CopiedFrom}}</a>. {{if .CopiedPlans}}Plans that already name it: {{range $i, $plan := .CopiedPlans}}{{if $i}}, {{end}}{{$plan}}{{end}}.{{else}}The copy is in no plan; add it in the plan editor.{{end}}</p>{{end}}
-{{if .Displays}}<div class="switch" id="display-switch">
-  <span class="muted">Display type:</span>
-  {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
-</div>{{end}}
 {{if .TextFallback}}<p class="hint" id="playground-notice">The Playground shows image widgets only. Text displays are edited under <a href="/ui/pages">Pages</a>.</p>{{end}}
 <div class="columns">
   <div class="col">
@@ -276,32 +252,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       </div>
       {{if .TextPage}}<label class="field"><span>overflow</span><select id="overflow"><option value="strip">strip</option><option value="wrap">wrap</option><option value="scroll">scroll</option></select></label>{{end}}
     </section>
-    {{if .IsVariant}}<section class="panel">
-      <h3>Variant</h3>
-      <p class="types-label">Parent</p>
-      {{if .PageURL}}<p class="page-parent"><a href="{{.PageURL}}" title="config/pages/{{.Name}}.yaml">{{.PageTitle}}</a></p>{{else}}<p class="page-parent missing">no page file</p>{{end}}
-      <p class="types-label">Assigned display types</p>
-      {{if .VariantTypes}}<ul class="variant-types">{{range .VariantTypes}}<li>{{if .URL}}<a href="{{.URL}}"{{if .Selected}} class="active" aria-current="true"{{end}}>{{.Name}}</a>{{else}}{{.Name}}{{end}}</li>{{end}}</ul>{{else}}<p class="hint">none</p>{{end}}
-      {{if not .Orphan}}<div class="variant-actions">
-        <button type="button" data-dialog="rename-variant">Rename…</button>
-        <button type="button" data-dialog="reassign"{{if not .ReassignPages}} disabled title="No other page has a page file yet"{{end}}>Reassign…</button>
-      </div>{{end}}
-    </section>{{else}}<section class="panel serves">
-      <h3>Variants</h3>
-      {{if .NoPage}}<p class="hint">{{if .Orphan}}This page has no page file yet.{{else}}This page has no file yet; the first save writes it.{{end}}</p>{{else}}<table>
-        <thead><tr><th>Type</th><th>Kind</th><th>File</th></tr></thead>
-        <tbody>
-          {{range .Serves}}
-          <tr>
-            <td class="type">{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{.URLTitle}}">{{.Display}}</a>{{else}}{{.Display}}{{end}}</td>
-            <td><span class="kind">{{.Kind}}</span></td>
-            <td class="pick"><select{{if .Reason}} class="none"{{end}} data-serves="{{.Display}}" data-value="{{.Value}}" title="{{.Title}}" aria-label="File that serves {{.Display}}">{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>{{end}}</select></td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-      <button type="button" data-dialog="create-variant">Create variant…</button>{{end}}
-    </section>{{end}}{{end}}
+    {{end}}
     <section class="panel palette">
       <h3>{{if .TextPage}}Values{{else}}Widgets{{end}}</h3>
       <input id="palette-filter" type="search" placeholder="{{if .TextPage}}Filter values…{{else}}Filter widgets…{{end}}" autocomplete="off" aria-label="Filter values">
@@ -313,6 +264,14 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <div class="panel-head"><h3>Preview</h3><span class="muted" id="preview-where"></span></div>
       <img id="preview-img" alt="Preview of the widget" hidden>
       <pre class="lcd" id="preview-text" hidden></pre>
+      {{if .Displays}}<div class="switch board-switch" id="display-switch">
+        <span class="muted">Display type:</span>
+        {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+      </div>{{end}}
+      <div class="size-fields">
+        <label>Width <input id="preview-width" type="number" min="1" step="1" aria-label="Preview width in pixels"></label>
+        <label>Height <input id="preview-height" type="number" min="1" step="1" aria-label="Preview height in pixels"></label>
+      </div>
       <p class="error" id="preview-error" hidden></p>
     </section>{{else}}<section class="panel board-panel">
       <div class="panel-head">
@@ -328,6 +287,10 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       </div>
       <div id="board"></div>
       <p class="hint" id="board-note"></p>
+      {{if .Displays}}<div class="switch board-switch" id="display-switch">
+        <span class="muted">Display type:</span>
+        {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+      </div>{{end}}
       <p class="error" id="preview-error" hidden></p>
     </section>{{end}}
   </div>
@@ -356,33 +319,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
     <section class="panel inspector" id="inspector"></section>
   </div>
 </div>
-{{if not .WidgetsPage}}<dialog id="create-variant">
-  <form data-create-variant>
-    <h3>Create variant</h3>
-    <label>Display type <select name="display">{{range .CreateTypes}}<option value="{{.Name}}" data-label="{{.Label}}"{{if .Served}} title="served by {{.Served}}"{{end}}{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-    <label>File <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.CreateLabel}}" title="lower case letters, digits and -"></label>
-    {{if not .CreateOK}}<p class="hint">Create the page file first.</p>{{end}}
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit"{{if not .CreateOK}} disabled{{end}}>Create</button></div>
-  </form>
-</dialog>{{end}}
-{{if and .IsVariant (not .Orphan)}}<dialog id="rename-variant">
-  <form data-rename-variant>
-    <h3>Rename variant</h3>
-    <label>New label <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.File}}" title="lower case letters, digits and -"></label>
-    <p class="error" data-error hidden></p>
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Rename</button></div>
-  </form>
-</dialog>
-<dialog id="reassign">
-  <form data-reassign>
-    <h3>Reassign variant</h3>
-    {{if .ReassignPages}}<label>Page <select name="page">{{range .ReassignPages}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
-    <p class="error" data-error hidden></p>
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Reassign</button></div>
-    {{else}}<p class="hint">No other page has a page file yet.</p>
-    <div class="dialog-actions"><button type="button" data-close>Close</button></div>{{end}}
-  </form>
-</dialog>{{end}}
 <script id="editor-data" type="application/json">{{.Data}}</script>
 <script src="/ui/dialog.js"></script>
 <script src="/ui/args.js"></script>

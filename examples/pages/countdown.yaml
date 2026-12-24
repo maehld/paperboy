@@ -1,7 +1,5 @@
 title: Countdown
 kind: image
-variants:
-  lcd2004: lcd2004
 layout:
   split: column
   children:
@@ -21,7 +19,6 @@ layout:
         since: 01-01
         style: ring
       weight: 0.5
-    weight: 0.5
   - split: column
     children:
     - widget: countdown/countdown
@@ -35,4 +32,3 @@ layout:
         label: Ferien
         since: 2026-12-21T08:00
       weight: 0.75
-    weight: 0.5

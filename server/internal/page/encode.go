@@ -9,44 +9,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Encode writes a page file the way Parse reads it (ADR 0066). It fills the
-// defaults Parse fills (spans and split ratios), so what it writes reads back
-// unchanged, and it rejects an invalid page before anything is written. The
-// layout is stable and hand-readable: fixed key order, flow style for
-// coordinates, one text cell per line and an indented split tree.
-func Encode(t *Template) ([]byte, error) { return encode(t, false) }
-
-// EncodeVariant writes a variant file: the layout without the title and the
-// variants of its page (ADR 0110).
-func EncodeVariant(t *Template) ([]byte, error) { return encode(t, true) }
-
-func encode(t *Template, variant bool) ([]byte, error) {
+// Encode writes a page file the way Parse reads it (ADR 0066). It validates
+// the page before anything is written. The layout is stable and hand-readable:
+// fixed key order, flow style for coordinates, one text cell per line and an
+// indented split tree.
+func Encode(t *Template) ([]byte, error) {
 	c := *t
 	c.Cells = append([]Cell(nil), t.Cells...)
 	c.Layout = t.Layout.Clone()
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if variant && (c.Title != "" || len(c.Variants) > 0) {
-		return nil, fmt.Errorf("a variant carries neither title nor variants")
-	}
 	root := newMap()
-	if !variant && c.Title != "" {
+	if c.Title != "" {
 		add(root, "title", str(c.Title))
 	}
 	add(root, "kind", str(c.Kind))
-	if !variant && len(c.Variants) > 0 {
-		variants := newMap()
-		keys := make([]string, 0, len(c.Variants))
-		for k := range c.Variants {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			add(variants, k, str(c.Variants[k]))
-		}
-		add(root, "variants", variants)
-	}
 	if s := styleNode(c.Style, false); len(s.Content) > 0 {
 		add(root, "style", s)
 	}
@@ -81,7 +59,8 @@ func weightYAML(w Weight) *yaml.Node {
 }
 
 // layoutNode writes one node of a split tree. A split is a block mapping with
-// split, optional weight and children; a leaf has widget and optional args.
+// split, optional weight, optional size or aspect, and children; a leaf has
+// widget and optional args.
 func layoutNode(n *LayoutNode) *yaml.Node {
 	if n == nil {
 		return nil

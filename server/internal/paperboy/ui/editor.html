@@ -20,13 +20,6 @@ tr.rowlink { cursor: pointer; }
 tr.rowlink:hover td { background: var(--pb-surface-sunken); }
 td.open { text-align: right; white-space: nowrap; }
 td.page { line-height: 1.25; }
-td.variants { white-space: nowrap; color: var(--pb-ink); }
-td.variants span[title] { cursor: help; }
-td.variants .broken { color: var(--pb-error); }
-td.variants .orphan { color: var(--pb-warn); }
-td.variants .unused { font-style: italic; }
-td.variants .chip a { color: var(--pb-accent); text-decoration: none; }
-td.variants .chip a:hover { text-decoration: underline; }
 td.num { font-variant-numeric: tabular-nums; }
 .error { margin: .4rem 0 0; padding: .4rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
 input, select, button { font: inherit; padding: .2rem .35rem; }
@@ -51,18 +44,17 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   {{if not .Kinds}}<p class="empty">No display types configured.</p>{{end}}
   {{if .Groups}}
   <table id="page-table" class="cards">
-    <thead><tr><th>Page</th><th>Variants</th><th>Kind</th><th>Layout / rows</th><th>Title</th></tr></thead>
+    <thead><tr><th>Page</th><th>Kind</th><th>Layout / rows</th><th>Title</th></tr></thead>
     <tbody>
       {{range .Groups}}
       <tr{{if .PageURL}} class="rowlink" data-href="{{.PageURL}}"{{end}}>
-        <td class="page name" data-label="Page">{{if .PageURL}}<a href="{{.PageURL}}">{{.Name}}</a>{{else}}<span{{if .Missing}} class="missing" title="No page file. Create it with New page."{{end}}>{{.Name}}</span>{{end}}</td>
-        <td class="variants" data-label="Variants">{{range $i, $v := .Variants}}{{if $i}} · {{end}}<span class="chip{{if $v.Class}} {{$v.Class}}{{end}}" title="{{$v.Title}}">{{if $v.URL}}<a href="{{$v.URL}}">{{$v.Label}}</a>{{else}}{{$v.Label}}{{end}}</span>{{end}}</td>
+        <td class="page name" data-label="Page">{{if .PageURL}}<a href="{{.PageURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
         <td data-label="Kind">{{.Kind}}</td>
         <td class="num" data-label="Layout">{{.Layout}}</td>
         <td data-label="Title">{{.Title}}</td>
       </tr>
-      {{if .Note}}<tr class="detail"><td colspan="5"><p class="hint">{{.Note}}</p></td></tr>{{end}}
-      {{if .Error}}<tr class="detail"><td colspan="5"><p class="error">{{.Error}}</p></td></tr>{{end}}
+      {{if .Note}}<tr class="detail"><td colspan="4"><p class="hint">{{.Note}}</p></td></tr>{{end}}
+      {{if .Error}}<tr class="detail"><td colspan="4"><p class="error">{{.Error}}</p></td></tr>{{end}}
       {{end}}
     </tbody>
   </table>

@@ -474,10 +474,8 @@ func childRects(n *LayoutNode, r image.Rectangle, scale float64) []image.Rectang
 	}
 	rects := make([]image.Rectangle, 0, len(n.Children))
 	start := r.Min.Y
-	base := r.Min.Y
 	if row {
 		start = r.Min.X
-		base = r.Min.X
 	}
 	for i := range n.Children {
 		end := start + sizes[i]
@@ -488,7 +486,6 @@ func childRects(n *LayoutNode, r image.Rectangle, scale float64) []image.Rectang
 		}
 		start = end
 	}
-	_ = base
 	return rects
 }
 
