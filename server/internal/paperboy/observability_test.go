@@ -141,7 +141,7 @@ func TestPageLogCountsCacheHitsAndMisses(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
 	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"),
-		"kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
+		"kind: image\nlayout: {widget: test/area}\n")
 	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	installTestPlugin(t, dir, "test")
 	writeConfig(t, dir, fmt.Sprintf(timezoneConfig, "UTC"))

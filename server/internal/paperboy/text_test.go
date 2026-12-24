@@ -255,7 +255,7 @@ func TestTextDeviceOwnFirmwareOffer(t *testing.T) {
 // page without a text variant and a text page with the wrong grid.
 func TestPlanSkipsPagesForOtherDisplays(t *testing.T) {
 	s, _ := textServer(t, "pages: [bild, schmal, zwei]\n")
-	writePageFile(t, filepath.Join(s.config().Pages, "bild.yaml"), "kind: image\ngrid: [8, 2]\ncells: [{widget: paperboy/text, args: {text: bild}}]\n")
+	writePageFile(t, filepath.Join(s.config().Pages, "bild.yaml"), "kind: image\nlayout:\n  widget: paperboy/text\n  args: {text: bild}\n")
 	writePageFile(t, filepath.Join(s.config().Pages, "schmal.yaml"), "kind: text\ncells:\n  - { at: [0, 0], span: [9, 1], value: paperboy/title }\n")
 	dev := planDevice(t, s)
 	out := displayPage(t, s, dev)

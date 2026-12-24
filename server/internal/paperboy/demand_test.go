@@ -15,10 +15,11 @@ triggers:
     page: seite
 `)
 	writePage(t, s, "seite", "", `kind: image
-grid: [2, 1]
-cells:
-  - { at: [0, 0], span: [1, 1], widget: weather/current }
-  - { at: [1, 0], span: [1, 1], widget: paperboy/text, args: {text: x} }
+layout:
+  split: row
+  ratio: 0.5
+  first: { widget: weather/current }
+  second: { widget: paperboy/text, args: {text: x} }
 `)
 }
 

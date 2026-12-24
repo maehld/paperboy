@@ -12,9 +12,8 @@ import (
 )
 
 const pluginDeletePages = `kind: image
-grid: [2, 1]
-cells:
-  - { at: [0, 0], span: [1, 1], widget: weather/current }
+layout:
+  widget: weather/current
 `
 
 // TestPluginDelete removes a plugin file with the rules of the other editors:
@@ -85,9 +84,9 @@ func TestPluginDeleteNamesItsUsers(t *testing.T) {
 		"plugins/weather.yaml":   "timeout: 20s\n",
 		"pages/solar.yaml":       pluginDeletePages,
 		"pages/notes.yaml":       "kind: text\ncells:\n  - { at: [0, 0], span: [4, 1], value: weather/temperature }\n",
-		"pages/other.yaml":       "kind: image\ngrid: [1, 1]\ncells:\n  - { at: [0, 0], span: [1, 1], widget: paperboy/text, args: { text: x } }\n",
-		"pages/other.klein.yaml": "kind: image\ngrid: [1, 1]\ncells:\n  - { at: [0, 0], span: [1, 1], widget: weather/current }\n",
-		"pages/agenda.yaml":      "kind: image\ngrid: [1, 1]\ncells:\n  - { at: [0, 0], span: [1, 1], widget: calendar/agenda }\n",
+		"pages/other.yaml":       "kind: image\nlayout:\n  widget: paperboy/text\n  args: { text: x }\n",
+		"pages/other.klein.yaml": "kind: image\nlayout:\n  widget: weather/current\n",
+		"pages/agenda.yaml":      "kind: image\nlayout:\n  widget: calendar/agenda\n",
 		"plans/tour.yaml":        "pages: [solar]\ntriggers:\n  - when: { value: weather/state, is: [low] }\n    page: solar\n",
 		"plans/plain.yaml":       "pages: [solar]\n",
 	})

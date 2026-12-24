@@ -60,7 +60,7 @@ func TestExposePreviewSurvivesRestart(t *testing.T) {
 // stop the warm pass for the remaining plan pages.
 func TestExposePreviewSkipsBrokenPage(t *testing.T) {
 	s, _, _ := exposeServer(t, true, "pages: [broken, eins]\n")
-	writePageFile(t, filepath.Join(s.config().Pages, "broken.yaml"), "title: Broken\nkind: image\ngrid: [\n")
+	writePageFile(t, filepath.Join(s.config().Pages, "broken.yaml"), "title: Broken\nkind: image\nlayout: [\n")
 	s.warmExposePreviews(context.Background())
 	if _, err := os.Stat(s.exposePreviewPath("small", "eins")); err != nil {
 		t.Fatalf("the valid page must still be warmed: %v", err)
@@ -82,7 +82,7 @@ func TestExposePreviewUpdatesFromSharedRender(t *testing.T) {
 		t.Fatalf("a shared page render must save its preview: %v", err)
 	}
 	writePageFile(t, filepath.Join(s.config().Pages, "scoped.yaml"),
-		"title: Scoped\nkind: image\ngrid: [1, 1]\ncells:\n  - { widget: paperboy/battery }\n")
+		"title: Scoped\nkind: image\nlayout:\n  widget: paperboy/battery\n")
 	cfg := s.config()
 	d := devicesByID(cfg)["test"]
 	sp := s.renderPlan(cfg, d, planChoice{name: "scoped"}, s.now(), false, "sync", nil)

@@ -34,7 +34,7 @@ func TestDisplaySurvivesRenderingPanic(t *testing.T) {
 // request renders normally.
 func TestDisplayPageErrorsKeepDeviceWorking(t *testing.T) {
 	s, _ := planServer(t, "pages: [kaputt]\n")
-	writePageFile(t, s.config().Pages+"/kaputt.yaml", "kind: image\ngrid: [1, 1]\ncells: [\n")
+	writePageFile(t, s.config().Pages+"/kaputt.yaml", "kind: image\nlayout: [\n")
 	dev := planDevice(t, s)
 	if got := pagePath(displayPage(t, s, dev)); !strings.HasPrefix(got, "/hints/") {
 		t.Fatalf("broken template must show a notice: %q", got)

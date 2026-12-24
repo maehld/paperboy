@@ -326,7 +326,7 @@ func TestEditorVariantsPanel(t *testing.T) {
 // so the select can drop it (ADR 0110).
 func TestEditorUnusedEntry(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", "title: Solar\nkind: image\ngrid: [2, 2]\nvariants:\n  gone: alt\ncells:\n  - { at: [0, 0], span: [2, 2], widget: paperboy/text }\n")
+	writePage(t, s, "solar", "", "title: Solar\nkind: image\nvariants:\n  gone: alt\nlayout: {widget: paperboy/text}\n")
 	writePage(t, s, "solar", "alt", variantPage)
 
 	body := request(t, s, http.MethodGet, "/ui/pages/solar?display=small", nil, nil).Body.String()
@@ -371,7 +371,7 @@ func TestEditorVariantActions(t *testing.T) {
 	s := editorServer(t)
 	writePage(t, s, "solar", "", pageWithVariant)
 	writePage(t, s, "solar", "hochkant", variantPage)
-	writePage(t, s, "ziel", "", "title: Ziel\nkind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: {text: x} }\n")
+	writePage(t, s, "ziel", "", "title: Ziel\nkind: image\nlayout:\n  widget: paperboy/text\n  args: {text: x}\n")
 
 	body := request(t, s, http.MethodGet, "/ui/pages/solar?display=small&file=hochkant", nil, nil).Body.String()
 	for _, want := range []string{
@@ -417,7 +417,7 @@ func TestEditorVariantActions(t *testing.T) {
 
 	// Without another page file the Reassign button waits for one.
 	only := editorServer(t)
-	writePage(t, only, "clock", "", "title: Clock\nkind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: {text: x} }\n")
+	writePage(t, only, "clock", "", "title: Clock\nkind: image\nlayout:\n  widget: paperboy/text\n  args: {text: x}\n")
 	writePage(t, only, "clock", "klein", variantPage)
 	body = request(t, only, http.MethodGet, "/ui/pages/clock?display=small&file=klein", nil, nil).Body.String()
 	for _, want := range []string{
@@ -456,11 +456,11 @@ func TestEditorCreateVariantDialog(t *testing.T) {
 	writePage(t, s, "clock", "", `
 title: Clock
 kind: image
-grid: [2, 2]
 variants:
   small: quer
-cells:
-  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: {text: x} }
+layout:
+  widget: paperboy/text
+  args: {text: x}
 `)
 	body = request(t, s, http.MethodGet, "/ui/pages/clock?display=small", nil, nil).Body.String()
 	for _, want := range []string{
@@ -491,9 +491,9 @@ func TestEditorPreviewDefaultsToServedType(t *testing.T) {
 	writePage(t, s, "solar", "", `
 title: Solar
 kind: image
-grid: [2, 2]
-cells:
-  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: {text: x} }
+layout:
+  widget: paperboy/text
+  args: {text: x}
 `)
 	body := request(t, s, http.MethodGet, "/ui/pages/solar", nil, nil).Body.String()
 	if !strings.Contains(body, `"display":"bild"`) {
@@ -759,12 +759,14 @@ func TestVariantPreviewSwitch(t *testing.T) {
 	writePage(t, s, "solar", "", `
 title: Solar
 kind: image
-grid: [2, 2]
 variants:
   small: hochkant
   wide: hochkant
-cells:
-  - { at: [0, 0], span: [2, 1], widget: paperboy/text, args: {text: x} }
+layout:
+  split: column
+  ratio: 0.5
+  first: { widget: paperboy/text, args: {text: x} }
+  second: { widget: paperboy/blank }
 `)
 	writePage(t, s, "solar", "hochkant", variantPage)
 

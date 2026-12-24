@@ -18,9 +18,9 @@ func TestPluginDemandOnlyCandidatePages(t *testing.T) {
 	s, now := testServer(t)
 	cfg := s.config()
 	cfg.Devices[0].Plan = "plan"
-	writePage(t, s, "eins", "", "kind: image\ngrid: [2, 1]\ncells: [{at: [0, 0], widget: weather/current}]\n")
-	writePage(t, s, "zwei", "", "kind: image\ngrid: [2, 1]\ncells: [{at: [0, 0], widget: rss/feed}]\n")
-	writePage(t, s, "alarm", "", "kind: image\ngrid: [2, 1]\ncells: [{at: [0, 0], widget: armory/character}]\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: paperboy/blank }\n")
+	writePage(t, s, "zwei", "", "kind: image\nlayout: {widget: rss/feed}\n")
+	writePage(t, s, "alarm", "", "kind: image\nlayout: {widget: armory/character}\n")
 	writePlan(t, s, "plan", `pages: [eins, zwei, {page: alarm, visible: never}]
 triggers:
   - when: { value: weekday, is: [mon] }
@@ -132,9 +132,9 @@ func TestWarmCacheSeedsNextPageBeforeContact(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
 	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"),
-		"kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
+		"kind: image\nlayout: {widget: test/area}\n")
 	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "zwei.yaml"),
-		"kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
+		"kind: image\nlayout: {widget: test/area}\n")
 	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"),
 		"pages: [eins, zwei]\non_refresh: cycle\n")
 	installTestPlugin(t, dir, "test")
@@ -219,7 +219,7 @@ triggers:
 // (issue #852).
 func TestWarmDemandDropsRemovedCells(t *testing.T) {
 	s, now := planServer(t, "pages: [eins]\nrefresh: 10m\n")
-	writePage(t, s, "eins", "", "kind: image\ngrid: [2, 1]\ncells:\n  - {at: [0, 0], widget: weather/current}\n  - {at: [1, 0], widget: rss/feed}\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: rss/feed }\n")
 	planDevice(t, s)
 	key := s.config().Devices[0].stateKey()
 	s.mu.Lock()
@@ -233,7 +233,7 @@ func TestWarmDemandDropsRemovedCells(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("warm cells before the edit: %v", before)
 	}
-	writePage(t, s, "eins", "", "kind: image\ngrid: [2, 1]\ncells:\n  - {widget: weather/current}\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: paperboy/blank }\n")
 	s.warmCache(context.Background())
 	after := s.warmPageCells()[pageKey]
 	if len(after) != 1 {

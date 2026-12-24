@@ -57,9 +57,6 @@ func textPage(text string) string {
 
 func writePageFile(t *testing.T, path, content string) {
 	t.Helper()
-	if filepath.Ext(path) == ".yaml" && filepath.Base(filepath.Dir(path)) == pagesDirName {
-		content = convertFixturePage(content, fixtureRoot(path))
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

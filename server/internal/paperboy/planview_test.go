@@ -134,7 +134,7 @@ triggers:
 // TestPlanViewSkippedAndBrokenPages shows why a page is not drawn.
 func TestPlanViewSkippedAndBrokenPages(t *testing.T) {
 	s, _ := planServer(t, "pages: [eins, fehlt, kaputt]\n")
-	if err := os.WriteFile(filepath.Join(s.config().Pages, "kaputt.yaml"), []byte("kind: image\ngrid: [1, 1]\nnope: 1\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(s.config().Pages, "kaputt.yaml"), []byte("kind: image\nlayout: {widget: paperboy/text, nope: 1}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
