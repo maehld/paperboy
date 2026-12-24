@@ -3,6 +3,7 @@ package paperboy
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -199,6 +200,9 @@ cells:
 }
 
 func TestMigrateFormat6KeepsManifestPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix file permission bits")
+	}
 	dir := writeFormat5Instance(t)
 	l := layoutOf(dir)
 	if err := os.Chmod(l.ManifestPath(), 0o600); err != nil {
