@@ -2468,25 +2468,30 @@
       box.appendChild(p);
       return;
     }
-    let split = null;
-    let path = null;
     if (typeof node.widget === 'string') {
-      if (state.selectedPath && state.selectedPath.length) {
-        path = state.selectedPath.slice(0, -1);
-        split = nodeAt(path);
+      const parent = state.selectedPath && state.selectedPath.length ? nodeAt(state.selectedPath.slice(0, -1)) : null;
+      if (!parent || !parent.split) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = 'One pane fills the page. Split it into a row or a column with the buttons above.';
+        box.appendChild(p);
+        return;
       }
-    } else {
-      split = node;
-      path = state.selectedPath.slice();
-    }
-    if (!split || !split.split) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = 'One pane fills the page. Split it into a row or a column with the buttons above.';
-      box.appendChild(p);
+      const where = document.createElement('p');
+      where.className = 'muted';
+      where.textContent = parent.split + ' split · ' + ratioShares(parent);
+      box.appendChild(where);
+      const pair = document.createElement('p');
+      pair.className = 'muted split-pair';
+      pair.textContent = 'first: ' + layoutNodeLabel(parent.first) + ' · second: ' + layoutNodeLabel(parent.second);
+      box.appendChild(pair);
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'Select the split line to change its direction or ratio.';
+      box.appendChild(hint);
       return;
     }
-    renderSplitFields(box, split, path);
+    renderSplitFields(box, node, state.selectedPath.slice());
   }
 
   // renderSplitFields edits the orientation and ratio of one split with fields

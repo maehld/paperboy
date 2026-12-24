@@ -517,14 +517,17 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     column.click();
     mockBoard(window);
     check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
-    // Selecting a pane shows the parent split in the Layout card and keeps the
-    // Widget card for its arguments.
+    // Selecting a pane shows the split actions and a summary of its parent
+    // split; the direction toggle and ratio belong to the selected split line.
     const firstPane = window.document.querySelector("#board .cell.pane");
     firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointerup", 100, 240));
-    check(window.document.getElementById("layout-card").textContent.includes("first: demo/clock · second: demo/chart"),
+    const layoutCard = window.document.getElementById("layout-card");
+    check(layoutCard.textContent.includes("first: demo/clock · second: demo/chart"),
       "the layout card does not name the two sides of the split");
-    check(ratioInput().value === "0.75", "the layout card lost the parent ratio of the selected pane");
+    check(layoutCard.textContent.includes("column split · 75 % / 25 %"), "the layout card lost the parent split of the selected pane");
+    check(!window.document.querySelector('#layout-card input[aria-label="Ratio"]') && !window.document.querySelector("#layout-card .segmented"),
+      "the selected pane shows the split fields a second time");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
     // Click the divider again to continue with undo and redo.
