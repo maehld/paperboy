@@ -42,9 +42,9 @@ plugins:
 | `style` | `text` (default), `marks` for tally marks or `ring` for the passed share as a circle; `ring` needs `since` |
 
 ```yaml
-cells:
-  - { at: [0, 0], span: [3, 2], widget: countdown/countdown,
-      args: { label: Weihnachten, date: "12-24", since: "01-01", style: ring } }
+layout:
+  widget: countdown/countdown
+  args: { label: Weihnachten, date: "12-24", since: "01-01", style: ring }
 ```
 
 A `style: ring` without `since` is an error, because a ring has no fraction to

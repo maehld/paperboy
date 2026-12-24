@@ -3,8 +3,13 @@
 # (docs/plugins/dexcom.md).
 title: Glukose
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 4], widget: dexcom/glucose, args: { sign: solid } }
-  - { at: [0, 4], span: [6, 4], widget: dexcom/values, args: { values: [in-band, avg, min, max, delta, count] } }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.5
+  first:
+    widget: dexcom/glucose
+    args: {sign: solid}
+  second:
+    widget: dexcom/values
+    args: {values: [in-band, avg, min, max, delta, count]}

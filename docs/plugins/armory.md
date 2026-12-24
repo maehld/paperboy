@@ -59,11 +59,15 @@ plugins:
       client_id: "…"
       client_secret: "…"
 
-pages:
-  wow:
-    cells:
-      - { at: [0, 0], span: [3, 8], widget: armory/character, args: { character: Thrall@frostwolf } }
-      - { at: [3, 0], span: [3, 4], widget: armory/mythic, args: { character: Jaina@proudmoore } }
+layout:
+  split: row
+  ratio: 0.5
+  first: { widget: armory/character, args: { character: Thrall@frostwolf } }
+  second:
+    split: column
+    ratio: 0.5
+    first: { widget: armory/mythic, args: { character: Jaina@proudmoore } }
+    second: { widget: paperboy/blank }
 ```
 
 The realm is the realm's slug: lowercase, with hyphens instead of spaces. A

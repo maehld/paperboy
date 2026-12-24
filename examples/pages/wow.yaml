@@ -4,9 +4,15 @@
 title: World of Warcraft
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [4, 8], widget: armory/character }
-  - { at: [4, 0], span: [2, 4], widget: armory/mythic }
-  - { at: [4, 4], span: [2, 4], widget: armory/raid }
+layout:
+  split: row
+  ratio: 0.67
+  first:
+    widget: armory/character
+  second:
+    split: column
+    ratio: 0.5
+    first:
+      widget: armory/mythic
+    second:
+      widget: armory/raid

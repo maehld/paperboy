@@ -1,6 +1,6 @@
-# 0260: A split layout for image pages
+# 0261: A split layout for image pages
 
-- Status: Proposed
+- Status: Accepted, implemented
 - Date: 2026-12-24
 - Builds on: [ADR 0049](0049-plugin-widgets.md) (plugin widgets), [ADR 0110](0110-pages-serve-their-kind-and-name-variants.md) (page kinds and variants), [ADR 0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) (instance migration and snapshots), [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels)
 - Answers: issue #938

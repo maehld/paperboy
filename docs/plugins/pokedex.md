@@ -44,8 +44,9 @@ Without a seed every use of the plugin shows the same Pokémon. With a seed the 
 The argument lives in the page, and Paperboy composes a page per display type rather than per device. Two devices of the same type therefore show the same card until they use different pages:
 
 ```yaml
-cells:
-  - { at: [0, 0], span: [6, 8], widget: pokedex/card, args: { seed: kueche } }
+layout:
+  widget: pokedex/card
+  args: { seed: kueche }
 ```
 
 Each distinct seed of a request costs one Pokémon (a handful of requests to PokéAPI) per rotation.

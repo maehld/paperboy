@@ -3,8 +3,13 @@
 # source; without it the cell has no header.
 title: Werte
 kind: image
-grid: [6, 4]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 2], widget: weather/values, args: { title: Wetter, values: [temperature, condition, humidity, precipitation-probability] } }
-  - { at: [0, 2], span: [6, 2], widget: evcc/values, args: { title: Energie, values: [pv, home, grid, battery] } }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.5
+  first:
+    widget: weather/values
+    args: {title: Wetter, values: [temperature, condition, humidity, precipitation-probability]}
+  second:
+    widget: evcc/values
+    args: {title: Energie, values: [pv, home, grid, battery]}

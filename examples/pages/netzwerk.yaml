@@ -5,15 +5,54 @@
 title: Netzwerk
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [2, 2], widget: unifi/status, args: { focus: clients } }
-  - { at: [2, 0], span: [2, 2], widget: unifi/status, args: { focus: devices } }
-  - { at: [4, 0], span: [2, 2], widget: unifi/status, args: { focus: clients, detail: false } }
-  - { at: [0, 2], span: [3, 2], widget: unifi/status, args: { focus: clients } }
-  - { at: [3, 2], span: [3, 2], widget: unifi/status, args: { focus: devices } }
-  - { at: [0, 4], span: [3, 2], widget: unifi/wan, args: { traffic: true } }
-  - { at: [3, 4], span: [3, 2], widget: unifi/wan, args: { ip: true } }
-  - { at: [0, 6], span: [6, 1], widget: unifi/status, args: { focus: devices } }
-  - { at: [0, 7], span: [6, 1], widget: unifi/wan }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.5
+  first:
+    split: column
+    ratio: 0.5
+    first:
+      split: row
+      ratio: 0.33
+      first:
+        widget: unifi/status
+        args: {focus: clients}
+      second:
+        split: row
+        ratio: 0.5
+        first:
+          widget: unifi/status
+          args: {focus: devices}
+        second:
+          widget: unifi/status
+          args: {detail: false, focus: clients}
+    second:
+      split: row
+      ratio: 0.5
+      first:
+        widget: unifi/status
+        args: {focus: clients}
+      second:
+        widget: unifi/status
+        args: {focus: devices}
+  second:
+    split: column
+    ratio: 0.5
+    first:
+      split: row
+      ratio: 0.5
+      first:
+        widget: unifi/wan
+        args: {traffic: true}
+      second:
+        widget: unifi/wan
+        args: {ip: true}
+    second:
+      split: column
+      ratio: 0.5
+      first:
+        widget: unifi/status
+        args: {focus: devices}
+      second:
+        widget: unifi/wan

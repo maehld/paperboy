@@ -2,7 +2,6 @@
 title: Comic
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [6, 8], widget: xkcd/comic, args: { title: true, alt: true } }
+layout:
+  widget: xkcd/comic
+  args: {alt: true, title: true}

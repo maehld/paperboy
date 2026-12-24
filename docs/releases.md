@@ -38,6 +38,21 @@ You can also start a release in the GitHub Actions UI: *Release* → *Run workfl
 
 The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds the `lcd2004` ESPHome image and every own IDF board, signs the own-family images in the protected `firmware-signing` environment with the `OTA_SIGNING_KEY` secret and attaches `paperboy-factory-firmware.zip` beside the OTA bundle ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md), [ADR 0255](adr/0255-isolate-firmware-signing.md)). Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease, an older final server release and a plugin or firmware release do not take the badge. The Docker tag `latest` names the newest final server release; an older final release leaves it unchanged. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
 
+## Upgrading to format 6
+
+Format 6 replaces the image page grid with a split layout and removes the display type `grid` ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md)). It also raises the plugin protocol to 15, which removes the widget `sizes` spans; install the current plugin programs before the migration.
+
+1. Stop Paperboy and replace the binary and the plugin programs.
+2. Back up the instance directory.
+3. Start Paperboy with `-instance <dir>`.
+4. Open `/ui/migrate` in the browser and sign in with the UI password of the old manifest.
+5. Read the dry-run report. Convert a listed page that has no full cut line by hand, then reload the page.
+6. Confirm *Migrate now*. The server returns to the dashboard without a restart.
+
+The migration snapshots `config/` under `state/migrations/v5-<stamp>/` for a format 5 instance; a format 4 or v3 instance keeps its `v4-` or `v3-` snapshot. It converts image pages and variants to split trees, turns grid cells into panes and fills empty grid cells with `paperboy/blank`. Split ratios snap to hundredths. Text pages stay unchanged. The device API answers `503` during migration mode, and plugins stay stopped. The command `paperboy migrate -instance <dir> [--dry-run]` stays for recovery and automation and takes the stopped server.
+
+A page without a full cut line, such as a pinwheel, cannot become a split tree. The migration names it and changes nothing until the operator replaces its layout.
+
 ## Upgrading to v4
 
 v4 changes the instance layout ([ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)). The old binary cannot read a v4 instance, and the v4 binary refuses a v3 instance. Both directions fail safe.
@@ -48,7 +63,7 @@ v4 changes the instance layout ([ADR 0183](adr/0183-a-role-based-instance-layout
 4. Run `paperboy migrate -instance <dir>`. Add `--with-state` to put `state/devices/` and `state/plugins/` into the snapshot as well.
 5. Start Paperboy with `-instance <dir>`.
 
-The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and sets the current format, 5. It keeps the old config content under `state/migrations/v3-<stamp>/`; with `--with-state` that snapshot also holds `state/devices/` and `state/plugins/`. It needs no plugin secrets, because it validates the staged tree without expanding `${VAR}`. It never copies `state/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
+The migration moves the content to `config/`, `bin/` and `state/history/`, splits `plugins:` into `config/plugins/<name>.yaml`, removes the battery keys and sets the current format, 6 after the format 5 and format 6 steps. It keeps the old config content under `state/migrations/v3-<stamp>/`; with `--with-state` that snapshot also holds `state/devices/` and `state/plugins/`. It needs no plugin secrets, because it validates the staged tree without expanding `${VAR}`. It never copies `state/`. A rollback is a copy of that snapshot back to the instance root. The removed battery thresholds no longer apply: every device now uses the code profile of its hardware type. A battery device that had no block before gets the warning at 20 % and the update gate at 30 %.
 
 ## Upgrading to format 5
 
@@ -70,11 +85,11 @@ text_scale_new = clamp(round((text_scale_old or 1) × ppi / 72, 2), 0.5, 10)
 
 The new factor keeps the old text pixels when it lies in 0.5 to 10.0. `ppi` accepts 20 to 1000, so the conversion clamps a factor outside that range: 20 ppi yields 0.5 and 800 ppi yields 10. The report names every clamp.
 
-The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page. A positive numeric `style.divider` becomes `true`; `divider: 0` and `divider: null` mean no divider and go. The migration removes every cell `style` block. The pages keep their content and their grid. `--dry-run` converts and loads a staged copy, so it reports the same errors as the real run.
+The migration also removes `style.text_size`, `style.padding` and `style.rule` from every page. A positive numeric `style.divider` becomes `true`; `divider: 0` and `divider: null` mean no divider and go. The migration removes every cell `style` block. The pages keep their content; format 6 then converts the grid to a split layout ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md)). `--dry-run` converts and loads a staged copy, so it reports the same errors as the real run.
 
 A new image type without `text_scale` uses 100 %. The editor suggests `ppi / 72` in a dialog calculator, and *Apply* writes it. A rollback is a copy of the snapshot back to `config/`, with the old server.
 
-The v4 migration above moved the instance root. Both changes run in one command today, so a v3 instance ends at format 5.
+The v4 migration above moved the instance root. Both changes and format 6 run in one migration today, so a v3 instance ends at format 6.
 
 ## Downloads
 

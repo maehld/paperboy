@@ -2,9 +2,16 @@
 title: Laden
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [3, 4], widget: evcc/site }
-  - { at: [3, 0], span: [3, 4], widget: evcc/loadpoint }
-  - { at: [0, 4], span: [6, 4], widget: evcc/forecast }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.5
+  first:
+    split: row
+    ratio: 0.5
+    first:
+      widget: evcc/site
+    second:
+      widget: evcc/loadpoint
+  second:
+    widget: evcc/forecast

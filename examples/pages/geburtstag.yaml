@@ -2,13 +2,7 @@
 # hides the status bar so the banner fills the panel (ADR 0227).
 title: Geburtstag
 kind: image
-grid: [6, 8]
 status_bar: false
-cells:
-  - at: [0, 0]
-    span: [6, 8]
-    widget: paperboy/banner
-    args:
-      emoji: "🎂"
-      title: Happy Birthday
-      subtitle: Anna
+layout:
+  widget: paperboy/banner
+  args: {emoji: "\U0001F382", subtitle: Anna, title: Happy Birthday}

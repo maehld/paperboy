@@ -121,9 +121,14 @@ The daily values read the same cached energy history as the `history` widget, so
 The history needs an evcc with the energy database (the *Energie* page in evcc's UI). An older evcc leaves the other widgets working: the history cell shows the HTTP error instead of values, and the daily values answer `–`. That dash is never an error, and the instant values keep working.
 
 ```yaml
-cells:
-  - { at: [0, 1], span: [2, 7], widget: evcc/history, args: { source: pv } }
-  - { at: [2, 1], span: [2, 7], widget: evcc/history, args: { source: battery, metric: return } }
-  - { at: [4, 1], span: [2, 7], widget: evcc/history, args: { source: loadpoint, index: 0 } }
+layout:
+  split: row
+  ratio: 0.33
+  first: { widget: evcc/history, args: { source: pv } }
+  second:
+    split: row
+    ratio: 0.5
+    first: { widget: evcc/history, args: { source: battery, metric: return } }
+    second: { widget: evcc/history, args: { source: loadpoint, index: 0 } }
 ```
 

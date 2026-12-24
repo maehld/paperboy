@@ -1,7 +1,11 @@
 title: Termine
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [3, 8], widget: calendar/agenda, args: { location: true } }
-  - { at: [3, 0], span: [3, 8], widget: calendar/month }
+style: {divider: true}
+layout:
+  split: row
+  ratio: 0.5
+  first:
+    widget: calendar/agenda
+    args: {location: true}
+  second:
+    widget: calendar/month

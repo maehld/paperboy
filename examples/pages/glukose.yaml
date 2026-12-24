@@ -3,9 +3,18 @@
 title: Glukose
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [2, 3], widget: dexcom/glucose }
-  - { at: [2, 0], span: [4, 3], widget: dexcom/graph, args: { period: day } }
-  - { at: [0, 3], span: [6, 5], widget: dexcom/values, args: { values: [avg, in-band, min, max, delta, count] } }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.38
+  first:
+    split: row
+    ratio: 0.33
+    first:
+      widget: dexcom/glucose
+    second:
+      widget: dexcom/graph
+      args: {period: day}
+  second:
+    widget: dexcom/values
+    args: {values: [avg, in-band, min, max, delta, count]}

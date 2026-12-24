@@ -3,7 +3,5 @@
 title: Pokémon
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [6, 8], widget: pokedex/card }
+layout:
+  widget: pokedex/card

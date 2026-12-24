@@ -4,8 +4,12 @@
 title: Geburtstage
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [4, 8], widget: calendar/birthdays }
-  - { at: [4, 0], span: [2, 8], widget: calendar/agenda, args: { days: 3, empty: false, age: true, calendars: [Privat] } }
+style: {divider: true}
+layout:
+  split: row
+  ratio: 0.67
+  first:
+    widget: calendar/birthdays
+  second:
+    widget: calendar/agenda
+    args: {age: true, calendars: [Privat], days: 3, empty: false}

@@ -1,6 +1,6 @@
 # 0085: Moving and resizing widgets with the pointer
 
-- Status: Accepted
+- Status: Superseded for image pages by [ADR 0261](0261-a-split-layout-for-image-pages.md); text pages keep the box drag and resize
 - Date: 2026-11-11
 
 ## Context

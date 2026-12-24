@@ -1,10 +1,10 @@
 # Example pages, plans and devices
 
-The pages under `pages/` are grids of widgets from the shipped plugins
-([ADR 0049](../docs/adr/0049-plugin-widgets.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
+The pages under `pages/` are split layouts of widgets from the shipped plugins
+([ADR 0049](../docs/adr/0049-plugin-widgets.md), [ADR 0261](../docs/adr/0261-a-split-layout-for-image-pages.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
 `myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
 files you need into the `config/pages/` directory of your instance and adapt the
-grid, the spans and the arguments. A text page's value cells read the same
+panes, ratios and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
 date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 

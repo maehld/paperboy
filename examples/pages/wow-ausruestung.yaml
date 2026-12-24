@@ -4,7 +4,5 @@
 title: Ausrüstung
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [6, 8], widget: armory/gear }
+layout:
+  widget: armory/gear

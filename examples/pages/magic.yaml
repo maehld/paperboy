@@ -4,8 +4,12 @@
 title: Magic
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [3, 8], widget: magic/card, args: { seed: magic } }
-  - { at: [3, 0], span: [3, 8], widget: magic/panel, args: { seed: magic } }
+layout:
+  split: row
+  ratio: 0.5
+  first:
+    widget: magic/card
+    args: {seed: magic}
+  second:
+    widget: magic/panel
+    args: {seed: magic}

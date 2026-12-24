@@ -3,11 +3,31 @@
 # plugin and a repository named paperboy (docs/plugins/github.md).
 title: GitHub
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 2], widget: github/repo, args: { repo: paperboy } }
-  - { at: [0, 2], span: [3, 3], widget: github/issues, args: { repo: paperboy, limit: 6 } }
-  - { at: [3, 2], span: [3, 3], widget: github/pulls, args: { repo: paperboy, limit: 6 } }
-  - { at: [0, 5], span: [3, 3], widget: github/runs, args: { repo: paperboy, limit: 3 } }
-  - { at: [3, 5], span: [3, 3], widget: github/commits, args: { repo: paperboy, limit: 3 } }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.63
+  first:
+    split: column
+    ratio: 0.4
+    first:
+      widget: github/repo
+      args: {repo: paperboy}
+    second:
+      split: row
+      ratio: 0.5
+      first:
+        widget: github/issues
+        args: {limit: 6, repo: paperboy}
+      second:
+        widget: github/pulls
+        args: {limit: 6, repo: paperboy}
+  second:
+    split: row
+    ratio: 0.5
+    first:
+      widget: github/runs
+      args: {limit: 3, repo: paperboy}
+    second:
+      widget: github/commits
+      args: {limit: 3, repo: paperboy}

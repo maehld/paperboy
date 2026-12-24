@@ -1,10 +1,23 @@
-# The Sticky variant of the overview: the 6 x 7 grid gives the agenda a compact
-# cell. Its list rows follow the row density of the display type (ADR 0218).
+# The Sticky variant of the overview: the split layout gives the agenda a compact
+# pane. Its list rows follow the row density of the display type (ADR 0218).
 kind: image
-grid: [6, 7]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [3, 3], widget: weather/current }
-  - { at: [3, 0], span: [3, 3], widget: evcc/site, args: { columns: 2 } }
-  - { at: [0, 3], span: [3, 4], widget: calendar/agenda }
-  - { at: [3, 3], span: [3, 4], widget: weather/days, args: { days: 3 } }
+style: {divider: true}
+layout:
+  split: row
+  ratio: 0.5
+  first:
+    split: column
+    ratio: 0.43
+    first:
+      widget: weather/current
+    second:
+      widget: calendar/agenda
+  second:
+    split: column
+    ratio: 0.43
+    first:
+      widget: evcc/site
+      args: {columns: 2}
+    second:
+      widget: weather/days
+      args: {days: 3}

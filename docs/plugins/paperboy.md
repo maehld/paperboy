@@ -62,7 +62,7 @@ The readings come from the device that renders the page, so two displays of the 
 
 ## Status bar
 
-Every image display type has a status bar outside the grid
+Every image display type has a status bar outside the page
 ([ADR 0167](../adr/0167-a-header-band-outside-the-page-grid.md),
 [0168](../adr/0168-a-header-band-per-display-type.md),
 [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)). The line is
@@ -89,9 +89,9 @@ space. All text uses one size; only the
 title is bold. The battery shows the Shopicons icon without a percentage:
 one of five levels, the charge icon while charging, and no icon without a
 reading ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
-The grid
-starts at `cells` row 0 outside the bar. A device puts the bar above or below
-the grid with `status_bar: header` or `status_bar: footer`. A page hides the
+The split layout
+starts below the bar. A device puts the bar above or below the page with
+`status_bar: header` or `status_bar: footer`. A page hides the
 bar with `status_bar: false`; a text display type has no status bar. The old
 `header` and `status_line` keys stay readable. The bar is one internal widget;
 a page does not place it. Paperboy injects `message` and `message_kind` to
@@ -113,22 +113,21 @@ Regenerate the images with `./scripts/status-bar-shots.sh`.
 
 ## Widgets
 
-- `battery`: the battery of one device as an icon with a label. Args: `device` (id; default the device that shows the page), `label` (`auto`, `percent`, `volts` or `none`, default `auto`: the percentage, otherwise the voltage) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1` and `3x1` put the value beside the icon, `2x2` puts it below the icon ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon follows the status bar: the Shopicons battery, turned 90 degrees, with five levels and the charge icon while the device charges below 100 %. A missing reading draws no icon and keeps the value `-`. The level does not change the icon; the status bar message carries the warning. The value shrinks to keep the icon, and it wins when the cell is too narrow for both ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
+- `battery`: the battery of one device as an icon with a label. Args: `device` (id; default the device that shows the page), `label` (`auto`, `percent`, `volts` or `none`, default `auto`: the percentage, otherwise the voltage) and `align` (`left`, `center` or `right`, default `center`). A wide pane puts the value beside the icon; a tall 2 × 2 pane puts it below ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon follows the status bar: the Shopicons battery, turned 90 degrees, with five levels and the charge icon while the device charges below 100 %. A missing reading draws no icon and keeps the value `-`. The level does not change the icon; the status bar message carries the warning. The value shrinks to keep the icon, and it wins when the cell is too narrow for both ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)).
 - `device-status`: one row per device with battery, estimated runtime and the time since the last contact. Args: `devices` (ids; default the device that shows the page), `battery`, `runtime` and `seen` (each `bool`, default `true`). A device that is overdue carries `!`; a device that never contacted Paperboy or has no device file carries `?`. The stalest device comes first.
-- `reading`: one measured value of a device, for example the room temperature. Args: `name` (`temperature` or `humidity`, default `temperature`; the keys of the reading catalog), `device` (id; default the device that shows the page), `label` (default `false`: the catalog title above the value, e.g. „Temperatur“), `unit` (default `true`), `age` (default `true`: the time since the measurement in the caption once it is older than an hour) and `align` (`left`, `center` or `right`, default `center`). Spans: `1x1`, `2x1`, `3x1` and `3x2`; a short cell drops the label before the value. The number and the label follow the page language, so a German page writes „21,5 °C“. A device without the reading shows „keine Messung“ in its cell ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
+- `reading`: one measured value of a device, for example the room temperature. Args: `name` (`temperature` or `humidity`, default `temperature`; the keys of the reading catalog), `device` (id; default the device that shows the page), `label` (default `false`: the catalog title above the value, e.g. „Temperatur“), `unit` (default `true`), `age` (default `true`: the time since the measurement in the caption once it is older than an hour) and `align` (`left`, `center` or `right`, default `center`). A short pane drops the label before the value. The number and the label follow the page language, so a German page writes „21,5 °C“. A device without the reading shows „keine Messung“ in its cell ([ADR 0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)).
 - `text`: fixed text. Args: `text` (with `\n` for line breaks; a real line break works too, and one trailing line break adds no empty line), `align` (`left`, `center` or `right`, default `center`), `size`, `bold`.
 - `banner`: a full-cell banner with an optional large `emoji`, a required `title` and an optional `subtitle`. Each text takes `\n` for line breaks. The title uses the `Hero` role and the subtitle the `Title` role of the display scale. Both shrink when the cell is too narrow or short. The emoji is cleaned like every text and fits its ink to the room above the text. An unsupported emoji disappears. `invert` (`bool`, default `false`) draws white ink on a black cell ([ADR 0227](../adr/0227-a-banner-widget-for-large-emoji.md)). Image displays only.
 - `clock`: the current time. Args: `format` (`time`, `date`, `datetime` or `auto`, default `time`) and `align` (`left`, `center` or `right`, default `center`). `auto` takes the longest date form that fits and adds the time; it fits the status bar.
-- `logo`: the Paperboy mark — the page of four by three cells with one cell drawn and the top-right corner turned down ([docs/logo](../logo/README.md)) — centered in the cell and as large as the cell allows. Arg `wordmark` (default `false`) adds the wordmark in Go Mono Bold, so the cell shows the lockup. Image displays only.
+- `logo`: the Paperboy mark — the page of four by three cells with one cell drawn and the top-right corner turned down ([docs/logo](../logo/README.md)) — centered in the pane and as large as the pane allows. Arg `wordmark` (default `false`) adds the wordmark in Go Mono Bold, so the pane shows the lockup. Image displays only.
+- `blank`: draws nothing, takes no arguments and never returns `ErrTooSmall`. It holds an empty pane in a split layout ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Image displays only.
 
 ```yaml
-- { at: [0, 0], span: [6, 8], widget: paperboy/banner, args: { emoji: "🎂", title: "Happy Birthday", subtitle: "Anna" } }
-- { at: [0, 0], span: [4, 3], widget: paperboy/logo, args: { wordmark: true } }
-- { at: [0, 1], span: [6, 2], widget: paperboy/device-status }
-- { at: [0, 3], span: [6, 2], widget: paperboy/device-status, args: { devices: [wohnzimmer, flur] } }
-- { at: [0, 5], span: [2, 2], widget: paperboy/battery }
-- { at: [2, 5], span: [2, 1], widget: paperboy/reading, args: { label: true } }
-- { at: [4, 5], span: [2, 1], widget: paperboy/reading, args: { name: humidity } }
+layout:
+  split: row
+  ratio: 0.4
+  first: { widget: paperboy/device-status, args: { devices: [wohnzimmer, flur] } }
+  second: { widget: paperboy/battery }
 ```
 
 Arguments with a fixed set of values reject anything else ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); the Playground offers them as choices. The page editor offers the configured device ids for `battery.device`, `device-status.devices` and `reading.device`, and names the empty choice *current* ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).

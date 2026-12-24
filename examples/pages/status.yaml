@@ -5,13 +5,41 @@
 # battery widget (ADR 0121). The last row shows the room as large values.
 title: Status
 kind: image
-grid: [6, 7]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 2], widget: paperboy/device-status }
-  - { at: [0, 2], span: [6, 2], widget: paperboy/device-status, args: { devices: [wohnzimmer, lcd] } }
-  - { at: [0, 4], span: [2, 1], widget: paperboy/battery }
-  - { at: [2, 4], span: [2, 1], widget: paperboy/battery, args: { label: volts } }
-  - { at: [4, 4], span: [2, 1], widget: paperboy/clock, args: { format: datetime } }
-  - { at: [0, 5], span: [3, 2], widget: paperboy/reading, args: { label: true } }
-  - { at: [3, 5], span: [3, 2], widget: paperboy/reading, args: { name: humidity, label: true } }
+style: {divider: true}
+layout:
+  split: column
+  ratio: 0.57
+  first:
+    split: column
+    ratio: 0.5
+    first:
+      widget: paperboy/device-status
+    second:
+      widget: paperboy/device-status
+      args: {devices: [wohnzimmer, lcd]}
+  second:
+    split: column
+    ratio: 0.33
+    first:
+      split: row
+      ratio: 0.33
+      first:
+        widget: paperboy/battery
+      second:
+        split: row
+        ratio: 0.5
+        first:
+          widget: paperboy/battery
+          args: {label: volts}
+        second:
+          widget: paperboy/clock
+          args: {format: datetime}
+    second:
+      split: row
+      ratio: 0.5
+      first:
+        widget: paperboy/reading
+        args: {label: true}
+      second:
+        widget: paperboy/reading
+        args: {label: true, name: humidity}

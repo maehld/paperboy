@@ -3,10 +3,24 @@
 title: Countdown
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [3, 4], widget: countdown/countdown, args: { label: Weihnachten, date: "12-24", since: "01-01", style: marks } }
-  - { at: [3, 0], span: [3, 4], widget: countdown/countdown, args: { label: Silvester, date: "12-31", since: "01-01", style: ring } }
-  - { at: [0, 4], span: [6, 1], widget: countdown/countdown, args: { label: Sommerurlaub, date: "2027-06-19" } }
-  - { at: [0, 5], span: [6, 3], widget: countdown/countdown, args: { label: Ferien, date: "2027-07-10T08:00", since: "2026-12-21T08:00" } }
+layout:
+  split: column
+  ratio: 0.5
+  first:
+    split: row
+    ratio: 0.5
+    first:
+      widget: countdown/countdown
+      args: {date: 12-24, label: Weihnachten, since: 01-01, style: marks}
+    second:
+      widget: countdown/countdown
+      args: {date: 12-31, label: Silvester, since: 01-01, style: ring}
+  second:
+    split: column
+    ratio: 0.25
+    first:
+      widget: countdown/countdown
+      args: {date: "2027-06-19", label: Sommerurlaub}
+    second:
+      widget: countdown/countdown
+      args: {date: '2027-07-10T08:00', label: Ferien, since: '2026-12-21T08:00'}

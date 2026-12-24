@@ -9,7 +9,7 @@ Each document ends with a list of the decisions it carries. The [ADRs](../adr/RE
 | Document | Content |
 |---|---|
 | [`01-system.md`](01-system.md) | Goals, parts and processes, instance directory and format, configuration, reload, data flow |
-| [`02-content.md`](02-content.md) | Pages, widgets, the grid, typography, text pages, plans, triggers, conditions |
+| [`02-content.md`](02-content.md) | Pages, widgets, the split layout, typography, text pages, plans, triggers, conditions |
 | [`03-devices.md`](03-devices.md) | Display types, device files, device API, device state, power model, page delivery, firmware, hardware findings |
 | [`04-operator-ui.md`](04-operator-ui.md) | Overview, plan preview, virtual display, editors, text scale calculator, page and plan API, password |
 | [`05-plugins.md`](05-plugins.md) | Plugin protocol, plugin host, versions, state and blobs, value conditions, the shipped plugins |

@@ -3,11 +3,26 @@
 title: Heizung
 kind: image
 variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [2, 3], widget: vicare/heating }
-  - { at: [2, 0], span: [2, 3], widget: vicare/dhw }
-  - { at: [4, 0], span: [2, 3], widget: vicare/burner }
-  - { at: [0, 3], span: [4, 5], widget: vicare/curve }
-  - { at: [4, 3], span: [2, 5], widget: vicare/values }
+style: {divider: true}
+layout:
+  split: row
+  ratio: 0.67
+  first:
+    split: column
+    ratio: 0.38
+    first:
+      split: row
+      ratio: 0.5
+      first:
+        widget: vicare/heating
+      second:
+        widget: vicare/dhw
+    second:
+      widget: vicare/curve
+  second:
+    split: column
+    ratio: 0.38
+    first:
+      widget: vicare/burner
+    second:
+      widget: vicare/values
