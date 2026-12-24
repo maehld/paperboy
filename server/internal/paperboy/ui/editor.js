@@ -2732,12 +2732,23 @@
       button.dataset.path = JSON.stringify(path);
       button.addEventListener('click', () => selectPath(path.slice()));
       if (node && typeof node.widget === 'string') {
-        const dot = document.createElement('span');
-        dot.className = 'tree-dot';
+        const sizing = typeof node.size === 'number'
+          ? ['size', 'size ' + numberText(node.size, 2) + ' base px']
+          : typeof node.aspect === 'number'
+            ? ['aspect', 'aspect ' + numberText(node.aspect, 3)]
+            : ['fill', 'fill weight ' + weightText(effectiveWeight(node))];
+        const icon = document.createElementNS(SVG_NS, 'svg');
+        icon.setAttribute('class', 'tree-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        const use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', '#i-' + sizing[0]);
+        icon.appendChild(use);
         const name = document.createElement('span');
         name.className = 'tree-name';
         name.textContent = node.widget;
-        button.append(dot, name);
+        button.title = node.widget + ' · ' + sizing[1];
+        button.append(icon, name);
         li.appendChild(button);
         return li;
       }

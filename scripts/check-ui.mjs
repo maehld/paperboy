@@ -634,10 +634,10 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       split: "column",
       children: [
         { split: "row", children: [
-          { widget: "demo/clock", args: {} },
+          { widget: "demo/clock", args: {}, aspect: 1 },
           { widget: "demo/chart", args: {} },
         ] },
-        { widget: "extra/gauge", args: {} },
+        { widget: "extra/gauge", args: {}, size: 40 },
       ],
     } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
@@ -648,6 +648,10 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(nodes.length === 5, "the layout tree does not list every split and pane: " + nodes.length);
     check(!!card.querySelector('.tree-node.selected[data-path="[0,0]"]'),
       "the layout tree does not mark the first pane");
+    check(!!card.querySelector('.tree-node[data-path="[0,0]"] use[href="#i-aspect"]') &&
+      !!card.querySelector('.tree-node[data-path="[0,1]"] use[href="#i-fill"]') &&
+      !!card.querySelector('.tree-node[data-path="[1]"] use[href="#i-size"]'),
+      "the layout tree does not show fill, aspect and size icons");
     const chartNode = nodes.find((n) => n.textContent.includes("demo/chart"));
     chartNode.click();
     card = window.document.getElementById("layout-card");
@@ -667,7 +671,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(!!window.document.querySelector("#board .split-selection"),
       "the selected split has no visible outline");
     check(!!card.querySelector('.panel-actions [data-split="column"][aria-pressed="true"]') &&
-      !!card.querySelector('input[aria-label="Weight 1"]') && !!card.querySelector('input[aria-label="Weight 2"]'),
+      !!card.querySelector('input[aria-label="Weight 1"]') && !!card.querySelector('input[aria-label="Size 2"]'),
       "the tree-selected split does not show its direction and all children");
     const rowNode = card.querySelector('.tree-node[data-path="[0]"]');
     rowNode.click();
