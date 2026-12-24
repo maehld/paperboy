@@ -43,8 +43,8 @@ aspect while the remaining widgets fill the rest.
 5. **One page serves every display type of its kind.** A page name is one file,
    one kind and one layout. The `variants` key is rejected with a hint. Plans
    and devices stay display-type agnostic; text and image pages are separate
-   pages with separate names. The page editor board has a display type switch
-   that previews the same draft on any type of the page's kind without saving
+   pages with separate names. The page editor board title line has a display type
+   switch that previews the same draft on any type of the page's kind without saving
    or reloading. `?display=` follows the preview for a reload or a shared link.
    The Playground uses the same switch and previews the widget on the full
    display canvas; width and height fields shrink the preview.

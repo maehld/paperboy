@@ -70,7 +70,9 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .weight-row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
 .weight-share { text-align: right; color: var(--pb-ink-muted); font-variant-numeric: tabular-nums; }
 .weight-row.own .weight-name { color: var(--pb-ink); font-weight: 600; }
-.board-switch { margin: .55rem 0 0; font-size: .82rem; }
+.board-switch { margin: 0; align-items: center; gap: .45rem; font-size: .78rem; }
+.board-switch .muted { margin-left: 0; }
+.board-panel .panel-head, .preview .panel-head { flex-wrap: wrap; }
 .link-button { background: none; border: 0; padding: 0; color: var(--pb-accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .split-head { display: flex; align-items: center; gap: .5rem; }
 .split-head .muted { margin: 0; }
@@ -261,13 +263,16 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   </div>
   <div class="col">
     {{if .WidgetsPage}}<section class="panel preview single">
-      <div class="panel-head"><h3>Preview</h3><span class="muted" id="preview-where"></span></div>
+      <div class="panel-head">
+        <h3>Preview</h3>
+        {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type">
+          <span class="muted">Display type:</span>
+          {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+        </div>{{end}}
+        <span class="muted" id="preview-where"></span>
+      </div>
       <img id="preview-img" alt="Preview of the widget" hidden>
       <pre class="lcd" id="preview-text" hidden></pre>
-      {{if .Displays}}<div class="switch board-switch" id="display-switch">
-        <span class="muted">Display type:</span>
-        {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
-      </div>{{end}}
       <div class="size-fields">
         <label>Width <input id="preview-width" type="number" min="1" step="1" aria-label="Preview width in pixels"></label>
         <label>Height <input id="preview-height" type="number" min="1" step="1" aria-label="Preview height in pixels"></label>
@@ -278,6 +283,10 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
         <h3>Board</h3>
         <span class="muted" id="render-hint"></span>
         <div class="panel-actions">
+          {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type">
+            <span class="muted">Display type:</span>
+            {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+          </div>{{end}}
           <label class="cells-toggle" title="Show the pane boxes over the page"><input type="checkbox" id="show-cells" checked> Cells</label>
           <span class="history-actions" id="history-actions">
             <button type="button" id="undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
@@ -287,10 +296,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       </div>
       <div id="board"></div>
       <p class="hint" id="board-note"></p>
-      {{if .Displays}}<div class="switch board-switch" id="display-switch">
-        <span class="muted">Display type:</span>
-        {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
-      </div>{{end}}
       <p class="error" id="preview-error" hidden></p>
     </section>{{end}}
   </div>
