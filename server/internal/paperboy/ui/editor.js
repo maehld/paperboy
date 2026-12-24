@@ -163,8 +163,9 @@
     updateSave();
     updateUndoButtons();
     renderBoard();
-    // An edit in the inspector keeps its elements, and so its focus.
-    if (origin !== 'inspector') renderInspector();
+    // An edit in a card keeps its elements, and so its focus.
+    if (origin !== 'inspector') renderWidgetInspector();
+    if (origin !== 'layout') renderLayoutCard();
     schedulePreview();
   }
 
@@ -454,6 +455,67 @@
           return;
         }
       }
+    };
+    const up = (ev) => finish(ev, true);
+    const cancel = (ev) => finish(ev, false);
+    try { button.setPointerCapture && button.setPointerCapture(pointerId); } catch (err) { /* no capture */ }
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  }
+
+  // startWidgetDrag drags an image widget from the palette onto a pane. It
+  // uses pointer events, so touch drives the same edge split as a mouse; a
+  // touch drag starts on the thumbnail.
+  function startWidgetDrag(e, button, plugin, widget, id) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.pointerType === 'touch' && !(e.target.closest && e.target.closest('.thumb'))) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    let active = false;
+    let ghost = null;
+    let finished = false;
+    const move = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!active && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!active) {
+        active = true;
+        state.placing = null;
+        button.classList.add('dragging');
+        ghost = document.createElement('div');
+        ghost.className = 'palette-ghost';
+        ghost.textContent = id;
+        document.body.appendChild(ghost);
+      }
+      if (ev.cancelable) ev.preventDefault();
+      ghost.style.left = (ev.clientX + 12) + 'px';
+      ghost.style.top = (ev.clientY + 12) + 'px';
+      const drop = dropTargetOnBoard(ev);
+      state.dropTarget = drop;
+      if (drop) showImageDropMarker(drop);
+      else clearDropMarker();
+    };
+    const finish = (ev, dropIt) => {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      button.classList.remove('dragging');
+      if (ghost) ghost.remove();
+      const drop = dropIt ? (dropTargetOnBoard(ev) || state.dropTarget) : null;
+      clearDropMarker();
+      state.dropTarget = null;
+      if (button.hasPointerCapture && button.hasPointerCapture(pointerId)) {
+        try { button.releasePointerCapture(pointerId); } catch (err) { /* already gone */ }
+      }
+      if (!active) return;
+      suppressPaletteClick = true;
+      setTimeout(() => { suppressPaletteClick = false; }, 0);
+      if (drop) insertWidgetAt(drop, plugin, widget);
+      else renderPalette();
     };
     const up = (ev) => finish(ev, true);
     const cancel = (ev) => finish(ev, false);
@@ -1052,6 +1114,7 @@
     img.className = 'thumb';
     img.loading = 'lazy';
     img.alt = '';
+    img.draggable = false;
     const w = Math.max(1, Math.round(state.width / 2));
     const h = Math.max(1, Math.round(state.height / 2));
     const src = '/api/widget/' + encodeURIComponent(plugin) + '/' + encodeURIComponent(widget) +
@@ -1111,14 +1174,8 @@
       }
       pick(plugin, widget.widget);
     });
-    b.draggable = true;
-    b.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', id);
-      e.dataTransfer.effectAllowed = 'copy';
-    });
-    b.addEventListener('dragend', () => {
-      clearDropMarker();
-      state.dropTarget = null;
+    b.addEventListener('pointerdown', (e) => {
+      startWidgetDrag(e, b, plugin, widget.widget, id);
     });
     return b;
   }
@@ -1793,30 +1850,6 @@
     setTimeout(hideDragTip, 900);
   }
 
-  // boardDragOver previews the drop pane or half of a palette widget.
-  function boardDragOver(e) {
-    if (rowsPage()) return;
-    e.preventDefault();
-    const drop = dropTargetOnBoard(e);
-    state.dropTarget = drop;
-    if (drop) showImageDropMarker(drop);
-    else clearDropMarker();
-  }
-
-  // boardDrop inserts a widget dragged from the palette on the pane under the
-  // pointer: the center replaces, an edge splits (ADR 0261).
-  function boardDrop(e) {
-    if (rowsPage()) return;
-    e.preventDefault();
-    const id = e.dataTransfer.getData('text/plain');
-    const [plugin, widget] = id.split('/');
-    if (!plugin || !widget) return;
-    const drop = dropTargetOnBoard(e) || state.dropTarget;
-    clearDropMarker();
-    state.dropTarget = null;
-    if (drop) insertWidgetAt(drop, plugin, widget);
-  }
-
   // ---- board ----
 
   // boardClasses keeps the board's state classes together: a text display draws
@@ -2298,24 +2331,85 @@
   }
 
   function renderInspector() {
+    renderWidgetInspector();
+    renderLayoutCard();
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // iconButton builds an icon-only card action with its label as tooltip and
+  // accessible name.
+  function iconButton(icon, label, onclick, opts) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-button' + (opts && opts.danger ? ' danger' : '');
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    if (opts && opts.pressed !== undefined) b.setAttribute('aria-pressed', opts.pressed ? 'true' : 'false');
+    if (opts && opts.dataset) {
+      for (const [key, value] of Object.entries(opts.dataset)) b.dataset[key] = value;
+    }
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#i-' + icon);
+    svg.appendChild(use);
+    b.appendChild(svg);
+    b.addEventListener('click', onclick);
+    return b;
+  }
+
+  // panelHead builds a card header with its actions aligned to the top right.
+  function panelHead(title, actions) {
+    const head = document.createElement('div');
+    head.className = 'panel-head';
+    const h = document.createElement('h3');
+    h.textContent = title;
+    head.appendChild(h);
+    if (actions && actions.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'panel-actions';
+      for (const action of actions) wrap.appendChild(action);
+      head.appendChild(wrap);
+    }
+    return head;
+  }
+
+  // fieldBox is a field whose control is a group of buttons, not an input.
+  function fieldBox(label, control) {
+    const l = document.createElement('div');
+    l.className = 'field';
+    const span = document.createElement('span');
+    span.textContent = label;
+    l.append(span, control);
+    return l;
+  }
+
+  function renderWidgetInspector() {
     const box = el('inspector');
     box.innerHTML = '';
-    const head = document.createElement('h3');
-    box.appendChild(head);
     if (rowsPage()) {
-      head.textContent = 'Cell';
+      const cell = state.template && state.template.cells && state.selected >= 0 ? state.template.cells[state.selected] : null;
+      box.appendChild(panelHead('Cell', cell ? [iconButton('trash', 'Delete cell', removeCell, { danger: true })] : []));
       renderTextInspector(box);
+      updateUndoButtons();
       updateSave();
       return;
     }
-    head.textContent = state.widgetsPage ? 'Widget' : 'Layout';
     const node = selectedNode();
+    const actions = [];
+    if (node && typeof node.widget === 'string') {
+      const label = state.selectedPath && state.selectedPath.length ? 'Delete widget' : 'Clear widget';
+      actions.push(iconButton('trash', label, removeSelectedLeaf, { danger: true }));
+    }
+    box.appendChild(panelHead('Widget', actions));
     if (!node) {
       const p = document.createElement('p');
       p.className = 'empty';
       p.textContent = state.widgetsPage
         ? 'Pick a widget from the palette to change its arguments.'
-        : 'Select a pane or a split line to change its layout. Drag a widget from the palette onto a pane to add it.';
+        : 'Select a pane to edit its widget arguments.';
       box.appendChild(p);
       updateUndoButtons();
       updateSave();
@@ -2324,14 +2418,24 @@
     if (typeof node.widget === 'string') {
       renderLeafInspector(box, node);
     } else {
-      renderSplitInspector(box, node);
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Select a pane to edit its widget.';
+      box.appendChild(p);
     }
     updateUndoButtons();
     updateSave();
   }
 
-  // renderLeafInspector edits the widget of one pane and offers the split
-  // actions of ADR 0261.
+  // layoutNodeLabel names the two sides of a split, so a nested split is
+  // visible in the layout card.
+  function layoutNodeLabel(node) {
+    if (!node) return 'empty';
+    if (typeof node.widget === 'string') return node.widget;
+    return 'nested ' + (node.split === 'column' ? 'column' : 'row') + ' split';
+  }
+
+  // renderLeafInspector edits the widget arguments of one pane.
   function renderLeafInspector(box, leaf) {
     const rect = leafPixelRect(state.selectedPath);
     const where = document.createElement('p');
@@ -2340,51 +2444,80 @@
     box.appendChild(where);
     const info = widgetInfo(leaf.widget.split('/')[0], leaf.widget.split('/')[1]);
     renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
-
-    if (!state.widgetsPage) {
-      const buttons = document.createElement('div');
-      buttons.className = 'row-buttons';
-      for (const [dir, label] of [['row', 'Split row'], ['column', 'Split column']]) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = label;
-        b.title = dir === 'row' ? 'Split this pane into a left and a right half' : 'Split this pane into a top and a bottom half';
-        b.addEventListener('click', () => splitSelectedLeaf(dir));
-        buttons.appendChild(b);
-      }
-      box.appendChild(buttons);
-    }
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'danger';
-    remove.textContent = state.widgetsPage ? 'Clear' : (state.selectedPath && state.selectedPath.length ? 'Delete widget' : 'Clear');
-    remove.addEventListener('click', removeSelectedLeaf);
-    box.appendChild(remove);
   }
 
-  // renderSplitInspector edits the orientation and ratio of one split with
-  // fields that validate exactly like the file parser (ADR 0261).
-  function renderSplitInspector(box, split) {
+  // renderLayoutCard edits the split tree around the selected node: split
+  // actions for a pane, and orientation and ratio for its parent split.
+  function renderLayoutCard() {
+    const box = el('layout-card');
+    if (!box) return;
+    box.innerHTML = '';
+    const node = selectedNode();
+    const actions = [];
+    if (node && typeof node.widget === 'string') {
+      actions.push(iconButton('split-row', 'Split row (side by side)', () => splitSelectedLeaf('row'),
+        { dataset: { action: 'split-row' } }));
+      actions.push(iconButton('split-column', 'Split column (stacked)', () => splitSelectedLeaf('column'),
+        { dataset: { action: 'split-column' } }));
+    }
+    box.appendChild(panelHead('Layout', actions));
+    if (!node) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Select a pane or a split line to change its layout.';
+      box.appendChild(p);
+      return;
+    }
+    let split = null;
+    let path = null;
+    if (typeof node.widget === 'string') {
+      if (state.selectedPath && state.selectedPath.length) {
+        path = state.selectedPath.slice(0, -1);
+        split = nodeAt(path);
+      }
+    } else {
+      split = node;
+      path = state.selectedPath.slice();
+    }
+    if (!split || !split.split) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = 'One pane fills the page. Split it into a row or a column with the buttons above.';
+      box.appendChild(p);
+      return;
+    }
+    renderSplitFields(box, split, path);
+  }
+
+  // renderSplitFields edits the orientation and ratio of one split with fields
+  // that validate exactly like the file parser (ADR 0261).
+  function renderSplitFields(box, split, path) {
     const where = document.createElement('p');
     where.className = 'muted';
     const updateWhere = () => { where.textContent = split.split + ' split · ' + ratioShares(split); };
     updateWhere();
     box.appendChild(where);
+    const pair = document.createElement('p');
+    pair.className = 'muted split-pair';
+    pair.textContent = 'first: ' + layoutNodeLabel(split.first) + ' · second: ' + layoutNodeLabel(split.second);
+    box.appendChild(pair);
 
-    let selected = split.split;
-    const type = document.createElement('select');
-    for (const value of ['row', 'column']) {
-      const option = document.createElement('option');
-      option.value = value;
-      option.textContent = value;
-      type.appendChild(option);
+    const type = document.createElement('div');
+    type.className = 'segmented';
+    type.setAttribute('role', 'group');
+    type.setAttribute('aria-label', 'Split direction');
+    for (const [value, icon, label] of [
+      ['row', 'split-row', 'row: side by side'],
+      ['column', 'split-column', 'column: top and bottom'],
+    ]) {
+      const b = iconButton(icon, label, () => {
+        setSplitType(path, value);
+        const next = box.querySelector('.segmented [data-split="' + value + '"]');
+        if (next) next.focus();
+      }, { pressed: split.split === value, dataset: { split: value } });
+      type.appendChild(b);
     }
-    type.value = selected;
-    type.addEventListener('change', () => {
-      setSplitType(state.selectedPath, type.value);
-    });
-    box.appendChild(field('Split', type));
+    box.appendChild(fieldBox('Split', type));
 
     const ratio = document.createElement('input');
     ratio.type = 'number';
@@ -2420,8 +2553,7 @@
       split.ratio = hundredths / 100;
       ratio.value = ratioText(split.ratio);
       updateWhere();
-      setStatus('unsaved changes', '');
-      changed('inspector');
+      changed('layout');
     };
     ratio.addEventListener('change', applyRatio);
     ratio.addEventListener('keydown', (e) => {
@@ -2500,12 +2632,6 @@
     where.textContent = ((c.text || '') !== '' ? 'text' : (c.value || 'no value')) + ' at ' + c.at[0] + ',' + c.at[1];
     box.appendChild(where);
     textCellFields(box, c);
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'danger';
-    remove.textContent = 'Delete cell';
-    remove.addEventListener('click', removeCell);
-    box.appendChild(remove);
   }
 
   // textCellFields edits one text box in the inspector panel.
@@ -3685,15 +3811,6 @@
     el('show-cells').checked = saved !== '0';
     on('show-cells', 'change', () => setCellsVisible(el('show-cells').checked));
   }
-  // The board takes every drop: a palette widget is placed on the pane under
-  // the pointer, at its center or an edge (ADR 0261).
-  on('board', 'dragover', boardDragOver);
-  on('board', 'drop', boardDrop);
-  on('board', 'dragleave', (e) => {
-    if (e.relatedTarget && el('board').contains(e.relatedTarget)) return;
-    clearDropMarker();
-    state.dropTarget = null;
-  });
   on('undo', 'click', undo);
   on('redo', 'click', redo);
   window.addEventListener('resize', () => applyBoardPreview());

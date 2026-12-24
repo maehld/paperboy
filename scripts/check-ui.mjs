@@ -265,7 +265,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><input id="show-cells" type="checkbox" checked>
-<div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="inspector"></section>`;
+<div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -310,11 +310,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.document.getElementById("board").getBoundingClientRect = rect;
   };
   const pointer = (window, type, x, y) => new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
-  const dropEvent = (window, type, x, y, id) => {
-    const e = new window.Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(e, "clientX", { value: x });
-    Object.defineProperty(e, "clientY", { value: y });
-    Object.defineProperty(e, "dataTransfer", { value: { getData: () => id || "" } });
+  const touchPointer = (window, type, x, y) => {
+    const e = pointer(window, type, x, y);
+    Object.defineProperty(e, "pointerType", { value: "touch" });
     return e;
   };
   const captureSave = (window) => {
@@ -376,8 +374,13 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.dispatchEvent(pointer(window, "pointerup", 400, 240));
     check(window.document.querySelector("#board .cell.pane .w").textContent === "demo/chart", "the pane click did not replace the widget");
     // Split row, the second half starts blank and receives a palette pick.
-    const splitBtn = Array.from(window.document.querySelectorAll("#inspector .row-buttons button")).find((b) => b.textContent === "Split row");
-    check(!!splitBtn, "the inspector offers no Split row button");
+    const splitBtn = window.document.querySelector('#layout-card [data-action="split-row"]');
+    check(!!splitBtn && splitBtn.classList.contains("icon-button") && splitBtn.getAttribute("aria-label") === "Split row (side by side)" && !!splitBtn.querySelector("svg use"),
+      "the layout card offers no icon-only Split row button");
+    const splitColumnBtn = window.document.querySelector('#layout-card [data-action="split-column"]');
+    check(!!splitColumnBtn && splitColumnBtn.title === "Split column (stacked)" && !!splitColumnBtn.querySelector("svg use"),
+      "the layout card offers no icon-only Split column button");
+    check(!window.document.querySelector("#inspector [data-action]"), "the widget card still holds the split actions");
     splitBtn.click();
     mockBoard(window);
     check(window.document.querySelectorAll("#board .cell.pane").length === 2, "Split row did not create two panes");
@@ -398,7 +401,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
-  // Palette drag and drop on an edge splits; the center replaces.
+  // Pointer drag from the palette onto an edge splits; the center replaces.
+  // On touch the drag starts on the thumbnail, not on the label.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
@@ -406,28 +410,31 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     const board = window.document.getElementById("board");
     const dragButton = entry(window, "chart");
-    check(dragButton.draggable === true, "a palette widget is not draggable");
-    const dragStart = new window.Event("dragstart", { bubbles: true, cancelable: true });
-    const store = {};
-    Object.defineProperty(dragStart, "dataTransfer", { value: {
-      setData: (kind, value) => { store[kind] = value; },
-      effectAllowed: "",
-    } });
-    dragButton.dispatchEvent(dragStart);
-    check(store["text/plain"] === "demo/chart", "dragstart did not put the widget in the data transfer: " + JSON.stringify(store));
-    board.dispatchEvent(dropEvent(window, "dragover", 40, 240, "demo/chart"));
-    check(!!window.document.querySelector(".drop-marker.pane-drop"), "the edge drop has no preview marker");
-    board.dispatchEvent(dropEvent(window, "drop", 40, 240, "demo/chart"));
+    check(dragButton.draggable !== true, "a palette widget still uses HTML drag and drop");
+    // Touch from the label does not start a drag.
+    dragButton.dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
+    check(!window.document.querySelector(".drop-marker.pane-drop"), "a touch drag from the label started");
+    window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
+    // Touch from the thumbnail drags the widget.
+    dragButton.querySelector(".thumb").dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
+    check(!!window.document.querySelector(".drop-marker.pane-drop"), "the edge drag has no preview marker");
+    window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
     mockBoard(window);
     check(window.document.querySelectorAll("#board .cell.pane").length === 2, "an edge drop did not split the pane");
     check(!!window.document.querySelector("#board .divider.vertical"), "a left edge drop did not make a row split");
     const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
     check(names[0] === "demo/chart" && names[1] === "demo/clock", "the new widget is not in the dropped half: " + names.join(","));
     // Drop on the center of the first pane replaces it.
-    board.dispatchEvent(dropEvent(window, "drop", 200, 240, "extra/gauge"));
+    const clock = entry(window, "clock");
+    clock.dispatchEvent(pointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(pointer(window, "pointermove", 200, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 200, 240));
     mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "a center drop split the pane");
     const names2 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
-    check(names2[0] === "extra/gauge" && names2[1] === "demo/clock", "a center drop did not replace the pane widget: " + names2.join(","));
+    check(names2[0] === "demo/clock" && names2[1] === "demo/clock", "a center drop did not replace the pane widget: " + names2.join(","));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -484,10 +491,12 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     divider = window.document.querySelector("#board .divider");
     check(divider.getAttribute("aria-valuenow") === "50", "double click did not reset the split to 50/50");
-    // Inspector ratio field: invalid leaves the model unchanged, valid updates.
-    const ratioInput = () => window.document.querySelector('#inspector input[aria-label="Ratio"]');
+    // Layout card ratio field: invalid leaves the model unchanged, valid updates.
+    const ratioInput = () => window.document.querySelector('#layout-card input[aria-label="Ratio"]');
     let ratio = ratioInput();
-    check(!!ratio, "the split inspector lacks the Ratio field");
+    check(!!ratio, "the layout card lacks the Ratio field");
+    check(window.document.getElementById("layout-card").textContent.includes("75 % / 25 %") === false,
+      "the layout card showed a stale ratio");
     ratio.value = "0.333";
     ratio.dispatchEvent(new window.Event("change"));
     const getSave = captureSave(window);
@@ -498,14 +507,30 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     ratio.value = "0.75";
     ratio.dispatchEvent(new window.Event("change"));
     check(ratio.value === "0.75" && window.document.getElementById("status").textContent === "unsaved changes", "a valid ratio did not apply");
-    check(window.document.getElementById("inspector").textContent.includes("75 % / 25 %"),
-      "the split heading did not follow the ratio field");
-    // Split type field switches the orientation.
-    const type = window.document.querySelector('#inspector select');
-    type.value = "column";
-    type.dispatchEvent(new window.Event("change"));
+    check(window.document.getElementById("layout-card").textContent.includes("75 % / 25 %"),
+      "the layout heading did not follow the ratio field");
+    // The split direction is an icon toggle, not a select.
+    const type = window.document.querySelector('#layout-card .segmented [data-split="row"]');
+    check(!!type && type.getAttribute("aria-pressed") === "true", "the layout card does not show the row split as active");
+    const column = window.document.querySelector('#layout-card .segmented [data-split="column"]');
+    check(!!column && !!column.querySelector("svg use"), "the split direction has no column icon");
+    column.click();
     mockBoard(window);
     check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
+    // Selecting a pane shows the parent split in the Layout card and keeps the
+    // Widget card for its arguments.
+    const firstPane = window.document.querySelector("#board .cell.pane");
+    firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 100, 240));
+    check(window.document.getElementById("layout-card").textContent.includes("first: demo/clock · second: demo/chart"),
+      "the layout card does not name the two sides of the split");
+    check(ratioInput().value === "0.75", "the layout card lost the parent ratio of the selected pane");
+    check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
+    // Click the divider again to continue with undo and redo.
+    divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 400, 240));
     // Undo two steps (type and ratio) and redo.
     window.document.getElementById("undo").click();
     window.document.getElementById("undo").click();

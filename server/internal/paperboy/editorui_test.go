@@ -690,8 +690,9 @@ func TestEditorPage(t *testing.T) {
 		// The preview type is the served one; the file is not a link there.
 		`data-serves="small"`,
 		`"rename":{"url":"/api/pages/solar/rename"}`,
-		`<script src="/ui/editor.js"></script>`, `<script src="/ui/args.js"></script>`, `id="board"`, `id="palette"`, `id="palette-filter"`, `id="inspector"`,
+		`<script src="/ui/editor.js"></script>`, `<script src="/ui/args.js"></script>`, `id="board"`, `id="palette"`, `id="palette-filter"`, `id="layout-card"`, `id="inspector"`,
 		`id="show-cells" checked`, `id="render-hint"`, `id="preview-error"`, `id="undo"`, `id="redo"`,
+		`class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo"`, `id="i-split-row"`, `id="i-split-column"`,
 		`id="show-status-bar"`, `id="status-bar-note"`,
 		// The panels list the files of the page and the file of every display
 		// type; one dialog creates a layout (ADR 0110).
@@ -941,8 +942,8 @@ func TestEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "normalizeLayout", "pushUndo", "startDividerDrag", "renderSplitInspector", "PUT", "pointerdown", "handle-xy", "firstWidget",
-		"renderTextInspector", "textCellFields(box, c)", "where.className = 'muted'", "placeTextAt", "startPaletteDrag"} {
+	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "normalizeLayout", "pushUndo", "startDividerDrag", "renderSplitFields", "PUT", "pointerdown", "handle-xy", "firstWidget",
+		"renderTextInspector", "textCellFields(box, c)", "where.className = 'muted'", "placeTextAt", "startPaletteDrag", "startWidgetDrag"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}
