@@ -38,8 +38,8 @@ aspect while the remaining widgets fill the rest.
    a new child at the chosen edge. Removing a child collapses a split with one
    child left. Selecting a split shows its direction and one sizing row per
    child: fill weight, base pixels or aspect, and its share. Selecting a pane
-   edits its parent split direction and its own sizing row directly, with a
-   link to the whole split. Text pages keep their character grid.
+   edits its own sizing row directly, with a link to the whole split. Text
+   pages keep their character grid.
 5. **One page serves every display type of its kind.** A page name is one file,
    one kind and one layout. The `variants` key is rejected with a hint. Plans
    and devices stay display-type agnostic; text and image pages are separate

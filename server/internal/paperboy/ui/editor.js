@@ -2703,22 +2703,26 @@
       box.appendChild(where);
     }
 
-    const type = document.createElement('div');
-    type.className = 'segmented';
-    type.setAttribute('role', 'group');
-    type.setAttribute('aria-label', 'Split direction');
-    for (const [value, icon, label] of [
-      ['row', 'split-row', 'row: side by side'],
-      ['column', 'split-column', 'column: top and bottom'],
-    ]) {
-      const b = iconButton(icon, label, () => {
-        setSplitType(path, value);
-        const next = box.querySelector('.segmented [data-split="' + value + '"]');
-        if (next) next.focus();
-      }, { pressed: split.split === value, dataset: { split: value } });
-      type.appendChild(b);
+    // A selected pane already carries the split actions in the card header;
+    // only a selected split shows its direction toggle here.
+    if (typeof ownIndex !== 'number') {
+      const type = document.createElement('div');
+      type.className = 'segmented';
+      type.setAttribute('role', 'group');
+      type.setAttribute('aria-label', 'Split direction');
+      for (const [value, icon, label] of [
+        ['row', 'split-row', 'row: side by side'],
+        ['column', 'split-column', 'column: top and bottom'],
+      ]) {
+        const b = iconButton(icon, label, () => {
+          setSplitType(path, value);
+          const next = box.querySelector('.segmented [data-split="' + value + '"]');
+          if (next) next.focus();
+        }, { pressed: split.split === value, dataset: { split: value } });
+        type.appendChild(b);
+      }
+      box.appendChild(fieldBox('Split', type));
     }
-    box.appendChild(fieldBox('Split', type));
 
     const list = document.createElement('div');
     list.className = 'weights';

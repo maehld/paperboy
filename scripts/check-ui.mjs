@@ -569,8 +569,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
     check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
       "the selected pane does not directly edit its own sizing row");
-    check(!!window.document.querySelector('#layout-card .segmented [data-split="column"]'),
-      "the selected pane lacks the parent split direction");
+    check(!window.document.querySelector('#layout-card .segmented'),
+      "the selected pane duplicates the split direction buttons");
     check(!!window.document.querySelector('#layout-card .link-button'),
       "the selected pane lacks the Edit all panes action");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
