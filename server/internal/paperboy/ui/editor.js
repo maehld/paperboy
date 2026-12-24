@@ -2883,7 +2883,7 @@
       row.className = 'weight-row' + (i === ownIndex ? ' own' : '');
       const name = document.createElement('span');
       name.className = 'weight-name';
-      name.textContent = (i + 1) + '. ' + layoutNodeLabel(child);
+      name.textContent = layoutNodeLabel(child);
       const mode = document.createElement('select');
       mode.className = 'child-mode';
       mode.setAttribute('aria-label', 'Sizing ' + (i + 1));
