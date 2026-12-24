@@ -123,12 +123,14 @@ The history needs an evcc with the energy database (the *Energie* page in evcc's
 ```yaml
 layout:
   split: row
-  ratio: 0.33
-  first: { widget: evcc/history, args: { source: pv } }
-  second:
-    split: row
-    ratio: 0.5
-    first: { widget: evcc/history, args: { source: battery, metric: return } }
-    second: { widget: evcc/history, args: { source: loadpoint, index: 0 } }
+  children:
+    - weight: 0.33
+      widget: evcc/history
+      args: { source: pv }
+    - weight: 0.67
+      split: row
+      children:
+        - { widget: evcc/history, args: { source: battery, metric: return } }
+        - { widget: evcc/history, args: { source: loadpoint, index: 0 } }
 ```
 

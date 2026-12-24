@@ -19,9 +19,9 @@ title: Solar
 kind: image
 layout:
   split: column
-  ratio: 0.5
-  first: { widget: paperboy/text, args: {text: x} }
-  second: { widget: paperboy/text, args: { text: "4,2 kW" } }
+  children:
+    - { widget: paperboy/text, args: {text: x} }
+    - { widget: paperboy/text, args: { text: "4,2 kW" } }
 `
 
 func writePage(t *testing.T, s *Server, name, display, yaml string) {

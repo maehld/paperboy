@@ -1,15 +1,16 @@
 title: Wetter
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.38
-  first:
-    widget: weather/current
-  second:
-    split: column
-    ratio: 0.4
-    first:
-      widget: weather/days
-    second:
-      widget: weather/hours
+  children:
+  - widget: weather/current
+    weight: 0.38
+  - split: column
+    children:
+    - widget: weather/days
+      weight: 0.4
+    - widget: weather/hours
+      weight: 0.6
+    weight: 0.62

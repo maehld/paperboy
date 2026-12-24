@@ -11,7 +11,6 @@
   const state = {
     name: start.name,
     isNew: !!start.new,
-    pages: start.pages || [], // page variants that use the type, for the delete warning
     devices: start.devices || [], // devices that use the type
     display: empty('image'),
     hash: '',
@@ -641,8 +640,8 @@
     show();
   }
 
-  // rename moves only the display type file; the page variants and devices that
-  // use the name keep it, and the confirmation names them (ADR 0079).
+  // rename moves only the display type file; devices that use the name keep
+  // it, and the confirmation names them (ADR 0079).
   async function rename() {
     if (state.isNew || !state.rename) return;
     if (state.dirty && !(await pbAsk.confirm({
@@ -685,14 +684,13 @@
     location.href = '/ui/display-types/' + encodeURIComponent(name);
   }
 
-  // remove deletes the file after naming the pages and devices that reference
-  // the type; the server refuses one that changed since it was read (ADR 0073).
+  // remove deletes the file after naming the devices that reference the type;
+  // the server refuses one that changed since it was read (ADR 0073).
   async function remove() {
     if (state.isNew) return;
     const refs = [];
-    if (state.pages.length) refs.push('page variants: ' + state.pages.join(', '));
     if (state.devices.length) refs.push('devices: ' + state.devices.join(', '));
-    const text = (refs.length ? 'Also uses it → ' + refs.join('; ') + '.' : 'No page variant or device uses this display type.') +
+    const text = (refs.length ? 'Also uses it → ' + refs.join('; ') + '.' : 'No device uses this display type.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
       '\n\nA copy stays under state/history/.';
     if (!(await pbAsk.confirm({ title: 'Delete displays/' + state.name + '.yaml?', text: text, ok: 'Delete', danger: true }))) return;

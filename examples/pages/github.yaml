@@ -1,33 +1,37 @@
-# The state of one repository: counts and the newest commit in its header,
-# then issues, pull requests, workflow runs and commits. Requires the github
-# plugin and a repository named paperboy (docs/plugins/github.md).
 title: GitHub
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.63
-  first:
-    split: column
-    ratio: 0.4
-    first:
-      widget: github/repo
-      args: {repo: paperboy}
-    second:
-      split: row
-      ratio: 0.5
-      first:
-        widget: github/issues
-        args: {limit: 6, repo: paperboy}
-      second:
-        widget: github/pulls
-        args: {limit: 6, repo: paperboy}
-  second:
-    split: row
-    ratio: 0.5
-    first:
-      widget: github/runs
-      args: {limit: 3, repo: paperboy}
-    second:
-      widget: github/commits
-      args: {limit: 3, repo: paperboy}
+  children:
+  - split: column
+    children:
+    - widget: github/repo
+      args:
+        repo: paperboy
+      weight: 0.4
+    - split: row
+      children:
+      - widget: github/issues
+        args:
+          limit: 6
+          repo: paperboy
+        weight: 0.5
+      - widget: github/pulls
+        args:
+          limit: 6
+          repo: paperboy
+        weight: 0.5
+  - split: row
+    children:
+    - widget: github/runs
+      args:
+        limit: 3
+        repo: paperboy
+      weight: 0.5
+    - widget: github/commits
+      args:
+        limit: 3
+        repo: paperboy
+      weight: 0.5

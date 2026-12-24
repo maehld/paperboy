@@ -340,23 +340,15 @@ func TestQOIWithinReportsPagesThatDoNotFit(t *testing.T) {
 // TestNoticePageStaysSmall is the reported case: every widget of a page fails
 // and the page turns into nine hatched notice cells (ADR 0088).
 func TestNoticePageStaysSmall(t *testing.T) {
-	var node *page.LayoutNode
+	rows := make([]*page.LayoutNode, 0, 3)
 	for row := 0; row < 3; row++ {
-		var rowNode *page.LayoutNode
+		children := make([]*page.LayoutNode, 0, 3)
 		for col := 0; col < 3; col++ {
-			leaf := &page.LayoutNode{Widget: "weather/current"}
-			if rowNode == nil {
-				rowNode = leaf
-			} else {
-				rowNode = &page.LayoutNode{Split: page.SplitRow, First: rowNode, Second: leaf}
-			}
+			children = append(children, &page.LayoutNode{Widget: "weather/current"})
 		}
-		if node == nil {
-			node = rowNode
-		} else {
-			node = &page.LayoutNode{Split: page.SplitColumn, First: node, Second: rowNode}
-		}
+		rows = append(rows, &page.LayoutNode{Split: page.SplitRow, Children: children})
 	}
+	node := &page.LayoutNode{Split: page.SplitColumn, Children: rows}
 	tmpl := &page.Template{Kind: page.KindImage, Layout: node}
 	img, err := tmpl.RenderImage(page.Display{Width: 800, Height: 480, Levels: 4}, page.Context{
 		Now: time.Now(), Page: 1, Pages: 1,

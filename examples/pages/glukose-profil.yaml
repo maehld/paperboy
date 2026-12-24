@@ -1,19 +1,23 @@
-# The ambulatory glucose profile: the readings of the last days folded onto one
-# 24-hour chart, with the summary below it. Requires the dexcom plugin
-# (docs/plugins/dexcom.md) and several days of stored readings.
 title: Glukoseprofil
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.5
-  first:
-    widget: dexcom/agp
-  second:
-    split: column
-    ratio: 0.25
-    first:
-      widget: dexcom/ranges
-    second:
-      widget: dexcom/values
-      args: {values: [tight, cv, gmi, avg, in-band, count]}
+  children:
+  - widget: dexcom/agp
+    weight: 0.5
+  - split: column
+    children:
+    - widget: dexcom/ranges
+      weight: 0.25
+    - widget: dexcom/values
+      args:
+        values:
+        - tight
+        - cv
+        - gmi
+        - avg
+        - in-band
+        - count
+      weight: 0.75

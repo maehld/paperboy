@@ -1,8 +1,12 @@
-# Timetable: the week of one child as a table.
 title: Stundenplan
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   widget: timetable/week
-  args: {breaks: false, child: anna, days: 5, end: false, times: range}
+  args:
+    breaks: false
+    child: anna
+    days: 5
+    end: false
+    times: range

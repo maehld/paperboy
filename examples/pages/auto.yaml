@@ -1,20 +1,29 @@
-# The car: the vehicle overview, all values and charging plans. Requires the
-# myskoda plugin (docs/plugins/myskoda.md).
 title: Auto
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.63
-  first:
-    split: column
-    ratio: 0.4
-    first:
-      widget: myskoda/car
-      args: {image: true, plate: true}
-    second:
-      widget: myskoda/values
-      args: {title: Auto, values: [battery-soc, battery-range, charge-state, charge-power, charge-remaining, charge-finish, charge-next, charge-target]}
-  second:
-    widget: myskoda/profiles
+  children:
+  - split: column
+    children:
+    - widget: myskoda/car
+      args:
+        image: true
+        plate: true
+      weight: 0.4
+    - widget: myskoda/values
+      args:
+        title: Auto
+        values:
+        - battery-soc
+        - battery-range
+        - charge-state
+        - charge-power
+        - charge-remaining
+        - charge-finish
+        - charge-next
+        - charge-target
+      weight: 0.6
+  - widget: myskoda/profiles
+    weight: 0.37

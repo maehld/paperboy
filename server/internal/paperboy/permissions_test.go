@@ -97,7 +97,7 @@ func TestPluginEditorFileModes(t *testing.T) {
 
 func TestPageEditorFileModes(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithVariant)
+	writePage(t, s, "solar", "", pageWithLayout)
 	pagePath := filepath.Join(s.config().Pages, "solar.yaml")
 	if err := os.Chmod(pagePath, 0o600); err != nil {
 		t.Fatal(err)

@@ -394,8 +394,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     await sleep(20);
     const saved = getSave();
     check(saved && saved.template.layout && saved.template.layout.split === "row", "the saved layout is not a row split");
-    check(saved.template.layout.ratio === 0.5 && saved.template.layout.first.widget === "demo/chart" && saved.template.layout.second.widget === "demo/clock",
-      "the saved split tree is wrong: " + JSON.stringify(saved && saved.template.layout));
+    const savedChildren = (saved.template.layout.children || []).map((c) => c.widget).join(",");
+    check(savedChildren === "demo/chart,demo/clock", "the saved split tree is wrong: " + JSON.stringify(saved && saved.template.layout));
     check(!("grid" in saved.template) && !("cells" in saved.template), "the saved image page still carries grid or cells");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
@@ -442,9 +442,11 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   // Dragging a placed pane onto another swaps the two widgets.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-      split: "row", ratio: 0.5,
-      first: { widget: "demo/clock", args: { marks: true } },
-      second: { widget: "demo/chart", args: {} },
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
     } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
@@ -464,9 +466,11 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   // split type field, undo and redo.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-      split: "row", ratio: 0.4,
-      first: { widget: "demo/clock", args: {} },
-      second: { widget: "demo/chart", args: {} },
+      split: "row",
+      children: [
+        { weight: 0.4, widget: "demo/clock", args: {} },
+        { weight: 0.6, widget: "demo/chart", args: {} },
+      ],
     } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
@@ -491,24 +495,28 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     divider = window.document.querySelector("#board .divider");
     check(divider.getAttribute("aria-valuenow") === "50", "double click did not reset the split to 50/50");
-    // Layout card ratio field: invalid leaves the model unchanged, valid updates.
-    const ratioInput = () => window.document.querySelector('#layout-card input[aria-label="Ratio"]');
-    let ratio = ratioInput();
-    check(!!ratio, "the layout card lacks the Ratio field");
-    check(window.document.getElementById("layout-card").textContent.includes("75 % / 25 %") === false,
-      "the layout card showed a stale ratio");
-    ratio.value = "0.333";
-    ratio.dispatchEvent(new window.Event("change"));
+    // Layout card weight fields: invalid leaves the model unchanged, valid updates.
+    const weightInput = (n) => window.document.querySelector('#layout-card input[aria-label="Weight ' + n + '"]');
+    const layoutCard = window.document.getElementById("layout-card");
+    let w1 = weightInput(1);
+    check(!!w1 && w1.value === "0.5" && weightInput(2).value === "0.5", "the layout card lacks the weight fields");
+    w1.value = "0";
+    w1.dispatchEvent(new window.Event("change"));
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
-    check(getSave() && getSave().template.layout.ratio === 0.5, "an invalid ratio changed the model");
-    ratio = ratioInput();
-    ratio.value = "0.75";
-    ratio.dispatchEvent(new window.Event("change"));
-    check(ratio.value === "0.75" && window.document.getElementById("status").textContent === "unsaved changes", "a valid ratio did not apply");
-    check(window.document.getElementById("layout-card").textContent.includes("75 % / 25 %"),
-      "the layout heading did not follow the ratio field");
+    const savedAfterBad = getSave();
+    check(savedAfterBad && savedAfterBad.template.layout.children[0].weight === 0.5 &&
+      savedAfterBad.template.layout.children[1].weight === 0.5, "an invalid weight changed the model");
+    w1 = weightInput(1);
+    w1.value = "0.75";
+    w1.dispatchEvent(new window.Event("change"));
+    let w2 = weightInput(2);
+    w2.value = "0.25";
+    w2.dispatchEvent(new window.Event("change"));
+    check(window.document.getElementById("status").textContent === "unsaved changes", "a valid weight did not apply");
+    check(Array.from(layoutCard.querySelectorAll(".weight-share")).map((n) => n.textContent).join(",") === "75 %,25 %",
+      "the weight shares did not follow the fields");
     // The split direction is an icon toggle, not a select.
     const type = window.document.querySelector('#layout-card .segmented [data-split="row"]');
     check(!!type && type.getAttribute("aria-pressed") === "true", "the layout card does not show the row split as active");
@@ -518,15 +526,14 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
     // Selecting a pane shows the split actions and a summary of its parent
-    // split; the direction toggle and ratio belong to the selected split line.
+    // split; the direction toggle and weights belong to the selected split line.
     const firstPane = window.document.querySelector("#board .cell.pane");
     firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointerup", 100, 240));
-    const layoutCard = window.document.getElementById("layout-card");
-    check(layoutCard.textContent.includes("first: demo/clock · second: demo/chart"),
-      "the layout card does not name the two sides of the split");
-    check(layoutCard.textContent.includes("column split · 75 % / 25 %"), "the layout card lost the parent split of the selected pane");
-    check(!window.document.querySelector('#layout-card input[aria-label="Ratio"]') && !window.document.querySelector("#layout-card .segmented"),
+    check(layoutCard.textContent.includes("demo/clock · demo/chart"),
+      "the layout card does not name the children of the split");
+    check(layoutCard.textContent.includes("column split · 2 panes"), "the layout card lost the parent split of the selected pane");
+    check(!window.document.querySelector('#layout-card input[aria-label="Weight 1"]') && !window.document.querySelector("#layout-card .segmented"),
       "the selected pane shows the split fields a second time");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
@@ -534,14 +541,45 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     divider = window.document.querySelector("#board .divider");
     divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
     window.dispatchEvent(pointer(window, "pointerup", 400, 240));
-    // Undo two steps (type and ratio) and redo.
-    window.document.getElementById("undo").click();
+    // Undo the orientation and redo it.
     window.document.getElementById("undo").click();
     mockBoard(window);
     divider = window.document.querySelector("#board .divider");
-    check(divider && divider.getAttribute("aria-valuenow") === "50" && divider.classList.contains("vertical"), "undo did not restore the split");
+    check(divider && divider.getAttribute("aria-valuetext") === "75 % / 25 %" && divider.classList.contains("vertical"), "undo did not restore the split");
     window.document.getElementById("redo").click();
     check(window.document.getElementById("status").textContent === "unsaved changes", "redo did not mark the page dirty");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // N-ary rows: a second split row on a child of a row adds a sibling instead
+  // of nesting, and Show on hides a widget for a display type.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    window.document.querySelector('#layout-card [data-action="split-row"]').click();
+    mockBoard(window);
+    window.document.querySelector('#layout-card [data-action="split-row"]').click();
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 3, "a row split did not add a third sibling");
+    check(window.document.querySelectorAll("#board .divider.vertical").length === 2, "a row of three does not draw two dividers");
+    const layoutCard = window.document.getElementById("layout-card");
+    check(layoutCard.textContent.includes("row split · 3 panes") && layoutCard.textContent.includes("demo/clock · paperboy/blank · paperboy/blank"),
+      "the layout card does not name the three children");
+    const show = Array.from(window.document.querySelectorAll("#inspector label.check"))
+      .find((label) => label.textContent.includes("e1001"));
+    check(!!show && show.querySelector("input").checked, "the widget card offers no Show on switch");
+    show.querySelector("input").checked = false;
+    show.querySelector("input").dispatchEvent(new window.Event("change"));
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3 &&
+      saved.template.layout.children[2].hide && saved.template.layout.children[2].hide[0] === "e1001",
+      "the n-ary row or hide list was not saved: " + JSON.stringify(saved && saved.template.layout));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -615,9 +653,11 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   // Copy and paste move a pane widget; a text page keeps its own boxes.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-      split: "row", ratio: 0.5,
-      first: { widget: "demo/clock", args: { marks: true } },
-      second: { widget: "demo/chart", args: {} },
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
     } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
@@ -701,17 +741,6 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     await sleep(20);
     saved = getSave();
     check(saved && saved.template.style.divider === true, "divider: true does not save");
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-
-  // A variant shows the inherited title read-only.
-  {
-    const page = { file: "lcd", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
-      { ...start, file: "lcd", page_title: "Solar" }, { page });
-    const title = window.document.getElementById("title");
-    check(title.value === "Solar" && title.readOnly, "a variant does not show the inherited title read-only");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

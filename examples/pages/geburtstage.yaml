@@ -1,15 +1,17 @@
-# The next birthdays with the age from the birthday calendar
-# (`birthday_calendars` in paperboy.yaml), next to the next few days with the
-# age in the agenda.
 title: Geburtstage
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: row
-  ratio: 0.67
-  first:
-    widget: calendar/birthdays
-  second:
-    widget: calendar/agenda
-    args: {age: true, calendars: [Privat], days: 3, empty: false}
+  children:
+  - widget: calendar/birthdays
+    weight: 0.67
+  - widget: calendar/agenda
+    args:
+      age: true
+      calendars:
+      - Privat
+      days: 3
+      empty: false
+    weight: 0.33

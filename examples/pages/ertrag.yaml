@@ -1,20 +1,23 @@
-# evcc energy history: PV yield, battery discharge and one loadpoint, each
-# with today, yesterday, the week, the month and the year.
 title: Erträge
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: row
-  ratio: 0.33
-  first:
-    widget: evcc/history
-    args: {source: pv}
-  second:
-    split: row
-    ratio: 0.5
-    first:
-      widget: evcc/history
-      args: {metric: return, source: battery}
-    second:
-      widget: evcc/history
-      args: {index: 0, source: loadpoint}
+  children:
+  - widget: evcc/history
+    args:
+      source: pv
+    weight: 0.33
+  - split: row
+    children:
+    - widget: evcc/history
+      args:
+        metric: return
+        source: battery
+      weight: 0.5
+    - widget: evcc/history
+      args:
+        index: 0
+        source: loadpoint
+      weight: 0.5

@@ -69,14 +69,14 @@ func (s *Server) parseWidgetQuery(cfg *Config, pluginName, widgetName string, q 
 			return wq, fmt.Errorf("width and height must be within the display (%dx%d)", p.Width, p.Height)
 		}
 	}
-	d := s.display(cfg, p)
+	d := s.display(cfg, wq.profile, p)
 	wq.req = page.WidgetRequest{Plugin: pluginName, Widget: widgetName, Args: widgetArgs(q), Layout: page.LayoutFor(d, w, h)}
 	return wq, nil
 }
 
 // fetchWidget asks the plugin for one widget, like a page with one cell.
 func (s *Server) fetchWidget(ctx context.Context, cfg *Config, wq widgetQuery) page.Result {
-	d := s.display(cfg, wq.p)
+	d := s.display(cfg, wq.profile, wq.p)
 	levels := d.Levels
 	if levels < 2 {
 		levels = 2

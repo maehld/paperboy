@@ -18,7 +18,7 @@ func TestPluginDemandOnlyCandidatePages(t *testing.T) {
 	s, now := testServer(t)
 	cfg := s.config()
 	cfg.Devices[0].Plan = "plan"
-	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: paperboy/blank }\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  children:\n    - { widget: weather/current }\n    - { widget: paperboy/blank }\n")
 	writePage(t, s, "zwei", "", "kind: image\nlayout: {widget: rss/feed}\n")
 	writePage(t, s, "alarm", "", "kind: image\nlayout: {widget: armory/character}\n")
 	writePlan(t, s, "plan", `pages: [eins, zwei, {page: alarm, visible: never}]
@@ -65,7 +65,7 @@ func warmKeyFor(t *testing.T, s *Server, name string, pos pagePosition) string {
 		t.Fatal(err)
 	}
 	prof := cfg.Profiles[d.Profile]
-	display := s.displayFor(cfg, prof, d)
+	display := s.displayFor(cfg, d.Profile, prof, d)
 	pctx := page.Context{Page: pos.index + 1, Pages: pos.count}
 	return warmPageKey(cfg, d.Profile, name, tmpl.PageInfo(display, pctx), nil)
 }
@@ -219,7 +219,7 @@ triggers:
 // (issue #852).
 func TestWarmDemandDropsRemovedCells(t *testing.T) {
 	s, now := planServer(t, "pages: [eins]\nrefresh: 10m\n")
-	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: rss/feed }\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  children:\n    - { widget: weather/current }\n    - { widget: rss/feed }\n")
 	planDevice(t, s)
 	key := s.config().Devices[0].stateKey()
 	s.mu.Lock()
@@ -233,7 +233,7 @@ func TestWarmDemandDropsRemovedCells(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("warm cells before the edit: %v", before)
 	}
-	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  ratio: 0.5\n  first: { widget: weather/current }\n  second: { widget: paperboy/blank }\n")
+	writePage(t, s, "eins", "", "kind: image\nlayout:\n  split: row\n  children:\n    - { widget: weather/current }\n    - { widget: paperboy/blank }\n")
 	s.warmCache(context.Background())
 	after := s.warmPageCells()[pageKey]
 	if len(after) != 1 {

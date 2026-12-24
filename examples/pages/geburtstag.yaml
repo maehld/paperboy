@@ -1,8 +1,9 @@
-# A full-screen birthday banner: a large emoji above the greeting. The page
-# hides the status bar so the banner fills the panel (ADR 0227).
 title: Geburtstag
 kind: image
 status_bar: false
 layout:
   widget: paperboy/banner
-  args: {emoji: "\U0001F382", subtitle: Anna, title: Happy Birthday}
+  args:
+    emoji: 🎂
+    subtitle: Anna
+    title: Happy Birthday

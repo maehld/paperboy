@@ -1,26 +1,34 @@
-# Countdowns: the days to a date. The two at the top repeat every year, the
-# lower ones are fixed dates, the last with a time and a progress bar.
 title: Countdown
 kind: image
-variants: {lcd2004: lcd2004}
 layout:
   split: column
-  ratio: 0.5
-  first:
-    split: row
-    ratio: 0.5
-    first:
-      widget: countdown/countdown
-      args: {date: 12-24, label: Weihnachten, since: 01-01, style: marks}
-    second:
-      widget: countdown/countdown
-      args: {date: 12-31, label: Silvester, since: 01-01, style: ring}
-  second:
-    split: column
-    ratio: 0.25
-    first:
-      widget: countdown/countdown
-      args: {date: "2027-06-19", label: Sommerurlaub}
-    second:
-      widget: countdown/countdown
-      args: {date: '2027-07-10T08:00', label: Ferien, since: '2026-12-21T08:00'}
+  children:
+  - split: row
+    children:
+    - widget: countdown/countdown
+      args:
+        date: 12-24
+        label: Weihnachten
+        since: 01-01
+        style: marks
+      weight: 0.5
+    - widget: countdown/countdown
+      args:
+        date: 12-31
+        label: Silvester
+        since: 01-01
+        style: ring
+      weight: 0.5
+  - split: column
+    children:
+    - widget: countdown/countdown
+      args:
+        date: '2027-06-19'
+        label: Sommerurlaub
+      weight: 0.25
+    - widget: countdown/countdown
+      args:
+        date: 2027-07-10T08:00
+        label: Ferien
+        since: 2026-12-21T08:00
+      weight: 0.75

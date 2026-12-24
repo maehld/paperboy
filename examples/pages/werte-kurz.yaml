@@ -1,15 +1,25 @@
-# Two values cells, weather above and evcc below. A
-# wide cell draws tiles, so four values fill two columns. The title names the
-# source; without it the cell has no header.
 title: Werte
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.5
-  first:
-    widget: weather/values
-    args: {title: Wetter, values: [temperature, condition, humidity, precipitation-probability]}
-  second:
-    widget: evcc/values
-    args: {title: Energie, values: [pv, home, grid, battery]}
+  children:
+  - widget: weather/values
+    args:
+      title: Wetter
+      values:
+      - temperature
+      - condition
+      - humidity
+      - precipitation-probability
+    weight: 0.5
+  - widget: evcc/values
+    args:
+      title: Energie
+      values:
+      - pv
+      - home
+      - grid
+      - battery
+    weight: 0.5

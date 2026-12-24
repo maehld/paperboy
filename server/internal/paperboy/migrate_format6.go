@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,29 +16,20 @@ import (
 	"github.com/maehld/paperboy/server/internal/page"
 )
 
-// Format 6 replaces the image page grid with a split tree (ADR 0261). The
-// conversion works on yaml.Node, so comments and ${VAR} survive. A grid tiling
-// converts when a full cut separates its cells recursively; empty grid cells
-// become paperboy/blank leaves. A non-slicing tiling cannot become a split
-// tree and stops the migration with the page names.
+// Format 6 replaces the image page grid with a split layout, removes variants
+// and puts the widgets of an image page into one row (ADR 0261, 0262). The
+// conversion works on yaml.Node, so comments and ${VAR} survive.
 
 const format5Version = 5
 
 // format6Conversion is the converted content of one config tree.
 type format6Conversion struct {
 	Files    map[string][]byte
+	Deletes  []string
 	Pages    []string
 	Displays []string
+	Variants int
 	Notes    []string
-}
-
-// migrationBlockedError lists the page files that cannot become split trees.
-type migrationBlockedError struct {
-	Pages []string
-}
-
-func (e *migrationBlockedError) Error() string {
-	return "non-slicing page layout; convert these pages by hand and run the migration again: " + strings.Join(e.Pages, ", ")
 }
 
 // convertFormat6Config converts the display type and page files of one config
@@ -49,13 +39,8 @@ func convertFormat6Config(configDir string) (*format6Conversion, error) {
 	if err := conv.addDisplays(filepath.Join(configDir, displaysDirName)); err != nil {
 		return nil, err
 	}
-	blocked, err := conv.addPages(filepath.Join(configDir, pagesDirName))
-	if err != nil {
+	if err := conv.addPages(filepath.Join(configDir, pagesDirName)); err != nil {
 		return nil, err
-	}
-	if len(blocked) > 0 {
-		sort.Strings(blocked)
-		return conv, &migrationBlockedError{Pages: blocked}
 	}
 	return conv, nil
 }
@@ -85,47 +70,133 @@ func (c *format6Conversion) addDisplays(dir string) error {
 	return nil
 }
 
-func (c *format6Conversion) addPages(dir string) ([]string, error) {
-	var blocked []string
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		key := filepath.ToSlash(filepath.Join(pagesDirName, rel))
-		out, changed, err := convertPageFormat6(data)
-		if err != nil {
-			var nonSlicing *nonSlicingError
-			if errors.As(err, &nonSlicing) {
-				blocked = append(blocked, filepath.ToSlash(filepath.Join(configDirName, key)))
-				return nil
-			}
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		if !changed {
-			return nil
-		}
-		c.Files[key] = out
-		c.Pages = append(c.Pages, filepath.ToSlash(filepath.Join(configDirName, key)))
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return blocked, nil
+func yamlScalar(s string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
+}
+
+// legacyPageParts splits a format 5 page file name into page name and variant
+// label. A name without a dot is a page file.
+func legacyPageParts(file string) (name, label string, variant, ok bool) {
+	base, found := strings.CutSuffix(file, ".yaml")
+	if !found {
+		return "", "", false, false
 	}
-	return blocked, err
+	name, label, hasLabel := strings.Cut(base, ".")
+	if !page.ValidName(name) || (hasLabel && !page.ValidName(label)) {
+		return "", "", false, false
+	}
+	return name, label, hasLabel, true
+}
+
+func variantPageName(used map[string]bool, name, label string) string {
+	base := name + "-" + label
+	if len(base) > 40 {
+		keep := 40 - 1 - len(label)
+		if keep < 1 {
+			keep = 1
+		}
+		if len(name) > keep {
+			base = name[:keep] + "-" + label
+		}
+	}
+	candidate := base
+	for n := 2; used[candidate]; n++ {
+		suffix := fmt.Sprintf("-%d", n)
+		trimmed := base
+		if len(trimmed)+len(suffix) > 40 {
+			trimmed = trimmed[:40-len(suffix)]
+		}
+		candidate = trimmed + suffix
+	}
+	used[candidate] = true
+	return candidate
+}
+
+func (c *format6Conversion) addPages(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	type item struct {
+		entry os.DirEntry
+		name  string
+		label string
+		page  string
+	}
+	var items []item
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name, label, variant, ok := legacyPageParts(e.Name())
+		if !ok {
+			continue
+		}
+		if !variant {
+			used[name] = true
+		}
+		items = append(items, item{entry: e, name: name, label: label, page: e.Name()})
+	}
+	_ = items
+	// Process page files before variants so standalone names are reserved first.
+	for _, variantPass := range []bool{false, true} {
+		for _, it := range items {
+			isVariant := it.label != ""
+			if isVariant != variantPass {
+				continue
+			}
+			path := filepath.Join(dir, it.entry.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			inherited := ""
+			target := it.page
+			if isVariant {
+				parent, err := os.ReadFile(filepath.Join(dir, it.name+".yaml"))
+				if err == nil {
+					inherited = legacyTitle(parent)
+				}
+				targetName := variantPageName(used, it.name, it.label)
+				target = targetName + ".yaml"
+			}
+			out, changed, err := convertPageFormat6(data, inherited)
+			if err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			oldKey := filepath.ToSlash(filepath.Join(pagesDirName, it.entry.Name()))
+			newKey := filepath.ToSlash(filepath.Join(pagesDirName, target))
+			if isVariant && newKey != oldKey {
+				c.Deletes = append(c.Deletes, oldKey)
+				c.Variants++
+			}
+			if !changed {
+				continue
+			}
+			c.Files[newKey] = out
+			c.Pages = append(c.Pages, filepath.ToSlash(filepath.Join(configDirName, newKey)))
+		}
+	}
+	sort.Strings(c.Deletes)
+	return nil
+}
+
+func legacyTitle(data []byte) string {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return ""
+	}
+	if node := mappingValue(doc.Content[0], "title"); node != nil {
+		var title string
+		if node.Decode(&title) == nil {
+			return title
+		}
+	}
+	return ""
 }
 
 // convertDisplayFormat6 removes the grid key of an image display type.
@@ -158,22 +229,15 @@ type legacyCell6 struct {
 
 type legacyPage6 struct {
 	Kind  string        `yaml:"kind"`
+	Title string        `yaml:"title"`
 	Grid  []int         `yaml:"grid"`
 	Cells []legacyCell6 `yaml:"cells"`
 }
 
-type pageCell6 struct {
-	x, y, w, h int
-	cell       legacyCell6
-}
-
-type nonSlicingError struct{}
-
-func (e *nonSlicingError) Error() string { return "grid layout has no full cut line" }
-
-// convertPageFormat6 converts one format 5 image page or variant to a split
-// tree. A text page stays byte for byte.
-func convertPageFormat6(data []byte) ([]byte, bool, error) {
+// convertPageFormat6 converts one format 5 page or variant: an image page
+// gets all its widgets in one row, variants lose their map and a variant file
+// takes the title of its parent page.
+func convertPageFormat6(data []byte, inheritedTitle string) ([]byte, bool, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, false, err
@@ -182,29 +246,59 @@ func convertPageFormat6(data []byte) ([]byte, bool, error) {
 		return data, false, nil
 	}
 	root := doc.Content[0]
-	var kind string
-	if node := mappingValue(root, "kind"); node != nil && !isNullNode(node) {
-		if err := node.Decode(&kind); err != nil {
-			return nil, false, fmt.Errorf("kind: %w", err)
-		}
+	changed := false
+	if removeMappingKey(root, "variants") {
+		changed = true
 	}
-	if kind != kindImage && kind != "" {
-		return data, false, nil
-	}
-	if mappingValue(root, "layout") != nil {
-		return data, false, nil
+	if inheritedTitle != "" && mappingValue(root, "title") == nil {
+		root.Content = append([]*yaml.Node{yamlScalar("title"), yamlScalar(inheritedTitle)}, root.Content...)
+		changed = true
 	}
 	var old legacyPage6
 	if err := yaml.Unmarshal(data, &old); err != nil {
 		return nil, false, err
 	}
-	cols, rows, cells, err := legacyGrid6(&old)
-	if err != nil {
-		return nil, false, err
+	if old.Kind == page.KindText {
+		if !changed {
+			return data, false, nil
+		}
+		out, err := marshalDocument(&doc)
+		return out, err == nil, err
 	}
-	layout, err := buildLayout6(cols, rows, cells)
-	if err != nil {
-		return nil, false, err
+	if mappingValue(root, "layout") != nil {
+		if !changed {
+			return data, false, nil
+		}
+		out, err := marshalDocument(&doc)
+		return out, err == nil, err
+	}
+	if len(old.Cells) == 0 {
+		return nil, false, errors.New("cells missing")
+	}
+	cells := append([]legacyCell6(nil), old.Cells...)
+	sort.SliceStable(cells, func(i, j int) bool {
+		yi, yj := 0, 0
+		xi, xj := 0, 0
+		if len(cells[i].At) > 1 {
+			xi, yi = cells[i].At[0], cells[i].At[1]
+		}
+		if len(cells[j].At) > 1 {
+			xj, yj = cells[j].At[0], cells[j].At[1]
+		}
+		if yi != yj {
+			return yi < yj
+		}
+		return xi < xj
+	})
+	leaves := make([]*page.LayoutNode, 0, len(cells))
+	for _, c := range cells {
+		leaves = append(leaves, &page.LayoutNode{Widget: c.Widget, Args: c.Args})
+	}
+	var layout *page.LayoutNode
+	if len(leaves) == 1 {
+		layout = leaves[0]
+	} else {
+		layout = &page.LayoutNode{Split: page.SplitRow, Children: leaves}
 	}
 	removeMappingKey(root, "grid")
 	removeMappingKey(root, "cells")
@@ -214,182 +308,6 @@ func convertPageFormat6(data []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return out, true, nil
-}
-
-func yamlScalar(s string) *yaml.Node {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
-}
-
-func legacyGrid6(old *legacyPage6) (int, int, []pageCell6, error) {
-	if len(old.Grid) != 2 || old.Grid[0] < 1 || old.Grid[1] < 1 || old.Grid[0] > 80 || old.Grid[1] > 80 {
-		return 0, 0, nil, fmt.Errorf("grid %v: expected [columns, rows] between 1 and 80", old.Grid)
-	}
-	cols, rows := old.Grid[0], old.Grid[1]
-	if len(old.Cells) == 0 {
-		return 0, 0, nil, errors.New("cells missing")
-	}
-	taken := make([]int, cols*rows)
-	cells := make([]pageCell6, len(old.Cells))
-	for i := range old.Cells {
-		c := &old.Cells[i]
-		at := []int{0, 0}
-		if len(c.At) > 0 {
-			at = c.At
-		}
-		span := []int{1, 1}
-		if len(c.Span) > 0 {
-			span = c.Span
-		}
-		if len(at) != 2 || len(span) != 2 || at[0] < 0 || at[1] < 0 || span[0] < 1 || span[1] < 1 ||
-			at[0]+span[0] > cols || at[1]+span[1] > rows {
-			return 0, 0, nil, fmt.Errorf("cell %d (%s): at %v span %v leaves the %dx%d grid", i+1, c.Widget, at, span, cols, rows)
-		}
-		for y := at[1]; y < at[1]+span[1]; y++ {
-			for x := at[0]; x < at[0]+span[0]; x++ {
-				if other := taken[y*cols+x]; other != 0 {
-					return 0, 0, nil, fmt.Errorf("cell %d (%s) overlaps cell %d at [%d, %d]", i+1, c.Widget, other, x, y)
-				}
-				taken[y*cols+x] = i + 1
-			}
-		}
-		cells[i] = pageCell6{x: at[0], y: at[1], w: span[0], h: span[1], cell: *c}
-	}
-	return cols, rows, cells, nil
-}
-
-type gridRect6 struct{ x0, y0, x1, y1 int }
-
-// buildLayout6 finds a slicing tree for the tiling. Before a cut, cells keep
-// their grid rectangles; empty grid cells are blank units.
-func buildLayout6(cols, rows int, cells []pageCell6) (*page.LayoutNode, error) {
-	owner := make([][]int, rows)
-	for y := range owner {
-		owner[y] = make([]int, cols)
-		for x := range owner[y] {
-			owner[y][x] = -1
-		}
-	}
-	for i, c := range cells {
-		for y := c.y; y < c.y+c.h; y++ {
-			for x := c.x; x < c.x+c.w; x++ {
-				owner[y][x] = i
-			}
-		}
-	}
-	memo := map[gridRect6]*page.LayoutNode{}
-	failed := map[gridRect6]bool{}
-	var build func(gridRect6) (*page.LayoutNode, bool)
-	build = func(r gridRect6) (*page.LayoutNode, bool) {
-		if n, ok := memo[r]; ok {
-			return n, true
-		}
-		if failed[r] {
-			return nil, false
-		}
-		first := owner[r.y0][r.x0]
-		same := true
-		for y := r.y0; y < r.y1 && same; y++ {
-			for x := r.x0; x < r.x1; x++ {
-				if owner[y][x] != first {
-					same = false
-					break
-				}
-			}
-		}
-		if same {
-			var n *page.LayoutNode
-			if first < 0 {
-				n = &page.LayoutNode{Widget: "paperboy/blank"}
-			} else {
-				c := cells[first].cell
-				n = &page.LayoutNode{Widget: c.Widget, Args: c.Args}
-			}
-			memo[r] = n
-			return n, true
-		}
-		type cut6 struct {
-			row     bool
-			pos     int
-			balance int
-		}
-		var cuts []cut6
-		w, h := r.x1-r.x0, r.y1-r.y0
-		for x := r.x0 + 1; x < r.x1; x++ {
-			valid := true
-			for y := r.y0; y < r.y1; y++ {
-				if owner[y][x-1] >= 0 && owner[y][x-1] == owner[y][x] {
-					valid = false
-					break
-				}
-			}
-			if valid {
-				cuts = append(cuts, cut6{row: true, pos: x, balance: absInt(2*(x-r.x0) - w)})
-			}
-		}
-		for y := r.y0 + 1; y < r.y1; y++ {
-			valid := true
-			for x := r.x0; x < r.x1; x++ {
-				if owner[y-1][x] >= 0 && owner[y-1][x] == owner[y][x] {
-					valid = false
-					break
-				}
-			}
-			if valid {
-				cuts = append(cuts, cut6{row: false, pos: y, balance: absInt(2*(y-r.y0) - h)})
-			}
-		}
-		sort.SliceStable(cuts, func(i, j int) bool { return cuts[i].balance < cuts[j].balance })
-		for _, cut := range cuts {
-			var a, b gridRect6
-			var size, firstSize int
-			if cut.row {
-				a = gridRect6{r.x0, r.y0, cut.pos, r.y1}
-				b = gridRect6{cut.pos, r.y0, r.x1, r.y1}
-				size, firstSize = w, cut.pos-r.x0
-			} else {
-				a = gridRect6{r.x0, r.y0, r.x1, cut.pos}
-				b = gridRect6{r.x0, cut.pos, r.x1, r.y1}
-				size, firstSize = h, cut.pos-r.y0
-			}
-			left, okLeft := build(a)
-			if !okLeft {
-				continue
-			}
-			right, okRight := build(b)
-			if !okRight {
-				continue
-			}
-			ratio := page.Ratio(int(math.Round(100 * float64(firstSize) / float64(size))))
-			if ratio < 1 {
-				ratio = 1
-			}
-			if ratio > 99 {
-				ratio = 99
-			}
-			node := &page.LayoutNode{Ratio: &ratio, First: left, Second: right}
-			if cut.row {
-				node.Split = page.SplitRow
-			} else {
-				node.Split = page.SplitColumn
-			}
-			memo[r] = node
-			return node, true
-		}
-		failed[r] = true
-		return nil, false
-	}
-	n, ok := build(gridRect6{0, 0, cols, rows})
-	if !ok {
-		return nil, &nonSlicingError{}
-	}
-	return n, nil
-}
-
-func absInt(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // format6ManifestFile reads and sets the manifest format to 6.
@@ -488,7 +406,8 @@ func snapshotFormat5(l Layout, dest string) error {
 func migrationFormat6SnapshotNote() string {
 	return `This is the format 5 configuration before the migration to format 6 (ADR 0261):
 the content of config/ with the manifest, display types, pages, plans, devices and plugin files.
-The migration removes grid from display types and converts image pages to split trees.
+The migration removes grid and variants from display types and pages, converts image pages
+to one row of widgets and turns variant files into separate pages.
 state/, bin/ and cache/ are not part of this copy.
 Rollback: stop Paperboy, remove config/, then copy the files of this directory
 back to config/.
@@ -497,7 +416,7 @@ back to config/.
 
 // notes names what the conversion did, so the CLI and the UI can explain it.
 func (c *format6Conversion) notes() []string {
-	return format6Notes(len(c.Displays), len(c.Pages))
+	return format6Notes(len(c.Displays), len(c.Pages), c.Variants)
 }
 
 // convertFormat6Stage converts a staged format 5 config tree to format 6 and
@@ -507,6 +426,14 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	conv, err := convertFormat6Config(stageLayout.Config)
 	if err != nil {
 		return conv, err
+	}
+	for _, key := range conv.Deletes {
+		if _, rewritten := conv.Files[key]; rewritten {
+			continue
+		}
+		if err := os.Remove(filepath.Join(stageLayout.Config, filepath.FromSlash(key))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	keys := make([]string, 0, len(conv.Files))
 	for key := range conv.Files {
@@ -532,13 +459,16 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	return conv, nil
 }
 
-func format6Notes(displays, pages int) []string {
+func format6Notes(displays, pages, variants int) []string {
 	var notes []string
 	if displays > 0 {
 		notes = append(notes, fmt.Sprintf("grid removed from %d display type(s)", displays))
 	}
 	if pages > 0 {
-		notes = append(notes, fmt.Sprintf("split tree created on %d image page file(s); empty grid cells became paperboy/blank", pages))
+		notes = append(notes, fmt.Sprintf("%d page file(s) converted; image widgets start in one row", pages))
+	}
+	if variants > 0 {
+		notes = append(notes, fmt.Sprintf("%d variant file(s) became separate pages; update plans that need them", variants))
 	}
 	return notes
 }

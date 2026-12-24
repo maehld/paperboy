@@ -17,9 +17,9 @@ triggers:
 	writePage(t, s, "seite", "", `kind: image
 layout:
   split: row
-  ratio: 0.5
-  first: { widget: weather/current }
-  second: { widget: paperboy/text, args: {text: x} }
+  children:
+    - { widget: weather/current }
+    - { widget: paperboy/text, args: {text: x} }
 `)
 }
 

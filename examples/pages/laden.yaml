@@ -1,17 +1,15 @@
-# Charging with evcc: energy flow, the charging point and the forecast.
 title: Laden
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.5
-  first:
-    split: row
-    ratio: 0.5
-    first:
-      widget: evcc/site
-    second:
-      widget: evcc/loadpoint
-  second:
-    widget: evcc/forecast
+  children:
+  - split: row
+    children:
+    - widget: evcc/site
+      weight: 0.5
+    - widget: evcc/loadpoint
+      weight: 0.5
+  - widget: evcc/forecast
+    weight: 0.5

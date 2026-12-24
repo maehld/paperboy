@@ -72,17 +72,17 @@ kind: image
 style: { divider: true }
 layout:
   split: column
-  ratio: 0.25
-  first: { widget: calendar/agenda }
-  second:
-    split: column
-    ratio: 0.5
-    first:
-      split: row
-      ratio: 0.5
-      first: { widget: weather/current }
-      second: { widget: energy/flow }
-    second: { widget: news/feed }
+  children:
+    - weight: 0.25
+      widget: calendar/agenda
+    - weight: 0.75
+      split: column
+      children:
+        - split: row
+          children:
+            - { widget: weather/current }
+            - { widget: energy/flow }
+        - { widget: news/feed }
 `
 
 func previewSource(t *testing.T, now time.Time, status *plugin.ServerStatus, stale bool) page.WidgetSource {

@@ -1,13 +1,19 @@
-# Timetable: today and tomorrow for both children, side by side.
 title: Stundenplan
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: row
-  ratio: 0.5
-  first:
-    widget: timetable/week
-    args: {child: anna, days: 2, start: today}
-  second:
-    widget: timetable/week
-    args: {child: ben, days: 2, start: today}
+  children:
+  - widget: timetable/week
+    args:
+      child: anna
+      days: 2
+      start: today
+    weight: 0.5
+  - widget: timetable/week
+    args:
+      child: ben
+      days: 2
+      start: today
+    weight: 0.5

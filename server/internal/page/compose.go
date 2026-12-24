@@ -18,11 +18,12 @@ import (
 // Display describes the panel a page is composed for. For a text display
 // Width and Height are columns and rows.
 type Display struct {
-	Width   int
-	Height  int
-	Levels  int    // gray tones of an image display: 2, 4 or 16 (0 = 2)
-	Text    bool   // character display
-	Charset string // text displays only
+	Width       int
+	Height      int
+	DisplayType string // configured display type name, for layout hide
+	Levels      int    // gray tones of an image display: 2, 4 or 16 (0 = 2)
+	Text        bool   // character display
+	Charset     string // text displays only
 	// TextScale multiplies the 16 px base text of the page (ADR 0208). The
 	// display type stores it as a percentage; zero means 1. ppi is not part
 	// of the rendering path.
@@ -368,32 +369,50 @@ func (t *Template) pageArea(d Display) image.Rectangle {
 	return image.Rect(0, top, d.Width, top+h)
 }
 
-// childRects divides a pane into the rectangles of a split's two children. The
-// first share is rounded from the parent, so nested splits accumulate no
-// rounding error (ADR 0261).
-func childRects(n *LayoutNode, r image.Rectangle) (image.Rectangle, image.Rectangle) {
-	ratio := DefaultRatio
-	if n.Ratio != nil {
-		ratio = *n.Ratio
+// childRects divides a pane into the rectangles of a split's children. Every
+// boundary is rounded from the parent rectangle, so nested splits accumulate
+// no rounding error (ADR 0261, 0262).
+func childRects(n *LayoutNode, r image.Rectangle) []image.Rectangle {
+	if n == nil || len(n.Children) == 0 {
+		return nil
 	}
-	if n.Split == SplitRow {
-		size := r.Dx()
-		first := int(math.Round(float64(size) * float64(ratio) / 100))
-		first = min(max(first, 0), size)
-		mid := r.Min.X + first
-		return image.Rect(r.Min.X, r.Min.Y, mid, r.Max.Y),
-			image.Rect(mid, r.Min.Y, r.Max.X, r.Max.Y)
+	total := 0
+	for _, child := range n.Children {
+		total += int(effectiveWeight(child))
 	}
+	if total <= 0 {
+		total = len(n.Children) * int(DefaultWeight)
+	}
+	rects := make([]image.Rectangle, 0, len(n.Children))
+	row := n.Split == SplitRow
 	size := r.Dy()
-	first := int(math.Round(float64(size) * float64(ratio) / 100))
-	first = min(max(first, 0), size)
-	mid := r.Min.Y + first
-	return image.Rect(r.Min.X, r.Min.Y, r.Max.X, mid),
-		image.Rect(r.Min.X, mid, r.Max.X, r.Max.Y)
+	start := r.Min.Y
+	if row {
+		size = r.Dx()
+		start = r.Min.X
+	}
+	base := start
+	cum := 0
+	for i, child := range n.Children {
+		cum += int(effectiveWeight(child))
+		end := base + size
+		if i < len(n.Children)-1 {
+			end = base + int(math.Round(float64(size)*float64(cum)/float64(total)))
+			end = min(max(end, start), base+size)
+		}
+		if row {
+			rects = append(rects, image.Rect(start, r.Min.Y, end, r.Max.Y))
+		} else {
+			rects = append(rects, image.Rect(r.Min.X, start, r.Max.X, end))
+		}
+		start = end
+	}
+	return rects
 }
 
 // placedCells flattens the split tree into leaf cells with pixel rectangles in
-// drawing order (ADR 0261).
+// drawing order (ADR 0261, 0262). Widgets hidden for the display type are
+// dropped before the layout is divided.
 func (t *Template) placedCells(d Display) []placedCell {
 	area := t.pageArea(d)
 	out := []placedCell{}
@@ -406,11 +425,12 @@ func (t *Template) placedCells(d Display) []placedCell {
 			out = append(out, placedCell{cell: Cell{Widget: n.Widget, Args: n.Args}, rect: r})
 			return
 		}
-		first, second := childRects(n, r)
-		walk(n.First, first)
-		walk(n.Second, second)
+		rects := childRects(n, r)
+		for i, child := range n.Children {
+			walk(child, rects[i])
+		}
 	}
-	walk(t.Layout, area)
+	walk(t.Layout.ForDisplay(d.DisplayType), area)
 	return out
 }
 
@@ -620,18 +640,21 @@ func (t *Template) dividers(img *image.Paletted, d Display) {
 		if n == nil || n.Widget != "" {
 			return
 		}
-		first, second := childRects(n, r)
-		if n.Split == SplitRow {
-			x := first.Max.X - w/2 - w%2
-			render.VLine(img, x, r.Min.Y, r.Max.Y, w)
-		} else {
-			y := first.Max.Y - w/2 - w%2
-			render.HLine(img, r.Min.X, y, r.Max.X, w)
+		rects := childRects(n, r)
+		for i := 0; i < len(rects)-1; i++ {
+			if n.Split == SplitRow {
+				x := rects[i].Max.X - w/2 - w%2
+				render.VLine(img, x, r.Min.Y, r.Max.Y, w)
+			} else {
+				y := rects[i].Max.Y - w/2 - w%2
+				render.HLine(img, r.Min.X, y, r.Max.X, w)
+			}
 		}
-		walk(n.First, first)
-		walk(n.Second, second)
+		for i, child := range n.Children {
+			walk(child, rects[i])
+		}
 	}
-	walk(t.Layout, t.pageArea(d))
+	walk(t.Layout.ForDisplay(d.DisplayType), t.pageArea(d))
 }
 
 // cellNotice marks a cell whose widget is missing: a hatched frame with the

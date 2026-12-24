@@ -1,7 +1,9 @@
-# Calendar: the coming days as columns.
 title: Woche
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   widget: calendar/week
-  args: {days: 7, start: today}
+  args:
+    days: 7
+    start: today

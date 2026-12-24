@@ -1,28 +1,23 @@
-# The heating system: the circuit, the hot water, the compressor and the
-# heating curve. Requires the vicare plugin (docs/plugins/vicare.md).
 title: Heizung
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: row
-  ratio: 0.67
-  first:
-    split: column
-    ratio: 0.38
-    first:
-      split: row
-      ratio: 0.5
-      first:
-        widget: vicare/heating
-      second:
-        widget: vicare/dhw
-    second:
-      widget: vicare/curve
-  second:
-    split: column
-    ratio: 0.38
-    first:
-      widget: vicare/burner
-    second:
-      widget: vicare/values
+  children:
+  - split: column
+    children:
+    - split: row
+      children:
+      - widget: vicare/heating
+        weight: 0.5
+      - widget: vicare/dhw
+        weight: 0.5
+    - widget: vicare/curve
+      weight: 0.62
+  - split: column
+    children:
+    - widget: vicare/burner
+      weight: 0.38
+    - widget: vicare/values
+      weight: 0.62

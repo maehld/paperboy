@@ -148,10 +148,11 @@ func TestDeviceStatusOnMainsHasNoRuntime(t *testing.T) {
 }
 
 func statusLayoutPage(leaves ...*page.LayoutNode) *page.Template {
-	node := leaves[0]
-	r := page.Ratio(50)
-	for _, leaf := range leaves[1:] {
-		node = &page.LayoutNode{Split: page.SplitRow, Ratio: &r, First: node, Second: leaf}
+	var node *page.LayoutNode
+	if len(leaves) == 1 {
+		node = leaves[0]
+	} else {
+		node = &page.LayoutNode{Split: page.SplitRow, Children: leaves}
 	}
 	return &page.Template{Kind: page.KindImage, Layout: node}
 }

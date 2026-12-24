@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -23,18 +21,16 @@ kind: image
 style: { divider: true }
 layout:
   split: column
-  ratio: 0.5
-  first:
-    widget: paperboy/text
-    args: {text: x}
-  second:
-    split: row
-    ratio: 0.25
-    first:
-      widget: cal/agenda
-      args: { days: 2 }
-    second:
-      widget: solar/chart
+  children:
+    - widget: paperboy/text
+      args: {text: x}
+    - split: row
+      children:
+        - weight: 0.25
+          widget: cal/agenda
+          args: { days: 2 }
+        - weight: 0.75
+          widget: solar/chart
 `
 
 const leafPage = "kind: image\nlayout:\n  widget: a/b\n"
@@ -44,26 +40,32 @@ func TestParseValidatesLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]string{
-		"no layout":       "cells: [{at: [0, 0], widget: a/b}]\n",
-		"old grid":        "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n",
-		"no widget":       "kind: image\nlayout: {split: row, first: {widget: a/b}}\n",
-		"no first":        "kind: image\nlayout: {split: row, second: {widget: a/b}}\n",
-		"no plugin":       "kind: image\nlayout: {widget: agenda}\n",
-		"bad name":        "kind: image\nlayout: {widget: Cal/agenda}\n",
-		"unknown":         "kind: image\nlayout: {widget: a/b, colour: red}\n",
-		"notices":         leafPage + "notices: bar\n",
-		"old rows":        "rows: [1]\nblocks: [{text: x}]\n",
-		"actions":         leafPage + "actions: [{action: a/b}]\n",
-		"bad action":      "kind: image\nlayout: {widget: a/b, action: Mode}\n",
-		"second":          leafPage + "---\nkind: text\n",
-		"bad split":       "kind: image\nlayout: {split: diagonal, first: {widget: a/b}, second: {widget: a/c}}\n",
-		"bad ratio":       "kind: image\nlayout: {split: row, ratio: 0.333, first: {widget: a/b}, second: {widget: a/c}}\n",
-		"ratio too small": "kind: image\nlayout: {split: row, ratio: 0, first: {widget: a/b}, second: {widget: a/c}}\n",
-		"ratio too big":   "kind: image\nlayout: {split: row, ratio: 1, first: {widget: a/b}, second: {widget: a/c}}\n",
-		"ratio on leaf":   "kind: image\nlayout: {widget: a/b, ratio: 0.5}\n",
-		"both kinds":      "kind: image\nlayout: {split: row, widget: a/b, first: {widget: a/c}, second: {widget: a/d}}\n",
-		"args on split":   "kind: image\nlayout: {split: row, args: {x: 1}, first: {widget: a/b}, second: {widget: a/c}}\n",
-		"text layout":     "kind: text\nlayout: {widget: a/b}\n",
+		"no layout":      "cells: [{at: [0, 0], widget: a/b}]\n",
+		"old grid":       "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n",
+		"no widget":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
+		"one child":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
+		"no children":    "kind: image\nlayout: {split: row}\n",
+		"no plugin":      "kind: image\nlayout: {widget: agenda}\n",
+		"bad name":       "kind: image\nlayout: {widget: Cal/agenda}\n",
+		"unknown":        "kind: image\nlayout: {widget: a/b, colour: red}\n",
+		"notices":        leafPage + "notices: bar\n",
+		"old rows":       "rows: [1]\nblocks: [{text: x}]\n",
+		"actions":        leafPage + "actions: [{action: a/b}]\n",
+		"bad action":     "kind: image\nlayout: {widget: a/b, action: Mode}\n",
+		"second":         leafPage + "---\nkind: text\n",
+		"bad split":      "kind: image\nlayout: {split: diagonal, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"old ratio":      "kind: image\nlayout: {split: row, ratio: 0.5, first: {widget: a/b}, second: {widget: a/c}}\n",
+		"bad weight":     "kind: image\nlayout: {split: row, children: [{weight: 0, widget: a/b}, {widget: a/c}]}\n",
+		"bad weight dec": "kind: image\nlayout: {split: row, children: [{weight: 1.234, widget: a/b}, {widget: a/c}]}\n",
+		"weight on root": "kind: image\nlayout: {split: row, weight: 2, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"leaf children":  "kind: image\nlayout: {widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
+		"hide on split":  "kind: image\nlayout: {split: row, hide: [e1001], children: [{widget: a/b}, {widget: a/c}]}\n",
+		"bad hide":       "kind: image\nlayout: {widget: a/b, hide: [E1001]}\n",
+		"duplicate hide": "kind: image\nlayout: {widget: a/b, hide: [e1001, e1001]}\n",
+		"both kinds":     "kind: image\nlayout: {split: row, widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
+		"args on split":  "kind: image\nlayout: {split: row, args: {x: 1}, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"text layout":    "kind: text\nlayout: {widget: a/b}\n",
+		"variants":       "kind: image\nvariants: {sticky: s}\nlayout: {widget: a/b}\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -71,66 +73,12 @@ func TestParseValidatesLayout(t *testing.T) {
 	}
 }
 
-func TestParseNeedsKindAndValidVariants(t *testing.T) {
+func TestParseNeedsKind(t *testing.T) {
 	if _, err := Parse(strings.NewReader("layout: {widget: a/b}\n")); err == nil || !strings.Contains(err.Error(), "kind is required") {
 		t.Fatalf("missing kind: %v", err)
 	}
-	for name, bad := range map[string]string{
-		"display":   "kind: image\nvariants: {Sticky: s}\nlayout: {widget: a/b}\n",
-		"label":     "kind: image\nvariants: {sticky: S}\nlayout: {widget: a/b}\n",
-		"duplicate": "kind: image\nvariants: {sticky: a, sticky: b}\nlayout: {widget: a/b}\n",
-	} {
-		if _, err := Parse(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestParseVariantRejectsTitleAndVariants(t *testing.T) {
-	for name, bad := range map[string]string{
-		"title":    "title: x\nkind: image\nlayout: {widget: a/b}\n",
-		"variants": "kind: image\nvariants: {small: s}\nlayout: {widget: a/b}\n",
-	} {
-		if _, err := ParseVariant(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	variant := "kind: image\nlayout: {widget: a/b}\n"
-	if _, err := ParseVariant(strings.NewReader(variant)); err != nil {
-		t.Errorf("a variant without a title: %v", err)
-	}
-	hidden := variant + "status_bar: false\n"
-	if _, err := ParseVariant(strings.NewReader(hidden)); err != nil {
-		t.Errorf("a variant that hides the status bar: %v", err)
-	}
-	if _, err := Parse(strings.NewReader(variant)); err != nil {
+	if _, err := Parse(strings.NewReader("kind: image\nlayout: {widget: a/b}\n")); err != nil {
 		t.Errorf("a page may omit its title: %v", err)
-	}
-}
-
-// TestLoadForNamesVariants explains the resolution of ADR 0110: the page file
-// serves its kind, and the variants map names the files that serve the rest.
-func TestLoadForNamesVariants(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("a.yaml", "title: shared\nkind: image\nvariants: {small: hoch}\nlayout: {widget: a/b}\n")
-	write("a.hoch.yaml", "kind: image\nlayout: {split: row, first: {widget: a/b}, second: {widget: a/c}}\n")
-	if p, err := LoadFor(dir, "a", "small"); err != nil || p.Title != "shared" || p.Layout.First.Widget != "a/b" || p.Layout.Second.Widget != "a/c" {
-		t.Fatalf("variant: %+v %v", p, err)
-	}
-	if p, err := LoadFor(dir, "a", "big"); err != nil || p.Layout.Widget != "a/b" {
-		t.Fatalf("page file: %+v %v", p, err)
-	}
-	if _, err := LoadFor(dir, "b", "big"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing page: %v", err)
-	}
-	write("c.yaml", "kind: image\nvariants: {small: gone}\nlayout: {widget: a/b}\n")
-	if _, err := LoadFor(dir, "c", "small"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "gone") {
-		t.Fatalf("missing variant: %v", err)
 	}
 }
 
@@ -138,21 +86,23 @@ func gray(img image.Image, x, y int) uint8 {
 	return color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y
 }
 
-// TestLayoutRectsAndDefaults checks the rounded ratio geometry, the default
-// ratio and the leaf order of the tree (ADR 0261).
+// TestLayoutRectsAndDefaults checks weighted n-ary geometry, the default
+// weight and the leaf order of the tree (ADR 0262).
 func TestLayoutRectsAndDefaults(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(`
 kind: image
 layout:
   split: column
-  ratio: 0.33
-  first:
-    split: row
-    ratio: 0.67
-    first: {widget: a/one}
-    second: {widget: a/two}
-  second:
-    widget: a/three
+  children:
+    - weight: 0.33
+      split: row
+      children:
+        - weight: 0.67
+          widget: a/one
+        - weight: 0.33
+          widget: a/two
+    - weight: 0.67
+      widget: a/three
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -171,12 +121,12 @@ layout:
 	if len(cells) != 3 || cells[0].Name() != "one" || cells[1].Name() != "two" || cells[2].Name() != "three" {
 		t.Fatalf("leaves = %+v", cells)
 	}
-	def, err := Parse(strings.NewReader("kind: image\nlayout: {split: row, first: {widget: a/b}, second: {widget: a/c}}\n"))
+	def, err := Parse(strings.NewReader("kind: image\nlayout: {split: row, children: [{widget: a/b}, {widget: a/c}]}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Layout.Ratio == nil || *def.Layout.Ratio != DefaultRatio {
-		t.Fatalf("default ratio = %v", def.Layout.Ratio)
+	if got := effectiveWeight(def.Layout.Children[0]); got != DefaultWeight {
+		t.Fatalf("default weight = %v", got)
 	}
 }
 
@@ -188,13 +138,16 @@ kind: image
 style: { divider: true }
 layout:
   split: column
-  ratio: 0.33
-  first:
-    split: row
-    ratio: 0.67
-    first: {widget: a/one}
-    second: {widget: a/two}
-  second: {widget: a/three}
+  children:
+    - weight: 0.33
+      split: row
+      children:
+        - weight: 0.67
+          widget: a/one
+        - weight: 0.33
+          widget: a/two
+    - weight: 0.67
+      widget: a/three
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -315,9 +268,9 @@ title: StatusBar
 kind: image
 layout:
   split: row
-  ratio: 0.5
-  first: { widget: paperboy/text, args: {text: a} }
-  second: { widget: paperboy/text, args: {text: b} }
+  children:
+    - { widget: paperboy/text, args: {text: a} }
+    - { widget: paperboy/text, args: {text: b} }
 `
 
 func testStatusBar() *StatusBar {
@@ -1274,5 +1227,47 @@ func TestRemovedActionRejected(t *testing.T) {
 	}
 	if cell.Action == nil {
 		t.Fatal("the editor API dropped the removed action key")
+	}
+}
+func TestLayoutWeightsAndHide(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - weight: 1
+      widget: a/one
+    - weight: 2
+      widget: a/two
+      hide: [small]
+    - weight: 1
+      widget: a/three
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rects := tmpl.Rects(Display{Width: 400, Height: 100, DisplayType: "big"})
+	want := []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(100, 0, 300, 100), image.Rect(300, 0, 400, 100)}
+	if !reflect.DeepEqual(rects, want) {
+		t.Fatalf("weights = %v, want %v", rects, want)
+	}
+	hidden := tmpl.Rects(Display{Width: 400, Height: 100, DisplayType: "small"})
+	wantHidden := []image.Rectangle{image.Rect(0, 0, 200, 100), image.Rect(200, 0, 400, 100)}
+	if !reflect.DeepEqual(hidden, wantHidden) {
+		t.Fatalf("hidden = %v, want %v", hidden, wantHidden)
+	}
+	all, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { widget: a/one, hide: [small] }
+    - { widget: a/two, hide: [small] }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rects := all.Rects(Display{Width: 400, Height: 100, DisplayType: "small"}); len(rects) != 0 {
+		t.Fatalf("all hidden rects = %v", rects)
 	}
 }

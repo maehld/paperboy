@@ -19,8 +19,8 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/maehld/paperboy/server/internal/ident"
@@ -36,10 +36,9 @@ var ErrNotFound = errors.New("page not found")
 type Template struct {
 	Title string `yaml:"title" json:"title"`
 	Kind  string `yaml:"kind" json:"kind"` // image or text: the displays the page serves
-	// Variants maps a display type to the label of the file that serves it:
-	// "sticky: hochkant" means pages/<name>.hochkant.yaml (ADR 0110). Only a
-	// page file carries variants; a variant carries the layout.
-	Variants map[string]string `yaml:"variants" json:"variants,omitempty"`
+	// Variants was removed: each page is one file and one kind. The field
+	// rejects the key with a hint (ADR 0262).
+	LegacyVariants *removedKey `yaml:"variants,omitempty" json:"variants,omitempty"`
 	// LegacyGrid rejects the removed grid key with a hint instead of an
 	// unknown-field error (ADR 0261).
 	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
@@ -120,95 +119,174 @@ func (d *Divider) UnmarshalJSON(data []byte) error {
 // MarshalJSON writes the boolean.
 func (d Divider) MarshalJSON() ([]byte, error) { return json.Marshal(d.On) }
 
-// LayoutNode is one node of an image page's split tree (ADR 0261). A leaf
-// carries Widget and optional Args. A split carries Split, Ratio and the
-// children First and Second.
+// LayoutNode is one node of an image page's split tree (ADR 0261, 0262). A
+// leaf carries Widget, optional Args and Hide display types. A split carries
+// Split and Children. Weight applies to a child of a split and defaults to 1.
 type LayoutNode struct {
-	Split  string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
-	Ratio  *Ratio         `yaml:"ratio,omitempty" json:"ratio,omitempty"` // share of First, 0.01 to 0.99
-	First  *LayoutNode    `yaml:"first,omitempty" json:"first,omitempty"`
-	Second *LayoutNode    `yaml:"second,omitempty" json:"second,omitempty"`
-	Widget string         `yaml:"widget,omitempty" json:"widget,omitempty"`
-	Args   map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
+	Split    string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
+	Children []*LayoutNode  `yaml:"children,omitempty" json:"children,omitempty"`
+	Weight   *Weight        `yaml:"weight,omitempty" json:"weight,omitempty"`
+	Hide     []string       `yaml:"hide,omitempty" json:"hide,omitempty"`
+	Widget   string         `yaml:"widget,omitempty" json:"widget,omitempty"`
+	Args     map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
 	// Action was removed with the widget action feature (ADR 0224).
 	Action *removedKey `yaml:"action,omitempty" json:"action,omitempty"`
+	// Legacy ratio and first/second fields reject the binary tree with a hint.
+	LegacyRatio  *removedKey `yaml:"ratio,omitempty" json:"-"`
+	LegacyFirst  *removedKey `yaml:"first,omitempty" json:"-"`
+	LegacySecond *removedKey `yaml:"second,omitempty" json:"-"`
 }
 
 // Split orientations of a layout node. Row places the children side by side;
-// column places the first above the second (ADR 0261).
+// column places them top to bottom (ADR 0261, 0262).
 const (
 	SplitRow    = "row"
 	SplitColumn = "column"
 )
 
-// Ratio is a split share in hundredths: 1 is 0.01 and 99 is 0.99. The file
-// writes a decimal with at most two places; the model stores hundredths, so
-// no binary rounding enters a layout (ADR 0261).
-type Ratio int
+// Weight is a child's share in hundredths: 100 is 1 and 125 is 1.25. The file
+// writes a decimal with at most two places, so no binary rounding enters a
+// layout (ADR 0262).
+type Weight int
 
-// DefaultRatio is the share of a new split: half of the pane.
-const DefaultRatio Ratio = 50
+// DefaultWeight is a child's share when weight is absent: 1.00.
+const DefaultWeight Weight = 100
 
-// String writes the ratio as a decimal with at most two places.
-func (r Ratio) String() string {
-	if r <= 0 || r >= 100 {
+// String writes the weight as a decimal with at most two places.
+func (w Weight) String() string {
+	if w <= 0 {
 		return "0"
 	}
-	s := fmt.Sprintf("%d.%02d", int(r)/100, int(r)%100)
+	s := fmt.Sprintf("%d.%02d", int(w)/100, int(w)%100)
 	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
 }
 
-// parseRatio reads a decimal between 0.01 and 0.99 with at most two places.
-func parseRatio(s string) (Ratio, error) {
+// parseWeight reads a positive decimal with at most two places.
+func parseWeight(s string) (Weight, error) {
 	whole, frac, ok := strings.Cut(s, ".")
-	if !ok || whole != "0" || len(frac) < 1 || len(frac) > 2 {
-		return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+	if !ok {
+		frac = ""
+	}
+	if whole == "" || len(frac) > 2 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	if whole != "" {
+		for _, c := range whole {
+			if c < '0' || c > '9' {
+				return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+			}
+		}
 	}
 	for _, c := range frac {
 		if c < '0' || c > '9' {
-			return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+			return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
 		}
 	}
 	if len(frac) == 1 {
 		frac += "0"
 	}
-	n := int(frac[0]-'0')*10 + int(frac[1]-'0')
-	if n < 1 || n > 99 {
-		return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+	if frac == "" {
+		frac = "00"
 	}
-	return Ratio(n), nil
+	w, err := strconv.Atoi(whole)
+	if err != nil || w > 1000000 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	n := w * 100
+	if len(frac) == 2 {
+		n += int(frac[0]-'0')*10 + int(frac[1]-'0')
+	}
+	if n < 1 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	return Weight(n), nil
 }
 
-// UnmarshalYAML reads a number between 0.01 and 0.99 with at most two decimals.
-func (r *Ratio) UnmarshalYAML(n *yaml.Node) error {
+// UnmarshalYAML reads a positive number with at most two decimals.
+func (w *Weight) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.ScalarNode || (n.Tag != "!!float" && n.Tag != "!!int") {
-		return fmt.Errorf("ratio: expected a number between 0.01 and 0.99 with at most two decimals")
+		return fmt.Errorf("weight: expected a positive number with at most two decimals")
 	}
-	v, err := parseRatio(n.Value)
+	v, err := parseWeight(n.Value)
 	if err != nil {
 		return err
 	}
-	*r = v
+	*w = v
 	return nil
 }
 
-// MarshalYAML writes the ratio as a decimal number.
-func (r Ratio) MarshalYAML() (any, error) {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: r.String()}, nil
+// MarshalYAML writes the weight as a number.
+func (w Weight) MarshalYAML() (any, error) {
+	tag := "!!float"
+	if w%100 == 0 {
+		tag = "!!int"
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: w.String()}, nil
 }
 
-// UnmarshalJSON reads a number between 0.01 and 0.99 with at most two decimals.
-func (r *Ratio) UnmarshalJSON(data []byte) error {
-	v, err := parseRatio(string(data))
+// UnmarshalJSON reads a positive number with at most two decimals.
+func (w *Weight) UnmarshalJSON(data []byte) error {
+	v, err := parseWeight(string(data))
 	if err != nil {
 		return err
 	}
-	*r = v
+	*w = v
 	return nil
 }
 
-// MarshalJSON writes the ratio as a decimal number for the editor API.
-func (r Ratio) MarshalJSON() ([]byte, error) { return []byte(r.String()), nil }
+// MarshalJSON writes the weight as a number for the editor API.
+func (w Weight) MarshalJSON() ([]byte, error) { return []byte(w.String()), nil }
+
+// effectiveWeight returns a child's weight or the default.
+func effectiveWeight(n *LayoutNode) Weight {
+	if n != nil && n.Weight != nil && *n.Weight > 0 {
+		return *n.Weight
+	}
+	return DefaultWeight
+}
+
+// ForDisplay resolves the layout for one display type: a leaf with a matching
+// hide entry is dropped, and a split with one surviving child collapses to it.
+// The surviving child takes the collapsed split's weight in its parent.
+func (n *LayoutNode) ForDisplay(displayType string) *LayoutNode {
+	if n == nil {
+		return nil
+	}
+	if n.Widget != "" {
+		if displayType != "" {
+			for _, h := range n.Hide {
+				if h == displayType {
+					return nil
+				}
+			}
+		}
+		out := n.Clone()
+		out.Weight = cloneWeight(n.Weight)
+		return out
+	}
+	var children []*LayoutNode
+	for _, child := range n.Children {
+		if resolved := child.ForDisplay(displayType); resolved != nil {
+			children = append(children, resolved)
+		}
+	}
+	if len(children) == 0 {
+		return nil
+	}
+	if len(children) == 1 {
+		children[0].Weight = cloneWeight(n.Weight)
+		return children[0]
+	}
+	return &LayoutNode{Split: n.Split, Children: children, Weight: cloneWeight(n.Weight)}
+}
+
+func cloneWeight(w *Weight) *Weight {
+	if w == nil {
+		return nil
+	}
+	v := *w
+	return &v
+}
 
 // LeafCount counts the widget leaves of the layout tree.
 func (n *LayoutNode) LeafCount() int {
@@ -218,7 +296,11 @@ func (n *LayoutNode) LeafCount() int {
 	if n.Widget != "" {
 		return 1
 	}
-	return n.First.LeafCount() + n.Second.LeafCount()
+	total := 0
+	for _, child := range n.Children {
+		total += child.LeafCount()
+	}
+	return total
 }
 
 // Clone returns a deep copy of the layout tree.
@@ -228,13 +310,17 @@ func (n *LayoutNode) Clone() *LayoutNode {
 	}
 	out := &LayoutNode{
 		Split:  n.Split,
+		Weight: cloneWeight(n.Weight),
 		Widget: n.Widget,
-		First:  n.First.Clone(),
-		Second: n.Second.Clone(),
 	}
-	if n.Ratio != nil {
-		r := *n.Ratio
-		out.Ratio = &r
+	if len(n.Children) > 0 {
+		out.Children = make([]*LayoutNode, len(n.Children))
+		for i, child := range n.Children {
+			out.Children[i] = child.Clone()
+		}
+	}
+	if len(n.Hide) > 0 {
+		out.Hide = append([]string(nil), n.Hide...)
 	}
 	if n.Args != nil {
 		out.Args = make(map[string]any, len(n.Args))
@@ -575,13 +661,7 @@ func (c Cell) ValueKey() string { _, k, _ := strings.Cut(c.Value, "/"); return k
 const maxGrid = 80
 
 // Parse reads a page file and validates it.
-func Parse(r io.Reader) (*Template, error) { return parse(r, false) }
-
-// ParseVariant reads the file of a variant and validates it. A variant carries
-// the layout, not the title and not the variants of its page (ADR 0110).
-func ParseVariant(r io.Reader) (*Template, error) { return parse(r, true) }
-
-func parse(r io.Reader, variant bool) (*Template, error) {
+func Parse(r io.Reader) (*Template, error) {
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
@@ -596,14 +676,6 @@ func parse(r io.Reader, variant bool) (*Template, error) {
 	t.noticesSet = yamlHasKey(raw, "notices")
 	if err := t.validate(); err != nil {
 		return nil, err
-	}
-	if variant {
-		if t.Title != "" {
-			return nil, fmt.Errorf("title belongs to the page, not to its variant")
-		}
-		if len(t.Variants) > 0 {
-			return nil, fmt.Errorf("a variant cannot carry variants")
-		}
 	}
 	return &t, nil
 }
@@ -638,68 +710,6 @@ func PagePath(dir, name string) (string, error) {
 	return filepath.Join(dir, name+".yaml"), nil
 }
 
-// VariantPath is the file of a variant: pages/<name>.<label>.yaml.
-func VariantPath(dir, name, label string) (string, error) {
-	if !ValidName(name) || !ValidName(label) {
-		return "", fmt.Errorf("%w: invalid variant %q of page %q", ErrNotFound, label, name)
-	}
-	return filepath.Join(dir, name+"."+label+".yaml"), nil
-}
-
-// LoadFor reads the file that serves a display type: the variant that the page
-// names, else the page file itself. A page without a file for the type is
-// ErrNotFound, and the message names the reason (ADR 0110).
-func LoadFor(dir, name, display string) (*Template, error) {
-	p, err := PagePath(dir, name)
-	if err != nil {
-		return nil, err
-	}
-	t, err := readTemplate(p, false)
-	if err != nil {
-		return nil, err
-	}
-	label, ok := t.Variants[display]
-	if !ok {
-		return t, nil
-	}
-	vp, err := VariantPath(dir, name, label)
-	if err != nil {
-		return nil, err
-	}
-	v, err := readTemplate(vp, true)
-	if errors.Is(err, ErrNotFound) {
-		return nil, fmt.Errorf("%w: page %s names the variant %q for display type %q, but %s is missing",
-			ErrNotFound, name, label, display, filepath.Base(vp))
-	}
-	if err != nil {
-		return nil, err
-	}
-	v.Title = t.Title
-	return v, nil
-}
-
-// readTemplate opens one page file and parses it as a page or as a variant.
-func readTemplate(path string, variant bool) (*Template, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var t *Template
-	if variant {
-		t, err = ParseVariant(f)
-	} else {
-		t, err = Parse(f)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return t, nil
-}
-
 // ValidName reports whether s can be used as a page, display, plugin or
 // widget name.
 func ValidName(s string) bool { return ident.Valid(s) }
@@ -708,20 +718,15 @@ func (t *Template) validate() error {
 	if len(t.Actions) > 0 {
 		return fmt.Errorf("actions was removed: widget actions are gone (ADR 0224); remove it")
 	}
+	if t.LegacyVariants != nil {
+		return fmt.Errorf("variants was removed: each page is one file and one kind; use hide on a layout widget (ADR 0262)")
+	}
 	switch t.Kind {
 	case "":
 		return fmt.Errorf("kind is required: image or text")
 	case KindImage, KindText:
 	default:
 		return fmt.Errorf("kind %q: expected image or text", t.Kind)
-	}
-	for display, label := range t.Variants {
-		if !ValidName(display) {
-			return fmt.Errorf("variants: display type %q: only a-z, 0-9 and -", display)
-		}
-		if !ValidName(label) {
-			return fmt.Errorf("variants: %s: label %q: only a-z, 0-9 and -", display, label)
-		}
 	}
 	if t.Notices != nil || t.noticesSet {
 		return fmt.Errorf("notices was removed: stale widgets always show their mark (ADR 0195); remove it")
@@ -779,21 +784,37 @@ func validateLayoutNode(n *LayoutNode, where string, depth int) error {
 	if n.Action != nil {
 		return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
 	}
+	if n.LegacyRatio != nil || n.LegacyFirst != nil || n.LegacySecond != nil {
+		return fmt.Errorf("%s: ratio, first and second were replaced by children and weight (ADR 0262)", where)
+	}
+	if depth == 0 && n.Weight != nil {
+		return fmt.Errorf("%s: weight belongs to a child of a split; remove it from the root", where)
+	}
+	if n.Weight != nil && *n.Weight < 1 {
+		return fmt.Errorf("%s: weight %s: expected a positive number with at most two decimals", where, n.Weight.String())
+	}
 	switch {
 	case n.Split != "" && n.Widget != "":
 		return fmt.Errorf("%s: carry either split or widget, not both", where)
 	case n.Split == "" && n.Widget == "":
 		return fmt.Errorf("%s: split or widget is required", where)
 	case n.Widget != "":
-		if n.First != nil || n.Second != nil {
-			return fmt.Errorf("%s: a widget leaf cannot carry first or second", where)
-		}
-		if n.Ratio != nil {
-			return fmt.Errorf("%s: ratio is for splits; remove it from the widget leaf", where)
+		if len(n.Children) > 0 {
+			return fmt.Errorf("%s: a widget leaf cannot carry children", where)
 		}
 		plugin, widget, ok := strings.Cut(n.Widget, "/")
 		if !ok || !ValidName(plugin) || !ValidName(widget) {
 			return fmt.Errorf("%s: widget %q: expected plugin/widget with a-z, 0-9 and -", where, n.Widget)
+		}
+		seen := map[string]bool{}
+		for _, display := range n.Hide {
+			if !ValidName(display) {
+				return fmt.Errorf("%s: hide: display type %q: only a-z, 0-9 and -", where, display)
+			}
+			if seen[display] {
+				return fmt.Errorf("%s: hide: display type %q is named twice", where, display)
+			}
+			seen[display] = true
 		}
 		return nil
 	}
@@ -803,20 +824,18 @@ func validateLayoutNode(n *LayoutNode, where string, depth int) error {
 	if len(n.Args) > 0 {
 		return fmt.Errorf("%s: args is for widget leaves", where)
 	}
-	if n.First == nil || n.Second == nil {
-		return fmt.Errorf("%s: first and second are required", where)
+	if len(n.Hide) > 0 {
+		return fmt.Errorf("%s: hide is for widget leaves", where)
 	}
-	if n.Ratio == nil {
-		r := DefaultRatio
-		n.Ratio = &r
+	if len(n.Children) < 2 {
+		return fmt.Errorf("%s: children: expected at least two children", where)
 	}
-	if *n.Ratio < 1 || *n.Ratio > 99 {
-		return fmt.Errorf("%s: ratio %s: expected a value between 0.01 and 0.99", where, n.Ratio.String())
+	for i, child := range n.Children {
+		if err := validateLayoutNode(child, fmt.Sprintf("%s.children[%d]", where, i), depth+1); err != nil {
+			return err
+		}
 	}
-	if err := validateLayoutNode(n.First, where+".first", depth+1); err != nil {
-		return err
-	}
-	return validateLayoutNode(n.Second, where+".second", depth+1)
+	return nil
 }
 
 // AllCells lists the widget and text cells a page carries. An image page
@@ -835,8 +854,9 @@ func (t *Template) AllCells() []Cell {
 			out = append(out, Cell{Widget: n.Widget, Args: n.Args})
 			return
 		}
-		walk(n.First)
-		walk(n.Second)
+		for _, child := range n.Children {
+			walk(child)
+		}
 	}
 	walk(t.Layout)
 	return out

@@ -1,11 +1,13 @@
 title: Termine
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: row
-  ratio: 0.5
-  first:
-    widget: calendar/agenda
-    args: {location: true}
-  second:
-    widget: calendar/month
+  children:
+  - widget: calendar/agenda
+    args:
+      location: true
+    weight: 0.5
+  - widget: calendar/month
+    weight: 0.5

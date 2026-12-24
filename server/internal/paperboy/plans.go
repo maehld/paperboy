@@ -232,7 +232,7 @@ func (s *Server) composePage(cfg *Config, profile, name string, now time.Time, p
 		measure.cache.Add(counts)
 		return res
 	}
-	d := s.displayFor(cfg, p, dev)
+	d := s.displayFor(cfg, profile, p, dev)
 	ctx := page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
 		Message: message, MessageKind: messageKind, Widgets: timedSource, ServerStatus: status}
 	if warm {
@@ -248,16 +248,16 @@ func pluginDevice(d *Device) *plugin.DeviceInfo {
 }
 
 // display describes a display type for the page package.
-func (s *Server) display(cfg *Config, p Profile) page.Display {
-	return page.Display{Width: p.Width, Height: p.Height, Levels: p.Levels, Text: p.text(), Charset: p.Charset,
+func (s *Server) display(cfg *Config, profile string, p Profile) page.Display {
+	return page.Display{Width: p.Width, Height: p.Height, DisplayType: profile, Levels: p.Levels, Text: p.text(), Charset: p.Charset,
 		TextScale: p.TextScale, RowDensity: p.RowDensity, ColumnDensity: p.ColumnDensity,
 		Language: cfg.Language, Timezone: cfg.Timezone, StatusBar: p.StatusBar}
 }
 
 // displayFor describes a display type for one device, so a footer status bar
 // sits below the grid (ADR 0195). A nil device keeps the header.
-func (s *Server) displayFor(cfg *Config, p Profile, dev *Device) page.Display {
-	d := s.display(cfg, p)
+func (s *Server) displayFor(cfg *Config, profile string, p Profile, dev *Device) page.Display {
+	d := s.display(cfg, profile, p)
 	if dev != nil && dev.StatusBar == statusBarFooter {
 		d.StatusBarFooter = true
 	}
@@ -344,7 +344,7 @@ func (s *Server) renderText(cfg *Config, profile, name string, now time.Time, po
 		counts.Add(c)
 		return res
 	}
-	d := s.display(cfg, p)
+	d := s.display(cfg, profile, p)
 	ctx := page.Context{Now: now, Page: pos.index + 1, Pages: pos.count,
 		Values: timedSource, Device: device, ServerStatus: status}
 	if warmPurpose(purpose) {
@@ -442,7 +442,7 @@ func (s *Server) hint(cfg *Config, profile, title, text string) servedPage {
 		p = Profile{Width: 400, Height: 300}
 	}
 	if p.text() {
-		lines := page.NoticeLines(s.display(cfg, p), title, text)
+		lines := page.NoticeLines(s.display(cfg, profile, p), title, text)
 		// Text displays come back sooner: their sync is cheap and they never sleep.
 		return servedPage{lines: lines, hash: hashText(lines, nil), refresh: time.Minute}
 	}

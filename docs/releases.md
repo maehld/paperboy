@@ -46,12 +46,11 @@ Format 6 replaces the image page grid with a split layout and removes the displa
 2. Back up the instance directory.
 3. Start Paperboy with `-instance <dir>`.
 4. Open `/ui/migrate` in the browser and sign in with the UI password of the old manifest.
-5. Read the dry-run report. Convert a listed page that has no full cut line by hand, then reload the page.
+5. Read the dry-run report.
 6. Confirm *Migrate now*. The server returns to the dashboard without a restart.
 
-The migration snapshots `config/` under `state/migrations/v5-<stamp>/` for a format 5 instance; a format 4 or v3 instance keeps its `v4-` or `v3-` snapshot. It converts image pages and variants to split trees, turns grid cells into panes and fills empty grid cells with `paperboy/blank`. Split ratios snap to hundredths. Text pages stay unchanged. The device API answers `503` during migration mode, and plugins stay stopped. The command `paperboy migrate -instance <dir> [--dry-run]` stays for recovery and automation and takes the stopped server.
+The migration snapshots `config/` under `state/migrations/v5-<stamp>/` for a format 5 instance; a format 4 or v3 instance keeps its `v4-` or `v3-` snapshot. It removes `variants` and puts every image page into one row of widgets. Empty grid cells disappear. Each variant file becomes a standalone page named `<page>-<label>` with the title of its parent; update any plan that needs it. Text pages keep their cells. The device API answers `503` during migration mode, and plugins stay stopped. The command `paperboy migrate -instance <dir> [--dry-run]` stays for recovery and automation and takes the stopped server.
 
-A page without a full cut line, such as a pinwheel, cannot become a split tree. The migration names it and changes nothing until the operator replaces its layout.
 
 ## Upgrading to v4
 

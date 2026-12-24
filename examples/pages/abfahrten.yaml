@@ -1,8 +1,10 @@
-# Real-time departures of the nearest stop, with the route detail.
 title: Abfahrten
 kind: image
-variants: {lcd2004: lcd2004}
-style: {divider: true}
+style:
+  divider: true
 layout:
   widget: departures/departures
-  args: {header: true, via: [Hauptbahnhof]}
+  args:
+    header: true
+    via:
+    - Hauptbahnhof

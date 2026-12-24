@@ -1,12 +1,15 @@
-# Before leaving the house: the current weather and the next departures.
 title: Unterwegs
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.38
-  first:
-    widget: weather/current
-  second:
-    widget: departures/departures
-    args: {header: true, via: [Hauptbahnhof]}
+  children:
+  - widget: weather/current
+    weight: 0.38
+  - widget: departures/departures
+    args:
+      header: true
+      via:
+      - Hauptbahnhof
+    weight: 0.62

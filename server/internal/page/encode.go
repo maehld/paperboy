@@ -9,44 +9,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Encode writes a page file the way Parse reads it (ADR 0066). It fills the
-// defaults Parse fills (spans and split ratios), so what it writes reads back
-// unchanged, and it rejects an invalid page before anything is written. The
-// layout is stable and hand-readable: fixed key order, flow style for
-// coordinates, one text cell per line and an indented split tree.
-func Encode(t *Template) ([]byte, error) { return encode(t, false) }
-
-// EncodeVariant writes a variant file: the layout without the title and the
-// variants of its page (ADR 0110).
-func EncodeVariant(t *Template) ([]byte, error) { return encode(t, true) }
-
-func encode(t *Template, variant bool) ([]byte, error) {
+// Encode writes a page file the way Parse reads it (ADR 0066). It validates
+// the page before anything is written. The layout is stable and hand-readable:
+// fixed key order, flow style for coordinates, one text cell per line and an
+// indented split tree.
+func Encode(t *Template) ([]byte, error) {
 	c := *t
 	c.Cells = append([]Cell(nil), t.Cells...)
 	c.Layout = t.Layout.Clone()
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if variant && (c.Title != "" || len(c.Variants) > 0) {
-		return nil, fmt.Errorf("a variant carries neither title nor variants")
-	}
 	root := newMap()
-	if !variant && c.Title != "" {
+	if c.Title != "" {
 		add(root, "title", str(c.Title))
 	}
 	add(root, "kind", str(c.Kind))
-	if !variant && len(c.Variants) > 0 {
-		variants := newMap()
-		keys := make([]string, 0, len(c.Variants))
-		for k := range c.Variants {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			add(variants, k, str(c.Variants[k]))
-		}
-		add(root, "variants", variants)
-	}
 	if s := styleNode(c.Style, false); len(s.Content) > 0 {
 		add(root, "style", s)
 	}
@@ -72,23 +50,42 @@ func encode(t *Template, variant bool) ([]byte, error) {
 // the page encoder.
 func LayoutNodeYAML(n *LayoutNode) *yaml.Node { return layoutNode(n) }
 
+func weightYAML(w Weight) *yaml.Node {
+	tag := "!!float"
+	if w%100 == 0 {
+		tag = "!!int"
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: w.String()}
+}
+
 // layoutNode writes one node of a split tree. A split is a block mapping with
-// split, ratio, first and second; a leaf is a small block mapping with widget
-// and optional args.
+// split, optional weight, optional hide, and children; a leaf has widget,
+// optional args and optional hide.
 func layoutNode(n *LayoutNode) *yaml.Node {
+	if n == nil {
+		return nil
+	}
 	m := newMap()
+	if n.Weight != nil && *n.Weight != DefaultWeight {
+		add(m, "weight", weightYAML(*n.Weight))
+	}
 	if n.Split != "" {
 		add(m, "split", str(n.Split))
-		ratio := DefaultRatio
-		if n.Ratio != nil {
-			ratio = *n.Ratio
+		children := newSeq(false)
+		for _, child := range n.Children {
+			children.Content = append(children.Content, layoutNode(child))
 		}
-		add(m, "ratio", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: ratio.String()})
-		add(m, "first", layoutNode(n.First))
-		add(m, "second", layoutNode(n.Second))
+		add(m, "children", children)
 		return m
 	}
 	add(m, "widget", str(n.Widget))
+	if len(n.Hide) > 0 {
+		hide := newSeq(true)
+		for _, display := range n.Hide {
+			hide.Content = append(hide.Content, str(display))
+		}
+		add(m, "hide", hide)
+	}
 	if len(n.Args) > 0 {
 		add(m, "args", valueNode(n.Args))
 	}

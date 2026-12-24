@@ -1,15 +1,21 @@
-# A glucose page for a child: the sign shows the state beside the reading,
-# the numbers of the day follow. Requires the dexcom plugin
-# (docs/plugins/dexcom.md).
 title: Glukose
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.5
-  first:
-    widget: dexcom/glucose
-    args: {sign: solid}
-  second:
-    widget: dexcom/values
-    args: {values: [in-band, avg, min, max, delta, count]}
+  children:
+  - widget: dexcom/glucose
+    args:
+      sign: solid
+    weight: 0.5
+  - widget: dexcom/values
+    args:
+      values:
+      - in-band
+      - avg
+      - min
+      - max
+      - delta
+      - count
+    weight: 0.5

@@ -4,53 +4,41 @@
 
 ## Pages
 
-A page is a split layout of panes, and every pane shows one widget ([ADR 0049](adr/0049-plugin-widgets.md), [0261](adr/0261-a-split-layout-for-image-pages.md)). An image display type may carry a status bar above or below the page; a page hides it with `status_bar: false` ([ADR 0167](adr/0167-a-header-band-outside-the-page-grid.md), [0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). The page file `config/pages/<page>.yaml` carries the layout and serves every display type of its kind. Its `variants` map names the exceptions ([ADR 0110](adr/0110-pages-serve-their-kind-and-name-variants.md)): `sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky display type. The variant file carries the layout without the title and without `variants`.
+A page is a split layout of panes, and every pane shows one widget ([ADR 0049](adr/0049-plugin-widgets.md), [0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts-and-no-variants.md)). An image display type may carry a status bar above or below the page; a page hides it with `status_bar: false` ([ADR 0167](adr/0167-a-header-band-outside-the-page-grid.md), [0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). The page file `config/pages/<page>.yaml` carries the layout and serves every display type of its kind. There are no variants: a text page and an image page have separate files and names. Text and image devices can use separate plans.
 
 ```yaml
 title: Übersicht
 kind: image
-variants: { sticky: hochkant }
 style: { divider: true }   # optional: rule at every split boundary
 layout:
   split: row
-  ratio: 0.5
-  first: { widget: weather/current, args: { clothing: true } }
-  second:
-    split: column
-    ratio: 0.5
-    first: { widget: evcc/site }
-    second:
+  children:
+    - weight: 0.5
+      widget: weather/current
+      args: { clothing: true }
+    - weight: 0.5
       split: column
-      ratio: 0.43
-      first: { widget: calendar/agenda }
-      second: { widget: weather/days, args: { days: 3 } }
+      children:
+        - { widget: evcc/site }
+        - weight: 0.43
+          widget: calendar/agenda
+        - weight: 0.57
+          widget: weather/days
+          args: { days: 3 }
+          hide: [e1001]
 ```
 
-```yaml
-# config/pages/uebersicht.hochkant.yaml: the same screen on the portrait panel
-kind: image
-layout:
-  split: column
-  ratio: 0.43
-  first: { widget: weather/current }
-  second:
-    split: row
-    ratio: 0.5
-    first: { widget: evcc/site }
-    second: { widget: calendar/agenda }
-```
-
-- A layout node is a leaf with `widget` (`<plugin>/<widget>`) and optional `args`, or a split with `split`, `ratio`, `first` and `second`. `split: row` places the children side by side; `split: column` stacks them. `ratio` is the share of `first`, from `0.01` to `0.99` with at most two decimals; it defaults to `0.5`. The model stores hundredths. Paperboy passes `args` to the widget unchanged.
-- The page area is the pixels outside the status bar. A split gives its first child `round(size × ratio)` pixels along its axis and the second the rest. Rounding starts from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+- A layout node is a leaf with `widget` (`<plugin>/<widget>`), optional `args` and optional `hide`, or a split with `split` and `children`. `split: row` places children side by side; `split: column` stacks them. `children` has at least two entries. A child has an optional positive `weight` with at most two decimals; the default is `1`. Paperboy normalises the weights into shares of the parent. `hide` names display types where the widget is not shown.
+- The page area is the pixels outside the status bar. Before dividing, Paperboy drops widgets hidden for the current display type. A split with one child collapses; a split with no children drops out. Remaining children divide the axis by their weights, with every boundary rounded from the parent rectangle. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds empty space.
 - `status_bar: false` hides the status bar of the display type. Without the key the page shows it. A page carries no position and no bar settings; the bar lives in `config/displays/<name>.yaml`, and the device places it ([ADR 0168](adr/0168-a-header-band-per-display-type.md), [0195](adr/0195-a-status-bar-above-or-below-the-grid.md)). The title stays page-specific because the bar reads the page title. The old `header` and `status_line` keys stay readable.
 - On an image display Paperboy asks every plugin for its widgets in exactly the pixel size of the pane and the gray levels of the panel. It quantizes the PNG to the palette (nearest gray, no dithering) and pastes it 1:1, so Paperboy never scales a widget. The PNG has 1, 2 or 4 bits (2, 4 or 16 gray levels), depending on the display type. A plugin that answers with another size gets a notice in its pane.
 - A plugin gives only `min_width` and `min_height` as palette hints. A widget draws from its actual pane size and answers `ErrTooSmall` when it cannot.
 - `style` is optional; the display type sets the typography ([ADR 0208](adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)). `text_scale` on the display gives the base text: 16 logical pixels × the factor, at most 0.12 of the display height and at least 8 px. Paperboy derives the padding as 0.28 × the base text, and the rule as 0.04 × the base text, with minimums of 2 and 1 pixel. `divider: true` draws a rule at each split boundary with that width. Format 5 removed the numeric divider and the explicit `padding`, `rule` and `text_size` fields of a page and every cell style block. The display type owns the typography, so one page serves several densities. A page and a cell cannot set the list density either. The display type's `row_density` and `column_density` choose one row role for all its lists ([ADR 0218](adr/0218-the-display-type-sets-the-list-density.md)).
 - The **built-in plugin** `paperboy` needs no configuration and provides `paperboy/text`, `paperboy/banner`, `paperboy/clock`, `paperboy/logo`, `paperboy/battery`, `paperboy/device-status`, `paperboy/reading` and `paperboy/blank` (see [docs/plugins/paperboy.md](plugins/paperboy.md)).
-- `kind: image` or `kind: text` is required and says which displays a file is for. A plan may serve image and text displays alike. When a device pages through the pages of a plan, Paperboy skips pages that do not fit its display type. A page does not fit when no file serves the type or when it has the other kind. It also does not fit when a text box leaves the character grid of the display. Paperboy logs each skip once per display type and page. When no page of the plan fits, the device gets a notice (*No matching page*). Paperboy does not skip a broken page; it shows its error as a notice.
+- `kind: image` or `kind: text` is required and says which displays a file is for. A plan may serve image and text displays alike. When a device pages through the pages of a plan, Paperboy skips pages that do not fit its display type. A page does not fit when it has the other kind or when a text box leaves the character grid of the display. Paperboy logs each skip once per display type and page. When no page of the plan fits, the device gets a notice (*No matching page*). Paperboy does not skip a broken page; it shows its error as a notice.
 - **Stale widgets**: when a plugin fails, Paperboy keeps showing its last widgets and marks the page. An image display gets *Outdated* (*Veraltet*) in its status bar ([ADR 0196](adr/0196-the-status-bar-carries-the-messages.md)), also when the page hides the bar. The full widget list stays in the log and on the device card. A text display gets `!` in the last column of the first line. The mark is not optional. A widget that never rendered becomes a hatched notice inside its cell with the reason. A plugin that cannot draw in its cell at all answers `cell too small: <width>x<height>` instead of leaving the cell empty, so a cell that is too small for its widget shows that notice.
 - Preview without a device: `GET /api/preview/<display type>/<page>` (PNG, or `text/plain` for text displays; an optional `?at=YYYY-MM-DDTHH:MM` renders the page as at that time in the configured timezone). `GET /api/profiles` lists the display types.
-- The page editor at `/ui/pages` builds a page from the same model (see [Web UI](runtime.md#web-ui)). For an image page it edits the split tree: drag a palette widget onto a pane edge to split, onto the center to replace, drag a pane onto another to swap, drag the divider or edit the split and ratio in the layout card, and use Undo or Redo. The migration page `/ui/migrate` converts an older instance through the browser ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md)).
+- The page editor at `/ui/pages` builds a page from the same model (see [Web UI](runtime.md#web-ui)). For an image page it edits the layout: drag a palette widget onto a pane edge to add a pane, onto the center to replace, drag a pane onto another to swap, drag a divider or edit weights in the layout card, and use Undo or Redo. The *Show on* switches hide a widget per display type. The migration page `/ui/migrate` converts an older instance through the browser ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts-and-no-variants.md)).
 
 ### Text pages
 
@@ -72,11 +60,11 @@ cells:
 - Page `overflow` is `strip`, `wrap` or `scroll`; a cell overrides it. `strip` cuts the content, `wrap` reflows at word boundaries and cuts at the box height, and `scroll` moves a wider line horizontally or extra lines vertically.
 - A value cell can set `label`, `unit` and `align` (`left`, `right` or `decimal`), and `scale` for a value with a unit progression. A number cell can set `flow: arrow` for `←` and `→`, or name the words `out` and `in`. On `ascii` these show as `<` and `>`. A literal text cell has no label or unit.
 - Paperboy formats values with the global language and the declared precision. It converts label, value and text to the display charset. A missing value shows `? …`; a stale value marks `!` in the last column of line 1. A text value may carry several lines, one per record; the box shows them line by line.
-- A text page fits a display when every box fits the character grid. Other text sizes need a variant.
+- A text page fits a display when every box fits the character grid. Other text sizes need their own text page.
 - The editor places and resizes boxes on the board. It has no page style and no rows panel, and edits text or value, label, the unit choice and scale, flow, align and overflow in the right inspector.
 - A scrolling box gives the device its full text, its first window, a direction, the display type's `scroll.step` (default 300 ms) and a flag whether the scroll text changed. The virtual display and the firmware animate it.
 
-The built-in plugin declares `paperboy/title`, `paperboy/time`, `paperboy/date`, `paperboy/now`, `paperboy/long`, `paperboy/block`, `paperboy/temperature` and `paperboy/humidity`. Every shipped plugin declares the values of its own data, from `weather/temperature` to `evcc/pv` and `departures/departures`; the `*.lcd2004` examples use them.
+The built-in plugin declares `paperboy/title`, `paperboy/time`, `paperboy/date`, `paperboy/now`, `paperboy/long`, `paperboy/block`, `paperboy/temperature` and `paperboy/humidity`. Every shipped plugin declares the values of its own data, from `weather/temperature` to `evcc/pv` and `departures/departures`; the `*-text` examples use them.
 
 ## Plans
 

@@ -1,17 +1,15 @@
-# The sun and the moon above today's temperature curve. The display type's
-# status bar sits above the page (ADR 0168).
 title: Himmel
 kind: image
-style: {divider: true}
+style:
+  divider: true
 layout:
   split: column
-  ratio: 0.57
-  first:
-    split: column
-    ratio: 0.5
-    first:
-      widget: weather/sun
-    second:
-      widget: weather/moon
-  second:
-    widget: weather/hours
+  children:
+  - split: column
+    children:
+    - widget: weather/sun
+      weight: 0.5
+    - widget: weather/moon
+      weight: 0.5
+  - widget: weather/hours
+    weight: 0.43

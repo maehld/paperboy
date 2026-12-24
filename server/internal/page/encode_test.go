@@ -61,11 +61,13 @@ func TestEncodeKeepsLayout(t *testing.T) {
 		"kind: image\n",
 		"layout:\n",
 		"  split: row\n",
-		"  ratio: 0.4\n",
-		"  first:\n",
-		"    widget: paperboy/text\n",
-		"    args: {text: x}\n",
-		"    args: {days: 3, start: today}",
+		"  children:\n",
+		"    - weight: 0.4\n",
+		"      widget: paperboy/text\n",
+		"      args: {text: x}\n",
+		"    - weight: 0.6\n",
+		"      widget: calendar/week\n",
+		"      args: {days: 3, start: today}",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -129,32 +131,35 @@ func TestEncodePageStatusBarSwitch(t *testing.T) {
 	}
 }
 
-func TestRatioRoundTrip(t *testing.T) {
-	for _, raw := range []string{"0.01", "0.4", "0.50", "0.99"} {
-		var r Ratio
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+func TestWeightRoundTrip(t *testing.T) {
+	for _, raw := range []string{"0.01", "0.4", "0.50", "1", "2.5", "1.25"} {
+		var w Weight
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
 			t.Fatalf("json %s: %v", raw, err)
 		}
-		out, err := json.Marshal(r)
+		out, err := json.Marshal(w)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var back Ratio
-		if err := json.Unmarshal(out, &back); err != nil || back != r {
-			t.Fatalf("ratio round trip %s -> %s: %v", raw, out, err)
+		var back Weight
+		if err := json.Unmarshal(out, &back); err != nil || back != w {
+			t.Fatalf("weight round trip %s -> %s: %v", raw, out, err)
 		}
 	}
-	for _, bad := range []string{"0", "1", "0.333", "0.00", "-0.2", `"0.4"`} {
-		var r Ratio
-		if err := json.Unmarshal([]byte(bad), &r); err == nil {
-			t.Errorf("ratio accepted %s", bad)
+	for _, bad := range []string{"0", "-0.2", "1.234", `"0.4"`, ""} {
+		var w Weight
+		if err := json.Unmarshal([]byte(bad), &w); err == nil {
+			t.Errorf("weight accepted %s", bad)
 		}
 	}
-	if got := Ratio(50).String(); got != "0.5" {
-		t.Fatalf("ratio string = %q", got)
+	if got := Weight(50).String(); got != "0.5" {
+		t.Fatalf("weight string = %q", got)
 	}
-	if got := Ratio(5).String(); got != "0.05" {
-		t.Fatalf("ratio string = %q", got)
+	if got := Weight(5).String(); got != "0.05" {
+		t.Fatalf("weight string = %q", got)
+	}
+	if got := Weight(200).String(); got != "2" {
+		t.Fatalf("weight string = %q", got)
 	}
 }
 
@@ -201,24 +206,25 @@ title: Preview
 kind: image
 layout:
   split: row
-  ratio: 0.4
-  first:
-    widget: paperboy/text
-    args: {text: x}
-  second:
-    widget: calendar/week
-    args: { days: 3, start: today }
+  children:
+    - weight: 0.4
+      widget: paperboy/text
+      args: {text: x}
+    - weight: 0.6
+      widget: calendar/week
+      args: { days: 3, start: today }
 `
 
 // TestEncodeRejectsInvalidTemplate verifies that nothing is written for a
 // template Parse would reject as well.
 func TestEncodeRejectsInvalidTemplate(t *testing.T) {
-	r40, r0 := Ratio(40), Ratio(0)
+	w0 := Weight(0)
 	for name, tmpl := range map[string]*Template{
-		"missing child": {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Ratio: &r40, First: &LayoutNode{Widget: "a/b"}}},
-		"bad ratio":     {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Ratio: &r0, First: &LayoutNode{Widget: "a/b"}, Second: &LayoutNode{Widget: "a/c"}}},
-		"bad widget":    {Kind: KindImage, Layout: &LayoutNode{Widget: "nope"}},
-		"old grid":      {Kind: KindImage, LegacyGrid: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
+		"one child":  {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Children: []*LayoutNode{{Widget: "a/b"}}}},
+		"bad weight": {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Children: []*LayoutNode{{Widget: "a/b", Weight: &w0}, {Widget: "a/c"}}}},
+		"bad widget": {Kind: KindImage, Layout: &LayoutNode{Widget: "nope"}},
+		"old grid":   {Kind: KindImage, LegacyGrid: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
+		"variants":   {Kind: KindImage, LegacyVariants: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
 	} {
 		if _, err := Encode(tmpl); err == nil {
 			t.Fatalf("%s: expected an error", name)

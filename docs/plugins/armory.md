@@ -65,13 +65,12 @@ title: Wow
 kind: image
 layout:
   split: row
-  ratio: 0.5
-  first: { widget: armory/character, args: { character: Thrall@frostwolf } }
-  second:
-    split: column
-    ratio: 0.5
-    first: { widget: armory/mythic, args: { character: Jaina@proudmoore } }
-    second: { widget: paperboy/blank }
+  children:
+    - { widget: armory/character, args: { character: Thrall@frostwolf } }
+    - split: column
+      children:
+        - { widget: armory/mythic, args: { character: Jaina@proudmoore } }
+        - { widget: paperboy/blank }
 ```
 
 The realm is the realm's slug: lowercase, with hyphens instead of spaces. A

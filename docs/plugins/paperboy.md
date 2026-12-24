@@ -125,9 +125,12 @@ Regenerate the images with `./scripts/status-bar-shots.sh`.
 ```yaml
 layout:
   split: row
-  ratio: 0.4
-  first: { widget: paperboy/device-status, args: { devices: [wohnzimmer, flur] } }
-  second: { widget: paperboy/battery }
+  children:
+    - weight: 0.4
+      widget: paperboy/device-status
+      args: { devices: [wohnzimmer, flur] }
+    - weight: 0.6
+      widget: paperboy/battery
 ```
 
 Arguments with a fixed set of values reject anything else ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); the Playground offers them as choices. The page editor offers the configured device ids for `battery.device`, `device-status.devices` and `reading.device`, and names the empty choice *current* ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)).
