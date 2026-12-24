@@ -405,6 +405,16 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       { ...start, page_exists: true, page_hash: "h" }, { page });
     mockBoard(window);
     const board = window.document.getElementById("board");
+    const dragButton = entry(window, "chart");
+    check(dragButton.draggable === true, "a palette widget is not draggable");
+    const dragStart = new window.Event("dragstart", { bubbles: true, cancelable: true });
+    const store = {};
+    Object.defineProperty(dragStart, "dataTransfer", { value: {
+      setData: (kind, value) => { store[kind] = value; },
+      effectAllowed: "",
+    } });
+    dragButton.dispatchEvent(dragStart);
+    check(store["text/plain"] === "demo/chart", "dragstart did not put the widget in the data transfer: " + JSON.stringify(store));
     board.dispatchEvent(dropEvent(window, "dragover", 40, 240, "demo/chart"));
     check(!!window.document.querySelector(".drop-marker.pane-drop"), "the edge drop has no preview marker");
     board.dispatchEvent(dropEvent(window, "drop", 40, 240, "demo/chart"));
@@ -475,7 +485,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     divider = window.document.querySelector("#board .divider");
     check(divider.getAttribute("aria-valuenow") === "50", "double click did not reset the split to 50/50");
     // Inspector ratio field: invalid leaves the model unchanged, valid updates.
-    const ratio = window.document.querySelector('#inspector input[aria-label="Ratio"]');
+    const ratioInput = () => window.document.querySelector('#inspector input[aria-label="Ratio"]');
+    let ratio = ratioInput();
     check(!!ratio, "the split inspector lacks the Ratio field");
     ratio.value = "0.333";
     ratio.dispatchEvent(new window.Event("change"));
@@ -483,9 +494,12 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.document.getElementById("save").click();
     await sleep(20);
     check(getSave() && getSave().template.layout.ratio === 0.5, "an invalid ratio changed the model");
+    ratio = ratioInput();
     ratio.value = "0.75";
     ratio.dispatchEvent(new window.Event("change"));
     check(ratio.value === "0.75" && window.document.getElementById("status").textContent === "unsaved changes", "a valid ratio did not apply");
+    check(window.document.getElementById("inspector").textContent.includes("75 % / 25 %"),
+      "the split heading did not follow the ratio field");
     // Split type field switches the orientation.
     const type = window.document.querySelector('#inspector select');
     type.value = "column";

@@ -515,7 +515,7 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		path := filepath.Join(stageLayout.Config, filepath.FromSlash(key))
-		if err := atomicfile.WriteFileIn(path, conv.Files[key], 0o755, 0o644); err != nil {
+		if err := atomicfile.WriteFileInKeepMode(path, conv.Files[key], 0o755, 0o644); err != nil {
 			return nil, err
 		}
 	}

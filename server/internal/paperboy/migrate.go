@@ -719,7 +719,7 @@ func stageConfigTree(parent, dir string, manifest, oldManifest []byte, deviceFil
 }
 
 func writeStagedFile(path string, data []byte) error {
-	return atomicfile.WriteFileIn(path, data, 0o755, 0o644)
+	return atomicfile.WriteFileInKeepMode(path, data, 0o755, 0o644)
 }
 
 // copyTree copies a directory tree; filter may skip files by relative path.

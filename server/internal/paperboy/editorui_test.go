@@ -941,7 +941,7 @@ func TestEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "normalizeLayout", "pushUndo", "startDividerDrag", "setSplitRatio", "PUT", "pointerdown", "handle-xy", "firstWidget",
+	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "normalizeLayout", "pushUndo", "startDividerDrag", "renderSplitInspector", "PUT", "pointerdown", "handle-xy", "firstWidget",
 		"renderTextInspector", "textCellFields(box, c)", "where.className = 'muted'", "placeTextAt", "startPaletteDrag"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)

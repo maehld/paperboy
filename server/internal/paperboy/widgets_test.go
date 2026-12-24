@@ -121,6 +121,12 @@ func TestWidgetsPage(t *testing.T) {
 		}
 	}
 
+	// An invalid preview size falls back to the default size.
+	body = preview(t, s, "/ui/playground?display=small&widget=paperboy/clock&width=9999&height=1").Body.String()
+	if !strings.Contains(body, `"display":"small"`) || strings.Contains(body, `"size":`) {
+		t.Fatalf("invalid preview size did not fall back: %s", body)
+	}
+
 	// A link to the removed gallery still opens the widgets page.
 	if body := preview(t, s, "/ui/playground?tab=gallery").Body.String(); !strings.Contains(body, `"widgets_page":true`) {
 		t.Fatalf("an old gallery link does not land on the widgets page: %s", body)

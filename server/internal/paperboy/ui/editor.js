@@ -512,28 +512,6 @@
     renderPalette();
   }
 
-  // showDropMarker draws the rectangle a palette drop would create.
-  function showDropMarker(x, y, w, h, invalid) {
-    const board = el('board');
-    if (!board || !state.template) return;
-    clearDropMarker();
-    const width = Math.max(1, Math.min(w, state.width));
-    const height = Math.max(1, Math.min(h, state.height));
-    const col = Math.max(0, Math.min(state.width - width, x));
-    const row = Math.max(0, Math.min(state.height - height, y));
-    const marker = document.createElement('div');
-    marker.className = 'drop-marker' + (invalid ? ' invalid' : '');
-    marker.style.gridArea = (row + 1) + ' / ' + (col + 1) + ' / span ' + height + ' / span ' + width;
-    boardGrid().appendChild(marker);
-  }
-
-  function clearDropMarker() {
-    const board = el('board');
-    if (!board) return;
-    for (const node of board.querySelectorAll('.drop-marker')) node.remove();
-    for (const slot of board.querySelectorAll('.slot.drop')) slot.classList.remove('drop');
-  }
-
   // cellAtPointer maps the pointer to a slot only while it is over the board;
   // a drop outside the board cancels.
   function cellAtPointer(e) {
@@ -624,6 +602,11 @@
   function layoutGeometry() {
     const empty = { area: { x: 0, y: 0, w: state.width, h: state.height }, leaves: [], splits: [] };
     if (!state.template || !state.template.layout) return empty;
+    if (state.widgetsPage) {
+      const size = previewSize();
+      const rect = { x: 0, y: 0, w: size[0], h: size[1] };
+      return { area: rect, leaves: [{ node: state.template.layout, path: [], rect: rect }], splits: [] };
+    }
     const bar = statusBarPixels();
     let top = bar, h = state.height - bar;
     if (h < 1) { top = 0; h = state.height; }
@@ -677,14 +660,17 @@
     }
   }
 
-  function pushUndo() {
-    const snap = layoutSnapshot();
+  function pushUndoSnapshot(snap) {
     if (!snap) return false;
     state.undoStack.push(snap);
     if (state.undoStack.length > 100) state.undoStack.shift();
     state.redoStack.length = 0;
     updateUndoButtons();
     return true;
+  }
+
+  function pushUndo() {
+    return pushUndoSnapshot(layoutSnapshot());
   }
 
   function restoreUndo(snap) {
@@ -797,6 +783,8 @@
     if (state.widgetsPage) return;
     const t = state.template;
     const off = !t || state.readOnly;
+    const hist = el('history-actions');
+    if (hist) hist.hidden = text();
     for (const id of ['title', 'divider']) {
       if (el(id)) el(id).disabled = off;
     }
@@ -1123,9 +1111,14 @@
       }
       pick(plugin, widget.widget);
     });
+    b.draggable = true;
     b.addEventListener('dragstart', (e) => {
       e.dataTransfer.setData('text/plain', id);
       e.dataTransfer.effectAllowed = 'copy';
+    });
+    b.addEventListener('dragend', () => {
+      clearDropMarker();
+      state.dropTarget = null;
     });
     return b;
   }
@@ -1687,17 +1680,6 @@
     renderInspector();
   }
 
-  // setSplitRatio commits one ratio (hundredths) on a split and refreshes the
-  // board and preview.
-  function setSplitRatio(path, value) {
-    const node = nodeAt(path);
-    if (!node || !node.split) return;
-    const next = normalizeRatio(value);
-    if (Math.abs(Number(node.ratio) - next) < 1e-9) return;
-    node.ratio = next;
-    changed('inspector');
-  }
-
   function ratioShares(node) {
     const pct = Math.round((validRatio(Number(node && node.ratio)) ? Number(node.ratio) : 0.5) * 100);
     return pct + ' % / ' + (100 - pct) + ' %';
@@ -1745,11 +1727,11 @@
       const frac = (y - d.rect.y) / Math.max(1, d.rect.h);
       ratio = Math.max(0.01, Math.min(0.99, Math.round(frac * 100) / 100));
     }
+    if (Math.abs(Number(node.ratio) - ratio) < 1e-9) return;
     if (!d.moved) {
       pushUndo();
       d.moved = true;
     }
-    if (Math.abs(Number(node.ratio) - ratio) < 1e-9) return;
     node.ratio = ratio;
     changed('pointer');
     showDragTip(e, ratioShares(node));
@@ -2295,8 +2277,22 @@
   const argValue = args.argValue;
 
   function renderArgFields(box, c, specs, opts) {
+    let pending = null;
+    const capture = () => {
+      if (!rowsPage() && !state.widgetsPage) pending = layoutSnapshot();
+    };
+    box.onfocusin = capture;
+    box.onpointerdown = capture;
     args.render(box, c, specs, Object.assign({
-      change: () => changed('inspector'),
+      change: () => {
+        if (!rowsPage() && !state.widgetsPage) {
+          if (pending) {
+            pushUndoSnapshot(pending);
+            pending = null;
+          }
+        }
+        changed('inspector');
+      },
       rerender: renderInspector,
     }, opts || {}));
   }
@@ -2372,7 +2368,8 @@
   function renderSplitInspector(box, split) {
     const where = document.createElement('p');
     where.className = 'muted';
-    where.textContent = split.split + ' split · ' + ratioShares(split);
+    const updateWhere = () => { where.textContent = split.split + ' split · ' + ratioShares(split); };
+    updateWhere();
     box.appendChild(where);
 
     let selected = split.split;
@@ -2414,9 +2411,15 @@
         return;
       }
       hint.hidden = true;
+      const current = Math.round((validRatio(Number(split.ratio)) ? Number(split.ratio) : 0.5) * 100);
+      if (hundredths === current) {
+        ratio.value = ratioText(current / 100);
+        return;
+      }
       pushUndo();
       split.ratio = hundredths / 100;
       ratio.value = ratioText(split.ratio);
+      updateWhere();
       setStatus('unsaved changes', '');
       changed('inspector');
     };
@@ -3696,11 +3699,13 @@
   window.addEventListener('resize', () => applyBoardPreview());
   on('title', 'input', () => {
     if (!state.template) return;
+    pushUndo();
     state.template.title = el('title').value;
     changed();
   });
   on('divider', 'change', () => {
     if (!state.template) return;
+    pushUndo();
     state.template.style = state.template.style || {};
     if (el('divider').checked) state.template.style.divider = true;
     else delete state.template.style.divider;
@@ -3708,12 +3713,14 @@
   });
   on('show-status-bar', 'change', () => {
     if (!state.template) return;
+    pushUndo();
     if (el('show-status-bar').checked) delete state.template.status_bar;
     else state.template.status_bar = false;
     changed();
   });
   on('overflow', 'change', () => {
     if (!state.template || !rowsPage()) return;
+    pushUndo();
     state.template.overflow = el('overflow').value || 'strip';
     changed();
   });

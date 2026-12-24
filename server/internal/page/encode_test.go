@@ -129,6 +129,35 @@ func TestEncodePageStatusBarSwitch(t *testing.T) {
 	}
 }
 
+func TestRatioRoundTrip(t *testing.T) {
+	for _, raw := range []string{"0.01", "0.4", "0.50", "0.99"} {
+		var r Ratio
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatalf("json %s: %v", raw, err)
+		}
+		out, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back Ratio
+		if err := json.Unmarshal(out, &back); err != nil || back != r {
+			t.Fatalf("ratio round trip %s -> %s: %v", raw, out, err)
+		}
+	}
+	for _, bad := range []string{"0", "1", "0.333", "0.00", "-0.2", `"0.4"`} {
+		var r Ratio
+		if err := json.Unmarshal([]byte(bad), &r); err == nil {
+			t.Errorf("ratio accepted %s", bad)
+		}
+	}
+	if got := Ratio(50).String(); got != "0.5" {
+		t.Fatalf("ratio string = %q", got)
+	}
+	if got := Ratio(5).String(); got != "0.05" {
+		t.Fatalf("ratio string = %q", got)
+	}
+}
+
 // TestDividerBooleanRoundTrip keeps `divider: true` in YAML and in the editor
 // JSON; a number stays the old width in points (ADR 0202).
 func TestDividerBooleanRoundTrip(t *testing.T) {

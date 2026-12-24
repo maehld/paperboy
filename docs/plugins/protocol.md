@@ -4,7 +4,7 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **15** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)).
+- Current version: **15** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
   The version history below lists the changes.
   From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6

@@ -1,5 +1,5 @@
 // Package paperboy serves ePaper devices running the Paperboy firmware over the
-// device API (ADR 0041, 0042). A page is a grid of plugin widgets (ADR 0049)
+// device API (ADR 0041, 0042). A page is a split layout of plugin widgets (ADR 0049, 0261)
 // and plans choose the page (ADR 0025); the configuration is YAML (ADR 0026)
 // in a fixed instance directory (ADR 0037).
 package paperboy

@@ -114,7 +114,7 @@ func (l *pageLoader) stats() (files int, bytes int64) {
 
 // fits reports why a page cannot be shown on a display type: the page has no
 // file for that type (page.ErrNotFound), or the file is of the other kind or
-// with a grid that is not the text display's. A broken page fits, so that its
+// with a layout that is not the text display's. A broken page fits, so that its
 // error is shown as a notice instead of being skipped silently.
 func (s *Server) fits(cfg *Config, profile, name string) error {
 	p, ok := cfg.Profiles[profile]

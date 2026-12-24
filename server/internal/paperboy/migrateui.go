@@ -33,12 +33,15 @@ type MigrationHandler struct {
 	cfg    *Config
 	onDone func() error
 
-	mu       sync.Mutex
-	running  bool
-	report   *MigrationReport
-	blocked  []string
-	dryErr   string
-	readOnly bool
+	manifest      string
+	mu            sync.Mutex
+	running       bool
+	current       bool
+	report        *MigrationReport
+	blocked       []string
+	dryErr        string
+	transitionErr string
+	readOnly      bool
 }
 
 // CanMigrate reports whether dir is a complete instance of a supported older
@@ -95,13 +98,15 @@ func NewMigrationHandler(dir string, onDone func() error) (*MigrationHandler, er
 		layout:   l,
 		cfg:      &Config{Layout: l, UI: ui},
 		onDone:   onDone,
-		readOnly: !writableConfig(l, manifest),
+		manifest: manifest,
+		readOnly: !writableMigration(l, manifest),
 	}
 	if format, err := manifestFormat(l.ManifestPath()); err == nil && format > 0 {
 		from = format
 	}
 	h.report = &MigrationReport{FromFormat: from}
 	if from == FormatVersion {
+		h.current = true
 		h.report.AlreadyCurrent = true
 		return h, nil
 	}
@@ -114,14 +119,16 @@ func NewMigrationHandler(dir string, onDone func() error) (*MigrationHandler, er
 func (h *MigrationHandler) refresh() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.running || h.report == nil || h.report.AlreadyCurrent {
+	h.readOnly = !writableMigration(h.layout, h.manifest)
+	if h.running || h.current || h.transitionErr != "" || h.report == nil || h.report.AlreadyCurrent {
 		return
 	}
+	from := h.report.FromFormat
 	rep, err := Migrate(MigrationOptions{Dir: h.dir, DryRun: true})
 	if err != nil {
+		h.report = &MigrationReport{FromFormat: from}
 		var blocked *migrationBlockedError
 		if errors.As(err, &blocked) {
-			h.report = &MigrationReport{FromFormat: h.report.FromFormat}
 			h.blocked = append([]string(nil), blocked.Pages...)
 			h.dryErr = ""
 		} else {
@@ -130,16 +137,20 @@ func (h *MigrationHandler) refresh() {
 		}
 		return
 	}
+	if rep.AlreadyCurrent {
+		h.current = true
+	}
 	h.report = rep
 	h.blocked = nil
 	h.dryErr = ""
 }
 
-// writableConfig makes a conservative check before the page enables the
-// confirm button. The real migration still reports an I/O error if a write
-// fails.
-func writableConfig(l Layout, manifest string) bool {
-	for _, path := range []string{l.Config, manifest} {
+// writableMigration makes a conservative check before the page enables the
+// confirm button. The migration writes config/, moves config/ in the instance
+// root and writes state/migrations/ and the migration marker. The real run
+// still reports an I/O error if a write fails.
+func writableMigration(l Layout, manifest string) bool {
+	for _, path := range []string{l.Config, manifest, l.Dir, l.StateDir, l.MigrationsDir} {
 		info, err := os.Stat(path)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -148,11 +159,6 @@ func writableConfig(l Layout, manifest string) bool {
 			return false
 		}
 		if info.Mode().Perm()&0o222 == 0 {
-			return false
-		}
-	}
-	if _, err := os.Stat(l.Config); os.IsNotExist(err) {
-		if info, statErr := os.Stat(l.Dir); statErr == nil && info.Mode().Perm()&0o222 == 0 {
 			return false
 		}
 	}
@@ -166,16 +172,18 @@ type migrateView struct {
 	Blocked  []string
 	Error    string
 	ReadOnly bool
+	Current  bool
 }
 
 func (h *MigrationHandler) view() migrateView {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	v := migrateView{From: h.report.FromFormat, Target: FormatVersion, Report: h.report, Blocked: h.blocked, Error: h.dryErr, ReadOnly: h.readOnly}
-	if v.Report != nil && v.Report.AlreadyCurrent {
-		v.Error = "the instance is already current"
+	errText := h.dryErr
+	if h.transitionErr != "" {
+		errText = h.transitionErr
 	}
-	return v
+	current := h.current || (h.report != nil && h.report.AlreadyCurrent)
+	return migrateView{From: h.report.FromFormat, Target: FormatVersion, Report: h.report, Blocked: h.blocked, Error: errText, ReadOnly: h.readOnly, Current: current}
 }
 
 // Handler serves the migration page, its assets and the migration POST. Any
@@ -227,10 +235,6 @@ func (h *MigrationHandler) servePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	h.refresh()
-	if h.view().From == FormatVersion {
-		http.Redirect(w, r, "/ui", http.StatusFound)
-		return
-	}
 	if err := migrateTmpl.Execute(w, h.view()); err != nil {
 		slog.Error("migration page rendering failed", "error", err)
 	}
@@ -249,6 +253,11 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 	if h.running {
 		h.mu.Unlock()
 		http.Error(w, "a migration is already running", http.StatusConflict)
+		return
+	}
+	if h.current || (h.report != nil && h.report.AlreadyCurrent) {
+		h.mu.Unlock()
+		h.servePageStatus(w, r, http.StatusConflict)
 		return
 	}
 	if h.readOnly {
@@ -272,10 +281,13 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var blocked *migrationBlockedError
 		h.mu.Lock()
+		from := h.report.FromFormat
+		h.report = &MigrationReport{FromFormat: from}
 		if errors.As(err, &blocked) {
 			h.blocked = append([]string(nil), blocked.Pages...)
 			h.dryErr = ""
 		} else {
+			h.blocked = nil
 			h.dryErr = err.Error()
 		}
 		h.mu.Unlock()
@@ -283,12 +295,15 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
-	h.report = rep
+	h.current = true
+	h.report = &MigrationReport{FromFormat: rep.FromFormat, AlreadyCurrent: true, Snapshot: rep.Snapshot}
+	h.blocked = nil
+	h.dryErr = ""
 	h.mu.Unlock()
 	if h.onDone != nil {
 		if err := h.onDone(); err != nil {
 			h.mu.Lock()
-			h.dryErr = fmt.Sprintf("migration finished, but the server did not reload: %v", err)
+			h.transitionErr = fmt.Sprintf("the migration finished, but the server did not reload: %v. Restart Paperboy to serve the migrated instance.", err)
 			h.mu.Unlock()
 			h.servePageStatus(w, r, http.StatusInternalServerError)
 			return

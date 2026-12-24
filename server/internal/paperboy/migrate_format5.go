@@ -311,7 +311,7 @@ func writeFormat5Conversion(configDir string, conv *format5Conversion) error {
 	sort.Strings(keys)
 	for _, key := range keys {
 		path := filepath.Join(configDir, filepath.FromSlash(key))
-		if err := atomicfile.WriteFileIn(path, conv.Files[key], 0o755, 0o644); err != nil {
+		if err := atomicfile.WriteFileInKeepMode(path, conv.Files[key], 0o755, 0o644); err != nil {
 			return err
 		}
 	}

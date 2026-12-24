@@ -50,15 +50,19 @@ another one with its `character` argument, which also accepts a full
 `Name@realm`. One page can therefore show several characters:
 
 ```yaml
-plugins:
-  armory:
-    command: [armory]
-    config:
-      region: eu
-      characters: [Thrall@frostwolf, Jaina@proudmoore]
-      client_id: "…"
-      client_secret: "…"
+# config/plugins/armory.yaml
+version: v1.1.30
+config:
+  region: eu
+  characters: [Thrall@frostwolf, Jaina@proudmoore]
+  client_id: "…"
+  client_secret: "…"
+```
 
+```yaml
+# config/pages/wow.yaml
+title: Wow
+kind: image
 layout:
   split: row
   ratio: 0.5

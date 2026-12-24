@@ -152,8 +152,14 @@ func (s *Server) handleWidgetsPage(w http.ResponseWriter, r *http.Request) {
 		v.Displays = append(v.Displays, displayLink{Name: n, Selected: n == display,
 			URL: "/ui/playground?" + link.Encode()})
 	}
-	width, _ := strconv.Atoi(q.Get("width"))
-	height, _ := strconv.Atoi(q.Get("height"))
+	width, height := 0, 0
+	if q.Get("width") != "" || q.Get("height") != "" {
+		w, errW := strconv.Atoi(q.Get("width"))
+		h, errH := strconv.Atoi(q.Get("height"))
+		if errW == nil && errH == nil && w >= 1 && h >= 1 && w <= p.Width && h <= p.Height {
+			width, height = w, h
+		}
+	}
 	v.Data = widgetsStateData(display, p, q.Get("widget"), width, height, widgetArgValues(q))
 	renderEditorPage(w, v, http.StatusOK)
 }

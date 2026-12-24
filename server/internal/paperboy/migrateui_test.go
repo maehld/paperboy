@@ -1,10 +1,12 @@
 package paperboy
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -161,5 +163,61 @@ cells:
 	}
 	if strings.Contains(rec.Body.String(), "disabled>Migrate now") {
 		t.Fatalf("confirm stayed disabled after the fix: %s", rec.Body.String())
+	}
+}
+
+func TestMigrationModeShowsRestartPageWhenReloadFails(t *testing.T) {
+	dir := writeFormat5Instance(t)
+	h, err := NewMigrationHandler(dir, func() error { return errors.New("display config is broken") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := h.Handler()
+	req := httptest.NewRequest(http.MethodPost, "/ui/migrate", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth("", "secret")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "display config is broken") ||
+		!strings.Contains(rec.Body.String(), "Restart Paperboy") {
+		t.Fatalf("failed transition page: %d %s", rec.Code, rec.Body)
+	}
+	// Reloading the page must not loop to /ui and back.
+	req = httptest.NewRequest(http.MethodGet, "/ui/migrate", nil)
+	req.SetBasicAuth("", "secret")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" ||
+		!strings.Contains(rec.Body.String(), "already format 6") ||
+		!strings.Contains(rec.Body.String(), "display config is broken") {
+		t.Fatalf("reload after failed transition: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body)
+	}
+}
+
+func TestMigrationModeReadOnlyState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits are not enforced on Windows")
+	}
+	dir := writeFormat5Instance(t)
+	l := layoutOf(dir)
+	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(l.StateDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(l.StateDir, 0o755) })
+	h, err := NewMigrationHandler(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := h.Handler()
+	req := httptest.NewRequest(http.MethodGet, "/ui/migrate", nil)
+	req.SetBasicAuth("", "secret")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not writeable") ||
+		!strings.Contains(rec.Body.String(), "disabled>Migrate now") {
+		t.Fatalf("read-only migration page: %d %s", rec.Code, rec.Body)
 	}
 }

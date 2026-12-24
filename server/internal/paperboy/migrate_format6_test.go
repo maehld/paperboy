@@ -173,7 +173,49 @@ cells:
 	if err != nil {
 		t.Fatalf("parse:\n%s\n%v", out, err)
 	}
-	if tmpl.Layout.LeafCount() != 3 {
-		t.Fatalf("leaves = %d, want 3 (one widget and two blank areas):\n%s", tmpl.Layout.LeafCount(), out)
+	root := tmpl.Layout
+	if root.LeafCount() != 3 || root.Split != page.SplitRow || root.Ratio == nil || *root.Ratio != 67 {
+		t.Fatalf("root = %+v, want row 0.67 with three leaves:\n%s", root, out)
+	}
+	if root.First == nil || root.First.Split != page.SplitColumn || root.First.Ratio == nil ||
+		*root.First.Ratio != 67 || root.First.First.Widget != "a/b" || root.First.Second.Widget != "paperboy/blank" ||
+		root.Second.Widget != "paperboy/blank" {
+		t.Fatalf("children = %+v, want a 2/3 column split and a blank right column:\n%s", root.First, out)
+	}
+
+	thirds := []byte(`kind: image
+grid: [3, 1]
+cells:
+  - { at: [1, 0], span: [2, 1], widget: a/b }
+`)
+	out, changed, err = convertPageFormat6(thirds)
+	if err != nil || !changed {
+		t.Fatalf("thirds convert: %v %v", changed, err)
+	}
+	tmpl, err = page.Parse(strings.NewReader(string(out)))
+	if err != nil {
+		t.Fatalf("thirds parse: %v\n%s", err, out)
+	}
+	if tmpl.Layout.Split != page.SplitRow || tmpl.Layout.Ratio == nil || *tmpl.Layout.Ratio != 33 ||
+		tmpl.Layout.First.Widget != "paperboy/blank" || tmpl.Layout.Second.Widget != "a/b" {
+		t.Fatalf("thirds tree = %+v, want row 0.33:\n%s", tmpl.Layout, out)
+	}
+}
+
+func TestMigrateFormat6KeepsManifestPermissions(t *testing.T) {
+	dir := writeFormat5Instance(t)
+	l := layoutOf(dir)
+	if err := os.Chmod(l.ManifestPath(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(l.ManifestPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("manifest mode = %o, want 600", got)
 	}
 }

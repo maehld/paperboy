@@ -78,7 +78,7 @@ style still carries only `divider`.
 
 A widget declares only `min_width` and `min_height` in pixels, hints for the palette. The editor checks a pane against those minimums. A widget draws from its actual cell size and answers `ErrTooSmall` when it cannot. The 6 × 8 reference grid and the widget `sizes` spans are gone since protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-An image page divides the pixels outside the status bar with its split tree. A `row` split gives the first child `round(width × ratio)` pixels and the second the rest. A `column` split does the same with the height. Each child is rounded from its parent rectangle, so nested splits accumulate no rounding error. A split ratio is a decimal from 0.01 to 0.99 with at most two decimals; the model stores it as 100 hundredths. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+An image page divides the pixels outside the status bar with its split tree. A `row` split gives the first child `round(width × ratio)` pixels and the second the rest. A `column` split does the same with the height. Each child is rounded from its parent rectangle, so nested splits accumulate no rounding error. A split ratio is a decimal from 0.01 to 0.99 with at most two decimals. The model stores it as an integer from 1 to 99 hundredths. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
 
 ## Status bar
 
@@ -279,7 +279,7 @@ The built-in plugin `paperboy` needs no data and is never cached ([ADR 0049](../
 
 | Widget | Draws |
 |---|---|
-| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; `2x2` puts the value below the icon, the horizontal spans beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
+| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; a tall 2 × 2 pane puts the value below the icon, a wide pane beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
 | `device-status` | One row per device with battery, estimated runtime and the time since the last contact; `devices` selects ids, otherwise it shows the device that renders the page; the stalest row comes first |
 | `reading` | One measured value of a device, `temperature` or `humidity`, with its unit and an optional label; without `device` it shows the device that renders the page; the caption names the age once the value is older than an hour ([ADR 0134](../adr/0134-readings-from-the-device.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)) |
 | `text` | Free text, on text displays an overlong line untrimmed when the cell scrolls |

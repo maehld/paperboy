@@ -761,7 +761,7 @@
       if (state.readOnly) return;
       state.display.size = [Number(el('width').value) || 0, Number(el('height').value) || 0];
       updatePPI();
-        changed();
+      changed();
     };
     el('width').addEventListener('input', set);
     el('height').addEventListener('input', set);

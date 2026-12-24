@@ -27,6 +27,10 @@ button.primary { margin-top: .9rem; }
 <main class="card">
   <img class="brand" src="/ui/logo.svg" alt="Paperboy" width="226" height="48">
   <h1>Migrate this instance to format {{.Target}}</h1>
+  {{if .Current}}
+  <p class="warn">This instance is already format {{.Target}}. Restart Paperboy to serve the normal operator UI.</p>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{else}}
   <p>This instance uses format {{.From}}. Paperboy cannot serve it until the configuration is migrated. The migration changes image pages to split layouts and updates display types, pages and variants.</p>
   <p class="muted">Paperboy is in migration mode: the device API answers 503 and plugins stay stopped until the migration finishes.</p>
   {{if .ReadOnly}}<p class="warn">The configuration directory is not writeable. Fix the permissions to run the migration.</p>{{end}}
@@ -51,6 +55,7 @@ button.primary { margin-top: .9rem; }
   <form method="post" action="/ui/migrate">
     <button class="primary" type="submit"{{if or .ReadOnly .Error .Blocked}} disabled{{end}}>Migrate now</button>
   </form>
+  {{end}}
 </main>
 </body>
 </html>

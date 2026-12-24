@@ -26,6 +26,7 @@ language: en
 kind: image
 size: [800, 480]
 ppi: 236 # hardware density
+grid: [6, 8]
 `)
 	writePageFile(t, filepath.Join(l.DisplaysDir, "e1001.yaml"), `# the e1001 panel
 kind: image
@@ -169,6 +170,9 @@ func TestMigrateV4ToFormat5(t *testing.T) {
 		if !strings.Contains(sticky, want) {
 			t.Fatalf("sticky display lacks %q:\n%s", want, sticky)
 		}
+	}
+	if strings.Contains(sticky, "grid:") {
+		t.Fatalf("format 6 kept the display grid:\n%s", sticky)
 	}
 	if got := readFormat5Text(t, textDisplay); got != textBefore {
 		t.Fatalf("the text display changed:\n%s", got)
