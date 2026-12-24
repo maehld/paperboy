@@ -225,8 +225,9 @@
   }
 
   // normalizeLayout keeps one node of the n-ary split tree in editor shape. A
-  // leaf has widget, args and weight; a split has row or column, weight and
-  // children (ADR 0261, 0262). Weight is stored in hundredths.
+  // leaf has widget, args, weight, size and aspect; a split has row or column,
+  // weight, size, aspect and children (ADR 0261, 0262). Weight is stored in
+  // hundredths; size is in base pixels; aspect is width / height.
   function weightValue(value) {
     const n = Math.round(Number(value) * 100);
     return Number.isFinite(n) && n >= 1 ? n : 100;
@@ -238,27 +239,50 @@
     return (n / 100).toFixed(2).replace(/0$/, '');
   }
 
+  function positiveNumber(value, max) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 && n <= max ? n : null;
+  }
+
+  function isFixedNode(node) {
+    return !!node && (typeof node.size === 'number' || typeof node.aspect === 'number');
+  }
+
   function normalizeLayout(n) {
     const weight = weightValue(n && n.weight !== undefined ? n.weight : 1);
-    if (!n || typeof n !== 'object') return { widget: 'paperboy/blank', args: {}, weight: 100 };
+    const size = positiveNumber(n && n.size, 1000000);
+    const aspect = size === null ? positiveNumber(n && n.aspect, 1000) : null;
+    if (!n || typeof n !== 'object') return { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
     if (typeof n.widget === 'string' && n.widget) {
-      return { widget: n.widget, args: plainObject(n.args) ? n.args : {}, weight };
+      return { widget: n.widget, args: plainObject(n.args) ? n.args : {}, weight, size, aspect };
     }
     if (n.split === 'row' || n.split === 'column') {
       let children = Array.isArray(n.children) ? n.children.map(normalizeLayout) : [];
       if (!children.length) children = [
-        { widget: 'paperboy/blank', args: {}, weight: 100 },
-        { widget: 'paperboy/blank', args: {}, weight: 100 },
+        { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null },
+        { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null },
       ];
-      if (children.length === 1) children.push({ widget: 'paperboy/blank', args: {}, weight: 100 });
-      return { split: n.split, weight, children };
+      if (children.length === 1) children.push({ widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null });
+      return { split: n.split, weight, size, aspect, children };
     }
-    return { widget: 'paperboy/blank', args: {}, weight: 100 };
+    return { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
   }
 
   function effectiveWeight(node) {
     const n = Math.round(Number(node && node.weight));
     return Number.isFinite(n) && n >= 1 ? n : 100;
+  }
+
+  function textScale() {
+    const scale = Number(state.textScale);
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
+
+  function numberText(value, places) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    return String(Number(n.toFixed(places === undefined ? 2 : places)));
   }
 
   function plainObject(value) {
@@ -288,12 +312,20 @@
   function serializeLayout(n, isRoot) {
     if (n && typeof n.widget === 'string' && n.widget) {
       const leaf = { widget: n.widget };
-      if (!isRoot && effectiveWeight(n) !== 100) leaf.weight = Number(weightText(n.weight));
+      if (!isRoot) {
+        if (typeof n.size === 'number') leaf.size = n.size;
+        else if (typeof n.aspect === 'number') leaf.aspect = n.aspect;
+        else if (effectiveWeight(n) !== 100) leaf.weight = Number(weightText(n.weight));
+      }
       if (n.args && Object.keys(n.args).length) leaf.args = n.args;
       return leaf;
     }
     const split = { split: n && n.split === 'column' ? 'column' : 'row' };
-    if (!isRoot && n && effectiveWeight(n) !== 100) split.weight = Number(weightText(n.weight));
+    if (!isRoot && n) {
+      if (typeof n.size === 'number') split.size = n.size;
+      else if (typeof n.aspect === 'number') split.aspect = n.aspect;
+      else if (effectiveWeight(n) !== 100) split.weight = Number(weightText(n.weight));
+    }
     split.children = (n && Array.isArray(n.children) ? n.children : []).map((child) => serializeLayout(child, false));
     return split;
   }
@@ -645,25 +677,74 @@
     return null;
   }
 
+  // distribute divides total pixels among weights with cumulative rounding.
+  function distributeJS(total, weights) {
+    const out = weights.map(() => 0);
+    let sum = 0;
+    for (const w of weights) sum += w;
+    if (!weights.length || sum <= 0 || total <= 0) return out;
+    let cum = 0, used = 0;
+    for (let i = 0; i < weights.length; i++) {
+      cum += weights[i];
+      let boundary = total;
+      if (i < weights.length - 1) boundary = Math.round(total * cum / sum);
+      let size = boundary - used;
+      if (size < 0) size = 0;
+      out[i] = size;
+      used += size;
+    }
+    return out;
+  }
+
   // childRectsJS mirrors childRects in server/internal/page/compose.go.
   function childRectsJS(node, rect) {
     const children = (node && Array.isArray(node.children)) ? node.children : [];
     if (!children.length) return [];
-    let total = 0;
-    for (const child of children) total += effectiveWeight(child);
     const row = !node || node.split !== 'column';
-    const size = row ? rect.w : rect.h;
-    const base = row ? rect.x : rect.y;
-    const out = [];
-    let start = base;
-    let cum = 0;
-    for (let i = 0; i < children.length; i++) {
-      cum += effectiveWeight(children[i]);
-      let end = base + size;
-      if (i < children.length - 1) {
-        end = base + Math.round(size * cum / total);
-        end = Math.max(start, Math.min(base + size, end));
+    const main = row ? rect.w : rect.h;
+    const cross = row ? rect.h : rect.w;
+    const scale = textScale();
+    const fixed = [];
+    const fixedSizes = [];
+    const flexIdx = [];
+    const flexWeights = [];
+    let fixedSum = 0;
+    children.forEach((child, i) => {
+      let px = 0;
+      if (typeof child.size === 'number') {
+        px = Math.max(1, Math.round(child.size * scale));
+      } else if (typeof child.aspect === 'number' && child.aspect > 0) {
+        px = row
+          ? Math.max(1, Math.round(cross * child.aspect))
+          : Math.max(1, Math.round(cross / child.aspect));
       }
+      if (px > 0) {
+        fixed[i] = true;
+        fixedSizes[i] = px;
+        fixedSum += px;
+      } else {
+        fixed[i] = false;
+        fixedSizes[i] = 0;
+        flexIdx.push(i);
+        flexWeights.push(effectiveWeight(child));
+      }
+    });
+    const sizes = children.map(() => 0);
+    if (fixedSum > main) {
+      const idx = [], weights = [];
+      children.forEach((_, i) => { if (fixed[i]) { idx.push(i); weights.push(fixedSizes[i]); } });
+      distributeJS(main, weights).forEach((size, k) => { sizes[idx[k]] = size; });
+    } else if (flexIdx.length) {
+      const remaining = Math.max(main - fixedSum, 0);
+      children.forEach((_, i) => { if (fixed[i]) sizes[i] = fixedSizes[i]; });
+      distributeJS(remaining, flexWeights).forEach((size, k) => { sizes[flexIdx[k]] = size; });
+    } else {
+      children.forEach((_, i) => { sizes[i] = fixedSizes[i]; });
+    }
+    const out = [];
+    let start = row ? rect.x : rect.y;
+    for (let i = 0; i < children.length; i++) {
+      const end = start + sizes[i];
       if (row) out.push({ x: start, y: rect.y, w: end - start, h: rect.h });
       else out.push({ x: rect.x, y: start, w: rect.w, h: end - start });
       start = end;
@@ -1664,7 +1745,7 @@
     const leaf = nodeAt(drop.path);
     if (!leaf || typeof leaf.widget !== 'string') return;
     pushUndo();
-    const fresh = { widget: plugin + '/' + widget, args: {}, weight: 100 };
+    const fresh = { widget: plugin + '/' + widget, args: {}, weight: 100, size: null, aspect: null };
     let newPath;
     if (drop.zone === 'center') {
       leaf.widget = fresh.widget;
@@ -1684,9 +1765,14 @@
       } else {
         const old = cloneNode(leaf);
         old.weight = 100;
+        old.size = null;
+        old.aspect = null;
+        const fixed = typeof leaf.size === 'number' || typeof leaf.aspect === 'number';
         const split = {
           split: orientation,
-          weight: effectiveWeight(leaf),
+          weight: fixed ? 100 : effectiveWeight(leaf),
+          size: typeof leaf.size === 'number' ? leaf.size : null,
+          aspect: typeof leaf.aspect === 'number' ? leaf.aspect : null,
           children: before ? [fresh, old] : [old, fresh],
         };
         replaceNodeAt(drop.path, split);
@@ -1771,9 +1857,14 @@
     return [a, b];
   }
 
-  function pairShares(node, edge) {
-    const [a, b] = pairWeights(node, edge);
+  function boundaryShares(path, edge) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return '50 % / 50 %';
+    const row = sp.node.split === 'row';
+    const a = row ? sp.rects[edge].w : sp.rects[edge].h;
+    const b = row ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
     const total = a + b;
+    if (total <= 0) return '50 % / 50 %';
     const pct = Math.round(a * 100 / total);
     return pct + ' % / ' + (100 - pct) + ' %';
   }
@@ -1785,8 +1876,73 @@
     return { x: a.x, y: a.y, w: a.w, h: (b.y + b.h) - a.y };
   }
 
-  // startDividerDrag drags one split line. The combined weight of its two
-  // adjacent children stays fixed, so all other panes keep their size.
+  // setFixedPixels writes the fixed size or aspect that gives a child px pixels
+  // along the split axis.
+  function setFixedPixels(child, row, px, cross) {
+    const scale = textScale();
+    if (typeof child.size === 'number') {
+      child.size = Math.max(0.01, Math.round(px / scale * 100) / 100);
+    } else if (typeof child.aspect === 'number') {
+      const value = row ? px / Math.max(1, cross) : cross / Math.max(1, px);
+      child.aspect = Math.max(0.01, Math.round(value * 100) / 100);
+    }
+  }
+
+  // applyBoundary moves one boundary to a pixels from the start of its pair.
+  // Flexible pairs keep their total weight; fixed children keep their mode and
+  // the other children keep their size.
+  function applyBoundary(path, edge, target) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return false;
+    const node = sp.node;
+    const row = node.split === 'row';
+    const aRect = sp.rects[edge], bRect = sp.rects[edge + 1];
+    const oldPx = sp.rects.map((r) => row ? r.w : r.h);
+    const pairTotal = oldPx[edge] + oldPx[edge + 1];
+    if (pairTotal < 2) return false;
+    const aPx = Math.max(1, Math.min(pairTotal - 1, Math.round(target)));
+    const bPx = pairTotal - aPx;
+    const a = node.children[edge], b = node.children[edge + 1];
+    const fixedA = isFixedNode(a), fixedB = isFixedNode(b);
+    const cross = row ? sp.rect.h : sp.rect.w;
+    if (!fixedA && !fixedB) {
+      const [wa, wb] = pairWeights(node, edge);
+      const total = wa + wb;
+      const next = Math.max(1, Math.min(total - 1, Math.round(aPx / pairTotal * total)));
+      if (next === wa) return false;
+      a.weight = next;
+      b.weight = total - next;
+      return true;
+    }
+    if (fixedA && fixedB) {
+      const before = [a.size, a.aspect, b.size, b.aspect];
+      setFixedPixels(a, row, aPx, cross);
+      setFixedPixels(b, row, bPx, cross);
+      return before[0] !== a.size || before[1] !== a.aspect || before[2] !== b.size || before[3] !== b.aspect;
+    }
+    const flexIdx = [];
+    node.children.forEach((child, i) => { if (!isFixedNode(child)) flexIdx.push(i); });
+    if (!flexIdx.length) return false;
+    const oldFlexTotal = flexIdx.reduce((sum, i) => sum + oldPx[i], 0);
+    const fixedIndex = fixedA ? edge : edge + 1;
+    const flexEdge = fixedA ? edge + 1 : edge;
+    const newFixedPx = fixedA ? aPx : bPx;
+    const delta = newFixedPx - oldPx[fixedIndex];
+    const newTargets = flexIdx.map((i) => i === flexEdge ? oldPx[i] - delta : oldPx[i]);
+    if (newTargets.some((px) => px < 1)) return false;
+    if (fixedA) setFixedPixels(a, row, aPx, cross);
+    else setFixedPixels(b, row, bPx, cross);
+    const total = flexIdx.reduce((sum, i) => sum + oldPx[i], 0) - delta;
+    if (total <= 0) return false;
+    flexIdx.forEach((i, k) => {
+      node.children[i].weight = Math.max(1, Math.round(newTargets[k] * 100));
+    });
+    return true;
+  }
+
+  // startDividerDrag drags one split line. A flexible pair keeps its total
+  // weight; a fixed child changes its size or aspect and the fill siblings
+  // absorb the difference.
   function startDividerDrag(e, path, edge) {
     if (e.button !== 0 || !state.template) return;
     e.preventDefault();
@@ -1817,8 +1973,6 @@
     const r = grid.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const area = layoutGeometry().area;
-    const node = nodeAt(d.path);
-    if (!node || !Array.isArray(node.children) || !node.children[d.edge] || !node.children[d.edge + 1]) return;
     let frac;
     if (d.axis === 'row') {
       const x = (e.clientX - r.left) / r.width * area.w;
@@ -1827,18 +1981,16 @@
       const y = area.y + (e.clientY - r.top) / r.height * area.h;
       frac = (y - d.rect.y) / Math.max(1, d.rect.h);
     }
-    const [a, b] = pairWeights(node, d.edge);
-    const total = a + b;
-    const next = Math.max(1, Math.min(total - 1, Math.round(frac * total)));
-    if (next === a) return;
-    if (!d.moved) {
-      pushUndo();
+    const total = d.axis === 'row' ? d.rect.w : d.rect.h;
+    const target = Math.max(1, Math.min(total - 1, Math.round(frac * total)));
+    const snap = d.moved ? null : layoutSnapshot();
+    if (!applyBoundary(d.path, d.edge, target)) return;
+    if (snap) {
+      pushUndoSnapshot(snap);
       d.moved = true;
     }
-    node.children[d.edge].weight = next;
-    node.children[d.edge + 1].weight = total - next;
     changed('pointer');
-    showDragTip(e, pairShares(node, d.edge));
+    showDragTip(e, boundaryShares(d.path, d.edge));
   }
 
   function dividerEnd() {
@@ -1864,26 +2016,25 @@
   }
 
   function resetSplit(path, edge) {
-    const node = nodeAt(path);
-    if (!node || !node.split || !node.children || !node.children[edge] || !node.children[edge + 1]) return;
-    const [a, b] = pairWeights(node, edge);
-    const total = a + b;
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return;
+    const row = sp.node.split === 'row';
+    const total = (row ? sp.rects[edge].w + sp.rects[edge + 1].w : sp.rects[edge].h + sp.rects[edge + 1].h);
     if (total < 2) return;
-    const next = Math.max(1, Math.min(total - 1, Math.round(total / 2)));
-    if (next === a) return;
-    pushUndo();
-    node.children[edge].weight = next;
-    node.children[edge + 1].weight = total - next;
+    const snap = layoutSnapshot();
+    if (!applyBoundary(path, edge, Math.round(total / 2))) return;
+    pushUndoSnapshot(snap);
     changed();
-    showDragTip(null, pairShares(node, edge));
+    showDragTip(null, boundaryShares(path, edge));
     setTimeout(hideDragTip, 700);
   }
 
   function onDividerKey(e, path, edge) {
-    const node = nodeAt(path);
-    if (!node || !node.split || !node.children || !node.children[edge] || !node.children[edge + 1]) return;
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return;
+    const row = sp.node.split === 'row';
     let delta = 0;
-    if (node.split === 'row') {
+    if (row) {
       if (e.key === 'ArrowLeft') delta = -1;
       else if (e.key === 'ArrowRight') delta = 1;
     } else {
@@ -1893,16 +2044,15 @@
     if (!delta) return;
     e.preventDefault();
     selectPath(path);
-    const [a, b] = pairWeights(node, edge);
-    const total = a + b;
+    const aPx = row ? sp.rects[edge].w : sp.rects[edge].h;
+    const bPx = row ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
+    const total = aPx + bPx;
     const step = Math.max(1, Math.round(total * 0.01));
-    const next = Math.max(1, Math.min(total - 1, a + delta * step));
-    if (next === a) return;
-    pushUndo();
-    node.children[edge].weight = next;
-    node.children[edge + 1].weight = total - next;
+    const snap = layoutSnapshot();
+    if (!applyBoundary(path, edge, aPx + delta * step)) return;
+    pushUndoSnapshot(snap);
     changed();
-    showDragTip({ clientX: e.clientX, clientY: e.clientY }, pairShares(node, edge));
+    showDragTip({ clientX: e.clientX, clientY: e.clientY }, boundaryShares(path, edge));
     setTimeout(hideDragTip, 900);
   }
 
@@ -2041,9 +2191,11 @@
         div.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
         div.setAttribute('aria-valuemin', '1');
         div.setAttribute('aria-valuemax', '99');
-        const shares = pairShares(sp.node, edge);
-        const [wa, wb] = pairWeights(sp.node, edge);
-        div.setAttribute('aria-valuenow', String(Math.round(wa * 100 / (wa + wb))));
+        const shares = boundaryShares(sp.path, edge);
+        const rowAxis = sp.node.split === 'row';
+        const wa = rowAxis ? sp.rects[edge].w : sp.rects[edge].h;
+        const wb = rowAxis ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
+        div.setAttribute('aria-valuenow', String(wa + wb > 0 ? Math.round(wa * 100 / (wa + wb)) : 50));
         div.setAttribute('aria-valuetext', shares);
         div.title = shares + ' — drag, double-click for 50/50, arrow keys for 1 %';
         if (vertical) {
@@ -2556,8 +2708,9 @@
     renderSplitFields(box, node, state.selectedPath.slice());
   }
 
-  // renderSplitFields edits the orientation and child weights of one split
-  // with values that validate exactly like the file parser (ADR 0262).
+  // renderSplitFields edits the orientation and per-child sizing of one split.
+  // Each child is fill (weight), size (base pixels) or aspect (width / height);
+  // values validate like the file parser (ADR 0262).
   function renderSplitFields(box, split, path) {
     const where = document.createElement('p');
     where.className = 'muted';
@@ -2584,12 +2737,46 @@
     const list = document.createElement('div');
     list.className = 'weights';
     const shares = [];
+    const modes = [];
+    const inputs = [];
     const updateShares = () => {
-      let total = 0;
-      for (const child of split.children) total += effectiveWeight(child);
-      split.children.forEach((child, i) => {
-        if (shares[i]) shares[i].textContent = Math.round(effectiveWeight(child) * 100 / total) + ' %';
+      const sp = splitPixel(path);
+      if (!sp || !sp.rects) {
+        for (const share of shares) share.textContent = '';
+        return;
+      }
+      const row = split.split === 'row';
+      const total = row ? sp.rect.w : sp.rect.h;
+      split.children.forEach((_, i) => {
+        const rect = sp.rects[i];
+        if (!shares[i]) return;
+        const size = rect ? (row ? rect.w : rect.h) : 0;
+        shares[i].textContent = total > 0 ? Math.round(size * 100 / total) + ' %' : '0 %';
       });
+    };
+    const syncChild = (i) => {
+      const child = split.children[i];
+      const mode = modes[i], input = inputs[i];
+      if (!child || !mode || !input) return;
+      if (typeof child.size === 'number') mode.value = 'size';
+      else if (typeof child.aspect === 'number') mode.value = 'aspect';
+      else mode.value = 'fill';
+      if (mode.value === 'fill') {
+        input.value = weightText(effectiveWeight(child));
+        input.setAttribute('aria-label', 'Weight ' + (i + 1));
+        input.step = '0.01';
+        input.title = 'Weight of the filling space';
+      } else if (mode.value === 'size') {
+        input.value = numberText(child.size, 2);
+        input.setAttribute('aria-label', 'Size ' + (i + 1));
+        input.step = '1';
+        input.title = 'Fixed size in base pixels';
+      } else {
+        input.value = numberText(child.aspect, 3);
+        input.setAttribute('aria-label', 'Aspect ' + (i + 1));
+        input.step = '0.01';
+        input.title = 'Fixed aspect ratio (width / height)';
+      }
     };
     split.children.forEach((child, i) => {
       const row = document.createElement('div');
@@ -2597,56 +2784,135 @@
       const name = document.createElement('span');
       name.className = 'weight-name';
       name.textContent = (i + 1) + '. ' + layoutNodeLabel(child);
+      const mode = document.createElement('select');
+      mode.className = 'child-mode';
+      mode.setAttribute('aria-label', 'Sizing ' + (i + 1));
+      for (const [value, label] of [['fill', 'fill'], ['size', 'base px'], ['aspect', 'aspect']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        mode.appendChild(option);
+      }
       const input = document.createElement('input');
       input.type = 'number';
-      input.step = '0.01';
       input.min = '0.01';
-      input.value = weightText(effectiveWeight(child));
-      input.setAttribute('aria-label', 'Weight ' + (i + 1));
       const share = document.createElement('span');
       share.className = 'weight-share';
       shares.push(share);
-      input.addEventListener('change', () => applyWeight(i, input));
+      modes.push(mode);
+      inputs.push(input);
+      mode.addEventListener('change', () => {
+        const rect = (splitPixel(path) || { rects: [] }).rects[i];
+        pushUndo();
+        if (mode.value === 'fill') {
+          child.size = null;
+          child.aspect = null;
+        } else if (mode.value === 'size') {
+          const px = rect ? (split.split === 'row' ? rect.w : rect.h) : 100;
+          child.size = Math.max(0.01, Math.round(px / textScale() * 100) / 100);
+          child.aspect = null;
+        } else {
+          const ratio = rect && rect.h > 0 ? rect.w / rect.h : 1;
+          child.aspect = Math.max(0.01, Math.round(ratio * 1000) / 1000);
+          child.size = null;
+        }
+        syncChild(i);
+        changed('layout');
+        updateShares();
+      });
+      input.addEventListener('change', () => applyChild(i));
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          applyWeight(i, input);
+          applyChild(i);
         }
       });
-      row.append(name, input, share);
+      row.append(name, mode, input, share);
       list.appendChild(row);
     });
-    updateShares();
+    split.children.forEach((_, i) => syncChild(i));
     box.appendChild(list);
     const hint = document.createElement('p');
     hint.className = 'error';
     hint.hidden = true;
-    const applyWeight = (i, input) => {
+    const fail = (message) => {
+      hint.textContent = message;
+      hint.hidden = false;
+    };
+    const applyChild = (i) => {
+      const child = split.children[i];
+      const mode = modes[i], input = inputs[i];
+      if (!child || !mode || !input) return;
       const raw = input.value.trim();
-      if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
-        hint.textContent = 'Expected a positive weight with at most two decimals.';
-        hint.hidden = false;
+      if (mode.value === 'fill') {
+        if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+          fail('Expected a positive weight with at most two decimals.');
+          return;
+        }
+        const hundredths = Math.round(Number(raw) * 100);
+        if (!Number.isFinite(hundredths) || hundredths < 1) {
+          fail('Expected a positive weight with at most two decimals.');
+          return;
+        }
+        hint.hidden = true;
+        if (hundredths === effectiveWeight(child) && typeof child.size !== 'number' && typeof child.aspect !== 'number') {
+          syncChild(i);
+          return;
+        }
+        pushUndo();
+        child.weight = hundredths;
+        child.size = null;
+        child.aspect = null;
+        syncChild(i);
+        changed('layout');
+        updateShares();
         return;
       }
-      const hundredths = Math.round(Number(raw) * 100);
-      if (!Number.isFinite(hundredths) || hundredths < 1 || Math.abs(Number(raw) * 100 - hundredths) > 1e-6) {
-        hint.textContent = 'Expected a positive weight with at most two decimals.';
-        hint.hidden = false;
+      if (mode.value === 'size') {
+        if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+          fail('Expected a positive size in base pixels with at most two decimals.');
+          return;
+        }
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0.01 || value > 1000000) {
+          fail('Expected a positive size in base pixels with at most two decimals.');
+          return;
+        }
+        hint.hidden = true;
+        if (value === child.size) {
+          syncChild(i);
+          return;
+        }
+        pushUndo();
+        child.size = value;
+        child.aspect = null;
+        syncChild(i);
+        changed('layout');
+        updateShares();
+        return;
+      }
+      if (!/^\d+(\.\d{1,3})?$/.test(raw)) {
+        fail('Expected a positive aspect ratio with at most three decimals.');
+        return;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0.01 || value > 1000) {
+        fail('Expected a positive aspect ratio with at most three decimals.');
         return;
       }
       hint.hidden = true;
-      const child = split.children[i];
-      if (!child) return;
-      if (hundredths === effectiveWeight(child)) {
-        input.value = weightText(child.weight);
+      if (value === child.aspect) {
+        syncChild(i);
         return;
       }
       pushUndo();
-      child.weight = hundredths;
-      input.value = weightText(child.weight);
-      updateShares();
+      child.aspect = value;
+      child.size = null;
+      syncChild(i);
       changed('layout');
+      updateShares();
     };
+    updateShares();
     box.appendChild(hint);
   }
 
@@ -2659,8 +2925,8 @@
     pushUndo();
     const pending = state.placing;
     const fresh = pending
-      ? { widget: pending.plugin + '/' + pending.widget, args: {}, weight: 100 }
-      : { widget: 'paperboy/blank', args: {}, weight: 100 };
+      ? { widget: pending.plugin + '/' + pending.widget, args: {}, weight: 100, size: null, aspect: null }
+      : { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
     const orientation = dir === 'column' ? 'column' : 'row';
     const parentPath = state.selectedPath.slice(0, -1);
     const parent = parentPath.length || state.selectedPath.length ? nodeAt(parentPath) : null;
@@ -2673,9 +2939,14 @@
     } else {
       const old = cloneNode(leaf);
       old.weight = 100;
+      old.size = null;
+      old.aspect = null;
+      const fixed = typeof leaf.size === 'number' || typeof leaf.aspect === 'number';
       const node = {
         split: orientation,
-        weight: effectiveWeight(leaf),
+        weight: fixed ? 100 : effectiveWeight(leaf),
+        size: typeof leaf.size === 'number' ? leaf.size : null,
+        aspect: typeof leaf.aspect === 'number' ? leaf.aspect : null,
         children: [old, fresh],
       };
       replaceNodeAt(state.selectedPath, node);
@@ -2700,7 +2971,7 @@
     if (!leaf || !state.selectedPath) return;
     pushUndo();
     if (state.widgetsPage || state.selectedPath.length === 0) {
-      replaceNodeAt([], { widget: 'paperboy/blank', args: {}, weight: 100 });
+      replaceNodeAt([], { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null });
       state.selectedPath = [];
     } else {
       const parentPath = state.selectedPath.slice(0, -1);
@@ -2711,10 +2982,16 @@
       if (parent.children.length === 1) {
         const only = parent.children[0];
         only.weight = effectiveWeight(parent);
+        only.size = typeof parent.size === 'number' ? parent.size : null;
+        only.aspect = typeof parent.aspect === 'number' ? parent.aspect : null;
         replaceNodeAt(parentPath, only);
         state.selectedPath = parentPath.slice();
       } else if (parent.children.length === 0) {
-        replaceNodeAt(parentPath, { widget: 'paperboy/blank', args: {}, weight: effectiveWeight(parent) });
+        replaceNodeAt(parentPath, {
+          widget: 'paperboy/blank', args: {}, weight: effectiveWeight(parent),
+          size: typeof parent.size === 'number' ? parent.size : null,
+          aspect: typeof parent.aspect === 'number' ? parent.aspect : null,
+        });
         state.selectedPath = parentPath.slice();
       } else {
         state.selectedPath = parentPath.concat(Math.min(idx, parent.children.length - 1));

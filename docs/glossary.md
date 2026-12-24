@@ -16,7 +16,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **restore** | writes one history version back to `config/` under the write rules of the editors; the replaced content becomes a new version | undo, history |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |
 | **migration** | The operator UI page `/ui/migrate` or the command `paperboy migrate -instance <dir>` that converts an old instance to the current format and snapshots the old config | upgrade, conversion |
-| **split layout** | An image page as a tree of `row` and `column` splits with any number of weighted children and widget leaves; a blank leaf holds empty space ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts.md)) | grid, tile layout, dashboard |
+| **split layout** | An image page as a tree of `row` and `column` splits with any number of children sized by weight, base-pixel size or aspect and widget leaves; a blank leaf holds empty space ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts.md)) | grid, tile layout, dashboard |
 | **pane** | One leaf of an image page: a rectangular area with one widget | cell, tile, box |
 | **plugin** | A long-running program that draws widgets and answers values | provider, backend, service |
 | **widget** | One drawing unit of a plugin, identified as `<plugin>/<widget>` | module, fragment, block |

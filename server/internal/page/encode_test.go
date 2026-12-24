@@ -255,3 +255,37 @@ func TestEncodeArgsKeepTheirTypes(t *testing.T) {
 		t.Fatalf("list arg: %#v", args["lines"])
 	}
 }
+
+func TestEncodeSizeAndAspect(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: column
+  children:
+    - aspect: 1.78
+      widget: weather/current
+    - size: 120
+      widget: paperboy/battery
+    - widget: calendar/agenda
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Encode(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, want := range []string{"aspect: 1.78\n", "size: 120\n", "widget: calendar/agenda\n"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "weight:") {
+		t.Fatalf("default weight written with fixed children:\n%s", out)
+	}
+	got, err := Parse(bytes.NewReader(data))
+	if err != nil || !reflect.DeepEqual(tmpl, got) {
+		t.Fatalf("size/aspect round trip: %v\n%s", err, data)
+	}
+}

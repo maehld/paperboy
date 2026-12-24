@@ -578,6 +578,59 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
+  // Per-child sizing: aspect and base pixel sizes are fixed; the remaining
+  // fill child takes the rest, and dragging the divider edits the fixed size.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: {} },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    let divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 400, 240));
+    const sizing = (n) => window.document.querySelector('#layout-card select[aria-label="Sizing ' + n + '"]');
+    const shareTexts = () => Array.from(window.document.querySelectorAll("#layout-card .weight-share")).map((n) => n.textContent).join(",");
+    check(!!sizing(1) && sizing(1).value === "fill" && sizing(1).options.length === 3, "the layout card lacks the sizing modes");
+    sizing(1).value = "aspect";
+    sizing(1).dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    let aspectInput = window.document.querySelector('#layout-card input[aria-label="Aspect 1"]');
+    check(!!aspectInput, "choosing aspect did not show the aspect field");
+    aspectInput.value = "1";
+    aspectInput.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    check(shareTexts() === "60 %,40 %", "aspect sizing did not fix the width: " + shareTexts());
+    sizing(1).value = "size";
+    sizing(1).dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    let sizeInput = window.document.querySelector('#layout-card input[aria-label="Size 1"]');
+    check(!!sizeInput, "choosing size did not show the size field");
+    sizeInput.value = "200";
+    sizeInput.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    check(shareTexts() === "25 %,75 %", "base pixel sizing did not fix the width: " + shareTexts());
+    divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 200, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 300, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 300, 240));
+    mockBoard(window);
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.children[0].size === 300 &&
+      saved.template.layout.children[1].size === undefined && saved.template.layout.children[1].aspect === undefined,
+      "the fixed size or fill child was not saved: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
   // A page edit made while a save is in flight survives the response (issue #854).
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };

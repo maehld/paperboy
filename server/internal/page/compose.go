@@ -368,37 +368,119 @@ func (t *Template) pageArea(d Display) image.Rectangle {
 	return image.Rect(0, top, d.Width, top+h)
 }
 
-// childRects divides a pane into the rectangles of a split's children. Every
-// boundary is rounded from the parent rectangle, so nested splits accumulate
-// no rounding error (ADR 0261, 0262).
-func childRects(n *LayoutNode, r image.Rectangle) []image.Rectangle {
+// distribute divides total pixels among weights with cumulative rounding.
+func distribute(total int, weights []int) []int {
+	out := make([]int, len(weights))
+	sum := 0
+	for _, w := range weights {
+		sum += w
+	}
+	if len(weights) == 0 || sum <= 0 || total <= 0 {
+		return out
+	}
+	cum, used := 0, 0
+	for i, w := range weights {
+		cum += w
+		boundary := total
+		if i < len(weights)-1 {
+			boundary = int(math.Round(float64(total) * float64(cum) / float64(sum)))
+		}
+		size := boundary - used
+		if size < 0 {
+			size = 0
+		}
+		out[i] = size
+		used += size
+	}
+	return out
+}
+
+// childRects divides a pane into the rectangles of a split's children. A child
+// with size (base pixels, scaled by text_scale) or aspect (width / height) is
+// fixed; the remaining children share the rest by weight. Every boundary is
+// rounded from the parent rectangle, so nested splits accumulate no rounding
+// error (ADR 0261, 0262).
+func childRects(n *LayoutNode, r image.Rectangle, scale float64) []image.Rectangle {
 	if n == nil || len(n.Children) == 0 {
 		return nil
 	}
-	total := 0
-	for _, child := range n.Children {
-		total += int(effectiveWeight(child))
+	if scale <= 0 {
+		scale = DefaultTextScale
 	}
-	if total <= 0 {
-		total = len(n.Children) * int(DefaultWeight)
+	row := n.Split == SplitRow
+	main := r.Dy()
+	if row {
+		main = r.Dx()
+	}
+	cross := r.Dx()
+	if row {
+		cross = r.Dy()
+	}
+	fixedSum := 0
+	fixed := make([]bool, len(n.Children))
+	fixedSizes := make([]int, len(n.Children))
+	for i, child := range n.Children {
+		if child.Size != nil {
+			fixed[i] = true
+			fixedSizes[i] = max(int(math.Round(*child.Size*scale)), 1)
+			fixedSum += fixedSizes[i]
+		} else if child.Aspect != nil && *child.Aspect > 0 {
+			fixed[i] = true
+			px := 1
+			if row {
+				px = max(int(math.Round(float64(cross)**child.Aspect)), 1)
+			} else {
+				px = max(int(math.Round(float64(cross) / *child.Aspect)), 1)
+			}
+			fixedSizes[i] = px
+			fixedSum += px
+		}
+	}
+	sizes := make([]int, len(n.Children))
+	var flexIdx []int
+	var flexWeights []int
+	for i, child := range n.Children {
+		if fixed[i] {
+			continue
+		}
+		flexIdx = append(flexIdx, i)
+		flexWeights = append(flexWeights, int(effectiveWeight(child)))
+	}
+	switch {
+	case fixedSum > main:
+		var weights []int
+		var idx []int
+		for i := range n.Children {
+			if fixed[i] {
+				weights = append(weights, fixedSizes[i])
+				idx = append(idx, i)
+			}
+		}
+		for k, size := range distribute(main, weights) {
+			sizes[idx[k]] = size
+		}
+	case len(flexIdx) > 0:
+		remaining := max(main-fixedSum, 0)
+		for i := range n.Children {
+			if fixed[i] {
+				sizes[i] = fixedSizes[i]
+			}
+		}
+		for k, size := range distribute(remaining, flexWeights) {
+			sizes[flexIdx[k]] = size
+		}
+	default:
+		copy(sizes, fixedSizes)
 	}
 	rects := make([]image.Rectangle, 0, len(n.Children))
-	row := n.Split == SplitRow
-	size := r.Dy()
 	start := r.Min.Y
+	base := r.Min.Y
 	if row {
-		size = r.Dx()
 		start = r.Min.X
+		base = r.Min.X
 	}
-	base := start
-	cum := 0
 	for i := range n.Children {
-		cum += int(effectiveWeight(n.Children[i]))
-		end := base + size
-		if i < len(n.Children)-1 {
-			end = base + int(math.Round(float64(size)*float64(cum)/float64(total)))
-			end = min(max(end, start), base+size)
-		}
+		end := start + sizes[i]
 		if row {
 			rects = append(rects, image.Rect(start, r.Min.Y, end, r.Max.Y))
 		} else {
@@ -406,6 +488,7 @@ func childRects(n *LayoutNode, r image.Rectangle) []image.Rectangle {
 		}
 		start = end
 	}
+	_ = base
 	return rects
 }
 
@@ -423,7 +506,7 @@ func (t *Template) placedCells(d Display) []placedCell {
 			out = append(out, placedCell{cell: Cell{Widget: n.Widget, Args: n.Args}, rect: r})
 			return
 		}
-		rects := childRects(n, r)
+		rects := childRects(n, r, d.textScale())
 		for i, child := range n.Children {
 			walk(child, rects[i])
 		}
@@ -638,7 +721,7 @@ func (t *Template) dividers(img *image.Paletted, d Display) {
 		if n == nil || n.Widget != "" {
 			return
 		}
-		rects := childRects(n, r)
+		rects := childRects(n, r, d.textScale())
 		for i := 0; i < len(rects)-1; i++ {
 			if n.Split == SplitRow {
 				x := rects[i].Max.X - w/2 - w%2

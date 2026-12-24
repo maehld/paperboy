@@ -1303,3 +1303,88 @@ layout:
 		t.Fatalf("weights = %v, want %v", rects, want)
 	}
 }
+
+func TestLayoutFixedSizeAndAspect(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: column
+  children:
+    - aspect: 2
+      widget: a/weather
+    - size: 30
+      widget: a/strip
+    - widget: a/agenda
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Display{Width: 400, Height: 300, TextScale: 1.5}
+	got := tmpl.Rects(d)
+	want := []image.Rectangle{
+		image.Rect(0, 0, 400, 200),
+		image.Rect(0, 200, 400, 245),
+		image.Rect(0, 245, 400, 300),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("column fixed rects = %v, want %v", got, want)
+	}
+
+	row, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - size: 100
+      widget: a/fixed
+    - aspect: 2
+      widget: a/shape
+    - widget: a/fill
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = row.Rects(Display{Width: 400, Height: 100})
+	want = []image.Rectangle{
+		image.Rect(0, 0, 100, 100),
+		image.Rect(100, 0, 300, 100),
+		image.Rect(300, 0, 400, 100),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("row fixed rects = %v, want %v", got, want)
+	}
+
+	allFixed, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { size: 100, widget: a/one }
+    - { size: 100, widget: a/two }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = allFixed.Rects(Display{Width: 400, Height: 100})
+	want = []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(100, 0, 200, 100)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("all fixed rects = %v, want %v", got, want)
+	}
+
+	overflow, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { size: 100, widget: a/one }
+    - { size: 100, widget: a/two }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = overflow.Rects(Display{Width: 100, Height: 100})
+	want = []image.Rectangle{image.Rect(0, 0, 50, 100), image.Rect(50, 0, 100, 100)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("overflow rects = %v, want %v", got, want)
+	}
+}

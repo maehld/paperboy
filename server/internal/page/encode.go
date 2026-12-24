@@ -90,6 +90,12 @@ func layoutNode(n *LayoutNode) *yaml.Node {
 	if n.Weight != nil && *n.Weight != DefaultWeight {
 		add(m, "weight", weightYAML(*n.Weight))
 	}
+	if n.Size != nil {
+		add(m, "size", num(*n.Size))
+	}
+	if n.Aspect != nil {
+		add(m, "aspect", num(*n.Aspect))
+	}
 	if n.Split != "" {
 		add(m, "split", str(n.Split))
 		children := newSeq(false)

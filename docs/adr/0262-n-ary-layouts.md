@@ -22,13 +22,22 @@ becomes much smaller when a page can hold any number of children in one row.
    Weights are decimals with at most two places; the model stores hundredths.
    Children divide the parent axis in proportion to their weights. Every
    boundary is rounded from the parent rectangle.
-3. **A split line moves only its adjacent pair.** The pair keeps its total
-   weight while the pointer moves the line. Other children keep their size.
-   The layout card shows one weight field per child and its share.
-4. **The editor edits the n-ary tree.** A matching split receives a new child at
+3. **A child may carry `size` or `aspect` instead of a weight.** `size` is a
+   fixed length along the split axis in base pixels, scaled by the display's
+   `text_scale`. `aspect` fixes width / height: a row computes width from the
+   height and a column computes height from the width. Children without
+   `size` or `aspect` fill the remaining space and share it by `weight`. If
+   fixed children exceed the area, they shrink proportionally. Fixed children
+   that leave room with no filling child leave the rest empty.
+4. **A split line moves only its adjacent pair.** A flexible pair keeps its
+   total weight while the pointer moves the line. A fixed child changes its
+   size or aspect, and the filling siblings absorb the difference. Other
+   children keep their size. The layout card shows one field per child: fill
+   weight, base pixels or aspect, and its share.
+5. **The editor edits the n-ary tree.** A matching split receives a new child at
    the chosen edge. Removing a child collapses a split with one child left.
    Text pages keep their character grid.
-5. **Format 6 migration is simple.** Every old image page and its variants put
+6. **Format 6 migration is simple.** Every old image page and its variants put
    their widgets in reading order into one row. Empty grid cells disappear.
    Variants and their map stay unchanged. A text page stays byte for byte.
    No layout is blocked.

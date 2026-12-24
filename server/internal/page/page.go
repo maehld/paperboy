@@ -128,6 +128,8 @@ type LayoutNode struct {
 	Split    string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
 	Children []*LayoutNode  `yaml:"children,omitempty" json:"children,omitempty"`
 	Weight   *Weight        `yaml:"weight,omitempty" json:"weight,omitempty"`
+	Size     *float64       `yaml:"size,omitempty" json:"size,omitempty"`     // base pixels along the split axis
+	Aspect   *float64       `yaml:"aspect,omitempty" json:"aspect,omitempty"` // width / height
 	Widget   string         `yaml:"widget,omitempty" json:"widget,omitempty"`
 	Args     map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
 	// Action was removed with the widget action feature (ADR 0224).
@@ -252,6 +254,14 @@ func cloneWeight(w *Weight) *Weight {
 	return &v
 }
 
+func cloneFloat64(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	n := *v
+	return &n
+}
+
 // LeafCount counts the widget leaves of the layout tree.
 func (n *LayoutNode) LeafCount() int {
 	if n == nil {
@@ -275,6 +285,8 @@ func (n *LayoutNode) Clone() *LayoutNode {
 	out := &LayoutNode{
 		Split:  n.Split,
 		Weight: cloneWeight(n.Weight),
+		Size:   cloneFloat64(n.Size),
+		Aspect: cloneFloat64(n.Aspect),
 		Widget: n.Widget,
 	}
 	if len(n.Children) > 0 {
@@ -829,11 +841,23 @@ func validateLayoutNode(n *LayoutNode, where string, depth int) error {
 	if n.LegacyRatio != nil || n.LegacyFirst != nil || n.LegacySecond != nil {
 		return fmt.Errorf("%s: ratio, first and second were replaced by children and weight (ADR 0262)", where)
 	}
-	if depth == 0 && n.Weight != nil {
-		return fmt.Errorf("%s: weight belongs to a child of a split; remove it from the root", where)
+	if depth == 0 && (n.Weight != nil || n.Size != nil || n.Aspect != nil) {
+		return fmt.Errorf("%s: weight, size and aspect belong to a child of a split; remove them from the root", where)
 	}
 	if n.Weight != nil && *n.Weight < 1 {
 		return fmt.Errorf("%s: weight %s: expected a positive number with at most two decimals", where, n.Weight.String())
+	}
+	if n.Size != nil && n.Aspect != nil {
+		return fmt.Errorf("%s: carry either size or aspect, not both", where)
+	}
+	if n.Size != nil && n.Aspect == nil && (math.IsNaN(*n.Size) || math.IsInf(*n.Size, 0) || *n.Size <= 0 || *n.Size > 1000000) {
+		return fmt.Errorf("%s: size %g: expected a positive number of base pixels", where, *n.Size)
+	}
+	if n.Aspect != nil && (math.IsNaN(*n.Aspect) || math.IsInf(*n.Aspect, 0) || *n.Aspect <= 0 || *n.Aspect > 1000) {
+		return fmt.Errorf("%s: aspect %g: expected a positive ratio (width / height)", where, *n.Aspect)
+	}
+	if n.Weight != nil && (n.Size != nil || n.Aspect != nil) {
+		return fmt.Errorf("%s: weight is for a filling child; remove it with size or aspect", where)
 	}
 	switch {
 	case n.Split != "" && n.Widget != "":

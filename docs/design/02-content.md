@@ -39,7 +39,7 @@ A variant file carries `kind`, `layout` or `cells`, `status_bar` and `style`. It
 | `status_bar` | `false` hides the display type's status bar; an absent key shows it. The old `header` and `status_line` keys read as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
 | `variants` | Display type to file label. The page file only. |
 | `style.divider` | `true` draws a rule at each split boundary at the rule width; format 5 removed the numeric width |
-| `layout` | Image pages: a split tree of `row` or `column` nodes with `children` and `weight`, or a leaf with `widget` and optional `args` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts.md)) |
+| `layout` | Image pages: a split tree of `row` or `column` nodes with `children`, sizing (`weight`, `size` or `aspect`) and leaf `widget` and `args` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts.md)) |
 | `cells` | Text pages only: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
 
@@ -76,7 +76,18 @@ style still carries only `divider`.
 
 A widget declares only `min_width` and `min_height` in pixels, hints for the palette. The editor checks a pane against those minimums. A widget draws from its actual cell size and answers `ErrTooSmall` when it cannot. The 6 × 8 reference grid and the widget `sizes` spans are gone since protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-An image page divides the pixels outside the status bar with its layout. A `row` places its children side by side; a `column` places them top to bottom. Each child has an optional positive `weight` with at most two decimals, default `1`; the model stores hundredths. Children divide the parent axis in proportion to their weights. Every boundary is rounded from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+An image page divides the pixels outside the status bar with its layout. A `row` places its children side by side; a `column` places them top to bottom. A child is either filling or fixed. A filling child has an optional positive `weight` with at most two decimals, default `1`; the model stores hundredths. Fixed children carry either the size in base pixels (scaled by the display's `text_scale`) or an aspect ratio width / height. Filling children divide the remaining space by their weights. When fixed children exceed the area, they shrink proportionally. Every boundary is rounded from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+
+```yaml
+layout:
+  split: column
+  children:
+    - aspect: 1.78        # fixed shape; the height follows the width
+      widget: weather/current
+    - widget: calendar/agenda   # fills the remaining height
+```
+
+A child cannot combine `weight` with `size` or `aspect`. `size` and `aspect` cannot be combined. The root carries none of the three.
 
 ## Status bar
 
