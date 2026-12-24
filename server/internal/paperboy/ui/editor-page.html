@@ -55,6 +55,7 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .panel-actions { margin-left: auto; display: inline-flex; align-items: center; gap: .25rem; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem;
   padding: 0; border-radius: 6px; background: var(--pb-surface); color: var(--pb-ink-muted); }
+.icon-button:disabled { background: var(--pb-surface); border-color: var(--pb-hairline-strong); color: var(--pb-ink-faint); }
 .icon-button:hover:not(:disabled) { border-color: var(--pb-hairline-strong); background: var(--pb-surface-hover); color: var(--pb-ink); }
 .icon-button:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 1px; }
 .icon-button svg { display: block; flex: none; width: 18px; height: 18px; }
