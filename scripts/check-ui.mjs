@@ -553,7 +553,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   }
 
   // N-ary rows: a second split row on a child of a row adds a sibling instead
-  // of nesting, and Show on hides a widget for a display type.
+  // of nesting.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
@@ -568,18 +568,12 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const layoutCard = window.document.getElementById("layout-card");
     check(layoutCard.textContent.includes("row split · 3 panes") && layoutCard.textContent.includes("demo/clock · paperboy/blank · paperboy/blank"),
       "the layout card does not name the three children");
-    const show = Array.from(window.document.querySelectorAll("#inspector label.check"))
-      .find((label) => label.textContent.includes("e1001"));
-    check(!!show && show.querySelector("input").checked, "the widget card offers no Show on switch");
-    show.querySelector("input").checked = false;
-    show.querySelector("input").dispatchEvent(new window.Event("change"));
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
     const saved = getSave();
-    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3 &&
-      saved.template.layout.children[2].hide && saved.template.layout.children[2].hide[0] === "e1001",
-      "the n-ary row or hide list was not saved: " + JSON.stringify(saved && saved.template.layout));
+    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3,
+      "the n-ary row was not saved: " + JSON.stringify(saved && saved.template.layout));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -741,6 +735,17 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     await sleep(20);
     saved = getSave();
     check(saved && saved.template.style.divider === true, "divider: true does not save");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A variant shows the inherited title read-only.
+  {
+    const page = { file: "lcd", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
+      { ...start, file: "lcd", page_title: "Solar" }, { page });
+    const title = window.document.getElementById("title");
+    check(title.value === "Solar" && title.readOnly, "a variant does not show the inherited title read-only");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

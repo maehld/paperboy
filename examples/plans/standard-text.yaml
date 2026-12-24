@@ -1,9 +1,0 @@
-# A text plan for the LCD2004, separate from the image plan. Text and image
-# devices have their own pages; a page file has one kind (ADR 0262).
-pages:
-  - uebersicht-text
-  - hinweise
-
-on_refresh: cycle
-refresh:
-  default: 30m

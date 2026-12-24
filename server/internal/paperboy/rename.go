@@ -129,8 +129,10 @@ func targetExists(w http.ResponseWriter, cfg *Config, path string) bool {
 	}
 }
 
-// handleRenamePage moves the page file pages/<name>.yaml (ADR 0079). The
-// optional hash guards the file.
+// handleRenamePage moves every file of the page: the page file pages/<name>.yaml
+// and its variant files pages/<name>.<label>.yaml (ADR 0113). The labels and the
+// variants map stay unchanged, so no page file is rewritten. The optional hash
+// guards the page file.
 func (s *Server) handleRenamePage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	old := r.PathValue("name")
@@ -142,7 +144,7 @@ func (s *Server) handleRenamePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "the new page name is the same as the old one")
 		return
 	}
-	from, err := pageFilePath(cfg.Pages, old)
+	from, err := pageFilePath(cfg.Pages, old, "")
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -160,12 +162,33 @@ func (s *Server) handleRenamePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusConflict, "the page changed on disk; read it again before renaming")
 		return
 	}
-	to, err := pageFilePath(cfg.Pages, name)
+	to, err := pageFilePath(cfg.Pages, name, "")
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	files, err := pageFiles(cfg.Pages)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
 	moves := []fileMove{{from: from, to: to}}
+	for _, f := range files {
+		if f.Name != old || f.Label == "" {
+			continue
+		}
+		fromVariant, err := pageFilePath(cfg.Pages, old, f.Label)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "%v", err)
+			return
+		}
+		toVariant, err := pageFilePath(cfg.Pages, name, f.Label)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "%v", err)
+			return
+		}
+		moves = append(moves, fileMove{from: fromVariant, to: toVariant})
+	}
 	// One target of the set is enough to refuse the whole rename, so a typo
 	// never overwrites a file of the new name (ADR 0113).
 	for _, m := range moves {
@@ -353,7 +376,7 @@ type renameAction struct {
 // pageRenameAction is the page's rename: only a page with a page file has one
 // (ADR 0110).
 func pageRenameAction(cfg *Config, name string) *renameAction {
-	path, err := pageFilePath(cfg.Pages, name)
+	path, err := pageFilePath(cfg.Pages, name, "")
 	if err != nil {
 		return nil
 	}
@@ -363,7 +386,12 @@ func pageRenameAction(cfg *Config, name string) *renameAction {
 	return &renameAction{URL: "/api/pages/" + url.PathEscape(name) + "/rename"}
 }
 
-// renameForPage is the action bar's rename of the page file (ADR 0079).
-func renameForPage(cfg *Config, name string) *renameAction {
+// renameForPage is the action bar's rename of the file the editor shows: only
+// the page file has one. A variant renames its label in the Variant block, so a
+// view shows one Rename (ADR 0079, 0110).
+func renameForPage(cfg *Config, name string, label string) *renameAction {
+	if label != "" {
+		return nil
+	}
 	return pageRenameAction(cfg, name)
 }

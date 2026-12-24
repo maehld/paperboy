@@ -10,7 +10,7 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
 - `uebersicht.yaml` - weather, energy flow from evcc, agenda and a three-day
   forecast. The display type adds the status bar with the page title and the
-  date (ADR 0168). The Sticky page `uebersicht-sticky.yaml` gives the agenda
+  date (ADR 0168). The Sticky variant `uebersicht.sticky.yaml` gives the agenda
   a compact cell; the display type sets the row size of its list.
 - `status.yaml` - the status of this device and of two devices from the device
   files, and two batteries as large gauges with the clock beside them. The
@@ -21,20 +21,20 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `woche.yaml` - the next seven days as calendar columns.
 - `stundenplan.yaml` - the week of one child as a timetable grid;
   `stundenplan-tag.yaml` shows today and tomorrow for two children side by side,
-  and `stundenplan-text.yaml` shows today's periods on 20×4.
+  and `stundenplan.lcd2004.yaml` shows today's periods on 20×4.
 - `wetter.yaml` - current weather, five days and today's temperature curve.
 - `himmel.yaml` - the sun, the moon and today's temperature curve.
 - `spritpreise.yaml` - the cheapest station, the nearest stations and the price
-  history of the day from Tankerkönig; `spritpreise-text.yaml` shows two
+  history of the day from Tankerkönig; `spritpreise.lcd2004.yaml` shows two
   prices, the cheapest station, the time of the fetch and a list on 20×4.
 - `laden.yaml` - evcc: energy flow, the charging point and the forecast;
-  `laden-text.yaml` shows PV, home and the first charging point from the
+  `laden.lcd2004.yaml` shows PV, home and the first charging point from the
   evcc values on 20×4.
 - `auto.yaml` - myskoda: the vehicle overview with image, values and charging
-  plans; `auto-text.yaml` shows battery, charging and climate from the
+  plans; `auto.lcd2004.yaml` shows battery, charging and climate from the
   myskoda values on 20×4.
 - `heizung.yaml` - vicare: the heating circuit, the hot water, the compressor
-  and the heating curve; `heizung-text.yaml` shows outside, room, hot water,
+  and the heating curve; `heizung.lcd2004.yaml` shows outside, room, hot water,
   flow, the burner and the program on 20×4.
 - `energie.yaml` - evcc energy flow with site values and the charging point.
 - `energie-woche.yaml` - evcc: the energy flow and the balance of this week in
@@ -46,10 +46,10 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `werte-kurz.yaml` - weather and evcc values as tiles: two wide cells of four
   values each, with a heading per source.
 - `abfahrten.yaml` - real-time departures with the route detail and arrival;
-  `abfahrten-text.yaml` lists the stop and the departures with clock times
+  `abfahrten.lcd2004.yaml` lists the stop and the departures with clock times
   on 20×4.
 - `glukose.yaml` - the glucose reading next to the day with the numbers of the
-  day below; `glukose-text.yaml` puts the reading, the trend, the change,
+  day below; `glukose.lcd2004.yaml` puts the reading, the trend, the change,
   the age and the labelled state on 20×4.
 - `glukose-profil.yaml` - the ambulatory glucose profile over 14 days beside
   the tight range, CV, GMI and the readings of the day. It needs several days
@@ -59,14 +59,14 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `nachrichten.yaml` - two RSS feeds: headlines with summaries and a mixed
   list of all sources.
 - `github.yaml` - the state of one repository: counts and the newest commit,
-  open issues and pull requests, workflow runs and commits; `github-text.yaml`
+  open issues and pull requests, workflow runs and commits; `github.lcd2004.yaml`
   shows the counts and the state on 20×4.
 - `drucker.yaml` - a Prusa printer from PrusaLink: the progress as a ring, the
-  temperatures and the state card; `drucker-text.yaml` shows the state, the
+  temperatures and the state card; `drucker.lcd2004.yaml` shows the state, the
   file, the progress and the temperatures on 20×4.
 - `netzwerk.yaml` - the home network from unifi: the clients and the devices as
   large values in 2x2, 3x2 and 6x1, with the most important fact below;
-  `netzwerk-text.yaml` shows the state, the counts and the fact on 20×4.
+  `netzwerk.lcd2004.yaml` shows the state, the counts and the fact on 20×4.
 - `unterwegs.yaml` - current weather and the next departures, for leaving the
   house.
 - `pokemon.yaml` - a full-screen Pokédex card; it hides the display type's
@@ -82,24 +82,24 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
   rarity, origin and item level, in two columns.
 - `countdown.yaml` - countdowns to Christmas and New Year as tally marks and a
   ring, plus two fixed dates, the last with a time and a bar;
-  `countdown-text.yaml` shows the countdown values with their dates on 20×4.
+  `countdown.lcd2004.yaml` shows the countdown values with their dates on 20×4.
 - `geburtstage.yaml` - the next birthdays with the age next to a short agenda
-  limited to the private calendar; `geburtstage-text.yaml` scrolls through
+  limited to the private calendar; `geburtstage.lcd2004.yaml` scrolls through
   the birthday lines of the next 30 days on 20×4.
 - `geburtstag.yaml` - a full-screen birthday banner with the `paperboy/banner`
   widget: a large emoji, a title and a subtitle. It hides the status bar.
-- `uebersicht-text.yaml` - boxes on a 20×4 character display with the
+- `uebersicht.lcd2004.yaml` - boxes on a 20×4 character display with the
   built-in title and the values of weather, evcc and calendar
   ([ADR 0118](../docs/adr/0118-text-boxes-and-overflow.md)).
 - `hinweise.yaml` - a text page with literal text and boxes of built-in values.
 
 A page file `<page>.yaml` serves every display type of its kind, so
 `uebersicht.yaml` works on 800×480 and on 400×300 panels alike: the plugins draw
-every widget in the size of its cell. There are no variants: text pages have
-their own files and names, and the LCD uses its own plan `standard-text`. A
-text page carries boxes of values or literal text, and every box must fit the
-character grid of the display. The `hide` list of a widget drops it on a named
-display type and the remaining children share the space.
+every widget in the size of its cell. Its `variants` map names the exceptions
+([ADR 0110](../docs/adr/0110-pages-serve-their-kind-and-name-variants.md)):
+`uebersicht.yaml` names `lcd2004: lcd2004`, so `uebersicht.lcd2004.yaml` serves
+the text display. A text page carries boxes of values or literal text, and every
+box must fit the character grid of the display.
 
 The image display types under `displays/` carry a status bar with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page
@@ -137,7 +137,7 @@ the file name is what pages and devices use, and the editor at
 `/ui/display-types` creates more.
 
 `devices/wohnzimmer.yaml` and `devices/lcd.yaml` are two devices ([ADR 0070](../docs/adr/0070-devices-in-their-own-files.md)):
-an ePaper display on the tour plan and a 20×4 text display on the standard-text plan.
+an ePaper display on the tour plan and a 20×4 text display on the standard plan.
 Copy one into the `config/devices/` directory of your instance, set the MAC address and
 the display type, or create the device in the editor at `/ui/devices`.
 

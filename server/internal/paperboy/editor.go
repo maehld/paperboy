@@ -143,30 +143,48 @@ type deletedAnswer struct {
 	Deleted string `json:"deleted"`
 }
 
-// editorPageFile is one page file in the list: pages/<name>.yaml (ADR 0110,
-// 0262).
+// editorPageFile is one page file in the list: pages/<name>.yaml or
+// pages/<name>.<label>.yaml (ADR 0110).
 type editorPageFile struct {
 	Name   string           `json:"name"`
+	Label  string           `json:"label,omitempty"` // empty: the page file
 	Title  string           `json:"title,omitempty"`
 	Kind   string           `json:"kind,omitempty"`
-	Layout *page.LayoutNode `json:"layout,omitempty"` // image pages: split tree (ADR 0261, 0262)
+	Layout *page.LayoutNode `json:"layout,omitempty"` // image pages: split tree (ADR 0261)
 	Rows   int              `json:"rows,omitempty"`   // text pages: number of rows (ADR 0111)
 	Hash   string           `json:"hash"`
 	Error  string           `json:"error,omitempty"`
+	Orphan bool             `json:"orphan,omitempty"` // no page file of this name
 	// textWidth is the widest row of a text page, for whether a display type
 	// can show it.
 	textWidth int
+	// Variants is the map of the page file: the display type each label
+	// serves. A variant file carries none (ADR 0110).
+	Variants map[string]string `json:"variants,omitempty"`
 }
 
 // editorPage is one page file with its model, the answer of a read and of a
 // successful write.
 type editorPage struct {
-	Name     string         `json:"name"`
-	Path     string         `json:"path"` // relative to the instance directory
-	Hash     string         `json:"hash"`
-	YAML     string         `json:"yaml"`
-	Template *page.Template `json:"template,omitempty"`
-	Error    string         `json:"error,omitempty"`
+	Name     string              `json:"name"`
+	File     string              `json:"file,omitempty"` // label of the open file; empty: the page file
+	Path     string              `json:"path"`           // relative to the instance directory
+	Hash     string              `json:"hash"`
+	YAML     string              `json:"yaml"`
+	Template *page.Template      `json:"template,omitempty"`
+	Variants map[string]string   `json:"variants,omitempty"` // the page's map; empty for a variant
+	Coverage []pageCoverageEntry `json:"coverage"`           // every configured display type (ADR 0110)
+	Error    string              `json:"error,omitempty"`
+}
+
+// pageCoverageEntry says whether a page serves one configured display type and
+// through which file (ADR 0110).
+type pageCoverageEntry struct {
+	Display string `json:"display"`
+	Kind    string `json:"kind"`              // image or text: the kind of the display type
+	File    string `json:"file"`              // the label that serves it; empty: the page file
+	Missing bool   `json:"missing,omitempty"` // no file serves the display type
+	Error   string `json:"error,omitempty"`   // why the display type is not served
 }
 
 // editorPlanFile is one plan file in the list.
@@ -220,25 +238,42 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
-// pageFilePath is one page file: pages/<name>.yaml (ADR 0110, 0262).
-func pageFilePath(dir, name string) (string, error) {
+// pageFilePath is one page file: empty label is the page file
+// pages/<name>.yaml, else the variant pages/<name>.<label>.yaml (ADR 0110).
+func pageFilePath(dir, name, label string) (string, error) {
 	if !page.ValidName(name) {
 		return "", fmt.Errorf("page name %q: only a-z, 0-9 and -", name)
 	}
-	return page.PagePath(dir, name)
-}
-
-// pageFileParts splits pages/<name>.yaml; names cannot contain dots, so
-// anything else is not a page of this service.
-func pageFileParts(file string) (name string, ok bool) {
-	base, found := strings.CutSuffix(file, ".yaml")
-	if !found || !page.ValidName(base) {
-		return "", false
+	if label == "" {
+		return page.PagePath(dir, name)
 	}
-	return base, true
+	if !page.ValidName(label) {
+		return "", fmt.Errorf("page file %q: only a-z, 0-9 and -", label)
+	}
+	return page.VariantPath(dir, name, label)
 }
 
-// pageCount counts the pages in a directory without reading them.
+// pageFileParts splits pages/<name>[.<label>].yaml; names cannot contain dots,
+// so anything else is not a page of this service.
+func pageFileParts(file string) (name, label string, ok bool) {
+	base, found := strings.CutSuffix(file, ".yaml")
+	if !found {
+		return "", "", false
+	}
+	name, label, _ = strings.Cut(base, ".")
+	if !page.ValidName(name) || (label != "" && !page.ValidName(label)) {
+		return "", "", false
+	}
+	return name, label, true
+}
+
+// pageFiles lists the page files of the instance directory: the data behind
+// GET /api/pages and the editor's overview (ADR 0068, 0110). A file that does
+// not parse still appears, with its error, so it can be found. A variant whose
+// page file is missing is an orphan.
+// pageCount counts the pages in a directory without reading them. A page with
+// variants counts once, and a file that does not parse counts like the lists
+// show it (ADR 0153).
 func pageCount(dir string) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -247,16 +282,16 @@ func pageCount(dir string) (int, error) {
 		}
 		return 0, err
 	}
-	count := 0
+	names := map[string]bool{}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
 		}
-		if _, ok := pageFileParts(e.Name()); ok {
-			count++
+		if name, _, ok := pageFileParts(e.Name()); ok {
+			names[name] = true
 		}
 	}
-	return count, nil
+	return len(names), nil
 }
 
 func pageFiles(dir string) ([]editorPageFile, error) {
@@ -268,11 +303,12 @@ func pageFiles(dir string) ([]editorPageFile, error) {
 		return nil, err
 	}
 	list := []editorPageFile{}
+	hasPage := map[string]bool{}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
 		}
-		name, ok := pageFileParts(e.Name())
+		name, label, ok := pageFileParts(e.Name())
 		if !ok {
 			continue
 		}
@@ -280,8 +316,16 @@ func pageFiles(dir string) ([]editorPageFile, error) {
 		if err != nil {
 			continue
 		}
-		f := editorPageFile{Name: name, Hash: fileHash(data)}
-		t, err := page.Parse(bytes.NewReader(data))
+		f := editorPageFile{Name: name, Label: label, Hash: fileHash(data)}
+		if label == "" {
+			hasPage[name] = true
+		}
+		var t *page.Template
+		if label == "" {
+			t, err = page.Parse(bytes.NewReader(data))
+		} else {
+			t, err = page.ParseVariant(bytes.NewReader(data))
+		}
 		if err != nil {
 			f.Error = shortError(err)
 		} else {
@@ -295,11 +339,102 @@ func pageFiles(dir string) ([]editorPageFile, error) {
 			} else {
 				f.Layout = t.Layout
 			}
+			f.Variants = t.Variants
 		}
 		list = append(list, f)
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	for i := range list {
+		list[i].Orphan = list[i].Label != "" && !hasPage[list[i].Name]
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Name != list[j].Name {
+			return list[i].Name < list[j].Name
+		}
+		return list[i].Label < list[j].Label
+	})
 	return list, nil
+}
+
+// pageCoverage answers which configured display type a page serves and through
+// which file (ADR 0110). It reads the page file and the variant the map names
+// for each type, so a missing or broken file costs one display type, not the
+// page. It also returns the page's variants map.
+func (s *Server) pageCoverage(cfg *Config, name string) ([]pageCoverageEntry, map[string]string) {
+	coverage := []pageCoverageEntry{}
+	variants := map[string]string{}
+	pagePath, err := pageFilePath(cfg.Pages, name, "")
+	if err != nil {
+		return coverage, variants
+	}
+	var pageErr error
+	var t *page.Template
+	data, err := os.ReadFile(pagePath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		pageErr = fmt.Errorf("config/pages/%s.yaml is missing", name)
+	case err != nil:
+		pageErr = err
+	default:
+		t, pageErr = page.Parse(bytes.NewReader(data))
+		if pageErr != nil {
+			pageErr = fmt.Errorf("config/pages/%s.yaml: %w", name, pageErr)
+		} else {
+			variants = t.Variants
+		}
+	}
+	for _, display := range displayNames(cfg) {
+		p := cfg.Profiles[display]
+		entry := pageCoverageEntry{Display: display, Kind: page.KindImage}
+		if p.text() {
+			entry.Kind = page.KindText
+		}
+		if pageErr != nil {
+			entry.Missing = true
+			entry.Error = shortError(pageErr)
+			coverage = append(coverage, entry)
+			continue
+		}
+		label, named := variants[display]
+		if !named {
+			// The page file serves its kind, and a text page only the types
+			// with its character grid (ADR 0110).
+			if err := t.Fits(s.display(cfg, p)); err != nil {
+				entry.Error = shortError(err)
+			}
+			coverage = append(coverage, entry)
+			continue
+		}
+		entry.File = label
+		v, err := s.variantTemplate(cfg, name, label)
+		if err != nil {
+			entry.Missing = true
+			entry.Error = shortError(err)
+		} else if err := v.Fits(s.display(cfg, p)); err != nil {
+			entry.Error = shortError(err)
+		}
+		coverage = append(coverage, entry)
+	}
+	return coverage, variants
+}
+
+// variantTemplate reads and validates one variant file of a page.
+func (s *Server) variantTemplate(cfg *Config, name, label string) (*page.Template, error) {
+	path, err := pageFilePath(cfg.Pages, name, label)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s is missing", relativePath(cfg, path))
+	}
+	if err != nil {
+		return nil, err
+	}
+	t, err := page.ParseVariant(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", relativePath(cfg, path), err)
+	}
+	return t, nil
 }
 
 func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
@@ -311,12 +446,14 @@ func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pagesAnswer{Pages: list})
 }
 
-// handlePage reads one page file. A broken file still answers, so an editor can
-// show and repair its text.
+// handlePage reads one page file exactly: the page file without a label, else
+// the variant with that label (ADR 0110). A broken file still answers, so an
+// editor can show and repair its text. Every answer carries the coverage of the
+// page, so the editor can say which display type no file serves.
 func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
-	name := r.PathValue("name")
-	path, err := pageFilePath(cfg.Pages, name)
+	name, label := r.PathValue("name"), r.URL.Query().Get("file")
+	path, err := pageFilePath(cfg.Pages, name, label)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -330,8 +467,19 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
-	out := editorPage{Name: name, Path: relativePath(cfg, path), Hash: fileHash(data), YAML: string(data)}
-	t, err := page.Parse(bytes.NewReader(data))
+	out := editorPage{Name: name, File: label, Path: relativePath(cfg, path),
+		Hash: fileHash(data), YAML: string(data)}
+	var variants map[string]string
+	out.Coverage, variants = s.pageCoverage(cfg, name)
+	if label == "" {
+		out.Variants = variants
+	}
+	var t *page.Template
+	if label == "" {
+		t, err = page.Parse(bytes.NewReader(data))
+	} else {
+		t, err = page.ParseVariant(bytes.NewReader(data))
+	}
 	if err != nil {
 		out.Error = shortError(err)
 	} else {
@@ -340,12 +488,14 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleSavePage validates a page file, then writes it. A hash that no longer
-// matches the file on disk is a conflict, so a hand edit is never lost.
+// handleSavePage validates a page file or a variant, then writes it. A variant
+// carries the layout without the title and without variants (ADR 0110). A hash
+// that no longer matches the file on disk is a conflict, so a hand edit is
+// never lost.
 func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
-	name := r.PathValue("name")
-	path, err := pageFilePath(cfg.Pages, name)
+	name, label := r.PathValue("name"), r.URL.Query().Get("file")
+	path, err := pageFilePath(cfg.Pages, name, label)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -359,7 +509,12 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "template missing")
 		return
 	}
-	data, err := page.Encode(body.Template)
+	var data []byte
+	if label == "" {
+		data, err = page.Encode(body.Template)
+	} else {
+		data, err = page.EncodeVariant(body.Template)
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -370,16 +525,266 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.saveEditedFile(w, cfg, current, "pages", name, data, "page") {
+	if !s.saveEditedFile(w, cfg, current, "pages", backupLabel(name, label), data, "page") {
 		return
 	}
-	out := editorPage{Name: name, Path: relativePath(cfg, path), Hash: fileHash(data), YAML: string(data)}
-	t, err := page.Parse(bytes.NewReader(data))
+	out := editorPage{Name: name, File: label, Path: relativePath(cfg, path),
+		Hash: fileHash(data), YAML: string(data)}
+	var variants map[string]string
+	out.Coverage, variants = s.pageCoverage(cfg, name)
+	if label == "" {
+		out.Variants = variants
+	}
+	var t *page.Template
+	if label == "" {
+		t, err = page.Parse(bytes.NewReader(data))
+	} else {
+		t, err = page.ParseVariant(bytes.NewReader(data))
+	}
 	if err != nil { // never expected: Encode wrote what Parse reads
 		writeAPIError(w, http.StatusInternalServerError, "written page does not read back: %v", err)
 		return
 	}
 	out.Template = t
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleCreateVariant writes the layout of one display type and adds its entry
+// to the page in one action (ADR 0110). The body is the layout; its kind and
+// grid have to fit the display type, so a variant never inherits them from
+// another file (issue #238). The optional file names the label of the new file.
+func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	name := r.PathValue("name")
+	display := r.URL.Query().Get("display")
+	requested := r.URL.Query().Get("file")
+	p, ok := cfg.Profiles[display]
+	if !ok {
+		writeAPIError(w, http.StatusBadRequest, "unknown display type %q", display)
+		return
+	}
+	var body pageSave
+	if err := decodeBody(w, r, &body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	if body.Template == nil {
+		writeAPIError(w, http.StatusBadRequest, "template missing")
+		return
+	}
+	pagePath, err := pageFilePath(cfg.Pages, name, "")
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	unlockPage := s.lockFile(pagePath)
+	defer unlockPage()
+	cur, err := os.ReadFile(pagePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeAPIError(w, http.StatusNotFound, "there is no page %q; create its page file first", name)
+		return
+	}
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	pageT, err := page.Parse(bytes.NewReader(cur))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", name, err)
+		return
+	}
+	if body.Hash != "" && fileHash(cur) != body.Hash {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "the page changed on disk; read it again before adding a variant",
+			"hash":  fileHash(cur),
+		})
+		return
+	}
+	data, err := page.EncodeVariant(body.Template)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	written, err := page.ParseVariant(bytes.NewReader(data))
+	if err != nil { // never expected: EncodeVariant wrote what ParseVariant reads
+		writeAPIError(w, http.StatusInternalServerError, "written variant does not read back: %v", err)
+		return
+	}
+	if err := written.Fits(s.display(cfg, p)); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "page %q for display type %q: %v", name, display, err)
+		return
+	}
+	// A type that a file already serves is not a layout to create; the select in
+	// the editor changes it instead (ADR 0110).
+	if l, named := pageT.Variants[display]; named {
+		namedPath, err := pageFilePath(cfg.Pages, name, l)
+		if err == nil {
+			if _, err := os.Stat(namedPath); err == nil {
+				writeAPIError(w, http.StatusConflict, "display type %q is already served by %s; change it in the page editor",
+					display, relativePath(cfg, namedPath))
+				return
+			}
+		}
+	}
+	// The map decides the file name; a display type that already names a label
+	// keeps it, so a missing file is repaired in place (ADR 0110).
+	label := display
+	if l, named := pageT.Variants[display]; named {
+		label = l
+	}
+	if requested != "" {
+		label = requested
+	}
+	variantPath, err := pageFilePath(cfg.Pages, name, label)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	unlockVariant := s.lockFile(variantPath)
+	defer unlockVariant()
+	if _, err := os.Stat(variantPath); err == nil {
+		writeAPIError(w, http.StatusConflict, "%s already exists", relativePath(cfg, variantPath))
+		return
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	if err := writeAtomic(variantPath, data); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	if pageT.Variants == nil {
+		pageT.Variants = map[string]string{}
+	}
+	pageT.Variants[display] = label
+	pageData, err := page.Encode(pageT)
+	if err != nil { // never expected: the map only gained a valid entry
+		os.Remove(variantPath)
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	if err := s.backupFile(cfg, "pages", name, cur); err != nil {
+		os.Remove(variantPath)
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a backup of the page: %v", err)
+		return
+	}
+	if err := writeAtomic(pagePath, pageData); err != nil {
+		os.Remove(variantPath)
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	out := editorPage{Name: name, File: label, Path: relativePath(cfg, variantPath),
+		Hash: fileHash(data), YAML: string(data), Template: written}
+	var variants map[string]string
+	out.Coverage, variants = s.pageCoverage(cfg, name)
+	out.Variants = variants
+	writeJSON(w, http.StatusOK, out)
+}
+
+// servesSave is the body of a display type change: the hash of the page file the
+// editor read and the label that should serve the type; empty removes the entry,
+// so the page file serves it again (ADR 0110).
+type servesSave struct {
+	Hash string `json:"hash"`
+	File string `json:"file"`
+}
+
+// handleSetServes changes the file that serves one display type (ADR 0110). The
+// label must be a file of the page that fits the type, so the map never names a
+// layout that the display cannot render.
+func (s *Server) handleSetServes(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	name := r.PathValue("name")
+	display := r.URL.Query().Get("display")
+	var body servesSave
+	if err := decodeBody(w, r, &body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	// An entry for a type that is no longer configured can be removed, but no
+	// file can be assigned to it (ADR 0110).
+	p, ok := cfg.Profiles[display]
+	if !ok && body.File != "" {
+		writeAPIError(w, http.StatusBadRequest, "unknown display type %q", display)
+		return
+	}
+	pagePath, err := pageFilePath(cfg.Pages, name, "")
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	unlock := s.lockFile(pagePath)
+	defer unlock()
+	cur, err := os.ReadFile(pagePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeAPIError(w, http.StatusNotFound, "there is no page %q; create its page file first", name)
+		return
+	}
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	if body.Hash != "" && fileHash(cur) != body.Hash {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "the page changed on disk; read it again before changing its display types",
+			"hash":  fileHash(cur),
+		})
+		return
+	}
+	pageT, err := page.Parse(bytes.NewReader(cur))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "config/pages/%s.yaml does not read as a page: %v", name, err)
+		return
+	}
+	if body.File == "" {
+		delete(pageT.Variants, display)
+	} else {
+		variantPath, err := pageFilePath(cfg.Pages, name, body.File)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "%v", err)
+			return
+		}
+		data, err := os.ReadFile(variantPath)
+		if errors.Is(err, fs.ErrNotExist) {
+			writeAPIError(w, http.StatusBadRequest, "%s is missing; create the layout first", relativePath(cfg, variantPath))
+			return
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "%v", err)
+			return
+		}
+		t, err := page.ParseVariant(bytes.NewReader(data))
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "%s does not read as a page: %v", relativePath(cfg, variantPath), err)
+			return
+		}
+		if err := t.Fits(s.display(cfg, p)); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "page %q for display type %q: %v", name, display, err)
+			return
+		}
+		if pageT.Variants == nil {
+			pageT.Variants = map[string]string{}
+		}
+		pageT.Variants[display] = body.File
+	}
+	data, err := page.Encode(pageT)
+	if err != nil { // never expected: the map only lost or gained a valid entry
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	if err := s.backupFile(cfg, "pages", name, cur); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "cannot keep a backup of the page: %v", err)
+		return
+	}
+	if err := writeAtomic(pagePath, data); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	out := editorPage{Name: name, Path: relativePath(cfg, pagePath), Hash: fileHash(data),
+		YAML: string(data), Template: pageT}
+	var variants map[string]string
+	out.Coverage, variants = s.pageCoverage(cfg, name)
+	out.Variants = variants
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -805,16 +1210,18 @@ func (s *Server) handleSaveDisplay(w http.ResponseWriter, r *http.Request) {
 		YAML: string(data), Display: &written})
 }
 
-// handleDeletePage removes one page file (ADR 0073, 0110).
+// handleDeletePage removes one page file (ADR 0073, 0110). The label names the
+// variant exactly; without one the page file is removed. Nothing resolves, so a
+// delete hits the file the row names and nothing else.
 func (s *Server) handleDeletePage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
-	name := r.PathValue("name")
-	path, err := pageFilePath(cfg.Pages, name)
+	name, label := r.PathValue("name"), r.URL.Query().Get("file")
+	path, err := pageFilePath(cfg.Pages, name, label)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	s.deleteFile(w, cfg, "pages", name, path, r.URL.Query().Get("hash"), "page")
+	s.deleteFile(w, cfg, "pages", backupLabel(name, label), path, r.URL.Query().Get("hash"), "page")
 }
 
 // handleDeletePlan removes one plan file.
@@ -948,7 +1355,7 @@ func (s *Server) renderStatusBar(cfg *Config, display string, line *page.StatusB
 			img, err = nil, fmt.Errorf("status bar preview panicked: %v", v)
 		}
 	}()
-	d := s.display(cfg, display, cfg.Profiles[display])
+	d := s.display(cfg, cfg.Profiles[display])
 	d.StatusBar = line
 	if textScale > 0 {
 		d.TextScale = textScale
@@ -1036,7 +1443,7 @@ func (s *Server) renderDraft(cfg *Config, display string, tmpl *page.Template, n
 			img, lines, err = nil, nil, fmt.Errorf("page rendering panicked: %v", v)
 		}
 	}()
-	d := s.display(cfg, display, cfg.Profiles[display])
+	d := s.display(cfg, cfg.Profiles[display])
 	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	ctx := page.Context{Now: now, Page: 1, Pages: 1, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
 	if d.Text {
@@ -1045,6 +1452,13 @@ func (s *Server) renderDraft(cfg *Config, display string, tmpl *page.Template, n
 	}
 	img, err = tmpl.RenderImage(d, ctx)
 	return img, nil, err
+}
+
+func backupLabel(name, label string) string {
+	if label == "" {
+		return name
+	}
+	return name + "." + label
 }
 
 // backupFile keeps a version of a file before it is overwritten, so a save can

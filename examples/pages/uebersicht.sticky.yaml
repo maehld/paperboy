@@ -1,4 +1,3 @@
-title: Übersicht
 kind: image
 style:
   divider: true
@@ -11,6 +10,7 @@ layout:
       weight: 0.43
     - widget: calendar/agenda
       weight: 0.57
+    weight: 0.5
   - split: column
     children:
     - widget: evcc/site
@@ -21,3 +21,4 @@ layout:
       args:
         days: 3
       weight: 0.57
+    weight: 0.5

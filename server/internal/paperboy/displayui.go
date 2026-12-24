@@ -44,6 +44,7 @@ type displayEditorView struct {
 	FileHint   string // displays/<name>.yaml in the title
 	New        bool
 	Error      string
+	Pages      []displayReference
 	Devices    []displayReference
 	Data       template.JS
 }
@@ -52,6 +53,7 @@ type displayEditorView struct {
 type displayEditorState struct {
 	Name    string        `json:"name"`
 	New     bool          `json:"new"`
+	Pages   []string      `json:"pages,omitempty"`   // pages that name a variant for the type
 	Devices []string      `json:"devices,omitempty"` // devices that use the type
 	Rename  *renameAction `json:"rename,omitempty"`
 }
@@ -93,8 +95,11 @@ func (s *Server) handleDisplayEditor(w http.ResponseWriter, r *http.Request) {
 		renderDisplayEditor(w, v, http.StatusNotFound)
 		return
 	}
-	_, v.Devices = displayReferences(cfg, name)
+	v.Pages, v.Devices = displayReferences(cfg, name)
 	st := displayEditorState{Name: name, New: missing}
+	for _, r := range v.Pages {
+		st.Pages = append(st.Pages, r.Label)
+	}
 	for _, r := range v.Devices {
 		st.Devices = append(st.Devices, r.Label)
 	}
@@ -112,10 +117,23 @@ func (s *Server) handleDisplayEditor(w http.ResponseWriter, r *http.Request) {
 	renderDisplayEditor(w, v, http.StatusOK)
 }
 
-// displayReferences lists the device files that use a display type. Renaming
-// or deleting a display type is a manual step, so the editor shows the
-// consequences (ADR 0079).
+// displayReferences lists what uses a display type: the pages whose variants
+// map names it and the device files that point at it. Renaming or deleting a
+// display type is a manual step, so the editor shows the consequences
+// (ADR 0079, 0110).
 func displayReferences(cfg *Config, name string) (pages, devices []displayReference) {
+	files, err := pageFiles(cfg.Pages)
+	if err != nil {
+		slog.Warn("page list for the display type editor failed", "error", err)
+	}
+	for _, f := range files {
+		label, named := f.Variants[name]
+		if f.Label != "" || !named {
+			continue
+		}
+		link := objectURL("/ui/pages", f.Name, url.Values{"file": {label}, "display": {name}})
+		pages = append(pages, displayReference{Label: f.Name, URL: link})
+	}
 	list, err := deviceFileList(cfg.DevicesDir)
 	if err != nil {
 		slog.Warn("device list for the display type editor failed", "error", err)

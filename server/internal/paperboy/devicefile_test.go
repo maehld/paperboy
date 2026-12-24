@@ -230,10 +230,10 @@ func TestDeviceFileValidation(t *testing.T) {
 	if _, err := parseDeviceFile([]byte("display_type: e1001\nmac: \"aa:bb:cc:dd:ee:01\"\nstatus_bar: header\nstatus_line: footer\n")); err == nil {
 		t.Fatal("both status_bar and status_line accepted")
 	}
-	if !(&Server{}).displayFor(cfg, "e1001", cfg.Profiles["e1001"], &Device{StatusBar: statusBarFooter}).StatusBarFooter {
+	if !(&Server{}).displayFor(cfg, cfg.Profiles["e1001"], &Device{StatusBar: statusBarFooter}).StatusBarFooter {
 		t.Error("a footer device keeps the status bar at the top")
 	}
-	if (&Server{}).displayFor(cfg, "e1001", cfg.Profiles["e1001"], nil).StatusBarFooter {
+	if (&Server{}).displayFor(cfg, cfg.Profiles["e1001"], nil).StatusBarFooter {
 		t.Error("a preview without a device moves the status bar")
 	}
 

@@ -416,6 +416,23 @@ func TestHistoryRestoreRefusesAnAppearedFile(t *testing.T) {
 	}
 }
 
+// TestHistoryRestorePageVariant parses a variant with the variant parser.
+func TestHistoryRestorePageVariant(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	cfg := s.config()
+	variant := "kind: image\nlayout:\n  widget: paperboy/text\n  args: {text: x}\n"
+	recordVersion(t, s, historyPages, "eins.gross", versionOld, variant, now.Add(-time.Hour))
+
+	rec := formRequest(t, s, http.MethodPost, "/ui/system/maintenance/history/pages/eins.gross",
+		url.Values{"version": {versionOld}, "hash": {historyMissing}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Pages, "eins.gross.yaml")); err != nil {
+		t.Fatalf("the variant was not created: %v", err)
+	}
+}
+
 // TestHistoryRejectsUnknownTarget refuses a kind or a label that is not a
 // history object, so no path leaves state/history/.
 func TestHistoryRejectsUnknownTarget(t *testing.T) {

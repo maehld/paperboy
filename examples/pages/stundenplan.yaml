@@ -1,5 +1,7 @@
 title: Stundenplan
 kind: image
+variants:
+  lcd2004: lcd2004
 style:
   divider: true
 layout:

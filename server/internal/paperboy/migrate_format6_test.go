@@ -35,7 +35,7 @@ charset: ascii
 title: Overview
 kind: image
 grid: [2, 2]
-variants: {sticky: sticky, lcd: lcd}
+variants: {sticky: sticky}
 style: { divider: true }
 cells:
   - { at: [0, 0], span: [2, 1], widget: paperboy/text, args: { text: top } }
@@ -45,10 +45,6 @@ cells:
 grid: [1, 1]
 cells:
   - { widget: paperboy/text, args: { text: sticky } }
-`)
-	writePageFile(t, filepath.Join(l.Pages, "uebersicht.lcd.yaml"), `kind: text
-cells:
-  - { at: [0, 0], span: [20, 1], text: lcd }
 `)
 	writePageFile(t, filepath.Join(l.Pages, "notizen.yaml"), `kind: text
 cells:
@@ -73,15 +69,15 @@ func TestMigrateFormat5ToFormat6(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dry.FromFormat != 5 || len(dry.Displays) != 1 {
+	if dry.FromFormat != 5 || len(dry.Pages) != 2 || len(dry.Displays) != 1 {
 		t.Fatalf("dry run report: %+v", dry)
 	}
 	if !format5Contains(dry.Pages, "config/pages/uebersicht.yaml") ||
-		!format5Contains(dry.Pages, "config/pages/uebersicht-sticky.yaml") {
+		!format5Contains(dry.Pages, "config/pages/uebersicht.sticky.yaml") {
 		t.Fatalf("dry run pages: %+v", dry.Pages)
 	}
 	if format5Contains(dry.Pages, "config/pages/notizen.yaml") {
-		t.Fatalf("unchanged text page in format 6 report: %+v", dry.Pages)
+		t.Fatalf("text page in format 6 report: %+v", dry.Pages)
 	}
 	for path, before := range declared {
 		now, err := os.ReadFile(path)
@@ -109,7 +105,7 @@ func TestMigrateFormat5ToFormat6(t *testing.T) {
 	}
 	pageText := readFormat5Text(t, filepath.Join(l.Pages, "uebersicht.yaml"))
 	if strings.Contains(pageText, "grid:") || strings.Contains(pageText, "cells:") ||
-		strings.Contains(pageText, "variants:") || !strings.Contains(pageText, "children:") ||
+		!strings.Contains(pageText, "variants:") || !strings.Contains(pageText, "children:") ||
 		!strings.Contains(pageText, "# overview") {
 		t.Fatalf("page after format 6:\n%s", pageText)
 	}
@@ -121,21 +117,15 @@ func TestMigrateFormat5ToFormat6(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrated page: %v\n%s", err, data)
 	}
-	if tmpl.Layout == nil || tmpl.Layout.LeafCount() != 2 || tmpl.Layout.Split != page.SplitRow {
-		t.Fatalf("layout leaves: %+v\n%s", tmpl.Layout, data)
+	if tmpl.Layout == nil || tmpl.Layout.LeafCount() != 2 || tmpl.Layout.Split != page.SplitRow || tmpl.Variants["sticky"] != "sticky" {
+		t.Fatalf("layout or variants lost: %+v\n%s", tmpl.Layout, data)
 	}
-	// The old variants are separate pages now, with the title of their parent.
-	for _, name := range []string{"uebersicht-sticky.yaml", "uebersicht-lcd.yaml"} {
-		got := readFormat5Text(t, filepath.Join(l.Pages, name))
-		if !strings.Contains(got, "title: Overview") {
-			t.Fatalf("%s lacks the inherited title:\n%s", name, got)
-		}
-		if _, err := page.Parse(strings.NewReader(got)); err != nil {
-			t.Fatalf("%s does not parse: %v\n%s", name, err, got)
-		}
+	variantData, err := os.ReadFile(filepath.Join(l.Pages, "uebersicht.sticky.yaml"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(l.Pages, "uebersicht.sticky.yaml")); !os.IsNotExist(err) {
-		t.Fatalf("old variant file still exists: %v", err)
+	if _, err := page.ParseVariant(strings.NewReader(string(variantData))); err != nil {
+		t.Fatalf("variant after format 6: %v\n%s", err, variantData)
 	}
 	if got := readFormat5Text(t, filepath.Join(l.Pages, "notizen.yaml")); !strings.Contains(got, "cells:") {
 		t.Fatalf("text page changed:\n%s", got)
@@ -152,6 +142,7 @@ func TestMigrateFormat6SimplifiesPinwheel(t *testing.T) {
 	l := layoutOf(dir)
 	writePageFile(t, filepath.Join(l.Pages, "uebersicht.yaml"), `kind: image
 grid: [6, 6]
+variants: {sticky: sticky}
 cells:
   - { at: [0, 0], span: [4, 2], widget: a/a }
   - { at: [4, 0], span: [2, 4], widget: a/b }
@@ -173,8 +164,8 @@ cells:
 	if err != nil {
 		t.Fatalf("parse: %v\n%s", err, data)
 	}
-	if tmpl.Layout.Split != page.SplitRow || len(tmpl.Layout.Children) != 5 {
-		t.Fatalf("layout = %+v, want one row of five:\n%s", tmpl.Layout, data)
+	if tmpl.Layout.Split != page.SplitRow || len(tmpl.Layout.Children) != 5 || tmpl.Variants["sticky"] != "sticky" {
+		t.Fatalf("layout = %+v, want one row of five with variants:\n%s", tmpl.Layout, data)
 	}
 	want := []string{"a/a", "a/b", "a/d", "a/e", "a/c"}
 	for i, child := range tmpl.Layout.Children {
@@ -192,7 +183,7 @@ cells:
   - { at: [0, 0], span: [1, 1], widget: a/a }
   - { at: [1, 0], span: [1, 1], widget: a/b }
 `)
-	out, changed, err := convertPageFormat6(in, "")
+	out, changed, err := convertPageFormat6(in)
 	if err != nil || !changed {
 		t.Fatalf("convert: %v %v", changed, err)
 	}

@@ -1,5 +1,7 @@
 title: Drucker
 kind: image
+variants:
+  lcd2004: lcd2004
 style:
   divider: true
 layout:
@@ -11,5 +13,6 @@ layout:
       weight: 0.67
     - widget: prusalink/temperatures
       weight: 0.33
+    weight: 0.5
   - widget: prusalink/printer
     weight: 0.5

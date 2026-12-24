@@ -31,11 +31,11 @@ func virtualServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 	dir := t.TempDir()
 	pages := filepath.Join(dir, configDirName, pagesDirName)
 	for _, name := range []string{"eins", "zwei"} {
-		writePageFile(t, filepath.Join(pages, name+".yaml"), "title: "+name+"\n"+textPage(name))
-		writePageFile(t, filepath.Join(pages, name+"-text.yaml"), "title: "+name+"\n"+lcdPage(name))
+		writePageFile(t, filepath.Join(pages, name+".yaml"),
+			"title: "+name+"\n"+strings.Replace(textPage(name), "kind: image", "kind: image\nvariants: {lcd: lcd}", 1))
+		writePageFile(t, filepath.Join(pages, name+".lcd.yaml"), lcdPage(name))
 	}
 	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), planYAML)
-	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer-text.yaml"), "pages: [eins-text, zwei-text]\n")
 	cfg := &Config{Dir: dir, Language: "en", Timezone: time.UTC,
 		Profiles: map[string]Profile{
 			"small": {Width: 400, Height: 300, PPI: 125, Levels: 4},
@@ -167,7 +167,7 @@ func TestVirtualDisplayPagesWithoutDevice(t *testing.T) {
 		t.Fatalf("next page: %s", path)
 	}
 	// A different display type is a different display: its own cursor.
-	text := virtualSync(t, s, "plan=zimmer-text&display=lcd", syncRequest{Reason: "timer"})
+	text := virtualSync(t, s, "plan=zimmer&display=lcd", syncRequest{Reason: "timer"})
 	if lines := text["text"].(map[string]any)["lines"].([]any); !strings.HasPrefix(strings.TrimSpace(lines[0].(string)), "eins") {
 		t.Fatalf("text page: %v", lines)
 	}
@@ -304,7 +304,7 @@ func TestVirtualDisplayOptionsRejected(t *testing.T) {
 // image, no listen window and the same paging.
 func TestVirtualDisplayTextDisplay(t *testing.T) {
 	s, _ := virtualServer(t, "pages: [eins, zwei]\n")
-	query := "plan=zimmer-text&display=lcd"
+	query := "plan=zimmer&display=lcd"
 	first := virtualSync(t, s, query, syncRequest{Reason: "timer"})
 	if first["image"] != nil {
 		t.Fatalf("a text display has no image: %v", first["image"])

@@ -146,7 +146,7 @@ func TestDisplayFileValidation(t *testing.T) {
 	if err := validateProfile("dense", &dp); err != nil {
 		t.Fatal(err)
 	}
-	if d := (&Server{}).display(&Config{}, "dense", dp); d.RowDensity != 5 || d.ColumnDensity != 7 {
+	if d := (&Server{}).display(&Config{}, dp); d.RowDensity != 5 || d.ColumnDensity != 7 {
 		t.Fatalf("page display: row density %v, column density %v", d.RowDensity, d.ColumnDensity)
 	}
 	// A display type no longer carries a settings grid (ADR 0261).

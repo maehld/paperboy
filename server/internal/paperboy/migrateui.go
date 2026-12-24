@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -126,8 +127,14 @@ func (h *MigrationHandler) refresh() {
 	rep, err := Migrate(MigrationOptions{Dir: h.dir, DryRun: true})
 	if err != nil {
 		h.report = &MigrationReport{FromFormat: from}
-		h.blocked = nil
-		h.dryErr = err.Error()
+		var blocked *migrationBlockedError
+		if errors.As(err, &blocked) {
+			h.blocked = append([]string(nil), blocked.Pages...)
+			h.dryErr = ""
+		} else {
+			h.blocked = nil
+			h.dryErr = err.Error()
+		}
 		return
 	}
 	if rep.AlreadyCurrent {
@@ -272,11 +279,17 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 	}()
 	rep, err := Migrate(MigrationOptions{Dir: h.dir})
 	if err != nil {
+		var blocked *migrationBlockedError
 		h.mu.Lock()
 		from := h.report.FromFormat
 		h.report = &MigrationReport{FromFormat: from}
-		h.blocked = nil
-		h.dryErr = err.Error()
+		if errors.As(err, &blocked) {
+			h.blocked = append([]string(nil), blocked.Pages...)
+			h.dryErr = ""
+		} else {
+			h.blocked = nil
+			h.dryErr = err.Error()
+		}
 		h.mu.Unlock()
 		h.servePageStatus(w, r, http.StatusConflict)
 		return

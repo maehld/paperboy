@@ -1,5 +1,7 @@
 title: Heizung
 kind: image
+variants:
+  lcd2004: lcd2004
 style:
   divider: true
 layout:
@@ -13,11 +15,14 @@ layout:
         weight: 0.5
       - widget: vicare/dhw
         weight: 0.5
+      weight: 0.38
     - widget: vicare/curve
       weight: 0.62
+    weight: 0.67
   - split: column
     children:
     - widget: vicare/burner
       weight: 0.38
     - widget: vicare/values
       weight: 0.62
+    weight: 0.33

@@ -169,7 +169,7 @@ func (s *Server) warmCache(ctx context.Context) {
 			if prof.text() {
 				devInfo = pluginDevice(d)
 			}
-			display := s.displayFor(cfg, d.Profile, prof, d)
+			display := s.displayFor(cfg, prof, d)
 			pctx := page.Context{Page: pos.index + 1, Pages: pos.count}
 			key := warmPageKey(cfg, d.Profile, name, tmpl.PageInfo(display, pctx), devInfo)
 			if seen[key] {
@@ -300,7 +300,7 @@ func (s *Server) warmPage(ctx context.Context, cfg *Config, pg warmPage) {
 	}
 	start := time.Now()
 	if pg.text {
-		display := s.display(cfg, pg.profile, prof)
+		display := s.display(cfg, prof)
 		devInfo := pluginDevice(pg.dev)
 		pctx := page.Context{Page: pg.pos.index + 1, Pages: pg.pos.count, Device: devInfo, WarmKey: pg.key}
 		batch := tmpl.ValuesBatch(display, pctx)
@@ -319,7 +319,7 @@ func (s *Server) warmPage(ctx context.Context, cfg *Config, pg warmPage) {
 			"kind", "text", "hits", counts.Hits, "misses", counts.Misses, "took", time.Since(start))
 		return
 	}
-	display := s.displayFor(cfg, pg.profile, prof, pg.dev)
+	display := s.displayFor(cfg, prof, pg.dev)
 	pctx := page.Context{Page: pg.pos.index + 1, Pages: pg.pos.count, WarmKey: pg.key}
 	batch := tmpl.WarmWidgets(display, pctx)
 	kept := batch.Widgets[:0]

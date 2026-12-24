@@ -96,10 +96,12 @@ func (s *Server) planEditorData(cfg *Config, name string) planEditorState {
 		}
 		listed[f.Name] = true
 		p := planEditorPage{Name: f.Name, Error: f.Error}
-		// The picker names the configured display types the page fits.
-		for _, display := range displayNames(cfg) {
-			if err := s.fits(cfg, display, f.Name); err == nil {
-				p.Serves = append(p.Serves, display)
+		// The plan serves devices of several display types, so the picker names
+		// the types the page resolves to, not its kind (ADR 0110).
+		coverage, _ := s.pageCoverage(cfg, f.Name)
+		for _, c := range coverage {
+			if !c.Missing && c.Error == "" {
+				p.Serves = append(p.Serves, c.Display)
 			}
 		}
 		if len(st.Displays) > 0 {

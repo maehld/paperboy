@@ -42,7 +42,7 @@ func concurrentSaveCodes(t *testing.T, n int, fire func(i int) int) map[int]int 
 // old version in history (issue #853).
 func TestConcurrentPageSavesHaveOneWinner(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithLayout)
+	writePage(t, s, "solar", "", pageWithVariant)
 	var read editorPage
 	request(t, s, http.MethodGet, "/api/pages/solar", nil, &read)
 
@@ -139,7 +139,7 @@ func TestConcurrentPluginSavesHaveOneWinner(t *testing.T) {
 // lock over its read-check-write cycle and drops the lock entry afterwards.
 func TestSaveWaitsForTheFileLock(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithLayout)
+	writePage(t, s, "solar", "", pageWithVariant)
 	var read editorPage
 	request(t, s, http.MethodGet, "/api/pages/solar", nil, &read)
 	path := filepath.Join(s.config().Pages, "solar.yaml")

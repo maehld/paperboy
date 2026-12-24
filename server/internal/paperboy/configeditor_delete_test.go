@@ -81,13 +81,14 @@ func TestPluginDelete(t *testing.T) {
 // breaks, so the editor can warn before it removes the file (ADR 0073).
 func TestPluginDeleteNamesItsUsers(t *testing.T) {
 	s := configEditorServer(t, baseManifest, map[string]string{
-		"plugins/weather.yaml": "timeout: 20s\n",
-		"pages/solar.yaml":     pluginDeletePages,
-		"pages/notes.yaml":     "kind: text\ncells:\n  - { at: [0, 0], span: [4, 1], value: weather/temperature }\n",
-		"pages/other.yaml":     "kind: image\nlayout:\n  widget: paperboy/text\n  args: { text: x }\n",
-		"pages/agenda.yaml":    "kind: image\nlayout:\n  widget: calendar/agenda\n",
-		"plans/tour.yaml":      "pages: [solar]\ntriggers:\n  - when: { value: weather/state, is: [low] }\n    page: solar\n",
-		"plans/plain.yaml":     "pages: [solar]\n",
+		"plugins/weather.yaml":   "timeout: 20s\n",
+		"pages/solar.yaml":       pluginDeletePages,
+		"pages/notes.yaml":       "kind: text\ncells:\n  - { at: [0, 0], span: [4, 1], value: weather/temperature }\n",
+		"pages/other.yaml":       "kind: image\nlayout:\n  widget: paperboy/text\n  args: { text: x }\n",
+		"pages/other.klein.yaml": "kind: image\nlayout:\n  widget: weather/current\n",
+		"pages/agenda.yaml":      "kind: image\nlayout:\n  widget: calendar/agenda\n",
+		"plans/tour.yaml":        "pages: [solar]\ntriggers:\n  - when: { value: weather/state, is: [low] }\n    page: solar\n",
+		"plans/plain.yaml":       "pages: [solar]\n",
 	})
 	page := htmlRequest(t, s, "/ui/config/plugins/weather")
 	body := page.Body.String()
@@ -97,7 +98,7 @@ func TestPluginDeleteNamesItsUsers(t *testing.T) {
 	for _, want := range []string{
 		`id="delete"`,
 		`class="danger" hidden data-name="weather"`,
-		`data-pages="notes,solar"`,
+		`data-pages="notes,other (klein),solar"`,
 		`data-plans="tour"`,
 		`src="/ui/dialog.js"`,
 	} {

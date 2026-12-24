@@ -152,7 +152,7 @@ func historyTarget(r *http.Request) (string, string, error) {
 			return "", "", fmt.Errorf("unknown manifest label %q", label)
 		}
 	case historyPages:
-		if _, ok := pageFileParts(label + ".yaml"); !ok {
+		if _, _, ok := pageFileParts(label + ".yaml"); !ok {
 			return "", "", fmt.Errorf("invalid page label %q", label)
 		}
 	default:
@@ -393,6 +393,10 @@ func checkHistoryDocument(cfg *Config, kind, label string, data []byte) error {
 	case historyPlugins:
 		return checkPluginDocument(label, data)
 	case historyPages:
+		if _, variant, _ := pageFileParts(label + ".yaml"); variant != "" {
+			_, err := page.ParseVariant(bytes.NewReader(data))
+			return err
+		}
 		_, err := page.Parse(bytes.NewReader(data))
 		return err
 	case historyPlans:

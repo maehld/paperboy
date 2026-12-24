@@ -21,7 +21,8 @@ type pluginUsage struct {
 	Plans []string
 }
 
-// pluginUsageOf reads the page and plan files of the instance.
+// pluginUsageOf reads the page and plan files of the instance. Page variants
+// count as a file of their page, so the list names the variant in parentheses.
 func pluginUsageOf(cfg *Config, name string) pluginUsage {
 	return pluginUsage{Pages: pagesUsingPlugin(cfg, name), Plans: plansUsingPlugin(cfg, name)}
 }
@@ -43,7 +44,7 @@ func pagesUsingPlugin(cfg *Config, name string) []string {
 		if e.IsDir() {
 			continue
 		}
-		pageName, ok := pageFileParts(e.Name())
+		pageName, label, ok := pageFileParts(e.Name())
 		if !ok {
 			continue
 		}
@@ -51,7 +52,12 @@ func pagesUsingPlugin(cfg *Config, name string) []string {
 		if err != nil {
 			continue
 		}
-		t, err := page.Parse(bytes.NewReader(data))
+		var t *page.Template
+		if label == "" {
+			t, err = page.Parse(bytes.NewReader(data))
+		} else {
+			t, err = page.ParseVariant(bytes.NewReader(data))
+		}
 		if err != nil {
 			continue
 		}
@@ -65,7 +71,11 @@ func pagesUsingPlugin(cfg *Config, name string) []string {
 		if !matched {
 			continue
 		}
-		used[pageName] = true
+		if label == "" {
+			used[pageName] = true
+		} else {
+			used[pageName+" ("+label+")"] = true
+		}
 	}
 	out := make([]string, 0, len(used))
 	for label := range used {

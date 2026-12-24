@@ -18,12 +18,11 @@ import (
 // Display describes the panel a page is composed for. For a text display
 // Width and Height are columns and rows.
 type Display struct {
-	Width       int
-	Height      int
-	DisplayType string // configured display type name, for layout hide
-	Levels      int    // gray tones of an image display: 2, 4 or 16 (0 = 2)
-	Text        bool   // character display
-	Charset     string // text displays only
+	Width   int
+	Height  int
+	Levels  int    // gray tones of an image display: 2, 4 or 16 (0 = 2)
+	Text    bool   // character display
+	Charset string // text displays only
 	// TextScale multiplies the 16 px base text of the page (ADR 0208). The
 	// display type stores it as a percentage; zero means 1. ppi is not part
 	// of the rendering path.
@@ -393,8 +392,8 @@ func childRects(n *LayoutNode, r image.Rectangle) []image.Rectangle {
 	}
 	base := start
 	cum := 0
-	for i, child := range n.Children {
-		cum += int(effectiveWeight(child))
+	for i := range n.Children {
+		cum += int(effectiveWeight(n.Children[i]))
 		end := base + size
 		if i < len(n.Children)-1 {
 			end = base + int(math.Round(float64(size)*float64(cum)/float64(total)))
@@ -411,8 +410,7 @@ func childRects(n *LayoutNode, r image.Rectangle) []image.Rectangle {
 }
 
 // placedCells flattens the split tree into leaf cells with pixel rectangles in
-// drawing order (ADR 0261, 0262). Widgets hidden for the display type are
-// dropped before the layout is divided.
+// drawing order (ADR 0261, 0262).
 func (t *Template) placedCells(d Display) []placedCell {
 	area := t.pageArea(d)
 	out := []placedCell{}
@@ -430,7 +428,7 @@ func (t *Template) placedCells(d Display) []placedCell {
 			walk(child, rects[i])
 		}
 	}
-	walk(t.Layout.ForDisplay(d.DisplayType), area)
+	walk(t.Layout, area)
 	return out
 }
 
@@ -654,7 +652,7 @@ func (t *Template) dividers(img *image.Paletted, d Display) {
 			walk(child, rects[i])
 		}
 	}
-	walk(t.Layout.ForDisplay(d.DisplayType), t.pageArea(d))
+	walk(t.Layout, t.pageArea(d))
 }
 
 // cellNotice marks a cell whose widget is missing: a hatched frame with the

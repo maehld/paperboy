@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,18 +31,42 @@ func newPageLoader() *pageLoader {
 	return &pageLoader{entries: map[string]*pageEntry{}}
 }
 
-// get reads the page file pages/<name>.yaml (ADR 0110, 0262). It parses a
-// file only when it changed. A page without a file is page.ErrNotFound.
+// get returns the file that serves a display type: the variant that the page
+// names, else pages/<name>.yaml (ADR 0110). It parses a file only when it
+// changed. A page without a file for the type is page.ErrNotFound.
 func (l *pageLoader) get(dir, name, display string) (*page.Template, error) {
 	path, err := page.PagePath(dir, name)
 	if err != nil {
 		return nil, err
 	}
-	return l.file(path)
+	t, err := l.file(path, false)
+	if err != nil {
+		return nil, err
+	}
+	label, ok := t.Variants[display]
+	if !ok {
+		return t, nil
+	}
+	path, err = page.VariantPath(dir, name, label)
+	if err != nil {
+		return nil, err
+	}
+	v, err := l.file(path, true)
+	if errors.Is(err, page.ErrNotFound) {
+		return nil, fmt.Errorf("%w: the page names the variant %q for display type %q, but %s is missing",
+			page.ErrNotFound, label, display, filepath.Base(path))
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := *v // the cached template keeps its own title
+	out.Title = t.Title
+	return &out, nil
 }
 
-// file reads one page file and keeps it until it changes.
-func (l *pageLoader) file(path string) (*page.Template, error) {
+// file reads one page file and keeps it until it changes. variant selects the
+// parser: a variant carries no title and no variants (ADR 0110).
+func (l *pageLoader) file(path string, variant bool) (*page.Template, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s", page.ErrNotFound, path)
@@ -59,7 +84,12 @@ func (l *pageLoader) file(path string) (*page.Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := page.Parse(f)
+	var t *page.Template
+	if variant {
+		t, err = page.ParseVariant(f)
+	} else {
+		t, err = page.Parse(f)
+	}
 	f.Close()
 	if err != nil {
 		err = fmt.Errorf("%s: %w", path, err)
@@ -98,7 +128,7 @@ func (s *Server) fits(cfg *Config, profile, name string) error {
 	if err != nil {
 		return nil
 	}
-	return t.Fits(s.display(cfg, profile, p))
+	return t.Fits(s.display(cfg, p))
 }
 
 // joinReasons keeps a notice short.
