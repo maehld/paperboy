@@ -163,6 +163,7 @@
     // An edit in a card keeps its elements, and so its focus.
     if (origin !== 'inspector') renderWidgetInspector();
     if (origin !== 'layout') renderLayoutCard();
+    else updateTreeSizing();
     schedulePreview();
   }
 
@@ -2719,6 +2720,34 @@
     renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
   }
 
+  // sizingOf names the sizing mode icon and tooltip of a widget leaf.
+  function sizingOf(node) {
+    if (typeof node.size === 'number') return ['size', 'size ' + numberText(node.size, 2) + ' base px'];
+    if (typeof node.aspect === 'number') return ['aspect', 'aspect ' + numberText(node.aspect, 3)];
+    return ['fill', 'fill weight ' + weightText(effectiveWeight(node))];
+  }
+
+  // updateTreeSizing refreshes the leaf icons and tooltips without rebuilding
+  // the Layout card, so the focused field keeps focus while it edits.
+  function updateTreeSizing() {
+    const box = el('layout-card');
+    if (!box) return;
+    for (const button of box.querySelectorAll('.tree-node')) {
+      let path = null;
+      try {
+        path = JSON.parse(button.dataset.path || 'null');
+      } catch (e) {
+        path = null;
+      }
+      const node = Array.isArray(path) ? nodeAt(path) : null;
+      if (!node || typeof node.widget !== 'string') continue;
+      const sizing = sizingOf(node);
+      const use = button.querySelector('use');
+      if (use) use.setAttribute('href', '#i-' + sizing[0]);
+      button.title = node.widget + ' · ' + sizing[1];
+    }
+  }
+
   // layoutTree builds the compact outline of the layout. A click selects the
   // node on the board and in the fields below, so deep splits stay reachable.
   function layoutTree(root) {
@@ -2732,11 +2761,7 @@
       button.dataset.path = JSON.stringify(path);
       button.addEventListener('click', () => selectPath(path.slice()));
       if (node && typeof node.widget === 'string') {
-        const sizing = typeof node.size === 'number'
-          ? ['size', 'size ' + numberText(node.size, 2) + ' base px']
-          : typeof node.aspect === 'number'
-            ? ['aspect', 'aspect ' + numberText(node.aspect, 3)]
-            : ['fill', 'fill weight ' + weightText(effectiveWeight(node))];
+        const sizing = sizingOf(node);
         const icon = document.createElementNS(SVG_NS, 'svg');
         icon.setAttribute('class', 'tree-icon');
         icon.setAttribute('aria-hidden', 'true');

@@ -797,6 +797,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     aspectInput.dispatchEvent(new window.Event("change"));
     mockBoard(window);
     check(shareTexts() === "60 %,40 %", "aspect sizing did not fix the width: " + shareTexts());
+    check(!!window.document.querySelector('#layout-card .tree-node[data-path="[0]"] use[href="#i-aspect"]'),
+      "the tree icon did not follow the aspect sizing select");
     sizing(1).value = "size";
     sizing(1).dispatchEvent(new window.Event("change"));
     mockBoard(window);
@@ -806,6 +808,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     sizeInput.dispatchEvent(new window.Event("change"));
     mockBoard(window);
     check(shareTexts() === "25 %,75 %", "base pixel sizing did not fix the width: " + shareTexts());
+    check(!!window.document.querySelector('#layout-card .tree-node[data-path="[0]"] use[href="#i-size"]'),
+      "the tree icon did not follow the size sizing select");
     divider = window.document.querySelector("#board .divider");
     divider.dispatchEvent(pointer(window, "pointerdown", 200, 240));
     window.dispatchEvent(pointer(window, "pointermove", 300, 240));
