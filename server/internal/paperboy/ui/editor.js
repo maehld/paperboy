@@ -2641,12 +2641,18 @@
     if (!box) return;
     box.innerHTML = '';
     const node = selectedNode();
+    const parentPath = state.selectedPath && state.selectedPath.length ? state.selectedPath.slice(0, -1) : null;
+    const parent = parentPath ? nodeAt(parentPath) : null;
     const actions = [];
     if (node && typeof node.widget === 'string') {
       actions.push(iconButton('split-row', 'Split row (side by side)', () => splitSelectedLeaf('row'),
         { dataset: { action: 'split-row' } }));
       actions.push(iconButton('split-column', 'Split column (stacked)', () => splitSelectedLeaf('column'),
         { dataset: { action: 'split-column' } }));
+      if (parent && parent.split) {
+        actions.push(iconButton('pencil', 'Edit all panes', () => selectPath(parentPath.slice()),
+          { dataset: { action: 'edit-panes' } }));
+      }
     }
     box.appendChild(panelHead('Layout', actions));
     if (!node) {
@@ -2657,7 +2663,6 @@
       return;
     }
     if (typeof node.widget === 'string') {
-      const parent = state.selectedPath && state.selectedPath.length ? nodeAt(state.selectedPath.slice(0, -1)) : null;
       if (!parent || !parent.split) {
         const p = document.createElement('p');
         p.className = 'muted';
@@ -2665,21 +2670,10 @@
         box.appendChild(p);
         return;
       }
-      const parentPath = state.selectedPath.slice(0, -1);
       const own = state.selectedPath[state.selectedPath.length - 1];
-      const where = document.createElement('div');
-      where.className = 'split-head';
-      const title = document.createElement('p');
-      title.className = 'muted';
-      title.textContent = parent.split + ' split · ' + parent.children.length + ' panes';
-      where.appendChild(title);
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'link-button';
-      open.textContent = 'Edit all panes';
-      open.title = 'Select the whole split to edit every child';
-      open.addEventListener('click', () => selectPath(parentPath.slice()));
-      where.appendChild(open);
+      const where = document.createElement('p');
+      where.className = 'muted';
+      where.textContent = parent.split + ' split · ' + parent.children.length + ' panes';
       box.appendChild(where);
       const pair = document.createElement('p');
       pair.className = 'muted split-pair';

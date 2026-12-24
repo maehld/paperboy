@@ -571,8 +571,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "the selected pane does not directly edit its own sizing row");
     check(!window.document.querySelector('#layout-card .segmented'),
       "the selected pane duplicates the split direction buttons");
-    check(!!window.document.querySelector('#layout-card .link-button'),
-      "the selected pane lacks the Edit all panes action");
+    check(!!window.document.querySelector('#layout-card [data-action="edit-panes"] use[href="#i-pencil"]'),
+      "the selected pane lacks the Edit all panes pencil action");
     check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
     // Click the divider again to continue with undo and redo.
