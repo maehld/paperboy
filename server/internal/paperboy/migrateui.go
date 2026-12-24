@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // The migration UI of ADR 0261: a supported older instance starts in migration
@@ -104,19 +105,34 @@ func NewMigrationHandler(dir string, onDone func() error) (*MigrationHandler, er
 		h.report.AlreadyCurrent = true
 		return h, nil
 	}
-	rep, err := Migrate(MigrationOptions{Dir: dir, DryRun: true})
+	h.refresh()
+	return h, nil
+}
+
+// refresh runs the dry run again, so a page fixed by hand appears on the next
+// reload of /ui/migrate.
+func (h *MigrationHandler) refresh() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.running || h.report == nil || h.report.AlreadyCurrent {
+		return
+	}
+	rep, err := Migrate(MigrationOptions{Dir: h.dir, DryRun: true})
 	if err != nil {
 		var blocked *migrationBlockedError
 		if errors.As(err, &blocked) {
+			h.report = &MigrationReport{FromFormat: h.report.FromFormat}
 			h.blocked = append([]string(nil), blocked.Pages...)
 			h.dryErr = ""
 		} else {
+			h.blocked = nil
 			h.dryErr = err.Error()
 		}
-	} else {
-		h.report = rep
+		return
 	}
-	return h, nil
+	h.report = rep
+	h.blocked = nil
+	h.dryErr = ""
 }
 
 // writableConfig makes a conservative check before the page enables the
@@ -210,6 +226,7 @@ func isDevicePath(path string) bool {
 func (h *MigrationHandler) servePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	h.refresh()
 	if h.view().From == FormatVersion {
 		http.Redirect(w, r, "/ui", http.StatusFound)
 		return
@@ -224,6 +241,10 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	// A migration of a large instance may take longer than the server write
+	// timeout, so this request lifts its own deadline.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	h.refresh()
 	h.mu.Lock()
 	if h.running {
 		h.mu.Unlock()

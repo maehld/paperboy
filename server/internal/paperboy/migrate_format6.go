@@ -497,7 +497,7 @@ back to config/.
 
 // notes names what the conversion did, so the CLI and the UI can explain it.
 func (c *format6Conversion) notes() []string {
-	return format6Notes6(len(c.Displays), len(c.Pages))
+	return format6Notes(len(c.Displays), len(c.Pages))
 }
 
 // convertFormat6Stage converts a staged format 5 config tree to format 6 and
@@ -532,7 +532,7 @@ func convertFormat6Stage(stage string) (*format6Conversion, error) {
 	return conv, nil
 }
 
-func format6Notes6(displays, pages int) []string {
+func format6Notes(displays, pages int) []string {
 	var notes []string
 	if displays > 0 {
 		notes = append(notes, fmt.Sprintf("grid removed from %d display type(s)", displays))

@@ -50,9 +50,9 @@ type BatteryMigration struct {
 	Hardware string
 }
 
-// Migrate converts a v3 instance to the role-based layout and a v3 or v4
-// instance to format 5 (ADR 0183, ADR 0208). The command is idempotent: a run
-// on a format 5 instance says that there is nothing to do.
+// Migrate converts a v3 instance to the role-based layout and a v3, v4 or v5
+// instance to the current format 6 (ADR 0183, ADR 0208, ADR 0261). The command
+// is idempotent: a run on a current instance says that there is nothing to do.
 func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	dir := opts.Dir
 	if dir == "" {

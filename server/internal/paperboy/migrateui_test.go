@@ -120,3 +120,46 @@ func TestCanMigrateRejectsCurrentAndNewer(t *testing.T) {
 		t.Fatalf("newer format: %v %v", ok, err)
 	}
 }
+
+func TestMigrationModeRefreshesAfterFix(t *testing.T) {
+	dir := writeFormat5Instance(t)
+	l := layoutOf(dir)
+	pinwheel := `kind: image
+grid: [6, 6]
+cells:
+  - { at: [0, 0], span: [4, 2], widget: a/a }
+  - { at: [4, 0], span: [2, 4], widget: a/b }
+  - { at: [2, 4], span: [4, 2], widget: a/c }
+  - { at: [0, 2], span: [2, 4], widget: a/d }
+  - { at: [2, 2], span: [2, 2], widget: a/e }
+`
+	writePageFile(t, filepath.Join(l.Pages, "uebersicht.yaml"), pinwheel)
+	h, err := NewMigrationHandler(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := h.Handler()
+	req := httptest.NewRequest(http.MethodGet, "/ui/migrate", nil)
+	req.SetBasicAuth("", "secret")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "cannot become split trees") {
+		t.Fatalf("blocked page not shown")
+	}
+	// Fix the file while the handler is running and reload the page.
+	writePageFile(t, filepath.Join(l.Pages, "uebersicht.yaml"), `kind: image
+grid: [1, 1]
+cells:
+  - { widget: a/a }
+`)
+	req = httptest.NewRequest(http.MethodGet, "/ui/migrate", nil)
+	req.SetBasicAuth("", "secret")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "cannot become split trees") || !strings.Contains(rec.Body.String(), "Migrate now") {
+		t.Fatalf("reload kept stale dry-run state: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "disabled>Migrate now") {
+		t.Fatalf("confirm stayed disabled after the fix: %s", rec.Body.String())
+	}
+}
