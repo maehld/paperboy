@@ -224,9 +224,9 @@ func TestEditorPage(t *testing.T) {
 		`"displays":[{"name":"lcd","kind":"text","width":20,"height":4,"scroll_step":300},{"name":"small","kind":"image","width":40,"height":20,"text_scale":1}]`,
 		`"rename":{"url":"/api/pages/solar/rename"}`,
 		`<script src="/ui/editor.js"></script>`, `<script src="/ui/args.js"></script>`, `id="board"`, `id="palette"`, `id="palette-filter"`, `id="layout-card"`, `id="inspector"`,
-		`id="show-cells" checked`, `id="render-hint"`, `id="preview-error"`, `id="undo"`, `id="redo"`,
+		`id="show-cells" class="toggle-button"`, `aria-pressed="true"`, `id="i-cells"`, `id="render-hint"`, `id="preview-error"`, `id="undo"`, `id="redo"`,
 		`class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo"`, `id="i-split-row"`, `id="i-split-column"`,
-		`id="show-status-bar"`, `id="status-bar-note"`,
+		`id="show-status-bar"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("editor page lacks %q:\n%s", want, body)

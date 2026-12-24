@@ -83,8 +83,12 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .board-panel { padding: .6rem; }
 .board-panel .panel-head { margin-bottom: .45rem; }
 .board-panel .panel-head .muted { font-size: .78rem; }
-.cells-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--pb-ink-muted); cursor: pointer; user-select: none; }
-.cells-toggle input { width: auto; }
+.action-sep { width: 1px; height: 1.25rem; background: var(--pb-hairline); margin: 0 .15rem; flex: none; }
+.toggle-button { display: inline-flex; align-items: center; gap: .3rem; height: 1.9rem; padding: 0 .45rem; border: 1px solid var(--pb-hairline-strong); border-radius: 6px; background: var(--pb-surface); color: var(--pb-ink-muted); font: inherit; font-size: .78rem; cursor: pointer; }
+.toggle-button:hover { border-color: var(--pb-hairline-strong); background: var(--pb-surface-hover); color: var(--pb-ink); }
+.toggle-button:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+.toggle-button[aria-pressed="true"] { border-color: var(--pb-accent); background: var(--pb-accent-bg); color: var(--pb-accent); }
+.toggle-button svg { display: block; flex: none; width: 16px; height: 16px; }
 /* The board is the rendered page with the pane boxes and split lines on top
    (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
 #board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; touch-action: manipulation; }
@@ -103,7 +107,7 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .divider:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 2px; border-radius: 4px; }
 .drop-marker.pane-drop { position: absolute; z-index: 5; background: var(--pb-warn-wash); border: 2px dashed var(--pb-warn-border); box-sizing: border-box; pointer-events: none; }
 .drag-tip { position: fixed; z-index: 1000; pointer-events: none; background: var(--pb-accent); color: var(--pb-surface); border-radius: 4px; padding: .15rem .4rem; font-size: .78rem; box-shadow: var(--pb-shadow-float); }
-.history-actions { display: inline-flex; gap: .25rem; }
+.history-actions { display: inline-flex; gap: .25rem; padding-left: .35rem; border-left: 1px solid var(--pb-hairline); }
 
 /* A text page is an LCD module: dark green panel, one glyph per slot and a
    thin gap between the character cells (ADR 0116). */
@@ -216,6 +220,12 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <path d="M3.5 12h17"/>
     </g>
   </symbol>
+  <symbol id="i-cells" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+      <path d="M3.5 12h17M12 4.5v15"/>
+    </g>
+  </symbol>
   <symbol id="i-undo" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
       <path d="M8.5 7.5 4 12l4.5 4.5"/>
@@ -247,7 +257,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <h3>Page</h3>
       <label class="field"><span>Title</span><input id="title" autocomplete="off"></label>
       <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
-      <p class="hint" id="status-bar-note"></p>
       <div id="style-fields"{{if .TextPage}} hidden{{end}}>
         <h4>Lines</h4>
         <label class="check"><input id="divider" type="checkbox"> Lines between cells</label>
@@ -286,8 +295,9 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
           {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type">
             <span class="muted">Display type:</span>
             {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
-          </div>{{end}}
-          <label class="cells-toggle" title="Show the pane boxes over the page"><input type="checkbox" id="show-cells" checked> Cells</label>
+          </div>
+          <span class="action-sep" aria-hidden="true"></span>{{end}}
+          <button type="button" id="show-cells" class="toggle-button" title="Show the pane boxes over the page" aria-label="Show the pane boxes over the page" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg><span>Cells</span></button>
           <span class="history-actions" id="history-actions">
             <button type="button" id="undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
             <button type="button" id="redo" class="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-redo"/></svg></button>

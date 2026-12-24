@@ -263,9 +263,9 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
 <button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
 <input id="title">
-<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
+<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
-${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><input id="show-cells" type="checkbox" checked>
+${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
 <div id="board"></div><p id="board-note"></p><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
@@ -597,6 +597,13 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
     mockBoard(window);
+    const cellsToggle = window.document.getElementById("show-cells");
+    cellsToggle.click();
+    check(cellsToggle.getAttribute("aria-pressed") === "false" && window.document.getElementById("board").classList.contains("hide-cells"),
+      "the Cells toggle did not hide the board overlay");
+    cellsToggle.click();
+    check(cellsToggle.getAttribute("aria-pressed") === "true" && !window.document.getElementById("board").classList.contains("hide-cells"),
+      "the Cells toggle did not show the board overlay again");
     window.document.querySelector('#layout-card [data-action="split-row"]').click();
     mockBoard(window);
     window.document.querySelector('#layout-card [data-action="split-row"]').click();

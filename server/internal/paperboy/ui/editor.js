@@ -934,7 +934,6 @@
     if (!t) {
       if (el('title')) el('title').value = '';
       if (el('divider')) el('divider').checked = false;
-      if (el('status-bar-note')) el('status-bar-note').textContent = '';
       if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
     }
@@ -949,14 +948,6 @@
     if (el('show-status-bar')) {
       el('show-status-bar').checked = t.status_bar !== false;
       el('show-status-bar').disabled = off || text() || !hasBar;
-    }
-    if (el('status-bar-note')) {
-      const link = '<a href="/ui/display-types/' + encodeURIComponent(state.display) + '">' + state.display + '</a>';
-      el('status-bar-note').innerHTML = text()
-        ? ''
-        : state.statusBar
-          ? 'Status bar: ' + link + '.'
-          : 'No status bar.';
     }
   }
 
@@ -2051,14 +2042,14 @@
 
   function cellsHidden() {
     const box = el('show-cells');
-    return !!box && !box.checked;
+    return !!box && box.getAttribute('aria-pressed') === 'false';
   }
 
-  // setCellsVisible drives the Cells switch and remembers the choice per
+  // setCellsVisible drives the Cells toggle and remembers the choice per
   // browser, so the overlay comes back the way the operator left it.
   function setCellsVisible(on) {
     const box = el('show-cells');
-    if (box) box.checked = on;
+    if (box) box.setAttribute('aria-pressed', on ? 'true' : 'false');
     const board = el('board');
     if (board) board.classList.toggle('hide-cells', !on);
     try {
@@ -4029,7 +4020,7 @@
     e.preventDefault();
     el('palette-filter').focus();
   });
-  // The Cells switch over the board; the choice is remembered (ADR 0074).
+  // The Cells toggle over the board; the choice is remembered (ADR 0074).
   if (el('show-cells')) {
     let saved = '1';
     try {
@@ -4037,8 +4028,8 @@
     } catch (e) {
       // storage may be off; the boxes stay visible
     }
-    el('show-cells').checked = saved !== '0';
-    on('show-cells', 'change', () => setCellsVisible(el('show-cells').checked));
+    setCellsVisible(saved !== '0');
+    on('show-cells', 'click', () => setCellsVisible(cellsHidden()));
   }
   on('undo', 'click', undo);
   on('redo', 'click', redo);
