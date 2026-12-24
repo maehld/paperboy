@@ -122,6 +122,7 @@ func (Plugin) Describe() plugin.Description {
 				Args: map[string]plugin.Arg{
 					"wordmark": {Type: "bool", Default: false, Description: "with the wordmark, as in the lockup"},
 				}},
+			{Widget: "blank", Title: "Blank", Kinds: image},
 		},
 	}
 }
@@ -189,6 +190,8 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 		return p.deviceStatus(req, w, img)
 	case "reading":
 		return p.readingWidget(req, w, img)
+	case "blank":
+		return nil
 	}
 	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
 }

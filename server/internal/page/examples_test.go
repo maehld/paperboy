@@ -96,8 +96,8 @@ func TestStickyOverviewVariantRenders(t *testing.T) {
 		if _, ok := w.Args["lines"]; ok {
 			t.Errorf("agenda still forces lines: %v", w.Args)
 		}
-		if w.Layout.Cell.Width != 400 || w.Layout.Cell.Height != 261 {
-			t.Errorf("agenda cell = %dx%d, want 400x261", w.Layout.Cell.Width, w.Layout.Cell.Height)
+		if w.Layout.Cell.Width != 400 || w.Layout.Cell.Height != 260 {
+			t.Errorf("agenda cell = %dx%d, want 400x260", w.Layout.Cell.Width, w.Layout.Cell.Height)
 		}
 	}
 	if !found {

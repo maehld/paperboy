@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/builtin"
 )
@@ -17,14 +19,49 @@ import (
 const previewTemplate = `
 title: Solar
 kind: image
-grid: [2, 2]
-cells:
-  - { at: [0, 0], span: [2, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], span: [2, 1], widget: paperboy/text, args: { text: "4,2 kW" } }
+layout:
+  split: column
+  ratio: 0.5
+  first: { widget: paperboy/text, args: {text: x} }
+  second: { widget: paperboy/text, args: { text: "4,2 kW" } }
 `
+
+// convertFixturePage converts legacy grid fixtures of current-format test
+// instances. Migration tests with an old manifest keep their old files.
+func convertFixturePage(content string, root string) string {
+	if root != "" {
+		if data, err := os.ReadFile(filepath.Join(root, configDirName, configFileName)); err == nil {
+			var f struct {
+				Format int `yaml:"format"`
+			}
+			if yaml.Unmarshal(data, &f) == nil && f.Format > 0 && f.Format < FormatVersion {
+				return content
+			}
+		} else if _, err := os.Stat(filepath.Join(root, configFileName)); err == nil {
+			return content
+		}
+	}
+	if converted, changed, err := convertPageFormat6([]byte(content)); err == nil && changed {
+		return string(converted)
+	}
+	return content
+}
+
+func fixtureRoot(path string) string {
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == pagesDirName {
+		parent := filepath.Dir(dir)
+		if filepath.Base(parent) == configDirName {
+			return filepath.Dir(parent)
+		}
+		return parent
+	}
+	return ""
+}
 
 func writePage(t *testing.T, s *Server, name, display, yaml string) {
 	t.Helper()
+	yaml = convertFixturePage(yaml, s.config().Dir)
 	if err := os.MkdirAll(s.config().Pages, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +127,7 @@ func TestPreviewNotFound(t *testing.T) {
 
 func TestPreviewBrokenTemplate(t *testing.T) {
 	s, _ := testServer(t)
-	writePage(t, s, "broken", "", "kind: image\ngrid: [1, 1]\ncells:\n  - widget: paperboy/text\n    unknown: 1\n")
+	writePage(t, s, "broken", "", "kind: image\nlayout:\n  widget: paperboy/text\n  unknown: 1\n")
 	if rec := preview(t, s, "/api/preview/small/broken"); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("broken template: %d", rec.Code)
 	}
@@ -104,9 +141,8 @@ func TestPreviewNamesADevice(t *testing.T) {
 	s := editorServer(t)
 	writePage(t, s, "status", "", `
 kind: image
-grid: [1, 1]
-cells:
-  - { at: [0, 0], span: [1, 1], widget: paperboy/device-status }
+layout:
+  widget: paperboy/device-status
 `)
 	sample := preview(t, s, "/api/preview/small/status").Body.Bytes()
 	if again := preview(t, s, "/api/preview/small/status").Body.Bytes(); !bytes.Equal(sample, again) {
@@ -130,7 +166,7 @@ func TestPluginsListsBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(out.Plugins) != 1 || out.Plugins[0].Name != "paperboy" || out.Plugins[0].Description == nil ||
-		len(out.Plugins[0].Description.Widgets) != 7 {
+		len(out.Plugins[0].Description.Widgets) != 8 {
 		t.Fatalf("plugins: %s", rec.Body)
 	}
 	// The status bar is internal chrome; the old header and title widgets are gone.

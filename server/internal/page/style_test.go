@@ -99,9 +99,8 @@ func TestStatusBarFollowsTheScale(t *testing.T) {
 func TestDividerTrueUsesTheRule(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(`
 kind: image
-grid: [1, 1]
 style: { divider: true }
-cells: [{ widget: a/b }]
+layout: { widget: a/b }
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +114,7 @@ cells: [{ widget: a/b }]
 }
 
 func TestNumericDividerNeedsFormat5(t *testing.T) {
-	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\nstyle: { divider: 1.5 }\ncells: [{ widget: a/b }]\n"))
+	_, err := Parse(strings.NewReader("kind: image\nstyle: { divider: 1.5 }\nlayout: { widget: a/b }\n"))
 	if err == nil || !strings.Contains(err.Error(), "format 5") {
 		t.Fatalf("numeric divider: %v", err)
 	}
@@ -181,12 +180,12 @@ func TestLayoutCarriesTheRowPx(t *testing.T) {
 
 func TestPointStyleFieldsNeedFormat5(t *testing.T) {
 	for _, style := range []string{"{ padding: 4.5 }", "{ rule: 0.6 }", "{ text_size: 16 }"} {
-		_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\nstyle: " + style + "\ncells: [{widget: a/b}]\n"))
+		_, err := Parse(strings.NewReader("kind: image\nstyle: " + style + "\nlayout: {widget: a/b}\n"))
 		if err == nil {
 			t.Errorf("%s accepted", style)
 		}
 	}
-	_, err := Parse(strings.NewReader("kind: image\ngrid: [1, 1]\ncells: [{widget: a/b, style: { text_size: 12 }}]\n"))
+	_, err := Parse(strings.NewReader("kind: image\nlayout: {widget: a/b, style: { text_size: 12 }}\n"))
 	if err == nil {
 		t.Fatal("a cell style was accepted in format 5")
 	}

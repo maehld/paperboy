@@ -9,11 +9,10 @@ func (t *Template) PageInfo(d Display, c Context) plugin.PageInfo { return t.pag
 // chrome. Warming requests only the cached plugin cells, not built-in chrome
 // that Paperboy never caches.
 func (t *Template) WarmWidgets(d Display, c Context) Batch {
-	rects := t.cellRects(d)
 	b := Batch{Levels: d.levels(), Charset: d.Charset, Page: t.pageInfo(d, c), WarmKey: c.WarmKey}
-	for i, cell := range t.Cells {
-		b.Widgets = append(b.Widgets, WidgetRequest{Plugin: cell.Plugin(), Widget: cell.Name(), Args: cell.Args,
-			Layout: t.pluginLayout(cell, d, rects[i].Dx(), rects[i].Dy())})
+	for _, p := range t.placedCells(d) {
+		b.Widgets = append(b.Widgets, WidgetRequest{Plugin: p.cell.Plugin(), Widget: p.cell.Name(), Args: p.cell.Args,
+			Layout: t.pluginLayout(p.cell, d, p.rect.Dx(), p.rect.Dy())})
 	}
 	return b
 }

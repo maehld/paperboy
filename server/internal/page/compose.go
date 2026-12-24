@@ -240,9 +240,16 @@ func text(language, de, en string) string {
 	return de
 }
 
-// Rects returns the pixel rectangle of every cell on a display, in cell order.
-// The status bar moves every cell (ADR 0166, 0195).
-func (t *Template) Rects(d Display) []image.Rectangle { return t.cellRects(d) }
+// Rects returns the pixel rectangle of every widget leaf of an image page in
+// drawing order. The status bar moves every leaf (ADR 0166, 0195, 0260).
+func (t *Template) Rects(d Display) []image.Rectangle {
+	placed := t.placedCells(d)
+	out := make([]image.Rectangle, len(placed))
+	for i, p := range placed {
+		out[i] = p.rect
+	}
+	return out
+}
 
 // statusBarHeight returns the height of the status bar in logical pixels.
 // The bar's height follows the text scale (ADR 0208); the display type's
@@ -340,9 +347,14 @@ func (t *Template) statusBarRects(d Display) []image.Rectangle {
 	return out
 }
 
-// cellRects divides the area outside the status bar into the pixel rectangles
-// of the cells.
-func (t *Template) cellRects(d Display) []image.Rectangle {
+// placedCell is one widget leaf with its pixel rectangle.
+type placedCell struct {
+	cell Cell
+	rect image.Rectangle
+}
+
+// pageArea is the rectangle outside the status bar.
+func (t *Template) pageArea(d Display) image.Rectangle {
 	top, h := 0, d.Height
 	if !d.StatusBarFooter {
 		top = t.statusBarHeight(d)
@@ -353,12 +365,52 @@ func (t *Template) cellRects(d Display) []image.Rectangle {
 	if h < 1 {
 		top, h = 0, d.Height
 	}
-	cols, rows := t.Grid[0], t.Grid[1]
-	out := make([]image.Rectangle, len(t.Cells))
-	for i, c := range t.Cells {
-		out[i] = image.Rect(d.Width*c.At[0]/cols, top+h*c.At[1]/rows,
-			d.Width*(c.At[0]+c.Span[0])/cols, top+h*(c.At[1]+c.Span[1])/rows)
+	return image.Rect(0, top, d.Width, top+h)
+}
+
+// childRects divides a pane into the rectangles of a split's two children. The
+// first share is rounded from the parent, so nested splits accumulate no
+// rounding error (ADR 0261).
+func childRects(n *LayoutNode, r image.Rectangle) (image.Rectangle, image.Rectangle) {
+	ratio := DefaultRatio
+	if n.Ratio != nil {
+		ratio = *n.Ratio
 	}
+	if n.Split == SplitRow {
+		size := r.Dx()
+		first := int(math.Round(float64(size) * float64(ratio) / 100))
+		first = min(max(first, 0), size)
+		mid := r.Min.X + first
+		return image.Rect(r.Min.X, r.Min.Y, mid, r.Max.Y),
+			image.Rect(mid, r.Min.Y, r.Max.X, r.Max.Y)
+	}
+	size := r.Dy()
+	first := int(math.Round(float64(size) * float64(ratio) / 100))
+	first = min(max(first, 0), size)
+	mid := r.Min.Y + first
+	return image.Rect(r.Min.X, r.Min.Y, r.Max.X, mid),
+		image.Rect(r.Min.X, mid, r.Max.X, r.Max.Y)
+}
+
+// placedCells flattens the split tree into leaf cells with pixel rectangles in
+// drawing order (ADR 0261).
+func (t *Template) placedCells(d Display) []placedCell {
+	area := t.pageArea(d)
+	out := []placedCell{}
+	var walk func(*LayoutNode, image.Rectangle)
+	walk = func(n *LayoutNode, r image.Rectangle) {
+		if n == nil {
+			return
+		}
+		if n.Widget != "" {
+			out = append(out, placedCell{cell: Cell{Widget: n.Widget, Args: n.Args}, rect: r})
+			return
+		}
+		first, second := childRects(n, r)
+		walk(n.First, first)
+		walk(n.Second, second)
+	}
+	walk(t.Layout, area)
 	return out
 }
 
@@ -447,7 +499,7 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 	if err := t.Fits(d); err != nil {
 		return nil, nil, err
 	}
-	rects := t.cellRects(d)
+	placed := t.placedCells(d)
 	lineParts := t.statusBarParts(d)
 	lineRects := t.statusBarRects(d)
 	batch := Batch{Levels: d.levels(), Charset: d.Charset, Page: t.pageInfo(d, c), WarmKey: c.WarmKey, ServerStatus: c.ServerStatus}
@@ -456,9 +508,9 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: part.Plugin(), Widget: part.Name(), Args: args,
 			Layout: t.chromeLayout(d, lineRects[i].Dx(), lineRects[i].Dy())})
 	}
-	for i, cell := range t.Cells {
-		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: cell.Plugin(), Widget: cell.Name(), Args: cell.Args,
-			Layout: t.pluginLayout(cell, d, rects[i].Dx(), rects[i].Dy())})
+	for _, p := range placed {
+		batch.Widgets = append(batch.Widgets, WidgetRequest{Plugin: p.cell.Plugin(), Widget: p.cell.Name(), Args: p.cell.Args,
+			Layout: t.pluginLayout(p.cell, d, p.rect.Dx(), p.rect.Dy())})
 	}
 	results := fetch(c.Widgets, batch)
 
@@ -498,10 +550,10 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 		render.HLine(img, 0, y, d.Width, rule)
 	}
 	offset := len(lineParts)
-	for i, cell := range t.Cells {
-		drawResult(results[offset+i], rects[i], cell.Widget)
+	for i, p := range placed {
+		drawResult(results[offset+i], p.rect, p.cell.Widget)
 	}
-	t.dividers(img, rects, d)
+	t.dividers(img, d)
 	return img, stale, nil
 }
 
@@ -557,26 +609,29 @@ func fetchValues(src ValueSource, b ValueBatch) []Result {
 	return results
 }
 
-// dividers draws the configured lines along the inner edges of the cells.
-func (t *Template) dividers(img *image.Paletted, rects []image.Rectangle, d Display) {
+// dividers draws a rule at every split boundary of the layout (ADR 0261).
+func (t *Template) dividers(img *image.Paletted, d Display) {
 	w := t.dividerPx(d)
 	if w <= 0 {
 		return
 	}
-	// A footer status bar already draws the edge between the grid and the
-	// line. The last cell row must not add a second divider there (ADR 0195).
-	bottom := img.Rect.Max.Y
-	if d.StatusBarFooter {
-		bottom -= t.statusBarHeight(d)
-	}
-	for _, r := range rects {
-		if r.Max.X < img.Rect.Max.X {
-			render.VLine(img, r.Max.X-w/2-w%2, r.Min.Y, r.Max.Y, w)
+	var walk func(*LayoutNode, image.Rectangle)
+	walk = func(n *LayoutNode, r image.Rectangle) {
+		if n == nil || n.Widget != "" {
+			return
 		}
-		if r.Max.Y < bottom {
-			render.HLine(img, r.Min.X, r.Max.Y-w/2-w%2, r.Max.X, w)
+		first, second := childRects(n, r)
+		if n.Split == SplitRow {
+			x := first.Max.X - w/2 - w%2
+			render.VLine(img, x, r.Min.Y, r.Max.Y, w)
+		} else {
+			y := first.Max.Y - w/2 - w%2
+			render.HLine(img, r.Min.X, y, r.Max.X, w)
 		}
+		walk(n.First, first)
+		walk(n.Second, second)
 	}
+	walk(t.Layout, t.pageArea(d))
 }
 
 // cellNotice marks a cell whose widget is missing: a hatched frame with the

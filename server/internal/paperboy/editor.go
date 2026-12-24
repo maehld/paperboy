@@ -146,15 +146,15 @@ type deletedAnswer struct {
 // editorPageFile is one page file in the list: pages/<name>.yaml or
 // pages/<name>.<label>.yaml (ADR 0110).
 type editorPageFile struct {
-	Name   string `json:"name"`
-	Label  string `json:"label,omitempty"` // empty: the page file
-	Title  string `json:"title,omitempty"`
-	Kind   string `json:"kind,omitempty"`
-	Grid   [2]int `json:"grid"`
-	Rows   int    `json:"rows,omitempty"` // text pages: number of rows (ADR 0111)
-	Hash   string `json:"hash"`
-	Error  string `json:"error,omitempty"`
-	Orphan bool   `json:"orphan,omitempty"` // no page file of this name
+	Name   string           `json:"name"`
+	Label  string           `json:"label,omitempty"` // empty: the page file
+	Title  string           `json:"title,omitempty"`
+	Kind   string           `json:"kind,omitempty"`
+	Layout *page.LayoutNode `json:"layout,omitempty"` // image pages: split tree (ADR 0261)
+	Rows   int              `json:"rows,omitempty"`   // text pages: number of rows (ADR 0111)
+	Hash   string           `json:"hash"`
+	Error  string           `json:"error,omitempty"`
+	Orphan bool             `json:"orphan,omitempty"` // no page file of this name
 	// textWidth is the widest row of a text page, for whether a display type
 	// can show it.
 	textWidth int
@@ -329,13 +329,15 @@ func pageFiles(dir string) ([]editorPageFile, error) {
 		if err != nil {
 			f.Error = shortError(err)
 		} else {
-			f.Title, f.Kind, f.Grid = t.Title, t.Kind, t.Grid
+			f.Title, f.Kind = t.Title, t.Kind
 			if t.Kind == page.KindText {
 				f.Rows = 0
 				for _, c := range t.Cells {
 					f.Rows = max(f.Rows, c.At[1]+c.Span[1])
 					f.textWidth = max(f.textWidth, c.At[0]+c.Span[0])
 				}
+			} else {
+				f.Layout = t.Layout
 			}
 			f.Variants = t.Variants
 		}

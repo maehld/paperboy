@@ -58,7 +58,7 @@ type editorPageGroup struct {
 	Name     string
 	Title    string
 	Kind     string
-	Grid     string
+	Layout   string
 	Error    string // the shown file does not parse; the text names the file
 	Note     string // the row cannot be opened
 	Missing  bool   // the page has no page file; its variants cannot be edited
@@ -220,8 +220,6 @@ type editorState struct {
 	Height    int     `json:"height"`
 	TextScale float64 `json:"text_scale"` // base text and status bar follow it (ADR 0208)
 	New       bool    `json:"new"`        // there is no file yet
-	Grid      [2]int  `json:"grid"`       // grid a new page starts with
-	Reference [2]int  `json:"reference"`
 	// StatusBar is the bar of the preview display type; the page editor
 	// draws the grid below it (ADR 0168). A device may place it at the bottom
 	// (ADR 0195); the page editor shows the default.
@@ -233,7 +231,7 @@ type editorState struct {
 	Displays    []editorDisplayInfo `json:"displays,omitempty"`   // configured display types (ADR 0110)
 	WidgetsPage bool                `json:"widgets_page,omitempty"`
 	Widget      string              `json:"widget,omitempty"` // plugin/widget the widgets page starts with
-	Span        *[2]int             `json:"span,omitempty"`   // its size on the reference grid
+	Size        *[2]int             `json:"size,omitempty"`   // its preview size in pixels
 	Args        map[string]string   `json:"args,omitempty"`   // the args from the link, still as text
 	UsedBy      []string            `json:"usedBy,omitempty"` // plans that name the page, for the delete warning
 	Rename      *renameAction       `json:"rename,omitempty"` // nil for a new page (ADR 0079)
@@ -245,12 +243,11 @@ type editorState struct {
 // display type, so it starts a new variant from the type and never from the
 // open file (ADR 0110, issue #238).
 type editorDisplayInfo struct {
-	Name       string  `json:"name"`
-	Kind       string  `json:"kind"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Grid       *[2]int `json:"grid,omitempty"`        // default grid of a new page (ADR 0128)
-	ScrollStep int     `json:"scroll_step,omitempty"` // ms between marquee steps (ADR 0118)
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	ScrollStep int    `json:"scroll_step,omitempty"` // ms between marquee steps (ADR 0118)
 }
 
 // displayNames lists the configured display types alphabetically.
@@ -343,9 +340,9 @@ func pageRow(name string, files []editorPageFile, displays map[string]Profile) e
 	}
 	g.Kind, g.Title = shown.Kind, shown.Title
 	if shown.Rows > 0 {
-		g.Grid = fmt.Sprintf("%d rows", shown.Rows)
-	} else if shown.Grid != [2]int{} {
-		g.Grid = fmt.Sprintf("%dx%d", shown.Grid[0], shown.Grid[1])
+		g.Layout = fmt.Sprintf("%d rows", shown.Rows)
+	} else if shown.Layout != nil {
+		g.Layout = fmt.Sprintf("%d panes", shown.Layout.LeafCount())
 	}
 	if page != nil {
 		g.PageURL, _ = pageEditURL(*page, variants, displays, false)
@@ -456,7 +453,7 @@ func fileFits(f editorPageFile, p Profile) bool {
 	if f.Rows > 0 {
 		return f.Rows <= p.Height && f.textWidth <= p.Width
 	}
-	return f.Grid == [2]int{p.Width, p.Height}
+	return false
 }
 
 // pageEditURL links exactly one page file with the preview display type
@@ -1037,6 +1034,10 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	context := editorPageFile{Name: name, Label: label, Kind: kind}
+	if open != nil {
+		context = *open
+		context.Name, context.Label, context.Kind = name, label, kind
+	}
 	if kind == page.KindText {
 		v.TextPage = true
 		if open != nil && open.Error == "" {
@@ -1052,14 +1053,6 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	}
-	switch {
-	case open != nil:
-		context.Grid = open.Grid
-	case kind == page.KindText:
-		context.Grid = [2]int{p.Width, p.Height}
-	default:
-		context.Grid = defaultGrid
 	}
 	v.Display, v.Text = display, p.text()
 	v.FilePath = pageFileName(name, label)
@@ -1130,8 +1123,7 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Data = editorStateData(editorState{
 		Name: name, Display: display, File: label, Kind: kind,
-		Width: p.Width, Height: p.Height, TextScale: p.TextScale, New: missing, Reference: defaultGrid,
-		Grid:       pageGrid(kind, p, *openOrBlank(open, name, label)),
+		Width: p.Width, Height: p.Height, TextScale: p.TextScale, New: missing,
 		StatusBar:  p.StatusBar,
 		PageHash:   pageHash,
 		PageExists: pageExists,
@@ -1169,19 +1161,6 @@ func openOrBlank(open *editorPageFile, name, label string) *editorPageFile {
 	return &editorPageFile{Name: name, Label: label}
 }
 
-// pageGrid is the grid a new page starts with: the character grid of a text
-// display, else the grid of the open file or the display type's default
-// (ADR 0128).
-func pageGrid(kind string, p Profile, open editorPageFile) [2]int {
-	if kind == page.KindText {
-		return [2]int{p.Width, p.Height}
-	}
-	if open.Grid != [2]int{} {
-		return open.Grid
-	}
-	return gridOf(p)
-}
-
 // displayInfos lists the configured display types with the kind and character
 // grid a new variant starts from (ADR 0110).
 func displayInfos(cfg *Config) []editorDisplayInfo {
@@ -1195,9 +1174,6 @@ func displayInfos(cfg *Config) []editorDisplayInfo {
 		info := editorDisplayInfo{Name: name, Kind: kind, Width: p.Width, Height: p.Height}
 		if p.text() {
 			info.ScrollStep = int(p.ScrollStep / time.Millisecond)
-		} else {
-			g := gridOf(p)
-			info.Grid = &g
 		}
 		out = append(out, info)
 	}
@@ -1225,20 +1201,15 @@ func editorStateData(state editorState) template.JS {
 }
 
 // widgetsStateData encodes the starting state of the widgets page: the display
-// type plus the widget, its size and its args when the link carries them. The
-// page is always the image grid, because the Playground offers image display
-// types only (ADR 0124). The types of the args are read in the script, where the
-// plugin schema is known.
-func widgetsStateData(display string, p Profile, widget string, span, grid [2]int, args map[string]string) template.JS {
-	g := gridOf(p)
-	if grid != [2]int{} {
-		g = grid // a page's grid, so the preview matches its cell
-	}
+// type plus the widget, its pixel preview size and its args when the link
+// carries them. The page is always an image display type, because the
+// Playground offers image display types only (ADR 0124). The types of the args
+// are read in the script, where the plugin schema is known.
+func widgetsStateData(display string, p Profile, widget string, width, height int, args map[string]string) template.JS {
 	state := editorState{Display: display, WidgetsPage: true, Widget: widget, Args: args,
-		Reference: defaultGrid, Width: p.Width, Height: p.Height, TextScale: p.TextScale,
-		Kind: page.KindImage, Grid: g}
-	if span[0] > 0 && span[1] > 0 {
-		state.Span = &span
+		Width: p.Width, Height: p.Height, TextScale: p.TextScale, Kind: page.KindImage}
+	if width > 0 && height > 0 {
+		state.Size = &[2]int{width, height}
 	}
 	data, err := json.Marshal(state)
 	if err != nil { // never expected: only strings and numbers

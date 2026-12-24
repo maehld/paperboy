@@ -108,7 +108,7 @@ func TestDisplayEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "grid-cols", "suggestedGrid", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "ppi-dialog", "text-scale-dialog", "ppi-measure", "text-scale-value", "row_density", "column_density", "row-density", "column-density"} {
+	for _, want := range []string{"/api/displays/", "PUT", "config/displays/", "Math.hypot", "25.4", "/status-bar-preview", "statusBarOut", "status-bar-preview-img", "status-bar-clock", "text-scale", "text_scale", "ppi / 72", "ppi-dialog", "text-scale-dialog", "ppi-measure", "text-scale-value", "row_density", "column_density", "row-density", "column-density"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)
 		}

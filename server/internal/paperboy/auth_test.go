@@ -372,7 +372,7 @@ func TestDegradedUILoopbackOnlyWhenUIUnreadable(t *testing.T) {
 	}{
 		{"missing manifest", func(t *testing.T, dir string) {}},
 		{"malformed manifest", func(t *testing.T, dir string) {
-			writeConfig(t, dir, "format: 5\nlanguage: [\n")
+			writeConfig(t, dir, "format: 6\nlanguage: [\n")
 		}},
 		{"unset password variable", func(t *testing.T, dir string) {
 			t.Setenv("TEST_UI_PASSWORD_UNSET", "")

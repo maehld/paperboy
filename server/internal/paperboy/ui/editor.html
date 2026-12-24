@@ -51,14 +51,14 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   {{if not .Kinds}}<p class="empty">No display types configured.</p>{{end}}
   {{if .Groups}}
   <table id="page-table" class="cards">
-    <thead><tr><th>Page</th><th>Variants</th><th>Kind</th><th>Grid / rows</th><th>Title</th></tr></thead>
+    <thead><tr><th>Page</th><th>Variants</th><th>Kind</th><th>Layout / rows</th><th>Title</th></tr></thead>
     <tbody>
       {{range .Groups}}
       <tr{{if .PageURL}} class="rowlink" data-href="{{.PageURL}}"{{end}}>
         <td class="page name" data-label="Page">{{if .PageURL}}<a href="{{.PageURL}}">{{.Name}}</a>{{else}}<span{{if .Missing}} class="missing" title="No page file. Create it with New page."{{end}}>{{.Name}}</span>{{end}}</td>
         <td class="variants" data-label="Variants">{{range $i, $v := .Variants}}{{if $i}} · {{end}}<span class="chip{{if $v.Class}} {{$v.Class}}{{end}}" title="{{$v.Title}}">{{if $v.URL}}<a href="{{$v.URL}}">{{$v.Label}}</a>{{else}}{{$v.Label}}{{end}}</span>{{end}}</td>
         <td data-label="Kind">{{.Kind}}</td>
-        <td class="num" data-label="Grid">{{.Grid}}</td>
+        <td class="num" data-label="Layout">{{.Layout}}</td>
         <td data-label="Title">{{.Title}}</td>
       </tr>
       {{if .Note}}<tr class="detail"><td colspan="5"><p class="hint">{{.Note}}</p></td></tr>{{end}}

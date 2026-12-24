@@ -142,8 +142,9 @@ func pageWidgets(t *page.Template, line *page.StatusBar) []page.Cell {
 	if t.ShowStatusBar() && line != nil {
 		parts = line.Widgets()
 	}
-	out := make([]page.Cell, 0, len(t.Cells)+len(parts))
-	out = append(out, t.Cells...)
+	cells := t.AllCells()
+	out := make([]page.Cell, 0, len(cells)+len(parts))
+	out = append(out, cells...)
 	for _, p := range parts {
 		out = append(out, page.Cell{Widget: p.Widget, Args: p.Args})
 	}

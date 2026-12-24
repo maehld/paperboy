@@ -52,11 +52,14 @@ func planServer(t *testing.T, planYAML string) (*Server, *time.Time) {
 
 // textPage is a one-cell page with a text of the built-in plugin.
 func textPage(text string) string {
-	return "kind: image\ngrid: [1, 1]\ncells:\n  - {widget: paperboy/text, args: {text: \"" + text + "\"}}\n"
+	return "kind: image\nlayout:\n  widget: paperboy/text\n  args: {text: \"" + text + "\"}\n"
 }
 
 func writePageFile(t *testing.T, path, content string) {
 	t.Helper()
+	if filepath.Ext(path) == ".yaml" && filepath.Base(filepath.Dir(path)) == pagesDirName {
+		content = convertFixturePage(content, fixtureRoot(path))
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +883,7 @@ func TestPlanRerendersOnWidgetChange(t *testing.T) {
 	s, _ := planServer(t, "pages: [widget]\n")
 	black := false
 	s.widgets.Builtin["fill"] = fillPlugin{black: &black}
-	writePageFile(t, filepath.Join(s.config().Pages, "widget.yaml"), "kind: image\ngrid: [1, 1]\ncells: [{widget: fill/area}]\n")
+	writePageFile(t, filepath.Join(s.config().Pages, "widget.yaml"), "kind: image\nlayout: {widget: fill/area}\n")
 	dev := planDevice(t, s)
 	first := pagePath(displayPage(t, s, dev))
 	black = true

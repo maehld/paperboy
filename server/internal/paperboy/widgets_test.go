@@ -21,19 +21,13 @@ func TestWidgetEndpoint(t *testing.T) {
 	if err != nil || img.Bounds().Dx() != 30 || img.Bounds().Dy() != 10 {
 		t.Fatalf("image size: %v %v", img.Bounds(), err)
 	}
-	// span on the reference grid: 3x2 of 6x8 on 40x20 is 20x5
-	rec = preview(t, s, "/api/widget/paperboy/clock?display=small&span=3x2")
-	if img, _ := png.Decode(bytes.NewReader(rec.Body.Bytes())); img == nil || img.Bounds().Dx() != 20 || img.Bounds().Dy() != 5 {
-		t.Fatalf("span size: %d", rec.Code)
-	}
-	// Without a span the default is half of the grid the request names. A page
-	// grid smaller than half of the display type's default grid must not fail.
-	rec = preview(t, s, "/api/widget/paperboy/clock?display=small&grid=2x2")
+	// Without a size the default is half the display.
+	rec = preview(t, s, "/api/widget/paperboy/clock?display=small")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("coarse page grid: %d %s", rec.Code, rec.Body)
+		t.Fatalf("default widget preview: %d %s", rec.Code, rec.Body)
 	}
 	if img, err := png.Decode(bytes.NewReader(rec.Body.Bytes())); err != nil || img.Bounds().Dx() != 20 || img.Bounds().Dy() != 10 {
-		t.Fatalf("coarse page grid size: %v %v", img, err)
+		t.Fatalf("default widget size: %v %v", img, err)
 	}
 	rec = preview(t, s, "/api/widget/paperboy/text?display=lcd&arg.text=Grüße")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "no widgets") {
@@ -43,7 +37,7 @@ func TestWidgetEndpoint(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Widget-Error") == "" {
 		t.Fatalf("unknown plugin must become a notice image: %d %q", rec.Code, rec.Header())
 	}
-	for _, bad := range []string{"?display=big", "?display=small&span=7x2", "?display=small&width=999&height=1", "?display=small&span=x"} {
+	for _, bad := range []string{"?display=big", "?display=small&width=999&height=1", "?display=small&width=x&height=1"} {
 		if rec := preview(t, s, "/api/widget/paperboy/text"+bad); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, rec.Code)
 		}
@@ -88,8 +82,8 @@ func TestWidgetsPage(t *testing.T) {
 	// The link carries the widget, its size and its args, and the display type
 	// switch keeps them too, so a click opens the same cell on another type
 	// (issue #171). Text display types are not offered (ADR 0124).
-	body = preview(t, s, "/ui/playground?display=small&widget=paperboy/clock&span=3x2&arg.format=date&arg.date=dd").Body.String()
-	for _, want := range []string{`"widget":"paperboy/clock"`, `"span":[3,2]`, `"format":"date"`} {
+	body = preview(t, s, "/ui/playground?display=small&widget=paperboy/clock&width=30&height=10&arg.format=date&arg.date=dd").Body.String()
+	for _, want := range []string{`"widget":"paperboy/clock"`, `"size":[30,10]`, `"format":"date"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("widgets page link misses %q: %s", want, body)
 		}
@@ -99,7 +93,7 @@ func TestWidgetsPage(t *testing.T) {
 	switchBox = strings.ReplaceAll(switchBox, "&amp;", "&")
 	for _, want := range []string{
 		`data-display="small"`,
-		`href="/ui/playground?arg.date=dd&arg.format=date&display=small&span=3x2&widget=paperboy%2Fclock"`,
+		`arg.date=dd`, `arg.format=date`, `display=small`, `height=10`, `width=30`, `widget=paperboy%2Fclock`,
 	} {
 		if !strings.Contains(switchBox, want) {
 			t.Fatalf("display type switch misses %q: %s", want, switchBox)
@@ -114,14 +108,14 @@ func TestWidgetsPage(t *testing.T) {
 	// A link with a text display type falls back to an image type and names the
 	// page editor, because a text page is a character grid of boxes and no cell
 	// the Playground makes is valid in it (ADR 0111, 0124).
-	body = preview(t, s, "/ui/playground?display=lcd&widget=paperboy/text&span=20x4").Body.String()
-	for _, want := range []string{`"display":"small"`, `"kind":"image"`, `"grid":[6,8]`,
+	body = preview(t, s, "/ui/playground?display=lcd&widget=paperboy/text&width=20&height=4").Body.String()
+	for _, want := range []string{`"display":"small"`, `"kind":"image"`,
 		`id="playground-notice"`, `href="/ui/pages"`, "Text displays are edited under"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("text display fallback misses %q: %s", want, body)
 		}
 	}
-	for _, unwanted := range []string{`"kind":"text"`, `"grid":[20,4]`, `"span":`, `data-display="lcd"`} {
+	for _, unwanted := range []string{`"kind":"text"`, `data-display="lcd"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("text display fallback still shows %q: %s", unwanted, body)
 		}

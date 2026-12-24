@@ -69,20 +69,21 @@ func request(t *testing.T, s *Server, method, path string, body any, out any) *h
 const pageWithVariant = `
 title: Solar
 kind: image
-grid: [2, 2]
 variants:
   small: hochkant
-cells:
-  - { at: [0, 0], span: [2, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], span: [2, 1], widget: paperboy/text, args: { text: "4,2 kW" } }
+layout:
+  split: column
+  ratio: 0.5
+  first: { widget: paperboy/text, args: {text: x} }
+  second: { widget: paperboy/text, args: { text: "4,2 kW" } }
 `
 
 // variantPage is the layout of a variant: no title and no variants.
 const variantPage = `
 kind: image
-grid: [2, 2]
-cells:
-  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: { text: hochkant } }
+layout:
+  widget: paperboy/text
+  args: { text: hochkant }
 `
 
 // textVariant is a text layout for the LCD of editorServer.
@@ -124,7 +125,7 @@ func TestPagesListAndRead(t *testing.T) {
 	for _, f := range list.Pages {
 		byFile[f.Name+"/"+f.Label] = f
 	}
-	if f := byFile["solar/"]; f.Label != "" || f.Title != "Solar" || f.Kind != "image" || f.Grid != [2]int{2, 2} ||
+	if f := byFile["solar/"]; f.Label != "" || f.Title != "Solar" || f.Kind != "image" || f.Layout == nil || f.Layout.LeafCount() != 2 ||
 		f.Hash == "" || f.Variants["small"] != "hochkant" || f.Orphan {
 		t.Fatalf("page file: %+v", f)
 	}
@@ -183,7 +184,7 @@ variants:
 cells:
   - { at: [0, 0], span: [40, 1], value: paperboy/title }
 `)
-	writePage(t, s, "broken", "klein", "kind: image\ngrid: [1, 1]\ncells: [{ at: [0, 0], span: [1, 1], widget: paperboy/text }]\ntitle: nope\n")
+	writePage(t, s, "broken", "klein", "kind: image\nlayout: {widget: paperboy/text}\ntitle: nope\n")
 
 	var read editorPage
 	if rec := request(t, s, http.MethodGet, "/api/pages/solar", nil, &read); rec.Code != http.StatusOK {
@@ -212,8 +213,8 @@ cells:
 
 	// A variant file that does not parse is named with its error, and it costs
 	// only its display type.
-	writePage(t, s, "solar", "", "kind: image\ngrid: [2, 2]\nvariants: {small: klein}\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
-	writePage(t, s, "solar", "klein", "title: nope\nkind: image\ngrid: [2, 2]\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
+	writePage(t, s, "solar", "", "kind: image\nvariants: {small: klein}\nlayout: {widget: paperboy/text}\n")
+	writePage(t, s, "solar", "klein", "title: nope\nkind: image\nlayout: {widget: paperboy/text}\n")
 	var broken editorPage
 	request(t, s, http.MethodGet, "/api/pages/solar", nil, &broken)
 	if c := coverageOf(t, broken, "small"); !c.Missing || c.File != "klein" || !strings.Contains(c.Error, "title belongs to the page") {
@@ -222,7 +223,7 @@ cells:
 
 	// A variant of the other kind costs its display type: the entry stays, the
 	// file exists, and the type is not served (ADR 0110).
-	writePage(t, s, "solar", "", "kind: image\ngrid: [2, 2]\nvariants: {lcd: bild}\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
+	writePage(t, s, "solar", "", "kind: image\nvariants: {lcd: bild}\nlayout: {widget: paperboy/text}\n")
 	writePage(t, s, "solar", "bild", variantPage)
 	var crossKind editorPage
 	request(t, s, http.MethodGet, "/api/pages/solar", nil, &crossKind)
@@ -286,7 +287,7 @@ func TestSavePage(t *testing.T) {
 	}
 	// A layout that parses is written as it is.
 	saved := *variant.Template
-	saved.Cells[0].Args = map[string]any{"text": "neu"}
+	saved.Layout = &page.LayoutNode{Widget: "paperboy/text", Args: map[string]any{"text": "neu"}}
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar?file=hochkant",
 		pageSave{Hash: variant.Hash, Template: &saved}, nil); rec.Code != http.StatusOK {
 		t.Fatalf("save variant: %d %s", rec.Code, rec.Body)
@@ -304,7 +305,7 @@ func TestSavePage(t *testing.T) {
 
 	// Invalid templates never reach the file.
 	bad := *read.Template
-	bad.Grid = [2]int{1, 1}
+	bad.Layout = nil
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar",
 		pageSave{Template: &bad}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid template: %d %s", rec.Code, rec.Body)
@@ -314,7 +315,7 @@ func TestSavePage(t *testing.T) {
 	}
 	// Unknown body fields fail instead of being dropped.
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar",
-		`{"hash":"`+read.Hash+`","template":{"grid":[2,2],"cells":[]},"nope":1}`, nil); rec.Code != http.StatusBadRequest {
+		`{"hash":"`+read.Hash+`","template":{"kind":"image"},"nope":1}`, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d", rec.Code)
 	}
 
@@ -342,12 +343,12 @@ func TestCreateVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The image grid of the open page does not fit the text display.
+	// An image layout does not belong in a text variant.
 	wrong := *text
-	wrong.Grid = [2]int{6, 8}
+	wrong.Layout = &page.LayoutNode{Widget: "a/b"}
 	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
 		pageSave{Hash: read.Hash, Template: &wrong}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("wrong grid: %d %s", rec.Code, rec.Body)
+		t.Fatalf("wrong layout: %d %s", rec.Code, rec.Body)
 	}
 	// A stale page hash is a conflict.
 	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
@@ -635,7 +636,7 @@ func TestDraftPreview(t *testing.T) {
 	if rec := request(t, s, http.MethodPost, "/api/preview/nope", map[string]any{"template": tmpl}, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown display: %d", rec.Code)
 	}
-	if rec := request(t, s, http.MethodPost, "/api/preview/small", map[string]any{"template": &page.Template{Grid: [2]int{1, 1}}}, nil); rec.Code != http.StatusBadRequest {
+	if rec := request(t, s, http.MethodPost, "/api/preview/small", map[string]any{"template": &page.Template{Kind: page.KindImage}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid draft: %d", rec.Code)
 	}
 }

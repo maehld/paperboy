@@ -109,7 +109,7 @@ func TestMigrateV3ConvertsToFormat5(t *testing.T) {
 		t.Fatalf("report: %+v", report)
 	}
 	l := layoutOf(dir)
-	if format, err := manifestFormat(l.ManifestPath()); err != nil || format != 5 {
+	if format, err := manifestFormat(l.ManifestPath()); err != nil || format != 6 {
 		t.Fatalf("manifest format %d: %v", format, err)
 	}
 	display := readFormat5Display(t, filepath.Join(l.DisplaysDir, "e1001.yaml"))
@@ -186,7 +186,7 @@ func TestMigrateV4ToFormat5(t *testing.T) {
 	if strings.Contains(variant, "style") {
 		t.Fatalf("the variant keeps its empty style block:\n%s", variant)
 	}
-	if format, err := manifestFormat(l.ManifestPath()); err != nil || format != 5 {
+	if format, err := manifestFormat(l.ManifestPath()); err != nil || format != 6 {
 		t.Fatalf("manifest format %d: %v", format, err)
 	}
 	if !strings.Contains(readFormat5Text(t, l.ManifestPath()), "# the instance manifest") {
@@ -209,7 +209,7 @@ func TestMigrateV4ToFormat5(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !second.AlreadyCurrent || second.FromFormat != 5 {
+	if !second.AlreadyCurrent || second.FromFormat != 6 {
 		t.Fatalf("second run: %+v", second)
 	}
 	if got := len(format5Snapshots(t, dir)); got != 1 {

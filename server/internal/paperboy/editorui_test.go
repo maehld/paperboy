@@ -180,7 +180,7 @@ func TestEditorTextRows(t *testing.T) {
 		t.Fatal("the editor still carries a caption below the board")
 	}
 	list := request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
-	if !strings.Contains(list, `<td class="num" data-label="Grid">4 rows</td>`) {
+	if !strings.Contains(list, `<td class="num" data-label="Layout">4 rows</td>`) {
 		t.Fatalf("the pages list does not count the rows:\n%s", list)
 	}
 	for _, want := range []string{"renderTextInspector", "textCellFields", "renderValuePalette",
@@ -684,14 +684,14 @@ func TestEditorPage(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`"name":"solar","display":"small","file":"","kind":"image","width":40,"height":20,"text_scale":1,"new":false,"grid":[2,2],"reference":[6,8],"page_hash":`,
+		`"name":"solar","display":"small","file":"","kind":"image","width":40,"height":20,"text_scale":1,"new":false,"page_hash":`,
 		`"page_exists":true`,
-		`"displays":[{"name":"lcd","kind":"text","width":20,"height":4,"scroll_step":300},{"name":"small","kind":"image","width":40,"height":20,"grid":[6,8]}]`,
+		`"displays":[{"name":"lcd","kind":"text","width":20,"height":4,"scroll_step":300},{"name":"small","kind":"image","width":40,"height":20}]`,
 		// The preview type is the served one; the file is not a link there.
 		`data-serves="small"`,
 		`"rename":{"url":"/api/pages/solar/rename"}`,
 		`<script src="/ui/editor.js"></script>`, `<script src="/ui/args.js"></script>`, `id="board"`, `id="palette"`, `id="palette-filter"`, `id="inspector"`,
-		`id="show-cells" checked`, `id="render-hint"`, `id="preview-error"`, `id="grid-lock"`,
+		`id="show-cells" checked`, `id="render-hint"`, `id="preview-error"`, `id="undo"`, `id="redo"`,
 		`id="show-status-bar"`, `id="status-bar-note"`,
 		// The panels list the files of the page and the file of every display
 		// type; one dialog creates a layout (ADR 0110).
@@ -720,7 +720,7 @@ func TestEditorPage(t *testing.T) {
 	// A new page starts with the kind and the character grid of the display
 	// type, and its state names the page file the first save writes.
 	body = request(t, s, http.MethodGet, "/ui/pages/neu?display=lcd&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"name":"neu","display":"lcd","file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true,"grid":[20,4]`) {
+	if !strings.Contains(body, `"name":"neu","display":"lcd","file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true`) {
 		t.Fatalf("new text page:\n%s", body)
 	}
 
@@ -795,38 +795,38 @@ cells:
 // page's grid, and the widget endpoint divides the page by it.
 func TestEditorGridFromDisplayType(t *testing.T) {
 	s := editorServer(t)
-	grid := [2]int{10, 6}
-	s.config().Profiles["wide"] = Profile{Width: 800, Height: 480, PPI: 125, Levels: 2, Grid: &grid}
+	s.config().Profiles["wide"] = Profile{Width: 800, Height: 480, PPI: 125, Levels: 2}
 
-	// A new image page starts at the type's grid; the reference grid stays
-	// 6 × 8, because plugins declare their sizes on it.
+	// A new image page starts with a single pane, independent of the display
+	// shape (ADR 0261).
 	body := request(t, s, http.MethodGet, "/ui/pages/neu?kind=image&display=wide&new=1", nil, nil).Body.String()
-	for _, want := range []string{`"kind":"image","width":800,"height":480,"text_scale":0,"new":true`, `"grid":[10,6]`, `"reference":[6,8]`} {
+	for _, want := range []string{`"kind":"image","width":800,"height":480,"text_scale":0,"new":true`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("new page on the wide type lacks %q:\n%s", want, body)
 		}
 	}
-	// The type list names the grid, so a new variant starts from it too.
-	if !strings.Contains(body, `"name":"wide","kind":"image","width":800,"height":480,"grid":[10,6]`) {
-		t.Fatalf("the type list lacks the grid:\n%s", body)
+	if strings.Contains(body, `"grid":`) || strings.Contains(body, `"reference":`) {
+		t.Fatalf("a new page still carries a grid:\n%s", body)
+	}
+	if !strings.Contains(body, `"name":"wide","kind":"image","width":800,"height":480`) {
+		t.Fatalf("the type list lacks the wide type:\n%s", body)
 	}
 
-	// A Playground link from a page carries the page's grid, so the state and
-	// the preview use the cell the widget really gets.
-	body = request(t, s, http.MethodGet, "/ui/playground?display=wide&widget=paperboy/clock&span=5x3&grid=10x6", nil, nil).Body.String()
-	for _, want := range []string{`"display":"wide"`, `"span":[5,3]`, `"grid":[10,6]`} {
+	// A Playground link carries a pixel preview size.
+	body = request(t, s, http.MethodGet, "/ui/playground?display=wide&widget=paperboy/clock&width=400&height=240", nil, nil).Body.String()
+	for _, want := range []string{`"display":"wide"`, `"size":[400,240]`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the widgets page lacks %q:\n%s", want, body)
 		}
 	}
 
-	// The endpoint divides the page by the grid: 5×3 of 10×6 on 800×480.
-	rec := preview(t, s, "/api/widget/paperboy/clock?display=wide&span=5x3&grid=10x6")
+	// The endpoint renders the requested pixel size.
+	rec := preview(t, s, "/api/widget/paperboy/clock?display=wide&width=400&height=240")
 	img, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
 	if err != nil || img.Bounds().Dx() != 400 || img.Bounds().Dy() != 240 {
-		t.Fatalf("cell of the page grid: %v %v", img.Bounds(), err)
+		t.Fatalf("widget preview: %v %v", img.Bounds(), err)
 	}
-	// Without a span the preview is half of the type's default grid.
+	// Without a size the preview is half the display.
 	rec = preview(t, s, "/api/widget/paperboy/clock?display=wide")
 	if img, err := png.Decode(bytes.NewReader(rec.Body.Bytes())); err != nil || img.Bounds().Dx() != 400 || img.Bounds().Dy() != 240 {
 		t.Fatalf("default cell: %v %v", img.Bounds(), err)
@@ -882,12 +882,12 @@ func TestEditorNewPageCreatesFromType(t *testing.T) {
 	// A new text page next to a variant of another kind starts with the
 	// character grid of the chosen text display type.
 	body := request(t, s, http.MethodGet, "/ui/pages/wetter?kind=text&display=lcd&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true,"grid":[20,4]`) {
+	if !strings.Contains(body, `"file":"","kind":"text","width":20,"height":4,"text_scale":0,"new":true`) {
 		t.Fatalf("new text page next to a variant:\n%s", body)
 	}
 	// Without a chosen grid it takes the first configured text type.
 	body = request(t, s, http.MethodGet, "/ui/pages/wetter?kind=text&new=1", nil, nil).Body.String()
-	if !strings.Contains(body, `"kind":"text"`) || !strings.Contains(body, `"grid":[20,4]`) {
+	if !strings.Contains(body, `"kind":"text"`) {
 		t.Fatalf("new text page without a chosen grid:\n%s", body)
 	}
 	// A new image page is its own file as well, whatever display type a stale
@@ -939,7 +939,7 @@ func TestEditorScript(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
 		t.Fatalf("script: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "mapSpan(", "grid-lock", "gridFromInputs", "PUT", "pointerdown", "handle-xy", "firstWidget",
+	for _, want := range []string{"/api/pages/", "/api/plugins", "/api/preview/", "previewBody()", "normalizeLayout", "pushUndo", "startDividerDrag", "setSplitRatio", "PUT", "pointerdown", "handle-xy", "firstWidget",
 		"renderTextInspector", "textCellFields(box, c)", "where.className = 'muted'", "placeTextAt", "startPaletteDrag"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("script lacks %q", want)

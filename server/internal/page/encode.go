@@ -10,10 +10,10 @@ import (
 )
 
 // Encode writes a page file the way Parse reads it (ADR 0066). It fills the
-// defaults Parse fills (spans), so what it writes reads back unchanged, and it
-// rejects an invalid page before anything is written. The layout is stable and
-// hand-readable: fixed key order, flow style for coordinates and one cell per
-// line.
+// defaults Parse fills (spans and split ratios), so what it writes reads back
+// unchanged, and it rejects an invalid page before anything is written. The
+// layout is stable and hand-readable: fixed key order, flow style for
+// coordinates, one text cell per line and an indented split tree.
 func Encode(t *Template) ([]byte, error) { return encode(t, false) }
 
 // EncodeVariant writes a variant file: the layout without the title and the
@@ -23,6 +23,7 @@ func EncodeVariant(t *Template) ([]byte, error) { return encode(t, true) }
 func encode(t *Template, variant bool) ([]byte, error) {
 	c := *t
 	c.Cells = append([]Cell(nil), t.Cells...)
+	c.Layout = t.Layout.Clone()
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
@@ -60,16 +61,38 @@ func encode(t *Template, variant bool) ([]byte, error) {
 		add(root, "cells", cells)
 		return marshalNode(root)
 	}
-	add(root, "grid", intSeq(c.Grid[0], c.Grid[1]))
 	if c.StatusBar != nil && !bool(*c.StatusBar) {
 		add(root, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 	}
-	cells := newSeq(false)
-	for _, cell := range c.Cells {
-		cells.Content = append(cells.Content, cellNode(cell))
-	}
-	add(root, "cells", cells)
+	add(root, "layout", layoutNode(c.Layout))
 	return marshalNode(root)
+}
+
+// LayoutNodeYAML returns the YAML node of a layout tree for the migration and
+// the page encoder.
+func LayoutNodeYAML(n *LayoutNode) *yaml.Node { return layoutNode(n) }
+
+// layoutNode writes one node of a split tree. A split is a block mapping with
+// split, ratio, first and second; a leaf is a small block mapping with widget
+// and optional args.
+func layoutNode(n *LayoutNode) *yaml.Node {
+	m := newMap()
+	if n.Split != "" {
+		add(m, "split", str(n.Split))
+		ratio := DefaultRatio
+		if n.Ratio != nil {
+			ratio = *n.Ratio
+		}
+		add(m, "ratio", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: ratio.String()})
+		add(m, "first", layoutNode(n.First))
+		add(m, "second", layoutNode(n.Second))
+		return m
+	}
+	add(m, "widget", str(n.Widget))
+	if len(n.Args) > 0 {
+		add(m, "args", valueNode(n.Args))
+	}
+	return m
 }
 
 // textCellNode is one box of a text page in flow style, e.g.

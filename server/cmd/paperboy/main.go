@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,7 +33,7 @@ func main() {
 }
 
 // runMigrate converts a v3 instance to the role-based layout and an older
-// instance to format 5 (ADR 0183, ADR 0208). It never runs from the server: the
+// instance to the current format (ADR 0183, ADR 0208, ADR 0261). It never runs from the server: the
 // operator stops Paperboy first.
 func runMigrate(args []string) error {
 	fs := flag.NewFlagSet("paperboy migrate", flag.ExitOnError)
@@ -52,7 +53,7 @@ func runMigrate(args []string) error {
 		return err
 	}
 	if report.AlreadyCurrent {
-		fmt.Println("the instance is already format 5; nothing to do")
+		fmt.Printf("the instance is already format %d; nothing to do\n", paperboy.FormatVersion)
 		return nil
 	}
 	if report.FromFormat > 0 {
@@ -102,6 +103,26 @@ func runMigrate(args []string) error {
 	return nil
 }
 
+// switchHandler lets the listener move from the migration page to the normal
+// server after a successful migration without a restart (ADR 0261).
+type switchHandler struct {
+	mu sync.RWMutex
+	h  http.Handler
+}
+
+func (s *switchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	h.ServeHTTP(w, r)
+}
+
+func (s *switchHandler) set(h http.Handler) {
+	s.mu.Lock()
+	s.h = h
+	s.mu.Unlock()
+}
+
 func run() error {
 	instance := flag.String("instance", "", "Instance directory with config/, state/, bin/ and cache/")
 	config := flag.String("config", "", "Deprecated alias for -instance")
@@ -122,7 +143,11 @@ func run() error {
 	if dir == "" {
 		dir = "."
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	box := &switchHandler{}
 	cfg, err := paperboy.LoadConfig(dir)
+	startMigration := false
 	if err != nil {
 		// A wrong -instance stays fatal. Only a broken or missing
 		// config/paperboy.yaml in an existing instance directory degrades, so
@@ -130,42 +155,77 @@ func run() error {
 		if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
 			return err
 		}
-		if errors.Is(err, paperboy.ErrMigrating) || errors.Is(err, paperboy.ErrLayout) {
+		if errors.Is(err, paperboy.ErrMigrating) {
 			return err
 		}
-		slog.Error("paperboy.yaml not usable; starting degraded (it will be applied without a restart once it is valid)",
-			"dir", dir, "error", err)
-		cfg = paperboy.DegradedConfig(dir)
+		if errors.Is(err, paperboy.ErrLayout) {
+			can, cerr := paperboy.CanMigrate(dir)
+			if cerr != nil {
+				return cerr
+			}
+			if !can {
+				return err
+			}
+			startMigration = true
+		} else {
+			slog.Error("paperboy.yaml not usable; starting degraded (it will be applied without a restart once it is valid)",
+				"dir", dir, "error", err)
+			cfg = paperboy.DegradedConfig(dir)
+		}
 	}
-	srv, err := paperboy.New(cfg)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	srv.Start(ctx)
-	server := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: paperboy.DefaultWriteTimeout, IdleTimeout: 60 * time.Second}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
 	}
+	if startMigration {
+		mig, err := paperboy.NewMigrationHandler(dir, func() error {
+			newCfg, err := paperboy.LoadConfig(dir)
+			if err != nil {
+				return err
+			}
+			srv, err := paperboy.New(newCfg)
+			if err != nil {
+				return err
+			}
+			srv.Start(ctx)
+			box.set(srv.Handler())
+			slog.Info("Paperboy started after migration", "listen", listener.Addr().String(), "display_types", len(newCfg.Profiles), "devices", len(newCfg.Devices))
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		box.set(mig.Handler())
+	} else {
+		srv, err := paperboy.New(cfg)
+		if err != nil {
+			return err
+		}
+		srv.Start(ctx)
+		box.set(srv.Handler())
+	}
+	server := &http.Server{Handler: box, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: paperboy.DefaultWriteTimeout, IdleTimeout: 60 * time.Second}
+	if startMigration {
+		slog.Info("Paperboy started in migration mode", "listen", listener.Addr().String())
+	} else {
+		slog.Info("Paperboy started", "listen", listener.Addr().String(), "display_types", len(cfg.Profiles), "devices", len(cfg.Devices))
+		// The operator UI edits pages and plans and shows the instance's content
+		// (ADR 0096). Without a password it is open to everyone who reaches this
+		// address, which is fine on loopback and worth a warning anywhere else.
+		if cfg.UI.LoopbackOnly {
+			slog.Warn("the ui section of paperboy.yaml cannot be read; the operator UI accepts loopback clients only (ADR 0253)")
+		}
+		if cfg.UI.Password == "" && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
+			slog.Warn("the operator UI has no password: every page, plan and device is open to anyone who can reach this address; set ui.password in paperboy.yaml",
+				"listen", listener.Addr().String())
+		}
+		if len(cfg.UI.Hosts) == 0 && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
+			slog.Warn("the operator UI accepts every Host header: a web page can reach it through DNS rebinding; set ui.hosts in paperboy.yaml",
+				"listen", listener.Addr().String())
+		}
+	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
-	slog.Info("Paperboy started", "listen", listener.Addr().String(), "display_types", len(cfg.Profiles), "devices", len(cfg.Devices))
-	// The operator UI edits pages and plans and shows the instance's content
-	// (ADR 0096). Without a password it is open to everyone who reaches this
-	// address, which is fine on loopback and worth a warning anywhere else.
-	if cfg.UI.LoopbackOnly {
-		slog.Warn("the ui section of paperboy.yaml cannot be read; the operator UI accepts loopback clients only (ADR 0253)")
-	}
-	if cfg.UI.Password == "" && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
-		slog.Warn("the operator UI has no password: every page, plan and device is open to anyone who can reach this address; set ui.password in paperboy.yaml",
-			"listen", listener.Addr().String())
-	}
-	if len(cfg.UI.Hosts) == 0 && !cfg.UI.LoopbackOnly && !isLoopback(listener.Addr()) {
-		slog.Warn("the operator UI accepts every Host header: a web page can reach it through DNS rebinding; set ui.hosts in paperboy.yaml",
-			"listen", listener.Addr().String())
-	}
 	select {
 	case err := <-serveErr:
 		if !errors.Is(err, http.ErrServerClosed) {

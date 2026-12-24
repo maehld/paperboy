@@ -25,9 +25,6 @@ dialog label { display: block; margin-bottom: .6rem; font-size: .9rem; }
 dialog label input, dialog label select { display: block; width: 100%; margin-top: .2rem; }
 dialog .hint { margin: .2rem 0 .6rem; }
 dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
-.grid-field { display: grid; grid-template-columns: 8.5rem 4rem 1rem 4rem auto; gap: .3rem; align-items: center; font-size: .85rem; margin-bottom: .4rem; }
-.grid-field span:first-child { color: var(--pb-ink-muted); }
-.grid-field button { font-size: .78rem; padding: .1rem .45rem; }
 .status-bar-editor { margin-top: .8rem; border-top: 1px solid var(--pb-surface-hover); padding-top: .6rem; }
 .status-bar-editor h4 { margin: 0 0 .4rem; font-size: .8rem; font-weight: 600; color: var(--pb-ink-muted); }
 .status-bar-preview { margin: .2rem 0 .6rem; }
@@ -70,14 +67,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <label class="field"><span>min_refresh</span><input id="min_refresh" autocomplete="off" spellcheck="false" placeholder="e.g. 60s"></label>
       <label class="field"><span>power</span><select id="power"></select></label>
       <label class="field image-only"><span>rotation</span><select id="rotation"></select></label>
-      <div class="grid-field image-only">
-        <span>grid</span>
-        <input id="grid-cols" type="number" min="1" max="80" step="1" placeholder="6" aria-label="Grid columns">
-        <span>×</span>
-        <input id="grid-rows" type="number" min="1" max="80" step="1" placeholder="8" aria-label="Grid rows">
-        <button type="button" id="use-grid" hidden>use</button>
-      </div>
-      <p class="hint image-only" id="grid-note"></p>
+
       <div class="status-bar-editor image-only">
         <h4>Status bar</h4>
         <label class="field"><span>height (base px)</span><input id="status-bar-height" type="number" min="1" max="144"></label>

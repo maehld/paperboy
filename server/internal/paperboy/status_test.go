@@ -147,13 +147,22 @@ func TestDeviceStatusOnMainsHasNoRuntime(t *testing.T) {
 	}
 }
 
+func statusLayoutPage(leaves ...*page.LayoutNode) *page.Template {
+	node := leaves[0]
+	r := page.Ratio(50)
+	for _, leaf := range leaves[1:] {
+		node = &page.LayoutNode{Split: page.SplitRow, Ratio: &r, First: node, Second: leaf}
+	}
+	return &page.Template{Kind: page.KindImage, Layout: node}
+}
+
 func TestSelectedDeviceIDsAndScope(t *testing.T) {
-	tmpl := &page.Template{Cells: []page.Cell{
-		{Widget: "paperboy/device-status"},
-		{Widget: "paperboy/device-status", Args: map[string]any{"devices": []any{"a", "b"}}},
-		{Widget: "paperboy/battery", Args: map[string]any{"device": "c"}},
-		{Widget: "paperboy/reading", Args: map[string]any{"device": "d"}},
-	}}
+	tmpl := statusLayoutPage(
+		&page.LayoutNode{Widget: "paperboy/device-status"},
+		&page.LayoutNode{Widget: "paperboy/device-status", Args: map[string]any{"devices": []any{"a", "b"}}},
+		&page.LayoutNode{Widget: "paperboy/battery", Args: map[string]any{"device": "c"}},
+		&page.LayoutNode{Widget: "paperboy/reading", Args: map[string]any{"device": "d"}},
+	)
 	got := selectedDeviceIDs(tmpl, nil)
 	if len(got) != 4 || got[0] != "a" || got[1] != "b" || got[2] != "c" || got[3] != "d" {
 		t.Fatalf("selected ids: %v", got)
@@ -162,19 +171,19 @@ func TestSelectedDeviceIDsAndScope(t *testing.T) {
 		t.Error("the self-only device-status cell makes the page device-scoped")
 	}
 
-	selected := &page.Template{Cells: []page.Cell{
-		{Widget: "paperboy/device-status", Args: map[string]any{"devices": []any{"a"}}},
-		{Widget: "paperboy/battery", Args: map[string]any{"device": "a"}},
-		{Widget: "paperboy/reading", Args: map[string]any{"device": "a"}},
-	}}
+	selected := statusLayoutPage(
+		&page.LayoutNode{Widget: "paperboy/device-status", Args: map[string]any{"devices": []any{"a"}}},
+		&page.LayoutNode{Widget: "paperboy/battery", Args: map[string]any{"device": "a"}},
+		&page.LayoutNode{Widget: "paperboy/reading", Args: map[string]any{"device": "a"}},
+	)
 	if deviceScoped(selected, nil) {
 		t.Error("a page that names its devices is not device-scoped")
 	}
-	empty := &page.Template{Cells: []page.Cell{{Widget: "paperboy/battery", Args: map[string]any{"device": ""}}}}
+	empty := statusLayoutPage(&page.LayoutNode{Widget: "paperboy/battery", Args: map[string]any{"device": ""}})
 	if !deviceScoped(empty, nil) {
 		t.Error("an empty device means the current device")
 	}
-	ownReading := &page.Template{Cells: []page.Cell{{Widget: "paperboy/reading"}}}
+	ownReading := statusLayoutPage(&page.LayoutNode{Widget: "paperboy/reading"})
 	if !deviceScoped(ownReading, nil) {
 		t.Error("a reading of the page's own device is device-scoped")
 	}

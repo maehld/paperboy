@@ -57,10 +57,25 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .board-panel .panel-head .muted { font-size: .78rem; }
 .cells-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--pb-ink-muted); cursor: pointer; user-select: none; }
 .cells-toggle input { width: auto; }
-/* The board is the rendered page with the cell boxes on top (ADR 0074):
-   the preview is the background, the boxes are the overlay. */
+/* The board is the rendered page with the pane boxes and split lines on top
+   (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
 #board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; touch-action: manipulation; }
-#board-grid { position: absolute; left: 0; right: 0; bottom: 0; display: grid; }
+#board-grid { position: absolute; left: 0; right: 0; bottom: 0; }
+.cell.pane { position: absolute; cursor: grab; }
+.cell.pane .w { pointer-events: none; }
+.cell.pane .pos { pointer-events: none; }
+.divider { position: absolute; z-index: 4; touch-action: none; }
+.divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
+.divider.horizontal { height: 12px; transform: translateY(-50%); cursor: ns-resize; }
+.divider::before { content: ""; position: absolute; background: var(--pb-accent-soft); }
+.divider.vertical::before { left: 5px; top: 0; bottom: 0; width: 2px; }
+.divider.horizontal::before { top: 5px; left: 0; right: 0; height: 2px; }
+.divider:hover::before, .divider.selected::before, .divider:focus-visible::before { background: var(--pb-accent); }
+.divider:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 2px; border-radius: 4px; }
+.drop-marker.pane-drop { position: absolute; z-index: 5; background: var(--pb-warn-wash); border: 2px dashed var(--pb-warn-border); box-sizing: border-box; pointer-events: none; }
+.drag-tip { position: fixed; z-index: 1000; pointer-events: none; background: var(--pb-accent); color: var(--pb-surface); border-radius: 4px; padding: .15rem .4rem; font-size: .78rem; box-shadow: var(--pb-shadow-float); }
+.history-actions { margin-left: auto; display: inline-flex; gap: .3rem; }
+.history-actions button { margin-left: 0; padding: .15rem .45rem; font-size: .78rem; }
 
 /* A text page is an LCD module: dark green panel, one glyph per slot and a
    thin gap between the character cells (ADR 0116). */
@@ -208,7 +223,6 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <label class="field"><span>Title</span><input id="title" autocomplete="off"></label>
       <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
       <p class="hint" id="status-bar-note"></p>
-      <label class="field grid-field"><span>Grid</span><span class="grid2"><input id="cols" type="number" min="1" max="80" title="columns"><span class="times">×</span><input id="rows" type="number" min="1" max="80" title="rows"><button type="button" id="grid-lock" class="lock" aria-pressed="false" aria-label="Keep the grid ratio" title="Keep the grid ratio when one axis changes"><svg class="lock-open" viewBox="0 0 16 16" width="19" height="19" aria-hidden="true" focusable="false"><path d="M4.5 7.5V5a3.5 3.5 0 0 1 6.4-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2.5" y="7.5" width="11" height="6" rx="1.3" fill="currentColor"/></svg><svg class="lock-closed" viewBox="0 0 16 16" width="19" height="19" aria-hidden="true" focusable="false"><path d="M4.5 7.5V5a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2.5" y="7.5" width="11" height="6" rx="1.3" fill="currentColor"/></svg></button></span></label>
       <div id="style-fields"{{if .TextPage}} hidden{{end}}>
         <h4>Lines</h4>
         <label class="check"><input id="divider" type="checkbox"> Lines between cells</label>
@@ -257,7 +271,8 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <div class="panel-head">
         <h3>Board</h3>
         <span class="muted" id="render-hint"></span>
-        <label class="cells-toggle" title="Show the cell boxes over the page"><input type="checkbox" id="show-cells" checked> Cells</label>
+        <span class="history-actions"><button type="button" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button type="button" id="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button></span>
+        <label class="cells-toggle" title="Show the pane boxes over the page"><input type="checkbox" id="show-cells" checked> Cells</label>
       </div>
       <div id="board"></div>
       <p class="hint" id="board-note"></p>

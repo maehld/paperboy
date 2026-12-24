@@ -125,7 +125,7 @@ func pluginDeleteUsage(cfg *Config, name string, v *pluginEditorView) {
 }
 
 // handleManifestEditor shows config/paperboy.yaml as a form. A missing file
-// starts an empty form that creates it with format: 5.
+// starts an empty form that creates it with format: 6.
 func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	state, err := s.readManifestState(cfg)

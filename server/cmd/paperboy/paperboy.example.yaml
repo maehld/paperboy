@@ -4,7 +4,7 @@
 # <dir>/bin/{plugins,firmware}, <dir>/state/ and <dir>/cache/. No path is
 # configured here.
 
-format: 5               # required; 5 is the current layout (ADR 0208)
+format: 6               # required; 5 is the current layout (ADR 0208)
 
 # Optional; default: system language and timezone (ADR 0033).
 # language: de            # de or en: built-in texts, number format, plugins

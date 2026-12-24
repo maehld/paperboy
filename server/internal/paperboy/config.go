@@ -48,10 +48,6 @@ type Profile struct {
 	// ScrollStep is the time between two marquee steps of a text display
 	// (ADR 0118); 300 ms unless the display type sets scroll.step.
 	ScrollStep time.Duration `json:"scroll_step,omitempty"`
-	// Grid is the default grid of a new image page of this type (ADR 0128):
-	// six by eight unless the display type names another one. A page owns its
-	// own grid, so this only decides where the editor starts. Nil for text.
-	Grid *[2]int `json:"grid,omitempty"`
 	// StatusBar is the bar every page of this type shows (ADR 0168); a page
 	// may hide it with status_bar: false. The device chooses whether it sits
 	// above or below the grid (ADR 0195). Nil means no line.

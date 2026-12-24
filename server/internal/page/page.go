@@ -1,14 +1,15 @@
 // Package page parses page templates and composes them from widgets
-// (ADR 0049) and plugin values (ADR 0111).
+// (ADR 0049, 0260) and plugin values (ADR 0111).
 //
-// An image page is a grid of cells. Every cell shows one widget of a plugin,
-// e.g. "calendar/agenda". The grid divides the pixels; Paperboy asks the
-// plugins for every widget in exactly the size of its cell and pastes the
+// An image page is a split tree of panes. Every leaf shows one widget of a
+// plugin, e.g. "calendar/agenda". The splits divide the pixels; Paperboy asks
+// the plugins for every widget in exactly the size of its pane and pastes the
 // results; it never scales them.
 //
-// A text page is a layout of rows of values. Every cell names a value a plugin
-// declares, and Paperboy formats it, aligns it and maps it to the character
-// set of the display.
+// A text page is a layout of boxes of values on the character grid of a text
+// display. Every box names a value a plugin declares or literal text, and
+// Paperboy formats it, aligns it and maps it to the character set of the
+// display.
 package page
 
 import (
@@ -39,11 +40,13 @@ type Template struct {
 	// "sticky: hochkant" means pages/<name>.hochkant.yaml (ADR 0110). Only a
 	// page file carries variants; a variant carries the layout.
 	Variants map[string]string `yaml:"variants" json:"variants,omitempty"`
-	Grid     [2]int            `yaml:"grid" json:"grid"`   // columns, rows; image pages only
-	Style    Style             `yaml:"style" json:"style"` // look passed to every widget
+	// LegacyGrid rejects the removed grid key with a hint instead of an
+	// unknown-field error (ADR 0261).
+	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
+	Style      Style       `yaml:"style" json:"style"` // look passed to every widget
 	// StatusBar is the page's switch for the display type's status bar:
 	// false hides it. The content belongs to the display type, the device
-	// chooses whether the bar sits above or below the grid (ADR 0195).
+	// chooses whether the bar sits above or below the page (ADR 0195).
 	StatusBar *ShowStatusBar `yaml:"status_bar" json:"status_bar,omitempty"`
 	// LegacyHeader and LegacyStatusLine keep the old keys readable
 	// (ADR 0195). They are normalized into StatusBar and never written.
@@ -56,8 +59,11 @@ type Template struct {
 	// Overflow is the default of a text page: strip, wrap or scroll. A cell
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
-	// Cells are boxes of an image page in grid cells, or boxes of a text page
-	// in character columns and rows (ADR 0111, 0117).
+	// Layout is the split tree of an image page (ADR 0261). A leaf names one
+	// widget; a split divides a pane into two parts.
+	Layout *LayoutNode `yaml:"layout,omitempty" json:"layout,omitempty"`
+	// Cells are boxes of a text page in character columns and rows
+	// (ADR 0111, 0117).
 	Cells []Cell `yaml:"cells" json:"cells,omitempty"`
 	// Actions was removed with the widget action feature (ADR 0224). The
 	// field only exists to reject the key with a hint instead of "field not
@@ -114,7 +120,157 @@ func (d *Divider) UnmarshalJSON(data []byte) error {
 // MarshalJSON writes the boolean.
 func (d Divider) MarshalJSON() ([]byte, error) { return json.Marshal(d.On) }
 
-// Cell places one widget on an image page or one box of text on a text page.
+// LayoutNode is one node of an image page's split tree (ADR 0261). A leaf
+// carries Widget and optional Args. A split carries Split, Ratio and the
+// children First and Second.
+type LayoutNode struct {
+	Split  string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
+	Ratio  *Ratio         `yaml:"ratio,omitempty" json:"ratio,omitempty"` // share of First, 0.01 to 0.99
+	First  *LayoutNode    `yaml:"first,omitempty" json:"first,omitempty"`
+	Second *LayoutNode    `yaml:"second,omitempty" json:"second,omitempty"`
+	Widget string         `yaml:"widget,omitempty" json:"widget,omitempty"`
+	Args   map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
+	// Action was removed with the widget action feature (ADR 0224).
+	Action *removedKey `yaml:"action,omitempty" json:"action,omitempty"`
+}
+
+// Split orientations of a layout node. Row places the children side by side;
+// column places the first above the second (ADR 0261).
+const (
+	SplitRow    = "row"
+	SplitColumn = "column"
+)
+
+// Ratio is a split share in hundredths: 1 is 0.01 and 99 is 0.99. The file
+// writes a decimal with at most two places; the model stores hundredths, so
+// no binary rounding enters a layout (ADR 0261).
+type Ratio int
+
+// DefaultRatio is the share of a new split: half of the pane.
+const DefaultRatio Ratio = 50
+
+// String writes the ratio as a decimal with at most two places.
+func (r Ratio) String() string {
+	if r <= 0 || r >= 100 {
+		return "0"
+	}
+	s := fmt.Sprintf("%d.%02d", int(r)/100, int(r)%100)
+	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
+}
+
+// parseRatio reads a decimal between 0.01 and 0.99 with at most two places.
+func parseRatio(s string) (Ratio, error) {
+	whole, frac, ok := strings.Cut(s, ".")
+	if !ok || whole != "0" || len(frac) < 1 || len(frac) > 2 {
+		return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+	}
+	for _, c := range frac {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+		}
+	}
+	if len(frac) == 1 {
+		frac += "0"
+	}
+	n := int(frac[0]-'0')*10 + int(frac[1]-'0')
+	if n < 1 || n > 99 {
+		return 0, fmt.Errorf("ratio %q: expected a decimal between 0.01 and 0.99 with at most two decimals", s)
+	}
+	return Ratio(n), nil
+}
+
+// UnmarshalYAML reads a number between 0.01 and 0.99 with at most two decimals.
+func (r *Ratio) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || (n.Tag != "!!float" && n.Tag != "!!int") {
+		return fmt.Errorf("ratio: expected a number between 0.01 and 0.99 with at most two decimals")
+	}
+	v, err := parseRatio(n.Value)
+	if err != nil {
+		return err
+	}
+	*r = v
+	return nil
+}
+
+// MarshalYAML writes the ratio as a decimal number.
+func (r Ratio) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: r.String()}, nil
+}
+
+// UnmarshalJSON reads a number between 0.01 and 0.99 with at most two decimals.
+func (r *Ratio) UnmarshalJSON(data []byte) error {
+	v, err := parseRatio(string(data))
+	if err != nil {
+		return err
+	}
+	*r = v
+	return nil
+}
+
+// MarshalJSON writes the ratio as a decimal number for the editor API.
+func (r Ratio) MarshalJSON() ([]byte, error) { return []byte(r.String()), nil }
+
+// LeafCount counts the widget leaves of the layout tree.
+func (n *LayoutNode) LeafCount() int {
+	if n == nil {
+		return 0
+	}
+	if n.Widget != "" {
+		return 1
+	}
+	return n.First.LeafCount() + n.Second.LeafCount()
+}
+
+// Clone returns a deep copy of the layout tree.
+func (n *LayoutNode) Clone() *LayoutNode {
+	if n == nil {
+		return nil
+	}
+	out := &LayoutNode{
+		Split:  n.Split,
+		Widget: n.Widget,
+		First:  n.First.Clone(),
+		Second: n.Second.Clone(),
+	}
+	if n.Ratio != nil {
+		r := *n.Ratio
+		out.Ratio = &r
+	}
+	if n.Args != nil {
+		out.Args = make(map[string]any, len(n.Args))
+		for k, v := range n.Args {
+			out.Args[k] = cloneValue(v)
+		}
+	}
+	if n.Action != nil {
+		out.Action = n.Action
+	}
+	return out
+}
+
+// cloneValue copies the slices and maps of an argument value.
+func cloneValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = cloneValue(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = cloneValue(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// Cell places one widget on a text page or one box of text on a text page.
+// Since format 6 an image page carries a split tree instead (ADR 0261); its
+// leaves are exposed as Cells by AllCells for code that reads widget names.
 type Cell struct {
 	At     [2]int `yaml:"at" json:"at"`     // column, row of the top-left cell
 	Span   [2]int `yaml:"span" json:"span"` // columns, rows; default 1x1
@@ -589,55 +745,101 @@ func (t *Template) validate() error {
 		}
 		return t.validateText()
 	}
-	return t.validateGrid()
+	return t.validateLayout()
 }
 
-// validateGrid checks the layout of an image page: a grid of widget cells.
-func (t *Template) validateGrid() error {
+// maxLayoutDepth bounds a split tree, so a malformed nested file cannot recurse
+// without end.
+const maxLayoutDepth = 64
+
+// validateLayout checks the split tree of an image page (ADR 0261).
+func (t *Template) validateLayout() error {
 	if t.Overflow != "" {
 		return fmt.Errorf("overflow is for text pages (kind: text); ePaper cannot animate")
 	}
-	cols, rows := t.Grid[0], t.Grid[1]
-	if cols < 1 || rows < 1 || cols > maxGrid || rows > maxGrid {
-		return fmt.Errorf("grid [%d, %d]: expected [columns, rows] between 1 and %d", cols, rows, maxGrid)
+	if t.LegacyGrid != nil {
+		return fmt.Errorf("grid was removed: image pages use layout with splits (ADR 0261); run paperboy migrate -instance <dir>")
 	}
-	if len(t.Cells) == 0 {
-		return fmt.Errorf("cells missing")
+	if len(t.Cells) > 0 {
+		return fmt.Errorf("image pages use layout instead of cells (ADR 0261)")
 	}
-	taken := make([]int, cols*rows) // 1-based cell index per grid square
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		if c.Span == [2]int{} {
-			c.Span = [2]int{1, 1}
+	if t.Layout == nil {
+		return fmt.Errorf("layout missing")
+	}
+	return validateLayoutNode(t.Layout, "layout", 0)
+}
+
+func validateLayoutNode(n *LayoutNode, where string, depth int) error {
+	if n == nil {
+		return fmt.Errorf("%s: missing", where)
+	}
+	if depth > maxLayoutDepth {
+		return fmt.Errorf("%s: split tree is deeper than %d levels", where, maxLayoutDepth)
+	}
+	if n.Action != nil {
+		return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
+	}
+	switch {
+	case n.Split != "" && n.Widget != "":
+		return fmt.Errorf("%s: carry either split or widget, not both", where)
+	case n.Split == "" && n.Widget == "":
+		return fmt.Errorf("%s: split or widget is required", where)
+	case n.Widget != "":
+		if n.First != nil || n.Second != nil {
+			return fmt.Errorf("%s: a widget leaf cannot carry first or second", where)
 		}
-		where := fmt.Sprintf("cell %d (%s)", i+1, c.Widget)
-		if c.Scroll {
-			return fmt.Errorf("%s: scroll is for text pages; ePaper cannot animate (ADR 0118)", where)
+		if n.Ratio != nil {
+			return fmt.Errorf("%s: ratio is for splits; remove it from the widget leaf", where)
 		}
-		if c.Text != "" || c.Value != "" || c.Label != "" || len(c.Labels) > 0 || c.Unit != "" || c.Scale != "" || c.Flow != nil || c.Align != "" || c.Overflow != "" {
-			return fmt.Errorf("%s: text, value, label, labels, unit, scale and flow are for text pages (kind: text); use widget", where)
-		}
-		if c.Action != nil {
-			return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
-		}
-		plugin, widget, ok := strings.Cut(c.Widget, "/")
+		plugin, widget, ok := strings.Cut(n.Widget, "/")
 		if !ok || !ValidName(plugin) || !ValidName(widget) {
-			return fmt.Errorf("%s: widget %q: expected plugin/widget with a-z, 0-9 and -", where, c.Widget)
+			return fmt.Errorf("%s: widget %q: expected plugin/widget with a-z, 0-9 and -", where, n.Widget)
 		}
-		if c.At[0] < 0 || c.At[1] < 0 || c.Span[0] < 1 || c.Span[1] < 1 ||
-			c.At[0]+c.Span[0] > cols || c.At[1]+c.Span[1] > rows {
-			return fmt.Errorf("%s: at %v span %v leaves the %dx%d grid", where, c.At, c.Span, cols, rows)
-		}
-		for y := c.At[1]; y < c.At[1]+c.Span[1]; y++ {
-			for x := c.At[0]; x < c.At[0]+c.Span[0]; x++ {
-				if other := taken[y*cols+x]; other != 0 {
-					return fmt.Errorf("%s overlaps cell %d at [%d, %d]", where, other, x, y)
-				}
-				taken[y*cols+x] = i + 1
-			}
-		}
+		return nil
 	}
-	return nil
+	if n.Split != SplitRow && n.Split != SplitColumn {
+		return fmt.Errorf("%s: split %q: expected row or column", where, n.Split)
+	}
+	if len(n.Args) > 0 {
+		return fmt.Errorf("%s: args is for widget leaves", where)
+	}
+	if n.First == nil || n.Second == nil {
+		return fmt.Errorf("%s: first and second are required", where)
+	}
+	if n.Ratio == nil {
+		r := DefaultRatio
+		n.Ratio = &r
+	}
+	if *n.Ratio < 1 || *n.Ratio > 99 {
+		return fmt.Errorf("%s: ratio %s: expected a value between 0.01 and 0.99", where, n.Ratio.String())
+	}
+	if err := validateLayoutNode(n.First, where+".first", depth+1); err != nil {
+		return err
+	}
+	return validateLayoutNode(n.Second, where+".second", depth+1)
+}
+
+// AllCells lists the widget and text cells a page carries. An image page
+// returns its layout leaves in drawing order; a text page returns its boxes.
+func (t *Template) AllCells() []Cell {
+	if t.Kind == KindText {
+		return t.Cells
+	}
+	out := []Cell{}
+	var walk func(*LayoutNode)
+	walk = func(n *LayoutNode) {
+		if n == nil {
+			return
+		}
+		if n.Widget != "" {
+			out = append(out, Cell{Widget: n.Widget, Args: n.Args})
+			return
+		}
+		walk(n.First)
+		walk(n.Second)
+	}
+	walk(t.Layout)
+	return out
 }
 
 // Limits of a text page: the character grid of a display type (ADR 0044).
@@ -653,7 +855,10 @@ const (
 // validateText checks the boxes of a text page. It does not know the display
 // type, so it uses the largest character grid; Fits checks the real one.
 func (t *Template) validateText() error {
-	if t.Grid != [2]int{} {
+	if t.Layout != nil {
+		return fmt.Errorf("layout is for image pages (kind: image); a text page uses cells")
+	}
+	if t.LegacyGrid != nil {
 		return fmt.Errorf("a text page has no grid: the character grid is the display's; use cells (ADR 0118)")
 	}
 	switch t.Overflow {

@@ -10,8 +10,8 @@ import (
 // continuity, bin/ is function and cache/ is time.
 const (
 	// FormatVersion is the instance format this server reads and writes:
-	// format 5, logical pixels and a display scale (ADR 0208).
-	FormatVersion = 5
+	// format 6, split image pages (ADR 0261) on top of format 5 (ADR 0208).
+	FormatVersion = 6
 
 	configDirName   = "config"
 	configFileName  = "paperboy.yaml"

@@ -39,7 +39,6 @@ column_density: 7
 min_refresh: 1m
 power: mains
 rotation: 90
-grid: [10, 6]
 status_bar:
   height: 24
   temperature: true
@@ -57,7 +56,7 @@ status_bar:
 	if !strings.Contains(string(data), "min_refresh: 1m\n") || !strings.Contains(string(data), "size: [800, 480]\n") ||
 		!strings.Contains(string(data), "text_scale: 1.41\n") ||
 		!strings.Contains(string(data), "row_density: 5\n") || !strings.Contains(string(data), "column_density: 7\n") ||
-		!strings.Contains(string(data), "rotation: 90\n") || !strings.Contains(string(data), "grid: [10, 6]\n") ||
+		!strings.Contains(string(data), "rotation: 90\n") ||
 		!strings.Contains(string(data), "temperature: true\n") || !strings.Contains(string(data), "clock: date\n") ||
 		!strings.Contains(string(data), "battery: true\n") {
 		t.Fatalf("layout:\n%s", data)
@@ -150,18 +149,11 @@ func TestDisplayFileValidation(t *testing.T) {
 	if d := (&Server{}).display(&Config{}, dp); d.RowDensity != 5 || d.ColumnDensity != 7 {
 		t.Fatalf("page display: row density %v, column density %v", d.RowDensity, d.ColumnDensity)
 	}
-	// The grid of a new page: six by eight unless the display type names one
-	// (ADR 0128), and never on a text type.
-	if g := gridOf(p); g != [2]int{6, 8} {
-		t.Fatalf("default grid: %v", g)
-	}
-	wide := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125, Grid: &[2]int{10, 6}}
-	wp := wide.profile()
-	if err := validateProfile("wide", &wp); err != nil {
-		t.Fatal(err)
-	}
-	if g := gridOf(wp); g != [2]int{10, 6} {
-		t.Fatalf("named grid: %v", g)
+	// A display type no longer carries a settings grid (ADR 0261).
+	legacyGrid := [2]int{10, 6}
+	wide := displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125, LegacyGrid: &legacyGrid}
+	if err := wide.check("wide"); err == nil || !strings.Contains(err.Error(), "grid was removed") {
+		t.Fatalf("legacy grid: %v", err)
 	}
 	text := displayFile{Kind: kindText, Size: [2]int{20, 4}}
 	tp := text.profile()
@@ -194,8 +186,6 @@ func TestDisplayFileValidation(t *testing.T) {
 		{"name", displayFile{Size: [2]int{800, 480}, PPI: 125}, "only a-z"},
 		{"kind", displayFile{Kind: "led", Size: [2]int{800, 480}, PPI: 125}, "unknown kind"},
 		{"missing ppi", displayFile{Size: [2]int{800, 480}}, "ppi is required"},
-		{"grid on a text type", displayFile{Kind: kindText, Size: [2]int{20, 4}, Grid: &[2]int{8, 6}}, "only applies to kind image"},
-		{"grid without rows", displayFile{Kind: kindImage, Size: [2]int{800, 480}, PPI: 125, Grid: &[2]int{0, 6}}, "expected [columns, rows]"},
 		{"low ppi", displayFile{Size: [2]int{800, 480}, PPI: 19}, "ppi is required"},
 		{"high ppi", displayFile{Size: [2]int{800, 480}, PPI: 1001}, "ppi is required"},
 		{"charset on image", displayFile{Size: [2]int{800, 480}, PPI: 125, Charset: "ascii"}, "charset only applies"},
@@ -256,7 +246,7 @@ func TestDisplayAPI(t *testing.T) {
 		t.Fatalf("missing display type: %d", rec.Code)
 	}
 	model := &displayFile{Kind: kindImage, Size: [2]int{800, 480}, GrayLevels: 4, PPI: 125, TextScale: 1.41,
-		RowDensity: 5, ColumnDensity: 7, MinRefresh: Duration(time.Minute), Grid: &[2]int{10, 6}}
+		RowDensity: 5, ColumnDensity: 7, MinRefresh: Duration(time.Minute)}
 	var created editorDisplayType
 	rec := request(t, s, http.MethodPut, "/api/displays/kueche", displaySave{Display: model}, &created)
 	if rec.Code != http.StatusOK {
@@ -272,7 +262,7 @@ func TestDisplayAPI(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "size: [800, 480]") || !strings.Contains(string(data), "min_refresh: 1m") ||
 		!strings.Contains(string(data), "text_scale: 1.41") || !strings.Contains(string(data), "row_density: 5") ||
-		!strings.Contains(string(data), "column_density: 7") || !strings.Contains(string(data), "grid: [10, 6]") {
+		!strings.Contains(string(data), "column_density: 7") || strings.Contains(string(data), "grid:") {
 		t.Fatalf("file:\n%s", data)
 	}
 
@@ -280,8 +270,7 @@ func TestDisplayAPI(t *testing.T) {
 	if rec := request(t, s, http.MethodGet, "/api/displays/kueche", nil, &read); rec.Code != http.StatusOK ||
 		read.Hash != created.Hash || read.Display == nil || read.Display.GrayLevels != 4 ||
 		read.Display.TextScale != 1.41 ||
-		read.Display.RowDensity != 5 || read.Display.ColumnDensity != 7 ||
-		read.Display.Grid == nil || *read.Display.Grid != [2]int{10, 6} {
+		read.Display.RowDensity != 5 || read.Display.ColumnDensity != 7 {
 		t.Fatalf("read: %d %+v %s", rec.Code, read, rec.Body)
 	}
 

@@ -85,7 +85,14 @@ func (s *Server) variantAnswerFor(cfg *Config, name, label string, data []byte) 
 	// configured display type then.
 	f := editorPageFile{Name: name, Label: label}
 	if t, err := page.ParseVariant(bytes.NewReader(data)); err == nil {
-		f.Kind, f.Grid = t.Kind, t.Grid
+		f.Kind = t.Kind
+		f.Layout = t.Layout
+		if t.Kind == page.KindText {
+			for _, c := range t.Cells {
+				f.Rows = max(f.Rows, c.At[1]+c.Span[1])
+				f.textWidth = max(f.textWidth, c.At[0]+c.Span[0])
+			}
+		}
 	}
 	out.Coverage, out.Variants = s.pageCoverage(cfg, name)
 	out.URL, _ = pageEditURL(f, out.Variants, cfg.Profiles, false)

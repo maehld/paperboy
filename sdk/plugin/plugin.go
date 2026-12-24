@@ -43,7 +43,7 @@
 // type and removes plan conditions; version 11 replaces the style block with
 // the logical layout; version 12 adds the resolved row size; version 13 removes
 // plugin actions; version 14 adds argument choices that depend on another
-// argument; version 15 removes widget sizes and the Span type (ADR 0260).
+// argument; version 15 removes widget sizes and the Span type (ADR 0261).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -95,7 +95,7 @@ import (
 // cell. The device status inside server_status grows without a version change,
 // because only the built-in plugin receives it (ADR 0115, 0163). Version 14
 // (ADR 0231) adds DependsOn and EnumBy to an argument, so the choices of one
-// argument follow the value of another. Version 15 (ADR 0260) removes the
+// argument follow the value of another. Version 15 (ADR 0261) removes the
 // widget sizes field and the Span type.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).

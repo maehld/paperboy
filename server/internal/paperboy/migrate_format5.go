@@ -268,7 +268,7 @@ func format5ManifestFile(path string) ([]byte, error) {
 }
 
 // convertFormat5Manifest sets the manifest format to 5 and keeps its comments
-// and ${VAR} references.
+// and ${VAR} references. Format 6 runs after it and raises the format again.
 func convertFormat5Manifest(data []byte) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -277,13 +277,12 @@ func convertFormat5Manifest(data []byte) ([]byte, error) {
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, errors.New("the configuration is not a YAML mapping")
 	}
-	setFormat(doc.Content[0], FormatVersion)
+	setFormat(doc.Content[0], format5Version)
 	return marshalDocument(&doc)
 }
 
-// convertFormat5Stage converts a staged config tree to format 5 and validates
-// it with the loader. The dry run and the real run share this step, so a dry
-// run reports what the real run would reject.
+// convertFormat5Stage converts a staged config tree to format 5. The format 6
+// step validates the staged tree, so the dry run and the real run share both.
 func convertFormat5Stage(stage string) (*format5Conversion, error) {
 	stageLayout := layoutOf(stage)
 	conv, err := convertFormat5Config(stageLayout.Config)
@@ -299,9 +298,6 @@ func convertFormat5Stage(stage string) (*format5Conversion, error) {
 	}
 	if err := writeStagedFile(stageLayout.ManifestPath(), manifest); err != nil {
 		return nil, err
-	}
-	if _, err := loadConfigInstance(stage, false); err != nil {
-		return nil, fmt.Errorf("the staged configuration is not valid: %w", err)
 	}
 	return conv, nil
 }

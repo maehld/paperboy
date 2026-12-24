@@ -62,7 +62,7 @@ func pagesUsingPlugin(cfg *Config, name string) []string {
 			continue
 		}
 		matched := false
-		for _, c := range t.Cells {
+		for _, c := range t.AllCells() {
 			if pluginRef(c.Widget, name) || pluginRef(c.Value, name) {
 				matched = true
 				break
