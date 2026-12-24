@@ -1711,27 +1711,25 @@
     return path.concat(step);
   }
 
-  // insertWidgetAt replaces a leaf or adds it at the chosen edge. On an edge
-  // that matches the parent split the widget joins that split; otherwise the
-  // leaf becomes a new split with two children (ADR 0261, 0262).
-  function insertWidgetAt(drop, plugin, widget) {
-    if (!state.template || !drop) return;
-    const leaf = nodeAt(drop.path);
-    if (!leaf || typeof leaf.widget !== 'string') return;
-    pushUndo();
-    const fresh = { widget: plugin + '/' + widget, args: {}, weight: 100, size: null, aspect: null };
+  // insertLeafAtPath replaces a leaf or inserts fresh at the chosen edge of
+  // targetPath. On a matching parent split the leaf joins that split;
+  // otherwise the target becomes a new split with two children (ADR 0261,
+  // 0262).
+  function insertLeafAtPath(targetPath, zone, fresh) {
+    const leaf = nodeAt(targetPath);
+    if (!leaf || typeof leaf.widget !== 'string') return null;
     let newPath;
-    if (drop.zone === 'center') {
+    if (zone === 'center') {
       leaf.widget = fresh.widget;
-      leaf.args = {};
-      newPath = drop.path.slice();
+      leaf.args = fresh.args || {};
+      newPath = targetPath.slice();
     } else {
-      const row = drop.zone === 'left' || drop.zone === 'right';
+      const row = zone === 'left' || zone === 'right';
       const orientation = row ? 'row' : 'column';
-      const before = drop.zone === 'left' || drop.zone === 'top';
-      const parentPath = drop.path.slice(0, -1);
-      const parent = drop.path.length ? nodeAt(parentPath) : null;
-      const at = drop.path[drop.path.length - 1];
+      const before = zone === 'left' || zone === 'top';
+      const parentPath = targetPath.slice(0, -1);
+      const parent = targetPath.length ? nodeAt(parentPath) : null;
+      const at = targetPath[targetPath.length - 1];
       if (parent && parent.split === orientation) {
         const pos = at + (before ? 0 : 1);
         parent.children.splice(pos, 0, fresh);
@@ -1749,10 +1747,24 @@
           aspect: typeof leaf.aspect === 'number' ? leaf.aspect : null,
           children: before ? [fresh, old] : [old, fresh],
         };
-        replaceNodeAt(drop.path, split);
-        newPath = drop.path.concat(before ? 0 : 1);
+        replaceNodeAt(targetPath, split);
+        newPath = targetPath.concat(before ? 0 : 1);
       }
     }
+    return newPath;
+  }
+
+  // insertWidgetAt replaces a leaf or adds it at the chosen edge. On an edge
+  // that matches the parent split the widget joins that split; otherwise the
+  // leaf becomes a new split with two children (ADR 0261, 0262).
+  function insertWidgetAt(drop, plugin, widget) {
+    if (!state.template || !drop) return;
+    const leaf = nodeAt(drop.path);
+    if (!leaf || typeof leaf.widget !== 'string') return;
+    pushUndo();
+    const fresh = { widget: plugin + '/' + widget, args: {}, weight: 100, size: null, aspect: null };
+    const newPath = insertLeafAtPath(drop.path, drop.zone, fresh);
+    if (!newPath) return;
     state.placing = null;
     state.selectedPath = newPath;
     setOpenPlugin(plugin);
@@ -1762,8 +1774,58 @@
     renderInspector();
   }
 
+  // pathOfNode finds a node object in the layout tree after a move.
+  function pathOfNode(target, node, base) {
+    node = node || (state.template && state.template.layout);
+    base = base || [];
+    if (!node) return null;
+    if (node === target) return base;
+    if (Array.isArray(node.children)) {
+      for (let i = 0; i < node.children.length; i++) {
+        const found = pathOfNode(target, node.children[i], base.concat(i));
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  // moveLeafToDrop moves an existing pane to an edge of another pane. The
+  // source pane leaves its split, collapsing a split with one child left.
+  function moveLeafToDrop(sourcePath, drop) {
+    if (!state.template || !drop || !sourcePath || sourcePath.length === 0) return false;
+    if (drop.zone === 'center' || samePath(sourcePath, drop.path)) return false;
+    const from = nodeAt(sourcePath);
+    const to = nodeAt(drop.path);
+    if (!from || !to || typeof from.widget !== 'string' || typeof to.widget !== 'string') return false;
+    const parentPath = sourcePath.slice(0, -1);
+    const parent = nodeAt(parentPath);
+    if (!parent || !parent.split || !Array.isArray(parent.children)) return false;
+    const moved = { widget: from.widget, args: cloneNode(from.args || {}), weight: 100, size: null, aspect: null };
+    pushUndo();
+    parent.children.splice(sourcePath[sourcePath.length - 1], 1);
+    if (parent.children.length === 1) {
+      const only = parent.children[0];
+      only.weight = effectiveWeight(parent);
+      only.size = typeof parent.size === 'number' ? parent.size : null;
+      only.aspect = typeof parent.aspect === 'number' ? parent.aspect : null;
+      replaceNodeAt(parentPath, only);
+    }
+    const targetPath = pathOfNode(to);
+    if (!targetPath) return false;
+    const newPath = insertLeafAtPath(targetPath, drop.zone, moved);
+    if (!newPath) return false;
+    state.selectedPath = newPath;
+    setOpenPlugin(moved.widget.split('/')[0]);
+    setStatus('');
+    changed();
+    renderPalette();
+    renderInspector();
+    return true;
+  }
+
   // startLeafDrag selects a pane and starts a pointer drag; dropping it on
-  // another pane swaps the two widgets (ADR 0261).
+  // another pane's center swaps the widgets, and dropping it on an edge moves
+  // it into a new split (ADR 0261, 0262).
   function startLeafDrag(e, path) {
     if (e.button !== 0 || !state.template) return;
     releaseFocus();
@@ -1784,13 +1846,13 @@
     if (!d) return;
     if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 4) return;
     d.moved = true;
-    const leaf = leafAtPoint(pointOnBoard(e));
-    d.target = leaf && !samePath(leaf.path, d.path) ? leaf : null;
+    const drop = dropTargetOnBoard(e);
+    d.target = drop && !samePath(drop.path, d.path) ? drop : null;
     const board = el('board');
     if (board) {
       const source = board.querySelector('.cell.pane.selected');
       if (source) source.classList.add('dragging');
-      if (d.target) showImageDropMarker({ path: d.target.path, zone: 'center', rect: d.target.rect });
+      if (d.target) showImageDropMarker(d.target);
       else clearDropMarker();
     }
   }
@@ -1808,8 +1870,14 @@
       if (node) node.classList.remove('dragging');
     }
     if (!d || !d.moved || !d.target) return;
-    const from = nodeAt(d.path);
-    const to = nodeAt(d.target.path);
+    const sourcePath = d.path.slice();
+    const targetPath = d.target.path.slice();
+    if (d.target.zone !== 'center') {
+      moveLeafToDrop(sourcePath, d.target);
+      return;
+    }
+    const from = nodeAt(sourcePath);
+    const to = nodeAt(targetPath);
     if (!from || !to || from === to) return;
     pushUndo();
     const widget = from.widget;
@@ -1818,7 +1886,7 @@
     from.args = to.args || {};
     to.widget = widget;
     to.args = args;
-    state.selectedPath = d.target.path.slice();
+    state.selectedPath = targetPath;
     setStatus('');
     changed();
     renderInspector();

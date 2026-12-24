@@ -495,6 +495,44 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
+  // Dragging a placed pane onto another pane edge moves it into a new split
+  // and keeps its args.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 600, 20));
+    const dropMarker = window.document.querySelector("#board .drop-marker.pane-drop");
+    check(!!dropMarker && dropMarker.style.left === "50%" && dropMarker.style.width === "50%" && dropMarker.style.height === "50%",
+      "dragging a pane onto an edge does not show the split marker");
+    window.dispatchEvent(pointer(window, "pointerup", 600, 20));
+    mockBoard(window);
+    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/clock,demo/chart", "the edge drop lost or reordered the panes: " + names.join(","));
+    check(!!window.document.querySelector("#board .divider.horizontal"), "dropping a pane on the top edge did not create a column split");
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.split === "column" &&
+      saved.template.layout.children.length === 2 &&
+      saved.template.layout.children[0].widget === "demo/clock" &&
+      saved.template.layout.children[0].args.marks === true &&
+      saved.template.layout.children[1].widget === "demo/chart",
+      "the edge drop did not move the pane with its args: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
   // Divider: drag with 1 % snapping, keyboard, double-click, ratio field,
   // split type field, undo and redo.
   {
