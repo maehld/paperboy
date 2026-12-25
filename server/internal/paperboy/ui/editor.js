@@ -527,7 +527,7 @@
       window.removeEventListener('pointercancel', cancel);
       button.classList.remove('dragging');
       if (ghost) ghost.remove();
-      const drop = dropIt ? (dropTargetOnBoard(ev) || state.dropTarget) : null;
+      const drop = dropIt ? dropTargetOnBoard(ev) : null;
       clearDropMarker();
       state.dropTarget = null;
       if (button.hasPointerCapture && button.hasPointerCapture(pointerId)) {
@@ -2152,6 +2152,7 @@
     } catch (e) {
       // storage may be off; the switch still works for this view
     }
+    if (state.template && !state.widgetsPage) renderBoard();
   }
 
   function renderBoard() {
@@ -2759,7 +2760,14 @@
       button.type = 'button';
       button.className = 'tree-node' + (samePath(path, state.selectedPath) ? ' selected' : '');
       button.dataset.path = JSON.stringify(path);
-      button.addEventListener('click', () => selectPath(path.slice()));
+      button.addEventListener('click', () => {
+        selectPath(path.slice());
+        const nextBox = el('layout-card');
+        const key = JSON.stringify(path);
+        const next = nextBox && Array.from(nextBox.querySelectorAll('.tree-node'))
+          .find((node) => node.dataset.path === key);
+        if (next) next.focus({ preventScroll: true });
+      });
       if (node && typeof node.widget === 'string') {
         const sizing = sizingOf(node);
         const icon = document.createElementNS(SVG_NS, 'svg');

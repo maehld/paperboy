@@ -37,7 +37,6 @@ type MigrationHandler struct {
 	running       bool
 	current       bool
 	report        *MigrationReport
-	blocked       []string
 	dryErr        string
 	transitionErr string
 	readOnly      bool
@@ -126,7 +125,6 @@ func (h *MigrationHandler) refresh() {
 	rep, err := Migrate(MigrationOptions{Dir: h.dir, DryRun: true})
 	if err != nil {
 		h.report = &MigrationReport{FromFormat: from}
-		h.blocked = nil
 		h.dryErr = err.Error()
 		return
 	}
@@ -134,7 +132,6 @@ func (h *MigrationHandler) refresh() {
 		h.current = true
 	}
 	h.report = rep
-	h.blocked = nil
 	h.dryErr = ""
 }
 
@@ -162,7 +159,6 @@ type migrateView struct {
 	From     int
 	Target   int
 	Report   *MigrationReport
-	Blocked  []string
 	Error    string
 	ReadOnly bool
 	Current  bool
@@ -176,7 +172,7 @@ func (h *MigrationHandler) view() migrateView {
 		errText = h.transitionErr
 	}
 	current := h.current || (h.report != nil && h.report.AlreadyCurrent)
-	return migrateView{From: h.report.FromFormat, Target: FormatVersion, Report: h.report, Blocked: h.blocked, Error: errText, ReadOnly: h.readOnly, Current: current}
+	return migrateView{From: h.report.FromFormat, Target: FormatVersion, Report: h.report, Error: errText, ReadOnly: h.readOnly, Current: current}
 }
 
 // Handler serves the migration page, its assets and the migration POST. Any
@@ -258,7 +254,7 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the configuration directory is not writeable", http.StatusForbidden)
 		return
 	}
-	if len(h.blocked) > 0 || h.dryErr != "" {
+	if h.dryErr != "" {
 		h.mu.Unlock()
 		http.Error(w, "the dry run reported problems; reload the migration page", http.StatusConflict)
 		return
@@ -275,7 +271,6 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
 		from := h.report.FromFormat
 		h.report = &MigrationReport{FromFormat: from}
-		h.blocked = nil
 		h.dryErr = err.Error()
 		h.mu.Unlock()
 		h.servePageStatus(w, r, http.StatusConflict)
@@ -284,7 +279,6 @@ func (h *MigrationHandler) serveRun(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.current = true
 	h.report = &MigrationReport{FromFormat: rep.FromFormat, AlreadyCurrent: true, Snapshot: rep.Snapshot}
-	h.blocked = nil
 	h.dryErr = ""
 	h.mu.Unlock()
 	if h.onDone != nil {

@@ -53,8 +53,11 @@ type Template struct {
 	LegacyStatusLine *ShowStatusBar `yaml:"status_line,omitempty" json:"-"`
 	// Notices exists only to reject the removed key with a hint. noticesSet
 	// also catches a key without a value, which decodes as nil.
-	Notices    any `yaml:"notices,omitempty" json:"-"`
-	noticesSet bool
+	Notices           any `yaml:"notices,omitempty" json:"-"`
+	noticesSet        bool
+	legacyVariantsSet bool
+	legacyGridSet     bool
+	actionsSet        bool
 	// Overflow is the default of a text page: strip, wrap or scroll. A cell
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
@@ -646,10 +649,72 @@ func Parse(r io.Reader) (*Template, error) {
 		return nil, err
 	}
 	t.noticesSet = yamlHasKey(raw, "notices")
+	t.legacyVariantsSet = yamlHasKey(raw, "variants")
+	t.legacyGridSet = yamlHasKey(raw, "grid")
+	t.actionsSet = yamlHasKey(raw, "actions")
+	if err := legacyLayoutError(raw); err != nil {
+		return nil, err
+	}
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
 	return &t, nil
+}
+
+// legacyLayoutError catches removed layout keys with an empty value too. A
+// key without a value decodes to nil, so the typed fields alone miss it.
+func legacyLayoutError(data []byte) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	var layout *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "layout" {
+			layout = root.Content[i+1]
+			break
+		}
+	}
+	if layout == nil {
+		return nil
+	}
+	var walk func(*yaml.Node, string) error
+	walk = func(node *yaml.Node, where string) error {
+		if node == nil {
+			return nil
+		}
+		if node.Kind == yaml.AliasNode {
+			node = node.Alias
+		}
+		if node.Kind != yaml.MappingNode {
+			return nil
+		}
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i].Value, node.Content[i+1]
+			switch key {
+			case "action":
+				return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
+			case "ratio", "first", "second":
+				return fmt.Errorf("%s: ratio, first and second were replaced by children and weight (ADR 0262)", where)
+			case "args":
+				continue
+			case "children":
+				if value.Kind == yaml.SequenceNode {
+					for j, child := range value.Content {
+						if err := walk(child, fmt.Sprintf("%s.children[%d]", where, j)); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}
+	return walk(layout, "layout")
 }
 
 // yamlHasKey reports whether the top-level mapping carries key, also when its
@@ -687,10 +752,10 @@ func PagePath(dir, name string) (string, error) {
 func ValidName(s string) bool { return ident.Valid(s) }
 
 func (t *Template) validate() error {
-	if len(t.Actions) > 0 {
+	if len(t.Actions) > 0 || t.actionsSet {
 		return fmt.Errorf("actions was removed: widget actions are gone (ADR 0224); remove it")
 	}
-	if t.LegacyVariants != nil {
+	if t.LegacyVariants != nil || t.legacyVariantsSet {
 		return fmt.Errorf("variants was removed: each page is one file and one kind (ADR 0262)")
 	}
 	switch t.Kind {
@@ -734,7 +799,7 @@ func (t *Template) validateLayout() error {
 	if t.Overflow != "" {
 		return fmt.Errorf("overflow is for text pages (kind: text); ePaper cannot animate")
 	}
-	if t.LegacyGrid != nil {
+	if t.LegacyGrid != nil || t.legacyGridSet {
 		return fmt.Errorf("grid was removed: image pages use layout with splits (ADR 0261); run paperboy migrate -instance <dir>")
 	}
 	if len(t.Cells) > 0 {
@@ -849,7 +914,7 @@ func (t *Template) validateText() error {
 	if t.Layout != nil {
 		return fmt.Errorf("layout is for image pages (kind: image); a text page uses cells")
 	}
-	if t.LegacyGrid != nil {
+	if t.LegacyGrid != nil || t.legacyGridSet {
 		return fmt.Errorf("a text page has no grid: the character grid is the display's; use cells (ADR 0118)")
 	}
 	switch t.Overflow {

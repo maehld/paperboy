@@ -37,13 +37,15 @@ type displayFile struct {
 	Charset          string          `yaml:"charset" json:"charset,omitempty"`
 	MinRefresh       Duration        `yaml:"min_refresh" json:"min_refresh,omitempty"`
 	Power            string          `yaml:"power" json:"power,omitempty"`
-	Rotation         int             `yaml:"rotation" json:"rotation,omitempty"`               // page → panel, ADR 0102
-	Scroll           *displayScroll  `yaml:"scroll,omitempty" json:"scroll,omitempty"`         // text displays, ADR 0118
-	LegacyGrid       *[2]int         `yaml:"grid,omitempty" json:"-"`                          // removed by ADR 0261, rejected with a hint
+	Rotation         int             `yaml:"rotation" json:"rotation,omitempty"`       // page → panel, ADR 0102
+	Scroll           *displayScroll  `yaml:"scroll,omitempty" json:"scroll,omitempty"` // text displays, ADR 0118
+	LegacyGrid       *[2]int         `yaml:"grid,omitempty" json:"-"`                  // removed by ADR 0261, rejected with a hint
+	legacyGridSet    bool            `yaml:"-" json:"-"`
 	StatusBar        *page.StatusBar `yaml:"status_bar,omitempty" json:"status_bar,omitempty"` // bar of every page, ADR 0195
 	LegacyHeader     *page.StatusBar `yaml:"header,omitempty" json:"-"`                        // old key, ADR 0195
 	LegacyStatusLine *page.StatusBar `yaml:"status_line,omitempty" json:"-"`                   // old key, ADR 0195
 	WidthMM          *int            `yaml:"width_mm,omitempty" json:"width_mm,omitempty"`     // removed by ADR 0050, rejected with a hint
+	legacyWidthMMSet bool            `yaml:"-" json:"-"`
 }
 
 // Limits of text_scale (ADR 0208). One is 16 logical pixels; the range
@@ -78,6 +80,8 @@ func parseDisplayFile(data []byte) (displayFile, error) {
 		}
 		return f, err
 	}
+	f.legacyGridSet = hasKey(data, "grid")
+	f.legacyWidthMMSet = hasKey(data, "width_mm")
 	return f, nil
 }
 
@@ -105,7 +109,7 @@ func (f *displayFile) check(name string) error {
 	if err := f.normalize(name); err != nil {
 		return err
 	}
-	if f.WidthMM != nil {
+	if f.WidthMM != nil || f.legacyWidthMMSet {
 		return fmt.Errorf("display type %s: width_mm was replaced by ppi (ADR 0050): replace it with ppi = pixels × 25.4 / mm of the same side", name)
 	}
 	if f.GrayLevels != 0 && f.GrayLevels != 1 && f.GrayLevels != 4 && f.GrayLevels != 16 {
@@ -122,7 +126,7 @@ func (f *displayFile) check(name string) error {
 			return fmt.Errorf("display type %s: scroll.step must not be negative", name)
 		}
 	}
-	if f.LegacyGrid != nil {
+	if f.LegacyGrid != nil || f.legacyGridSet {
 		return fmt.Errorf("display type %s: grid was removed: image pages use split layouts (ADR 0261)", name)
 	}
 	if f.Kind == kindText {

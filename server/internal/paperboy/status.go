@@ -178,7 +178,7 @@ func selectedDeviceIDs(t *page.Template, line *page.StatusBar) []string {
 
 // selectedDeviceIDsFor is selectedDeviceIDs for one widget preview.
 func selectedDeviceIDsFor(pluginName, widget string, args map[string]any) []string {
-	t := &page.Template{Cells: []page.Cell{{Widget: pluginName + "/" + widget, Args: args}}}
+	t := &page.Template{Kind: page.KindText, Cells: []page.Cell{{Widget: pluginName + "/" + widget, Args: args}}}
 	return selectedDeviceIDs(t, nil)
 }
 

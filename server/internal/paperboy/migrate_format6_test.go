@@ -228,3 +228,44 @@ func TestMigrateFormat6KeepsManifestPermissions(t *testing.T) {
 		t.Fatalf("manifest mode = %o, want 600", got)
 	}
 }
+
+func TestVariantPageNameFitsLimit(t *testing.T) {
+	used := map[string]bool{}
+	name := strings.Repeat("a", 40)
+	label := strings.Repeat("b", 40)
+	first := variantPageName(used, name, label)
+	if len(first) > 40 || !page.ValidName(first) {
+		t.Fatalf("long variant name %q (%d)", first, len(first))
+	}
+	second := variantPageName(used, name, label)
+	if second == first || len(second) > 40 || !page.ValidName(second) {
+		t.Fatalf("long variant collision %q (%d)", second, len(second))
+	}
+}
+
+func TestMigrateFormat6RenamesUnchangedVariant(t *testing.T) {
+	dir := writeFormat5Instance(t)
+	l := layoutOf(dir)
+	writePageFile(t, filepath.Join(l.Pages, "ohne.yaml"), `kind: text
+variants: {lcd: lcd}
+cells:
+  - { at: [0, 0], span: [20, 1], text: top }
+`)
+	writePageFile(t, filepath.Join(l.Pages, "ohne.lcd.yaml"), `kind: text
+cells:
+  - { at: [0, 0], span: [20, 1], text: lcd }
+`)
+	if _, err := Migrate(MigrationOptions{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	got := readFormat5Text(t, filepath.Join(l.Pages, "ohne-lcd.yaml"))
+	if !strings.Contains(got, "text: lcd") {
+		t.Fatalf("renamed text variant lost its content:\n%s", got)
+	}
+	if _, err := page.Parse(strings.NewReader(got)); err != nil {
+		t.Fatalf("renamed text variant does not parse: %v\n%s", err, got)
+	}
+	if _, err := os.Stat(filepath.Join(l.Pages, "ohne.lcd.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("old text variant still exists: %v", err)
+	}
+}

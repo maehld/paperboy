@@ -468,6 +468,15 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(window.document.querySelectorAll("#board .cell.pane").length === 2, "a center drop split the pane");
     const names2 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
     check(names2[0] === "demo/clock" && names2[1] === "demo/clock", "a center drop did not replace the pane widget: " + names2.join(","));
+    // A drop outside the board after leaving the board must not use the old target.
+    const chart2 = entry(window, "chart");
+    chart2.dispatchEvent(pointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(pointer(window, "pointermove", 200, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 1200, 100));
+    window.dispatchEvent(pointer(window, "pointerup", 1200, 100));
+    mockBoard(window);
+    const names3 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names3.join(",") === "demo/clock,demo/clock", "a drop outside the board changed the layout: " + names3.join(","));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -653,10 +662,13 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       !!card.querySelector('.tree-node[data-path="[1]"] use[href="#i-size"]'),
       "the layout tree does not show fill, aspect and size icons");
     const chartNode = nodes.find((n) => n.textContent.includes("demo/chart"));
+    chartNode.focus();
     chartNode.click();
     card = window.document.getElementById("layout-card");
     check(!!card.querySelector('.tree-node.selected[data-path="[0,1]"]'),
       "clicking a tree pane does not select it");
+    check(!!window.document.activeElement && window.document.activeElement.dataset.path === "[0,1]",
+      "selecting a tree node lost the keyboard focus");
     check(!window.document.querySelector("#board .split-selection"),
       "a selected pane still shows a split outline");
     check(!!card.querySelector('#layout-card input[aria-label="Weight 2"]') && !card.querySelector("[data-split]"),
@@ -694,9 +706,13 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     cellsToggle.click();
     check(cellsToggle.getAttribute("aria-pressed") === "false" && window.document.getElementById("board").classList.contains("hide-cells"),
       "the Cells toggle did not hide the board overlay");
+    check(window.document.getElementById("board-note").textContent.includes("overlay hidden"),
+      "the board note did not name the hidden overlay");
     cellsToggle.click();
     check(cellsToggle.getAttribute("aria-pressed") === "true" && !window.document.getElementById("board").classList.contains("hide-cells"),
       "the Cells toggle did not show the board overlay again");
+    check(!window.document.getElementById("board-note").textContent.includes("overlay hidden"),
+      "the board note kept the hidden overlay text");
     window.document.querySelector('#layout-card [data-action="split-row"]').click();
     mockBoard(window);
     window.document.querySelector('#layout-card [data-action="split-row"]').click();

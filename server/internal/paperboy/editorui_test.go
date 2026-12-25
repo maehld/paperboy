@@ -259,6 +259,13 @@ func TestEditorPage(t *testing.T) {
 		t.Fatalf("new text page:\n%s", body)
 	}
 
+	// A display type of the other kind falls back to one that fits the page.
+	rec = request(t, s, http.MethodGet, "/ui/pages/solar?display=lcd", nil, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"display":"small"`) ||
+		strings.Contains(rec.Body.String(), `data-display="lcd"`) {
+		t.Fatalf("wrong display kind for an image page: %d %s", rec.Code, rec.Body)
+	}
+
 	// Without a display type the preview is one the file can render; a text
 	// page opens for the text type.
 	writePage(t, s, "clock", "", textVariant)

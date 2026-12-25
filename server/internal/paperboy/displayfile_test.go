@@ -155,6 +155,20 @@ func TestDisplayFileValidation(t *testing.T) {
 	if err := wide.check("wide"); err == nil || !strings.Contains(err.Error(), "grid was removed") {
 		t.Fatalf("legacy grid: %v", err)
 	}
+	emptyGrid, err := parseDisplayFile([]byte("kind: image\nsize: [800, 480]\nppi: 125\ngrid:\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := emptyGrid.check("empty"); err == nil || !strings.Contains(err.Error(), "grid was removed") {
+		t.Fatalf("empty legacy grid: %v", err)
+	}
+	emptyWidth, err := parseDisplayFile([]byte("kind: image\nsize: [800, 480]\nppi: 125\nwidth_mm:\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := emptyWidth.check("empty"); err == nil || !strings.Contains(err.Error(), "width_mm was replaced by ppi") {
+		t.Fatalf("empty legacy width_mm: %v", err)
+	}
 	text := displayFile{Kind: kindText, Size: [2]int{20, 4}}
 	tp := text.profile()
 	if err := validateProfile("lcd", &tp); err != nil || tp.Charset != "utf8" {

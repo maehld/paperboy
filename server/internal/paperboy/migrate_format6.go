@@ -89,22 +89,26 @@ func legacyPageParts(file string) (name, label string, variant, ok bool) {
 }
 
 func variantPageName(used map[string]bool, name, label string) string {
+	const maxLen = 40
 	base := name + "-" + label
-	if len(base) > 40 {
-		keep := 40 - 1 - len(label)
-		if keep < 1 {
-			keep = 1
+	if len(base) > maxLen {
+		available := maxLen - 1 // the dash
+		keepLabel := len(label)
+		if keepLabel > available-1 {
+			keepLabel = available - 1
 		}
-		if len(name) > keep {
-			base = name[:keep] + "-" + label
+		keepName := available - keepLabel
+		if keepName > len(name) {
+			keepName = len(name)
 		}
+		base = name[:keepName] + "-" + label[:keepLabel]
 	}
 	candidate := base
 	for n := 2; used[candidate]; n++ {
 		suffix := fmt.Sprintf("-%d", n)
 		trimmed := base
-		if len(trimmed)+len(suffix) > 40 {
-			trimmed = trimmed[:40-len(suffix)]
+		if len(trimmed)+len(suffix) > maxLen {
+			trimmed = trimmed[:maxLen-len(suffix)]
 		}
 		candidate = trimmed + suffix
 	}
@@ -170,11 +174,12 @@ func (c *format6Conversion) addPages(dir string) error {
 			}
 			oldKey := filepath.ToSlash(filepath.Join(pagesDirName, it.entry.Name()))
 			newKey := filepath.ToSlash(filepath.Join(pagesDirName, target))
-			if isVariant && newKey != oldKey {
+			rename := isVariant && newKey != oldKey
+			if rename {
 				c.Deletes = append(c.Deletes, oldKey)
 				c.Variants++
 			}
-			if !changed {
+			if !changed && !rename {
 				continue
 			}
 			c.Files[newKey] = out

@@ -594,8 +594,23 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 	if open != nil && open.Kind != "" {
 		kind = open.Kind
 	}
+	if open != nil && open.Kind != "" && p.text() != (kind == page.KindText) {
+		fallback, why := filePreview(*open, cfg.Profiles)
+		if fallback == "" {
+			v.Error = why
+			renderEditorPage(w, v, http.StatusBadRequest)
+			return
+		}
+		display = fallback
+		p = cfg.Profiles[display]
+	}
 	if kind == page.KindText && !p.text() {
 		v.Error = fmt.Sprintf("a text page needs a text display type; %s is an image display", display)
+		renderEditorPage(w, v, http.StatusBadRequest)
+		return
+	}
+	if kind == page.KindImage && p.text() {
+		v.Error = fmt.Sprintf("an image page needs an image display type; %s is a text display", display)
 		renderEditorPage(w, v, http.StatusBadRequest)
 		return
 	}

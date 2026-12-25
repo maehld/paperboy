@@ -184,6 +184,9 @@ func TestSelectedDeviceIDsAndScope(t *testing.T) {
 	if !deviceScoped(empty, nil) {
 		t.Error("an empty device means the current device")
 	}
+	if got := selectedDeviceIDsFor("paperboy", "battery", map[string]any{"device": "kueche"}); len(got) != 1 || got[0] != "kueche" {
+		t.Errorf("widget preview selected ids: %v", got)
+	}
 	ownReading := statusLayoutPage(&page.LayoutNode{Widget: "paperboy/reading"})
 	if !deviceScoped(ownReading, nil) {
 		t.Error("a reading of the page's own device is device-scoped")

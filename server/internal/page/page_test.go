@@ -63,6 +63,11 @@ func TestParseValidatesLayout(t *testing.T) {
 		"args on split":  "kind: image\nlayout: {split: row, args: {x: 1}, children: [{widget: a/b}, {widget: a/c}]}\n",
 		"text layout":    "kind: text\nlayout: {widget: a/b}\n",
 		"variants":       "kind: image\nvariants: {sticky: s}\nlayout: {widget: a/b}\n",
+		"empty variants": "kind: image\nvariants:\nlayout: {widget: a/b}\n",
+		"empty grid":     "kind: image\ngrid:\nlayout: {widget: a/b}\n",
+		"empty actions":  leafPage + "actions:\n",
+		"empty ratio":    "kind: image\nlayout: {split: row, ratio:, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"empty action":   "kind: image\nlayout: {widget: a/b, action:}\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
