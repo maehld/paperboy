@@ -893,6 +893,13 @@ func TestDescribeAndMaxAge(t *testing.T) {
 		if w.MinWidth <= 0 || w.MinHeight <= 0 {
 			t.Errorf("%s minimum = %dx%d", w.Widget, w.MinWidth, w.MinHeight)
 		}
+		if w.Widget == "radar" {
+			arg, ok := w.Args["scale"]
+			if !ok || arg.Type != "string" || arg.Default != "inline" ||
+				!arg.Allows("inline") || !arg.Allows("left") || !arg.Allows("right") {
+				t.Errorf("radar scale arg = %+v", arg)
+			}
+		}
 	}
 	if !found["overhead"] || !found["radar"] {
 		t.Errorf("widgets = %+v", found)

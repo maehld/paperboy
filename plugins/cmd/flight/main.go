@@ -662,6 +662,7 @@ func (f *flight) Describe() plugin.Description {
 			{
 				Widget: "radar", Title: "Aircraft radar", Kinds: imageKinds,
 				MinWidth: 120, MinHeight: 120,
+				Args: radarArgs,
 			},
 		},
 	}
