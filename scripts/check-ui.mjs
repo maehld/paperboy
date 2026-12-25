@@ -414,6 +414,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(!!splitColumnBtn && splitColumnBtn.title === "Split column (stacked)" && !!splitColumnBtn.querySelector("svg use"),
       "the layout card offers no icon-only Split column button");
     check(!window.document.querySelector("#inspector [data-action]"), "the widget card still holds the split actions");
+    check(!window.document.getElementById("layout-card").textContent.includes("One pane fills the page"),
+      "the single-pane layout card still shows the explanatory hint");
     splitBtn.click();
     mockBoard(window);
     check(window.document.querySelectorAll("#board .cell.pane").length === 2, "Split row did not create two panes");
