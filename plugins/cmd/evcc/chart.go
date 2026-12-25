@@ -161,20 +161,7 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	base := e.req.TextPx(w)
 	head := min(base*0.9, float64(b.Dy())*0.17)
-	title := heading + " · " + suffix
-	total := 0.0
-	for _, bar := range bars {
-		total += bar.value
-	}
-	totalText := e.kwh(total)
-	totalW := render.Measure(totalText, head, true)
-	render.Text(img, title, b.Min.X, b.Min.Y+int(head), render.Style{Size: head, Bold: true, Shrink: true},
-		b.Dx()-totalW-max(w.Layout.PaddingPx, 4), color.Black, render.Left)
-	render.Text(img, totalText, b.Max.X, b.Min.Y+int(head), render.Style{Size: head, Bold: true, Shrink: true},
-		totalW+int(base), color.Black, render.Right)
-
-	labelSize := max(min(head*0.62, float64(b.Dy())*0.11), render.MinSize)
-	xH := int(labelSize * 1.7)
+	maxLabel := max(min(head*0.62, float64(b.Dy())*0.11), render.MinSize)
 	// The axis labels stand to the right of the plot, like evcc's.
 	maxValue := 0.0
 	for _, bar := range bars {
@@ -182,52 +169,125 @@ func (e *evcc) chartWidget(w plugin.WidgetRequest, img *image.Paletted) error {
 	}
 	step := niceStep(maxValue / 3)
 	top := math.Ceil(maxValue/step) * step
-	axisW := 0
-	if top > 0 {
-		axisW = render.Measure(e.kwh(top), labelSize, false) + max(w.Layout.PaddingPx, 4)
+	minW := scaledLength(base, chartPlotWidthShare)
+	minH := scaledLength(base, chartPlotHeightShare)
+
+	// Optional chrome drops before the chart rejects the cell: first the
+	// heading and total, then the axis labels, ticks and grid lines, then the
+	// bar labels. The plot keeps its readable minimum at every stage.
+	type chartPlan struct {
+		title, axis, labels bool
+		head, labelSize     float64
+		left, right         int
+		plotTop, bottom     int
 	}
-	left, right := b.Min.X, b.Max.X-axisW
-	plotTop, bottom := b.Min.Y+int(head*1.9), b.Max.Y-xH
-	if right-left < scaledLength(base, chartPlotWidthShare) || bottom-plotTop < scaledLength(base, chartPlotHeightShare) {
-		return nil
+	fit := func(p chartPlan) (chartPlan, bool) {
+		p.head = head
+		topOffset := 0
+		if p.title {
+			topOffset = int(head * 1.9)
+		}
+		xH := 0
+		if p.labels {
+			xH = int(p.labelSize * 1.7)
+		}
+		axisW := 0
+		if p.axis && top > 0 {
+			axisW = render.Measure(e.kwh(top), p.labelSize, false) + max(w.Layout.PaddingPx, 4)
+		}
+		p.left = b.Min.X
+		p.right = b.Max.X - axisW
+		p.plotTop = b.Min.Y + topOffset
+		p.bottom = b.Max.Y - xH
+		return p, p.right-p.left >= minW && p.bottom-p.plotTop >= minH
+	}
+	var plan chartPlan
+	found := false
+	for _, shape := range []struct{ title, axis, labels bool }{
+		{true, true, true},
+		{false, true, true},
+		{false, false, true},
+		{false, false, false},
+	} {
+		if !shape.labels {
+			if p, ok := fit(chartPlan{title: shape.title, axis: shape.axis, labelSize: render.MinSize}); ok {
+				plan, found = p, true
+				break
+			}
+			continue
+		}
+		for n := 0; ; n++ {
+			size := max(maxLabel-float64(n), render.MinSize)
+			if p, ok := fit(chartPlan{title: shape.title, axis: shape.axis, labels: true, labelSize: size}); ok {
+				plan, found = p, true
+				break
+			}
+			if size <= render.MinSize {
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	if !found {
+		return plugin.TooSmall(w)
+	}
+
+	if plan.title {
+		title := heading + " · " + suffix
+		total := 0.0
+		for _, bar := range bars {
+			total += bar.value
+		}
+		totalText := e.kwh(total)
+		totalW := render.Measure(totalText, plan.head, true)
+		render.Text(img, title, b.Min.X, b.Min.Y+int(plan.head), render.Style{Size: plan.head, Bold: true, Shrink: true},
+			b.Dx()-totalW-max(w.Layout.PaddingPx, 4), color.Black, render.Left)
+		render.Text(img, totalText, b.Max.X, b.Min.Y+int(plan.head), render.Style{Size: plan.head, Bold: true, Shrink: true},
+			totalW+int(base), color.Black, render.Right)
 	}
 
 	// Grid lines and their values.
-	if top > 0 {
+	if plan.axis && top > 0 {
 		for v := 0.0; v <= top+step/2; v += step {
-			y := bottom - int(v/top*float64(bottom-plotTop))
+			y := plan.bottom - int(v/top*float64(plan.bottom-plan.plotTop))
 			if v == 0 {
-				render.HLine(img, left, y, right, max(w.Layout.RulePx, 1))
+				render.HLine(img, plan.left, y, plan.right, max(w.Layout.RulePx, 1))
 			} else {
-				render.HLine(img, left, y, right, 1)
+				render.HLine(img, plan.left, y, plan.right, 1)
 			}
-			render.Text(img, e.tick(v, step), right+max(w.Layout.PaddingPx, 4), y+int(labelSize*0.35),
-				render.Style{Size: labelSize}, axisW, color.Black, render.Left)
+			baseline := y + int(plan.labelSize*0.35)
+			if baseline-int(plan.labelSize*0.95) < b.Min.Y {
+				baseline = b.Min.Y + int(plan.labelSize*0.95)
+			}
+			render.Text(img, e.tick(v, step), plan.right+max(w.Layout.PaddingPx, 4), baseline,
+				render.Style{Size: plan.labelSize}, b.Max.X-plan.right, color.Black, render.Left)
 		}
 	}
-	render.HLine(img, left, bottom, right, max(w.Layout.RulePx, 1))
+	render.HLine(img, plan.left, plan.bottom, plan.right, max(w.Layout.RulePx, 1))
 
 	// Bars and their labels: a label that would touch the one before it is
 	// left out, so the month names of a narrow chart become every other one.
-	slot := float64(right-left) / float64(len(bars))
+	slot := float64(plan.right-plan.left) / float64(len(bars))
 	barW := max(int(slot*0.62), 2)
 	lastLabel := math.Inf(-1)
 	for i, bar := range bars {
-		x := left + int(float64(i)*slot) + (int(slot)-barW)/2
+		x := plan.left + int(float64(i)*slot) + (int(slot)-barW)/2
 		if top > 0 && bar.value > 0 {
-			h := int(bar.value / top * float64(bottom-plotTop))
-			render.Fill(img, image.Rect(x, bottom-h, x+barW, bottom), "solid")
+			h := int(bar.value / top * float64(plan.bottom-plan.plotTop))
+			render.Fill(img, image.Rect(x, plan.bottom-h, x+barW, plan.bottom), "solid")
 		}
-		if bar.label == "" {
+		if !plan.labels || bar.label == "" {
 			continue
 		}
-		labelW := float64(render.Measure(bar.label, labelSize, false))
-		center := left + int(float64(i)*slot+slot/2)
-		if float64(center)-labelW/2 < lastLabel+labelSize {
+		labelW := float64(render.Measure(bar.label, plan.labelSize, false))
+		center := plan.left + int(float64(i)*slot+slot/2)
+		if float64(center)-labelW/2 < lastLabel+plan.labelSize {
 			continue
 		}
-		render.Text(img, bar.label, center, bottom+xH-int(labelSize*0.5),
-			render.Style{Size: labelSize}, int(slot), color.Black, render.Center)
+		render.Text(img, bar.label, center, plan.bottom+int(plan.labelSize*1.7)-int(plan.labelSize*0.5),
+			render.Style{Size: plan.labelSize}, int(slot), color.Black, render.Center)
 		lastLabel = float64(center) + labelW/2
 	}
 	return nil
