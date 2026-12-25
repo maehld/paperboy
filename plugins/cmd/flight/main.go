@@ -73,6 +73,7 @@ var configKeys = map[string]plugin.Arg{
 	"lon":         {Type: "float", Required: true, Description: "longitude of the centre, e.g. 13.40"},
 	"radius":      {Type: "float", Default: defaultRadius, Description: "search radius in km, at most 463"},
 	"rings":       {Type: "int", Default: defaultRings, Description: "number of radar rings including the outer ring, 1 to 10"},
+	"locations":   {Type: "list", Description: "places to mark on the radar, as {label, lat, lon} entries"},
 	"refresh":     {Type: "duration", Default: "10m", Description: "how often aircraft are fetched, at least 2m"},
 	"base":        {Type: "string", Default: defaultBase, Description: "adsb.fi API base URL"},
 	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it turns stale; default 3 x refresh"},
@@ -103,6 +104,7 @@ type flight struct {
 	lon        float64
 	radius     float64
 	rings      int
+	locations  []place
 	refresh    time.Duration
 	staleAfter time.Duration
 	base       string
@@ -128,6 +130,14 @@ var (
 
 // stderr receives the log lines; tests replace it to inspect them.
 var stderr io.Writer = os.Stderr
+
+// place is one configured location on the radar.
+type place struct {
+	Label      string
+	Lat, Lon   float64
+	DistKm     float64
+	BearingDeg float64
+}
 
 // aircraft is one aircraft in the configured radius with values prepared for
 // drawing and for the values of text pages.
@@ -405,6 +415,70 @@ func integer(cfg plugin.Values, name string) (int, bool, error) {
 	return 0, true, fmt.Errorf("%s must be an integer", name)
 }
 
+func locationCoordinate(m map[string]any, key, path string) (float64, error) {
+	v, ok := m[key]
+	if !ok {
+		return 0, fmt.Errorf("%s: %s is required", path, key)
+	}
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case int:
+		n = float64(x)
+	default:
+		return 0, fmt.Errorf("%s: %s must be a number", path, key)
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%s: %s must be a finite number", path, key)
+	}
+	return n, nil
+}
+
+func parseLocations(raw any) ([]place, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, errors.New("locations: expected a list of {label, lat, lon} entries")
+	}
+	out := make([]place, 0, len(list))
+	for i, item := range list {
+		path := fmt.Sprintf("locations[%d]", i)
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: expected a {label, lat, lon} entry", path)
+		}
+		for k := range m {
+			if k != "label" && k != "lat" && k != "lon" {
+				return nil, fmt.Errorf("%s: unknown key %q", path, k)
+			}
+		}
+		label, _ := m["label"].(string)
+		label = strings.TrimSpace(label)
+		if label == "" {
+			return nil, fmt.Errorf("%s: label is required", path)
+		}
+		lat, err := locationCoordinate(m, "lat", path)
+		if err != nil {
+			return nil, err
+		}
+		lon, err := locationCoordinate(m, "lon", path)
+		if err != nil {
+			return nil, err
+		}
+		if lat < -90 || lat > 90 {
+			return nil, fmt.Errorf("%s: lat must be within -90..90", path)
+		}
+		if lon < -180 || lon > 180 {
+			return nil, fmt.Errorf("%s: lon must be within -180..180", path)
+		}
+		out = append(out, place{Label: label, Lat: lat, Lon: lon})
+	}
+	return out, nil
+}
+
 func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("flight needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
@@ -434,6 +508,20 @@ func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 		return fmt.Errorf("radius must be within 0..%g km", maxRadiusKM)
 	}
 	f.radius = radius
+	locations, err := parseLocations(cfg["locations"])
+	if err != nil {
+		return err
+	}
+	kept := make([]place, 0, len(locations))
+	for _, loc := range locations {
+		dist, bearing := distanceBearing(lat, lon, loc.Lat, loc.Lon)
+		if dist > radius {
+			continue
+		}
+		loc.DistKm, loc.BearingDeg = dist, bearing
+		kept = append(kept, loc)
+	}
+	f.locations = kept
 	rings := defaultRings
 	if v, ok, err := integer(cfg, "rings"); err != nil {
 		return err

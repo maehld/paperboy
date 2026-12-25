@@ -213,6 +213,91 @@ func TestConfigure(t *testing.T) {
 	}
 }
 
+func TestConfigureLocations(t *testing.T) {
+	f := &flight{}
+	cfg := plugin.Values{
+		"lat": 52.52, "lon": 13.405, "radius": 25.0,
+		"locations": []any{
+			map[string]any{"label": " Berlin ", "lat": 52.5219, "lon": 13.4132},
+			map[string]any{"label": "Far away", "lat": 53.0, "lon": 13.405},
+		},
+	}
+	if err := f.Configure(cfg, testRequest("de")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.locations) != 1 {
+		t.Fatalf("locations = %+v, want only the one inside the radius", f.locations)
+	}
+	loc := f.locations[0]
+	if loc.Label != "Berlin" || loc.DistKm <= 0 || loc.BearingDeg <= 0 {
+		t.Errorf("location = %+v", loc)
+	}
+
+	bad := map[string]plugin.Values{
+		"not list":    {"lat": 52.5, "lon": 13.4, "locations": "Berlin"},
+		"entry type":  {"lat": 52.5, "lon": 13.4, "locations": []any{42}},
+		"unknown key": {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lat": 52.5, "lon": 13.4, "typo": true}}},
+		"no label":    {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"lat": 52.5, "lon": 13.4}}},
+		"label type":  {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": 3, "lat": 52.5, "lon": 13.4}}},
+		"no lat":      {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lon": 13.4}}},
+		"lat type":    {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lat": "52", "lon": 13.4}}},
+		"lat range":   {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lat": 91.0, "lon": 13.4}}},
+		"lon range":   {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lat": 52.5, "lon": -181.0}}},
+		"nan":         {"lat": 52.5, "lon": 13.4, "locations": []any{map[string]any{"label": "X", "lat": math.NaN(), "lon": 13.4}}},
+	}
+	for name, cfg := range bad {
+		if err := (&flight{}).Configure(cfg, testRequest("de")); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestDrawLocations(t *testing.T) {
+	img := render.NewCanvas(240, 240, 4)
+	b := img.Rect.Inset(5)
+	places := []place{
+		{Label: "BER", DistKm: 6, BearingDeg: 45},
+		{Label: "Potsdam", DistKm: 12, BearingDeg: 225},
+	}
+	added := drawLocations(img, b, b, 120, 120, 100, 25, places, 8, 2, design.Muted(img), inkIndex(img, design.Muted(img)), nil)
+	if drawnPixels(img) == 0 {
+		t.Fatal("locations drew no ink")
+	}
+	if len(added) < len(places)*2 {
+		t.Fatalf("obstacles = %d, want dots and labels", len(added))
+	}
+	for i, a := range added {
+		if !a.In(b) {
+			t.Errorf("obstacle %d at %v leaves the cell", i, a)
+		}
+		for j := i + 1; j < len(added); j++ {
+			if a.Overlaps(added[j]) {
+				t.Errorf("location obstacles %d and %d overlap: %v, %v", i, j, a, added[j])
+			}
+		}
+	}
+}
+
+func TestRenderRadarWithLocations(t *testing.T) {
+	req := testRequest("de")
+	w := testWidget("radar", 240, 240)
+	base := testFlight()
+	base.locations = nil
+	imgBase, err := renderFlight(t, base, req, w, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withPlaces := testFlight()
+	withPlaces.locations = []place{{Label: "BER", DistKm: 6, BearingDeg: 45}}
+	img, err := renderFlight(t, withPlaces, req, w, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drawnPixels(img) <= drawnPixels(imgBase) {
+		t.Error("radar with a location drew no extra ink")
+	}
+}
+
 func TestPrepareReportsStaleData(t *testing.T) {
 	f := testFlight()
 	f.loadErr = errors.New("adsb.fi down")
@@ -653,7 +738,7 @@ func TestRenderRadarScaleOptions(t *testing.T) {
 func TestRadarRingLabels(t *testing.T) {
 	img := render.NewCanvas(240, 240, 4)
 	b := img.Rect.Inset(5)
-	labels := drawRingLabels(img, b, 120, 120, 100, 25, 3, 8, "de", design.Muted(img), nil, nil)
+	labels := drawRingLabels(img, b, 120, 120, 100, 25, 3, 8, "de", design.Muted(img), nil)
 	if len(labels) != 3 {
 		t.Fatalf("ring labels = %d, want 3", len(labels))
 	}
@@ -680,7 +765,7 @@ func TestAircraftLabelLeaderAndDistance(t *testing.T) {
 		a: aircraft{Callsign: "DLH123"}, px: 120, py: 120, length: 20,
 		bold: true, ink: color.Black, index: inkIndex(img, color.Black),
 	}
-	labels := placeAircraftLabels(b, 120, 120, 100, []radarPlane{plane}, size, nil, nil)
+	labels := placeAircraftLabels(b, 120, 120, 100, []radarPlane{plane}, size, nil)
 	if len(labels) != 1 {
 		t.Fatalf("labels = %d, want 1", len(labels))
 	}
@@ -709,7 +794,7 @@ func TestAircraftLabelsSkipOverlaps(t *testing.T) {
 			bold: i == 0, ink: color.Black, index: 0,
 		}
 	}
-	labels := placeAircraftLabels(b, 120, 120, 100, planes, size, nil, nil)
+	labels := placeAircraftLabels(b, 120, 120, 100, planes, size, nil)
 	if len(labels) == 0 {
 		t.Fatal("no labels placed")
 	}
@@ -752,7 +837,7 @@ func TestAircraftLabelsStayInSector(t *testing.T) {
 			a: aircraft{Callsign: "DLH123"}, px: tc.px, py: tc.py, length: 20,
 			bold: true, ink: color.Black, index: 0,
 		}
-		labels := placeAircraftLabels(b, cx, cy, 100, []radarPlane{plane}, size, nil, nil)
+		labels := placeAircraftLabels(b, cx, cy, 100, []radarPlane{plane}, size, nil)
 		if len(labels) != 1 {
 			t.Fatalf("%s: labels = %d, want 1", tc.name, len(labels))
 		}
@@ -775,51 +860,6 @@ func TestAircraftLabelsStayInSector(t *testing.T) {
 		} else if !north {
 			t.Errorf("%s label %v not north of the centre", tc.name, box)
 		}
-	}
-}
-
-func TestRadarTrackLine(t *testing.T) {
-	img := render.NewCanvas(100, 100, 2)
-	bg := img.ColorIndexAt(0, 0)
-	// A heading east draws the trail behind the aircraft to the west.
-	drawTrackLine(img, img.Rect, 50, 50, 40, 50, 50, 90, 10, 1, 0)
-	if img.ColorIndexAt(35, 50) == bg {
-		t.Error("west trail missing behind the eastbound aircraft")
-	}
-	if img.ColorIndexAt(56, 50) != bg {
-		t.Error("trail drawn ahead of the aircraft")
-	}
-	// The line stops at the outer radar circle.
-	out := render.NewCanvas(100, 100, 2)
-	drawTrackLine(out, out.Rect, 50, 50, 40, 20, 50, 90, 10, 1, 0)
-	if out.ColorIndexAt(12, 50) == bg {
-		t.Error("trail missing inside the outer ring")
-	}
-	if out.ColorIndexAt(8, 50) != bg {
-		t.Error("trail left the outer ring")
-	}
-}
-
-func TestRadarDrawsTrackOnlyWithHeading(t *testing.T) {
-	req := testRequest("de")
-	w := testWidget("radar", 240, 240)
-	withTrack := testFlight()
-	withTrack.planes = withTrack.planes[:1]
-	withTrack.planes[0].HasTrack = true
-	withTrack.planes[0].TrackDeg = 90
-	withoutTrack := testFlight()
-	withoutTrack.planes = withoutTrack.planes[:1]
-	withoutTrack.planes[0].HasTrack = false
-	imgTrack, err := renderFlight(t, withTrack, req, w, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	imgPlain, err := renderFlight(t, withoutTrack, req, w, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if drawnPixels(imgTrack) <= drawnPixels(imgPlain) {
-		t.Error("radar without a track heading drew as much as one with it")
 	}
 }
 
