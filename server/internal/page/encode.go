@@ -17,6 +17,12 @@ func Encode(t *Template) ([]byte, error) {
 	c := *t
 	c.Cells = append([]Cell(nil), t.Cells...)
 	c.Layout = t.Layout.Clone()
+	if len(t.Variants) > 0 {
+		c.Variants = make(map[string]*Variant, len(t.Variants))
+		for display, v := range t.Variants {
+			c.Variants[display] = v.clone()
+		}
+	}
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
@@ -32,18 +38,57 @@ func Encode(t *Template) ([]byte, error) {
 		if c.Overflow != "" && c.Overflow != OverflowStrip {
 			add(root, "overflow", str(c.Overflow))
 		}
-		cells := newSeq(false)
-		for _, cell := range c.Cells {
-			cells.Content = append(cells.Content, textCellNode(cell))
+		add(root, "cells", cellsNode(c.Cells))
+	} else {
+		if c.StatusBar != nil && !bool(*c.StatusBar) {
+			add(root, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
 		}
-		add(root, "cells", cells)
-		return marshalNode(root)
+		add(root, "layout", layoutNode(c.Layout))
 	}
-	if c.StatusBar != nil && !bool(*c.StatusBar) {
-		add(root, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	if len(c.Variants) > 0 {
+		add(root, "variants", variantsNode(c.Variants))
 	}
-	add(root, "layout", layoutNode(c.Layout))
 	return marshalNode(root)
+}
+
+// cellsNode writes the boxes of a text page or of a text variant.
+func cellsNode(cells []Cell) *yaml.Node {
+	seq := newSeq(false)
+	for _, cell := range cells {
+		seq.Content = append(seq.Content, textCellNode(cell))
+	}
+	return seq
+}
+
+// variantsNode writes the variants map keyed by display type in sorted order,
+// with the variant fields and no title or kind (ADR 0264).
+func variantsNode(variants map[string]*Variant) *yaml.Node {
+	keys := make([]string, 0, len(variants))
+	for display := range variants {
+		keys = append(keys, display)
+	}
+	sort.Strings(keys)
+	out := newMap()
+	for _, display := range keys {
+		v := variants[display]
+		m := newMap()
+		if s := styleNode(v.Style, false); len(s.Content) > 0 {
+			add(m, "style", s)
+		}
+		if v.StatusBar != nil && !bool(*v.StatusBar) {
+			add(m, "status_bar", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+		}
+		if v.Overflow != "" && v.Overflow != OverflowStrip {
+			add(m, "overflow", str(v.Overflow))
+		}
+		if v.Layout != nil {
+			add(m, "layout", layoutNode(v.Layout))
+		} else {
+			add(m, "cells", cellsNode(v.Cells))
+		}
+		add(out, display, m)
+	}
+	return out
 }
 
 // LayoutNodeYAML returns the YAML node of a layout tree for the migration and

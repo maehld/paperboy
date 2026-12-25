@@ -64,7 +64,7 @@ All content lives in one directory, selected with `-instance <dir>`; the default
 config/paperboy.yaml                       the instance manifest, with format: 6
 config/displays/<name>.yaml                display types
 config/devices/<id>.yaml                   devices
-config/pages/<page>.yaml                   a page for its kind
+config/pages/<page>.yaml                   a page for its kind, with its optional variants (ADR 0264)
 config/plans/<name>.yaml                   plans
 config/plugins/<name>.yaml                 one plugin: version, timeout, env, config
 bin/plugins/<plugin>[-v<version>]          plugin programs, optional
@@ -85,7 +85,7 @@ cache/tmp/                                 download staging, emptied at startup
 
 `config/` is a decision, `state/` is continuity, `bin/` is function and `cache/` is time. The backup is `config/` and `state/`; `cache/` is never backed up. `bin/` is backed up only for hand-built programs and images.
 
-The file name is the stable name. A page file is named by its page name; a device file is named after the device ID. A display type file carries the name that pages and devices refer to. Renaming a file therefore means renaming a reference; the editor names the references and moves the file only ([ADR 0079](../adr/0079-rename-config-items.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)).
+The file name is the stable name. A page file is named by its page name; its variants live in the same file and use the display type name as their key. A device file is named after the device ID. A display type file carries the name that pages and devices refer to. Renaming a file therefore means renaming a reference; the editor names the references and moves the file only ([ADR 0079](../adr/0079-rename-config-items.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md), [0264](../adr/0264-variants-inside-the-page-file.md)).
 
 `bin/` is optional. Paperboy finds a program in `bin/plugins/` first and on `PATH` second. A pin and the highest downloaded version decide between several programs ([ADR 0060](../adr/0060-download-from-releases.md), [0075](../adr/0075-plugin-versions.md)).
 

@@ -197,6 +197,87 @@ func TestSavePage(t *testing.T) {
 	}
 }
 
+// TestSavePageVariantsRule enforces the configured display type rules for
+// inline variants (ADR 0264).
+func TestSavePageVariantsRule(t *testing.T) {
+	s := editorServer(t)
+	s.config().Profiles["wide"] = Profile{Width: 80, Height: 40, PPI: 125, Levels: 4}
+	cfg := s.config()
+	text := "base"
+	small := "small"
+	tmpl := &page.Template{
+		Title:  "Variant",
+		Kind:   page.KindImage,
+		Layout: &page.LayoutNode{Widget: "paperboy/text", Args: map[string]any{"text": text}},
+		Variants: map[string]*page.Variant{
+			"small": {Layout: &page.LayoutNode{Widget: "paperboy/text", Args: map[string]any{"text": small}}},
+		},
+	}
+	if rec := request(t, s, http.MethodPut, "/api/pages/variant", pageSave{Template: tmpl}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save with one variant: %d %s", rec.Code, rec.Body)
+	}
+	resolved, err := s.pages.get(cfg.Pages, "variant", "small")
+	if err != nil || resolved.Layout.Args["text"] != "small" {
+		t.Fatalf("small variant not resolved: %+v %v", resolved, err)
+	}
+	resolved, err = s.pages.get(cfg.Pages, "variant", "wide")
+	if err != nil || resolved.Layout.Args["text"] != "base" {
+		t.Fatalf("wide base not resolved: %+v %v", resolved, err)
+	}
+
+	// Covering every configured image type leaves the base unreachable.
+	tmpl.Variants["wide"] = &page.Variant{Layout: &page.LayoutNode{Widget: "paperboy/text", Args: map[string]any{"text": "wide"}}}
+	if rec := request(t, s, http.MethodPut, "/api/pages/variant", pageSave{Template: tmpl}, nil); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), "at least one display type must use the base layout") {
+		t.Fatalf("all variants: %d %s", rec.Code, rec.Body)
+	}
+
+	// A variant cannot cross the page kind.
+	cross := &page.Template{
+		Title: "Cross", Kind: page.KindImage,
+		Layout:   &page.LayoutNode{Widget: "paperboy/text"},
+		Variants: map[string]*page.Variant{"lcd": {Layout: &page.LayoutNode{Widget: "paperboy/text"}}},
+	}
+	if rec := request(t, s, http.MethodPut, "/api/pages/cross", pageSave{Template: cross}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("image page text variant: %d %s", rec.Code, rec.Body)
+	}
+	textPage := &page.Template{
+		Title: "Text", Kind: page.KindText,
+		Cells:    []page.Cell{{At: [2]int{0, 0}, Span: [2]int{20, 1}, Text: "base"}},
+		Variants: map[string]*page.Variant{"small": {Cells: []page.Cell{{At: [2]int{0, 0}, Span: [2]int{20, 1}, Text: "small"}}}},
+	}
+	if rec := request(t, s, http.MethodPut, "/api/pages/text-variant", pageSave{Template: textPage}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("text page image variant: %d %s", rec.Code, rec.Body)
+	}
+	// A text variant for the only text display type leaves no base.
+	textPage.Variants = map[string]*page.Variant{"lcd": {Cells: []page.Cell{{At: [2]int{0, 0}, Span: [2]int{20, 1}, Text: "lcd"}}}}
+	if rec := request(t, s, http.MethodPut, "/api/pages/text-variant", pageSave{Template: textPage}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("text page all variants: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestDraftPreviewUsesVariant checks the draft preview resolves the variant of
+// the preview display type, like the runtime does (ADR 0264).
+func TestDraftPreviewUsesVariant(t *testing.T) {
+	s := editorServer(t)
+	tmpl := map[string]any{
+		"title": "Preview", "kind": "text",
+		"cells": []any{map[string]any{"at": []int{0, 0}, "span": []int{20, 1}, "text": "BASE"}},
+		"variants": map[string]any{
+			"lcd": map[string]any{
+				"cells": []any{map[string]any{"at": []int{0, 0}, "span": []int{20, 1}, "text": "VARIANT"}},
+			},
+		},
+	}
+	rec := request(t, s, http.MethodPost, "/api/preview/lcd", map[string]any{"template": tmpl}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "VARIANT") || strings.Contains(rec.Body.String(), "BASE") {
+		t.Fatalf("draft preview did not use the lcd variant:\n%s", rec.Body)
+	}
+}
+
 // TestSavePageCreatesAndBacksUp verifies that a new page needs no hash and
 // that only the newest backups survive.
 func TestSavePageCreatesAndBacksUp(t *testing.T) {

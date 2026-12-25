@@ -62,14 +62,183 @@ func TestParseValidatesLayout(t *testing.T) {
 		"both kinds":     "kind: image\nlayout: {split: row, widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
 		"args on split":  "kind: image\nlayout: {split: row, args: {x: 1}, children: [{widget: a/b}, {widget: a/c}]}\n",
 		"text layout":    "kind: text\nlayout: {widget: a/b}\n",
-		"variants":       "kind: image\nvariants: {sticky: s}\nlayout: {widget: a/b}\n",
-		"empty variants": "kind: image\nvariants:\nlayout: {widget: a/b}\n",
 		"empty grid":     "kind: image\ngrid:\nlayout: {widget: a/b}\n",
 		"empty actions":  leafPage + "actions:\n",
 		"empty ratio":    "kind: image\nlayout: {split: row, ratio:, children: [{widget: a/b}, {widget: a/c}]}\n",
 		"empty action":   "kind: image\nlayout: {widget: a/b, action:}\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// TestVariantResolveAndEncode checks inline variants: a variant belongs to one
+// display type, inherits title and kind, and can differ in layout, style and
+// status bar (ADR 0264).
+func TestVariantResolveAndEncode(t *testing.T) {
+	raw := `
+title: Morning
+kind: image
+style: { divider: true }
+layout: { widget: a/base }
+variants:
+  sticky:
+    layout:
+      split: column
+      children:
+        - { widget: a/top }
+        - { widget: a/bottom }
+  e1003:
+    style: { divider: true }
+    layout: { widget: a/small }
+    status_bar: false
+`
+	tmpl, err := Parse(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Resolve("unknown").Layout.Widget != "a/base" {
+		t.Fatalf("unknown type did not keep the base: %+v", tmpl.Resolve("unknown").Layout)
+	}
+	sticky := tmpl.Resolve("sticky")
+	if sticky.Title != "Morning" || sticky.Kind != KindImage || sticky.Layout.Split != SplitColumn {
+		t.Fatalf("sticky variant: %+v", sticky)
+	}
+	e1003 := tmpl.Resolve("e1003")
+	if e1003.Layout.Widget != "a/small" || e1003.ShowStatusBar() {
+		t.Fatalf("e1003 variant: %+v", e1003)
+	}
+	if !e1003.Style.Divider.Enabled() {
+		t.Fatal("e1003 variant lost its own style")
+	}
+	cells := tmpl.AllCells()
+	got := []string{}
+	for _, c := range cells {
+		got = append(got, c.Widget)
+	}
+	want := "a/base,a/small,a/top,a/bottom" // variants sorted: e1003, sticky
+	if strings.Join(got, ",") != want {
+		t.Fatalf("AllCells = %v, want %s", got, want)
+	}
+	data, err := Encode(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, needle := range []string{
+		"variants:\n",
+		"  e1003:\n",
+		"    style:\n      divider: true\n",
+		"    status_bar: false\n",
+		"    layout:\n",
+		"    status_bar: false\n",
+		"  sticky:\n",
+	} {
+		if !strings.Contains(out, needle) {
+			t.Fatalf("missing %q in:\n%s", needle, out)
+		}
+	}
+	back, err := Parse(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("reparse: %v\n%s", err, data)
+	}
+	if !reflect.DeepEqual(tmpl, back) {
+		t.Fatalf("round trip changed the page\nwant %+v\ngot  %+v\nyaml:\n%s", tmpl, back, data)
+	}
+}
+
+// TestVariantTextResolve checks text variants keep the character grid of their
+// own cells and inherit title and kind (ADR 0264).
+// TestVariantJSON checks the editor API shape: a variant carries style, status
+// bar switch, layout or cells, and no title or kind (ADR 0264).
+func TestVariantJSON(t *testing.T) {
+	var tmpl Template
+	if err := json.Unmarshal([]byte(`{
+		"title": "API",
+		"kind": "image",
+		"style": {},
+		"layout": {"widget": "a/base"},
+		"variants": {
+			"sticky": {"style": {"divider": true}, "status_bar": false, "layout": {"widget": "a/variant"}}
+		}
+	}`), &tmpl); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Encode(&tmpl); err != nil {
+		t.Fatalf("JSON variant does not validate: %v", err)
+	}
+	if tmpl.Resolve("sticky").Layout.Widget != "a/variant" || tmpl.Resolve("sticky").ShowStatusBar() {
+		t.Fatalf("JSON variant resolve: %+v", tmpl.Resolve("sticky"))
+	}
+	raw, err := json.Marshal(&tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"variants":{"sticky":`) || !strings.Contains(string(raw), `"title":"API"`) {
+		t.Fatalf("JSON template shape: %s", raw)
+	}
+}
+
+func TestVariantTextResolve(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+title: Werte
+kind: text
+cells:
+  - { at: [0, 0], span: [20, 1], value: paperboy/title }
+variants:
+  lcd:
+    overflow: wrap
+    cells:
+      - { at: [0, 0], span: [16, 1], text: "small" }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lcd := tmpl.Resolve("lcd")
+	if lcd.Title != "Werte" || lcd.Kind != KindText || lcd.Overflow != OverflowWrap || len(lcd.Cells) != 1 || lcd.Cells[0].Text != "small" {
+		t.Fatalf("lcd variant: %+v", lcd)
+	}
+	if lcd.Cells[0].Span != [2]int{16, 1} {
+		t.Fatalf("lcd cell span: %+v", lcd.Cells[0])
+	}
+	if err := lcd.Fits(Display{Width: 16, Height: 1, Text: true}); err != nil {
+		t.Fatalf("variant should fit the 16x1 grid: %v", err)
+	}
+	if err := tmpl.Fits(Display{Width: 16, Height: 1, Text: true}); err == nil {
+		t.Fatal("base page with 20 columns should not fit the 16x1 grid")
+	}
+	data, err := Encode(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "overflow: wrap") {
+		t.Fatalf("variant overflow missing:\n%s", data)
+	}
+	if _, err := Parse(bytes.NewReader(data)); err != nil {
+		t.Fatalf("reparse: %v\n%s", err, data)
+	}
+}
+
+func TestVariantValidation(t *testing.T) {
+	imageBase := "kind: image\nlayout: {widget: a/base}\n"
+	textBase := "kind: text\ncells: [{at: [0, 0], text: x}]\n"
+	for name, raw := range map[string]string{
+		"variant title":      imageBase + "variants: {sticky: {title: X, layout: {widget: a/v}}}\n",
+		"variant kind":       imageBase + "variants: {sticky: {kind: text, layout: {widget: a/v}}}\n",
+		"variant variants":   imageBase + "variants: {sticky: {variants: {}, layout: {widget: a/v}}}\n",
+		"empty variant":      imageBase + "variants: {sticky: {}}\n",
+		"scalar variant":     imageBase + "variants: {sticky: s}\n",
+		"bad display name":   imageBase + "variants: {Sticky: {layout: {widget: a/v}}}\n",
+		"image text variant": imageBase + "variants: {sticky: {cells: [{at: [0, 0], text: x}]}}\n",
+		"image grid":         imageBase + "variants: {sticky: {grid: [1, 1], layout: {widget: a/v}}}\n",
+		"image overflow":     imageBase + "variants: {sticky: {overflow: wrap, layout: {widget: a/v}}}\n",
+		"text image variant": textBase + "variants: {lcd: {layout: {widget: a/v}}}\n",
+		"text status bar":    textBase + "variants: {lcd: {status_bar: false, cells: [{at: [0, 0], text: x}]}}\n",
+		"text empty cells":   textBase + "variants: {lcd: {cells: []}}\n",
+		"bad variant layout": imageBase + "variants: {sticky: {layout: {split: row}}}\n",
+	} {
+		if _, err := Parse(strings.NewReader(raw)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

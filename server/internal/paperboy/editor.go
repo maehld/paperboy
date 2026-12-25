@@ -364,6 +364,10 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	if err := validatePageVariants(cfg, body.Template); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "%v", err)
+		return
+	}
 	unlock := s.lockFile(path)
 	defer unlock()
 	current, ok := readEditedFile(w, path, body.Hash, "page")
@@ -381,6 +385,48 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Template = t
 	writeJSON(w, http.StatusOK, out)
+}
+
+// validatePageVariants enforces the variant rules that depend on the configured
+// display types (ADR 0264): a variant belongs to a display type of the page's
+// kind, and at least one such type stays on the base layout so the base remains
+// reachable in the editor.
+func validatePageVariants(cfg *Config, t *page.Template) error {
+	if len(t.Variants) == 0 {
+		return nil
+	}
+	text := t.Kind == page.KindText
+	base := 0
+	total := 0
+	for name, p := range cfg.Profiles {
+		if p.text() != text {
+			continue
+		}
+		total++
+		if _, has := t.Variants[name]; !has {
+			base++
+		}
+	}
+	for display := range t.Variants {
+		if p, ok := cfg.Profiles[display]; ok && p.text() != text {
+			kind := page.KindImage
+			if p.text() {
+				kind = page.KindText
+			}
+			return fmt.Errorf("variants.%s: %s is a display type of kind %s; a page of kind %s has %s variants only (ADR 0264)", display, display, kind, t.Kind, t.Kind)
+		}
+	}
+	if total > 0 && base == 0 {
+		names := make([]string, 0, len(t.Variants))
+		for display := range t.Variants {
+			if _, ok := cfg.Profiles[display]; ok {
+				names = append(names, display)
+			}
+		}
+		sort.Strings(names)
+		return fmt.Errorf("variants: at least one display type must use the base layout; remove the variant for %s (ADR 0264)", strings.Join(names, ", "))
+	}
+	return nil
 }
 
 // planFiles lists the plan files of the instance directory: the data behind
@@ -1037,6 +1083,7 @@ func (s *Server) renderDraft(cfg *Config, display string, tmpl *page.Template, n
 		}
 	}()
 	d := s.display(cfg, display, cfg.Profiles[display])
+	tmpl = tmpl.Resolve(display)
 	status := s.statusSnapshot(cfg, display, "", selectedDeviceIDs(tmpl, d.StatusBar), now)
 	ctx := page.Context{Now: now, Page: 1, Pages: 1, Widgets: s.widgetSource(), Values: s.valueSource(), ServerStatus: status}
 	if d.Text {

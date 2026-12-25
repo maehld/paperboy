@@ -98,11 +98,12 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
 A page file `<page>.yaml` serves every display type of its kind, so
 `uebersicht.yaml` works on 800×480 and on 400×300 panels alike: the plugins draw
-every widget in the size of its cell. There are no variants: text pages have
-their own files and names, and the LCD uses its own plan `standard-text`. A
-text page carries boxes of values or literal text, and every box must fit the
-character grid of the display. A layout child with `size` or `aspect` keeps a
-fixed length or shape; the filling cell takes the rest.
+every widget in the size of its cell. A page may add a variant for one display
+type inside its `variants` map when the panel needs another arrangement. Text
+pages have their own files and names, and the LCD uses its own plan
+`standard-text`. A text page carries boxes of values or literal text, and every
+box must fit the character grid of the display. A layout child with `size` or
+`aspect` keeps a fixed length or shape; the filling cell takes the rest.
 
 The image display types under `displays/` carry a status bar with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page

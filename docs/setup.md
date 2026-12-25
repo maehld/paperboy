@@ -101,7 +101,7 @@ ui:
 
 ## Display types
 
-A display type is `config/displays/<name>.yaml` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md)). The file name is the name that a device uses as `display_type:` and that a page serves by its kind ([ADR 0262](adr/0262-n-ary-layouts-and-no-variants.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
+A display type is `config/displays/<name>.yaml` ([ADR 0071](adr/0071-display-types-in-files-of-their-own.md)). The file name is the name that a device uses as `display_type:`. A page serves every type of its kind by its base layout, or one type through an entry in its `variants` map ([ADR 0264](adr/0264-variants-inside-the-page-file.md)). Paperboy parses the file as strictly as pages and plans. A broken file rejects the configuration and names the file.
 
 ```yaml
 kind: image

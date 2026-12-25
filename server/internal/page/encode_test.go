@@ -224,7 +224,6 @@ func TestEncodeRejectsInvalidTemplate(t *testing.T) {
 		"bad weight": {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Children: []*LayoutNode{{Widget: "a/b", Weight: &w0}, {Widget: "a/c"}}}},
 		"bad widget": {Kind: KindImage, Layout: &LayoutNode{Widget: "nope"}},
 		"old grid":   {Kind: KindImage, LegacyGrid: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
-		"variants":   {Kind: KindImage, LegacyVariants: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
 	} {
 		if _, err := Encode(tmpl); err == nil {
 			t.Fatalf("%s: expected an error", name)
