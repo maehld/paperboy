@@ -207,6 +207,12 @@ func TestNextDescribe(t *testing.T) {
 		!toArg.Allows("Hauptbahnhof") || toArg.Allows("Nope") {
 		t.Errorf("to arg = %+v", toArg)
 	}
+	platformArg := next.Args["platform"]
+	if platformArg.Type != "string" || platformArg.Default != "auto" ||
+		!platformArg.Allows("auto") || !platformArg.Allows("always") || !platformArg.Allows("never") ||
+		platformArg.Allows("Nope") {
+		t.Errorf("platform arg = %+v", platformArg)
+	}
 	for _, v := range d.Values {
 		if v.Name == "stop" {
 			if _, ok := v.Args["direction"]; ok {
@@ -319,8 +325,28 @@ func TestNextSelection(t *testing.T) {
 	if slide.hero.Caption != "in 2 min · 12:32" {
 		t.Errorf("caption = %q", slide.hero.Caption)
 	}
-	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "Gleis 1" || slide.hero.Note != "" {
+	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf || slide.hero.Note != "" {
 		t.Errorf("details = %v note %q", slide.hero.Details, slide.hero.Note)
+	}
+	slide, err = p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
+		"platform": "never"}}, req.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slide.hero.Details) != 0 {
+		t.Errorf("platform never details = %v", slide.hero.Details)
+	}
+	slide, err = p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
+		"platform": "always", "locality": "stop"}}, req.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "Hauptbahnhof" {
+		t.Errorf("platform always details = %v", slide.hero.Details)
+	}
+	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
+		"platform": "nope"}}, req.Now); err == nil {
+		t.Error("an unknown platform mode was accepted")
 	}
 
 	slide, err = p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
@@ -338,6 +364,26 @@ func TestNextSelection(t *testing.T) {
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
 		"via": []any{"Nope"}}}, req.Now); err == nil {
 		t.Error("an unknown via stop was accepted")
+	}
+}
+
+// platformText falls back to a localized platform instead of a bare number.
+func TestNextPlatformFallback(t *testing.T) {
+	p, req, _ := configuredNext(t, nil, nil, nil)
+	if err := p.Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.platformText(departure{Platform: "1", PlatformName: "1"}); got != "Gleis 1" {
+		t.Errorf("platform fallback = %q, want Gleis 1", got)
+	}
+	if got := p.platformText(departure{PlatformName: "Gleis 2"}); got != "Gleis 2" {
+		t.Errorf("platform name fallback = %q, want Gleis 2", got)
+	}
+	if got := p.platformText(departure{PlatformName: "1"}); got != "Gleis 1" {
+		t.Errorf("numeric platform name fallback = %q, want Gleis 1", got)
+	}
+	if got := p.platformText(departure{}); got != "" {
+		t.Errorf("empty platform = %q, want empty", got)
 	}
 }
 
@@ -382,7 +428,11 @@ func TestNextDirection(t *testing.T) {
 		"direction": []any{dirNachbar}}}, req.Now); err == nil {
 		t.Error("a direction without a stop was accepted")
 	}
-	slide := slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirNachbar}, "time": "clock"})
+	slide := slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirHbf, dirNachbar}})
+	if !slide.found || len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf {
+		t.Errorf("two directions details = %v", slide.hero.Details)
+	}
+	slide = slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirNachbar}, "time": "clock"})
 	if !slide.found || slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
 		slide.hero.Note != "Ausfall" || slide.hero.Caption != "12:40" {
 		t.Errorf("cancelled direction hero = %+v", slide.hero)
@@ -409,12 +459,22 @@ func TestNextDirection(t *testing.T) {
 	if slide.hero.Caption != "12:37" {
 		t.Errorf("direction caption = %q", slide.hero.Caption)
 	}
-	if len(slide.hero.Details) != 3 || slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44" ||
-		slide.hero.Details[1] != "+2 min" || slide.hero.Details[2] != "Gleis 1" {
+	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44" ||
+		slide.hero.Details[1] != "+2 min" {
 		t.Errorf("direction details = %v", slide.hero.Details)
 	}
 	if slide.hero.Note != "" {
 		t.Errorf("direction note = %q", slide.hero.Note)
+	}
+	slide = slideOf(t, viaP, viaReq, map[string]any{
+		"stop":      "Markt",
+		"direction": []any{dirHbf},
+		"via":       []any{"Zwischen"},
+		"time":      "clock",
+		"platform":  "always",
+	})
+	if len(slide.hero.Details) != 3 || slide.hero.Details[2] != dirHbf {
+		t.Errorf("platform always details = %v", slide.hero.Details)
 	}
 	slide = slideOf(t, viaP, viaReq, map[string]any{
 		"stop":      "Markt",
