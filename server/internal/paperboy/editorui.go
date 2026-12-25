@@ -139,11 +139,13 @@ type editorPageView struct {
 }
 
 // displayLink is one entry of a display type switch: the widgets page for the
-// playground and the page editor board.
+// playground and the page editor board. Variant marks a type with its own
+// layout in the page file (ADR 0264).
 type displayLink struct {
 	Name     string
 	URL      string
 	Selected bool
+	Variant  bool
 }
 
 // uiOption is one entry of a select in an editor form.
@@ -614,14 +616,18 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 		renderEditorPage(w, v, http.StatusBadRequest)
 		return
 	}
+	var parsed *page.Template
+	if open != nil && open.Error == "" {
+		if data, err := os.ReadFile(path); err == nil {
+			if t, err := page.Parse(bytes.NewReader(data)); err == nil {
+				parsed = t
+			}
+		}
+	}
 	if kind == page.KindText {
 		v.TextPage = true
-		if open != nil && open.Error == "" {
-			if data, err := os.ReadFile(path); err == nil {
-				if t, err := page.Parse(bytes.NewReader(data)); err == nil {
-					v.Cells = t.Cells
-				}
-			}
+		if parsed != nil {
+			v.Cells = parsed.Resolve(display).Cells
 		}
 	}
 	v.Display, v.Text = display, p.text()
@@ -629,7 +635,8 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 	v.FileHint = v.FilePath
 	// The board switch previews the same draft on every display type of the
 	// page's kind. The link is the fallback without JavaScript; the script
-	// switches in place without saving (issue #938).
+	// switches in place without saving (issue #938). A type with a variant
+	// carries a small mark (ADR 0264).
 	for _, n := range displayNames(cfg) {
 		if cfg.Profiles[n].text() != p.text() {
 			continue
@@ -639,7 +646,8 @@ func (s *Server) handleEditorPage(w http.ResponseWriter, r *http.Request) {
 			params[key] = append([]string(nil), values...)
 		}
 		params.Set("display", n)
-		v.Displays = append(v.Displays, displayLink{Name: n, Selected: n == display,
+		hasVariant := parsed != nil && parsed.Variants[n] != nil
+		v.Displays = append(v.Displays, displayLink{Name: n, Selected: n == display, Variant: hasVariant,
 			URL: objectURL("/ui/pages", name, params)})
 	}
 	plans, err := planFiles(cfg.Plans, cfg.Timezone)

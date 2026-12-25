@@ -261,12 +261,12 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label>Width <input id="preview-width" type="number"></label><label>Height <input id="preview-height" type="number"></label><p id="preview-error" hidden></p>
 <section id="inspector"></section>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
-<button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
+<button id="variant-action" type="button" hidden></button><button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
 <input id="title">
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
-<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><section id="layout-card"></section><section id="inspector"></section>`;
+<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001<span class="variant-mark" hidden></span></a><a href="#" data-display="e1003">e1003<span class="variant-mark" hidden></span></a></div><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -828,6 +828,51 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "the display switch did not mark the new type");
     check(seen.includes("/api/preview/e1003"), "the switch did not preview the draft on the new type: " + seen.join(","));
     check(!seen.some((path) => path.startsWith("/api/pages/")), "switching the display type wrote the page");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Variants: create and remove in the page editor title bar, mark the type in
+  // the switch, keep one type on the base and undo the change (ADR 0264).
+  {
+    const varStart = { ...start, display: "e1001", new: true, displays: [
+      { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
+      { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2 },
+    ] };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, varStart);
+    const action = window.document.getElementById("variant-action");
+    check(!action.hidden && action.textContent === "Create variant" && !action.disabled,
+      "a new page with two display types does not offer Create variant");
+    const markOf = (name) => window.document.querySelector('#display-switch a[data-display="' + name + '"] .variant-mark');
+    check(markOf("e1001").hasAttribute("hidden") && markOf("e1003").hasAttribute("hidden"),
+      "the display switch marks a type without a variant");
+    const getSave = captureSave(window);
+    action.click();
+    await sleep(20);
+    check(action.textContent === "Remove variant", "Create variant did not become Remove variant");
+    check(!markOf("e1001").hasAttribute("hidden") && markOf("e1003").hasAttribute("hidden"),
+      "the display switch did not mark the new variant");
+    check(window.document.getElementById("status").textContent === "unsaved changes", "creating a variant did not dirty the page");
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.variants && saved.template.variants.e1001 &&
+      saved.template.variants.e1003 === undefined,
+      "Save did not write the display type keyed variant: " + JSON.stringify(saved && saved.template));
+    window.document.querySelector('#display-switch a[data-display="e1003"]').click();
+    await sleep(20);
+    check(action.textContent === "Create variant" && action.disabled,
+      "the last base display type still offers Create variant");
+    window.document.querySelector('#display-switch a[data-display="e1001"]').click();
+    await sleep(20);
+    check(action.textContent === "Remove variant", "switching back did not open the variant again");
+    action.click();
+    await sleep(20);
+    check(action.textContent === "Create variant" && !action.disabled, "Remove variant did not return to the base");
+    check(markOf("e1001").hasAttribute("hidden"), "the display switch kept the removed variant mark");
+    window.document.getElementById("undo").click();
+    check(action.textContent === "Remove variant" && !markOf("e1001").hasAttribute("hidden"),
+      "undo did not restore the removed variant");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

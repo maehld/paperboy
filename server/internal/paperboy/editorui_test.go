@@ -107,6 +107,48 @@ func TestEditorTextRows(t *testing.T) {
 	}
 }
 
+// TestEditorVariants opens a page with an inline variant: the display switch
+// marks the type, and a text variant shows its own cells without JavaScript
+// (ADR 0264).
+func TestEditorVariants(t *testing.T) {
+	s := editorServer(t)
+	s.config().Profiles["wide"] = Profile{Width: 80, Height: 40, PPI: 125, Levels: 4}
+	writePage(t, s, "solar", "", `
+title: Solar
+kind: image
+layout: { widget: paperboy/text }
+variants:
+  small:
+    layout: { widget: paperboy/blank }
+`)
+	body := request(t, s, http.MethodGet, "/ui/pages/solar?display=small", nil, nil).Body.String()
+	if !strings.Contains(body, `data-display="small" class="active">small<svg class="variant-mark"`) {
+		t.Fatalf("the display switch does not mark the variant type:\n%s", body)
+	}
+	body = request(t, s, http.MethodGet, "/ui/pages/solar?display=wide", nil, nil).Body.String()
+	if !strings.Contains(body, `data-display="wide" class="active">wide<svg class="variant-mark"`) {
+		t.Fatalf("the display switch lost the base type:\n%s", body)
+	}
+	if !strings.Contains(body, `id="variant-action"`) {
+		t.Fatalf("the page editor has no variant action:\n%s", body)
+	}
+
+	writePage(t, s, "werte", "", `
+title: Werte
+kind: text
+cells:
+  - { at: [0, 0], span: [20, 1], text: "Base text" }
+variants:
+  lcd:
+    cells:
+      - { at: [0, 0], span: [20, 1], text: "Variant text" }
+`)
+	body = request(t, s, http.MethodGet, "/ui/pages/werte?display=lcd", nil, nil).Body.String()
+	if !strings.Contains(body, `value="Variant text" readonly`) || strings.Contains(body, `value="Base text" readonly`) {
+		t.Fatalf("the no-JS text view did not show the active variant:\n%s", body)
+	}
+}
+
 // TestEditorPageRows shows one row per page and opens a text page for the
 // text display type.
 func TestEditorPageRows(t *testing.T) {

@@ -30,14 +30,19 @@ func newPageLoader() *pageLoader {
 	return &pageLoader{entries: map[string]*pageEntry{}}
 }
 
-// get reads the page file pages/<name>.yaml (ADR 0110, 0262). It parses a
-// file only when it changed. A page without a file is page.ErrNotFound.
+// get reads the page file pages/<name>.yaml (ADR 0110, 0262) and resolves the
+// variant for the display type (ADR 0264). It parses a file only when it
+// changed. A page without a file is page.ErrNotFound.
 func (l *pageLoader) get(dir, name, display string) (*page.Template, error) {
 	path, err := page.PagePath(dir, name)
 	if err != nil {
 		return nil, err
 	}
-	return l.file(path)
+	t, err := l.file(path)
+	if err != nil {
+		return nil, err
+	}
+	return t.Resolve(display), nil
 }
 
 // file reads one page file and keeps it until it changes.

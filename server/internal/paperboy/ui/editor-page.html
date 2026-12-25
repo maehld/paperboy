@@ -1,4 +1,4 @@
-{{define "title-actions"}}{{if not .WidgetsPage}}<button id="copy" type="button" hidden>Copy page…</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
+{{define "title-actions"}}{{if not .WidgetsPage}}<button id="variant-action" type="button" hidden>Create variant</button><button id="copy" type="button" hidden>Copy page…</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -81,6 +81,8 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .weight-row.own .weight-name { color: var(--pb-ink); font-weight: 600; }
 .board-switch { margin: 0; align-items: center; gap: .45rem; font-size: .78rem; }
 .board-switch .muted { margin-left: 0; }
+.variant-mark { width: 12px; height: 12px; flex: none; margin-left: .15rem; vertical-align: -2px; }
+.variant-mark[hidden] { display: none; }
 .board-panel .panel-head, .preview .panel-head { flex-wrap: wrap; }
 .size-fields { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin-top: .55rem; font-size: .82rem; color: var(--pb-ink-muted); }
 .size-fields label { display: inline-flex; align-items: center; gap: .3rem; }
@@ -258,6 +260,12 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <path d="M20 12h-9a5 5 0 0 0-5 5v1.5"/>
     </g>
   </symbol>
+  <symbol id="i-variant" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+      <rect x="3.5" y="8.5" width="12" height="12" rx="1.5"/>
+      <path d="M8.5 8.5v-4h12v12h-4"/>
+    </g>
+  </symbol>
   <symbol id="i-trash" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/>
@@ -312,7 +320,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
         <span class="muted" id="render-hint"></span>
         <div class="panel-actions">
           {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type" aria-label="Display type">
-            {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+            {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}<svg class="variant-mark" viewBox="0 0 24 24" role="img" aria-label="Has a variant" focusable="false"{{if not .Variant}} hidden{{end}}><use href="#i-variant"/></svg></a>{{end}}
           </div>
           <span class="action-sep" aria-hidden="true"></span>{{end}}
           <button type="button" id="show-cells" class="icon-button" title="Show the cell boxes over the page" aria-label="Show the cell boxes over the page" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>

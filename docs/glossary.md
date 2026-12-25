@@ -33,7 +33,8 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **sign** | The dexcom face that shows the glucose state: happy in the range, sad above or below, surprised with an O-mouth when urgent, gray when stale; drawn as an outline or filled | smiley |
 | **overflow** | A text box policy: `strip`, `wrap` or `scroll` | clip, fitting |
 | **page** | An image split layout of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
-| **page file** | `config/pages/<page>.yaml`: the layout for its kind. It serves every display type of its kind. | page, page template |
+| **page file** | `config/pages/<page>.yaml`: the base layout for its kind and its optional `variants` map. It serves every display type of its kind. | page, page template |
+| **variant** | One display type's layout inside the `variants` map of a page file: it inherits the title and kind of the page and carries its own layout or cells, style, status bar switch and overflow ([ADR 0264](adr/0264-variants-inside-the-page-file.md)) | display version, layout copy |
 | **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi (hardware density) or charset, text scale, list density, power, rotation | display, panel, profile, device type |
 | **ppi** | Pixels per inch of an image panel: the hardware density that converts pixels to millimetres and suggests the text scale; it is not a typography input | pixel density, resolution |
 | **logical pixel** | One panel pixel in the layout; the base text is 16 logical pixels and `text_scale` multiplies it | point, device pixel |

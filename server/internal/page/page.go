@@ -20,6 +20,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -36,9 +37,10 @@ var ErrNotFound = errors.New("page not found")
 type Template struct {
 	Title string `yaml:"title" json:"title"`
 	Kind  string `yaml:"kind" json:"kind"` // image or text: the displays the page serves
-	// Variants was removed: each page is one file and one kind. The field
-	// rejects the key with a hint (ADR 0262).
-	LegacyVariants *removedKey `yaml:"variants,omitempty" json:"variants,omitempty"`
+	// Variants maps a display type to its alternative layout (ADR 0264). A
+	// variant inherits title and kind; it owns layout, cells, style, status bar
+	// switch and overflow.
+	Variants map[string]*Variant `yaml:"variants,omitempty" json:"variants,omitempty"`
 	// LegacyGrid rejects the removed grid key with a hint instead of an
 	// unknown-field error (ADR 0261).
 	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
@@ -53,11 +55,10 @@ type Template struct {
 	LegacyStatusLine *ShowStatusBar `yaml:"status_line,omitempty" json:"-"`
 	// Notices exists only to reject the removed key with a hint. noticesSet
 	// also catches a key without a value, which decodes as nil.
-	Notices           any `yaml:"notices,omitempty" json:"-"`
-	noticesSet        bool
-	legacyVariantsSet bool
-	legacyGridSet     bool
-	actionsSet        bool
+	Notices       any `yaml:"notices,omitempty" json:"-"`
+	noticesSet    bool
+	legacyGridSet bool
+	actionsSet    bool
 	// Overflow is the default of a text page: strip, wrap or scroll. A cell
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
@@ -71,6 +72,37 @@ type Template struct {
 	// field only exists to reject the key with a hint instead of "field not
 	// found".
 	Actions []any `yaml:"actions" json:"-"`
+}
+
+// Variant is one display type's alternative layout inside a page file
+// (ADR 0264). Title and kind belong to the page; a variant owns its layout or
+// cells, style, status bar switch and text overflow.
+type Variant struct {
+	Style     Style          `yaml:"style" json:"style"`
+	StatusBar *ShowStatusBar `yaml:"status_bar" json:"status_bar,omitempty"`
+	Overflow  string         `yaml:"overflow" json:"overflow,omitempty"`
+	Layout    *LayoutNode    `yaml:"layout" json:"layout,omitempty"`
+	Cells     []Cell         `yaml:"cells" json:"cells,omitempty"`
+	// These keys belong to the page. The fields make the parser reject them
+	// with a hint instead of an unknown-field error.
+	Title    *removedKey `yaml:"title,omitempty" json:"title,omitempty"`
+	Kind     *removedKey `yaml:"kind,omitempty" json:"kind,omitempty"`
+	Variants *removedKey `yaml:"variants,omitempty" json:"variants,omitempty"`
+	// LegacyGrid rejects the removed grid key with a hint.
+	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
+}
+
+// clone returns a deep copy for validation and encoding.
+func (v *Variant) clone() *Variant {
+	if v == nil {
+		return nil
+	}
+	out := &Variant{Style: v.Style, Overflow: v.Overflow, Layout: v.Layout.Clone(), Cells: append([]Cell(nil), v.Cells...)}
+	if v.StatusBar != nil {
+		b := *v.StatusBar
+		out.StatusBar = &b
+	}
+	return out
 }
 
 // Style is the page's look. Since format 5 it carries one switch only: the
@@ -649,9 +681,11 @@ func Parse(r io.Reader) (*Template, error) {
 		return nil, err
 	}
 	t.noticesSet = yamlHasKey(raw, "notices")
-	t.legacyVariantsSet = yamlHasKey(raw, "variants")
 	t.legacyGridSet = yamlHasKey(raw, "grid")
 	t.actionsSet = yamlHasKey(raw, "actions")
+	if err := variantReservedKeysError(raw); err != nil {
+		return nil, err
+	}
 	if err := legacyLayoutError(raw); err != nil {
 		return nil, err
 	}
@@ -659,6 +693,42 @@ func Parse(r io.Reader) (*Template, error) {
 		return nil, err
 	}
 	return &t, nil
+}
+
+// variantReservedKeysError catches title, kind and variants inside a variant,
+// also when the value is empty (ADR 0264).
+func variantReservedKeysError(data []byte) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	var variants *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "variants" {
+			variants = root.Content[i+1]
+			break
+		}
+	}
+	if variants == nil || variants.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(variants.Content); i += 2 {
+		name, body := variants.Content[i].Value, variants.Content[i+1]
+		if body.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(body.Content); j += 2 {
+			switch key := body.Content[j].Value; key {
+			case "title", "kind", "variants":
+				return fmt.Errorf("variants.%s: %s belongs to the page, not to a variant (ADR 0264)", name, key)
+			}
+		}
+	}
+	return nil
 }
 
 // legacyLayoutError catches removed layout keys with an empty value too. A
@@ -755,9 +825,6 @@ func (t *Template) validate() error {
 	if len(t.Actions) > 0 || t.actionsSet {
 		return fmt.Errorf("actions was removed: widget actions are gone (ADR 0224); remove it")
 	}
-	if t.LegacyVariants != nil || t.legacyVariantsSet {
-		return fmt.Errorf("variants was removed: each page is one file and one kind (ADR 0262)")
-	}
 	switch t.Kind {
 	case "":
 		return fmt.Errorf("kind is required: image or text")
@@ -781,13 +848,90 @@ func (t *Template) validate() error {
 		t.StatusBar = old.value
 	}
 	t.LegacyHeader, t.LegacyStatusLine = nil, nil
+	var err error
 	if t.Kind == KindText {
 		if t.StatusBar != nil {
 			return fmt.Errorf("status_bar is for image pages (kind: image)")
 		}
-		return t.validateText()
+		err = t.validateText()
+	} else {
+		err = t.validateLayout()
 	}
-	return t.validateLayout()
+	if err != nil {
+		return err
+	}
+	return t.validateVariants()
+}
+
+// validateVariants checks every display type's variant against the page kind
+// (ADR 0264). A variant carries neither title nor kind.
+func (t *Template) validateVariants() error {
+	keys := make([]string, 0, len(t.Variants))
+	for display := range t.Variants {
+		keys = append(keys, display)
+	}
+	sort.Strings(keys)
+	for _, display := range keys {
+		if !ValidName(display) {
+			return fmt.Errorf("variants: display type %q: only a-z, 0-9 and -", display)
+		}
+		v := t.Variants[display]
+		if v == nil {
+			return fmt.Errorf("variants.%s: missing", display)
+		}
+		where := "variants." + display
+		if v.Title != nil {
+			return fmt.Errorf("%s: title belongs to the page, not to a variant (ADR 0264)", where)
+		}
+		if v.Kind != nil {
+			return fmt.Errorf("%s: kind belongs to the page, not to a variant (ADR 0264)", where)
+		}
+		if v.Variants != nil {
+			return fmt.Errorf("%s: variants belongs to the page, not to a variant (ADR 0264)", where)
+		}
+		if v.LegacyGrid != nil {
+			if t.Kind == KindText {
+				return fmt.Errorf("%s: a text page has no grid: the character grid is the display's; use cells (ADR 0118)", where)
+			}
+			return fmt.Errorf("%s: grid was removed: image pages use layout with splits (ADR 0261); run paperboy migrate -instance <dir>", where)
+		}
+		if t.Kind == KindText {
+			if v.StatusBar != nil {
+				return fmt.Errorf("%s: status_bar is for image pages (kind: image)", where)
+			}
+			if v.Layout != nil {
+				return fmt.Errorf("%s: layout is for image pages (kind: image); a text page uses cells", where)
+			}
+			if err := validateTextCells(&v.Cells, &v.Overflow, where); err != nil {
+				return err
+			}
+			continue
+		}
+		if v.Overflow != "" {
+			return fmt.Errorf("%s: overflow is for text pages (kind: text); ePaper cannot animate", where)
+		}
+		if len(v.Cells) > 0 {
+			return fmt.Errorf("%s: image pages use layout instead of cells (ADR 0261)", where)
+		}
+		if v.Layout == nil {
+			return fmt.Errorf("%s: layout missing", where)
+		}
+		if err := validateLayoutNode(v.Layout, where+".layout", 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Resolve returns the effective page for a display type: its variant when the
+// page names one, otherwise the page itself (ADR 0264). The title and kind
+// stay those of the page.
+func (t *Template) Resolve(display string) *Template {
+	v, ok := t.Variants[display]
+	if !ok || v == nil {
+		return t
+	}
+	return &Template{Title: t.Title, Kind: t.Kind, Style: v.Style, StatusBar: v.StatusBar, Overflow: v.Overflow, Layout: v.Layout, Cells: v.Cells}
 }
 
 // maxLayoutDepth bounds a split tree, so a malformed nested file cannot recurse
@@ -876,25 +1020,47 @@ func validateLayoutNode(n *LayoutNode, where string, depth int) error {
 
 // AllCells lists the widget and text cells a page carries. An image page
 // returns its layout leaves in drawing order; a text page returns its boxes.
+// Variants are included in display type order, so references and demand see
+// every file of the page (ADR 0264).
 func (t *Template) AllCells() []Cell {
-	if t.Kind == KindText {
-		return t.Cells
-	}
 	out := []Cell{}
-	var walk func(*LayoutNode)
-	walk = func(n *LayoutNode) {
-		if n == nil {
-			return
+	appendImage := func(layout *LayoutNode) {
+		var walk func(*LayoutNode)
+		walk = func(n *LayoutNode) {
+			if n == nil {
+				return
+			}
+			if n.Widget != "" {
+				out = append(out, Cell{Widget: n.Widget, Args: n.Args})
+				return
+			}
+			for _, child := range n.Children {
+				walk(child)
+			}
 		}
-		if n.Widget != "" {
-			out = append(out, Cell{Widget: n.Widget, Args: n.Args})
-			return
+		walk(layout)
+	}
+	if t.Kind == KindText {
+		out = append(out, t.Cells...)
+	} else {
+		appendImage(t.Layout)
+	}
+	keys := make([]string, 0, len(t.Variants))
+	for display := range t.Variants {
+		keys = append(keys, display)
+	}
+	sort.Strings(keys)
+	for _, display := range keys {
+		v := t.Variants[display]
+		if v == nil {
+			continue
 		}
-		for _, child := range n.Children {
-			walk(child)
+		if t.Kind == KindText {
+			out = append(out, v.Cells...)
+		} else {
+			appendImage(v.Layout)
 		}
 	}
-	walk(t.Layout)
 	return out
 }
 
@@ -917,23 +1083,40 @@ func (t *Template) validateText() error {
 	if t.LegacyGrid != nil || t.legacyGridSet {
 		return fmt.Errorf("a text page has no grid: the character grid is the display's; use cells (ADR 0118)")
 	}
-	switch t.Overflow {
+	return validateTextCells(&t.Cells, &t.Overflow, "")
+}
+
+// validateTextCells validates the boxes of a text page or of one text variant.
+// scope prefixes error messages, e.g. "variants.lcd". It fills the default
+// overflow and alignment into the cells, like validateText did before variants.
+func validateTextCells(cells *[]Cell, overflow *string, scope string) error {
+	prefix := ""
+	if scope != "" {
+		prefix = scope + ": "
+	}
+	switch *overflow {
 	case "":
-		t.Overflow = OverflowStrip
+		*overflow = OverflowStrip
 	case OverflowStrip, OverflowWrap, OverflowScroll:
 	default:
-		return fmt.Errorf("overflow %q: expected strip, wrap or scroll", t.Overflow)
+		return fmt.Errorf("%soverflow %q: expected strip, wrap or scroll", prefix, *overflow)
 	}
-	if len(t.Cells) == 0 {
+	if len(*cells) == 0 {
+		if scope != "" {
+			return fmt.Errorf("%s: cells missing", scope)
+		}
 		return fmt.Errorf("cells missing")
 	}
 	taken := make([]int, maxTextColumns*maxTextRows)
-	for i := range t.Cells {
-		c := &t.Cells[i]
+	for i := range *cells {
+		c := &(*cells)[i]
 		if c.Span == [2]int{} {
 			c.Span = [2]int{1, 1}
 		}
 		where := fmt.Sprintf("cell %d", i+1)
+		if scope != "" {
+			where = scope + ": " + where
+		}
 		if c.Widget != "" {
 			return fmt.Errorf("%s: widget is for image pages (kind: image)", where)
 		}
@@ -970,7 +1153,7 @@ func (t *Template) validateText() error {
 		}
 		switch c.Overflow {
 		case "":
-			c.Overflow = t.Overflow
+			c.Overflow = *overflow
 		case OverflowStrip, OverflowWrap, OverflowScroll:
 		default:
 			return fmt.Errorf("%s: overflow %q: expected strip, wrap or scroll", where, c.Overflow)

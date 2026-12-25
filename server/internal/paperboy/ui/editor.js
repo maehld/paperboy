@@ -17,6 +17,7 @@
 
   const state = {
     name: start.name,
+    title: start.name, // page title, shared by the base layout and its variants (ADR 0264)
     display: start.display, // preview display type
     kind: start.kind, // image or text: the kind of the open file
     width: start.width, // characters of a text display, pixels of an image display
@@ -31,7 +32,9 @@
     rename: start.rename || null, // endpoint and confirmation for a rename (ADR 0079)
     copy: start.copy || null, // endpoint of a page copy (ADR 0185)
     hash: '',
-    template: null,
+    base: null, // base layout, cells and page settings (ADR 0264)
+    variants: {}, // display type -> variant layout, cells and settings (ADR 0264)
+    template: null, // active draft: base or the variant of the preview display type
     statusBar: null, // the preview display type's bar; the preview draws it (ADR 0168)
     readOnly: false,
     selected: -1, // text page: selected box; image pages use selectedPath
@@ -158,6 +161,7 @@
       updateWhere();
     }
     updateSave();
+    updateVariantAction();
     updateUndoButtons();
     renderBoard();
     // An edit in a card keeps its elements, and so its focus.
@@ -169,55 +173,120 @@
 
   // ---- model ----
 
-  function blank() {
+  // blankTarget is the starting layout or cells of a new page or variant.
+  function blankTarget() {
     if (rowsPage()) {
       return {
-        title: state.name,
-        kind: 'text',
+        style: {},
         overflow: 'strip',
         cells: [{ at: [0, 0], span: [Math.max(1, state.width), 1], text: 'Text' }],
-        style: {},
       };
     }
-    return { title: state.name, kind: 'image', style: {}, layout: { widget: 'paperboy/blank', args: {} } };
+    return { style: {}, layout: { widget: 'paperboy/blank', args: {} } };
   }
 
-  // normalize keeps the model in the shape serialize writes back: two-element
-  // coordinates, args and styles present. Text pages use cells; image pages use
-  // the split tree of ADR 0261, 0262.
-  function normalize(t) {
+  // normalizeTarget keeps one layout, base or variant, in the shape serialize
+  // writes back: two-element coordinates, args and styles present. Text pages
+  // use cells; image pages use the split tree of ADR 0261, 0262. Title and kind
+  // belong to the page (ADR 0264).
+  function normalizeTarget(t) {
+    const src = plainObject(t) ? t : {};
     if (rowsPage()) {
-      t.kind = 'text';
-      delete t.grid;
-      t.style = t.style || {};
-      t.overflow = t.overflow || 'strip';
-      t.cells = (t.cells || []).map((c) => {
-        const at = Array.isArray(c.at) && c.at.length === 2 ? [Math.round(Number(c.at[0])) || 0, Math.round(Number(c.at[1])) || 0] : [0, 0];
-        const span = Array.isArray(c.span) && c.span.length === 2 ? [Math.max(1, Math.round(Number(c.span[0])) || 1), Math.max(1, Math.round(Number(c.span[1])) || 1)] : [1, 1];
-        return {
-          at,
-          span,
-          text: c.text || '',
-          value: c.value || '',
-          label: c.label || '',
-          labels: c.labels && typeof c.labels === 'object' ? c.labels : {},
-          unit: c.unit || '',
-          scale: typeof c.scale === 'string' ? c.scale : '',
-          flow: c.flow === 'arrow' || (c.flow && typeof c.flow === 'object' && c.flow.out && c.flow.in) ? c.flow : null,
-          align: c.align === 'right' || c.align === 'decimal' ? c.align : 'left',
-          overflow: c.overflow === 'wrap' || c.overflow === 'scroll' ? c.overflow : '',
-          args: c.args || {},
-        };
-      });
-      return t;
+      const out = {
+        style: plainObject(src.style) ? src.style : {},
+        overflow: src.overflow || 'strip',
+        cells: (Array.isArray(src.cells) ? src.cells : []).map((c) => {
+          const at = Array.isArray(c.at) && c.at.length === 2 ? [Math.round(Number(c.at[0])) || 0, Math.round(Number(c.at[1])) || 0] : [0, 0];
+          const span = Array.isArray(c.span) && c.span.length === 2 ? [Math.max(1, Math.round(Number(c.span[0])) || 1), Math.max(1, Math.round(Number(c.span[1])) || 1)] : [1, 1];
+          return {
+            at,
+            span,
+            text: c.text || '',
+            value: c.value || '',
+            label: c.label || '',
+            labels: c.labels && typeof c.labels === 'object' ? c.labels : {},
+            unit: c.unit || '',
+            scale: typeof c.scale === 'string' ? c.scale : '',
+            flow: c.flow === 'arrow' || (c.flow && typeof c.flow === 'object' && c.flow.out && c.flow.in) ? c.flow : null,
+            align: c.align === 'right' || c.align === 'decimal' ? c.align : 'left',
+            overflow: c.overflow === 'wrap' || c.overflow === 'scroll' ? c.overflow : '',
+            args: c.args || {},
+          };
+        }),
+      };
+      return out;
     }
-    t.kind = 'image';
-    delete t.grid;
-    delete t.cells;
-    t.style = t.style || {};
-    if (t.status_bar !== false) delete t.status_bar;
-    t.layout = normalizeLayout(t.layout || { widget: 'paperboy/blank', args: {} });
-    return t;
+    const out = { style: plainObject(src.style) ? src.style : {} };
+    if (src.status_bar === false) out.status_bar = false;
+    out.layout = normalizeLayout(src.layout || { widget: 'paperboy/blank', args: {} });
+    return out;
+  }
+
+  // applyPageTemplate loads a full page model: shared title, base layout and
+  // variants, then points state.template at the active display type's layout.
+  function applyPageTemplate(t) {
+    const src = plainObject(t) ? t : {};
+    state.title = typeof src.title === 'string' ? src.title : state.name;
+    state.base = normalizeTarget(src);
+    const variants = {};
+    if (plainObject(src.variants)) {
+      for (const [display, value] of Object.entries(src.variants)) {
+        if (!plainObject(value)) continue;
+        variants[display] = normalizeTarget(value);
+      }
+    }
+    state.variants = variants;
+    state.template = state.variants[state.display] || state.base;
+  }
+
+  function hasVariant(display) {
+    return !!(state.variants && Object.prototype.hasOwnProperty.call(state.variants, display));
+  }
+
+  // baseTypes counts the configured display types of this page's kind that
+  // still use the base layout. At least one must stay on the base (ADR 0264).
+  function baseTypeCount() {
+    return (state.displays || []).filter((d) => d.kind === state.kind && !hasVariant(d.name)).length;
+  }
+
+  function updateVariantAction() {
+    const b = el('variant-action');
+    if (!b) return;
+    if (state.widgetsPage || !state.template || state.readOnly) {
+      b.hidden = true;
+      return;
+    }
+    b.hidden = false;
+    if (hasVariant(state.display)) {
+      b.textContent = 'Remove variant';
+      b.title = 'Remove the variant for ' + state.display;
+      b.disabled = false;
+    } else {
+      const can = baseTypeCount() > 1;
+      b.textContent = 'Create variant';
+      b.title = can ? 'Create a variant for ' + state.display : 'At least one display type must use the base layout';
+      b.disabled = !can;
+    }
+  }
+
+  function createVariant() {
+    if (!state.template || hasVariant(state.display) || baseTypeCount() <= 1) return;
+    if (!rowsPage()) pushUndo();
+    state.variants[state.display] = normalizeTarget(JSON.parse(JSON.stringify(state.template)));
+    state.template = state.variants[state.display];
+    if (rowsPage()) selectFirstCell(); else state.selectedPath = firstLeaf();
+    changed();
+    renderAll();
+  }
+
+  function removeVariant() {
+    if (!hasVariant(state.display)) return;
+    if (!rowsPage()) pushUndo();
+    delete state.variants[state.display];
+    state.template = state.base;
+    if (rowsPage()) selectFirstCell(); else state.selectedPath = firstLeaf();
+    changed();
+    renderAll();
   }
 
   // normalizeLayout keeps one node of the n-ary split tree in editor shape. A
@@ -326,32 +395,67 @@
     return split;
   }
 
+  // serializeTarget writes the layout, cells and page settings of the base or
+  // of one variant, without title and kind (ADR 0264).
+  function serializeTarget(t) {
+    const src = t || {};
+    if (rowsPage()) {
+      return {
+        overflow: src.overflow || 'strip',
+        style: styleOut(src.style || {}),
+        cells: (src.cells || []).map((c) => {
+          const cell = { at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]] };
+          if (c.text) cell.text = c.text;
+          else {
+            cell.value = c.value;
+            if (c.label) cell.label = c.label;
+            if (c.labels && Object.keys(c.labels).length) cell.labels = c.labels;
+            if (c.unit) cell.unit = c.unit;
+            if (c.scale) cell.scale = c.scale;
+            if (c.flow === 'arrow') cell.flow = 'arrow';
+            else if (c.flow && c.flow.out && c.flow.in) cell.flow = { out: c.flow.out, in: c.flow.in };
+          }
+          if (c.align && c.align !== 'left') cell.align = c.align;
+          if (c.overflow) cell.overflow = c.overflow;
+          if (c.args && Object.keys(c.args).length) cell.args = c.args;
+          return cell;
+        }),
+      };
+    }
+    const out = { style: styleOut(src.style || {}), layout: serializeLayout(src.layout, true) };
+    if (src.status_bar === false) out.status_bar = false;
+    return out;
+  }
+
   // serialize builds the body of PUT /api/pages: only the fields the API
-  // knows, with the defaults Page.Encode leaves out.
+  // knows, with the defaults Page.Encode leaves out. The base always exists and
+  // variants are keyed by display type (ADR 0264).
   function serialize() {
-    const t = state.template;
-    const out = rowsPage()
-      ? { kind: 'text', overflow: t.overflow || 'strip', style: styleOut(t.style || {}), cells: t.cells.map((c) => {
-        const cell = { at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]] };
-        if (c.text) cell.text = c.text;
-        else {
-          cell.value = c.value;
-          if (c.label) cell.label = c.label;
-          if (c.labels && Object.keys(c.labels).length) cell.labels = c.labels;
-          if (c.unit) cell.unit = c.unit;
-          if (c.scale) cell.scale = c.scale;
-          if (c.flow === 'arrow') cell.flow = 'arrow';
-          else if (c.flow && c.flow.out && c.flow.in) cell.flow = { out: c.flow.out, in: c.flow.in };
-        }
-        if (c.align && c.align !== 'left') cell.align = c.align;
-        if (c.overflow) cell.overflow = c.overflow;
-        if (c.args && Object.keys(c.args).length) cell.args = c.args;
-        return cell;
-      }) }
-      : { kind: 'image', style: styleOut(t.style || {}), layout: serializeLayout(t.layout, true) };
-    out.title = t.title || '';
-    if (rowsPage()) return out;
-    if (t.status_bar === false) out.status_bar = false;
+    const base = serializeTarget(state.base);
+    const out = { title: state.title || '', kind: rowsPage() ? 'text' : 'image' };
+    if (rowsPage()) {
+      out.overflow = base.overflow;
+      out.style = base.style;
+      out.cells = base.cells;
+    } else {
+      out.style = base.style;
+      if (base.status_bar === false) out.status_bar = false;
+      out.layout = base.layout;
+    }
+    const variants = {};
+    for (const display of Object.keys(state.variants || {}).sort()) {
+      const v = serializeTarget(state.variants[display]);
+      const entry = { style: v.style };
+      if (v.status_bar === false) entry.status_bar = false;
+      if (rowsPage()) {
+        entry.overflow = v.overflow || 'strip';
+        entry.cells = v.cells;
+      } else {
+        entry.layout = v.layout;
+      }
+      variants[display] = entry;
+    }
+    if (Object.keys(variants).length) out.variants = variants;
     return out;
   }
 
@@ -790,10 +894,26 @@
   function layoutSnapshot() {
     if (!state.template || rowsPage() || state.widgetsPage) return null;
     return JSON.stringify({
-      template: state.template,
+      title: state.title,
+      base: state.base,
+      variants: state.variants,
+      display: state.display,
       selectedPath: state.selectedPath,
       selected: state.selected,
     });
+  }
+
+  // setDisplayInfo applies the size, text scale and status bar of a display
+  // type, without touching the active draft.
+  function setDisplayInfo(name) {
+    const info = (state.displays || []).find((d) => d.name === name);
+    if (!info) return false;
+    state.display = name;
+    state.width = info.width;
+    state.height = info.height;
+    state.textScale = info.text_scale || 1;
+    state.statusBar = info.status_bar || null;
+    return true;
   }
 
   function updateUndoButtons() {
@@ -818,7 +938,17 @@
 
   function restoreUndo(snap) {
     const doc = JSON.parse(snap);
-    state.template = normalize(doc.template);
+    state.title = typeof doc.title === 'string' ? doc.title : state.name;
+    state.base = normalizeTarget(doc.base || {});
+    const variants = {};
+    if (plainObject(doc.variants)) {
+      for (const [display, value] of Object.entries(doc.variants)) {
+        if (plainObject(value)) variants[display] = normalizeTarget(value);
+      }
+    }
+    state.variants = variants;
+    if (doc.display && doc.display !== state.display) setDisplayInfo(doc.display);
+    state.template = state.variants[state.display] || state.base;
     state.selectedPath = Array.isArray(doc.selectedPath) ? doc.selectedPath : null;
     if (typeof doc.selected === 'number') state.selected = doc.selected;
     if (state.selectedPath && !nodeAt(state.selectedPath)) {
@@ -959,13 +1089,13 @@
     }
     if (el('overflow')) el('overflow').disabled = off;
     if (!t) {
-      if (el('title')) el('title').value = '';
+      if (el('title')) el('title').value = state.title || '';
       if (el('divider')) el('divider').checked = false;
       if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
     }
     const s = t.style || {};
-    if (el('title')) el('title').value = t.title || '';
+    if (el('title')) el('title').value = state.title || '';
     if (el('divider')) {
       el('divider').checked = s.divider === true;
       el('divider').disabled = off;
@@ -3565,6 +3695,8 @@
         const own = new URL(location.href);
         own.searchParams.set('display', a.dataset.display);
         a.href = own.pathname + own.search + own.hash;
+        const mark = a.querySelector('.variant-mark');
+        if (mark) mark.toggleAttribute('hidden', !hasVariant(a.dataset.display));
       }
     }
   }
@@ -3579,21 +3711,20 @@
   }
 
   // switchDisplay previews the current draft on another display type of the
-  // page's kind: size, text scale and status bar change, the draft does not.
+  // page's kind: size, text scale and status bar change, and the active draft
+  // becomes that type's variant or the base layout (ADR 0264).
   function switchDisplay(name) {
     const info = (state.displays || []).find((d) => d.name === name);
     if (!info || info.kind !== state.kind || name === state.display) return;
-    state.display = name;
-    state.width = info.width;
-    state.height = info.height;
-    state.textScale = info.text_scale || 1;
-    state.statusBar = info.status_bar || null;
+    setDisplayInfo(name);
     if (state.widgetsPage) {
       if (state.size) {
         state.size = [Math.min(state.size[0], Math.max(1, state.width)), Math.min(state.size[1], Math.max(1, state.height))];
       }
       updateURL();
     } else {
+      state.template = state.variants[name] || state.base;
+      if (rowsPage()) selectFirstCell(); else state.selectedPath = firstLeaf();
       updatePageURL();
     }
     renderAll();
@@ -3828,7 +3959,10 @@
     }
     // A new page has no file yet; it starts from the preview display type.
     if (start.new) {
-      state.template = blank();
+      state.title = state.name;
+      state.base = normalizeTarget(blankTarget());
+      state.variants = {};
+      state.template = state.base;
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
@@ -3842,7 +3976,10 @@
       return;
     }
     if (res.status === 404) {
-      state.template = blank();
+      state.title = state.name;
+      state.base = normalizeTarget(blankTarget());
+      state.variants = {};
+      state.template = state.base;
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
@@ -3861,11 +3998,13 @@
     if (doc.error) {
       // A broken file answers with its error and no model. Editing it would
       // write over the text the operator still has to repair.
+      state.base = null;
+      state.variants = {};
       state.template = null;
       state.readOnly = true;
       setStatus('this file does not read as a page: ' + doc.error, 'error');
     } else {
-      state.template = normalize(doc.template || blank());
+      applyPageTemplate(doc.template || { title: state.name, kind: rowsPage() ? 'text' : 'image', ...blankTarget() });
       state.readOnly = false;
       selectFirstLeaf();
     }
@@ -3876,7 +4015,10 @@
   // link when it names a widget, else with the first fitting widget, so the
   // preview never opens on an error.
   function loadWidgetsPage() {
-    state.template = blank();
+    state.title = state.name;
+    state.base = normalizeTarget(blankTarget());
+    state.variants = {};
+    state.template = state.base;
     state.hash = '';
     state.readOnly = false;
     state.dirty = false;
@@ -3947,7 +4089,7 @@
       setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
       return;
     }
-    if (doc.template) state.template = normalize(doc.template);
+    if (doc.template) applyPageTemplate(doc.template);
     state.dirty = false;
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     if (firstSave) {
@@ -4099,6 +4241,7 @@
   function renderAll() {
     renderSettings();
     renderDisplaySwitch();
+    updateVariantAction();
     renderPalette();
     renderBoard();
     renderInspector();
@@ -4218,6 +4361,10 @@
   }
   on('undo', 'click', undo);
   on('redo', 'click', redo);
+  on('variant-action', 'click', () => {
+    if (hasVariant(state.display)) removeVariant();
+    else createVariant();
+  });
   window.addEventListener('resize', () => {
     fitBoard();
     applyBoardPreview();
@@ -4225,7 +4372,7 @@
   on('title', 'input', () => {
     if (!state.template) return;
     pushUndo();
-    state.template.title = el('title').value;
+    state.title = el('title').value;
     changed();
   });
   on('divider', 'change', () => {
