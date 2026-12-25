@@ -133,7 +133,7 @@ func TestRowDensityResolvesTheRowRole(t *testing.T) {
 	}{
 		{"defaults 4 and 6", 0, 0, scale.Body},
 		{"4 rows, 6 columns", 4, 6, scale.Body},
-		{"6 rows, 8 columns", 6, 8, scale.Micro},
+		{"6 rows, 8 columns", 6, 8, scale.Tiny},
 		{"7 rows, 8 columns", 7, 8, scale.Tiny},
 		{"8 rows, 8 columns", 8, 8, scale.Tiny},
 	} {

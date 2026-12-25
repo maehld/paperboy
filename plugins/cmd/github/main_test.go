@@ -397,7 +397,7 @@ func TestConfigure(t *testing.T) {
 }
 
 // TestMinimumCellsFollowTheBody pins the former absolute minimums as shares of
-// the body text: 100 × 64 px, a 24 px column and a 60 × 23 px list at a body
+// the body text: 100 × 64 px, a 24 px column and a 60 × 25 px list at a body
 // of 16 px, and twice each at a body of 32 px (ADR 0208).
 func TestMinimumCellsFollowTheBody(t *testing.T) {
 	for _, tc := range []struct {
@@ -407,8 +407,8 @@ func TestMinimumCellsFollowTheBody(t *testing.T) {
 		columnW      int
 		listW, listH int
 	}{
-		{"100 %", 16, 100, 64, 24, 60, 23},
-		{"200 %", 32, 200, 128, 48, 120, 45},
+		{"100 %", 16, 100, 64, 24, 60, 25},
+		{"200 %", 32, 200, 128, 48, 120, 49},
 	} {
 		if !repoFits(image.Rect(0, 0, tc.repoW, tc.repoH), tc.body) {
 			t.Errorf("%s: the overview does not fit %d × %d", tc.name, tc.repoW, tc.repoH)
@@ -464,11 +464,12 @@ func TestLayoutBoundaryRenders(t *testing.T) {
 		{"repo 200 %, at the gate", "repo", 32, 9, 218, 146, false},
 		{"repo 100 %, at the gate", "repo", 16, 4, 108, 72, false},
 		// 3.75 × body is 120 px at 200 % and 60 px at 100 %. The cell leaves
-		// 90 × 48 px inside the padding at 200 % and 45 × 24 px at 100 %.
+		// 90 × 48 px inside the padding at 200 % and 45 × 24 px at 100 %; the
+		// gate needs one 49 px or 25 px list row.
 		{"issues 200 %, below the gate", "issues", 32, 9, 108, 66, true},
 		{"issues 100 %, below the gate", "issues", 16, 4, 53, 32, true},
-		{"issues 200 %, at the gate", "issues", 32, 9, 138, 66, false},
-		{"issues 100 %, at the gate", "issues", 16, 4, 68, 32, false},
+		{"issues 200 %, at the gate", "issues", 32, 9, 138, 67, false},
+		{"issues 100 %, at the gate", "issues", 16, 4, 68, 33, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plugin.WidgetRequest{
@@ -677,9 +678,9 @@ func inkBands(img *image.Paletted, r image.Rectangle) [][2]int {
 // role, so a dense display fits it in a cell that holds one row (ADR 0218).
 func TestEmptyListUsesTheDisplayRowRole(t *testing.T) {
 	req := &plugin.Request{Version: plugin.Version, Language: "en"}
-	img := render.NewCanvas(300, 46, 4)
+	img := render.NewCanvas(300, 48, 4)
 	w := plugin.WidgetRequest{Widget: "issues", Layout: plugin.Layout{
-		Cell:      plugin.CellSize{Width: 300, Height: 46},
+		Cell:      plugin.CellSize{Width: 300, Height: 48},
 		PaddingPx: 4, RulePx: 1, BodyPx: 48, RowPx: 26.4}}
 	if err := renderList(req, w, img, "", "No issues", nil); err != nil {
 		t.Fatalf("empty list: %v", err)

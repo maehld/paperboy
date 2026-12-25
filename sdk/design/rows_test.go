@@ -7,11 +7,11 @@ import (
 )
 
 func TestRowPitch(t *testing.T) {
-	if got := RowPitch(20, 2); got != 30 {
-		t.Errorf("RowPitch(20, 2) = %d, want 30", got)
+	if got := RowPitch(20, 2); got != 32 {
+		t.Errorf("RowPitch(20, 2) = %d, want 32", got)
 	}
-	if got := RowPitch(20, 0); got != 28 {
-		t.Errorf("RowPitch(20, 0) = %d, want 28", got)
+	if got := RowPitch(20, 0); got != 30 {
+		t.Errorf("RowPitch(20, 0) = %d, want 30", got)
 	}
 }
 
@@ -25,7 +25,7 @@ func TestRowPxKeepsTheTargets(t *testing.T) {
 		want                 float64
 	}{
 		{"4 rows and 6 columns", 75, 50, s.Body},
-		{"6 rows and 8 columns", 50, 37.5, s.Micro},
+		{"6 rows and 8 columns", 50, 37.5, s.Tiny},
 		{"7 rows and 8 columns", 100.0 / 7 * 3, 37.5, s.Tiny},
 		{"8 rows and 8 columns fall back", 37.5, 37.5, s.Tiny},
 		{"a wide but short row", 40, 1000, s.Tiny},
@@ -38,18 +38,18 @@ func TestRowPxKeepsTheTargets(t *testing.T) {
 	}
 	// The rule adds to the pitch, so a role that fits without it may not fit
 	// with it.
-	if got := RowPx(s, 69, 50, 2); got != s.Body {
+	if got := RowPx(s, 74, 50, 2); got != s.Body {
 		t.Errorf("body with its rule = %v, want %v", got, s.Body)
 	}
-	if got := RowPx(s, 68, 50, 2); got != s.Micro {
+	if got := RowPx(s, 73, 50, 2); got != s.Micro {
 		t.Errorf("body without its rule room = %v, want %v", got, s.Micro)
 	}
 }
 
 func TestFitRowsFillsAtTheBaseText(t *testing.T) {
 	rows, size := FitRows(390, 0, 52.4, 2)
-	if rows != 5 || size != 52.4 {
-		t.Errorf("default = %d rows of %v, want 5 at 52.4", rows, size)
+	if rows != 4 || size != 52.4 {
+		t.Errorf("default = %d rows of %v, want 4 at 52.4", rows, size)
 	}
 	// A wanted count takes the base text when it fits.
 	rows, size = FitRows(390, 4, 52.4, 2)
@@ -63,8 +63,8 @@ func TestFitRowsFillsAtTheBaseText(t *testing.T) {
 	}
 	// A crowded cell drops rows instead of shrinking below the minimum.
 	rows, size = FitRows(20, 8, 52.4, 2)
-	if rows != 2 || size != render.MinSize {
-		t.Errorf("crowded = %d rows of %v, want 2 at the minimum", rows, size)
+	if rows != 1 || size != render.MinSize {
+		t.Errorf("crowded = %d rows of %v, want 1 at the minimum", rows, size)
 	}
 	// Without room for one row nothing fits.
 	if rows, _ = FitRows(8, 0, 52.4, 1); rows != 0 {
