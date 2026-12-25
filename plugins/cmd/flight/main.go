@@ -86,6 +86,15 @@ var overheadArgs = map[string]plugin.Arg{
 	},
 }
 
+var radarArgs = map[string]plugin.Arg{
+	"scale": {
+		Type:        "string",
+		Default:     "inline",
+		Enum:        []any{"inline", "left", "right"},
+		Description: "range scale: inline ring labels, or a vertical scale on the left or right edge",
+	},
+}
+
 // flight is the plugin.
 type flight struct {
 	plugin.Demand

@@ -147,14 +147,33 @@ func alignedTextBox(x, baseline, width int, size float64, align render.Align) im
 	return image.Rect(x, baseline-radarTextAscent(size), x+width, baseline+radarTextDescent(size))
 }
 
-// radarRangeText formats a ring radius for the radar label.
-func radarRangeText(km float64, lang string) string {
+// radarRangeValue formats a ring radius without its unit.
+func radarRangeValue(km float64, lang string) string {
 	decimals := 1
 	if math.Abs(km-math.Round(km)) < 0.05 {
 		decimals = 0
 	}
-	return format.Number(km, decimals, lang) + " km"
+	return format.Number(km, decimals, lang)
 }
+
+// radarRangeText formats a ring radius for the inline radar label.
+func radarRangeText(km float64, lang string) string {
+	return radarRangeValue(km, lang) + " km"
+}
+
+// radarScaleValues returns the ring distances from zero to the radius.
+func radarScaleValues(radius float64, rings int) []float64 {
+	if rings < 1 {
+		return nil
+	}
+	out := make([]float64, 0, rings+1)
+	for k := 0; k <= rings; k++ {
+		out = append(out, radius*float64(k)/float64(rings))
+	}
+	return out
+}
+
+const radarLabelPad = 2
 
 // drawRadar draws a north-up top view of the configured radius. The outer
 // ring is the radius; equally spaced inner rings follow the ring count, and
@@ -164,9 +183,10 @@ func radarRangeText(km float64, lang string) string {
 // allows; labels that would overlap another label, symbol or ring label are
 // left out. The nearest aircraft is black and bold.
 func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
-	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
+	if err := w.Arg().Check(radarArgs); err != nil {
 		return err
 	}
+	scaleMode := w.Arg().String("scale", "inline")
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	if b.Empty() {
 		return plugin.TooSmall(w)
@@ -185,12 +205,23 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		}
 		return nil
 	}
-	area := image.Rect(
-		b.Min.X+(b.Dx()-side)/2,
-		b.Min.Y+(b.Dy()-side)/2,
-		b.Min.X+(b.Dx()-side)/2+side,
-		b.Min.Y+(b.Dy()-side)/2+side,
-	)
+	labelSize := radarLabelSize(s)
+	scaleCol := 0
+	if scaleMode == "left" || scaleMode == "right" {
+		scaleCol = radarScaleColumnWidth(f.radius, f.rings, labelSize, req.Lang()) + 4
+	}
+	availW := b.Dx() - scaleCol
+	side = min(availW, b.Dy())
+	if float64(side) < s.Body*radarMinShare {
+		return plugin.TooSmall(w)
+	}
+	left := b.Min.X
+	if scaleMode == "left" {
+		left += scaleCol
+	}
+	areaX := left + (availW-side)/2
+	areaY := b.Min.Y + (b.Dy()-side)/2
+	area := image.Rect(areaX, areaY, areaX+side, areaY+side)
 	cx := float64(area.Min.X) + float64(side)/2
 	cy := float64(area.Min.Y) + float64(side)/2
 	pen := design.NewPen(w.Layout.RulePx)
@@ -210,7 +241,6 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
 	otherLen := max(g.Px(20), 6.0)
 	nearestLen := max(g.Px(28), 8.0)
-	labelSize := radarLabelSize(s)
 	occupied := make([]image.Rectangle, 0, len(cur)*2+8)
 	planes := make([]radarPlane, len(cur))
 	for i, a := range cur {
@@ -248,7 +278,13 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		}
 	}
 	occupied = append(occupied, drawCompassLabels(img, cx, cy, outer, labelSize)...)
-	occupied = append(occupied, drawRingLabels(img, b, cx, cy, outer, f.radius, f.rings, labelSize, req.Lang(), design.Muted(img), occupied, lines)...)
+	if scaleMode == "inline" {
+		occupied = append(occupied, drawRingLabels(img, b, cx, cy, outer, f.radius, f.rings, labelSize, req.Lang(), design.Muted(img), occupied, lines)...)
+	} else {
+		for _, box := range drawEdgeScale(img, b, cx, cy, outer, f.radius, f.rings, labelSize, req.Lang(), scaleMode, design.Muted(img)) {
+			occupied = append(occupied, box.Inset(-radarLabelPad))
+		}
+	}
 	for _, p := range planes {
 		track := 0.0
 		if p.a.HasTrack {
@@ -333,7 +369,7 @@ func drawRingLabels(img *image.Paletted, b image.Rectangle, cx, cy, outer, radiu
 		}
 		drawn := make([]image.Rectangle, 0, len(placements))
 		for _, p := range placements {
-			clearRect(img, p.box)
+			clearRect(img, p.box.Inset(-radarLabelPad))
 			render.TextAt(img, p.text, p.box.Min.X, p.box.Min.Y+ascent, size, false, ink, render.Left)
 			drawn = append(drawn, p.box)
 		}
@@ -364,7 +400,7 @@ func drawRingLabels(img *image.Paletted, b image.Rectangle, cx, cy, outer, radiu
 			if overlapsAny(padded, occ) || boxCrossesLines(padded, lines) {
 				continue
 			}
-			clearRect(img, box)
+			clearRect(img, box.Inset(-radarLabelPad))
 			render.TextAt(img, text, box.Min.X, box.Min.Y+ascent, size, false, ink, render.Left)
 			drawn = append(drawn, box)
 			occ = append(occ, padded)
@@ -372,6 +408,59 @@ func drawRingLabels(img *image.Paletted, b image.Rectangle, cx, cy, outer, radiu
 		}
 	}
 	return drawn
+}
+
+// radarScaleColumnWidth returns the widest edge scale label.
+func radarScaleColumnWidth(radius float64, rings int, size float64, lang string) int {
+	width := 0
+	for _, km := range radarScaleValues(radius, rings) {
+		width = max(width, render.Measure(radarRangeValue(km, lang), size, false))
+	}
+	return width
+}
+
+// drawEdgeScale draws a vertical range scale along the left or right edge of
+// the cell. It shows the ring distances from the top value down through zero
+// to the bottom value again.
+func drawEdgeScale(img *image.Paletted, b image.Rectangle, cx, cy, outer, radius float64, rings int, size float64, lang, side string, ink color.Color) []image.Rectangle {
+	if rings < 1 || radius <= 0 || (side != "left" && side != "right") {
+		return nil
+	}
+	ascent := radarTextAscent(size)
+	height := ascent + radarTextDescent(size)
+	type mark struct{ y, km float64 }
+	marks := make([]mark, 0, rings*2+1)
+	marks = append(marks, mark{cy, 0})
+	for k := rings; k >= 1; k-- {
+		share := float64(k) / float64(rings)
+		km := radius * share
+		marks = append(marks, mark{cy - outer*share, km}, mark{cy + outer*share, km})
+	}
+	var placed, boxes []image.Rectangle
+	for _, m := range marks {
+		text := radarRangeValue(m.km, lang)
+		width := render.Measure(text, size, false)
+		if width <= 0 {
+			continue
+		}
+		x0 := b.Min.X
+		if side == "right" {
+			x0 = b.Max.X - width
+		}
+		y0 := int(math.Round(m.y - float64(height)/2))
+		box := image.Rect(x0, y0, x0+width, y0+height)
+		if !box.In(b) {
+			continue
+		}
+		padded := box.Inset(-1)
+		if overlapsAny(padded, placed) {
+			continue
+		}
+		render.TextAt(img, text, box.Min.X, box.Min.Y+ascent, size, false, ink, render.Left)
+		placed = append(placed, padded)
+		boxes = append(boxes, box)
+	}
+	return boxes
 }
 
 // placeAircraftLabels finds a free spot around each aircraft, farthest first,

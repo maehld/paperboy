@@ -119,6 +119,14 @@ would overlap another label, a symbol or a ring label is left out. A label
 and its leader line stay in the aircraft's quadrant. Crossing leader lines
 are not drawn.
 
+| Argument | Description |
+|---|---|
+| `scale` | Range scale: `inline` labels the rings, `left` or `right` draws a vertical scale at that edge, default `inline` |
+
+The edge scale shows the ring distances from top to bottom, for example `75`,
+`50`, `25`, `0`, `25`, `50` and `75` for radius 75 km. The inline labels clear
+a small margin around their text on the ring.
+
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of
 16 px. The declared minimum is 120 × 120 px. A smaller cell answers

@@ -590,6 +590,64 @@ func TestRadarRangeText(t *testing.T) {
 			t.Errorf("radarRangeText(%v, %q) = %q, want %q", tc.km, tc.lang, got, tc.want)
 		}
 	}
+	if got := radarRangeValue(75, "de"); got != "75" {
+		t.Errorf("radarRangeValue(75, de) = %q, want 75", got)
+	}
+	if got := radarRangeValue(25.0/3, "de"); got != "8,3" {
+		t.Errorf("radarRangeValue(25/3, de) = %q, want 8,3", got)
+	}
+}
+
+func TestRadarEdgeScale(t *testing.T) {
+	b := image.Rect(5, 5, 235, 235)
+	for _, side := range []string{"left", "right"} {
+		img := render.NewCanvas(240, 240, 4)
+		boxes := drawEdgeScale(img, b, 120, 120, 95, 75, 3, 8, "de", side, design.Muted(img))
+		if len(boxes) != 7 {
+			t.Fatalf("%s scale labels = %d, want 7", side, len(boxes))
+		}
+		for i, box := range boxes {
+			if !box.In(b) {
+				t.Errorf("%s label %d at %v leaves the cell", side, i, box)
+			}
+			if side == "left" && box.Min.X != b.Min.X {
+				t.Errorf("%s label %d at %v not at the left edge", side, i, box)
+			}
+			if side == "right" && box.Max.X != b.Max.X {
+				t.Errorf("%s label %d at %v not at the right edge", side, i, box)
+			}
+			for j := i + 1; j < len(boxes); j++ {
+				if box.Overlaps(boxes[j]) {
+					t.Errorf("%s labels %d and %d overlap", side, i, j)
+				}
+			}
+		}
+		if drawnPixels(img) == 0 {
+			t.Errorf("%s scale drew no ink", side)
+		}
+	}
+}
+
+func TestRenderRadarScaleOptions(t *testing.T) {
+	f := testFlight()
+	req := testRequest("de")
+	for _, mode := range []string{"inline", "left", "right"} {
+		w := testWidget("radar", 240, 240)
+		w.Args = map[string]any{"scale": mode}
+		img, err := renderFlight(t, f, req, w, 4)
+		if err != nil {
+			t.Errorf("%s: %v", mode, err)
+			continue
+		}
+		if drawnPixels(img) == 0 {
+			t.Errorf("%s: empty radar image", mode)
+		}
+	}
+	bad := testWidget("radar", 240, 240)
+	bad.Args = map[string]any{"scale": "top"}
+	if _, err := renderFlight(t, f, req, bad, 4); err == nil {
+		t.Error("unknown scale: no error")
+	}
 }
 
 func TestRadarRingLabels(t *testing.T) {
