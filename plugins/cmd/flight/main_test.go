@@ -510,8 +510,24 @@ func TestRenderRadar(t *testing.T) {
 
 	empty := testFlight()
 	empty.planes = nil
-	if _, err := renderFlight(t, empty, req, w, 4); err != nil {
-		t.Errorf("empty radar: %v", err)
+	imgEmpty, err := renderFlight(t, empty, req, w, 4)
+	if err != nil {
+		t.Fatalf("empty radar: %v", err)
+	}
+	if drawnPixels(imgEmpty) == 0 {
+		t.Error("empty radar drew no ink")
+	}
+	// The empty radar still shows the rings, crosshair and compass.
+	const cx, cy, half = 120, 120, 115
+	outer := float64(half) - radarMargin(design.NewScale(16, 230)) - 0.5
+	if !hasInkNear(imgEmpty, cx, cy, 2) {
+		t.Error("empty radar: cardinal lines missing at the centre")
+	}
+	if !hasInkNear(imgEmpty, cx, cy+int(math.Round(outer)), 2) {
+		t.Error("empty radar: outer ring missing")
+	}
+	if !hasInkNear(imgEmpty, cx, int(math.Floor(float64(cy)-outer))-3, 4) {
+		t.Error("empty radar: north label missing")
 	}
 	if _, err := renderFlight(t, empty, req, tiny, 4); !errors.Is(err, plugin.ErrTooSmall) {
 		t.Errorf("tiny empty radar err = %v, want ErrTooSmall", err)

@@ -199,12 +199,6 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	f.mu.Lock()
 	cur := append([]aircraft(nil), f.cur...)
 	f.mu.Unlock()
-	if len(cur) == 0 {
-		if !design.Notice(img, b, req.T("Keine Flugzeuge in der Nähe", "No aircraft nearby"), s) {
-			return plugin.TooSmall(w)
-		}
-		return nil
-	}
 	labelSize := radarLabelSize(s)
 	scaleCol := 0
 	if scaleMode == "left" || scaleMode == "right" {
