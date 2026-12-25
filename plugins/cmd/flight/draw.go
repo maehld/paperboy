@@ -1,0 +1,260 @@
+package main
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"strings"
+
+	"github.com/maehld/paperboy/sdk/design"
+	"github.com/maehld/paperboy/sdk/format"
+	"github.com/maehld/paperboy/sdk/plugin"
+	"github.com/maehld/paperboy/sdk/render"
+)
+
+// radarMinShare is the smallest radar diameter in body text: 4 × Body, 64 px
+// at a body of 16 px.
+const radarMinShare = 4.0
+
+type point struct {
+	x, y float64
+}
+
+// drawOverhead lists the nearest aircraft with callsign or registration,
+// type, altitude, distance, bearing, speed and climb or descent arrow.
+func (f *flight) drawOverhead(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
+	if err := w.Arg().Check(overheadArgs); err != nil {
+		return err
+	}
+	b := img.Rect.Inset(w.Layout.PaddingPx)
+	if b.Empty() {
+		return plugin.TooSmall(w)
+	}
+	f.mu.Lock()
+	cur := append([]aircraft(nil), f.cur...)
+	f.mu.Unlock()
+	s := design.NewScale(req.TextPx(w), b.Dy())
+	if len(cur) == 0 {
+		if !design.Notice(img, b, req.T("Keine Flugzeuge in der Nähe", "No aircraft nearby"), s) {
+			return plugin.TooSmall(w)
+		}
+		return nil
+	}
+	n := w.Arg().Int("count", defaultOverhead)
+	n = min(max(n, 1), maxOverhead)
+	n = min(n, len(cur))
+	lang := req.Lang()
+	rows := make([]design.Row, 0, n)
+	for _, a := range cur[:n] {
+		meta := []string{
+			format.Number(a.DistKm, 1, lang) + " km",
+			format.Number(math.Mod(math.Round(a.BearingDeg), 360), 0, lang) + "°",
+		}
+		if a.HasSpeed {
+			meta = append(meta, format.Number(a.SpeedKmh, 0, lang)+" km/h")
+		}
+		row := design.Row{
+			Title:     a.label(),
+			Detail:    a.typeLabel(),
+			Meta:      strings.Join(meta, " · "),
+			TitleBold: true,
+		}
+		if a.HasAltitude {
+			row.Right = format.Number(math.Round(a.AltM), 0, lang) + " m"
+		}
+		if a.HasVertical {
+			switch {
+			case a.VerticalMps > 0.5:
+				row.RightDetail = "↑"
+			case a.VerticalMps < -0.5:
+				row.RightDetail = "↓"
+			default:
+				row.RightDetail = "→"
+			}
+		}
+		rows = append(rows, row)
+	}
+	if design.Rows(img, b, rows, s, design.RowOptions{
+		Role:  req.RowPx(w),
+		Rule:  w.Layout.RulePx,
+		Limit: n,
+		Mode:  design.RuleBetween,
+		Fixed: true,
+	}) == 0 {
+		return plugin.TooSmall(w)
+	}
+	return nil
+}
+
+// drawRadar draws a north-up top view of the configured radius. The outer
+// ring is the radius, the inner ring half of it. Triangles point along the
+// track, and the nearest aircraft is filled black and carries its label.
+func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
+	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
+		return err
+	}
+	b := img.Rect.Inset(w.Layout.PaddingPx)
+	if b.Empty() {
+		return plugin.TooSmall(w)
+	}
+	s := design.NewScale(req.TextPx(w), b.Dy())
+	side := min(b.Dx(), b.Dy())
+	if float64(side) < s.Body*radarMinShare {
+		return plugin.TooSmall(w)
+	}
+	f.mu.Lock()
+	cur := append([]aircraft(nil), f.cur...)
+	f.mu.Unlock()
+	if len(cur) == 0 {
+		if !design.Notice(img, b, req.T("Keine Flugzeuge in der Nähe", "No aircraft nearby"), s) {
+			return plugin.TooSmall(w)
+		}
+		return nil
+	}
+	area := image.Rect(
+		b.Min.X+(b.Dx()-side)/2,
+		b.Min.Y+(b.Dy()-side)/2,
+		b.Min.X+(b.Dx()-side)/2+side,
+		b.Min.Y+(b.Dy()-side)/2+side,
+	)
+	cx := float64(area.Min.X) + float64(side)/2
+	cy := float64(area.Min.Y) + float64(side)/2
+	pen := design.NewPen(w.Layout.RulePx)
+	outer := float64(side)/2 - float64(pen.Rule)/2 - 1.5
+	if outer <= 0 {
+		return plugin.TooSmall(w)
+	}
+	drawRing(img, cx, cy, outer, pen.Rule, inkIndex(img, color.Black))
+	drawRing(img, cx, cy, outer/2, pen.Hairline, inkIndex(img, design.Muted(img)))
+
+	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
+	otherLen := max(g.Px(12), 4.0)
+	nearestLen := max(g.Px(18), 5.0)
+	for i, a := range cur {
+		frac := a.DistKm / f.radius
+		if f.radius <= 0 {
+			frac = 0
+		}
+		px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
+		track := 0.0
+		if a.HasTrack {
+			track = a.TrackDeg
+		}
+		length := otherLen
+		idx := inkIndex(img, design.Muted(img))
+		if i == 0 {
+			length = nearestLen
+			idx = inkIndex(img, color.Black)
+		}
+		fillAircraft(img, px, py, track, length, idx)
+	}
+	drawNearestLabel(img, b, cur[0], cx, cy, outer, f.radius, s)
+	return nil
+}
+
+// radarPoint maps a bearing and a distance share onto the circle. North is
+// up and east is right; values outside the range stay on the outer ring.
+func radarPoint(cx, cy, radius, bearingDeg, distanceShare float64) (float64, float64) {
+	frac := min(max(distanceShare, 0), 1)
+	rad := bearingDeg * math.Pi / 180
+	return cx + math.Sin(rad)*radius*frac, cy - math.Cos(rad)*radius*frac
+}
+
+// drawNearestLabel places the callsign of the nearest aircraft next to its
+// symbol and keeps it inside the cell.
+func drawNearestLabel(img *image.Paletted, b image.Rectangle, a aircraft, cx, cy, outer, radius float64, s design.Scale) {
+	if radius <= 0 {
+		return
+	}
+	frac := a.DistKm / radius
+	px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
+	size := max(s.Tiny, render.MinSize)
+	available := b.Dx() - 12
+	if available < 1 {
+		return
+	}
+	text := render.Ellipsize(a.label(), size, true, available)
+	width := render.Measure(text, size, true)
+	x := int(math.Round(px)) + 6
+	if x+width > b.Max.X-2 {
+		x = int(math.Round(px)) - 6 - width
+	}
+	x = max(x, b.Min.X+2)
+	if x+width > b.Max.X-2 {
+		x = max(b.Max.X-2-width, b.Min.X+2)
+	}
+	baseline := int(math.Round(py)) - 5
+	if baseline < b.Min.Y+int(math.Ceil(size)) {
+		baseline = int(math.Round(py)) + int(math.Ceil(size)) + 4
+	}
+	baseline = min(baseline, b.Max.Y-2)
+	render.TextAt(img, text, x, baseline, size, true, color.Black, render.Left)
+}
+
+// drawRing draws a non-antialiased circle in the palette's tone.
+func drawRing(img *image.Paletted, cx, cy, radius float64, thickness int, idx uint8) {
+	if radius <= 0 || thickness < 1 {
+		return
+	}
+	half := float64(thickness) / 2
+	if thickness == 1 {
+		half = 0.7
+	}
+	x0 := max(int(math.Floor(cx-radius-half)), img.Rect.Min.X)
+	x1 := min(int(math.Ceil(cx+radius+half)), img.Rect.Max.X-1)
+	y0 := max(int(math.Floor(cy-radius-half)), img.Rect.Min.Y)
+	y1 := min(int(math.Ceil(cy+radius+half)), img.Rect.Max.Y-1)
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			dx := float64(x) + 0.5 - cx
+			dy := float64(y) + 0.5 - cy
+			if math.Abs(math.Hypot(dx, dy)-radius) <= half {
+				img.SetColorIndex(x, y, idx)
+			}
+		}
+	}
+}
+
+// fillAircraft draws a triangle at x, y that points along trackDeg.
+func fillAircraft(img *image.Paletted, x, y, trackDeg, length float64, idx uint8) {
+	rad := trackDeg * math.Pi / 180
+	fx, fy := math.Sin(rad), -math.Cos(rad)
+	rx, ry := -fy, fx
+	back := length * 0.65
+	half := length * 0.45
+	tip := point{x + fx*length, y + fy*length}
+	left := point{x - fx*back - rx*half, y - fy*back - ry*half}
+	right := point{x - fx*back + rx*half, y - fy*back + ry*half}
+	fillTriangle(img, tip, left, right, idx)
+}
+
+func fillTriangle(img *image.Paletted, a, b, c point, idx uint8) {
+	area := (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
+	if area == 0 {
+		return
+	}
+	minX := max(int(math.Floor(min(a.x, b.x, c.x))), img.Rect.Min.X)
+	maxX := min(int(math.Ceil(max(a.x, b.x, c.x))), img.Rect.Max.X-1)
+	minY := max(int(math.Floor(min(a.y, b.y, c.y))), img.Rect.Min.Y)
+	maxY := min(int(math.Ceil(max(a.y, b.y, c.y))), img.Rect.Max.Y-1)
+	for y := minY; y <= maxY; y++ {
+		for x := minX; x <= maxX; x++ {
+			px := float64(x) + 0.5
+			py := float64(y) + 0.5
+			w0 := ((b.x-a.x)*(py-a.y) - (b.y-a.y)*(px-a.x)) / area
+			w1 := ((c.x-b.x)*(py-b.y) - (c.y-b.y)*(px-b.x)) / area
+			w2 := ((a.x-c.x)*(py-c.y) - (a.y-c.y)*(px-c.x)) / area
+			if (w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0) {
+				img.SetColorIndex(x, y, idx)
+			}
+		}
+	}
+}
+
+func inkIndex(img *image.Paletted, c color.Color) uint8 {
+	idx := img.Palette.Index(c)
+	if idx < 0 || idx >= len(img.Palette) {
+		idx = 0
+	}
+	return uint8(idx)
+}
