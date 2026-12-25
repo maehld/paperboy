@@ -134,7 +134,9 @@ a small margin around their text on the ring.
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of
 16 px. The declared minimum is 120 × 120 px. A smaller cell answers
-`ErrTooSmall`. Without aircraft the widget shows the same notice as `overhead`.
+`ErrTooSmall`. Without aircraft the radar still draws its rings, crosshair,
+compass labels, range labels and configured locations, and no aircraft symbols
+or labels.
 
 ## Values
 
