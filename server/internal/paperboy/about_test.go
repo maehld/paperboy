@@ -40,6 +40,9 @@ func TestAboutPage(t *testing.T) {
 		"Shopicons",
 		`<a href="https://www.npmjs.com/package/@h2d2/shopicons" rel="noreferrer">Shopicons</a>`,
 		"the pictograms of evcc and the battery icons",
+		"ADS-B Radar aircraft icons",
+		`<a href="https://www.adsb-radar.com/help/icons.html" rel="noreferrer">ADS-B Radar aircraft icons</a>`,
+		"the aircraft family icons of the flight plugin",
 		"golang.org/x/image",
 		"docs/plugins",
 	} {
@@ -58,7 +61,7 @@ func TestAboutPageNamesConfiguredPlugins(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &Config{Dir: dir, Timezone: time.UTC,
 		Profiles: map[string]Profile{"small": {Width: 40, Height: 20, PPI: 125, Levels: 4}},
-		Plugins:  []Plugin{{Name: "weather"}, {Name: "armory"}, {Name: "vicare"}, {Name: "timetable"}}}
+		Plugins:  []Plugin{{Name: "weather"}, {Name: "armory"}, {Name: "vicare"}, {Name: "timetable"}, {Name: "flight"}}}
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +80,8 @@ func TestAboutPageNamesConfiguredPlugins(t *testing.T) {
 		`<a href="https://developer.viessmann-climatesolutions.com" rel="noreferrer">the Viessmann ViCare cloud API</a>`,
 		`<td class="name">timetable</td>`,
 		"none, the subjects are in the plugin config",
+		`<td class="name">flight</td>`,
+		`<a href="https://adsb.fi" rel="noreferrer">adsb.fi</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("about page misses %q:\n%s", want, body)

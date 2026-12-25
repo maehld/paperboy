@@ -60,6 +60,7 @@ var pluginSources = map[string]aboutPlugin{
 	"departures": {Source: "an EFA installation of the local transit provider"},
 	"dexcom":     {Source: "Dexcom Share", URL: "https://developer.dexcom.com/"},
 	"evcc":       {Source: "the operator's evcc", URL: "https://evcc.io"},
+	"flight":     {Source: "adsb.fi", URL: "https://adsb.fi"},
 	"fuel":       {Source: "Tankerkönig (MTS-K)", URL: "https://creativecommons.tankerkoenig.de"},
 	"github":     {Source: "the GitHub REST API", URL: "https://docs.github.com/rest"},
 	"myskoda":    {Source: "the MyŠkoda Public API and the unofficial account API", URL: "https://public.api.connect.skoda-auto.cz/docs"},
@@ -76,13 +77,15 @@ var pluginSources = map[string]aboutPlugin{
 
 // aboutCodeList is the third-party code the software carries: the two files of
 // the UI, the fonts of the weather plugin and the renderer, the icons of the
-// evcc plugin and the two Go modules (ADR 0013, 0024, 0179, 0213, 0223).
+// evcc and flight plugins and the two Go modules (ADR 0013, 0024, 0179, 0213,
+// 0223, 0263).
 var aboutCodeList = []aboutCode{
 	{Name: "htmx", License: "0BSD", URL: "https://htmx.org", Note: "in the operator UI"},
 	{Name: "DotGothic16", License: "SIL Open Font License 1.1", URL: "https://fonts.google.com/specimen/DotGothic16", Note: "the pixel font of the text previews"},
 	{Name: "Weather Icons", License: "SIL OFL 1.1", URL: "https://erikflowers.github.io/weather-icons/", Note: "the pictograms of the weather plugin"},
 	{Name: "Noto Emoji", License: "SIL Open Font License 1.1", URL: "https://fonts.google.com/noto/specimen/Noto+Emoji", Note: "the emoji fallback of the renderer"},
 	{Name: "Shopicons", License: "Apache-2.0", URL: "https://www.npmjs.com/package/@h2d2/shopicons", Note: "the pictograms of evcc and the battery icons"},
+	{Name: "ADS-B Radar aircraft icons", License: "Free use with backlink", URL: "https://www.adsb-radar.com/help/icons.html", Note: "the aircraft family icons of the flight plugin"},
 	{Name: "golang.org/x/image", License: "BSD-3-Clause", URL: "https://pkg.go.dev/golang.org/x/image"},
 	{Name: "go.yaml.in/yaml/v3", License: "Apache-2.0 and MIT", URL: "https://pkg.go.dev/go.yaml.in/yaml/v3"},
 }

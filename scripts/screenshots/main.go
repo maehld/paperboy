@@ -60,6 +60,7 @@ var pageShots = map[string][]string{
 	"rss":        {"nachrichten"},
 	"dexcom":     {"glukose", "glukose-profil", "glukose-kinder", "glukose.lcd2004"},
 	"fuel":       {"spritpreise"},
+	"flight":     {"flug"},
 	"paperboy":   {"status", "geburtstag", "hinweise"},
 	"prusalink":  {"drucker", "drucker.lcd2004"},
 	"unifi":      {"netzwerk", "netzwerk.lcd2004"},
@@ -100,7 +101,7 @@ var widgetArgs = map[string]map[string]string{
 // plugins are the shipped plugins: the directories under plugins/cmd/ with a
 // VERSION file. The built-in plugin needs no program.
 var plugins = []string{
-	"calendar", "countdown", "departures", "dexcom", "evcc", "fuel",
+	"calendar", "countdown", "departures", "dexcom", "evcc", "flight", "fuel",
 	"myskoda", "pokedex", "prusalink", "rss", "unifi", "vicare", "weather", "xkcd",
 	"armory", "timetable", "magic",
 }
@@ -292,6 +293,7 @@ defaults:
 		"weather":   fmt.Sprintf("config: {lat: 52.52, lon: 13.405, base: %q, refresh: 1h}\n", base),
 		"evcc":      fmt.Sprintf("config: {url: %q}\n", base),
 		"fuel":      fmt.Sprintf("config: {apikey: demo, lat: 52.52, lon: 13.405, radius: 5, base: %q}\n", base),
+		"flight":    fmt.Sprintf("config: {lat: 52.52, lon: 13.405, radius: 25, base: %q, refresh: 10m}\n", base),
 		"pokedex":   fmt.Sprintf("config: {pokemon: pikachu, base: %q}\n", base+"/api/v2"),
 		"xkcd":      fmt.Sprintf("config: {comic: 927, base: %q}\n", base),
 		"magic":     fmt.Sprintf("config: {mode: cards, cards: [Test Card], base: %q}\n", base+"/magic"),
