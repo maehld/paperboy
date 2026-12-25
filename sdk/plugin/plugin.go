@@ -522,8 +522,8 @@ type Arg struct {
 	Type     string `json:"type"` // string, int, float, bool, duration, list
 	Default  any    `json:"default,omitempty"`
 	Required bool   `json:"required,omitempty"`
-	// Secret marks a config key whose literal value the editor must not show
-	// (ADR 0267). A pure ${VAR} reference is not a secret.
+	// Secret marks a string config key whose literal value the editor must not
+	// show (ADR 0267). A pure ${VAR} reference is not a secret.
 	Secret      bool   `json:"secret,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Enum lists the allowed values, if there is a fixed set (ADR 0055);
@@ -788,13 +788,13 @@ func CheckConfig(cfg Values, known map[string]Arg) ConfigErrors {
 		}
 		if len(choices) == 0 && a.DependsOn != "" {
 			if dep == nil {
-				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not available for %s", v, a.DependsOn)})
+				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("is not available for %s", a.DependsOn)})
 			} else {
-				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not available for %s %v", v, a.DependsOn, dep)})
+				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("is not available for %s %v", a.DependsOn, dep)})
 			}
 			continue
 		}
-		errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not one of %s", v, choicesText(choices))})
+		errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("is not one of %s", choicesText(choices))})
 	}
 	return errs
 }

@@ -717,4 +717,9 @@ func TestCheckConfig(t *testing.T) {
 	if err := (ConfigErrors{{Key: "password", Message: "empty"}}).Error(); err != "password: empty" {
 		t.Fatalf("Error() = %q", err)
 	}
+	// An enum failure does not echo the value, even for a secret key.
+	errs = CheckConfig(Values{"secret": "leak"}, map[string]Arg{"secret": {Type: "string", Secret: true, Enum: []any{"ok"}}})
+	if len(errs) != 1 || errs[0].Key != "secret" || strings.Contains(errs[0].Message, "leak") {
+		t.Fatalf("secret enum error = %+v", errs)
+	}
 }

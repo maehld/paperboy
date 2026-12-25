@@ -92,7 +92,7 @@ func pluginConfigFields(cfg map[string]any, args map[string]plugin.Arg) (fields 
 		if !ok {
 			continue
 		}
-		if arg.Secret {
+		if arg.Secret && arg.Type == "string" {
 			if s, ok := v.(string); ok {
 				ref, has := secretReference(s)
 				if ref != "" {
@@ -285,7 +285,11 @@ func pluginFieldsView(desc *plugin.Description, st *pluginState) (fields []plugi
 		case arg.Type == "list":
 			fv.Kind = "textarea"
 			if has {
-				fv.Value = yamlText(raw)
+				if text, ok := raw.(string); ok {
+					fv.Value = text
+				} else {
+					fv.Value = yamlText(raw)
+				}
 			}
 			if arg.Default != nil {
 				fv.Placeholder = yamlText(arg.Default)
@@ -355,87 +359,40 @@ func numberValue(v any) (float64, bool) {
 	return 0, false
 }
 
-func checkDeclaredValue(arg plugin.Arg, v any) string {
-	switch arg.Type {
-	case "string":
-		if _, ok := v.(string); !ok {
-			return "expected a string"
-		}
-	case "int":
-		x, ok := numberValue(v)
-		if !ok || math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
-			return "expected a whole number"
-		}
-	case "float":
-		x, ok := numberValue(v)
-		if !ok || math.IsNaN(x) || math.IsInf(x, 0) {
-			return "expected a number"
-		}
-	case "bool":
-		if _, ok := v.(bool); !ok {
-			return "expected true or false"
-		}
-	case "duration":
-		s, ok := v.(string)
-		if !ok {
-			return "expected a duration such as 15m"
-		}
-		if _, err := time.ParseDuration(s); err != nil {
-			return "expected a duration such as 15m"
-		}
-	case "list":
-		switch v.(type) {
-		case []any, map[string]any, string:
-		default:
-			return "expected a list"
-		}
-	}
-	if len(arg.Enum) > 0 && !arg.Allows(v) {
-		choices := make([]string, 0, len(arg.Enum))
-		for _, e := range arg.Enum {
-			choices = append(choices, fmt.Sprint(e))
-		}
-		return fmt.Sprintf("%v is not one of %s", v, strings.Join(choices, ", "))
-	}
-	return ""
-}
-
 // validateDeclaredConfig checks the values Paperboy can judge from
-// describe.Config: unknown keys, required keys, types and enums.
+// describe.Config on the expanded candidate: unknown keys, required keys,
+// declared types, enums and dependent choices (ADR 0267).
 func validateDeclaredConfig(cfg map[string]any, args map[string]plugin.Arg) []plugin.ConfigError {
-	var errs []plugin.ConfigError
-	keys := sortedArgKeys(args)
-	for _, key := range keys {
+	errs := plugin.CheckConfig(plugin.Values(cfg), args)
+	for _, key := range sortedArgKeys(args) {
 		arg := args[key]
-		v, ok := cfg[key]
-		missing := !ok || v == nil
-		if !missing {
-			if s, isString := v.(string); isString && s == "" {
-				missing = true
-			}
-			if list, isList := v.([]any); isList && len(list) == 0 {
-				missing = true
-			}
-		}
-		if missing {
-			if arg.Required {
-				errs = append(errs, plugin.ConfigError{Key: key, Message: "is required"})
-			}
+		if !arg.Required {
 			continue
 		}
-		if msg := checkDeclaredValue(arg, v); msg != "" {
-			errs = append(errs, plugin.ConfigError{Key: key, Message: msg})
+		v, ok := cfg[key]
+		if !ok {
+			continue
 		}
-	}
-	var unknown []string
-	for key := range cfg {
-		if _, ok := args[key]; !ok {
-			unknown = append(unknown, key)
+		empty := v == nil
+		switch x := v.(type) {
+		case string:
+			empty = x == ""
+		case []any:
+			empty = len(x) == 0
 		}
-	}
-	sort.Strings(unknown)
-	for _, key := range unknown {
-		errs = append(errs, plugin.ConfigError{Key: key, Message: "unknown key"})
+		if !empty {
+			continue
+		}
+		has := false
+		for _, e := range errs {
+			if e.Key == key {
+				has = true
+				break
+			}
+		}
+		if !has {
+			errs = append(errs, plugin.ConfigError{Key: key, Message: "is required"})
+		}
 	}
 	return errs
 }
@@ -466,10 +423,15 @@ func parseFieldValue(arg plugin.Arg, raw any, provided bool) (value any, remove 
 	}
 	s, isString := raw.(string)
 	if isString {
+		if s == "" {
+			return nil, true, nil
+		}
+		// A pure ${VAR} reference is expanded at load time. Preserve it as the
+		// raw value; the expanded candidate is checked later (ADR 0184, 0266).
+		if referencePattern.MatchString(s) {
+			return s, false, nil
+		}
 		if arg.Type == "string" {
-			if s == "" {
-				return nil, true, nil
-			}
 			if len(arg.Enum) > 0 {
 				return enumMatch(arg, s), false, nil
 			}
@@ -717,7 +679,7 @@ func applyConfigFields(root *yaml.Node, want map[string]any, args map[string]plu
 	for _, key := range sortedArgKeys(args) {
 		arg := args[key]
 		raw, provided := want[key]
-		if arg.Secret {
+		if arg.Secret && arg.Type == "string" {
 			if !provided || raw == nil {
 				continue
 			}

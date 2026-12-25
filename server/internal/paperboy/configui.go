@@ -257,7 +257,7 @@ func applyPluginDraft(state *pluginState, body pluginSave, desc *plugin.Descript
 	}
 	fields := map[string]any{}
 	for key, arg := range desc.Config {
-		if arg.Secret {
+		if arg.Secret && arg.Type == "string" {
 			continue
 		}
 		if v, ok := body.Form.Fields[key]; ok {

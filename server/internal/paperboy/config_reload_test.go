@@ -292,6 +292,7 @@ var testPluginConfig = map[string]plugin.Arg{
 	"email":      {Type: "string", Description: "account e-mail"},
 	"password":   {Type: "string", Secret: true, Description: "account password"},
 	"ratio":      {Type: "float", Default: 0.5, Description: "a ratio from 0 to 1"},
+	"interval":   {Type: "duration", Default: "5m", Description: "interval"},
 	"mode":       {Type: "string", Default: "auto", Enum: []any{"auto", "cards"}, EnumLabels: map[string]string{"auto": "Automatic"}, Description: "mode"},
 	"modes":      {Type: "list", Enum: []any{"a", "b"}, Description: "enabled modes"},
 	"cards":      {Type: "list", Description: "YAML entries"},

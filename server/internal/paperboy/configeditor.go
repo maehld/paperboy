@@ -1028,8 +1028,13 @@ func (s *Server) savePluginState(ctx context.Context, cfg *Config, name string, 
 	if err != nil {
 		return state, http.StatusBadRequest, err
 	}
+	// Validation sees the expanded candidate, as Configure and checkEnvs do.
+	expandedConfig, err := expandConfig(staged.Config)
+	if err != nil {
+		return state, http.StatusBadRequest, fmt.Errorf("config: %w", err)
+	}
 	if desc != nil {
-		if errs := validateDeclaredConfig(staged.Config, desc.Config); len(errs) > 0 {
+		if errs := validateDeclaredConfig(expandedConfig, desc.Config); len(errs) > 0 {
 			return state, http.StatusBadRequest, &configValidationError{Errors: errs}
 		}
 	}
@@ -1083,6 +1088,12 @@ func (s *Server) readAllPluginStates(cfg *Config) ([]pluginState, error) {
 			// list it with its error, like the pages list (ADR 0184).
 			st = pluginState{Kind: "plugin", Name: name,
 				Path: relativePath(cfg, cfg.PluginConfigPath(name)), Error: err.Error()}
+		}
+		// The list is metadata, not the edit form. It never returns the raw
+		// config block or env that may hold a literal secret (ADR 0267).
+		if st.Form != nil {
+			form := &pluginFormState{Version: st.Form.Version, Timeout: st.Form.Timeout}
+			st.Form = form
 		}
 		states = append(states, st)
 	}

@@ -280,11 +280,34 @@ func TestPluginConfigFormValidationKeepsDraft(t *testing.T) {
 	if strings.Contains(body, "newsecret") {
 		t.Fatal("the failed page echoed the typed secret")
 	}
+	if strings.Contains(body, "'- one'") {
+		t.Fatalf("the draft quoted the list field as a string:\n%s", body)
+	}
 	if got := mustReadFile(t, cfg.PluginConfigPath("test")); got != old {
 		t.Fatalf("the rejected form changed the file:\n%s", got)
 	}
 	if got := historyCount(t, cfg, historyPlugins, "test"); got != 0 {
 		t.Fatalf("the rejected form wrote %d history versions", got)
+	}
+	// A corrected submit from the draft saves the list as a YAML sequence.
+	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/test", url.Values{
+		"hash":            {hash},
+		"structured":      {"1"},
+		"timeout":         {"30s"},
+		"env":             {"PAPERBOY_TEST_PLUGIN=1\n"},
+		"config.secret":   {""},
+		"config.email":    {"user@example.com"},
+		"config.password": {"pw"},
+		"config.ratio":    {"0.5"},
+		"config.modes":    {"a"},
+		"config.cards":    {"- one\n- two\n"},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("corrected submit: %d %s", rec.Code, rec.Body)
+	}
+	written := mustReadFile(t, cfg.PluginConfigPath("test"))
+	if !strings.Contains(written, "cards:\n") || !strings.Contains(written, "- one\n") || !strings.Contains(written, "- two\n") {
+		t.Fatalf("the list was not saved as a sequence:\n%s", written)
 	}
 }
 
@@ -325,6 +348,72 @@ config:
 	}
 	if got := mustReadFile(t, cfg.PluginConfigPath("test")); !strings.Contains(got, "password: pw") {
 		t.Fatalf("the valid raw config was not saved:\n%s", got)
+	}
+}
+
+// TestPluginConfigVariableReferences checks an unchanged structured save keeps
+// a pure ${VAR} reference in a duration or enum field. Static validation runs
+// on the expanded candidate (ADR 0184, 0266).
+func TestPluginConfigVariableReferences(t *testing.T) {
+	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
+	t.Setenv("PAPERBOY_TEST_INTERVAL", "7m")
+	t.Setenv("PAPERBOY_TEST_MODE", "cards")
+	yaml := `env:
+  PAPERBOY_TEST_PLUGIN: "1"
+config:
+  secret: ${PAPERBOY_TEST_SECRET}
+  interval: ${PAPERBOY_TEST_INTERVAL}
+  mode: ${PAPERBOY_TEST_MODE}
+`
+	s, cfg := pluginConfigServer(t, yaml)
+	var state pluginState
+	rec := request(t, s, http.MethodGet, "/api/config/plugins/test", nil, &state)
+	if rec.Code != http.StatusOK || state.Form == nil || !state.Form.Structured {
+		t.Fatalf("read: %d %s state %+v", rec.Code, rec.Body, state.Form)
+	}
+	if state.Form.Fields["interval"] != "${PAPERBOY_TEST_INTERVAL}" || state.Form.Fields["mode"] != "${PAPERBOY_TEST_MODE}" {
+		t.Fatalf("fields = %+v", state.Form.Fields)
+	}
+	page := htmlRequest(t, s, "/ui/config/plugins/test")
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `value="${PAPERBOY_TEST_INTERVAL}"`) ||
+		!strings.Contains(page.Body.String(), `value="${PAPERBOY_TEST_MODE}"`) {
+		t.Fatalf("the page loses a reference: %d %s", page.Code, page.Body)
+	}
+	form := pluginSaveForm(state.Form)
+	rec = request(t, s, http.MethodPut, "/api/config/plugins/test",
+		pluginSave{Hash: state.Hash, Form: form}, &state)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unchanged save: %d %s", rec.Code, rec.Body)
+	}
+	written := mustReadFile(t, cfg.PluginConfigPath("test"))
+	for _, want := range []string{"interval: ${PAPERBOY_TEST_INTERVAL}", "mode: ${PAPERBOY_TEST_MODE}"} {
+		if !strings.Contains(written, want) {
+			t.Fatalf("raw reference %q was not kept:\n%s", want, written)
+		}
+	}
+}
+
+// TestPluginConfigListHidesConfigSecrets checks the list endpoint never
+// returns a raw config block with a literal secret (ADR 0267).
+func TestPluginConfigListHidesConfigSecrets(t *testing.T) {
+	yaml := `env:
+  PAPERBOY_TEST_PLUGIN: "1"
+config:
+  secret: s3cret
+  email: user@example.com
+`
+	s, _ := pluginConfigServer(t, yaml)
+	rec := request(t, s, http.MethodGet, "/api/config/plugins", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "s3cret") {
+		t.Fatalf("the plugin list returns a literal secret:\n%s", rec.Body)
+	}
+	var state pluginState
+	rec = request(t, s, http.MethodGet, "/api/config/plugins/test", nil, &state)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "s3cret") {
+		t.Fatalf("detail returns a literal secret: %d %s", rec.Code, rec.Body)
 	}
 }
 

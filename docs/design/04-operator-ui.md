@@ -190,7 +190,7 @@ The inspector draws the arguments from the plugin's `describe` answer. An argume
 
 Both pages post a plain form; a save works without JavaScript. Every save validates with the runtime reader and keeps `format` at `6`. It checks the hash of the file it read and keeps the content it overwrites as a version with source `ui`. A stale hash answers `409` with the current hash. A file that does not exist reports no hash, so the form creates it; a new manifest starts with `format: 6`. A create page refuses a file that appeared in between. A validation error names its field and leaves the file unchanged. The failed page shows the submitted fields again.
 
-The plugin form validates before the write. Static checks cover unknown keys, required keys, declared types and enums. The plugin checks its cross-field rules through `validate_config` in protocol 17. A fresh process answers that request with no `configure`, no network and no state directory. Validation therefore works while the stored config breaks `configure`. The answer carries `config_errors` as `{key, message}` entries; an empty key is form-wide. A rejected save writes no file and no history version. A plain `error` means the request failed and the page shows a banner. A secret typed into a failed form never echoes back.
+The plugin form validates before the write. Static checks cover unknown keys, required keys, declared types and enums. They run on the expanded candidate, so a pure `${VAR}` reference in a duration or enum field stays valid. The plugin checks its cross-field rules through `validate_config` in protocol 17. A fresh process answers that request with no `configure`, no network and no state directory. Validation therefore works while the stored config breaks `configure`. The answer carries `config_errors` as `{key, message}` entries; an empty key is form-wide. A rejected save writes no file and no history version. A plain `error` means the request failed and the page shows a banner. A secret typed into a failed form never echoes back.
 
 A form save changes the `yaml.Node` of the file, so comments stay and an untouched field keeps its text. A `${VAR}` reference stays raw. An empty secret field keeps the stored value; the operator clears it in the file by hand. A read-only `config/` shows a read-only banner, and a save or delete answers `403`.
 
@@ -224,7 +224,8 @@ The config editor adds these routes ([ADR 0184](../adr/0184-a-config-editor.md))
 | Route | Content |
 |---|---|
 | `GET /api/config`, `PUT /api/config` | The manifest: hash, the form and the secret flags; a write takes `{"hash", "form", "create"}` |
-| `GET /api/config/plugins`, `GET /api/config/plugins/{name}` | One entry per plugin file with hash, form and versions; a structured form carries `fields`, `secret_refs`, `secret_set` and `undeclared`; a missing file answers an empty form |
+| `GET /api/config/plugins` | One entry per plugin file with hash, version, timeout, program and error; the list returns no config or env block |
+| `GET /api/config/plugins/{name}` | The detail form: `fields`, `secret_refs`, `secret_set` and `undeclared`, or the fallback raw `config`; a missing file answers an empty form |
 | `PUT /api/config/plugins/{name}` | Write one plugin file; an invalid config answers `400` with `config_errors`; a new name needs no program yet ([ADR 0197](../adr/0197-a-new-plugin-file-needs-no-program.md)) |
 | `DELETE /api/config/plugins/{name}` | Delete one plugin file with a backup first |
 

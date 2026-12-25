@@ -41,16 +41,18 @@ token. A pure `${VAR}` reference is not a secret.
    `describe` answer keeps the generic YAML block.
 
 3. **`Arg.secret` hides a secret.** Protocol 17 adds `secret` to `Arg`.
-   Config keys mark passwords, tokens and API keys. The form shows a pure
-   `${VAR}` reference in the placeholder and hides a literal value. An empty
+   Secret config keys are string keys such as passwords, tokens and API keys.
+   The form shows a pure `${VAR}` reference in the placeholder and hides a
+   literal value. An empty
    secret field keeps the stored value. A typed replacement never echoes on a
    failed save. The state answer carries `secret_refs` and `secret_set`, never
    the secret.
 
 4. **Paperboy checks the declaration before the write.** Static checks cover
-   unknown keys, required keys, declared types and enums. They wrap values
-   with `plugin.CheckConfig`. They run before the plugin request, so an
-   obvious error starts no process.
+   unknown keys, required keys, declared types, enums and dependent choices.
+   They call `plugin.CheckConfig` on the expanded candidate. They also reject
+   an empty required field. They run before the plugin request, so an obvious
+   error starts no process.
 
 5. **The plugin validates its cross-field rules.** Protocol 17 adds
    `validate_config`. The request carries the candidate `config` (expanded

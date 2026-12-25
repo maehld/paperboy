@@ -366,7 +366,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 | `type` | `string`, `int`, `float`, `bool`, `duration` or `list` |
 | `default` | Default value |
 | `required` | The key must be set |
-| `secret` | A config key the editor hides; a pure `${VAR}` reference is not a secret ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)) |
+| `secret` | A string config key the editor hides; a pure `${VAR}` reference is not a secret ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)) |
 | `description` | Help text for an editor |
 | `enum` | Allowed values, or allowed elements of a list ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); with `enum_by`, a fallback for older clients |
 | `enum_labels` | Display text per enum value, keyed by `fmt.Sprint` of the value; the stored value stays the key |
@@ -389,7 +389,7 @@ constrained the same way; a nil map falls back to `enum`. The editor shows the
 dependency field before its dependents. It rerenders when that value changes.
 A stored value outside the current choices stays marked as not available.
 
-`CheckConfig(known, cfg)` checks unknown keys, required keys, declared types
+`CheckConfig(cfg, known)` checks unknown keys, required keys, declared types
 and enums and returns a keyed `ConfigError` per failure. `ValidateConfig`
 starts with it and adds cross-field rules. A plain `error` becomes one unkeyed
 `ConfigError`; a `ConfigErrors` value keeps its keys in
