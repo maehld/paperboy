@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -117,10 +116,7 @@ func (e *evcc) balancePeriod(period string) (balanceTotals, error) {
 	}
 	days, _, histErr := e.historyData()
 	if days == nil {
-		if histErr != nil {
-			return balanceTotals{}, fmt.Errorf("evcc history: %w", histErr)
-		}
-		return balanceTotals{}, errors.New("evcc history is still loading")
+		return balanceTotals{}, historyUnavailable(histErr)
 	}
 	row := historyRow{from: from, to: to}
 	sum := func(key, metric string) float64 {
