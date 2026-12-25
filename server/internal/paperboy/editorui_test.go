@@ -129,8 +129,8 @@ variants:
 	if !strings.Contains(body, `data-display="wide" class="active">wide<svg class="variant-mark"`) {
 		t.Fatalf("the display switch lost the base type:\n%s", body)
 	}
-	if !strings.Contains(body, `id="variant-action"`) {
-		t.Fatalf("the page editor has no variant action:\n%s", body)
+	if !strings.Contains(body, `id="variant-toggle"`) {
+		t.Fatalf("the page editor has no variant toggle:\n%s", body)
 	}
 
 	writePage(t, s, "werte", "", `

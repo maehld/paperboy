@@ -1,4 +1,4 @@
-{{define "title-actions"}}{{if not .WidgetsPage}}<button id="variant-action" type="button" hidden>Create variant</button><button id="copy" type="button" hidden>Copy page…</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
+{{define "title-actions"}}{{if not .WidgetsPage}}<button id="copy" type="button" hidden>Copy page…</button><button id="rename" type="button" hidden>Rename</button><button id="delete" type="button" class="danger" hidden>Delete</button><button id="reload" type="button">Reload</button><button class="primary" id="save" type="button">Save</button>{{end}}{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -322,6 +322,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
           {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type" aria-label="Display type">
             {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}<svg class="variant-mark" viewBox="0 0 24 24" role="img" aria-label="Has a variant" focusable="false"{{if not .Variant}} hidden{{end}}><use href="#i-variant"/></svg></a>{{end}}
           </div>
+          <button type="button" id="variant-toggle" class="icon-button" title="Create variant" aria-label="Create variant" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#i-variant"/></svg></button>
           <span class="action-sep" aria-hidden="true"></span>{{end}}
           <button type="button" id="show-cells" class="icon-button" title="Show the cell boxes over the page" aria-label="Show the cell boxes over the page" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
           <span class="history-actions" id="history-actions">

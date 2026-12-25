@@ -261,12 +261,12 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label>Width <input id="preview-width" type="number"></label><label>Height <input id="preview-height" type="number"></label><p id="preview-error" hidden></p>
 <section id="inspector"></section>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
-<button id="variant-action" type="button" hidden></button><button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
+<button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
 <input id="title">
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
-<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001<span class="variant-mark" hidden></span></a><a href="#" data-display="e1003">e1003<span class="variant-mark" hidden></span></a></div><section id="layout-card"></section><section id="inspector"></section>`;
+<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001<span class="variant-mark" hidden></span></a><a href="#" data-display="e1003">e1003<span class="variant-mark" hidden></span></a></div><button id="variant-toggle" type="button" aria-pressed="false"></button><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -840,16 +840,19 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2 },
     ] };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, varStart);
-    const action = window.document.getElementById("variant-action");
-    check(!action.hidden && action.textContent === "Create variant" && !action.disabled,
-      "a new page with two display types does not offer Create variant");
+    const toggle = window.document.getElementById("variant-toggle");
+    let confirmAnswer = false;
+    const asks = [];
+    window.pbAsk = { confirm: async (options) => { asks.push(options); return confirmAnswer; } };
+    check(!toggle.hidden && toggle.getAttribute("aria-pressed") === "false" && !toggle.disabled,
+      "a new page with two display types does not offer the variant toggle");
     const markOf = (name) => window.document.querySelector('#display-switch a[data-display="' + name + '"] .variant-mark');
     check(markOf("e1001").hasAttribute("hidden") && markOf("e1003").hasAttribute("hidden"),
       "the display switch marks a type without a variant");
     const getSave = captureSave(window);
-    action.click();
+    toggle.click();
     await sleep(20);
-    check(action.textContent === "Remove variant", "Create variant did not become Remove variant");
+    check(toggle.getAttribute("aria-pressed") === "true", "the toggle did not become active for a new variant");
     check(!markOf("e1001").hasAttribute("hidden") && markOf("e1003").hasAttribute("hidden"),
       "the display switch did not mark the new variant");
     check(window.document.getElementById("status").textContent === "unsaved changes", "creating a variant did not dirty the page");
@@ -861,17 +864,26 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "Save did not write the display type keyed variant: " + JSON.stringify(saved && saved.template));
     window.document.querySelector('#display-switch a[data-display="e1003"]').click();
     await sleep(20);
-    check(action.textContent === "Create variant" && action.disabled,
-      "the last base display type still offers Create variant");
+    check(toggle.getAttribute("aria-pressed") === "false" && toggle.disabled,
+      "the last base display type still offers the variant toggle");
     window.document.querySelector('#display-switch a[data-display="e1001"]').click();
     await sleep(20);
-    check(action.textContent === "Remove variant", "switching back did not open the variant again");
-    action.click();
+    check(toggle.getAttribute("aria-pressed") === "true", "switching back did not open the variant again");
+    const beforeCancel = asks.length;
+    confirmAnswer = false;
+    toggle.click();
     await sleep(20);
-    check(action.textContent === "Create variant" && !action.disabled, "Remove variant did not return to the base");
+    check(asks.length === beforeCancel + 1 && asks[asks.length - 1].title === "Remove variant for e1001?" &&
+      toggle.getAttribute("aria-pressed") === "true",
+      "a cancelled removal changed the variant or skipped the question");
+    confirmAnswer = true;
+    toggle.click();
+    await sleep(20);
+    check(toggle.getAttribute("aria-pressed") === "false" && !toggle.disabled,
+      "confirmed removal did not return to the base");
     check(markOf("e1001").hasAttribute("hidden"), "the display switch kept the removed variant mark");
     window.document.getElementById("undo").click();
-    check(action.textContent === "Remove variant" && !markOf("e1001").hasAttribute("hidden"),
+    check(toggle.getAttribute("aria-pressed") === "true" && !markOf("e1001").hasAttribute("hidden"),
       "undo did not restore the removed variant");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();

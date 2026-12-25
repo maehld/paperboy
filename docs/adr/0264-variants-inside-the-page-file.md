@@ -60,10 +60,11 @@ display type would move the display type into scheduling and duplicate plans.
 
 6. **The display type switch marks variants.** A small icon behind a display
    type name means that the type has its own variant. A click edits that
-   variant, or the base when the type has none. The page editor title bar
-   carries *Create variant* for a base type and *Remove variant* for a variant
-   type. Creating a variant copies the active layout and page settings; the
-   operator edits it as a draft and saves the page once.
+   variant, or the base when the type has none. A toggle button next to the
+   display type switch is active when the current type has a variant. Turning
+   it on creates a variant from the active layout and page settings. Turning
+   it off asks for confirmation and removes the variant, and the type returns
+   to the base layout. The operator edits the draft and saves the page once.
 
 7. **The parser and encoder stay strict.** Variants validate like their page
    kind. The encoder writes the map in display type order and leaves the

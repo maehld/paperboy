@@ -161,7 +161,7 @@
       updateWhere();
     }
     updateSave();
-    updateVariantAction();
+    updateVariantToggle();
     updateUndoButtons();
     renderBoard();
     // An edit in a card keeps its elements, and so its focus.
@@ -249,23 +249,25 @@
     return (state.displays || []).filter((d) => d.kind === state.kind && !hasVariant(d.name)).length;
   }
 
-  function updateVariantAction() {
-    const b = el('variant-action');
+  function updateVariantToggle() {
+    const b = el('variant-toggle');
     if (!b) return;
     if (state.widgetsPage || !state.template || state.readOnly) {
       b.hidden = true;
       return;
     }
     b.hidden = false;
-    if (hasVariant(state.display)) {
-      b.textContent = 'Remove variant';
-      b.title = 'Remove the variant for ' + state.display;
+    const active = hasVariant(state.display);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (active) {
       b.disabled = false;
+      b.title = 'Remove variant for ' + state.display;
+      b.setAttribute('aria-label', b.title);
     } else {
       const can = baseTypeCount() > 1;
-      b.textContent = 'Create variant';
-      b.title = can ? 'Create a variant for ' + state.display : 'At least one display type must use the base layout';
       b.disabled = !can;
+      b.title = can ? 'Create variant for ' + state.display : 'At least one display type must use the base layout';
+      b.setAttribute('aria-label', b.title);
     }
   }
 
@@ -4241,7 +4243,7 @@
   function renderAll() {
     renderSettings();
     renderDisplaySwitch();
-    updateVariantAction();
+    updateVariantToggle();
     renderPalette();
     renderBoard();
     renderInspector();
@@ -4361,9 +4363,18 @@
   }
   on('undo', 'click', undo);
   on('redo', 'click', redo);
-  on('variant-action', 'click', () => {
-    if (hasVariant(state.display)) removeVariant();
-    else createVariant();
+  on('variant-toggle', 'click', async () => {
+    if (!hasVariant(state.display)) {
+      createVariant();
+      return;
+    }
+    if (!(await pbAsk.confirm({
+      title: 'Remove variant for ' + state.display + '?',
+      text: 'The display type returns to the base layout.',
+      ok: 'Remove variant',
+      danger: true,
+    }))) return;
+    removeVariant();
   });
   window.addEventListener('resize', () => {
     fitBoard();
