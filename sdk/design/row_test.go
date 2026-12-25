@@ -144,6 +144,55 @@ func TestRowsMetaKeepsItsGroup(t *testing.T) {
 	}
 }
 
+// TestRowsOneLineClearsTheRule keeps the ink of one-line rows and rows with a
+// meta line clear of a drawn divider by at least one pixel.
+func TestRowsOneLineClearsTheRule(t *testing.T) {
+	s := NewScale(16, 200)
+	for _, tc := range []struct {
+		name string
+		row  Row
+	}{
+		{"one line", Row{Title: "Flughafen"}},
+		{"meta line", Row{Title: "Flughafen", Meta: "12 min ago"}},
+	} {
+		st, ok := MeasureRows(image.Rect(0, 0, 300, 200), []Row{tc.row}, s, RowOptions{Rule: 1})
+		if !ok {
+			t.Fatalf("%s: no style", tc.name)
+		}
+		pitch := st.Pitch()
+		img := render.NewCanvas(300, 2*pitch, 4)
+		if !DrawRow(img, image.Rect(0, 0, 300, pitch), tc.row, st, false) {
+			t.Fatalf("%s: first row did not draw", tc.name)
+		}
+		if !DrawRow(img, image.Rect(0, pitch, 300, 2*pitch), tc.row, st, true) {
+			t.Fatalf("%s: second row did not draw", tc.name)
+		}
+		bottom := -1
+		for y := range pitch {
+			if rowInk(img, image.Rect(0, y, 300, y+1)) > 0 {
+				bottom = y
+			}
+		}
+		if gap := pitch - bottom - 1; gap < 1 {
+			t.Errorf("%s: ink ends %d px before the rule, want at least 1 blank px", tc.name, gap)
+		}
+	}
+}
+
+// TestRowsRuleNoneKeepsTheNaturalPitch keeps a one-line list without dividers
+// at the natural row pitch.
+func TestRowsRuleNoneKeepsTheNaturalPitch(t *testing.T) {
+	s := NewScale(16, 200)
+	rows := []Row{{Title: "One"}, {Title: "Two"}}
+	st, ok := MeasureRows(image.Rect(0, 0, 300, 200), rows, s, RowOptions{Rule: 1, Mode: RuleNone})
+	if !ok {
+		t.Fatal("no style")
+	}
+	if got := st.Pitch(); got != 25 {
+		t.Errorf("pitch = %d, want the natural pitch 25", got)
+	}
+}
+
 func TestRowsShrinksLongTitles(t *testing.T) {
 	s := NewScale(20, 400)
 	rows := []Row{{Title: strings.Repeat("Bundestag ", 12), TitleBold: true}}

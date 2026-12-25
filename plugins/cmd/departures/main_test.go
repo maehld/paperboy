@@ -551,21 +551,21 @@ func rowLayout(avail int, role float64, rule int) (rows int, size float64) {
 func TestRowLayoutAddsRows(t *testing.T) {
 	const base, rule = 52.4, 2
 	scale := design.NewScale(base, 390)
-	// 390 px fits five Body rows, so more height adds rows.
+	// 390 px fits four Body rows, so more height adds rows.
 	rows, size := rowLayout(390, scale.Body, rule)
-	if rows != 5 || size != scale.Body {
-		t.Errorf("390 px: %d rows at %v, want 5 at the body role %v", rows, size, scale.Body)
+	if rows != 4 || size != scale.Body {
+		t.Errorf("390 px: %d rows at %v, want 4 at the body role %v", rows, size, scale.Body)
 	}
 	// A cell below one row is too small.
 	rows, size = rowLayout(20, scale.Body, rule)
 	if rows != 0 || size != scale.Body {
 		t.Errorf("20 px: %d rows at %v, want no row at %v", rows, size, scale.Body)
 	}
-	// A 307 px Sticky cell fits four Body rows.
+	// A 307 px Sticky cell fits three Body rows.
 	sticky := design.NewScale(16*236.0/72, 307)
 	rows, size = rowLayout(307, sticky.Body, 2)
-	if rows != 4 || size != sticky.Body {
-		t.Errorf("sticky: %d rows at %v, want 4 at the body role %v", rows, size, sticky.Body)
+	if rows != 3 || size != sticky.Body {
+		t.Errorf("sticky: %d rows at %v, want 3 at the body role %v", rows, size, sticky.Body)
 	}
 	// A tall e1001 cell keeps the base text.
 	e1001 := design.NewScale(16*1.40625*125.0/72, 368)
@@ -576,8 +576,8 @@ func TestRowLayoutAddsRows(t *testing.T) {
 	// A full-height e1003 page cell also keeps the body role.
 	e1003 := design.NewScale(16*1.59375*227.0/72, 1183)
 	rows, size = rowLayout(1183, e1003.Body, 3)
-	if rows != 10 || size != e1003.Body {
-		t.Errorf("e1003: %d rows at %v, want 10 at the body role %v", rows, size, e1003.Body)
+	if rows != 9 || size != e1003.Body {
+		t.Errorf("e1003: %d rows at %v, want 9 at the body role %v", rows, size, e1003.Body)
 	}
 }
 
@@ -872,10 +872,12 @@ func TestDeparturesDisplayRoleFits(t *testing.T) {
 		tooSmall      bool
 	}{
 		{"16 px at 100 %", 800, 24, 16, 4, true},  // 16 px of room
-		{"24 px at 100 %", 800, 32, 16, 4, false}, // one Body row
+		{"24 px at 100 %", 800, 32, 16, 4, true},  // below one 25 px Body row
+		{"25 px at 100 %", 800, 33, 16, 4, false}, // one Body row
 		{"8 px at 100 %", 800, 16, 16, 4, true},   // an empty inner cell
 		{"32 px at 200 %", 800, 50, 32, 9, true},  // 32 px of room
-		{"46 px at 200 %", 800, 64, 32, 9, false}, // one Body row
+		{"46 px at 200 %", 800, 64, 32, 9, true},  // below one 49 px Body row
+		{"49 px at 200 %", 800, 67, 32, 9, false}, // one Body row
 		{"8 px at 200 %", 800, 17, 32, 9, true},   // an empty inner cell
 	} {
 		t.Run(tc.name, func(t *testing.T) {

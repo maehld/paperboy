@@ -556,7 +556,7 @@ func TestAgendaPastNoteInk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Two Tiny rows hide the past event, so the heading carries the
 			// note.
-			const height = 34
+			const height = 36
 			w := plugin.WidgetRequest{Widget: "agenda",
 				Args: map[string]any{"days": 1, "past_today": true},
 				Layout: plugin.Layout{Cell: plugin.CellSize{Width: tc.width, Height: height},

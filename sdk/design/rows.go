@@ -4,7 +4,7 @@ import "github.com/maehld/paperboy/sdk/render"
 
 // RowLead is the natural pitch of a list row in text heights: the text plus
 // air for descenders and the rule between rows.
-const RowLead = 1.4
+const RowLead = 1.5
 
 // RowStretch caps a row on a tall cell. The shipped list rows keep the natural
 // pitch; a later "larger" policy may use the cap.
