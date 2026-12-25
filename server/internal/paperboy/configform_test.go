@@ -40,6 +40,8 @@ func pluginConfigServer(t *testing.T, pluginYAML string) (*Server, *Config) {
 		t.Fatal(err)
 	}
 	s.now = func() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
+	// Stop the plugin processes before TempDir removes the copied test binary.
+	t.Cleanup(s.widgets.Stop)
 	// New configures the host with the loaded plugin files.
 	s.configurePlugins(cfg)
 	return s, cfg
