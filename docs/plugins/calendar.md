@@ -45,6 +45,8 @@ Di ganztägig Clara S
 
 After a failed refresh the plugin answers an error once its data is older than `stale_after`. Paperboy marks its widgets stale then.
 
+Each widget reports a `next_change` hint from its own arguments ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). `agenda` and `birthdays` name the next event start, event end, or local midnight in their range. `month` adds the end of an event that ends before midnight. `week` names local midnight, because it marks no ended events. An unknown calendar gives no hint. CalDAV changes remain under the plan ceiling.
+
 A link or file takes its name from `X-WR-CALNAME`, or else the host or path. The `name` of a `{name, url}` or `{name, file}` entry replaces that name. The calendar list and the `calendars` filter then select a feed without the property. A duplicate name is an error.
 
 ```yaml

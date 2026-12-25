@@ -318,6 +318,89 @@ func (p *calendarPlugin) Render(req *plugin.Request, w plugin.WidgetRequest, img
 	}
 }
 
+// NextChange reports the earliest deterministic moment the rendered widget can
+// change (ADR 0265). It reads the same arguments as Render, so different
+// calendars, days and cells get their own boundary. Unpredictable CalDAV
+// changes stay under the plan ceiling.
+func (p *calendarPlugin) NextChange(req *plugin.Request, w plugin.WidgetRequest) time.Time {
+	now := p.now
+	if now.IsZero() {
+		now = req.Now
+	}
+	if now.IsZero() {
+		return time.Time{}
+	}
+	now = now.In(p.loc)
+	switch w.Widget {
+	case "agenda", "birthdays":
+		return p.nextAgendaChange(w, now)
+	case "month":
+		return p.nextMonthChange(w, now)
+	case "week":
+		return p.nextWeekChange(w, now)
+	default:
+		return time.Time{}
+	}
+}
+
+// nextAgendaChange returns the next event start, event end or local midnight
+// that can change the agenda or birthdays output. The range and filter follow
+// widgetArgs; hidden lines may make the hint earlier than the visible change.
+func (p *calendarPlugin) nextAgendaChange(w plugin.WidgetRequest, now time.Time) time.Time {
+	opts, err := p.widgetArgs(w, true)
+	if err != nil {
+		return time.Time{}
+	}
+	today := midnight(now)
+	next := today.AddDate(0, 0, 1)
+	horizon := today.AddDate(0, 0, opts.days)
+	for _, e := range p.parsed(opts.events) {
+		if opts.birthdays && !p.birthday(e) {
+			continue
+		}
+		if !e.start.Before(horizon) {
+			continue
+		}
+		if ended(e, now) && (!opts.pastToday || !e.end.After(today)) {
+			continue
+		}
+		if e.start.After(now) && e.start.Before(next) {
+			next = e.start
+		}
+		if e.end.After(now) && e.end.Before(next) {
+			next = e.end
+		}
+	}
+	return next
+}
+
+// nextWeekChange is local midnight. The today marker moves then, and a week
+// that starts at today rolls to the next day. The grid does not mark ended
+// events, so event boundaries within a day do not change it.
+func (p *calendarPlugin) nextWeekChange(w plugin.WidgetRequest, now time.Time) time.Time {
+	if _, err := p.eventsFor(w); err != nil {
+		return time.Time{}
+	}
+	return midnight(now).AddDate(0, 0, 1)
+}
+
+// nextMonthChange returns local midnight or an event end before it, when the
+// month grid marks an event as ended.
+func (p *calendarPlugin) nextMonthChange(w plugin.WidgetRequest, now time.Time) time.Time {
+	events, err := p.eventsFor(w)
+	if err != nil {
+		return time.Time{}
+	}
+	today := midnight(now)
+	next := today.AddDate(0, 0, 1)
+	for _, e := range p.parsed(events) {
+		if e.end.After(now) && e.end.Before(next) {
+			next = e.end
+		}
+	}
+	return next
+}
+
 // agendaValue answers the agenda or the birthdays as one line per record for
 // a text page (ADR 0111): day headings, times and titles, without a width.
 func (p *calendarPlugin) agendaValue(w plugin.WidgetRequest) ([]string, error) {
