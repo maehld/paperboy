@@ -17,12 +17,11 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |
 | **migration** | The operator UI page `/ui/migrate` or the command `paperboy migrate -instance <dir>` that converts an old instance to the current format and snapshots the old config | upgrade, conversion |
 | **split layout** | An image page as a tree of `row` and `column` splits with any number of children sized by weight, base-pixel size or aspect and widget leaves; a blank leaf holds empty space ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts-and-no-variants.md)) | grid, tile layout, dashboard |
-| **pane** | One leaf of an image page: a rectangular area with one widget | cell, tile, box |
 | **plugin** | A long-running program that draws widgets and answers values | provider, backend, service |
 | **widget** | One drawing unit of a plugin, identified as `<plugin>/<widget>` | module, fragment, block |
-| **cell** | One box of a text page: a value or literal text with a column and span | tile, slot |
+| **cell** | One box of a page: a widget on an image page, a value or literal text on a text page | pane, tile, slot |
 | **status bar** | The fixed strip above or below an image display type's page: the page title and indicator, optional readings, the clock, the battery and one message | status line, header band, top bar |
-| **text cell** | One box of a text page: a value or literal text with a column, span, alignment and overflow | row, line, label |
+| **text cell** | A cell of a text page: a value or literal text with a column, span, alignment and overflow | row, line, label |
 | **value** | One piece of data a plugin declares by name, for example `evcc/pv`; a text cell shows it | reading, datum, key |
 | **reading** | One measured number a device reports in its sync, named by Paperboy's catalog, for example `temperature` | value, sensor, measurement |
 | **wake** | One sync of a device, named by its reason: `timer`, `button`, `touch`, `powercycle` or the one-shot `expose`; old one-shot reasons stay accepted | wake-up, cycle |

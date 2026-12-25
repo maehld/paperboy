@@ -87,7 +87,7 @@ nothing on the controller.
 
 ## Widget `status`
 
-The widget is for image displays. It is sized for 2 × 2, 3 × 2 and 6 × 1 panes.
+The widget is for image displays. It is sized for 2 × 2, 3 × 2 and 6 × 1 cells.
 The declared 120 × 60 px minimum is advisory; the drawing floors are the hard
 limit. It shows one large value, the client count, and one status line. With
 `focus: devices` the large value is the device count.
@@ -124,7 +124,7 @@ The WAN summary is the same in both languages. Without data the value is `–`.
 ## Widget `wan`
 
 The widget is for image displays. It shows one status for the whole connection,
-never one row per WAN. It is sized for 2 × 2, 3 × 2 and 6 × 1 panes, with the
+never one row per WAN. It is sized for 2 × 2, 3 × 2 and 6 × 1 cells, with the
 same advisory 120 × 60 px minimum as `status`. Its drawing floor is the inner
 80 × 24 px of a row, and it applies to the stacked hero too. The large value is
 the latency in milliseconds. The provider name sits below it. When the

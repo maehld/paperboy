@@ -416,16 +416,16 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h", status_bar: withLine }, { page });
     mockBoard(window);
-    check(window.document.querySelectorAll("#board .cell.pane").length === 1, "a single-leaf page did not draw one pane");
+    check(window.document.querySelectorAll("#board .cell.image").length === 1, "a single-leaf page did not draw one cell");
     check(window.document.getElementById("board-note").textContent.includes("px on e1001"), "the board note does not name the display type");
     check(window.document.getElementById("board-grid").style.top !== "", "the board ignores the status bar height");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the inspector did not follow the first leaf");
-    // A palette click then a pane click replaces the pane's widget.
+    // A palette click then a cell click replaces the cell's widget.
     entry(window, "chart").click();
-    const pane = window.document.querySelector("#board .cell.pane");
-    pane.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    const cell = window.document.querySelector("#board .cell.image");
+    cell.dispatchEvent(pointer(window, "pointerdown", 400, 240));
     window.dispatchEvent(pointer(window, "pointerup", 400, 240));
-    check(window.document.querySelector("#board .cell.pane .w").textContent === "demo/chart", "the pane click did not replace the widget");
+    check(window.document.querySelector("#board .cell.image .w").textContent === "demo/chart", "the cell click did not replace the widget");
     // Split row, the second half starts blank and receives a palette pick.
     const splitBtn = window.document.querySelector('#layout-card [data-action="split-row"]');
     check(!!splitBtn && splitBtn.classList.contains("icon-button") && splitBtn.getAttribute("aria-label") === "Split row (side by side)" && !!splitBtn.querySelector("svg use"),
@@ -434,15 +434,15 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(!!splitColumnBtn && splitColumnBtn.title === "Split column (stacked)" && !!splitColumnBtn.querySelector("svg use"),
       "the layout card offers no icon-only Split column button");
     check(!window.document.querySelector("#inspector [data-action]"), "the widget card still holds the split actions");
-    check(!window.document.getElementById("layout-card").textContent.includes("One pane fills the page"),
-      "the single-pane layout card still shows the explanatory hint");
+    check(!window.document.getElementById("layout-card").textContent.includes("One cell fills the page"),
+      "the single-cell layout card still shows the explanatory hint");
     splitBtn.click();
     mockBoard(window);
-    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "Split row did not create two panes");
+    check(window.document.querySelectorAll("#board .cell.image").length === 2, "Split row did not create two cells");
     check(!!window.document.querySelector("#board .divider.vertical"), "Split row did not draw a vertical divider");
     entry(window, "clock").click();
-    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
-    panes[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
+    const cells = Array.from(window.document.querySelectorAll("#board .cell.image"));
+    cells[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
     window.dispatchEvent(pointer(window, "pointerup", 600, 240));
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
@@ -496,27 +496,27 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     // Touch from the label does not start a drag.
     dragButton.dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
     window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
-    check(!window.document.querySelector(".drop-marker.pane-drop"), "a touch drag from the label started");
+    check(!window.document.querySelector(".drop-marker.cell-drop"), "a touch drag from the label started");
     window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
     // Touch from the thumbnail drags the widget.
     dragButton.querySelector(".thumb").dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
     window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
-    check(!!window.document.querySelector(".drop-marker.pane-drop"), "the edge drag has no preview marker");
+    check(!!window.document.querySelector(".drop-marker.cell-drop"), "the edge drag has no preview marker");
     window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
     mockBoard(window);
-    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "an edge drop did not split the pane");
+    check(window.document.querySelectorAll("#board .cell.image").length === 2, "an edge drop did not split the cell");
     check(!!window.document.querySelector("#board .divider.vertical"), "a left edge drop did not make a row split");
-    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    const names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
     check(names[0] === "demo/chart" && names[1] === "demo/clock", "the new widget is not in the dropped half: " + names.join(","));
-    // Drop on the center of the first pane replaces it.
+    // Drop on the center of the first cell replaces it.
     const clock = entry(window, "clock");
     clock.dispatchEvent(pointer(window, "pointerdown", 10, 10));
     window.dispatchEvent(pointer(window, "pointermove", 200, 240));
     window.dispatchEvent(pointer(window, "pointerup", 200, 240));
     mockBoard(window);
-    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "a center drop split the pane");
-    const names2 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
-    check(names2[0] === "demo/clock" && names2[1] === "demo/clock", "a center drop did not replace the pane widget: " + names2.join(","));
+    check(window.document.querySelectorAll("#board .cell.image").length === 2, "a center drop split the cell");
+    const names2 = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names2[0] === "demo/clock" && names2[1] === "demo/clock", "a center drop did not replace the cell widget: " + names2.join(","));
     // A drop outside the board after leaving the board must not use the old target.
     const chart2 = entry(window, "chart");
     chart2.dispatchEvent(pointer(window, "pointerdown", 10, 10));
@@ -524,13 +524,13 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.dispatchEvent(pointer(window, "pointermove", 1200, 100));
     window.dispatchEvent(pointer(window, "pointerup", 1200, 100));
     mockBoard(window);
-    const names3 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    const names3 = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
     check(names3.join(",") === "demo/clock,demo/clock", "a drop outside the board changed the layout: " + names3.join(","));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // Dragging a placed pane onto another swaps the two widgets.
+  // Dragging a placed cell onto another swaps the two widgets.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
       split: "row",
@@ -542,18 +542,18 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
     mockBoard(window);
-    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
-    panes[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    const cells = Array.from(window.document.querySelectorAll("#board .cell.image"));
+    cells[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointermove", 600, 240));
     window.dispatchEvent(pointer(window, "pointerup", 600, 240));
     mockBoard(window);
-    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
-    check(names.join(",") === "demo/chart,demo/clock", "dragging a pane did not swap the widgets: " + names.join(","));
+    const names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/clock", "dragging a cell did not swap the widgets: " + names.join(","));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // Dragging a placed pane onto another pane edge moves it into a new split
+  // Dragging a placed cell onto another cell edge moves it into a new split
   // and keeps its args.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
@@ -566,17 +566,17 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
     mockBoard(window);
-    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
-    panes[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    const cells = Array.from(window.document.querySelectorAll("#board .cell.image"));
+    cells[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointermove", 600, 20));
-    const dropMarker = window.document.querySelector("#board .drop-marker.pane-drop");
+    const dropMarker = window.document.querySelector("#board .drop-marker.cell-drop");
     check(!!dropMarker && dropMarker.style.left === "50%" && dropMarker.style.width === "50%" && dropMarker.style.height === "50%",
-      "dragging a pane onto an edge does not show the split marker");
+      "dragging a cell onto an edge does not show the split marker");
     window.dispatchEvent(pointer(window, "pointerup", 600, 20));
     mockBoard(window);
-    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
-    check(names.join(",") === "demo/clock,demo/chart", "the edge drop lost or reordered the panes: " + names.join(","));
-    check(!!window.document.querySelector("#board .divider.horizontal"), "dropping a pane on the top edge did not create a column split");
+    const names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/clock,demo/chart", "the edge drop lost or reordered the cells: " + names.join(","));
+    check(!!window.document.querySelector("#board .divider.horizontal"), "dropping a cell on the top edge did not create a column split");
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
@@ -586,7 +586,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       saved.template.layout.children[0].widget === "demo/clock" &&
       saved.template.layout.children[0].args.marks === true &&
       saved.template.layout.children[1].widget === "demo/chart",
-      "the edge drop did not move the pane with its args: " + JSON.stringify(saved && saved.template.layout));
+      "the edge drop did not move the cell with its args: " + JSON.stringify(saved && saved.template.layout));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -654,22 +654,20 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     column.click();
     mockBoard(window);
     check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
-    // Selecting a pane shows its split actions, the parent split direction and
+    // Selecting a cell shows its split actions, the parent split direction and
     // its own sizing row directly; the full child list stays on the split line.
-    const firstPane = window.document.querySelector("#board .cell.pane");
-    firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    const firstCell = window.document.querySelector("#board .cell.image");
+    firstCell.dispatchEvent(pointer(window, "pointerdown", 100, 240));
     window.dispatchEvent(pointer(window, "pointerup", 100, 240));
     const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
     check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
-      "the selected pane does not directly edit its own sizing row");
+      "the selected cell does not directly edit its own sizing row");
     check(!window.document.querySelector('#layout-card [data-split]'),
-      "the selected pane duplicates the split direction buttons");
+      "the selected cell duplicates the split direction buttons");
     check(!!window.document.querySelector('#layout-card .tree-node.selected[data-path="[0]"]'),
-      "the layout tree does not mark the selected pane");
-    check(!window.document.querySelector('#layout-card [data-action="edit-panes"]'),
-      "the pencil action is still present beside the layout tree");
-    check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
-    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
+      "the layout tree does not mark the selected cell");
+    check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected cell has no split actions");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected cell's widget");
     // Click the divider again to continue with undo and redo.
     divider = window.document.querySelector("#board .divider");
     divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
@@ -685,7 +683,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
-  // The layout tree lists splits and panes, marks the selection and selects
+  // The layout tree lists splits and cells, marks the selection and selects
   // nodes on the board when clicked.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
@@ -703,9 +701,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     let card = window.document.getElementById("layout-card");
     let nodes = Array.from(card.querySelectorAll(".tree-node"));
-    check(nodes.length === 5, "the layout tree does not list every split and pane: " + nodes.length);
+    check(nodes.length === 5, "the layout tree does not list every split and cell: " + nodes.length);
     check(!!card.querySelector('.tree-node.selected[data-path="[0,0]"]'),
-      "the layout tree does not mark the first pane");
+      "the layout tree does not mark the first cell");
     check(!!card.querySelector('.tree-node[data-path="[0,0]"] use[href="#i-aspect"]') &&
       !!card.querySelector('.tree-node[data-path="[0,1]"] use[href="#i-fill"]') &&
       !!card.querySelector('.tree-node[data-path="[1]"] use[href="#i-size"]'),
@@ -715,15 +713,15 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     chartNode.click();
     card = window.document.getElementById("layout-card");
     check(!!card.querySelector('.tree-node.selected[data-path="[0,1]"]'),
-      "clicking a tree pane does not select it");
+      "clicking a tree cell does not select it");
     check(!!window.document.activeElement && window.document.activeElement.dataset.path === "[0,1]",
       "selecting a tree node lost the keyboard focus");
     check(!window.document.querySelector("#board .split-selection"),
-      "a selected pane still shows a split outline");
+      "a selected cell still shows a split outline");
     check(!!card.querySelector('#layout-card input[aria-label="Weight 2"]') && !card.querySelector("[data-split]"),
-      "the tree-selected pane does not show its own sizing row");
-    const selectedPane = window.document.querySelector("#board .cell.pane.selected");
-    check(!!selectedPane && selectedPane.dataset.path === "[0,1]", "the board did not follow the tree selection");
+      "the tree-selected cell does not show its own sizing row");
+    const selectedCell = window.document.querySelector("#board .cell.image.selected");
+    check(!!selectedCell && selectedCell.dataset.path === "[0,1]", "the board did not follow the tree selection");
     const rootNode = card.querySelector('.tree-node[data-path="[]"]');
     rootNode.click();
     card = window.document.getElementById("layout-card");
@@ -745,7 +743,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   }
 
   // N-ary rows: a second split row on a child of a row adds a sibling instead
-  // of nesting, and clicking a pane edits its own row in the Layout card.
+  // of nesting, and clicking a cell edits its own row in the Layout card.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
@@ -766,18 +764,18 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     window.document.querySelector('#layout-card [data-action="split-row"]').click();
     mockBoard(window);
-    check(window.document.querySelectorAll("#board .cell.pane").length === 3, "a row split did not add a third sibling");
+    check(window.document.querySelectorAll("#board .cell.image").length === 3, "a row split did not add a third sibling");
     check(window.document.querySelectorAll("#board .divider.vertical").length === 2, "a row of three does not draw two dividers");
     const layoutCard = window.document.getElementById("layout-card");
     const treeNames = Array.from(layoutCard.querySelectorAll(".tree-node .tree-name")).map((n) => n.textContent);
     check(treeNames.join(",") === "row,demo/clock,paperboy/blank,paperboy/blank",
       "the layout tree does not name the three children: " + treeNames.join(","));
-    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
-    panes[2].dispatchEvent(pointer(window, "pointerdown", 700, 240));
+    const cells = Array.from(window.document.querySelectorAll("#board .cell.image"));
+    cells[2].dispatchEvent(pointer(window, "pointerdown", 700, 240));
     window.dispatchEvent(pointer(window, "pointerup", 700, 240));
     const own = window.document.querySelector('#layout-card .weight-row.own input[aria-label="Weight 3"]');
     check(!!own && own.value === "1" && !window.document.querySelector('#layout-card input[aria-label="Weight 1"]'),
-      "clicking the third pane does not show its own sizing row");
+      "clicking the third cell does not show its own sizing row");
     own.value = "2";
     own.dispatchEvent(new window.Event("change"));
     mockBoard(window);
@@ -957,7 +955,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
-  // Copy and paste move a pane widget; a text page keeps its own boxes.
+  // Copy and paste move a cell widget; a text page keeps its own boxes.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
       split: "row",
@@ -979,17 +977,17 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     };
     const copy = clipboardEvent(window, "copy");
     window.document.dispatchEvent(copy);
-    check(copy.defaultPrevented, "the copy shortcut did not take the pane");
+    check(copy.defaultPrevented, "the copy shortcut did not take the cell");
     const payload = JSON.parse(text);
     check(payload["paperboy.cell"] === 1 && payload.kind === "image" && payload.cell.widget === "demo/clock",
-      "the copy payload lost the pane: " + text);
-    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
-    panes[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
+      "the copy payload lost the cell: " + text);
+    const cells = Array.from(window.document.querySelectorAll("#board .cell.image"));
+    cells[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
     window.dispatchEvent(pointer(window, "pointerup", 600, 240));
     const paste = clipboardEvent(window, "paste");
     window.document.dispatchEvent(paste);
-    check(paste.defaultPrevented, "the paste shortcut did not take the pane");
-    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the paste did not replace the selected pane");
+    check(paste.defaultPrevented, "the paste shortcut did not take the cell");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the paste did not replace the selected cell");
     // A text page still copies and pastes its boxes.
     const textPage = { file: "", hash: "h", template: { kind: "text", overflow: "strip", style: {}, cells: [
       { at: [0, 0], span: [6, 1], text: "Hello" },
@@ -1892,7 +1890,7 @@ zwei</pre></button>
   buttons[0].click();
   check(dialog.open, "the image preview did not open the dialog");
   check(dialog.querySelector("img").src.endsWith("/image.png"), "the dialog lost the preview source");
-  check(!dialog.querySelector("img").hidden && dialog.querySelector("pre").hidden, "the dialog shows the wrong pane");
+  check(!dialog.querySelector("img").hidden && dialog.querySelector("pre").hidden, "the dialog shows the wrong cell");
   check(dialog.querySelector(".zoom-device").textContent === "flur", "the dialog lost the device");
   check(dialog.querySelector(".zoom-page").getAttribute("href") === "/ui/pages/uebersicht", "the dialog lost the page link");
   check(dialog.querySelector(".zoom-served").textContent === "Served 2 min ago", "the dialog lost the served time");
@@ -1902,7 +1900,7 @@ zwei</pre></button>
 
   buttons[1].click();
   check(dialog.querySelector("pre").textContent === "eins\nzwei", "the dialog lost the text");
-  check(dialog.querySelector("img").hidden && !dialog.querySelector("pre").hidden, "the text pane is hidden");
+  check(dialog.querySelector("img").hidden && !dialog.querySelector("pre").hidden, "the text cell is hidden");
   check(!dialog.querySelector(".zoom-page").hasAttribute("href"), "a page without a URL kept a link");
 
   for (const failure of failures) problems.push(failure);

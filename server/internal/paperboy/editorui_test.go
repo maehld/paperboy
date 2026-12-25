@@ -24,7 +24,7 @@ func TestEditorOverview(t *testing.T) {
 		`<td class="page name" data-label="Page"><a href="/ui/pages/solar?display=small">solar</a></td>`,
 		`class="rowlink" data-href="/ui/pages/solar?display=small"`,
 		`<td data-label="Kind">image</td>`,
-		`<td class="num" data-label="Layout">2 panes</td>`,
+		`<td class="num" data-label="Layout">2 cells</td>`,
 		`<td data-label="Title">Solar</td>`,
 		"New page",
 		`data-dialog="new-page"`, `id="new-page"`, `action="/ui/pages/new"`,
@@ -294,7 +294,7 @@ func TestEditorGridFromDisplayType(t *testing.T) {
 	s := editorServer(t)
 	s.config().Profiles["wide"] = Profile{Width: 800, Height: 480, PPI: 125, Levels: 2}
 
-	// A new image page starts with a single pane, independent of the display
+	// A new image page starts with a single cell, independent of the display
 	// shape (ADR 0261).
 	body := request(t, s, http.MethodGet, "/ui/pages/neu?kind=image&display=wide&new=1", nil, nil).Body.String()
 	for _, want := range []string{`"kind":"image","width":800,"height":480,"text_scale":0,"new":true`} {

@@ -239,7 +239,7 @@ func groupPageFiles(files []editorPageFile, displays map[string]Profile) []edito
 		if f.Rows > 0 {
 			g.Layout = fmt.Sprintf("%d rows", f.Rows)
 		} else if f.Layout != nil {
-			g.Layout = fmt.Sprintf("%d panes", f.Layout.LeafCount())
+			g.Layout = fmt.Sprintf("%d cells", f.Layout.LeafCount())
 		}
 		g.PageURL, _ = pageEditURL(f, displays, false)
 		switch {

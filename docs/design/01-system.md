@@ -49,7 +49,7 @@ Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-c
 1. A device wakes and calls `POST /api/device/sync`. The operator UI can ask the same questions for a plan preview or for the virtual display instead.
 2. Paperboy reads the values that the plan's conditions name, one request per plugin, and keys them by `plugin/value`. The normal value cache answers a poll that repeats them.
 3. The plan selects a page: the first rule whose time window, weekdays and value conditions match, else its fallback. A page that does not fit the device's display type is skipped ([ADR 0049](../adr/0049-plugin-widgets.md)).
-4. The page composes its panes. All widgets of an image page or all values of a text page go to the plugin host in one request per plugin. The render therefore costs one round trip per plugin, not one per pane.
+4. The page composes its cells. All widgets of an image page or all values of a text page go to the plugin host in one request per plugin. The render therefore costs one round trip per plugin, not one per cell.
 5. The plugin host answers from its cache. A missing or expired entry is drawn or answered by the plugin process.
 6. Paperboy quantizes every widget image to the gray levels of the display type, pastes it one to one into the page and hashes the pixels. A text page formats its values and lays them into its boxes (ADR 0118).
 7. The finished page is kept in memory as PNG and as its hash. A device downloads it from `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). A shared image render also updates its saved expose preview ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md)).

@@ -173,7 +173,7 @@ layout:
 	if gray(img, 10, 16) != 0 || gray(img, 10, 17) != 255 {
 		t.Errorf("horizontal split line: %d %d", gray(img, 10, 16), gray(img, 10, 17))
 	}
-	// Vertical boundary at x=67 is centered at 66 in the top pane only.
+	// Vertical boundary at x=67 is centered at 66 in the top cell only.
 	if gray(img, 66, 5) != 0 || gray(img, 66, 30) != 255 {
 		t.Errorf("vertical split line: %d %d", gray(img, 66, 5), gray(img, 66, 30))
 	}
@@ -558,7 +558,7 @@ func TestRenderImageStaleWithoutBarLeavesTheMessageOut(t *testing.T) {
 	}
 }
 
-// TestRenderImageStatusBarFooter puts the line below the page: the panes keep
+// TestRenderImageStatusBarFooter puts the line below the page: the cells keep
 // the top area, the line sits at the bottom and the rule marks the edge
 // between them (ADR 0195).
 func TestRenderImageStatusBarFooter(t *testing.T) {
