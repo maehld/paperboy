@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/page"
@@ -16,12 +17,20 @@ import (
 // answer, an unknown value and an empty answer are omitted, so missing data
 // never shows a trigger page; the plan continues with its next trigger.
 func (s *Server) planValues(ctx context.Context, cfg *Config, planName, profile string, d *Device) plan.Values {
+	values, _ := s.planValuesWithHint(ctx, cfg, planName, profile, d)
+	return values
+}
+
+// planValuesWithHint is planValues and also returns the earliest next_change
+// hint of the condition values read (ADR 0265). Zero means no value gave a
+// hint. Stale, failing and omitted answers contribute none.
+func (s *Server) planValuesWithHint(ctx context.Context, cfg *Config, planName, profile string, d *Device) (plan.Values, time.Time) {
 	if planName == "" {
-		return nil
+		return nil, time.Time{}
 	}
 	p, _ := s.plans.get(cfg.Plans, planName, cfg.Timezone)
 	if p == nil {
-		return nil
+		return nil, time.Time{}
 	}
 	return s.evaluatePlanValues(ctx, cfg, p, profile, d)
 }
@@ -29,8 +38,9 @@ func (s *Server) planValues(ctx context.Context, cfg *Config, planName, profile 
 // evaluatePlanValues asks every value a plan's conditions name once and keys
 // the answers by "plugin/value". It uses the normal value cache, so a text
 // display that polls every second does not ask again every time. A nil result
-// means the plan names none or no value answered.
-func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Plan, profile string, d *Device) plan.Values {
+// means the plan names none or no value answered. The second result is the
+// earliest next_change hint of the accepted values (ADR 0265).
+func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Plan, profile string, d *Device) (plan.Values, time.Time) {
 	var refs []string
 	seen := map[string]bool{}
 	for _, tr := range p.Triggers {
@@ -46,7 +56,7 @@ func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Pl
 		}
 	}
 	if len(refs) == 0 {
-		return nil
+		return nil, time.Time{}
 	}
 	requests := make([]page.ValueRequest, 0, len(refs))
 	for _, ref := range refs {
@@ -66,6 +76,7 @@ func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Pl
 	}
 	results := s.widgets.FetchValues(ctx, batch)
 	values := plan.Values{}
+	var hint time.Time
 	for i, req := range requests {
 		if i >= len(results) {
 			break
@@ -83,9 +94,12 @@ func (s *Server) evaluatePlanValues(ctx context.Context, cfg *Config, p *plan.Pl
 			continue
 		}
 		values[req.Plugin+"/"+req.Name] = *r.Value.Enum
+		if !r.NextChange.IsZero() && (hint.IsZero() || r.NextChange.Before(hint)) {
+			hint = r.NextChange
+		}
 	}
 	if len(values) == 0 {
-		return nil
+		return nil, time.Time{}
 	}
-	return values
+	return values, hint
 }

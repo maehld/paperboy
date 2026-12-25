@@ -702,12 +702,13 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	preflightDone()
 	valuesDone := s.phaseTimer(trace, "sync.values", "values")
-	values := s.planValues(r.Context(), cfg, d.Plan, d.Profile, d)
+	values, valuesHint := s.planValuesWithHint(r.Context(), cfg, d.Plan, d.Profile, d)
 	valuesDone()
 	resp := s.serveSync(cfg, d, st, &req, now, syncOptions{
 		firmware:   img,
 		clientIP:   clientIP(r),
 		values:     values,
+		valuesHint: valuesHint,
 		generation: generation,
 		trace:      trace,
 	})
@@ -732,6 +733,7 @@ type syncOptions struct {
 	virtual    bool
 	clientIP   string // source address of the contact, empty for a virtual display
 	values     plan.Values
+	valuesHint time.Time  // earliest next_change of the condition values (ADR 0265)
 	generation uint64     // state generation the request started with (ADR 0211)
 	trace      *syncTrace // per-sync timings from request ingress, nil in direct calls
 }

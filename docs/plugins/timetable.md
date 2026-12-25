@@ -75,8 +75,11 @@ also lasts `duration`.
 ## Refresh
 
 Paperboy caches the widget until the next lesson boundary or local midnight.
-The current lesson and the week headings then change. The plugin is static: it
-needs no schedule event and keeps no state.
+The current lesson and the week headings then change. The plugin reports that
+boundary as `next_change` for the selected child ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)).
+A page that shows the week grid can therefore wake at the lesson change instead
+of the plan ceiling. The plugin is static: it needs no schedule event and keeps
+no state.
 
 ## Widget `week`
 

@@ -27,35 +27,37 @@ const hintRefresh = 15 * time.Minute
 
 // servedPage is the page an answer points the device to.
 type servedPage struct {
-	path      string           // image path below the server root
-	refresh   time.Duration    // sleep time to report, after the plan boundary and timeout caps
-	interval  time.Duration    // the regular interval before those caps, for the alignment (ADR 0129)
-	name      string           // page or template name for logging; empty for a notice
-	page      int              // page index within the plan pages, for logging
-	pages     int              // pages in the rule, for logging
-	hash      string           // content hash of the PNG or the lines; the device repaints when it changes
-	lines     []string         // text displays: the lines to show (ADR 0044)
-	scrolls   []page.ScrollBox // text displays: boxes that scroll (ADR 0118)
-	statusBar bool             // the image contains the status bar, also when the page hides it
-	stale     []string         // widgets that answered from an older result
-	err       error            // render error that turned the page into a notice
-	expose    bool             // the full-screen expose view (ADR 0226)
-	patches   []syncPatch      // changed rectangles of the expose overlay (ADR 0229)
+	path       string           // image path below the server root
+	refresh    time.Duration    // sleep time to report, after the plan boundary and timeout caps
+	interval   time.Duration    // the regular interval before those caps, for the alignment (ADR 0129)
+	name       string           // page or template name for logging; empty for a notice
+	page       int              // page index within the plan pages, for logging
+	pages      int              // pages in the rule, for logging
+	hash       string           // content hash of the PNG or the lines; the device repaints when it changes
+	lines      []string         // text displays: the lines to show (ADR 0044)
+	scrolls    []page.ScrollBox // text displays: boxes that scroll (ADR 0118)
+	statusBar  bool             // the image contains the status bar, also when the page hides it
+	stale      []string         // widgets that answered from an older result
+	nextChange time.Time        // earliest next_change hint of the shown widgets (ADR 0265)
+	err        error            // render error that turned the page into a notice
+	expose     bool             // the full-screen expose view (ADR 0226)
+	patches    []syncPatch      // changed rectangles of the expose overlay (ADR 0229)
 }
 
 // renderedPage is a page template rendered for one profile and page.
 type renderedPage struct {
-	data      []byte
-	hash      string
-	profile   string          // display type the page was rendered for
-	page      string          // page name the render belongs to
-	device    string          // device id of a device-scoped page (ADR 0115), empty for a shared render
-	key       string          // render cache key, per device on device-scoped pages (ADR 0115)
-	pix       []byte          // composed palette indexes; an identical composition reuses data and hash
-	rect      image.Rectangle // bounds of pix
-	at        time.Time       // when the image was encoded; the runtime page ages the cache by it (ADR 0104)
-	statusBar bool            // the image contains the status bar, also when the page hides it
-	stale     []string        // widgets that answered from an older result
+	data       []byte
+	hash       string
+	profile    string          // display type the page was rendered for
+	page       string          // page name the render belongs to
+	device     string          // device id of a device-scoped page (ADR 0115), empty for a shared render
+	key        string          // render cache key, per device on device-scoped pages (ADR 0115)
+	pix        []byte          // composed palette indexes; an identical composition reuses data and hash
+	rect       image.Rectangle // bounds of pix
+	at         time.Time       // when the image was encoded; the runtime page ages the cache by it (ADR 0104)
+	statusBar  bool            // the image contains the status bar, also when the page hides it
+	stale      []string        // widgets that answered from an older result
+	nextChange time.Time       // earliest next_change hint of the shown widgets (ADR 0265)
 }
 
 func hashBytes(data []byte) string {
@@ -172,8 +174,10 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	reused := prev != nil && prev.rect == rendered.Image.Rect && bytes.Equal(prev.pix, rendered.Image.Pix)
 	if reused {
 		// A reused render is in use now: refresh its timestamp so the prune in
-		// storePage does not drop it as stale (ADR 0139).
+		// storePage does not drop it as stale (ADR 0139). The hint comes from
+		// this composition, not from the older one (ADR 0265).
 		prev.at = time.Now()
+		prev.nextChange = rendered.NextChange
 	}
 	s.mu.Unlock()
 	if reused {
@@ -199,7 +203,8 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 		"encode", encodeTook, "stale", len(rendered.Stale), "bytes", len(data))
 	return &renderedPage{data: data, hash: hashBytes(data), profile: profile, page: name, device: scoped,
 		key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
-		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale}, nil
+		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale,
+		nextChange: rendered.NextChange}, nil
 }
 
 // composePage renders one page outside the state lock. It is the shared path of
@@ -467,7 +472,7 @@ func (s *Server) storePage(profile, name string, rp *renderedPage) servedPage {
 	s.pruneRenderedLocked(time.Now())
 	s.mu.Unlock()
 	return servedPage{path: fmt.Sprintf("/pages/%s/%s/%s.png", profile, name, rp.hash), hash: rp.hash,
-		statusBar: rp.statusBar, stale: rp.stale}
+		statusBar: rp.statusBar, stale: rp.stale, nextChange: rp.nextChange}
 }
 
 // maxRendered and renderedTTL bound the rendered page cache (ADR 0139). The

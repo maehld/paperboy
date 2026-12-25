@@ -51,7 +51,7 @@ layout:
 
 Each distinct seed of a request costs one Pokémon (a handful of requests to PokéAPI) per rotation.
 
-The plugin downloads the artwork at runtime and reduces it to the display's gray levels with error diffusion; it is never stored or shipped. It caches responses in memory, sends requests one at a time with a pause between them, and reports a change when the Pokémon rotates.
+The plugin downloads the artwork at runtime and reduces it to the display's gray levels with error diffusion; it is never stored or shipped. It caches responses in memory, sends requests one at a time with a pause between them, and reports a change when the Pokémon rotates. In random mode the plugin reports the next rotation boundary as `next_change` ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)), so a device wakes when the card changes. A fixed Pokémon gives no hint.
 
 ## Values
 

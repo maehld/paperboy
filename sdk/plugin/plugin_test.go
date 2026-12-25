@@ -243,7 +243,7 @@ func (dependentEnumHandler) Describe() Description {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 15 {
+	if Version != 16 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }
@@ -349,6 +349,76 @@ func TestValueJSON(t *testing.T) {
 	}
 	if (Value{}).Type() != "" {
 		t.Error("an empty value has a type")
+	}
+}
+
+// TestNextChangeHints covers the optional protocol 16 hint on a value and a
+// widget result, including the parsing helpers (ADR 0265).
+func TestNextChangeHints(t *testing.T) {
+	at := time.Date(2026, 12, 23, 10, 15, 0, 0, time.UTC)
+	v := EnumValue("soon").WithNextChange(at)
+	if v.Type() != ValueEnum || *v.Enum != "soon" || v.NextChange == nil || *v.NextChange != at.Format(time.RFC3339) {
+		t.Fatalf("value with hint: %+v", v)
+	}
+	got, ok := v.NextChangeTime()
+	if !ok || !got.Equal(at) {
+		t.Fatalf("NextChangeTime = %v, %v", got, ok)
+	}
+	if plain := EnumValue("soon").WithNextChange(time.Time{}); plain.NextChange != nil {
+		t.Fatalf("zero time attached a hint: %+v", plain)
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"enum":"soon","next_change":"2026-12-23T10:15:00Z"}`; string(data) != want {
+		t.Fatalf("value JSON = %s, want %s", data, want)
+	}
+	bad := "not-a-time"
+	if _, ok := (Value{NextChange: &bad}).NextChangeTime(); ok {
+		t.Error("a malformed value hint was accepted")
+	}
+	if _, ok := (Result{NextChange: &bad}).NextChangeTime(); ok {
+		t.Error("a malformed result hint was accepted")
+	}
+	r := Result{NextChange: v.NextChange}
+	if got, ok := r.NextChangeTime(); !ok || !got.Equal(at) {
+		t.Fatalf("result NextChangeTime = %v, %v", got, ok)
+	}
+}
+
+type hintHandler struct {
+	testHandler
+	at time.Time
+}
+
+func (h hintHandler) NextChange(_ *Request, w WidgetRequest) time.Time {
+	if w.Widget == "ok" {
+		return h.at
+	}
+	return time.Time{}
+}
+
+// TestRenderNextChanger checks that Handle asks a NextChanger for each
+// successful widget and leaves errors and zero hints alone (ADR 0265).
+func TestRenderNextChanger(t *testing.T) {
+	at := time.Date(2026, 12, 23, 10, 15, 0, 0, time.UTC)
+	m := Handle(&hintHandler{at: at}, &Request{ID: "1", Action: ActionRender, Levels: 2, Widgets: []WidgetRequest{
+		{Widget: "ok", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}},
+		{Widget: "none", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}},
+		{Widget: "bad", Layout: Layout{Cell: CellSize{Width: 2, Height: 2}}},
+	}})
+	if m.Error != "" || len(m.Widgets) != 3 {
+		t.Fatalf("render: %+v", m)
+	}
+	if got, ok := m.Widgets[0].NextChangeTime(); !ok || !got.Equal(at) {
+		t.Fatalf("first widget hint = %v, %v", got, ok)
+	}
+	if m.Widgets[1].NextChange != nil {
+		t.Fatalf("zero hint was attached: %+v", m.Widgets[1])
+	}
+	if m.Widgets[2].Error == "" || m.Widgets[2].NextChange != nil {
+		t.Fatalf("failed widget: %+v", m.Widgets[2])
 	}
 }
 

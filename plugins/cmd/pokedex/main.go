@@ -357,6 +357,19 @@ func (p *pokedex) Prepare(req *plugin.Request) error {
 // reported as an event.
 func (p *pokedex) MaxAge(*plugin.Request) time.Duration { return time.Hour }
 
+// NextChange reports the next rotation boundary in random mode (ADR 0265). A
+// fixed Pokémon never changes on its own, so there is no hint.
+func (p *pokedex) NextChange(req *plugin.Request, _ plugin.WidgetRequest) time.Time {
+	if p.fixed != "" {
+		return time.Time{}
+	}
+	now := req.Now
+	if now.IsZero() {
+		now = p.now()
+	}
+	return p.nextRotation(now)
+}
+
 // get fetches one URL, at most one request at a time and with a pause
 // between requests.
 func (p *pokedex) get(ctx context.Context, u string) ([]byte, error) {

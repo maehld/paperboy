@@ -362,13 +362,29 @@ func (p *timetable) Values(req *plugin.Request) (map[string]plugin.Value, error)
 // MaxAge ends at the next period boundary or at local midnight, when the
 // current lesson and the day heading change.
 func (p *timetable) MaxAge(req *plugin.Request) time.Duration {
+	now, next := p.nextBoundary(req, nil)
+	return max(next.Sub(now), time.Second)
+}
+
+// nextBoundary returns the request clock in loc and the next period start or
+// end, or local midnight. With a non-nil child only its periods count.
+func (p *timetable) nextBoundary(req *plugin.Request, only *child) (time.Time, time.Time) {
 	loc := req.Location()
-	now := req.Now.In(loc)
+	now := req.Now
 	if now.IsZero() {
-		now = time.Now().In(loc)
+		now = time.Now()
 	}
+	now = now.In(loc)
 	next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, loc)
-	for _, c := range p.children {
+	children := []*child{}
+	if only != nil {
+		children = append(children, only)
+	} else {
+		for _, c := range p.children {
+			children = append(children, c)
+		}
+	}
+	for _, c := range children {
 		for _, start := range c.minutes {
 			at := time.Date(now.Year(), now.Month(), now.Day(), 0, start, 0, 0, loc)
 			for _, boundary := range []time.Time{at, at.Add(time.Duration(c.duration) * time.Minute)} {
@@ -378,7 +394,19 @@ func (p *timetable) MaxAge(req *plugin.Request) time.Duration {
 			}
 		}
 	}
-	return max(next.Sub(now), time.Second)
+	return now, next
+}
+
+// NextChange reports the period boundary or local midnight the selected child
+// changes at (ADR 0265). A device wakes then instead of waiting for the plan
+// ceiling.
+func (p *timetable) NextChange(req *plugin.Request, w plugin.WidgetRequest) time.Time {
+	c, err := p.childFor(w.Arg())
+	if err != nil {
+		return time.Time{}
+	}
+	_, next := p.nextBoundary(req, c)
+	return next
 }
 
 // text picks the German or the English wording.

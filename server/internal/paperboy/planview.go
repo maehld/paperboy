@@ -149,7 +149,7 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 	}
 	// Trigger values are live; the selected time only reads the refresh
 	// windows (ADR 0158).
-	values := s.evaluatePlanValues(r.Context(), cfg, p, dev.Profile, dev)
+	values, _ := s.evaluatePlanValues(r.Context(), cfg, p, dev.Profile, dev)
 	res := s.resolvePlan(cfg, dev, at, values)
 	view.Trigger, view.Triggered = res.trigger, res.trigger != ""
 	view.Warnings = p.Warnings

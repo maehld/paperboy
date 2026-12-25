@@ -331,6 +331,25 @@ func (m *magic) MaxAge(req *plugin.Request) time.Duration {
 	return max(time.Duration(rest)*time.Second, time.Minute)
 }
 
+// NextChange ends at the rotation slot boundary (ADR 0265), so a device
+// showing the card wakes when the card can first differ. The MinAge floor of
+// MaxAge does not move this exact moment.
+func (m *magic) NextChange(req *plugin.Request, _ plugin.WidgetRequest) time.Time {
+	now := req.Now
+	if now.IsZero() {
+		now = m.now()
+	}
+	size := int64(m.rotate.Seconds())
+	if size <= 0 {
+		return time.Time{}
+	}
+	rest := size - (now.Unix()+m.offset)%size
+	if rest <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(now.Unix()+rest, 0).UTC()
+}
+
 // query builds the Scryfall search of the random mode.
 func (m *magic) query(lang string) string {
 	parts := []string{"game:paper", "-is:funny"}
