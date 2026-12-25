@@ -273,21 +273,43 @@ func balanceMinimumCell(t *testing.T, e *evcc, body float64, pad int) image.Poin
 	return image.Pt(w+2*pad, h+2*pad)
 }
 
-// TestChartPlotThresholdKeepsItsBranch checks the plot minimum of the chart.
-// The 200 % cell has a plot of 37 px, above the former absolute 30 px but
-// below the doubled 60 px, so it draws no plot at either scale.
-func TestChartPlotThresholdKeepsItsBranch(t *testing.T) {
+// TestChartDropsChromeBeforeTooSmall checks the chart fallback: a short cell
+// drops optional chrome and still plots, while a cell with no readable plot
+// answers ErrTooSmall instead of leaving a heading-only image.
+func TestChartDropsChromeBeforeTooSmall(t *testing.T) {
 	e := periodFixture(t)
-	small := renderWidget(t, e, widgetRequest("chart", image.Pt(100, 45), 16, 4))
-	if ink := inkIn(small, image.Rect(0, 22, 100, 45)); ink != 0 {
-		t.Errorf("the 100 %% chart plotted %d pixels below the title", ink)
-	}
-	large := renderWidget(t, e, widgetRequest("chart", image.Pt(200, 90), 32, 9))
-	if ink := inkIn(large, image.Rect(0, 45, 200, 90)); ink != 0 {
-		t.Errorf("the 200 %% chart plotted %d pixels below the title", ink)
+	for _, tc := range []struct {
+		name    string
+		body    float64
+		cell    image.Point
+		pad     int
+		wantErr bool
+	}{
+		{"short 100 %", 16, image.Pt(100, 45), 4, false},
+		{"short 200 %", 32, image.Pt(200, 90), 9, false},
+		{"short e1001 pane", 29.6, image.Pt(400, 87), 8, false},
+		{"no plot", 16, image.Pt(100, 30), 4, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := widgetRequest("chart", tc.cell, tc.body, tc.pad)
+			img := render.NewCanvas(tc.cell.X, tc.cell.Y, 4)
+			err := e.Render(e.req, w, img)
+			if tc.wantErr {
+				if !errors.Is(err, plugin.ErrTooSmall) {
+					t.Fatalf("%s: error = %v, want ErrTooSmall", tc.name, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if !hasInk(img) {
+				t.Errorf("%s: the chart is empty", tc.name)
+			}
+		})
 	}
 
-	// A cell that holds the doubled minimum plots at both scales.
+	// A cell that holds the doubled minimum plots a full chart at both scales.
 	if !hasInk(renderWidget(t, e, widgetRequest("chart", image.Pt(400, 300), 16, 4))) {
 		t.Error("the 100 % chart is empty")
 	}
