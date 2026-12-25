@@ -16,6 +16,10 @@ import (
 // at a body of 16 px.
 const radarMinShare = 4.0
 
+// radarRings are the inner range rings as shares of the radius. Together with
+// the outer ring they divide the radius into four quarter steps.
+var radarRings = []float64{0.25, 0.5, 0.75}
+
 type point struct {
 	x, y float64
 }
@@ -87,8 +91,9 @@ func (f *flight) drawOverhead(req *plugin.Request, w plugin.WidgetRequest, img *
 }
 
 // drawRadar draws a north-up top view of the configured radius. The outer
-// ring is the radius, the inner ring half of it. Triangles point along the
-// track, and the nearest aircraft is filled black and carries its label.
+// ring is the radius; inner rings divide it into quarters. Triangles point
+// along the track, and the nearest aircraft is filled black and carries its
+// label.
 func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
 		return err
@@ -124,8 +129,10 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	if outer <= 0 {
 		return plugin.TooSmall(w)
 	}
+	for _, share := range radarRings {
+		drawRing(img, cx, cy, outer*share, pen.Hairline, inkIndex(img, design.Muted(img)))
+	}
 	drawRing(img, cx, cy, outer, pen.Rule, inkIndex(img, color.Black))
-	drawRing(img, cx, cy, outer/2, pen.Hairline, inkIndex(img, design.Muted(img)))
 
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
 	otherLen := max(g.Px(12), 4.0)

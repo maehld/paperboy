@@ -50,10 +50,11 @@ must not restore an old picture.
    argument picks 1 to 5 rows, default 3. A row names the callsign or
    registration, the type, distance, bearing, speed and altitude and marks the
    vertical trend with an arrow. An empty radius shows a notice.
-7. **`radar` draws a north-up top view.** It shows the outer range ring, an
-   inner ring and aircraft triangles that follow the track. The nearest
-   aircraft is black and labelled. It uses the graphic scale and needs an inner
-   side of at least 4 × the body text. A smaller cell answers `ErrTooSmall`.
+7. **`radar` draws a north-up top view.** It shows the outer range ring, three
+   inner rings at quarter steps and aircraft triangles that follow the track.
+   The nearest aircraft is black and labelled. It uses the graphic scale and
+   needs an inner side of at least 4 × the body text. A smaller cell answers
+   `ErrTooSmall`.
 8. **The plugin declares four values.** `count`, `nearest`, `altitude` in
    metres and `distance` in kilometres serve text pages and plan conditions
    ([ADR 0111](0111-text-pages-from-plugin-values.md)). Without aircraft the

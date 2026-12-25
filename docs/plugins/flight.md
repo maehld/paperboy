@@ -95,9 +95,9 @@ hold one row answers `ErrTooSmall`.
 ## Widget `radar`
 
 A north-up top view of the configured radius. The outer ring is the radius and
-the inner ring is half of it. Each aircraft is a triangle that points along its
-track. The nearest aircraft is black and carries its label; the others use the
-muted ink.
+three inner rings mark 25, 50 and 75 percent of it. Each aircraft is a triangle
+that points along its track. The nearest aircraft is black and carries its
+label; the others use the muted ink.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of

@@ -5,9 +5,9 @@ style:
 layout:
   split: row
   children:
+  - widget: flight/radar
+    weight: 0.55
   - widget: flight/overhead
     args:
       count: 3
     weight: 0.45
-  - widget: flight/radar
-    weight: 0.55

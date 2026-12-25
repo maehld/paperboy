@@ -427,6 +427,39 @@ func TestRenderRadar(t *testing.T) {
 	}
 }
 
+func hasInkNear(img *image.Paletted, x, y, radius int) bool {
+	bg := img.ColorIndexAt(0, 0)
+	for yy := max(y-radius, img.Rect.Min.Y); yy <= min(y+radius, img.Rect.Max.Y-1); yy++ {
+		for xx := max(x-radius, img.Rect.Min.X); xx <= min(x+radius, img.Rect.Max.X-1); xx++ {
+			if img.ColorIndexAt(xx, yy) != bg {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestRadarRingSubdivision(t *testing.T) {
+	f := testFlight()
+	w := testWidget("radar", 240, 240)
+	img, err := renderFlight(t, f, testRequest("de"), w, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The square is centred in the 230 x 230 inner cell: centre (120, 120),
+	// outer radius 115 - 0.5 - 1.5 = 113. South is free of test aircraft.
+	const cx, cy, outer = 120, 120, 113
+	for _, share := range radarRings {
+		y := cy + int(math.Round(outer*share))
+		if !hasInkNear(img, cx, y, 2) {
+			t.Errorf("ring at %.0f%% missing near (%d, %d)", share*100, cx, y)
+		}
+	}
+	if !hasInkNear(img, cx, cy+outer, 2) {
+		t.Error("outer ring missing")
+	}
+}
+
 func TestRadarPointNorthUp(t *testing.T) {
 	const cx, cy, r = 100.0, 100.0, 50.0
 	cases := []struct {
