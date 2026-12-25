@@ -231,14 +231,14 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	}
 	black := inkIndex(img, color.Black)
 	muted := inkIndex(img, design.Muted(img))
-	drawLine(img, int(math.Round(cx)), int(math.Round(cy-outer)), int(math.Round(cx)), int(math.Round(cy+outer)), pen.Hairline, muted)
-	drawLine(img, int(math.Round(cx-outer)), int(math.Round(cy)), int(math.Round(cx+outer)), int(math.Round(cy)), pen.Hairline, muted)
-	for _, share := range radarRingShares(f.rings) {
-		drawRing(img, cx, cy, outer*share, pen.Hairline, muted)
-	}
-	drawRing(img, cx, cy, outer, pen.Rule, black)
-
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
+	lineW, outerW := radarLineWidths(g, pen)
+	drawLine(img, int(math.Round(cx)), int(math.Round(cy-outer)), int(math.Round(cx)), int(math.Round(cy+outer)), lineW, muted)
+	drawLine(img, int(math.Round(cx-outer)), int(math.Round(cy)), int(math.Round(cx+outer)), int(math.Round(cy)), lineW, muted)
+	for _, share := range radarRingShares(f.rings) {
+		drawRing(img, cx, cy, outer*share, lineW, muted)
+	}
+	drawRing(img, cx, cy, outer, outerW, black)
 	otherLen := max(g.Px(20), 6.0)
 	nearestLen := max(g.Px(28), 8.0)
 	occupied := make([]image.Rectangle, 0, len(cur)*2+8)
@@ -284,9 +284,15 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 		}
 	}
 	for _, l := range placeAircraftLabels(b, cx, cy, outer, planes, labelSize, occupied) {
-		drawAircraftLabel(img, l)
+		drawAircraftLabel(img, l, lineW)
 	}
 	return nil
+}
+
+// radarLineWidths scales the radar strokes with the graphic cell, so they
+// stay visible on large panels such as the E1003. The outer ring is thicker.
+func radarLineWidths(g design.Graphic, pen design.Pen) (line, outer int) {
+	return max(pen.Rule, g.Border(1)), max(pen.Rule, g.Border(1.5))
 }
 
 // radarPoint maps a bearing and a distance share onto the circle. North is
@@ -621,8 +627,8 @@ func placeAircraftLabels(b image.Rectangle, cx, cy, outer float64, planes []rada
 
 // drawAircraftLabel draws the leader line, clears the label area and writes
 // the text. The nearest label is bold black, the others use the muted ink.
-func drawAircraftLabel(img *image.Paletted, l radarLabel) {
-	drawLine(img, int(math.Round(l.from.x)), int(math.Round(l.from.y)), int(math.Round(l.to.x)), int(math.Round(l.to.y)), 1, l.index)
+func drawAircraftLabel(img *image.Paletted, l radarLabel, lineW int) {
+	drawLine(img, int(math.Round(l.from.x)), int(math.Round(l.from.y)), int(math.Round(l.to.x)), int(math.Round(l.to.y)), lineW, l.index)
 	clearRect(img, l.box)
 	render.TextAt(img, l.text, l.box.Min.X, l.box.Min.Y+radarTextAscent(l.size), l.size, l.bold, l.ink, render.Left)
 }

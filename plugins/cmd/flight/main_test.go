@@ -568,6 +568,24 @@ func TestRadarRingSubdivision(t *testing.T) {
 	}
 }
 
+func TestRadarLineWidthsScaleWithCell(t *testing.T) {
+	pen := design.NewPen(1)
+	for _, tc := range []struct {
+		cell        image.Rectangle
+		line, outer int
+	}{
+		{image.Rect(0, 0, 230, 230), 1, 1},
+		{image.Rect(0, 0, 440, 456), 1, 2},
+		{image.Rect(0, 0, 1029, 1380), 3, 4},
+	} {
+		g := design.NewGraphic(tc.cell, design.Canvas{Width: 400, Height: 400})
+		line, outer := radarLineWidths(g, pen)
+		if line != tc.line || outer != tc.outer {
+			t.Errorf("cell %v: widths = %d, %d, want %d, %d", tc.cell, line, outer, tc.line, tc.outer)
+		}
+	}
+}
+
 func TestIconKey(t *testing.T) {
 	for _, tc := range []struct {
 		typ, category, want string
