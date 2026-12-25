@@ -29,7 +29,7 @@ Plugin (calendar, weather, …) ◀──JSON lines on stdin/stdout──▶ pap
    # show a page without a device:
    curl -o page.png http://127.0.0.1:8090/api/preview/e1001/uebersicht
    ```
-   You can also run Paperboy in a container (`Dockerfile`, `compose.example.yaml`). The image contains Paperboy only. Use the plugin zip that matches the container platform in the mounted instance directory.
+   You can also run Paperboy in a container (`Dockerfile`, `compose.example.yaml`). The image contains Paperboy only. Use the plugin zip that matches the container platform in the mounted instance directory. Without `timezone:` in the manifest, the image uses UTC unless its environment sets `TZ`.
 8. Flash the Paperboy firmware ([ADR 0041](docs/adr/0041-esphome-firmware.md), see [firmware/esphome/README.md](firmware/esphome/README.md)). The release images are in `paperboy-firmware.zip`, or Paperboy fetches them for you (see [Downloads](docs/releases.md#downloads)). Enter `http://<computer>:8090` as the Paperboy URL in the web UI of the device. The device registers with its MAC address. Paperboy rejects and logs an unknown MAC address.
 
 The MAC address in a device file is the allow list. Paperboy shows an unknown device as unclaimed hardware in the devices tab. *Claim* asks first, then opens a new device file with the MAC prefilled ([ADR 0080](docs/adr/0080-device-state-per-mac.md)). Without a plan, a device shows a notice page.

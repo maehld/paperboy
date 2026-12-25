@@ -26,8 +26,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -o /out/paperboy ./server/cmd/paperboy
 
 FROM alpine:3.22
-RUN apk add --no-cache tzdata && mkdir /instance && chown 65532:65532 /instance
-ENV TZ=Europe/Berlin
+RUN mkdir /instance && chown 65532:65532 /instance
 WORKDIR /instance
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=build /src/sdk/render/notoemoji-OFL.txt /usr/local/share/licenses/paperboy/notoemoji-OFL.txt
