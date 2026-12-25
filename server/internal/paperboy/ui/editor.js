@@ -1161,6 +1161,17 @@
     renderPalette();
   }
 
+  // widgetMinimum returns the palette minimum in panel pixels. The plugin
+  // declares base pixels at text scale 100 %, so the display's text scale
+  // multiplies them (ADR 0263).
+  function widgetMinimum(widget) {
+    const scale = textScale();
+    return [
+      (Number(widget && widget.min_width) || 0) * scale,
+      (Number(widget && widget.min_height) || 0) * scale,
+    ];
+  }
+
   // fitsSelectedCell says whether a widget fits the selected pane: 0 fits, 1
   // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
   // Playground pick replaces its widget, so no widget is a misfit there.
@@ -1170,8 +1181,7 @@
     if (!leaf) return 1;
     const rect = leafPixelRect(state.selectedPath);
     if (!rect) return 1;
-    const minW = Number(widget && widget.min_width) || 0;
-    const minH = Number(widget && widget.min_height) || 0;
+    const [minW, minH] = widgetMinimum(widget);
     if ((minW && rect.w < minW) || (minH && rect.h < minH)) return 2;
     return 0;
   }
@@ -1245,7 +1255,8 @@
     if (widget.min_width || widget.min_height) {
       const note = document.createElement('span');
       note.className = 'note';
-      note.textContent = 'min ' + (widget.min_width || 0) + '×' + (widget.min_height || 0) + ' px';
+      const [minW, minH] = widgetMinimum(widget);
+      note.textContent = 'min ' + Math.round(minW) + '×' + Math.round(minH) + ' px';
       label.appendChild(note);
     }
     b.appendChild(label);

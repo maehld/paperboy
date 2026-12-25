@@ -389,6 +389,26 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
+  // The palette minimums follow the display's text scale (ADR 0263).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const scaled = {
+      ...start, display: "sticky", width: 500, height: 400, text_scale: 2,
+      displays: [{ name: "sticky", kind: "image", width: 500, height: 400, text_scale: 2 }],
+    };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=sticky", editor,
+      { ...scaled, page_exists: true, page_hash: "h" }, { page });
+    const clock = entry(window, "clock");
+    const chart = entry(window, "chart");
+    const minNote = Array.from(clock.querySelectorAll(".note")).find((n) => n.textContent.startsWith("min "));
+    check(!!minNote && minNote.textContent === "min 160×80 px",
+      "the palette minimum did not follow the text scale: " + (minNote && minNote.textContent));
+    check(!clock.classList.contains("nofit") && chart.classList.contains("nofit"),
+      "the palette fit check did not scale the minimums with the text scale");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
   // Image page: one leaf, palette replace, split buttons, divider and fields.
   {
     const withLine = { height: 24, temperature: true };

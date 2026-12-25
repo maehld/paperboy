@@ -23,11 +23,10 @@ import (
 const (
 	minInkPx = 1
 
-	minCellWidthShare      = 2.5   // 40 px at a body of 16 px
-	minCellHeightShare     = 1.25  // 20 px at a body of 16 px
-	minTallCellHeightShare = 1.875 // 30 px at a body of 16 px
-	minGapShare            = 2.0 / 16.0
-	minTightGapShare       = 1.0 / 16.0
+	minCellWidthShare  = 2.5  // 40 px at a body of 16 px
+	minCellHeightShare = 1.25 // 20 px at a body of 16 px
+	minGapShare        = 2.0 / 16.0
+	minTightGapShare   = 1.0 / 16.0
 )
 
 // bodyPx returns a minimum length as a share of the body text, rounded and at
@@ -199,118 +198,189 @@ func dayShort(days []string, lang string) string {
 func (m *myskoda) drawCar(w plugin.WidgetRequest, img *image.Paletted) error {
 	b := img.Rect.Inset(w.Layout.PaddingPx)
 	body := m.req.TextPx(w)
-	if !cellFits(b, body, minTallCellHeightShare) {
+	if b.Empty() || b.Dx() < bodyPx(body, minCellWidthShare) {
 		return plugin.TooSmall(w)
 	}
 	scale := design.NewScale(body, b.Dy())
-	gap := lineGap(body, 0.1, minGapShare)
 	args := w.Arg()
-
-	content := b
-	if args.Bool("image", false) && m.img != nil && m.img.img != nil {
-		if b.Dy()*2 >= b.Dx() {
-			// A tall cell puts the image above the values.
-			area := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+b.Dy()*55/100)
-			drawPicture(img, area, m.img.img)
-			content.Min.Y = area.Max.Y + gap*2
-		} else {
-			// A wide cell puts the image left of the values.
-			area := image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dx()*32/100, b.Max.Y)
-			drawPicture(img, area, m.img.img)
-			content.Min.X = area.Max.X + gap*2
-		}
-	}
-	if content.Empty() {
-		return plugin.TooSmall(w)
-	}
 
 	name := m.carName()
 	plate := ""
 	if args.Bool("plate", false) {
 		plate = strings.TrimSpace(m.cur.LicensePlate)
 	}
-	plateW := 0
-	if plate != "" {
-		plateW = render.Measure(plate, scale.Detail, false) + gap*2
-		if render.Measure(name, scale.Body, true)+gap*2 > content.Dx()-plateW {
-			plateW = 0
-			plate = ""
-		}
-	}
-
 	soc, hasSoC := m.soc()
 	rangeKM, hasRange := m.rangeKM()
 	charging := m.carChargingLine(args.String("eta", "finish"))
 
-	// Shrink the type as a group when the cell is too short for the full
-	// hierarchy, as a hero does.
-	cur := scale
-	var big, rangeSize float64
-	var barH, headerH, mainH, chargingH, total int
-	for i := 0; i < 8; i++ {
-		gap = lineGap(cur.Body, 0.1, minGapShare)
-		big = max(min(cur.Hero, float64(content.Dx())*0.45), cur.Body)
-		rangeSize = max(min(cur.Title, big*0.6), cur.Detail)
-		barH = meterHeight(content.Dy(), cur)
-		headerH = int(cur.Body * 1.15)
-		mainH = int(big * 1.05)
-		chargingH = 0
-		if charging != "" {
-			chargingH = int(cur.Detail * 1.15)
+	type carFlags struct {
+		image, plate, meter, rangeOn, charging bool
+	}
+	type carLayout struct {
+		flags                carFlags
+		scale                design.Scale
+		gap                  int
+		big, rangeSize       float64
+		barH, headerH, mainH int
+		total                int
+		content, imageArea   image.Rectangle
+		showImage, showPlate bool
+		showRange            bool
+		plateW               int
+	}
+	layout := func(flags carFlags, cur design.Scale) (carLayout, bool) {
+		l := carLayout{flags: flags, scale: cur}
+		gap := lineGap(cur.Body, 0.1, minGapShare)
+		l.gap = gap
+		l.content = b
+		if flags.image && m.img != nil && m.img.img != nil {
+			if b.Dy()*2 >= b.Dx() {
+				// A tall cell puts the image above the values.
+				l.imageArea = image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+b.Dy()*55/100)
+				l.content.Min.Y = l.imageArea.Max.Y + gap*2
+			} else {
+				// A wide cell puts the image left of the values.
+				l.imageArea = image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dx()*32/100, b.Max.Y)
+				l.content.Min.X = l.imageArea.Max.X + gap*2
+			}
+			l.showImage = true
 		}
-		total = headerH + gap + mainH
-		if hasSoC {
-			total += gap + barH
+		if l.content.Empty() {
+			return l, false
 		}
-		if charging != "" {
-			total += gap + chargingH
+		if flags.plate && plate != "" {
+			l.plateW = render.Measure(plate, cur.Detail, false) + gap*2
+			l.showPlate = render.Measure(name, cur.Body, true)+gap*2 <= l.content.Dx()-l.plateW
 		}
-		if total <= content.Dy() {
+		if hasSoC || (flags.rangeOn && hasRange) {
+			l.big = max(min(cur.Hero, float64(l.content.Dx())*0.45), cur.Body)
+			l.rangeSize = max(min(cur.Title, l.big*0.6), cur.Detail)
+			l.mainH = int(l.big * 1.05)
+		}
+		l.headerH = int(cur.Body * 1.15)
+		l.total = l.headerH
+		if l.mainH > 0 {
+			l.total += gap + l.mainH
+		}
+		if flags.meter && hasSoC {
+			l.barH = meterHeight(l.content.Dy(), cur)
+			l.total += gap + l.barH
+		}
+		if flags.charging && charging != "" {
+			chargingH := int(cur.Detail * 1.15)
+			l.total += gap + chargingH
+		}
+		if l.total > l.content.Dy() {
+			return l, false
+		}
+		if flags.rangeOn && hasRange {
+			if hasSoC {
+				socW := render.Measure(fmt.Sprintf("%d %%", soc), l.big, true)
+				rangeW := render.Measure(fmt.Sprintf("%d km", rangeKM), l.rangeSize, true)
+				l.showRange = socW+gap+rangeW <= l.content.Dx()
+			} else {
+				l.showRange = true
+			}
+		}
+		return l, true
+	}
+
+	flags := carFlags{
+		image:    args.Bool("image", false),
+		plate:    args.Bool("plate", false),
+		meter:    hasSoC,
+		rangeOn:  hasRange,
+		charging: charging != "",
+	}
+	var chosen carLayout
+	fits := false
+	// Drop optional parts before shrinking the type, so the name and state of
+	// charge stay readable in a short cell.
+	for _, drop := range []func(*carFlags){
+		func(f *carFlags) { f.image = false },
+		func(f *carFlags) { f.plate = false },
+		func(f *carFlags) { f.meter = false },
+		func(f *carFlags) { f.charging = false },
+	} {
+		if l, ok := layout(flags, scale); ok {
+			chosen, fits = l, true
 			break
 		}
-		cur = cur.Scaled(float64(content.Dy()) / float64(total))
+		drop(&flags)
 	}
-	y := content.Min.Y + max((content.Dy()-total)/2, 0)
+	if !fits {
+		if l, ok := layout(flags, scale); ok {
+			chosen, fits = l, true
+		}
+	}
+	if !fits {
+		cur := scale
+		for i := 0; i < 12; i++ {
+			l, ok := layout(flags, cur)
+			if ok {
+				chosen, fits = l, true
+				break
+			}
+			if cur.Body <= render.MinSize || l.total <= 0 {
+				break
+			}
+			next := cur.Scaled(float64(l.content.Dy()) / float64(l.total))
+			if next.Body == cur.Body {
+				break
+			}
+			cur = next
+		}
+	}
+	if !fits {
+		return plugin.TooSmall(w)
+	}
 
-	if plate != "" {
-		plateW = render.Measure(plate, cur.Detail, false) + gap*2
-		render.TextAt(img, plate, content.Max.X, y+int(cur.Body), cur.Detail, false,
+	if chosen.showImage {
+		drawPicture(img, chosen.imageArea, m.img.img)
+	}
+	y := chosen.content.Min.Y + max((chosen.content.Dy()-chosen.total)/2, 0)
+	if chosen.showPlate {
+		render.TextAt(img, plate, chosen.content.Max.X, y+int(chosen.scale.Body), chosen.scale.Detail, false,
 			design.Muted(img), render.Right)
 	}
-	nameW := content.Dx()
-	if plate != "" {
-		nameW -= plateW
+	nameW := chosen.content.Dx()
+	if chosen.showPlate {
+		nameW -= chosen.plateW
 	}
-	render.Text(img, name, content.Min.X, y+int(cur.Body),
-		render.Style{Size: cur.Body, Bold: true, Shrink: true}, nameW, color.Black, render.Left)
-	y += headerH + gap
-
-	if hasSoC {
-		maxW := content.Dx()
-		if hasRange {
-			maxW = content.Dx() * 55 / 100
-		}
-		render.Text(img, fmt.Sprintf("%d %%", soc), content.Min.X, y+int(big),
-			render.Style{Size: big, Bold: true, Shrink: true}, maxW, color.Black, render.Left)
-	}
-	if hasRange {
-		maxW := content.Dx()
+	render.Text(img, name, chosen.content.Min.X, y+int(chosen.scale.Body),
+		render.Style{Size: chosen.scale.Body, Bold: true, Shrink: true}, nameW, color.Black, render.Left)
+	y += chosen.headerH
+	if chosen.mainH > 0 {
+		y += chosen.gap
 		if hasSoC {
-			maxW = content.Dx() * 40 / 100
+			maxW := chosen.content.Dx()
+			if chosen.showRange {
+				maxW = chosen.content.Dx() * 55 / 100
+			}
+			render.Text(img, fmt.Sprintf("%d %%", soc), chosen.content.Min.X, y+int(chosen.big),
+				render.Style{Size: chosen.big, Bold: true, Shrink: true}, maxW, color.Black, render.Left)
 		}
-		render.Text(img, fmt.Sprintf("%d km", rangeKM), content.Max.X, y+int(big),
-			render.Style{Size: rangeSize, Bold: true, Shrink: true}, maxW, color.Black, render.Right)
+		if chosen.showRange {
+			maxW := chosen.content.Dx()
+			if hasSoC {
+				maxW = chosen.content.Dx() * 40 / 100
+			}
+			render.Text(img, fmt.Sprintf("%d km", rangeKM), chosen.content.Max.X, y+int(chosen.big),
+				render.Style{Size: chosen.rangeSize, Bold: true, Shrink: true}, maxW, color.Black, render.Right)
+		}
+		y += chosen.mainH
 	}
-	y += mainH + gap
-	if hasSoC {
+	if chosen.flags.meter && hasSoC {
+		y += chosen.gap
 		wall := design.NewPen(w.Layout.RulePx).Frame
-		bar := image.Rect(content.Min.X, y, content.Max.X, y+barH)
+		bar := image.Rect(chosen.content.Min.X, y, chosen.content.Max.X, y+chosen.barH)
 		design.DrawMeter(img, bar, m.meter(soc), wall)
-		y += barH + gap
+		y += chosen.barH
 	}
-	if charging != "" {
-		render.Text(img, charging, content.Min.X, y+int(cur.Detail),
-			render.Style{Size: cur.Detail, Shrink: true}, content.Dx(), color.Black, render.Left)
+	if chosen.flags.charging && charging != "" {
+		y += chosen.gap
+		render.Text(img, charging, chosen.content.Min.X, y+int(chosen.scale.Detail),
+			render.Style{Size: chosen.scale.Detail, Shrink: true}, chosen.content.Dx(), color.Black, render.Left)
 	}
 	return nil
 }

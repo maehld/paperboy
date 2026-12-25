@@ -395,7 +395,7 @@ func (m *myskoda) Describe() plugin.Description {
 				Args: map[string]plugin.Arg{
 					"max": {Type: "int", Default: 2, Description: "profiles to show, 1 to 5"},
 				}},
-			{Widget: "car", Title: "Vehicle overview", Kinds: image, MinWidth: 160, MinHeight: 80,
+			{Widget: "car", Title: "Vehicle overview", Kinds: image, MinWidth: 50, MinHeight: 24,
 				Args: map[string]plugin.Arg{
 					"plate": {Type: "bool", Default: false, Description: "show the license plate"},
 					"image": {Type: "bool", Default: false, Description: "show the vehicle image"},
