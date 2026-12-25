@@ -153,14 +153,12 @@ func (p *rss) Describe() plugin.Description {
 			{
 				Widget: "feed", Title: "Newest entries of a feed", Kinds: image,
 				MinWidth: 160, MinHeight: 50,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 3, Rows: 6}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 6}},
-				Args:  feedArgs,
+				Args: feedArgs,
 			},
 			{
 				Widget: "headline", Title: "The newest entry, large", Kinds: image,
 				MinWidth: 200, MinHeight: 70,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}},
-				Args:  headlineArgs,
+				Args: headlineArgs,
 			},
 		},
 	}

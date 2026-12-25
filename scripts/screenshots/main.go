@@ -38,6 +38,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -68,11 +69,17 @@ var pageShots = map[string][]string{
 
 // widgetArgs overrides the arguments of a widget preview where the plugin
 // needs one to draw something useful.
-// widgetAltShots renders a widget in a second span, named
-// <widget>-<span>.png, where the other shape changes the layout.
-var widgetAltShots = map[string]string{
-	"armory/character": "3x8",
-	"dexcom/ranges":    "2x5",
+// widgetAltShots renders a widget in a second pane size, named
+// <widget>-<name>.png, where the other size changes the layout. The file name
+// part stays as the docs link it.
+type widgetAltShot struct {
+	Name          string
+	Width, Height int
+}
+
+var widgetAltShots = map[string]widgetAltShot{
+	"armory/character": {"3x8", 400, 480},
+	"dexcom/ranges":    {"2x5", 266, 300},
 }
 
 var widgetArgs = map[string]map[string]string{
@@ -275,7 +282,7 @@ func prepareInstance(root, instance, binDir string) error {
 // that reaches a remote service points at the mock; unifi points at its TLS
 // listener.
 func writeConfig(instance, base, tlsBase string) error {
-	manifest := `format: 5
+	manifest := `format: 6
 language: de
 timezone: Europe/Berlin
 defaults:
@@ -577,15 +584,8 @@ func render(out, root, base, only string) error {
 		}
 		dir := filepath.Join(out, p.Name)
 		for _, w := range p.Description.Widgets {
-			span := "3x2"
-			best := 0
-			for _, s := range w.Sizes {
-				if area := s.Columns * s.Rows; area > best {
-					best = area
-					span = fmt.Sprintf("%dx%d", s.Columns, s.Rows)
-				}
-			}
-			q := url.Values{"display": {"e1001"}, "span": {span}, "device": {"wohnzimmer"}}
+			width, height := widgetShotSize(w.MinWidth, w.MinHeight)
+			q := url.Values{"display": {"e1001"}, "width": {width}, "height": {height}, "device": {"wohnzimmer"}}
 			for k, v := range widgetArgs[p.Name+"/"+w.Widget] {
 				q.Set("arg."+k, v)
 			}
@@ -599,16 +599,16 @@ func render(out, root, base, only string) error {
 			}
 			fmt.Println("widget", p.Name+"/"+w.Widget)
 			if alt, ok := widgetAltShots[p.Name+"/"+w.Widget]; ok {
-				q := url.Values{"display": {"e1001"}, "span": {alt}, "device": {"wohnzimmer"}}
+				q := url.Values{"display": {"e1001"}, "width": {strconv.Itoa(alt.Width)}, "height": {strconv.Itoa(alt.Height)}, "device": {"wohnzimmer"}}
 				for k, v := range widgetArgs[p.Name+"/"+w.Widget] {
 					q.Set("arg."+k, v)
 				}
 				u := fmt.Sprintf("%s/api/widget/%s/%s?%s", base, p.Name, w.Widget, q.Encode())
 				data, err := getBody(client, u)
 				if err != nil {
-					return fmt.Errorf("%s/%s %s: %w", p.Name, w.Widget, alt, err)
+					return fmt.Errorf("%s/%s %s: %w", p.Name, w.Widget, alt.Name, err)
 				}
-				name := w.Widget + "-" + alt + ".png"
+				name := w.Widget + "-" + alt.Name + ".png"
 				if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 					return err
 				}
@@ -632,11 +632,23 @@ type pluginInfo struct {
 }
 
 type widgetInfo struct {
-	Widget string `json:"widget"`
-	Sizes  []struct {
-		Columns int `json:"columns"`
-		Rows    int `json:"rows"`
-	} `json:"sizes"`
+	Widget    string `json:"widget"`
+	MinWidth  int    `json:"min_width"`
+	MinHeight int    `json:"min_height"`
+}
+
+// widgetShotSize picks a pane for the docs screenshot: a wide default of 400 ×
+// 240 on the e1001, grown to the widget's pixel minimum and capped to the panel.
+func widgetShotSize(minWidth, minHeight int) (string, string) {
+	width, height := 400, 240
+	if minWidth > width {
+		width = minWidth
+	}
+	if minHeight > height {
+		height = minHeight
+	}
+	width, height = min(width, 800), min(height, 480)
+	return strconv.Itoa(width), strconv.Itoa(height)
 }
 
 // describe reads GET /api/plugins, which also starts every plugin once.

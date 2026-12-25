@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,34 +15,59 @@ import (
 	"github.com/maehld/paperboy/sdk/plugin"
 )
 
-const gridPage = `
+const layoutPage = `
 title: Test
 kind: image
-grid: [4, 2]
 style: { divider: true }
-cells:
-  - { at: [0, 0], span: [4, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], widget: cal/agenda, args: { days: 2 } }
-  - { at: [1, 1], span: [3, 1], widget: solar/chart }
+layout:
+  split: column
+  children:
+    - widget: paperboy/text
+      args: {text: x}
+    - split: row
+      children:
+        - weight: 0.25
+          widget: cal/agenda
+          args: { days: 2 }
+        - weight: 0.75
+          widget: solar/chart
 `
 
-func TestParseValidatesGrid(t *testing.T) {
-	if _, err := Parse(strings.NewReader(gridPage)); err != nil {
+const leafPage = "kind: image\nlayout:\n  widget: a/b\n"
+
+func TestParseValidatesLayout(t *testing.T) {
+	if _, err := Parse(strings.NewReader(layoutPage)); err != nil {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]string{
-		"no grid":    "cells: [{widget: a/b}]\n",
-		"no cells":   "grid: [1, 1]\n",
-		"outside":    "grid: [2, 1]\ncells: [{at: [1, 0], span: [2, 1], widget: a/b}]\n",
-		"overlap":    "grid: [2, 1]\ncells: [{span: [2, 1], widget: a/b}, {at: [1, 0], widget: a/c}]\n",
-		"no plugin":  "grid: [1, 1]\ncells: [{widget: agenda}]\n",
-		"bad name":   "grid: [1, 1]\ncells: [{widget: Cal/agenda}]\n",
-		"unknown":    "grid: [1, 1]\ncells: [{widget: a/b, colour: red}]\n",
-		"notices":    "grid: [1, 1]\nnotices: bar\ncells: [{widget: a/b}]\n",
-		"old rows":   "rows: [1]\nblocks: [{text: x}]\n",
-		"actions":    "grid: [1, 1]\nactions: [{action: a/b}]\ncells: [{widget: a/b}]\n",
-		"bad action": "grid: [1, 1]\ncells: [{widget: a/b, action: Mode}]\n",
-		"second":     "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n---\nkind: text\n",
+		"no layout":      "cells: [{at: [0, 0], widget: a/b}]\n",
+		"old grid":       "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n",
+		"no widget":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
+		"one child":      "kind: image\nlayout: {split: row, children: [{widget: a/b}]}\n",
+		"no children":    "kind: image\nlayout: {split: row}\n",
+		"no plugin":      "kind: image\nlayout: {widget: agenda}\n",
+		"bad name":       "kind: image\nlayout: {widget: Cal/agenda}\n",
+		"unknown":        "kind: image\nlayout: {widget: a/b, colour: red}\n",
+		"notices":        leafPage + "notices: bar\n",
+		"old rows":       "rows: [1]\nblocks: [{text: x}]\n",
+		"actions":        leafPage + "actions: [{action: a/b}]\n",
+		"bad action":     "kind: image\nlayout: {widget: a/b, action: Mode}\n",
+		"second":         leafPage + "---\nkind: text\n",
+		"bad split":      "kind: image\nlayout: {split: diagonal, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"old ratio":      "kind: image\nlayout: {split: row, ratio: 0.5, first: {widget: a/b}, second: {widget: a/c}}\n",
+		"bad weight":     "kind: image\nlayout: {split: row, children: [{weight: 0, widget: a/b}, {widget: a/c}]}\n",
+		"bad weight dec": "kind: image\nlayout: {split: row, children: [{weight: 1.234, widget: a/b}, {widget: a/c}]}\n",
+		"weight on root": "kind: image\nlayout: {split: row, weight: 2, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"leaf children":  "kind: image\nlayout: {widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
+		"both kinds":     "kind: image\nlayout: {split: row, widget: a/b, children: [{widget: a/c}, {widget: a/d}]}\n",
+		"args on split":  "kind: image\nlayout: {split: row, args: {x: 1}, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"text layout":    "kind: text\nlayout: {widget: a/b}\n",
+		"variants":       "kind: image\nvariants: {sticky: s}\nlayout: {widget: a/b}\n",
+		"empty variants": "kind: image\nvariants:\nlayout: {widget: a/b}\n",
+		"empty grid":     "kind: image\ngrid:\nlayout: {widget: a/b}\n",
+		"empty actions":  leafPage + "actions:\n",
+		"empty ratio":    "kind: image\nlayout: {split: row, ratio:, children: [{widget: a/b}, {widget: a/c}]}\n",
+		"empty action":   "kind: image\nlayout: {widget: a/b, action:}\n",
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -52,66 +75,12 @@ func TestParseValidatesGrid(t *testing.T) {
 	}
 }
 
-func TestParseNeedsKindAndValidVariants(t *testing.T) {
-	if _, err := Parse(strings.NewReader("grid: [1, 1]\ncells: [{widget: a/b}]\n")); err == nil || !strings.Contains(err.Error(), "kind is required") {
+func TestParseNeedsKind(t *testing.T) {
+	if _, err := Parse(strings.NewReader("layout: {widget: a/b}\n")); err == nil || !strings.Contains(err.Error(), "kind is required") {
 		t.Fatalf("missing kind: %v", err)
 	}
-	for name, bad := range map[string]string{
-		"display":   "kind: image\ngrid: [1, 1]\nvariants: {Sticky: s}\ncells: [{widget: a/b}]\n",
-		"label":     "kind: image\ngrid: [1, 1]\nvariants: {sticky: S}\ncells: [{widget: a/b}]\n",
-		"duplicate": "kind: image\ngrid: [1, 1]\nvariants: {sticky: a, sticky: b}\ncells: [{widget: a/b}]\n",
-	} {
-		if _, err := Parse(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func TestParseVariantRejectsTitleAndVariants(t *testing.T) {
-	for name, bad := range map[string]string{
-		"title":    "title: x\nkind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n",
-		"variants": "kind: image\ngrid: [1, 1]\nvariants: {small: s}\ncells: [{widget: a/b}]\n",
-	} {
-		if _, err := ParseVariant(strings.NewReader(bad)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	variant := "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b}]\n"
-	if _, err := ParseVariant(strings.NewReader(variant)); err != nil {
-		t.Errorf("a variant without a title: %v", err)
-	}
-	hidden := variant + "status_bar: false\n"
-	if _, err := ParseVariant(strings.NewReader(hidden)); err != nil {
-		t.Errorf("a variant that hides the status bar: %v", err)
-	}
-	if _, err := Parse(strings.NewReader(variant)); err != nil {
+	if _, err := Parse(strings.NewReader("kind: image\nlayout: {widget: a/b}\n")); err != nil {
 		t.Errorf("a page may omit its title: %v", err)
-	}
-}
-
-// TestLoadForNamesVariants explains the resolution of ADR 0110: the page file
-// serves its kind, and the variants map names the files that serve the rest.
-func TestLoadForNamesVariants(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("a.yaml", "title: shared\nkind: image\ngrid: [1, 1]\nvariants: {small: hoch}\ncells: [{widget: a/b}]\n")
-	write("a.hoch.yaml", "kind: image\ngrid: [1, 2]\ncells: [{widget: a/b}]\n")
-	if p, err := LoadFor(dir, "a", "small"); err != nil || p.Title != "shared" || p.Grid != [2]int{1, 2} {
-		t.Fatalf("variant: %+v %v", p, err)
-	}
-	if p, err := LoadFor(dir, "a", "big"); err != nil || p.Grid != [2]int{1, 1} {
-		t.Fatalf("page file: %+v %v", p, err)
-	}
-	if _, err := LoadFor(dir, "b", "big"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing page: %v", err)
-	}
-	write("c.yaml", "kind: image\ngrid: [1, 1]\nvariants: {small: gone}\ncells: [{widget: a/b}]\n")
-	if _, err := LoadFor(dir, "c", "small"); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "gone") {
-		t.Fatalf("missing variant: %v", err)
 	}
 }
 
@@ -119,8 +88,103 @@ func gray(img image.Image, x, y int) uint8 {
 	return color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y
 }
 
+// TestLayoutRectsAndDefaults checks weighted n-ary geometry, the default
+// weight and the leaf order of the tree (ADR 0262).
+func TestLayoutRectsAndDefaults(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: column
+  children:
+    - weight: 0.33
+      split: row
+      children:
+        - weight: 0.67
+          widget: a/one
+        - weight: 0.33
+          widget: a/two
+    - weight: 0.67
+      widget: a/three
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Display{Width: 100, Height: 50}
+	want := []image.Rectangle{
+		image.Rect(0, 0, 67, 17),
+		image.Rect(67, 0, 100, 17),
+		image.Rect(0, 17, 100, 50),
+	}
+	got := tmpl.Rects(d)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("rects = %v, want %v", got, want)
+	}
+	cells := tmpl.AllCells()
+	if len(cells) != 3 || cells[0].Name() != "one" || cells[1].Name() != "two" || cells[2].Name() != "three" {
+		t.Fatalf("leaves = %+v", cells)
+	}
+	def, err := Parse(strings.NewReader("kind: image\nlayout: {split: row, children: [{widget: a/b}, {widget: a/c}]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := effectiveWeight(def.Layout.Children[0]); got != DefaultWeight {
+		t.Fatalf("default weight = %v", got)
+	}
+}
+
+// TestLayoutDividersDrawSplitLines checks that dividers follow split boundaries
+// rather than every leaf edge.
+func TestLayoutDividersDrawSplitLines(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+style: { divider: true }
+layout:
+  split: column
+  children:
+    - weight: 0.33
+      split: row
+      children:
+        - weight: 0.67
+          widget: a/one
+        - weight: 0.33
+          widget: a/two
+    - weight: 0.67
+      widget: a/three
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := func(b Batch) []Result {
+		out := make([]Result, len(b.Widgets))
+		for i, w := range b.Widgets {
+			g := image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))
+			for p := range g.Pix {
+				g.Pix[p] = 255
+			}
+			out[i] = Result{Image: g}
+		}
+		return out
+	}
+	img, err := tmpl.RenderImage(Display{Width: 100, Height: 50, Levels: 2}, Context{Widgets: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Horizontal boundary at y=17 is centered at 16 with a 1 px rule.
+	if gray(img, 10, 16) != 0 || gray(img, 10, 17) != 255 {
+		t.Errorf("horizontal split line: %d %d", gray(img, 10, 16), gray(img, 10, 17))
+	}
+	// Vertical boundary at x=67 is centered at 66 in the top pane only.
+	if gray(img, 66, 5) != 0 || gray(img, 66, 30) != 255 {
+		t.Errorf("vertical split line: %d %d", gray(img, 66, 5), gray(img, 66, 30))
+	}
+	// The outer edge and an unsplit leaf edge stay clear.
+	if gray(img, 99, 5) != 255 || gray(img, 10, 49) != 255 {
+		t.Errorf("outer edges drawn: %d %d", gray(img, 99, 5), gray(img, 10, 49))
+	}
+}
+
 func TestRenderImageSixteenLevels(t *testing.T) {
-	tmpl, err := Parse(strings.NewReader(gridPage))
+	tmpl, err := Parse(strings.NewReader(layoutPage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +215,7 @@ func TestRenderImageSixteenLevels(t *testing.T) {
 }
 
 func TestRenderImageComposesCells(t *testing.T) {
-	tmpl, err := Parse(strings.NewReader(gridPage))
+	tmpl, err := Parse(strings.NewReader(layoutPage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +268,11 @@ func TestRenderImageComposesCells(t *testing.T) {
 const statusBarPage = `
 title: StatusBar
 kind: image
-grid: [2, 2]
-cells:
-  - { at: [0, 0], span: [1, 1], widget: paperboy/text, args: {text: a} }
-  - { at: [1, 1], span: [1, 1], widget: paperboy/text, args: {text: b} }
+layout:
+  split: row
+  children:
+    - { widget: paperboy/text, args: {text: a} }
+    - { widget: paperboy/text, args: {text: b} }
 `
 
 func testStatusBar() *StatusBar {
@@ -318,12 +383,12 @@ func TestRenderImageStatusBar(t *testing.T) {
 	if w[0].Args["temperature"] != true || w[0].Args["battery"] != true || w[0].Args["clock"] != "time" {
 		t.Fatalf("status bar args: %+v", w[0].Args)
 	}
-	// The grid divides the 276 px below the line.
-	if w[1].Layout.Cell.Width != 300 || w[1].Layout.Cell.Height != 138 || w[2].Layout.Cell.Width != 300 || w[2].Layout.Cell.Height != 138 {
+	// The layout divides the 276 px below the line.
+	if w[1].Layout.Cell.Width != 300 || w[1].Layout.Cell.Height != 276 || w[2].Layout.Cell.Width != 300 || w[2].Layout.Cell.Height != 276 {
 		t.Fatalf("cell requests: %+v", w[1:])
 	}
 	rects := tmpl.Rects(d)
-	if rects[0] != image.Rect(0, 24, 300, 162) || rects[1] != image.Rect(300, 162, 600, 300) {
+	if rects[0] != image.Rect(0, 24, 300, 300) || rects[1] != image.Rect(300, 24, 600, 300) {
 		t.Fatalf("rects: %v", rects)
 	}
 	// The line under the status bar is black; the first cell starts below it.
@@ -339,7 +404,7 @@ func TestRenderImageStatusBar(t *testing.T) {
 	if _, err := hidden.RenderImage(d, Context{Widgets: src}); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Widgets) != 2 || got.Widgets[0].Layout.Cell.Width != 300 || got.Widgets[0].Layout.Cell.Height != 150 {
+	if len(got.Widgets) != 2 || got.Widgets[0].Layout.Cell.Width != 300 || got.Widgets[0].Layout.Cell.Height != 300 {
 		t.Fatalf("hidden status bar requests: %+v", got.Widgets)
 	}
 	// A status bar higher than the display does not fit.
@@ -493,7 +558,7 @@ func TestRenderImageStaleWithoutBarLeavesTheMessageOut(t *testing.T) {
 	}
 }
 
-// TestRenderImageStatusBarFooter puts the line below the grid: the cells keep
+// TestRenderImageStatusBarFooter puts the line below the page: the panes keep
 // the top area, the line sits at the bottom and the rule marks the edge
 // between them (ADR 0195).
 func TestRenderImageStatusBarFooter(t *testing.T) {
@@ -519,7 +584,7 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 		return out
 	}
 	d := Display{Width: 600, Height: 300, Levels: 4, StatusBar: testStatusBar(), StatusBarFooter: true}
-	tmpl.Style.Divider = Divider{On: true} // the grid edge must not double the status bar rule
+	tmpl.Style.Divider = Divider{On: true} // the split line must not double the status bar rule
 	img, err := tmpl.RenderImage(d, Context{Widgets: src})
 	if err != nil {
 		t.Fatal(err)
@@ -528,7 +593,7 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 		t.Fatalf("widgets: %+v", got.Widgets)
 	}
 	rects := tmpl.Rects(d)
-	if rects[0] != image.Rect(0, 0, 300, 138) || rects[1] != image.Rect(300, 138, 600, 276) {
+	if rects[0] != image.Rect(0, 0, 300, 276) || rects[1] != image.Rect(300, 0, 600, 276) {
 		t.Fatalf("rects: %v", rects)
 	}
 	if gray(img, 10, 10) != 255 || gray(img, 10, 290) != 0 {
@@ -540,7 +605,7 @@ func TestRenderImageStatusBarFooter(t *testing.T) {
 }
 
 func TestRenderImageWithoutSource(t *testing.T) {
-	tmpl, _ := Parse(strings.NewReader(gridPage))
+	tmpl, _ := Parse(strings.NewReader(layoutPage))
 	if _, err := tmpl.RenderImage(Display{Width: 400, Height: 200}, Context{}); err != nil {
 		t.Fatal(err)
 	}
@@ -1038,22 +1103,21 @@ cells:
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := Parse(strings.NewReader("kind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 1], text: x }\n")); err == nil {
-		t.Error("an image page with literal text was accepted")
-	}
-	if _, err := Parse(strings.NewReader("kind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 1], widget: a/b, scroll: true }\n")); err == nil {
-		t.Error("an image page with scroll was accepted")
-	}
-	if _, err := Parse(strings.NewReader("kind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 1], widget: a/b, scale: auto }\n")); err == nil {
-		t.Error("an image page with scale was accepted")
-	}
-	if _, err := Parse(strings.NewReader("kind: image\ngrid: [2, 2]\ncells:\n  - { at: [0, 0], span: [2, 1], widget: a/b, labels: { low: Low } }\n")); err == nil {
-		t.Error("an image page with labels was accepted")
+	for name, bad := range map[string]string{
+		"literal text": "kind: image\nlayout: {widget: a/b, text: x}\n",
+		"scroll":       "kind: image\nlayout: {widget: a/b, scroll: true}\n",
+		"scale":        "kind: image\nlayout: {widget: a/b, scale: auto}\n",
+		"labels":       "kind: image\nlayout: {widget: a/b, labels: {low: Low}}\n",
+		"cells":        "kind: image\nlayout: {widget: a/b}\ncells: [{widget: a/c}]\n",
+	} {
+		if _, err := Parse(strings.NewReader(bad)); err == nil {
+			t.Errorf("an image page with %s was accepted", name)
+		}
 	}
 }
 
 func TestFits(t *testing.T) {
-	img, err := Parse(strings.NewReader("kind: image\ngrid: [20, 4]\ncells: [{widget: a/b}]\n"))
+	img, err := Parse(strings.NewReader("kind: image\nlayout: {widget: a/b}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1075,7 +1139,7 @@ func TestFits(t *testing.T) {
 	if txt.Fits(Display{Width: 800, Height: 480}) == nil || img.Fits(Display{Width: 800, Height: 480}) != nil {
 		t.Error("image display fit")
 	}
-	if _, err := Parse(strings.NewReader("kind: led\ngrid: [1, 1]\ncells: [{widget: a/b}]\n")); err == nil {
+	if _, err := Parse(strings.NewReader("kind: led\nlayout: {widget: a/b}\n")); err == nil {
 		t.Error("unknown kind accepted")
 	}
 }
@@ -1149,10 +1213,10 @@ cells:
 // (ADR 0224).
 func TestRemovedActionRejected(t *testing.T) {
 	for name, src := range map[string]string{
-		"image scalar": "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b, action: mode}]\n",
-		"image block":  "kind: image\ngrid: [1, 1]\ncells: [{widget: a/b, action: {name: mode}}]\n",
+		"image scalar": "kind: image\nlayout: {widget: a/b, action: mode}\n",
+		"image block":  "kind: image\nlayout: {widget: a/b, action: {name: mode}}\n",
 		"text":         "kind: text\ncells: [{at: [0, 0], text: x, action: mode}]\n",
-		"page":         "kind: image\ngrid: [1, 1]\nactions: [{action: a/b}]\ncells: [{widget: a/b}]\n",
+		"page":         "kind: image\nlayout: {widget: a/b}\nactions: [{action: a/b}]\n",
 	} {
 		_, err := Parse(strings.NewReader(src))
 		if err == nil || !strings.Contains(err.Error(), "removed") || !strings.Contains(err.Error(), "ADR 0224") {
@@ -1165,5 +1229,106 @@ func TestRemovedActionRejected(t *testing.T) {
 	}
 	if cell.Action == nil {
 		t.Fatal("the editor API dropped the removed action key")
+	}
+}
+func TestLayoutWeights(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`kind: image
+layout:
+  split: row
+  children:
+    - { widget: a/one, weight: 1 }
+    - { widget: a/two, weight: 3 }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rects := tmpl.Rects(Display{Width: 400, Height: 100})
+	if len(rects) != 2 || rects[0].Dx() != 100 || rects[1].Dx() != 300 {
+		t.Fatalf("weighted row rects: %+v", rects)
+	}
+}
+
+func TestLayoutFixedSizeAndAspect(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: column
+  children:
+    - aspect: 2
+      widget: a/weather
+    - size: 30
+      widget: a/strip
+    - widget: a/agenda
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Display{Width: 400, Height: 300, TextScale: 1.5}
+	got := tmpl.Rects(d)
+	want := []image.Rectangle{
+		image.Rect(0, 0, 400, 200),
+		image.Rect(0, 200, 400, 245),
+		image.Rect(0, 245, 400, 300),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("column fixed rects = %v, want %v", got, want)
+	}
+
+	row, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - size: 100
+      widget: a/fixed
+    - aspect: 2
+      widget: a/shape
+    - widget: a/fill
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = row.Rects(Display{Width: 400, Height: 100})
+	want = []image.Rectangle{
+		image.Rect(0, 0, 100, 100),
+		image.Rect(100, 0, 300, 100),
+		image.Rect(300, 0, 400, 100),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("row fixed rects = %v, want %v", got, want)
+	}
+
+	allFixed, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { size: 100, widget: a/one }
+    - { size: 100, widget: a/two }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = allFixed.Rects(Display{Width: 400, Height: 100})
+	want = []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(100, 0, 200, 100)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("all fixed rects = %v, want %v", got, want)
+	}
+
+	overflow, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { size: 100, widget: a/one }
+    - { size: 100, widget: a/two }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = overflow.Rects(Display{Width: 100, Height: 100})
+	want = []image.Rectangle{image.Rect(0, 0, 50, 100), image.Rect(50, 0, 100, 100)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("overflow rects = %v, want %v", got, want)
 	}
 }

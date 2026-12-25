@@ -1,14 +1,15 @@
 // Package page parses page templates and composes them from widgets
-// (ADR 0049) and plugin values (ADR 0111).
+// (ADR 0049, 0260) and plugin values (ADR 0111).
 //
-// An image page is a grid of cells. Every cell shows one widget of a plugin,
-// e.g. "calendar/agenda". The grid divides the pixels; Paperboy asks the
-// plugins for every widget in exactly the size of its cell and pastes the
+// An image page is a split tree of panes. Every leaf shows one widget of a
+// plugin, e.g. "calendar/agenda". The splits divide the pixels; Paperboy asks
+// the plugins for every widget in exactly the size of its pane and pastes the
 // results; it never scales them.
 //
-// A text page is a layout of rows of values. Every cell names a value a plugin
-// declares, and Paperboy formats it, aligns it and maps it to the character
-// set of the display.
+// A text page is a layout of boxes of values on the character grid of a text
+// display. Every box names a value a plugin declares or literal text, and
+// Paperboy formats it, aligns it and maps it to the character set of the
+// display.
 package page
 
 import (
@@ -18,8 +19,8 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/maehld/paperboy/server/internal/ident"
@@ -35,15 +36,16 @@ var ErrNotFound = errors.New("page not found")
 type Template struct {
 	Title string `yaml:"title" json:"title"`
 	Kind  string `yaml:"kind" json:"kind"` // image or text: the displays the page serves
-	// Variants maps a display type to the label of the file that serves it:
-	// "sticky: hochkant" means pages/<name>.hochkant.yaml (ADR 0110). Only a
-	// page file carries variants; a variant carries the layout.
-	Variants map[string]string `yaml:"variants" json:"variants,omitempty"`
-	Grid     [2]int            `yaml:"grid" json:"grid"`   // columns, rows; image pages only
-	Style    Style             `yaml:"style" json:"style"` // look passed to every widget
+	// Variants was removed: each page is one file and one kind. The field
+	// rejects the key with a hint (ADR 0262).
+	LegacyVariants *removedKey `yaml:"variants,omitempty" json:"variants,omitempty"`
+	// LegacyGrid rejects the removed grid key with a hint instead of an
+	// unknown-field error (ADR 0261).
+	LegacyGrid *removedKey `yaml:"grid,omitempty" json:"-"`
+	Style      Style       `yaml:"style" json:"style"` // look passed to every widget
 	// StatusBar is the page's switch for the display type's status bar:
 	// false hides it. The content belongs to the display type, the device
-	// chooses whether the bar sits above or below the grid (ADR 0195).
+	// chooses whether the bar sits above or below the page (ADR 0195).
 	StatusBar *ShowStatusBar `yaml:"status_bar" json:"status_bar,omitempty"`
 	// LegacyHeader and LegacyStatusLine keep the old keys readable
 	// (ADR 0195). They are normalized into StatusBar and never written.
@@ -51,13 +53,19 @@ type Template struct {
 	LegacyStatusLine *ShowStatusBar `yaml:"status_line,omitempty" json:"-"`
 	// Notices exists only to reject the removed key with a hint. noticesSet
 	// also catches a key without a value, which decodes as nil.
-	Notices    any `yaml:"notices,omitempty" json:"-"`
-	noticesSet bool
+	Notices           any `yaml:"notices,omitempty" json:"-"`
+	noticesSet        bool
+	legacyVariantsSet bool
+	legacyGridSet     bool
+	actionsSet        bool
 	// Overflow is the default of a text page: strip, wrap or scroll. A cell
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
-	// Cells are boxes of an image page in grid cells, or boxes of a text page
-	// in character columns and rows (ADR 0111, 0117).
+	// Layout is the split tree of an image page (ADR 0261). A leaf names one
+	// widget; a split divides a pane into two parts.
+	Layout *LayoutNode `yaml:"layout,omitempty" json:"layout,omitempty"`
+	// Cells are boxes of a text page in character columns and rows
+	// (ADR 0111, 0117).
 	Cells []Cell `yaml:"cells" json:"cells,omitempty"`
 	// Actions was removed with the widget action feature (ADR 0224). The
 	// field only exists to reject the key with a hint instead of "field not
@@ -114,7 +122,216 @@ func (d *Divider) UnmarshalJSON(data []byte) error {
 // MarshalJSON writes the boolean.
 func (d Divider) MarshalJSON() ([]byte, error) { return json.Marshal(d.On) }
 
-// Cell places one widget on an image page or one box of text on a text page.
+// LayoutNode is one node of an image page's split tree (ADR 0261, 0262). A
+// leaf carries Widget and optional Args. A split carries Split and Children.
+// Weight applies to a child of a split and defaults to 1. Size and Aspect fix
+// a child's length along the split axis (ADR 0262).
+type LayoutNode struct {
+	Split    string         `yaml:"split,omitempty" json:"split,omitempty"` // row or column
+	Children []*LayoutNode  `yaml:"children,omitempty" json:"children,omitempty"`
+	Weight   *Weight        `yaml:"weight,omitempty" json:"weight,omitempty"`
+	Size     *float64       `yaml:"size,omitempty" json:"size,omitempty"`     // base pixels along the split axis
+	Aspect   *float64       `yaml:"aspect,omitempty" json:"aspect,omitempty"` // width / height
+	Widget   string         `yaml:"widget,omitempty" json:"widget,omitempty"`
+	Args     map[string]any `yaml:"args,omitempty" json:"args,omitempty"`
+	// Action was removed with the widget action feature (ADR 0224).
+	Action *removedKey `yaml:"action,omitempty" json:"action,omitempty"`
+	// Legacy ratio and first/second fields reject the binary tree with a hint.
+	LegacyRatio  *removedKey `yaml:"ratio,omitempty" json:"-"`
+	LegacyFirst  *removedKey `yaml:"first,omitempty" json:"-"`
+	LegacySecond *removedKey `yaml:"second,omitempty" json:"-"`
+}
+
+// Split orientations of a layout node. Row places the children side by side;
+// column places them top to bottom (ADR 0261, 0262).
+const (
+	SplitRow    = "row"
+	SplitColumn = "column"
+)
+
+// Weight is a child's share in hundredths: 100 is 1 and 125 is 1.25. The file
+// writes a decimal with at most two places, so no binary rounding enters a
+// layout (ADR 0262).
+type Weight int
+
+// DefaultWeight is a child's share when weight is absent: 1.00.
+const DefaultWeight Weight = 100
+
+// String writes the weight as a decimal with at most two places.
+func (w Weight) String() string {
+	if w <= 0 {
+		return "0"
+	}
+	s := fmt.Sprintf("%d.%02d", int(w)/100, int(w)%100)
+	return strings.TrimRight(strings.TrimRight(s, "0"), ".")
+}
+
+// parseWeight reads a positive decimal with at most two places.
+func parseWeight(s string) (Weight, error) {
+	whole, frac, ok := strings.Cut(s, ".")
+	if !ok {
+		frac = ""
+	}
+	if whole == "" || len(frac) > 2 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	for _, c := range whole {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+		}
+	}
+	if ok && frac == "" {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	for _, c := range frac {
+		if c < '0' || c > '9' {
+			return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+		}
+	}
+	if len(frac) == 1 {
+		frac += "0"
+	}
+	if frac == "" {
+		frac = "00"
+	}
+	w, err := strconv.Atoi(whole)
+	if err != nil || w > 1000000 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	n := w*100 + int(frac[0]-'0')*10 + int(frac[1]-'0')
+	if n < 1 {
+		return 0, fmt.Errorf("weight %q: expected a positive number with at most two decimals", s)
+	}
+	return Weight(n), nil
+}
+
+// UnmarshalYAML reads a positive number with at most two decimals.
+func (w *Weight) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || (n.Tag != "!!float" && n.Tag != "!!int") {
+		return fmt.Errorf("weight: expected a positive number with at most two decimals")
+	}
+	v, err := parseWeight(n.Value)
+	if err != nil {
+		return err
+	}
+	*w = v
+	return nil
+}
+
+// MarshalYAML writes the weight as a number.
+func (w Weight) MarshalYAML() (any, error) {
+	tag := "!!float"
+	if w%100 == 0 {
+		tag = "!!int"
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: w.String()}, nil
+}
+
+// UnmarshalJSON reads a positive number with at most two decimals.
+func (w *Weight) UnmarshalJSON(data []byte) error {
+	v, err := parseWeight(string(data))
+	if err != nil {
+		return err
+	}
+	*w = v
+	return nil
+}
+
+// MarshalJSON writes the weight as a number for the editor API.
+func (w Weight) MarshalJSON() ([]byte, error) { return []byte(w.String()), nil }
+
+// effectiveWeight returns a child's weight or the default.
+func effectiveWeight(n *LayoutNode) Weight {
+	if n != nil && n.Weight != nil && *n.Weight > 0 {
+		return *n.Weight
+	}
+	return DefaultWeight
+}
+
+func cloneWeight(w *Weight) *Weight {
+	if w == nil {
+		return nil
+	}
+	v := *w
+	return &v
+}
+
+func cloneFloat64(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	n := *v
+	return &n
+}
+
+// LeafCount counts the widget leaves of the layout tree.
+func (n *LayoutNode) LeafCount() int {
+	if n == nil {
+		return 0
+	}
+	if n.Widget != "" {
+		return 1
+	}
+	total := 0
+	for _, child := range n.Children {
+		total += child.LeafCount()
+	}
+	return total
+}
+
+// Clone returns a deep copy of the layout tree.
+func (n *LayoutNode) Clone() *LayoutNode {
+	if n == nil {
+		return nil
+	}
+	out := &LayoutNode{
+		Split:  n.Split,
+		Weight: cloneWeight(n.Weight),
+		Size:   cloneFloat64(n.Size),
+		Aspect: cloneFloat64(n.Aspect),
+		Widget: n.Widget,
+	}
+	if len(n.Children) > 0 {
+		out.Children = make([]*LayoutNode, len(n.Children))
+		for i, child := range n.Children {
+			out.Children[i] = child.Clone()
+		}
+	}
+	if n.Args != nil {
+		out.Args = make(map[string]any, len(n.Args))
+		for k, v := range n.Args {
+			out.Args[k] = cloneValue(v)
+		}
+	}
+	if n.Action != nil {
+		out.Action = n.Action
+	}
+	return out
+}
+
+// cloneValue copies the slices and maps of an argument value.
+func cloneValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = cloneValue(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = cloneValue(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// Cell places one widget on a text page or one box of text on a text page.
+// Since format 6 an image page carries a split tree instead (ADR 0261); its
+// leaves are exposed as Cells by AllCells for code that reads widget names.
 type Cell struct {
 	At     [2]int `yaml:"at" json:"at"`     // column, row of the top-left cell
 	Span   [2]int `yaml:"span" json:"span"` // columns, rows; default 1x1
@@ -419,13 +636,7 @@ func (c Cell) ValueKey() string { _, k, _ := strings.Cut(c.Value, "/"); return k
 const maxGrid = 80
 
 // Parse reads a page file and validates it.
-func Parse(r io.Reader) (*Template, error) { return parse(r, false) }
-
-// ParseVariant reads the file of a variant and validates it. A variant carries
-// the layout, not the title and not the variants of its page (ADR 0110).
-func ParseVariant(r io.Reader) (*Template, error) { return parse(r, true) }
-
-func parse(r io.Reader, variant bool) (*Template, error) {
+func Parse(r io.Reader) (*Template, error) {
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
@@ -438,18 +649,72 @@ func parse(r io.Reader, variant bool) (*Template, error) {
 		return nil, err
 	}
 	t.noticesSet = yamlHasKey(raw, "notices")
+	t.legacyVariantsSet = yamlHasKey(raw, "variants")
+	t.legacyGridSet = yamlHasKey(raw, "grid")
+	t.actionsSet = yamlHasKey(raw, "actions")
+	if err := legacyLayoutError(raw); err != nil {
+		return nil, err
+	}
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	if variant {
-		if t.Title != "" {
-			return nil, fmt.Errorf("title belongs to the page, not to its variant")
-		}
-		if len(t.Variants) > 0 {
-			return nil, fmt.Errorf("a variant cannot carry variants")
+	return &t, nil
+}
+
+// legacyLayoutError catches removed layout keys with an empty value too. A
+// key without a value decodes to nil, so the typed fields alone miss it.
+func legacyLayoutError(data []byte) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	var layout *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "layout" {
+			layout = root.Content[i+1]
+			break
 		}
 	}
-	return &t, nil
+	if layout == nil {
+		return nil
+	}
+	var walk func(*yaml.Node, string) error
+	walk = func(node *yaml.Node, where string) error {
+		if node == nil {
+			return nil
+		}
+		if node.Kind == yaml.AliasNode {
+			node = node.Alias
+		}
+		if node.Kind != yaml.MappingNode {
+			return nil
+		}
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i].Value, node.Content[i+1]
+			switch key {
+			case "action":
+				return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
+			case "ratio", "first", "second":
+				return fmt.Errorf("%s: ratio, first and second were replaced by children and weight (ADR 0262)", where)
+			case "args":
+				continue
+			case "children":
+				if value.Kind == yaml.SequenceNode {
+					for j, child := range value.Content {
+						if err := walk(child, fmt.Sprintf("%s.children[%d]", where, j)); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}
+	return walk(layout, "layout")
 }
 
 // yamlHasKey reports whether the top-level mapping carries key, also when its
@@ -482,75 +747,16 @@ func PagePath(dir, name string) (string, error) {
 	return filepath.Join(dir, name+".yaml"), nil
 }
 
-// VariantPath is the file of a variant: pages/<name>.<label>.yaml.
-func VariantPath(dir, name, label string) (string, error) {
-	if !ValidName(name) || !ValidName(label) {
-		return "", fmt.Errorf("%w: invalid variant %q of page %q", ErrNotFound, label, name)
-	}
-	return filepath.Join(dir, name+"."+label+".yaml"), nil
-}
-
-// LoadFor reads the file that serves a display type: the variant that the page
-// names, else the page file itself. A page without a file for the type is
-// ErrNotFound, and the message names the reason (ADR 0110).
-func LoadFor(dir, name, display string) (*Template, error) {
-	p, err := PagePath(dir, name)
-	if err != nil {
-		return nil, err
-	}
-	t, err := readTemplate(p, false)
-	if err != nil {
-		return nil, err
-	}
-	label, ok := t.Variants[display]
-	if !ok {
-		return t, nil
-	}
-	vp, err := VariantPath(dir, name, label)
-	if err != nil {
-		return nil, err
-	}
-	v, err := readTemplate(vp, true)
-	if errors.Is(err, ErrNotFound) {
-		return nil, fmt.Errorf("%w: page %s names the variant %q for display type %q, but %s is missing",
-			ErrNotFound, name, label, display, filepath.Base(vp))
-	}
-	if err != nil {
-		return nil, err
-	}
-	v.Title = t.Title
-	return v, nil
-}
-
-// readTemplate opens one page file and parses it as a page or as a variant.
-func readTemplate(path string, variant bool) (*Template, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var t *Template
-	if variant {
-		t, err = ParseVariant(f)
-	} else {
-		t, err = Parse(f)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return t, nil
-}
-
 // ValidName reports whether s can be used as a page, display, plugin or
 // widget name.
 func ValidName(s string) bool { return ident.Valid(s) }
 
 func (t *Template) validate() error {
-	if len(t.Actions) > 0 {
+	if len(t.Actions) > 0 || t.actionsSet {
 		return fmt.Errorf("actions was removed: widget actions are gone (ADR 0224); remove it")
+	}
+	if t.LegacyVariants != nil || t.legacyVariantsSet {
+		return fmt.Errorf("variants was removed: each page is one file and one kind (ADR 0262)")
 	}
 	switch t.Kind {
 	case "":
@@ -558,14 +764,6 @@ func (t *Template) validate() error {
 	case KindImage, KindText:
 	default:
 		return fmt.Errorf("kind %q: expected image or text", t.Kind)
-	}
-	for display, label := range t.Variants {
-		if !ValidName(display) {
-			return fmt.Errorf("variants: display type %q: only a-z, 0-9 and -", display)
-		}
-		if !ValidName(label) {
-			return fmt.Errorf("variants: %s: label %q: only a-z, 0-9 and -", display, label)
-		}
 	}
 	if t.Notices != nil || t.noticesSet {
 		return fmt.Errorf("notices was removed: stale widgets always show their mark (ADR 0195); remove it")
@@ -589,55 +787,115 @@ func (t *Template) validate() error {
 		}
 		return t.validateText()
 	}
-	return t.validateGrid()
+	return t.validateLayout()
 }
 
-// validateGrid checks the layout of an image page: a grid of widget cells.
-func (t *Template) validateGrid() error {
+// maxLayoutDepth bounds a split tree, so a malformed nested file cannot recurse
+// without end.
+const maxLayoutDepth = 64
+
+// validateLayout checks the split tree of an image page (ADR 0261).
+func (t *Template) validateLayout() error {
 	if t.Overflow != "" {
 		return fmt.Errorf("overflow is for text pages (kind: text); ePaper cannot animate")
 	}
-	cols, rows := t.Grid[0], t.Grid[1]
-	if cols < 1 || rows < 1 || cols > maxGrid || rows > maxGrid {
-		return fmt.Errorf("grid [%d, %d]: expected [columns, rows] between 1 and %d", cols, rows, maxGrid)
+	if t.LegacyGrid != nil || t.legacyGridSet {
+		return fmt.Errorf("grid was removed: image pages use layout with splits (ADR 0261); run paperboy migrate -instance <dir>")
 	}
-	if len(t.Cells) == 0 {
-		return fmt.Errorf("cells missing")
+	if len(t.Cells) > 0 {
+		return fmt.Errorf("image pages use layout instead of cells (ADR 0261)")
 	}
-	taken := make([]int, cols*rows) // 1-based cell index per grid square
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		if c.Span == [2]int{} {
-			c.Span = [2]int{1, 1}
+	if t.Layout == nil {
+		return fmt.Errorf("layout missing")
+	}
+	return validateLayoutNode(t.Layout, "layout", 0)
+}
+
+func validateLayoutNode(n *LayoutNode, where string, depth int) error {
+	if n == nil {
+		return fmt.Errorf("%s: missing", where)
+	}
+	if depth > maxLayoutDepth {
+		return fmt.Errorf("%s: split tree is deeper than %d levels", where, maxLayoutDepth)
+	}
+	if n.Action != nil {
+		return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
+	}
+	if n.LegacyRatio != nil || n.LegacyFirst != nil || n.LegacySecond != nil {
+		return fmt.Errorf("%s: ratio, first and second were replaced by children and weight (ADR 0262)", where)
+	}
+	if depth == 0 && (n.Weight != nil || n.Size != nil || n.Aspect != nil) {
+		return fmt.Errorf("%s: weight, size and aspect belong to a child of a split; remove them from the root", where)
+	}
+	if n.Weight != nil && *n.Weight < 1 {
+		return fmt.Errorf("%s: weight %s: expected a positive number with at most two decimals", where, n.Weight.String())
+	}
+	if n.Size != nil && n.Aspect != nil {
+		return fmt.Errorf("%s: carry either size or aspect, not both", where)
+	}
+	if n.Size != nil && n.Aspect == nil && (math.IsNaN(*n.Size) || math.IsInf(*n.Size, 0) || *n.Size <= 0 || *n.Size > 1000000) {
+		return fmt.Errorf("%s: size %g: expected a positive number of base pixels", where, *n.Size)
+	}
+	if n.Aspect != nil && (math.IsNaN(*n.Aspect) || math.IsInf(*n.Aspect, 0) || *n.Aspect <= 0 || *n.Aspect > 1000) {
+		return fmt.Errorf("%s: aspect %g: expected a positive ratio (width / height)", where, *n.Aspect)
+	}
+	if n.Weight != nil && (n.Size != nil || n.Aspect != nil) {
+		return fmt.Errorf("%s: weight is for a filling child; remove it with size or aspect", where)
+	}
+	switch {
+	case n.Split != "" && n.Widget != "":
+		return fmt.Errorf("%s: carry either split or widget, not both", where)
+	case n.Split == "" && n.Widget == "":
+		return fmt.Errorf("%s: split or widget is required", where)
+	case n.Widget != "":
+		if len(n.Children) > 0 {
+			return fmt.Errorf("%s: a widget leaf cannot carry children", where)
 		}
-		where := fmt.Sprintf("cell %d (%s)", i+1, c.Widget)
-		if c.Scroll {
-			return fmt.Errorf("%s: scroll is for text pages; ePaper cannot animate (ADR 0118)", where)
-		}
-		if c.Text != "" || c.Value != "" || c.Label != "" || len(c.Labels) > 0 || c.Unit != "" || c.Scale != "" || c.Flow != nil || c.Align != "" || c.Overflow != "" {
-			return fmt.Errorf("%s: text, value, label, labels, unit, scale and flow are for text pages (kind: text); use widget", where)
-		}
-		if c.Action != nil {
-			return fmt.Errorf("%s: action was removed: widget actions are gone (ADR 0224); remove it", where)
-		}
-		plugin, widget, ok := strings.Cut(c.Widget, "/")
+		plugin, widget, ok := strings.Cut(n.Widget, "/")
 		if !ok || !ValidName(plugin) || !ValidName(widget) {
-			return fmt.Errorf("%s: widget %q: expected plugin/widget with a-z, 0-9 and -", where, c.Widget)
+			return fmt.Errorf("%s: widget %q: expected plugin/widget with a-z, 0-9 and -", where, n.Widget)
 		}
-		if c.At[0] < 0 || c.At[1] < 0 || c.Span[0] < 1 || c.Span[1] < 1 ||
-			c.At[0]+c.Span[0] > cols || c.At[1]+c.Span[1] > rows {
-			return fmt.Errorf("%s: at %v span %v leaves the %dx%d grid", where, c.At, c.Span, cols, rows)
-		}
-		for y := c.At[1]; y < c.At[1]+c.Span[1]; y++ {
-			for x := c.At[0]; x < c.At[0]+c.Span[0]; x++ {
-				if other := taken[y*cols+x]; other != 0 {
-					return fmt.Errorf("%s overlaps cell %d at [%d, %d]", where, other, x, y)
-				}
-				taken[y*cols+x] = i + 1
-			}
+		return nil
+	}
+	if n.Split != SplitRow && n.Split != SplitColumn {
+		return fmt.Errorf("%s: split %q: expected row or column", where, n.Split)
+	}
+	if len(n.Args) > 0 {
+		return fmt.Errorf("%s: args is for widget leaves", where)
+	}
+	if len(n.Children) < 2 {
+		return fmt.Errorf("%s: children: expected at least two children", where)
+	}
+	for i, child := range n.Children {
+		if err := validateLayoutNode(child, fmt.Sprintf("%s.children[%d]", where, i), depth+1); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// AllCells lists the widget and text cells a page carries. An image page
+// returns its layout leaves in drawing order; a text page returns its boxes.
+func (t *Template) AllCells() []Cell {
+	if t.Kind == KindText {
+		return t.Cells
+	}
+	out := []Cell{}
+	var walk func(*LayoutNode)
+	walk = func(n *LayoutNode) {
+		if n == nil {
+			return
+		}
+		if n.Widget != "" {
+			out = append(out, Cell{Widget: n.Widget, Args: n.Args})
+			return
+		}
+		for _, child := range n.Children {
+			walk(child)
+		}
+	}
+	walk(t.Layout)
+	return out
 }
 
 // Limits of a text page: the character grid of a display type (ADR 0044).
@@ -653,7 +911,10 @@ const (
 // validateText checks the boxes of a text page. It does not know the display
 // type, so it uses the largest character grid; Fits checks the real one.
 func (t *Template) validateText() error {
-	if t.Grid != [2]int{} {
+	if t.Layout != nil {
+		return fmt.Errorf("layout is for image pages (kind: image); a text page uses cells")
+	}
+	if t.LegacyGrid != nil || t.legacyGridSet {
 		return fmt.Errorf("a text page has no grid: the character grid is the display's; use cells (ADR 0118)")
 	}
 	switch t.Overflow {

@@ -69,13 +69,20 @@ func TestWriteStatusBarPreviews(t *testing.T) {
 const previewPage = `
 title: Übersicht
 kind: image
-grid: [6, 8]
 style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 2], widget: calendar/agenda }
-  - { at: [0, 2], span: [3, 3], widget: weather/current }
-  - { at: [3, 2], span: [3, 3], widget: energy/flow }
-  - { at: [0, 5], span: [6, 3], widget: news/feed }
+layout:
+  split: column
+  children:
+    - weight: 0.25
+      widget: calendar/agenda
+    - weight: 0.75
+      split: column
+      children:
+        - split: row
+          children:
+            - { widget: weather/current }
+            - { widget: energy/flow }
+        - { widget: news/feed }
 `
 
 func previewSource(t *testing.T, now time.Time, status *plugin.ServerStatus, stale bool) page.WidgetSource {

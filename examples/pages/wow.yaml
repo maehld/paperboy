@@ -1,12 +1,15 @@
-# One World of Warcraft character: the render and profile on the left, the
-# Mythic+ score above the raid progress on the right. The plugin reads Blizzard's
-# profile API and Raider.IO; the config names the characters (docs/plugins/armory.md).
 title: World of Warcraft
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [4, 8], widget: armory/character }
-  - { at: [4, 0], span: [2, 4], widget: armory/mythic }
-  - { at: [4, 4], span: [2, 4], widget: armory/raid }
+layout:
+  split: row
+  children:
+  - widget: armory/character
+    weight: 0.67
+  - split: column
+    children:
+    - widget: armory/mythic
+      weight: 0.5
+    - widget: armory/raid
+      weight: 0.5
+    weight: 0.33

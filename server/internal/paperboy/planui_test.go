@@ -37,8 +37,8 @@ func writePlanFile(t *testing.T, s *Server, name, content string) {
 func planEditorServer(t *testing.T) *Server {
 	t.Helper()
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithVariant)
-	writePage(t, s, "solar", "hochkant", variantPage)
+	writePage(t, s, "solar", "", pageWithLayout)
+	writePage(t, s, "solar", "hochkant", otherPage)
 	writePage(t, s, "lcd", "", textVariant)
 	writePlanFile(t, s, "tour", testEditablePlan)
 	return s

@@ -15,11 +15,13 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash; the manifest keeps its versions in `state/history/config/` itself | backups, editor backups, undo |
 | **restore** | writes one history version back to `config/` under the write rules of the editors; the replaced content becomes a new version | undo, history |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |
-| **migration** | The one-time command `paperboy migrate -instance <dir>` that converts a v3 or format 4 instance to format 5 and snapshots the old config | upgrade, conversion |
+| **migration** | The operator UI page `/ui/migrate` or the command `paperboy migrate -instance <dir>` that converts an old instance to the current format and snapshots the old config | upgrade, conversion |
+| **split layout** | An image page as a tree of `row` and `column` splits with any number of children sized by weight, base-pixel size or aspect and widget leaves; a blank leaf holds empty space ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts-and-no-variants.md)) | grid, tile layout, dashboard |
+| **pane** | One leaf of an image page: a rectangular area with one widget | cell, tile, box |
 | **plugin** | A long-running program that draws widgets and answers values | provider, backend, service |
 | **widget** | One drawing unit of a plugin, identified as `<plugin>/<widget>` | module, fragment, block |
-| **cell** | One box of a page: a widget on an image page, a value or literal text on a text page | tile, slot |
-| **status bar** | The fixed strip above or below an image display type's grid: the page title and indicator, optional readings, the clock, the battery and one message | status line, header band, top bar |
+| **cell** | One box of a text page: a value or literal text with a column and span | tile, slot |
+| **status bar** | The fixed strip above or below an image display type's page: the page title and indicator, optional readings, the clock, the battery and one message | status line, header band, top bar |
 | **text cell** | One box of a text page: a value or literal text with a column, span, alignment and overflow | row, line, label |
 | **value** | One piece of data a plugin declares by name, for example `evcc/pv`; a text cell shows it | reading, datum, key |
 | **reading** | One measured number a device reports in its sync, named by Paperboy's catalog, for example `temperature` | value, sensor, measurement |
@@ -31,15 +33,13 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **enum label** | The display text of one enum key on a text cell (`labels`); without it the key shows | key text, caption |
 | **sign** | The dexcom face that shows the glucose state: happy in the range, sad above or below, surprised with an O-mouth when urgent, gray when stale; drawn as an outline or filled | smiley |
 | **overflow** | A text box policy: `strip`, `wrap` or `scroll` | clip, fitting |
-| **page** | An image grid of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
-| **page file** | `config/pages/<page>.yaml`: the layout for its kind and the `variants` map. It serves every display type of its kind. | shared page, main page, base page |
-| **variant** | `config/pages/<page>.<label>.yaml`: one layout that the page file names for a display type. It carries no title. | display version, page |
+| **page** | An image split layout of widgets or a text grid of value and text boxes, with a size from its display type | screen, template, view |
+| **page file** | `config/pages/<page>.yaml`: the layout for its kind. It serves every display type of its kind. | page, page template |
 | **display type** | The kind of panel that pages fit: kind, size, gray levels, ppi (hardware density) or charset, text scale, list density, power, rotation | display, panel, profile, device type |
 | **ppi** | Pixels per inch of an image panel: the hardware density that converts pixels to millimetres and suggests the text scale; it is not a typography input | pixel density, resolution |
 | **logical pixel** | One panel pixel in the layout; the base text is 16 logical pixels and `text_scale` multiplies it | point, device pixel |
 | **text scale** | The factor of the 16 logical-pixel base text on an image display type, stored as `text_scale`; default 100 %, `ppi / 72` suggests 16 pt physical | font scale, text size, scale |
 | **list density** | The list rows and characters of an image display type per 100 base pixels, stored as `row_density` and `column_density`; it sets the row role of every list on the type | row size, cell density |
-| **orphan** | A variant whose page file is missing, and a page that exists only as variants | stray file, leftover |
 | **device** | One panel with Paperboy's firmware, identified by MAC and one file under `config/devices/` | display, node, client, target |
 | **plan** | The windows, the pages, the refresh schedule and the triggers of one device | playlist, schedule |
 | **window** | A named part of the day in a plan: `from`, `to` and optional `weekdays`; pages and the refresh schedule name it | period, span, slot |

@@ -150,32 +150,27 @@ func (p *github) Describe() plugin.Description {
 			{
 				Widget: "repo", Title: "Counts and the last commit", Kinds: image,
 				MinWidth: 140, MinHeight: 60,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 3, Rows: 3}, {Columns: 6, Rows: 2}},
-				Args:  p.valueArgs(),
+				Args: p.valueArgs(),
 			},
 			{
 				Widget: "issues", Title: "Open issues", Kinds: image,
 				MinWidth: 160, MinHeight: 50,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 3, Rows: 6}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 6}},
-				Args:  issueArgs,
+				Args: issueArgs,
 			},
 			{
 				Widget: "pulls", Title: "Open pull requests", Kinds: image,
 				MinWidth: 160, MinHeight: 50,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 3, Rows: 6}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 6}},
-				Args:  pullArgs,
+				Args: pullArgs,
 			},
 			{
 				Widget: "runs", Title: "Workflow runs", Kinds: image,
 				MinWidth: 160, MinHeight: 50,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 3, Rows: 6}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 6}},
-				Args:  runArgs,
+				Args: runArgs,
 			},
 			{
 				Widget: "commits", Title: "Commit history", Kinds: image,
 				MinWidth: 160, MinHeight: 50,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 3}, {Columns: 3, Rows: 4}, {Columns: 3, Rows: 6}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 6}},
-				Args:  commitArgs,
+				Args: commitArgs,
 			},
 		},
 	}

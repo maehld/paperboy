@@ -11,7 +11,6 @@
   const state = {
     name: start.name,
     isNew: !!start.new,
-    pages: start.pages || [], // page variants that use the type, for the delete warning
     devices: start.devices || [], // devices that use the type
     display: empty('image'),
     hash: '',
@@ -26,8 +25,8 @@
 
   function empty(kind) {
     return kind === 'text'
-      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, text_scale: 0, row_density: 0, column_density: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null }
-      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, text_scale: 1, row_density: 4, column_density: 6, charset: '', min_refresh: '', power: '', rotation: 0, grid: [0, 0], status_bar: null };
+      ? { kind: 'text', size: [20, 4], gray_levels: 0, ppi: 0, text_scale: 0, row_density: 0, column_density: 0, charset: 'utf8', min_refresh: '', power: '', rotation: 0, status_bar: null }
+      : { kind: 'image', size: [800, 480], gray_levels: 4, ppi: 125, text_scale: 1, row_density: 4, column_density: 6, charset: '', min_refresh: '', power: '', rotation: 0, status_bar: null };
   }
 
   // ---- status ----
@@ -118,8 +117,6 @@
     el('min_refresh').value = d.min_refresh || '';
     el('power').value = d.power || '';
     el('rotation').value = String(d.rotation || 0);
-    el('grid-cols').value = d.grid && d.grid[0] ? d.grid[0] : '';
-    el('grid-rows').value = d.grid && d.grid[1] ? d.grid[1] : '';
     renderStatusBar();
     el('delete').hidden = state.isNew;
     el('rename').hidden = state.isNew || !state.rename;
@@ -140,7 +137,6 @@
     el('width').max = text ? 80 : 4096;
     el('height').max = text ? 24 : 4096;
     updatePPI();
-    updateGrid();
     renderStatusBar();
   }
 
@@ -258,60 +254,6 @@
         changed();
       });
     }
-  }
-
-  // ---- grid ----
-  //
-  // A page is a grid of cells, so an operator places widgets without pixels.
-  // Cells of the suggested grid are square, and an even number of rows and
-  // columns keeps half cells exact (ADR 0128). The grid is only a default:
-  // a page owns its own grid, and the operator may override this one.
-
-  // suggestedGrid names the coarsest grid whose cells are within 3 % of
-  // square, even counts first so half cells stay exact. A ratio without such a
-  // grid gets the closest one.
-  function suggestedGrid(w, h) {
-    if (!(w > 0 && h > 0)) return null;
-    const near = (c) => (c.err <= 0.03 ? 0 : 1);
-    const cands = [];
-    for (let rows = 6; rows <= 12; rows++) {
-      const cols = Math.round(w * rows / h);
-      if (cols < 2 || cols > 40) continue;
-      cands.push({ cols: cols, rows: rows, err: Math.abs((w / cols) / (h / rows) - 1),
-        odd: cols % 2 || rows % 2 ? 1 : 0 });
-    }
-    cands.sort((a, b) => near(a) - near(b) || a.odd - b.odd ||
-      a.cols * a.rows - b.cols * b.rows || Math.abs(a.rows - 6) - Math.abs(b.rows - 6) || a.err - b.err);
-    return cands[0] || null;
-  }
-
-  // updateGrid names the cell size of the entered grid and suggests the square
-  // one, so an operator can see what a page will look like.
-  function updateGrid() {
-    const d = state.display;
-    const note = el('grid-note');
-    const use = el('use-grid');
-    const w = Number(d.size[0]);
-    const h = Number(d.size[1]);
-    const s = suggestedGrid(w, h);
-    if (d.kind === 'text' || !s) {
-      note.textContent = '';
-      use.hidden = true;
-      return;
-    }
-    const cols = Number(el('grid-cols').value) || 0;
-    const rows = Number(el('grid-rows').value) || 0;
-    const square = 'Square cells: ' + s.cols + ' × ' + s.rows +
-      ' (' + Math.round(w / s.cols) + ' × ' + Math.round(h / s.rows) + ' px).';
-    let cells = '';
-    if (cols > 0 && rows > 0) {
-      const dev = Math.round(Math.abs((w / cols) / (h / rows) - 1) * 100);
-      cells = 'Cells ' + Math.round(w / cols) + ' × ' + Math.round(h / rows) + ' px' +
-        (dev > 1 ? ', ' + dev + ' % ' + (w / cols > h / rows ? 'wider' : 'taller') : ', square') + '. ';
-    }
-    note.textContent = cells + square;
-    use.hidden = cols === s.cols && rows === s.rows;
-    use.textContent = 'use ' + s.cols + ' × ' + s.rows;
   }
 
   // ---- panel size → ppi ----
@@ -454,7 +396,6 @@
       out.row_density = Number(d.row_density) || 4;
       out.column_density = Number(d.column_density) || 6;
       if (d.rotation) out.rotation = Number(d.rotation);
-      if (d.grid && d.grid[0] > 0 && d.grid[1] > 0) out.grid = [Number(d.grid[0]), Number(d.grid[1])];
       out.status_bar = statusBarOut(d.status_bar || { height: 24, clock: 'time' });
     }
     if (d.min_refresh) out.min_refresh = d.min_refresh;
@@ -476,8 +417,6 @@
     d.min_refresh = d.min_refresh || '';
     d.power = d.power || '';
     d.rotation = Number(d.rotation) || 0;
-    d.grid = Array.isArray(d.grid) && d.grid.length === 2 && d.grid[0] > 0 && d.grid[1] > 0
-      ? [Number(d.grid[0]) || 0, Number(d.grid[1]) || 0] : [0, 0];
     const h = d.status_bar && typeof d.status_bar === 'object' ? d.status_bar : {};
     d.status_bar = d.kind === 'text' ? null : {
       height: Math.max(1, Math.min(144, Math.round(Number(h.height)) || 24)),
@@ -701,8 +640,8 @@
     show();
   }
 
-  // rename moves only the display type file; the page variants and devices that
-  // use the name keep it, and the confirmation names them (ADR 0079).
+  // rename moves only the display type file; devices that use the name keep
+  // it, and the confirmation names them (ADR 0079).
   async function rename() {
     if (state.isNew || !state.rename) return;
     if (state.dirty && !(await pbAsk.confirm({
@@ -745,14 +684,13 @@
     location.href = '/ui/display-types/' + encodeURIComponent(name);
   }
 
-  // remove deletes the file after naming the pages and devices that reference
-  // the type; the server refuses one that changed since it was read (ADR 0073).
+  // remove deletes the file after naming the devices that reference the type;
+  // the server refuses one that changed since it was read (ADR 0073).
   async function remove() {
     if (state.isNew) return;
     const refs = [];
-    if (state.pages.length) refs.push('page variants: ' + state.pages.join(', '));
     if (state.devices.length) refs.push('devices: ' + state.devices.join(', '));
-    const text = (refs.length ? 'Also uses it → ' + refs.join('; ') + '.' : 'No page variant or device uses this display type.') +
+    const text = (refs.length ? 'Also uses it → ' + refs.join('; ') + '.' : 'No device uses this display type.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
       '\n\nA copy stays under state/history/.';
     if (!(await pbAsk.confirm({ title: 'Delete displays/' + state.name + '.yaml?', text: text, ok: 'Delete', danger: true }))) return;
@@ -807,9 +745,6 @@
       if (columns < minColumnDensity || columns > maxColumnDensity) {
         return 'column_density ' + round2(columns) + ' is outside ' + minColumnDensity + '–' + maxColumnDensity;
       }
-      if (d.grid && d.grid[0] > 0 && (d.grid[0] > 80 || d.grid[1] > 80)) {
-        return 'the grid is at most 80 × 80 cells';
-      }
     }
     if (d.min_refresh && !/^\d+(\.\d+)?(ns|us|µs|ms|s|m|h)(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))*$/.test(d.min_refresh)) {
       return 'min_refresh is written like 60s or 1m' + (d.min_refresh ? ' (got ' + d.min_refresh + ')' : '');
@@ -824,7 +759,6 @@
       if (state.readOnly) return;
       state.display.size = [Number(el('width').value) || 0, Number(el('height').value) || 0];
       updatePPI();
-      updateGrid();
       changed();
     };
     el('width').addEventListener('input', set);
@@ -913,35 +847,11 @@
     state.display.rotation = Number(el('rotation').value) || 0;
     changed();
   });
-  // onGrid keeps the optional grid: both fields empty means the default 6 × 8.
-  function onGrid() {
-    const set = () => {
-      if (state.readOnly) return;
-      const cols = Number(el('grid-cols').value) || 0;
-      const rows = Number(el('grid-rows').value) || 0;
-      state.display.grid = cols > 0 && rows > 0 ? [cols, rows] : [0, 0];
-      updateGrid();
-      changed();
-    };
-    el('grid-cols').addEventListener('input', set);
-    el('grid-rows').addEventListener('input', set);
-    el('use-grid').addEventListener('click', () => {
-      if (state.readOnly) return;
-      const s = suggestedGrid(Number(state.display.size[0]), Number(state.display.size[1]));
-      if (!s) return;
-      state.display.grid = [s.cols, s.rows];
-      el('grid-cols').value = s.cols;
-      el('grid-rows').value = s.rows;
-      updateGrid();
-      changed();
-    });
-  }
   onSize();
   onPPI();
   onCalculators();
   onTextScale();
   onDensity();
-  onGrid();
   onStatusBar();
   window.addEventListener('beforeunload', (e) => {
     if (!state.dirty) return;

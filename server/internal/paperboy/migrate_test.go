@@ -92,7 +92,7 @@ func TestMigrateV3Instance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(manifest), "format: 5") || strings.Contains(string(manifest), "battery") ||
+	if !strings.Contains(string(manifest), "format: 6") || strings.Contains(string(manifest), "battery") ||
 		strings.Contains(string(manifest), "min_battery_volts") || strings.Contains(string(manifest), "plugins:") ||
 		strings.Contains(string(manifest), "version") {
 		t.Fatalf("manifest:\n%s", manifest)
@@ -194,7 +194,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.AlreadyCurrent || report.FromFormat != 5 {
+	if !report.AlreadyCurrent || report.FromFormat != 6 {
 		t.Fatalf("second run: %+v", report)
 	}
 }
@@ -213,7 +213,7 @@ func TestLoadConfigRejectsV3Layout(t *testing.T) {
 
 func TestLoadConfigRejectsNewerFormat(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")
-	_, _, err := loadInstance(t, "format: 6\nlanguage: en\n", validDisplays, nil)
+	_, _, err := loadInstance(t, "format: 7\nlanguage: en\n", validDisplays, nil)
 	if err == nil || !strings.Contains(err.Error(), "needs a newer Paperboy") || !errors.Is(err, ErrLayout) {
 		t.Fatalf("format 6: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestLoadConfigRejectsNewerFormat(t *testing.T) {
 
 func TestLoadConfigRejectsMigrationMarker(t *testing.T) {
 	t.Setenv("TEST_PLACE", "Berlin")
-	_, dir, err := loadInstance(t, "format: 5\nlanguage: en\n", validDisplays, nil)
+	_, dir, err := loadInstance(t, "format: 6\nlanguage: en\n", validDisplays, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

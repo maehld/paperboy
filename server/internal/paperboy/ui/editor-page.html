@@ -52,19 +52,68 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .lock svg { display: block; flex: none; width: 19px; height: 19px; }
 .lock[aria-pressed="true"] .lock-open { display: none; }
 .lock[aria-pressed="false"] .lock-closed { display: none; }
+.panel-actions { margin-left: auto; display: inline-flex; align-items: center; gap: .25rem; }
+.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem;
+  padding: 0; border-radius: 6px; background: var(--pb-surface); color: var(--pb-ink-muted); }
+.icon-button:disabled { background: var(--pb-surface); border-color: var(--pb-hairline-strong); color: var(--pb-ink-faint); }
+.icon-button:hover:not(:disabled) { border-color: var(--pb-hairline-strong); background: var(--pb-surface-hover); color: var(--pb-ink); }
+.icon-button:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+.icon-button svg { display: block; flex: none; width: 18px; height: 18px; }
+.icon-button[aria-pressed="true"] { border-color: var(--pb-accent); background: var(--pb-accent-bg); color: var(--pb-accent); }
+.icon-button.danger { color: var(--pb-error); }
+.icon-button.danger:hover:not(:disabled) { background: var(--pb-error-bg); }
+.layout-tree-wrap { max-height: 12rem; overflow: auto; margin: 0 0 .6rem; padding-right: .15rem; }
+.layout-tree, .layout-tree-children { list-style: none; margin: 0; padding: 0; }
+.layout-tree-children { margin-left: .5rem; padding-left: .5rem; border-left: 1px solid var(--pb-hairline); }
+.tree-node { display: flex; align-items: center; gap: .3rem; width: 100%; padding: .15rem .25rem; border: 0; border-radius: 4px; background: transparent; color: var(--pb-ink-muted); font: inherit; font-size: .78rem; text-align: left; cursor: pointer; }
+.tree-node:hover { background: var(--pb-surface-hover); color: var(--pb-ink); }
+.tree-node:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: -2px; }
+.tree-node.selected { background: var(--pb-accent-bg); color: var(--pb-accent); font-weight: 600; }
+.tree-icon { width: 14px; height: 14px; flex: none; }
+.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-count { margin-left: auto; color: var(--pb-ink-faint); font-size: .72rem; }
+.weights { margin: .45rem 0 .3rem; }
+.weight-row { display: grid; grid-template-columns: minmax(0, 1fr) 4.4rem 4rem 2.6rem; gap: .35rem; align-items: center; font-size: .8rem; margin-bottom: .25rem; }
+.weight-row select { min-width: 0; padding: .05rem .1rem; font-size: .75rem; }
+.weight-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--pb-ink-muted); }
+.weight-row input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+.weight-share { text-align: right; color: var(--pb-ink-muted); font-variant-numeric: tabular-nums; }
+.weight-row.own .weight-name { color: var(--pb-ink); font-weight: 600; }
+.board-switch { margin: 0; align-items: center; gap: .45rem; font-size: .78rem; }
+.board-switch .muted { margin-left: 0; }
+.board-panel .panel-head, .preview .panel-head { flex-wrap: wrap; }
+.size-fields { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin-top: .55rem; font-size: .82rem; color: var(--pb-ink-muted); }
+.size-fields label { display: inline-flex; align-items: center; gap: .3rem; }
+.size-fields input { width: 4.6rem; }
 .board-panel { padding: .6rem; }
 .board-panel .panel-head { margin-bottom: .45rem; }
 .board-panel .panel-head .muted { font-size: .78rem; }
-.cells-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--pb-ink-muted); cursor: pointer; user-select: none; }
-.cells-toggle input { width: auto; }
-/* The board is the rendered page with the cell boxes on top (ADR 0074):
-   the preview is the background, the boxes are the overlay. */
+.action-sep { width: 1px; height: 1.25rem; background: var(--pb-hairline); margin: 0 .15rem; flex: none; }
+/* The board is the rendered page with the pane boxes and split lines on top
+   (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
 #board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; touch-action: manipulation; }
-#board-grid { position: absolute; left: 0; right: 0; bottom: 0; display: grid; }
+#board-grid { position: absolute; left: 0; right: 0; bottom: 0; }
+.cell.pane { position: absolute; cursor: grab; }
+.cell.pane .w { pointer-events: none; }
+.cell.pane .pos { pointer-events: none; }
+.cell.pane.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
+.divider { position: absolute; z-index: 4; touch-action: none; }
+.divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
+.divider.horizontal { height: 12px; transform: translateY(-50%); cursor: ns-resize; }
+.divider::before { content: ""; position: absolute; background: var(--pb-accent-soft); }
+.divider.vertical::before { left: 5px; top: 0; bottom: 0; width: 2px; }
+.divider.horizontal::before { top: 5px; left: 0; right: 0; height: 2px; }
+.divider:hover::before, .divider:focus-visible::before { background: var(--pb-accent); }
+.divider.selected::before { background: var(--pb-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pb-accent) 28%, transparent); }
+.divider:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 2px; border-radius: 4px; }
+.split-selection { position: absolute; z-index: 3; box-sizing: border-box; border: 2px solid var(--pb-accent); border-radius: 2px; background: color-mix(in srgb, var(--pb-accent) 10%, transparent); pointer-events: none; }
+.drop-marker.pane-drop { position: absolute; z-index: 5; background: var(--pb-warn-wash); border: 2px dashed var(--pb-warn-border); box-sizing: border-box; pointer-events: none; }
+.drag-tip { position: fixed; z-index: 1000; pointer-events: none; background: var(--pb-accent); color: var(--pb-surface); border-radius: 4px; padding: .15rem .4rem; font-size: .78rem; box-shadow: var(--pb-shadow-float); }
+.history-actions { display: inline-flex; gap: .25rem; padding-left: .35rem; border-left: 1px solid var(--pb-hairline); }
 
 /* A text page is an LCD module: dark green panel, one glyph per slot and a
    thin gap between the character cells (ADR 0116). */
-#board.text { background: var(--pb-lcd-panel); gap: 1px; touch-action: none; user-select: none; padding: 3px; border: 3px solid var(--pb-lcd-panel); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--pb-lcd-edge), var(--pb-shadow-lift); font-family: "DotGothic16", ui-monospace, Consolas, monospace; }
+#board.text { display: grid; background: var(--pb-lcd-panel); gap: 1px; touch-action: none; user-select: none; padding: 3px; border: 3px solid var(--pb-lcd-panel); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--pb-lcd-edge), var(--pb-shadow-lift); font-family: "DotGothic16", ui-monospace, Consolas, monospace; }
 #board.text .slot { display: flex; align-items: center; justify-content: center; background: var(--pb-lcd-cell); color: var(--pb-lcd-pixel); font-size: var(--lcd-glyph, 1rem); line-height: .95; border: 0; text-shadow: 0 0 2px var(--pb-lcd-pixel-soft); }
 .slot { border: 1px dashed var(--pb-hairline); min-height: 0; min-width: 0; overflow: hidden; }
 #board.placing .slot { background: var(--pb-slot-tint); cursor: copy; }
@@ -93,38 +142,11 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 #board.hide-cells .slot { border-color: transparent; }
 #board.hide-cells .cell { background: transparent; border-color: transparent; }
 #board.hide-cells .cell.selected { outline: 0; }
+#board.hide-cells .divider, #board.hide-cells .split-selection { display: none; }
 #board.hide-cells .cell .w, #board.hide-cells .cell .pos, #board.hide-cells .cell .handle { display: none; }
 .hint { margin: .4rem 0 0; font-size: .8rem; color: var(--pb-ink-muted); }
 .warn { margin: .5rem 0; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: .85rem; }
 .warn a { color: var(--pb-accent); }
-.panel.serves table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: .78rem; }
-.panel.serves th { text-align: left; color: var(--pb-ink-muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; padding: 0 .3rem .15rem 0; }
-.panel.serves th:first-child { padding-left: 0; }
-.panel.serves th:first-child, .panel.serves td.type { width: 42%; }
-.panel.serves th:nth-child(2) { width: 18%; }
-.panel.serves td { padding: .12rem .3rem .12rem 0; vertical-align: middle; border-top: 1px solid var(--pb-surface-sunken); }
-.panel.serves td.type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.panel.serves td.type a { color: var(--pb-accent); text-decoration: none; }
-.panel.serves td.type a:hover { text-decoration: underline; }
-.panel.serves td.type a[aria-current="true"] { font-weight: 700; color: var(--pb-ink); }
-.panel.serves .open-link { font-size: .72rem; }
-.panel.serves .kind { display: inline-block; padding: 0 .22rem; border: 1px solid var(--pb-hairline); border-radius: 3px; background: var(--pb-surface-sunken); color: var(--pb-ink-muted); font-size: .68rem; }
-.panel.serves td.pick { white-space: nowrap; }
-.panel.serves td.pick select { width: 100%; min-width: 0; font-size: .78rem; padding: .05rem .1rem; }
-.panel.serves td.pick select.none { color: var(--pb-ink-faint); background: var(--pb-surface-sunken); }
-.types-label { margin: .55rem 0 .15rem; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); font-weight: 600; }
-/* The page file a variant inherits its title and its map from (ADR 0110). */
-.page-parent { margin: 0 0 .2rem; font-size: .9rem; }
-.page-parent a { color: var(--pb-accent); text-decoration: none; }
-.page-parent a:hover { text-decoration: underline; }
-.page-parent.missing { color: var(--pb-warn); font-size: .85rem; }
-ul.variant-types { margin: 0; padding-left: 1.1rem; font-size: .85rem; }
-ul.variant-types a { color: var(--pb-accent); text-decoration: none; }
-ul.variant-types a:hover { text-decoration: underline; }
-ul.variant-types a.active { font-weight: 700; color: var(--pb-ink); }
-/* The two actions of a variant sit side by side under its display types. */
-.variant-actions { display: flex; gap: .5rem; margin-top: .8rem; }
-.variant-actions button { flex: 1 1 0; }
 /* An action that belongs to a panel spans the card, with the same gap above it
    as the panel padding leaves below it. */
 .panel > button { display: block; width: 100%; margin: .8rem 0 0; }
@@ -143,7 +165,8 @@ ul.variant-types a.active { font-weight: 700; color: var(--pb-ink); }
 .palette button.widget { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; gap: .45rem; align-items: center; width: 100%; text-align: left; margin-bottom: .25rem; padding: .2rem .3rem .2rem .2rem; user-select: none; }
 .palette button.widget.active { border-color: var(--pb-accent); background: var(--pb-accent-bg); }
 .palette button.widget.nofit { opacity: .55; }
-.palette button.widget .thumb { display: block; width: 4.6rem; height: 2.5rem; object-fit: contain; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); image-rendering: pixelated; }
+.palette button.widget .thumb { display: block; width: 4.6rem; height: 2.5rem; object-fit: contain; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); image-rendering: pixelated; touch-action: none; }
+.palette button.widget.dragging { opacity: .55; }
 .palette button.widget .label { min-width: 0; }
 .palette button.widget .label strong { display: block; font-size: .8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette .note { display: block; color: var(--pb-ink-faint); font-size: .72rem; }
@@ -152,9 +175,8 @@ ul.variant-types a.active { font-weight: 700; color: var(--pb-ink); }
 .preview img { display: block; width: 100%; height: auto; border: 1px solid var(--pb-hairline); background: var(--pb-surface); image-rendering: pixelated; }
 .preview.single img { width: auto; max-width: 100%; }
 .lcd { margin: 0; padding: .5rem .6rem; background: var(--pb-lcd-cell); color: var(--pb-lcd-pixel); font: .95rem/1.25 "DotGothic16", ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto; border-radius: 4px; }
-.inspector .empty { margin: 0; color: var(--pb-ink-faint); font-size: .85rem; }
-.inspector .row-buttons { display: flex; gap: .5rem; margin-top: .6rem; }
-.inspector .muted { margin: 0 0 .4rem; }
+.inspector .empty, .panel .empty { margin: 0; color: var(--pb-ink-faint); font-size: .85rem; }
+.panel .muted { margin: 0 0 .4rem; }
 /* The row editor of a text page (ADR 0111). */
 .row-editor { border-top: 1px solid var(--pb-surface-hover); margin-top: .7rem; padding-top: .5rem; }
 .row-editor:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
@@ -188,59 +210,80 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 </head>
 <body class="editor">
 {{template "chrome" .}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-fill" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4v16M9 7l3-3 3 3M9 17l3 3 3-3"/>
+    </g>
+  </symbol>
+  <symbol id="i-size" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.5 6.5 5 8.7M7.5 6.5v11"/>
+      <path d="M12.2 8.4c.4-1.3 1.6-2 3.1-2 1.7 0 2.9 1 2.9 2.4 0 1.2-.7 2.2-2.4 3.8l-3.6 3.9h6.4"/>
+    </g>
+  </symbol>
+  <symbol id="i-aspect" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4.5" y="6" width="15" height="12" rx="1.5"/>
+      <path d="M8 14.5l8-5"/>
+    </g>
+  </symbol>
+  <symbol id="i-split-row" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+      <path d="M12 4.5v15"/>
+    </g>
+  </symbol>
+  <symbol id="i-split-column" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+      <path d="M3.5 12h17"/>
+    </g>
+  </symbol>
+  <symbol id="i-cells" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+      <path d="M3.5 12h17M12 4.5v15"/>
+    </g>
+  </symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5 7.5 4 12l4.5 4.5"/>
+      <path d="M4 12h9a5 5 0 0 1 5 5v1.5"/>
+    </g>
+  </symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15.5 7.5 20 12l-4.5 4.5"/>
+      <path d="M20 12h-9a5 5 0 0 0-5 5v1.5"/>
+    </g>
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/>
+    </g>
+  </symbol>
+</svg>
 {{if .Error}}
 <p class="error">{{.Error}}</p>
 {{else if .NoImageDisplay}}
 <p class="warn" id="playground-notice">The Playground shows image widgets only. Every configured display type is a text display. Edit text pages under <a href="/ui/pages">Pages</a>.</p>
 {{else}}
-{{if not .WidgetsPage}}{{if .Notice}}{{if .NoticeWarn}}<p class="warn" id="file-notice">{{.Notice}}</p>{{else}}<p class="hint" id="file-notice">{{.Notice}}</p>{{end}}{{end}}
-{{if .Orphan}}<p class="warn">This file belongs to no page. Create <code>pages/{{.Name}}.yaml</code> with New page in the pages list to use it.</p>{{end}}{{end}}
 {{if .CopiedFrom}}<p class="hint" id="copy-notice">Copied from <a href="/ui/pages/{{.CopiedFrom}}">{{.CopiedFrom}}</a>. {{if .CopiedPlans}}Plans that already name it: {{range $i, $plan := .CopiedPlans}}{{if $i}}, {{end}}{{$plan}}{{end}}.{{else}}The copy is in no plan; add it in the plan editor.{{end}}</p>{{end}}
-{{if .Displays}}<div class="switch" id="display-switch">
-  <span class="muted">Display type:</span>
-  {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
-</div>{{end}}
 {{if .TextFallback}}<p class="hint" id="playground-notice">The Playground shows image widgets only. Text displays are edited under <a href="/ui/pages">Pages</a>.</p>{{end}}
 <div class="columns">
   <div class="col">
     {{if not .WidgetsPage}}<section class="panel">
       <h3>Page</h3>
       <label class="field"><span>Title</span><input id="title" autocomplete="off"></label>
-      <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
-      <p class="hint" id="status-bar-note"></p>
-      <label class="field grid-field"><span>Grid</span><span class="grid2"><input id="cols" type="number" min="1" max="80" title="columns"><span class="times">×</span><input id="rows" type="number" min="1" max="80" title="rows"><button type="button" id="grid-lock" class="lock" aria-pressed="false" aria-label="Keep the grid ratio" title="Keep the grid ratio when one axis changes"><svg class="lock-open" viewBox="0 0 16 16" width="19" height="19" aria-hidden="true" focusable="false"><path d="M4.5 7.5V5a3.5 3.5 0 0 1 6.4-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2.5" y="7.5" width="11" height="6" rx="1.3" fill="currentColor"/></svg><svg class="lock-closed" viewBox="0 0 16 16" width="19" height="19" aria-hidden="true" focusable="false"><path d="M4.5 7.5V5a3.5 3.5 0 0 1 7 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="2.5" y="7.5" width="11" height="6" rx="1.3" fill="currentColor"/></svg></button></span></label>
+      {{if not .TextPage}}<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>{{end}}
       <div id="style-fields"{{if .TextPage}} hidden{{end}}>
         <h4>Lines</h4>
-        <label class="check"><input id="divider" type="checkbox"> Lines between cells</label>
+        <label class="check"><input id="divider" type="checkbox"> Lines between panes</label>
       </div>
       {{if .TextPage}}<label class="field"><span>overflow</span><select id="overflow"><option value="strip">strip</option><option value="wrap">wrap</option><option value="scroll">scroll</option></select></label>{{end}}
     </section>
-    {{if .IsVariant}}<section class="panel">
-      <h3>Variant</h3>
-      <p class="types-label">Parent</p>
-      {{if .PageURL}}<p class="page-parent"><a href="{{.PageURL}}" title="config/pages/{{.Name}}.yaml">{{.PageTitle}}</a></p>{{else}}<p class="page-parent missing">no page file</p>{{end}}
-      <p class="types-label">Assigned display types</p>
-      {{if .VariantTypes}}<ul class="variant-types">{{range .VariantTypes}}<li>{{if .URL}}<a href="{{.URL}}"{{if .Selected}} class="active" aria-current="true"{{end}}>{{.Name}}</a>{{else}}{{.Name}}{{end}}</li>{{end}}</ul>{{else}}<p class="hint">none</p>{{end}}
-      {{if not .Orphan}}<div class="variant-actions">
-        <button type="button" data-dialog="rename-variant">Rename…</button>
-        <button type="button" data-dialog="reassign"{{if not .ReassignPages}} disabled title="No other page has a page file yet"{{end}}>Reassign…</button>
-      </div>{{end}}
-    </section>{{else}}<section class="panel serves">
-      <h3>Variants</h3>
-      {{if .NoPage}}<p class="hint">{{if .Orphan}}This page has no page file yet.{{else}}This page has no file yet; the first save writes it.{{end}}</p>{{else}}<table>
-        <thead><tr><th>Type</th><th>Kind</th><th>File</th></tr></thead>
-        <tbody>
-          {{range .Serves}}
-          <tr>
-            <td class="type">{{if .URL}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}} title="{{.URLTitle}}">{{.Display}}</a>{{else}}{{.Display}}{{end}}</td>
-            <td><span class="kind">{{.Kind}}</span></td>
-            <td class="pick"><select{{if .Reason}} class="none"{{end}} data-serves="{{.Display}}" data-value="{{.Value}}" title="{{.Title}}" aria-label="File that serves {{.Display}}">{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Label}}</option>{{end}}</select></td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-      <button type="button" data-dialog="create-variant">Create variant…</button>{{end}}
-    </section>{{end}}{{end}}
+    {{end}}
     <section class="panel palette">
       <h3>{{if .TextPage}}Values{{else}}Widgets{{end}}</h3>
       <input id="palette-filter" type="search" placeholder="{{if .TextPage}}Filter values…{{else}}Filter widgets…{{end}}" autocomplete="off" aria-label="Filter values">
@@ -249,15 +292,35 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
   </div>
   <div class="col">
     {{if .WidgetsPage}}<section class="panel preview single">
-      <div class="panel-head"><h3>Preview</h3><span class="muted" id="preview-where"></span></div>
+      <div class="panel-head">
+        <h3>Preview</h3>
+        {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type" aria-label="Display type">
+          {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+        </div>{{end}}
+        <span class="muted" id="preview-where"></span>
+      </div>
       <img id="preview-img" alt="Preview of the widget" hidden>
       <pre class="lcd" id="preview-text" hidden></pre>
+      <div class="size-fields">
+        <label>Width <input id="preview-width" type="number" min="1" step="1" aria-label="Preview width in pixels"></label>
+        <label>Height <input id="preview-height" type="number" min="1" step="1" aria-label="Preview height in pixels"></label>
+      </div>
       <p class="error" id="preview-error" hidden></p>
     </section>{{else}}<section class="panel board-panel">
       <div class="panel-head">
         <h3>Board</h3>
         <span class="muted" id="render-hint"></span>
-        <label class="cells-toggle" title="Show the cell boxes over the page"><input type="checkbox" id="show-cells" checked> Cells</label>
+        <div class="panel-actions">
+          {{if .Displays}}<div class="switch board-switch" id="display-switch" title="Preview display type" aria-label="Display type">
+            {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
+          </div>
+          <span class="action-sep" aria-hidden="true"></span>{{end}}
+          <button type="button" id="show-cells" class="icon-button" title="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-label="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
+          <span class="history-actions" id="history-actions">
+            <button type="button" id="undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
+            <button type="button" id="redo" class="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-redo"/></svg></button>
+          </span>
+        </div>
       </div>
       <div id="board"></div>
       <p class="hint" id="board-note"></p>
@@ -285,36 +348,10 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       {{end}}{{else}}<p class="empty">No cells yet.</p>{{end}}
     </section>
     </noscript>{{end}}
+    {{if and (not .TextPage) (not .WidgetsPage)}}<section class="panel layout-panel" id="layout-card"></section>{{end}}
     <section class="panel inspector" id="inspector"></section>
   </div>
 </div>
-{{if not .WidgetsPage}}<dialog id="create-variant">
-  <form data-create-variant>
-    <h3>Create variant</h3>
-    <label>Display type <select name="display">{{range .CreateTypes}}<option value="{{.Name}}" data-label="{{.Label}}"{{if .Served}} title="served by {{.Served}}"{{end}}{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-    <label>File <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.CreateLabel}}" title="lower case letters, digits and -"></label>
-    {{if not .CreateOK}}<p class="hint">Create the page file first.</p>{{end}}
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit"{{if not .CreateOK}} disabled{{end}}>Create</button></div>
-  </form>
-</dialog>{{end}}
-{{if and .IsVariant (not .Orphan)}}<dialog id="rename-variant">
-  <form data-rename-variant>
-    <h3>Rename variant</h3>
-    <label>New label <input name="label" required pattern="[a-z0-9-]{1,40}" maxlength="40" size="16" value="{{.File}}" title="lower case letters, digits and -"></label>
-    <p class="error" data-error hidden></p>
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Rename</button></div>
-  </form>
-</dialog>
-<dialog id="reassign">
-  <form data-reassign>
-    <h3>Reassign variant</h3>
-    {{if .ReassignPages}}<label>Page <select name="page">{{range .ReassignPages}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
-    <p class="error" data-error hidden></p>
-    <div class="dialog-actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Reassign</button></div>
-    {{else}}<p class="hint">No other page has a page file yet.</p>
-    <div class="dialog-actions"><button type="button" data-close>Close</button></div>{{end}}
-  </form>
-</dialog>{{end}}
 <script id="editor-data" type="application/json">{{.Data}}</script>
 <script src="/ui/dialog.js"></script>
 <script src="/ui/args.js"></script>

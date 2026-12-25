@@ -1,6 +1,6 @@
 # 0128: A default grid per display type
 
-- Status: Accepted, implemented
+- Status: Superseded by [ADR 0261](0261-a-split-layout-for-image-pages.md)
 - Date: 2026-11-17
 - Amends: ADR 0049 (reference grid), ADR 0110 (pages serve their kind)
 - Answers: issue #294

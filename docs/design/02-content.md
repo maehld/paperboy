@@ -2,44 +2,42 @@
 
 # Content
 
-A page is a grid of cells on an image display and a character grid of boxes on a text display. An image page carries the status bar of its display type above or below its grid (ADR 0168, 0195). Every cell shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when.
+A page is a split layout of panes on an image display and a character grid of boxes on a text display. An image page carries the status bar of its display type above or below its page (ADR 0168, 0195). Every pane shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when (ADR 0261).
 
 ## Pages
 
-A page is one or more files under `config/pages/` ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). The page file `config/pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. Its `variants` map names the exceptions: the key is a display type, the value is the label of a file that serves it.
+A page is one file under `config/pages/` ([ADR 0262](../adr/0262-n-ary-layouts-and-no-variants.md)). The file `config/pages/<page>.yaml` carries the layout for its kind and serves every configured display type of that kind. There are no page variants. Text and image pages are separate pages with separate names.
 
 ```yaml
 title: Morning
 kind: image
-grid: [6, 8]
-variants:
-  sticky: hochkant
-  lcd2004: lcd
 style:
   divider: true
-cells:
-  - at: [0, 0]
-    span: [6, 4]
-    widget: weather/current
+layout:
+  split: row
+  children:
+    - weight: 0.4
+      widget: weather/current
+    - weight: 0.6
+      split: column
+      children:
+        - { widget: calendar/agenda }
+        - { widget: paperboy/battery }
 ```
 
-`sticky: hochkant` means that `config/pages/<page>.hochkant.yaml` serves the sticky. Several types may name one label, and a type appears once.
-
-A variant file carries `kind`, `grid`, `status_bar`, `style` and `cells`. It inherits the title and its display types from the page file. It carries neither `title` nor `variants`, and the parser rejects both with a hint (ADR 0110).
+A `row` places its children side by side. A `column` places them top to bottom. A filling child has an optional positive `weight` with at most two decimals; the default is 1. A fixed child carries `size` in base pixels or `aspect` as width / height. A child cannot combine `weight` with `size` or `aspect`, nor `size` with `aspect`. The root carries none of the three.
 
 | Key | Meaning |
 |---|---|
-| `title` | Name on the dashboard, in the plan preview and for `paperboy/title`. The page file only. |
+| `title` | Name on the dashboard, in the plan preview and for `paperboy/title` |
 | `kind` | `image` or `text`: required, the kind of the display types the file serves |
-| `grid` | Columns and rows of an image page, 1 to 80 each. The display type suggests one, 6 × 8 by default ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). |
 | `status_bar` | `false` hides the display type's status bar; an absent key shows it. The old `header` and `status_line` keys read as `status_bar` ([ADR 0195](../adr/0195-a-status-bar-above-or-below-the-grid.md)) |
-| `variants` | Display type to file label. The page file only. |
-| `style.divider` | `true` draws the lines between cells at the rule width; format 5 removed the numeric width |
-| `cells` | Image pages: `at` (column, row), `span` (columns, rows), `widget`, `args` |
+| `style.divider` | `true` draws a rule at each split boundary at the rule width; format 5 removed the numeric width |
+| `layout` | Image pages: a split tree of `row` or `column` nodes with `children`, sizing (`weight`, `size` or `aspect`) and leaf `widget` and `args` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)) |
+| `cells` | Text pages only: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
-| `cells` | Text pages: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 
-Parsing is strict: an unknown key or a second YAML document is an error. Cells must not overlap. A page has no size in points and a cell has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
+Parsing is strict: an unknown key or a second YAML document is an error. A split node has at least two children; a widget leaf carries no children. A text page has no overlapping boxes. A page has no size in points and a pane has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)).
 
 ### Typography
 
@@ -62,7 +60,7 @@ layout, because one page serves several display types. The format 5 migration
 removes the old point fields, keeps the text pixels and clamps the converted
 `text_scale` to 0.5 to 10.0
 ([ADR 0212](../adr/0212-the-display-scale-defaults-to-100-percent.md)).
-`style.divider: true` draws the lines between cells at `rule_px`; a
+`style.divider: true` draws a rule at each split boundary at `rule_px`; a
 numeric divider becomes `true` only when it is positive.
 
 A page and a cell cannot set the list density either. The display type's
@@ -70,9 +68,18 @@ A page and a cell cannot set the list density either. The display type's
 ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)). A page
 style still carries only `divider`.
 
-A widget declares its sizes as spans of the 6 × 8 reference grid, so an author places cells without knowing the panel. That reference grid is a fraction vocabulary, not a density. A span of 3 × 4 means half the width and half the height, and the shipped plugins use halves and quarters.
+A widget declares only `min_width` and `min_height` in pixels, hints for the palette. The editor checks a pane against those minimums. A widget draws from its actual cell size and answers `ErrTooSmall` when it cannot. The 6 × 8 reference grid and the widget `sizes` spans are gone since protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-The page's own grid divides the pixels outside the status bar. It is independent of the reference grid. The editor maps a declared span onto it. Half the width then stays half the width on a page with 8 × 6 or 10 × 6 cells. A display type names the grid a new page starts with ([ADR 0128](../adr/0128-a-default-grid-per-display-type.md)). The page file keeps its own grid afterwards.
+An image page divides the pixels outside the status bar with its layout. A `row` places its children side by side; a `column` places them top to bottom. A child is either filling or fixed. A filling child has an optional positive `weight` with at most two decimals, default `1`; the model stores hundredths. Fixed children carry either the size in base pixels (scaled by the display's `text_scale`) or an aspect ratio width / height. Filling children divide the remaining space by their weights. When fixed children exceed the area, they shrink proportionally. Fixed children that leave room with no filling child leave the rest empty. Every boundary is rounded from the parent rectangle, so nested splits do not drift. `paperboy/blank` draws nothing and never returns `ErrTooSmall`, so it holds intentional empty space.
+
+```yaml
+layout:
+  split: column
+  children:
+    - aspect: 1.78        # fixed shape; the height follows the width
+      widget: weather/current
+    - widget: calendar/agenda   # fills the remaining height
+```
 
 ## Status bar
 
@@ -85,8 +92,8 @@ in `config/displays/<name>.yaml` and is fixed chrome, not a widget row.
 `status_bar.height` is in base pixels at 100 %, 24 by default. The rendered
 height is `round(height × text_scale)`. Its padding and rule follow the same scale
 ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md)).
-The device places the bar above the grid by default. A device file writes
-`status_bar: footer` to put it below the grid. The grid divides only the
+The device places the bar above the page by default. A device file writes
+`status_bar: footer` to put it below the page. The split layout divides only the
 remaining area.
 
 The title and its `page_indicator` sit on the left. The right group is
@@ -134,17 +141,17 @@ marker and notice lines.
 ## Image pages
 
 A page has a pixel size from its display type. `RenderImage` reserves the status
-bar, divides the remaining pixel area by the grid, and calls the widget host
-once for the whole page.
+bar, flattens the split tree into pane rectangles, and calls the widget host
+once for the whole page ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-For each cell, in this order:
+For each pane, in this order:
 
-1. The widget's PNG arrives at exactly the cell size, or the cell carries a notice.
+1. The widget's PNG arrives at exactly the pane size, or the pane carries a notice.
 2. Paperboy quantizes the PNG to the gray levels of the display type (2, 4 or 16) with the nearest level, without dithering. A plugin that needs dithering does it itself.
 3. The image is pasted one to one. There is no scaling at this point: a widget that returns the wrong size gets a hatched notice with the reason.
 4. A result that is older than its `max_age` turns the status bar into `Veraltet` (*Outdated*). A text display keeps its `!`.
 
-The status bar is one widget result and follows the same steps in its rectangle. The internal bar itself never goes stale.
+The status bar is one widget result and follows the same steps in its rectangle. The internal bar itself never goes stale. A split boundary draws a rule when the page sets `style.divider: true`. A leaf widget gets its pane rectangle in pixels.
 
 The built-in plugin draws text, lines and fills, so a page that is only text needs no image file. A page that shows its own device is cached per device; a page that only names other devices stays shared (ADR 0115).
 
@@ -261,9 +268,7 @@ A trigger lifts its page into the extended list while it holds. The page keeps t
 
 A queued page shows one page once ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md)). The operator picks it on the device card. The next sync serves it in place of the cursor page; the cursor keeps the rotation. A trigger that decides the page, or a page-changing button, discards the request. A timed `cycle` sync advances the rotation first and applies the queued page after that. The page must still be in the effective rotation and fit the display type. A page that left the rotation resolves by `on_refresh` for that one sync. The request expires after one hour.
 
-A page that does not fit the device's display type is skipped. That is no file for the type, the other kind, or a text page whose boxes do not fit the character grid. The file the page names decides; a type that names no variant is served by the page file. The skip is logged once per display type, page and reason. No fitting page at all gives a notice page. A broken page is shown as a notice, not skipped. A render that panics is logged with its stack and answered with a notice page.
-
-A broken entry costs one display type, not the page ([ADR 0110](../adr/0110-pages-serve-their-kind-and-name-variants.md)). An entry for a type that no longer exists is unused: the file stays and Paperboy writes no log line. A variant file that no entry names is unused too.
+A page that does not fit the device's display type is skipped. That is the other kind, or a text page whose boxes do not fit the character grid. The page file decides. The skip is logged once per display type, page and reason. No fitting page at all gives a notice page. A broken page is shown as a notice, not skipped. A render that panics is logged with its stack and answered with a notice page.
 
 A warm pass seeds the pages the next timed sync can select shortly before the contact ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)). The warm set contains the cursor page under `on_refresh` and the successor for `cycle`. It contains the first page for `first`, a matching trigger page and a valid queued page. A trigger page is predicted with the contact time and the last known plugin values. A page that only a button can reach can be cold. Paperboy caches a parsed page by its modification time, so an edit applies with the next sync.
 
@@ -273,16 +278,17 @@ The built-in plugin `paperboy` needs no data and is never cached ([ADR 0049](../
 
 | Widget | Draws |
 |---|---|
-| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; `2x2` puts the value below the icon, the horizontal spans beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
+| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; a tall 2 × 2 pane puts the value below the icon, a wide pane beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
 | `device-status` | One row per device with battery, estimated runtime and the time since the last contact; `devices` selects ids, otherwise it shows the device that renders the page; the stalest row comes first |
 | `reading` | One measured value of a device, `temperature` or `humidity`, with its unit and an optional label; without `device` it shows the device that renders the page; the caption names the age once the value is older than an hour ([ADR 0134](../adr/0134-readings-from-the-device.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)) |
 | `text` | Free text, on text displays an overlong line untrimmed when the cell scrolls |
 | `banner` | An optional large emoji above a required title and an optional subtitle, centered and fitted to the cell; `invert` draws white ink on a black cell ([ADR 0227](../adr/0227-a-banner-widget-for-large-emoji.md)) |
 | `clock` | Time, date or both; `format: auto` takes the longest date form that fits and adds the time |
 | `logo` | The Paperboy mark from its geometry; `wordmark` adds the lockup in Go Mono Bold, image displays only |
+| `blank` | Nothing; never returns `ErrTooSmall` ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)) |
 
 On a text page the built-in plugin provides six values. `title` is the page title. `time` and `now` are the current moment. `date` is midnight, so Paperboy writes the date. `temperature` and `humidity` are the room the device measures.
 
 ## Decisions
 
-[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (widgets on a grid) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) · [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels, the text scale and the page typography) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0224](../adr/0224-remove-widget-actions.md) (widget actions removed) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0110](../adr/0110-pages-serve-their-kind-and-name-variants.md) (page file and variants) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery widget spans), [0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md) (the battery icon) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts) · [0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md) (a queued page) · [0227](../adr/0227-a-banner-widget-for-large-emoji.md) (the banner widget)
+[ADR 0158](../adr/0158-plans-are-pages-refresh-windows-and-triggers.md) (plans, refresh windows, triggers), [0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md) (a trigger shows its page once or always) · [0192](../adr/0192-visible-windows-give-a-plan-its-rotation.md) (visible windows), [0193](../adr/0193-a-refresh-window-names-its-own-mode.md) (a mode per refresh window) · [0167](../adr/0167-a-header-band-outside-the-page-grid.md) (the band outside the grid), [0168](../adr/0168-a-header-band-per-display-type.md) (the band in the display type), [0195](../adr/0195-a-status-bar-above-or-below-the-grid.md) (the status bar and its position), [0196](../adr/0196-the-status-bar-carries-the-messages.md) (messages in the bar) · [0033](../adr/0033-global-language-and-timezone.md) (timezone) · [0044](../adr/0044-text-displays-on-the-device-api.md), [0045](../adr/0045-text-poll-interval-from-the-plan.md) (text displays) · [0049](../adr/0049-plugin-widgets.md) (plugin widgets), [0261](../adr/0261-a-split-layout-for-image-pages.md) (the split layout and blank), [0262](../adr/0262-n-ary-layouts-and-no-variants.md) (n-ary layouts with weights and fixed sizes, no variants) · [0050](../adr/0050-physical-scaling-by-display-ppi.md) (ppi as the hardware density) · [0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels, the text scale and the page typography) · [0055](../adr/0055-allowed-arg-values-and-gallery-form.md) (argument values) · [0161](../adr/0161-home-syncs-and-the-menu-goes.md) (home and the menu), [0224](../adr/0224-remove-widget-actions.md) (widget actions removed) · [0092](../adr/0092-scrolling-text-lines.md) (scrolling lines) · [0095](../adr/0095-the-logo-on-pages-and-devices.md) (logo) · [0127](../adr/0127-plan-conditions-are-values.md) (conditions are values) · [0111](../adr/0111-text-pages-from-plugin-values.md) (text pages from values) · [0120](../adr/0120-arguments-for-values.md) (arguments for values) · [0121](../adr/0121-segmented-battery-gauge.md) (the battery widget spans), [0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md) (the battery icon) · [0130](../adr/0130-what-a-plan-refresh-does.md) (what a refresh does), [0133](../adr/0133-the-page-cursor-holds-the-page.md) (the page cursor) · [0131](../adr/0131-a-plan-rule-alerts-the-device.md) (a trigger alerts) · [0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md) (a queued page) · [0227](../adr/0227-a-banner-widget-for-large-emoji.md) (the banner widget)

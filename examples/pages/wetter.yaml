@@ -1,8 +1,16 @@
 title: Wetter
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 3], widget: weather/current }
-  - { at: [0, 3], span: [6, 2], widget: weather/days }
-  - { at: [0, 5], span: [6, 3], widget: weather/hours }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - widget: weather/current
+    weight: 0.38
+  - split: column
+    children:
+    - widget: weather/days
+      weight: 0.4
+    - widget: weather/hours
+      weight: 0.6
+    weight: 0.62

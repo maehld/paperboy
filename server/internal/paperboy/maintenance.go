@@ -86,7 +86,7 @@ type backupSection struct {
 // orphanBackup is one backup directory that no object uses anymore.
 type orphanBackup struct {
 	Kind   string // pages, plans, devices or displays
-	Label  string // the object name, a page file label for a variant
+	Label  string // the object name
 	Files  int    // copies in the directory
 	Size   string // their size
 	Newest string // when the newest copy was written

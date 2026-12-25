@@ -1,0 +1,23 @@
+title: Übersicht
+kind: image
+style:
+  divider: true
+layout:
+  split: row
+  children:
+  - split: column
+    children:
+    - widget: weather/current
+      weight: 0.43
+    - widget: calendar/agenda
+      weight: 0.57
+  - split: column
+    children:
+    - widget: evcc/site
+      args:
+        columns: 2
+      weight: 0.43
+    - widget: weather/days
+      args:
+        days: 3
+      weight: 0.57

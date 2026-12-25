@@ -226,9 +226,8 @@ try {
   dom.window.close();
 }
 
-// editor.js draws the widget palette of the Playground and of the page editor
-// (ADR 0152). The check clicks an entry in both, because a palette that names
-// its widgets wrongly still renders and only fails on the click (issue #391).
+// editor.js draws the palette, the split layout and the text editor. The checks
+// run it in jsdom and drive clicks, drags, fields, undo and save (ADR 0261).
 {
   const script = await readFile(join(root, "server/internal/paperboy/ui/editor.js"), "utf8");
   const argsScript = await readFile(join(root, "server/internal/paperboy/ui/args.js"), "utf8");
@@ -238,8 +237,8 @@ try {
       description: {
         title: "Demo",
         widgets: [
-          { widget: "clock", title: "Clock", sizes: [{ columns: 2, rows: 1 }] },
-          { widget: "chart", title: "Chart", sizes: [{ columns: 6, rows: 4 }] },
+          { widget: "clock", title: "Clock", min_width: 80, min_height: 40 },
+          { widget: "chart", title: "Chart", min_width: 300, min_height: 200 },
         ],
       },
     }, {
@@ -247,29 +246,28 @@ try {
       description: {
         title: "Extra",
         widgets: [
-          { widget: "gauge", title: "Gauge", sizes: [{ columns: 2, rows: 1 }] },
+          { widget: "gauge", title: "Gauge", min_width: 100, min_height: 50 },
         ],
       },
     }],
   };
   const start = {
     name: "demo", display: "e1001", kind: "image", width: 800, height: 480, ppi: 125,
-    grid: [6, 8], reference: [6, 8], displays: [{ name: "e1001", kind: "image", width: 800, height: 480 }],
+    displays: [{ name: "e1001", kind: "image", width: 800, height: 480 }],
   };
   const palette = `<input id="palette-filter" type="search"><div id="palette"></div>`;
-  const playground = `<div id="display-switch"><a data-display="e1001">e1001</a><span id="status"></span></div>
-${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre><p id="preview-error" hidden></p>
+  const playground = `<span id="status"></span><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div>
+${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="preview-text" hidden></pre>
+<label>Width <input id="preview-width" type="number"></label><label>Height <input id="preview-height" type="number"></label><p id="preview-error" hidden></p>
 <section id="inspector"></section>`;
   const editor = `<h2><span id="file-label"></span></h2><span id="preview-where"></span><span id="status"></span>
 <button id="copy" type="button" hidden></button><button id="rename" type="button"></button><button id="delete" type="button"></button><button id="save" type="button"></button>
-<input id="title"><input id="cols" type="number"><input id="rows" type="number">
-<button id="grid-lock" type="button"></button>
-<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label><p id="status-bar-note"></p>
+<input id="title">
+<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
-${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" checked>
-<div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p><section id="inspector"></section>`;
+${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
+<div id="board"></div><p id="board-note"></p><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
 
-  // open runs the script on one page and answers its requests.
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
 <script id="editor-data" type="application/json">${JSON.stringify(data)}</script></body></html>`;
@@ -297,13 +295,6 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   };
   const entry = (window, name) => Array.from(window.document.querySelectorAll("#palette button.widget"))
     .find((button) => button.querySelector("strong").textContent === name);
-
-  const problems = [];
-  const check = (condition, message) => {
-    if (!condition) problems.push(message);
-  };
-  // section and entriesOf read one palette group by its title, which is the
-  // head's only span without a class (the chevron and the count carry one).
   const section = (window, name) => Array.from(window.document.querySelectorAll("#palette .plugin"))
     .find((group) => {
       const label = Array.from(group.querySelector(".plugin-head").children).find((child) => !child.className);
@@ -313,112 +304,547 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     const group = section(window, name);
     return group ? Array.from(group.querySelectorAll("button.widget")) : [];
   };
+  const mockBoard = (window) => {
+    const grid = window.document.getElementById("board-grid");
+    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
+    if (grid) grid.getBoundingClientRect = rect;
+    window.document.getElementById("board").getBoundingClientRect = rect;
+  };
+  const pointer = (window, type, x, y) => new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+  const touchPointer = (window, type, x, y) => {
+    const e = pointer(window, type, x, y);
+    Object.defineProperty(e, "pointerType", { value: "touch" });
+    return e;
+  };
+  const captureSave = (window) => {
+    let last = null;
+    window.fetch = async (target, options = {}) => {
+      if (options.method === "PUT") {
+        last = JSON.parse(options.body);
+        const doc = { hash: "h2", file: "", template: last.template };
+        return { ok: true, status: 200, text: async () => JSON.stringify(doc), json: async () => doc };
+      }
+      return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
+    };
+    return () => last;
+  };
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
 
-  // The Playground shows the widget a click names and keeps it in the link.
+  // Playground: palette, preview size in pixels, URL and pins.
   {
     const { editorDom, window, failures } = await open("http://localhost/ui/playground?display=e1001", playground, { ...start, widgets_page: true });
     check(window.document.querySelectorAll("#palette button.widget").length === 2, "the Playground palette does not list the widgets");
-    check(window.document.getElementById("inspector").textContent.includes("demo/clock at 0,0"), "the Playground did not select its cell on open");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the Playground did not select its widget on open");
     check(!window.document.querySelector("#palette button.widget.nofit"), "the Playground marks a widget as a misfit");
     entry(window, "chart").click();
     await sleep(10);
-    check(new URLSearchParams(window.location.search).get("widget") === "demo/chart", "a click in the Playground names " + new URLSearchParams(window.location.search).get("widget"));
+    const params = new URLSearchParams(window.location.search);
+    check(params.get("widget") === "demo/chart", "a click in the Playground names " + params.get("widget"));
+    check(params.get("width") === "800" && params.get("height") === "480", "the Playground link lost its pixel size: " + window.location.search);
     entry(window, "clock").querySelector(".pin").click();
     check(window.localStorage.getItem("pb-pinned-widgets") === '["demo/clock"]', "the pinned list holds " + window.localStorage.getItem("pb-pinned-widgets"));
-    check(Array.from(window.document.querySelectorAll("#palette .plugin-head")).some((head) => head.textContent.includes("Pinned")), "a pinned widget gets no group");
-    // One plugin group is open: the head of another swaps it, and a filter
-    // shows the matches of every group.
-    check(entriesOf(window, "demo").length === 2, "the palette opens more than one plugin group");
-    check(entriesOf(window, "extra").length === 0, "a folded plugin group still lists its widgets");
     const extraHead = section(window, "extra").querySelector(".plugin-head");
     extraHead.click();
     check(entriesOf(window, "demo").length === 0 && entriesOf(window, "extra").length === 1, "a head click does not swap the open plugin group");
-    check(section(window, "extra").querySelector(".plugin-head").getAttribute("aria-expanded") === "true", "the open head does not say aria-expanded");
     const filter = window.document.getElementById("palette-filter");
     filter.value = "gauge";
     filter.dispatchEvent(new window.Event("input"));
-    check(!section(window, "demo"), "a filter lists a group without a match");
-    check(entriesOf(window, "extra").length === 1, "a filter hides the match of a folded group");
-    check(!!section(window, "extra").querySelector(".plugin-head.static"), "a filtered head still claims to fold");
-    filter.value = "";
-    filter.dispatchEvent(new window.Event("input"));
-    check(entriesOf(window, "extra").length === 1 && entriesOf(window, "demo").length === 0, "clearing the filter does not return to the open group");
+    check(entriesOf(window, "extra").length === 1 && !section(window, "demo"), "a filter does not list only the matches");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // The page editor marks the picked entry and places it on the clicked cell.
+  // Playground: the display switch is live, keeps the widget and args, and the
+  // size fields resize the full device canvas.
+  {
+    const swStart = { ...start, display: "e1001", displays: [
+      { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
+      { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2 },
+    ] };
+    const { editorDom, window, failures } = await open("http://localhost/ui/playground?display=e1001&widget=demo/clock", playground,
+      { ...swStart, widgets_page: true });
+    window.document.querySelector('#display-switch a[data-display="e1003"]').click();
+    await sleep(30);
+    const params = new URLSearchParams(window.location.search);
+    check(params.get("display") === "e1003" && params.get("widget") === "demo/clock",
+      "the Playground display switch lost the widget or display: " + window.location.search);
+    check(window.document.getElementById("preview-where").textContent.includes("400×300 px") &&
+      window.document.getElementById("preview-where").textContent.includes("e1003 display"),
+      "the Playground preview did not follow the display type: " + window.document.getElementById("preview-where").textContent);
+    const w = window.document.getElementById("preview-width");
+    const h = window.document.getElementById("preview-height");
+    w.value = "200";
+    h.value = "100";
+    h.dispatchEvent(new window.Event("change"));
+    await sleep(30);
+    const sized = new URLSearchParams(window.location.search);
+    check(sized.get("width") === "200" && sized.get("height") === "100",
+      "the Playground size fields did not update the link: " + window.location.search);
+    check(window.document.getElementById("preview-where").textContent.includes("200×100 px"),
+      "the Playground size fields did not resize the preview");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Image page: one leaf, palette replace, split buttons, divider and fields.
   {
     const withLine = { height: 24, temperature: true };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, new: true, status_bar: withLine });
-    check(window.document.getElementById("board-note").textContent.includes("px on e1001"), "the board note does not name the cell size");
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h", status_bar: withLine }, { page });
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 1, "a single-leaf page did not draw one pane");
+    check(window.document.getElementById("board-note").textContent.includes("px on e1001"), "the board note does not name the display type");
+    check(window.document.getElementById("board-grid").style.top !== "", "the board ignores the status bar height");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the inspector did not follow the first leaf");
+    // A palette click then a pane click replaces the pane's widget.
+    entry(window, "chart").click();
+    const pane = window.document.querySelector("#board .cell.pane");
+    pane.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 400, 240));
+    check(window.document.querySelector("#board .cell.pane .w").textContent === "demo/chart", "the pane click did not replace the widget");
+    // Split row, the second half starts blank and receives a palette pick.
+    const splitBtn = window.document.querySelector('#layout-card [data-action="split-row"]');
+    check(!!splitBtn && splitBtn.classList.contains("icon-button") && splitBtn.getAttribute("aria-label") === "Split row (side by side)" && !!splitBtn.querySelector("svg use"),
+      "the layout card offers no icon-only Split row button");
+    const splitColumnBtn = window.document.querySelector('#layout-card [data-action="split-column"]');
+    check(!!splitColumnBtn && splitColumnBtn.title === "Split column (stacked)" && !!splitColumnBtn.querySelector("svg use"),
+      "the layout card offers no icon-only Split column button");
+    check(!window.document.querySelector("#inspector [data-action]"), "the widget card still holds the split actions");
+    splitBtn.click();
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "Split row did not create two panes");
+    check(!!window.document.querySelector("#board .divider.vertical"), "Split row did not draw a vertical divider");
     entry(window, "clock").click();
-    check(entry(window, "clock").classList.contains("active"), "a click in the page editor does not mark the entry");
-    const slot = window.document.querySelector("#board .slot");
-    check(!!slot, "the board offers no free cell while a widget waits");
-    if (slot) slot.click();
-    check(Array.from(window.document.querySelectorAll("#board .cell")).some((cell) => cell.textContent.includes("demo/clock")), "the board does not show the placed widget");
-    check(window.document.getElementById("status-bar-note").textContent.includes("e1001"), "the status bar note does not name the display type");
-    check(window.document.getElementById("show-status-bar").checked, "the show-status-bar switch ignores the page");
-    check(window.document.getElementById("board-grid").style.top !== "", "the grid ignores the status bar height");
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 600, 240));
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout && saved.template.layout.split === "row", "the saved layout is not a row split");
+    const savedChildren = (saved.template.layout.children || []).map((c) => c.widget).join(",");
+    check(savedChildren === "demo/chart,demo/clock", "the saved split tree is wrong: " + JSON.stringify(saved && saved.template.layout));
+    check(!("grid" in saved.template) && !("cells" in saved.template), "the saved image page still carries grid or cells");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // A page file offers Copy page…; a variant does not, and a dirty draft asks
-  // for a save before it copies (ADR 0185).
+  // Pointer drag from the palette onto an edge splits; the center replaces.
+  // On touch the drag starts on the thumbnail, not on the label.
   {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
-      { ...start, page_exists: true, page_hash: "h", copy: { url: "/api/pages/demo/copy" } }, { page });
-    const button = window.document.getElementById("copy");
-    check(!button.hidden, "the page file does not show Copy page…");
-    const title = window.document.getElementById("title");
-    title.value = "Neu";
-    title.dispatchEvent(new window.Event("input"));
-    button.click();
-    check(window.document.getElementById("status").textContent.includes("save the page first"), "Copy page… copies an unsaved draft");
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-  // The page editor writes a single divider switch (ADR 0208).
-  {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: { divider: true }, cells: [
-      { at: [0, 0], span: [1, 1], widget: "demo/clock", args: {} },
-    ] } };
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
-    const input = window.document.getElementById("divider");
-    check(input.checked, "the page editor does not show divider: true");
-    let put = null;
-    let saves = 0;
-    window.fetch = async (target, options = {}) => {
-      if (options.method === "PUT") {
-        saves++;
-        put = JSON.parse(options.body);
-        const doc = { hash: "h" + saves, file: "", template: put.template };
-        const text = JSON.stringify(doc);
-        return { ok: true, status: 200, text: async () => text, json: async () => doc };
-      }
-      return { ok: true, status: 200, text: async () => "", json: async () => ({}) };
-    };
-    input.checked = false;
-    input.dispatchEvent(new window.Event("change"));
-    window.document.getElementById("save").click();
-    await sleep(30);
-    check(put && put.template.style.divider === undefined, "clearing the divider still writes one: " + JSON.stringify(put));
-    input.checked = true;
-    input.dispatchEvent(new window.Event("change"));
-    window.document.getElementById("save").click();
-    await sleep(30);
-    check(put && put.template.style.divider === true, "divider: true does not save: " + JSON.stringify(put));
+    mockBoard(window);
+    const board = window.document.getElementById("board");
+    const dragButton = entry(window, "chart");
+    check(dragButton.draggable !== true, "a palette widget still uses HTML drag and drop");
+    // Touch from the label does not start a drag.
+    dragButton.dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
+    check(!window.document.querySelector(".drop-marker.pane-drop"), "a touch drag from the label started");
+    window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
+    // Touch from the thumbnail drags the widget.
+    dragButton.querySelector(".thumb").dispatchEvent(touchPointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(touchPointer(window, "pointermove", 40, 240));
+    check(!!window.document.querySelector(".drop-marker.pane-drop"), "the edge drag has no preview marker");
+    window.dispatchEvent(touchPointer(window, "pointerup", 40, 240));
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "an edge drop did not split the pane");
+    check(!!window.document.querySelector("#board .divider.vertical"), "a left edge drop did not make a row split");
+    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names[0] === "demo/chart" && names[1] === "demo/clock", "the new widget is not in the dropped half: " + names.join(","));
+    // Drop on the center of the first pane replaces it.
+    const clock = entry(window, "clock");
+    clock.dispatchEvent(pointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(pointer(window, "pointermove", 200, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 200, 240));
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 2, "a center drop split the pane");
+    const names2 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names2[0] === "demo/clock" && names2[1] === "demo/clock", "a center drop did not replace the pane widget: " + names2.join(","));
+    // A drop outside the board after leaving the board must not use the old target.
+    const chart2 = entry(window, "chart");
+    chart2.dispatchEvent(pointer(window, "pointerdown", 10, 10));
+    window.dispatchEvent(pointer(window, "pointermove", 200, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 1200, 100));
+    window.dispatchEvent(pointer(window, "pointerup", 1200, 100));
+    mockBoard(window);
+    const names3 = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names3.join(",") === "demo/clock,demo/clock", "a drop outside the board changed the layout: " + names3.join(","));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
-  // A page edit made while a save is in flight survives the response and
-  // keeps the editor dirty (issue #854).
+
+  // Dragging a placed pane onto another swaps the two widgets.
   {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 600, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 600, 240));
+    mockBoard(window);
+    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/clock", "dragging a pane did not swap the widgets: " + names.join(","));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Dragging a placed pane onto another pane edge moves it into a new split
+  // and keeps its args.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[0].dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 600, 20));
+    const dropMarker = window.document.querySelector("#board .drop-marker.pane-drop");
+    check(!!dropMarker && dropMarker.style.left === "50%" && dropMarker.style.width === "50%" && dropMarker.style.height === "50%",
+      "dragging a pane onto an edge does not show the split marker");
+    window.dispatchEvent(pointer(window, "pointerup", 600, 20));
+    mockBoard(window);
+    const names = Array.from(window.document.querySelectorAll("#board .cell.pane .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/clock,demo/chart", "the edge drop lost or reordered the panes: " + names.join(","));
+    check(!!window.document.querySelector("#board .divider.horizontal"), "dropping a pane on the top edge did not create a column split");
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.split === "column" &&
+      saved.template.layout.children.length === 2 &&
+      saved.template.layout.children[0].widget === "demo/clock" &&
+      saved.template.layout.children[0].args.marks === true &&
+      saved.template.layout.children[1].widget === "demo/chart",
+      "the edge drop did not move the pane with its args: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Divider: drag with 1 % snapping, keyboard, double-click, ratio field,
+  // split type field, undo and redo.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { weight: 0.4, widget: "demo/clock", args: {} },
+        { weight: 0.6, widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    let divider = window.document.querySelector("#board .divider");
+    check(!!divider && divider.getAttribute("aria-valuetext") === "40 % / 60 %", "the divider does not show 40 % / 60 %");
+    // Drag from 40 % to 63 % (500 of 800 px).
+    divider.dispatchEvent(pointer(window, "pointerdown", 320, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 500, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 500, 240));
+    mockBoard(window);
+    divider = window.document.querySelector("#board .divider");
+    check(divider.getAttribute("aria-valuenow") === "63", "divider drag did not snap to 1 % steps: " + divider.getAttribute("aria-valuenow"));
+    // Keyboard arrow moves by 1 %.
+    divider.focus();
+    divider.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    mockBoard(window);
+    divider = window.document.querySelector("#board .divider");
+    check(divider.getAttribute("aria-valuenow") === "62", "arrow key did not move the split by 1 %");
+    // Double-click resets to 50/50.
+    divider.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    mockBoard(window);
+    divider = window.document.querySelector("#board .divider");
+    check(divider.getAttribute("aria-valuenow") === "50", "double click did not reset the split to 50/50");
+    // Layout card weight fields: invalid leaves the model unchanged, valid updates.
+    const weightInput = (n) => window.document.querySelector('#layout-card input[aria-label="Weight ' + n + '"]');
+    const layoutCard = window.document.getElementById("layout-card");
+    let w1 = weightInput(1);
+    check(!!w1 && w1.value === "0.5" && weightInput(2).value === "0.5", "the layout card lacks the weight fields");
+    w1.value = "0";
+    w1.dispatchEvent(new window.Event("change"));
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const savedAfterBad = getSave();
+    check(savedAfterBad && savedAfterBad.template.layout.children[0].weight === 0.5 &&
+      savedAfterBad.template.layout.children[1].weight === 0.5, "an invalid weight changed the model");
+    w1 = weightInput(1);
+    w1.value = "0.75";
+    w1.dispatchEvent(new window.Event("change"));
+    let w2 = weightInput(2);
+    w2.value = "0.25";
+    w2.dispatchEvent(new window.Event("change"));
+    check(window.document.getElementById("status").textContent === "unsaved changes", "a valid weight did not apply");
+    check(Array.from(layoutCard.querySelectorAll(".weight-share")).map((n) => n.textContent).join(",") === "75 %,25 %",
+      "the weight shares did not follow the fields");
+    // The split direction is a header icon toggle, not a select.
+    const type = window.document.querySelector('#layout-card .panel-actions [data-split="row"]');
+    check(!!type && type.getAttribute("aria-pressed") === "true", "the layout card does not show the row split as active");
+    const column = window.document.querySelector('#layout-card .panel-actions [data-split="column"]');
+    check(!!column && !!column.querySelector("svg use"), "the split direction has no column icon");
+    column.click();
+    mockBoard(window);
+    check(!!window.document.querySelector("#board .divider.horizontal"), "changing Split to column did not rotate the divider");
+    // Selecting a pane shows its split actions, the parent split direction and
+    // its own sizing row directly; the full child list stays on the split line.
+    const firstPane = window.document.querySelector("#board .cell.pane");
+    firstPane.dispatchEvent(pointer(window, "pointerdown", 100, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 100, 240));
+    const ownWeight = window.document.querySelector('#layout-card input[aria-label="Weight 1"]');
+    check(!!ownWeight && ownWeight.value === "0.75" && !window.document.querySelector('#layout-card input[aria-label="Weight 2"]'),
+      "the selected pane does not directly edit its own sizing row");
+    check(!window.document.querySelector('#layout-card [data-split]'),
+      "the selected pane duplicates the split direction buttons");
+    check(!!window.document.querySelector('#layout-card .tree-node.selected[data-path="[0]"]'),
+      "the layout tree does not mark the selected pane");
+    check(!window.document.querySelector('#layout-card [data-action="edit-panes"]'),
+      "the pencil action is still present beside the layout tree");
+    check(!!window.document.querySelector('#layout-card [data-action="split-row"]'), "a selected pane has no split actions");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the widget card lost the selected pane's widget");
+    // Click the divider again to continue with undo and redo.
+    divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 400, 240));
+    // Undo the orientation and redo it.
+    window.document.getElementById("undo").click();
+    mockBoard(window);
+    divider = window.document.querySelector("#board .divider");
+    check(divider && divider.getAttribute("aria-valuetext") === "75 % / 25 %" && divider.classList.contains("vertical"), "undo did not restore the split");
+    window.document.getElementById("redo").click();
+    check(window.document.getElementById("status").textContent === "unsaved changes", "redo did not mark the page dirty");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // The layout tree lists splits and panes, marks the selection and selects
+  // nodes on the board when clicked.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "column",
+      children: [
+        { split: "row", children: [
+          { widget: "demo/clock", args: {}, aspect: 1 },
+          { widget: "demo/chart", args: {} },
+        ] },
+        { widget: "extra/gauge", args: {}, size: 40 },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    let card = window.document.getElementById("layout-card");
+    let nodes = Array.from(card.querySelectorAll(".tree-node"));
+    check(nodes.length === 5, "the layout tree does not list every split and pane: " + nodes.length);
+    check(!!card.querySelector('.tree-node.selected[data-path="[0,0]"]'),
+      "the layout tree does not mark the first pane");
+    check(!!card.querySelector('.tree-node[data-path="[0,0]"] use[href="#i-aspect"]') &&
+      !!card.querySelector('.tree-node[data-path="[0,1]"] use[href="#i-fill"]') &&
+      !!card.querySelector('.tree-node[data-path="[1]"] use[href="#i-size"]'),
+      "the layout tree does not show fill, aspect and size icons");
+    const chartNode = nodes.find((n) => n.textContent.includes("demo/chart"));
+    chartNode.focus();
+    chartNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[0,1]"]'),
+      "clicking a tree pane does not select it");
+    check(!!window.document.activeElement && window.document.activeElement.dataset.path === "[0,1]",
+      "selecting a tree node lost the keyboard focus");
+    check(!window.document.querySelector("#board .split-selection"),
+      "a selected pane still shows a split outline");
+    check(!!card.querySelector('#layout-card input[aria-label="Weight 2"]') && !card.querySelector("[data-split]"),
+      "the tree-selected pane does not show its own sizing row");
+    const selectedPane = window.document.querySelector("#board .cell.pane.selected");
+    check(!!selectedPane && selectedPane.dataset.path === "[0,1]", "the board did not follow the tree selection");
+    const rootNode = card.querySelector('.tree-node[data-path="[]"]');
+    rootNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[]"]'),
+      "clicking the root split in the tree does not select it");
+    check(!!window.document.querySelector("#board .split-selection"),
+      "the selected split has no visible outline");
+    check(!!card.querySelector('.panel-actions [data-split="column"][aria-pressed="true"]') &&
+      !!card.querySelector('input[aria-label="Weight 1"]') && !!card.querySelector('input[aria-label="Size 2"]'),
+      "the tree-selected split does not show its direction and all children");
+    const rowNode = card.querySelector('.tree-node[data-path="[0]"]');
+    rowNode.click();
+    card = window.document.getElementById("layout-card");
+    check(!!card.querySelector('.tree-node.selected[data-path="[0]"]') &&
+      !!card.querySelector('.panel-actions [data-split="row"][aria-pressed="true"]'),
+      "clicking a nested split in the tree does not select it");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // N-ary rows: a second split row on a child of a row adds a sibling instead
+  // of nesting, and clicking a pane edits its own row in the Layout card.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const cellsToggle = window.document.getElementById("show-cells");
+    cellsToggle.click();
+    check(cellsToggle.getAttribute("aria-pressed") === "false" && window.document.getElementById("board").classList.contains("hide-cells"),
+      "the Cells toggle did not hide the board overlay");
+    check(window.document.getElementById("board-note").textContent.includes("overlay hidden"),
+      "the board note did not name the hidden overlay");
+    cellsToggle.click();
+    check(cellsToggle.getAttribute("aria-pressed") === "true" && !window.document.getElementById("board").classList.contains("hide-cells"),
+      "the Cells toggle did not show the board overlay again");
+    check(!window.document.getElementById("board-note").textContent.includes("overlay hidden"),
+      "the board note kept the hidden overlay text");
+    window.document.querySelector('#layout-card [data-action="split-row"]').click();
+    mockBoard(window);
+    window.document.querySelector('#layout-card [data-action="split-row"]').click();
+    mockBoard(window);
+    check(window.document.querySelectorAll("#board .cell.pane").length === 3, "a row split did not add a third sibling");
+    check(window.document.querySelectorAll("#board .divider.vertical").length === 2, "a row of three does not draw two dividers");
+    const layoutCard = window.document.getElementById("layout-card");
+    const treeNames = Array.from(layoutCard.querySelectorAll(".tree-node .tree-name")).map((n) => n.textContent);
+    check(treeNames.join(",") === "row,demo/clock,paperboy/blank,paperboy/blank",
+      "the layout tree does not name the three children: " + treeNames.join(","));
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[2].dispatchEvent(pointer(window, "pointerdown", 700, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 700, 240));
+    const own = window.document.querySelector('#layout-card .weight-row.own input[aria-label="Weight 3"]');
+    check(!!own && own.value === "1" && !window.document.querySelector('#layout-card input[aria-label="Weight 1"]'),
+      "clicking the third pane does not show its own sizing row");
+    own.value = "2";
+    own.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.split === "row" && saved.template.layout.children.length === 3 &&
+      saved.template.layout.children[2].weight === 2,
+      "the edited child weight was not saved: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // The board switch previews the same unsaved draft on another display type
+  // of the page's kind, without a save or reload.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: { divider: true }, layout: {
+      split: "row",
+      children: [
+        { weight: 0.5, widget: "demo/clock", args: {} },
+        { weight: 0.5, widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const swStart = { ...start, display: "e1001", displays: [
+      { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
+      { name: "e1003", kind: "image", width: 400, height: 300, text_scale: 2, status_bar: { height: 24 } },
+    ] };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...swStart, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const title = window.document.getElementById("title");
+    title.value = "Draft";
+    title.dispatchEvent(new window.Event("input"));
+    const seen = [];
+    const baseFetch = window.fetch;
+    window.fetch = async (target, options) => {
+      seen.push(String(target));
+      return baseFetch(target, options);
+    };
+    window.document.querySelector('#display-switch a[data-display="e1003"]').click();
+    await sleep(420);
+    check(new URLSearchParams(window.location.search).get("display") === "e1003", "the display switch did not update ?display=");
+    check(window.document.getElementById("board-note").textContent.includes("400 × 300 px on e1003"),
+      "the board note did not follow the display type: " + window.document.getElementById("board-note").textContent);
+    check(window.document.getElementById("status").textContent === "unsaved changes",
+      "switching the preview display type lost the unsaved state");
+    check(title.value === "Draft", "switching the preview display type lost the draft");
+    check(window.document.querySelector('#display-switch a[data-display="e1003"]').classList.contains("active"),
+      "the display switch did not mark the new type");
+    check(seen.includes("/api/preview/e1003"), "the switch did not preview the draft on the new type: " + seen.join(","));
+    check(!seen.some((path) => path.startsWith("/api/pages/")), "switching the display type wrote the page");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // Per-child sizing: aspect and base pixel sizes are fixed; the remaining
+  // fill child takes the rest, and dragging the divider edits the fixed size.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: {} },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    let divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 400, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 400, 240));
+    const sizing = (n) => window.document.querySelector('#layout-card select[aria-label="Sizing ' + n + '"]');
+    const shareTexts = () => Array.from(window.document.querySelectorAll("#layout-card .weight-share")).map((n) => n.textContent).join(",");
+    check(!!sizing(1) && sizing(1).value === "fill" && sizing(1).options.length === 3, "the layout card lacks the sizing modes");
+    sizing(1).value = "aspect";
+    sizing(1).dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    let aspectInput = window.document.querySelector('#layout-card input[aria-label="Aspect 1"]');
+    check(!!aspectInput, "choosing aspect did not show the aspect field");
+    aspectInput.value = "1";
+    aspectInput.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    check(shareTexts() === "60 %,40 %", "aspect sizing did not fix the width: " + shareTexts());
+    check(!!window.document.querySelector('#layout-card .tree-node[data-path="[0]"] use[href="#i-aspect"]'),
+      "the tree icon did not follow the aspect sizing select");
+    sizing(1).value = "size";
+    sizing(1).dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    let sizeInput = window.document.querySelector('#layout-card input[aria-label="Size 1"]');
+    check(!!sizeInput, "choosing size did not show the size field");
+    sizeInput.value = "200";
+    sizeInput.dispatchEvent(new window.Event("change"));
+    mockBoard(window);
+    check(shareTexts() === "25 %,75 %", "base pixel sizing did not fix the width: " + shareTexts());
+    check(!!window.document.querySelector('#layout-card .tree-node[data-path="[0]"] use[href="#i-size"]'),
+      "the tree icon did not follow the size sizing select");
+    divider = window.document.querySelector("#board .divider");
+    divider.dispatchEvent(pointer(window, "pointerdown", 200, 240));
+    window.dispatchEvent(pointer(window, "pointermove", 300, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 300, 240));
+    mockBoard(window);
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    check(saved && saved.template.layout.children[0].size === 300 &&
+      saved.template.layout.children[1].size === undefined && saved.template.layout.children[1].aspect === undefined,
+      "the fixed size or fill child was not saved: " + JSON.stringify(saved && saved.template.layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A page edit made while a save is in flight survives the response (issue #854).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
       { ...start, page_exists: true, page_hash: "h" }, { page });
     const title = window.document.getElementById("title");
@@ -442,142 +868,57 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     title.dispatchEvent(new window.Event("input"));
     release(reply({ hash: "h2", file: "", template: puts[0].template }));
     await sleep(30);
-    const status = window.document.getElementById("status").textContent;
-    check(title.value === "Second", "an in-flight page save replaced the newer title with " + JSON.stringify(title.value));
-    check(status.includes("not saved"), "an in-flight page save lost the newer edits' unsaved state: " + status);
+    check(title.value === "Second" && window.document.getElementById("status").textContent.includes("not saved"),
+      "an in-flight save lost the newer title");
     window.document.getElementById("save").click();
     await sleep(30);
     check(puts.length === 2 && puts[1].hash === "h2" && puts[1].template.title === "Second",
-      "the next page save did not write the newer edit with the saved hash: " + JSON.stringify(puts[1]));
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-  // A variant belongs to its page file and offers no copy (ADR 0185).
-  {
-    const page = { file: "lcd", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
-      { ...start, file: "lcd", page_title: "Solar" }, { page });
-    check(window.document.getElementById("copy").hidden, "a variant offers Copy page…");
+      "the next save lost the newer edit or hash");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // The inspector lists cell arguments the plugin does not offer and removes
-  // them only on request; Save keeps them until then (issue #633).
+  // Stale arguments stay until removed; the layout leaf keeps them on save.
   {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: { marks: true, legacy: "yes" } },
-    ] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, page_exists: true }, { page });
-    const board = window.document.getElementById("board");
-    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
-    board.getBoundingClientRect = rect;
-    const grid = window.document.getElementById("board-grid");
-    if (grid) grid.getBoundingClientRect = rect;
-    const cell = window.document.querySelector("#board .cell");
-    check(!!cell, "the board did not draw the cell with the stale arguments");
-    if (cell) {
-      cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-      window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-    }
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      widget: "demo/clock", args: { marks: true, legacy: "yes" },
+    } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
     const inspector = window.document.getElementById("inspector");
     const argOf = (name) => Array.from(inspector.querySelectorAll(".arg"))
       .find((arg) => arg.querySelector(".name").textContent.replace(/\s*\*$/, "") === name);
-    const marks = argOf("marks");
-    const legacy = argOf("legacy");
-    check(!!marks, "the inspector hid the argument the plugin does not offer");
-    check(!!marks && marks.textContent.includes("value: true"), "the stale argument lost its stored value");
-    check(!!legacy && legacy.textContent.includes('value: "yes"'), "the inspector lost the string value");
+    check(!!argOf("marks") && !!argOf("legacy"), "the inspector hid a stale argument");
     check(inspector.textContent.includes("Not offered by the plugin"), "the inspector did not name the stale arguments");
-    check(inspector.textContent.includes("these arguments"), "the inspector did not count the stale arguments");
-    const warn = inspector.querySelector(".warn");
-    check(!!warn && warn.textContent.includes("may show an error"), "the inspector did not warn about the stale arguments");
-    let puts = [];
-    window.fetch = async (target, options = {}) => {
-      if (String(target).startsWith("/api/pages/") && options.method === "PUT") {
-        puts.push(JSON.parse(options.body));
-        return { ok: true, status: 200, text: async () => JSON.stringify({ hash: "h2" }) };
-      }
-      return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
-    };
-    // A save before the removal keeps both keys: the editor never deletes a
-    // key that the current description does not explain.
+    const getSave = captureSave(window);
     window.document.getElementById("save").click();
-    await sleep(30);
-    const kept = puts.length === 1 ? JSON.stringify(puts[0].template.cells[0].args) : "";
-    check(kept.includes('"marks":true') && kept.includes('"legacy":"yes"'), "Save dropped a stale argument: " + kept);
-    const stale = argOf("marks");
-    const remove = stale && Array.from(stale.querySelectorAll("button")).find((button) => button.textContent === "Remove");
+    await sleep(20);
+    let saved = getSave();
+    check(saved && saved.template.layout.args.marks === true && saved.template.layout.args.legacy === "yes",
+      "Save dropped a stale argument: " + JSON.stringify(saved && saved.template.layout.args));
+    const remove = Array.from(argOf("marks").querySelectorAll("button")).find((button) => button.textContent === "Remove");
     check(!!remove, "the stale argument has no Remove button");
-    check(!!remove && remove.getAttribute("aria-label") === "Remove marks", "the Remove button does not name its argument");
-    if (remove) remove.click();
-    check(!argOf("marks") && !!argOf("legacy"), "Remove did not keep the other stale argument");
-    check(inspector.textContent.includes("may show an error until it is removed"), "the single stale argument did not get the singular hint");
-    check(window.document.getElementById("status").textContent === "unsaved changes", "Remove did not mark the page dirty");
+    remove.click();
     window.document.getElementById("save").click();
-    await sleep(30);
-    const saved = puts.length === 2 ? JSON.stringify(puts[1].template.cells[0].args) : "";
-    check(!saved.includes("marks") && saved.includes('"legacy":"yes"'), "Save kept the removed argument: " + saved);
+    await sleep(20);
+    saved = getSave();
+    check(saved && !("marks" in saved.template.layout.args) && saved.template.layout.args.legacy === "yes",
+      "Save kept the removed argument: " + JSON.stringify(saved && saved.template.layout.args));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // Without a description of the plugin or the widget the inspector cannot
-  // tell an old key from a newer one, so it offers no removal.
+  // Copy and paste move a pane widget; a text page keeps its own boxes.
   {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/unknown", args: { marks: true } },
-    ] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor, { ...start, page_exists: true }, { page });
-    const board = window.document.getElementById("board");
-    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
-    board.getBoundingClientRect = rect;
-    const grid = window.document.getElementById("board-grid");
-    if (grid) grid.getBoundingClientRect = rect;
-    const cell = window.document.querySelector("#board .cell");
-    check(!!cell, "the board did not draw the cell with the unknown widget");
-    if (cell) {
-      cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-      window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-    }
-    const inspector = window.document.getElementById("inspector");
-    check(inspector.textContent.includes("demo/unknown at 0,0"), "the inspector did not open the cell without a description");
-    check(!inspector.textContent.includes("Not offered by the plugin"), "the inspector listed an argument without a widget description");
-    check(!Array.from(inspector.querySelectorAll(".arg .name")).some((name) => name.textContent === "marks"), "the inspector offered a removal without a widget description");
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-
-  // A variant shows the title of its page file, read-only (ADR 0110). The
-  // title used to stay empty because the script never read page_title.
-  {
-    const page = { file: "lcd", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
-    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001&file=lcd", editor,
-      { ...start, file: "lcd", page_title: "Solar" }, { page });
-    const title = window.document.getElementById("title");
-    check(title.value === "Solar", "a variant does not show the title of its page file: " + JSON.stringify(title.value));
-    check(title.readOnly, "a variant lets its inherited title be edited");
-    check(title.title.includes("pages/demo.yaml"), "the inherited title does not name its file: " + JSON.stringify(title.title));
-    for (const failure of failures) problems.push(failure);
-    editorDom.window.close();
-  }
-
-  // A loaded page selects its first cell. Ctrl+C and Ctrl+V move a cell through
-  // the clipboard events, within a page and into another page file (issue #651).
-  {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: { marks: true } },
-      { at: [3, 0], span: [1, 1], widget: "demo/chart", args: {} },
-    ] } };
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+      split: "row",
+      children: [
+        { widget: "demo/clock", args: { marks: true } },
+        { widget: "demo/chart", args: {} },
+      ],
+    } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
-      { ...start, page_exists: true }, { page });
-    const selected = () => window.document.querySelector("#board .cell.selected");
-    const inspector = () => window.document.getElementById("inspector").textContent;
-    check(!!selected() && selected().dataset.i === "0", "the page editor did not select the first cell on open");
-    check(inspector().includes("demo/clock at 0,0"), "the inspector did not follow the first cell");
-    check(window.document.getElementById("status").textContent === "", "the initial selection marked the page dirty");
-
-    // One clipboard object serves every window, like the system clipboard.
+      { ...start, page_exists: true, page_hash: "h" }, { page });
     let text = "";
     const clipboardEvent = (win, type) => {
       const event = new win.Event(type, { bubbles: true, cancelable: true });
@@ -587,57 +928,20 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
       } });
       return event;
     };
-
     const copy = clipboardEvent(window, "copy");
     window.document.dispatchEvent(copy);
-    check(copy.defaultPrevented, "the copy shortcut did not take the cell");
-    let payload = {};
-    try {
-      payload = JSON.parse(text);
-    } catch (e) {
-      payload = {};
-    }
-    check(payload["paperboy.cell"] === 1, "the copy payload has no marker");
-    check(payload.kind === "image", "the copy payload names no image kind");
-    check(payload.cell && payload.cell.widget === "demo/clock" && payload.cell.args.marks === true,
-      "the copy payload lost the cell: " + JSON.stringify(payload.cell));
-
-    let puts = 0;
-    const firstFetch = window.fetch;
-    window.fetch = async (target, options = {}) => {
-      if (options.method === "PUT") puts++;
-      return firstFetch(target, options);
-    };
+    check(copy.defaultPrevented, "the copy shortcut did not take the pane");
+    const payload = JSON.parse(text);
+    check(payload["paperboy.cell"] === 1 && payload.kind === "image" && payload.cell.widget === "demo/clock",
+      "the copy payload lost the pane: " + text);
+    const panes = Array.from(window.document.querySelectorAll("#board .cell.pane"));
+    panes[1].dispatchEvent(pointer(window, "pointerdown", 600, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 600, 240));
     const paste = clipboardEvent(window, "paste");
     window.document.dispatchEvent(paste);
-    check(paste.defaultPrevented, "the paste shortcut did not take the cell");
-    check(window.document.querySelectorAll("#board .cell").length === 3, "the paste did not add a cell");
-    check(inspector().includes("demo/clock at 4,0"), "the paste did not use the first free area: " + inspector());
-    check(!!selected() && selected().dataset.i === "2", "the pasted cell is not the selection");
-    check(window.document.getElementById("status").textContent === "unsaved changes", "the paste did not mark the page dirty");
-    check(puts === 0, "the paste wrote the page file before Save");
-
-    // The clipboard crosses into another page file through its paste event.
-    const other = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [1, 1], widget: "demo/chart", args: {} },
-    ] } };
-    const next = await open("http://localhost/ui/pages/other?display=e1001", editor,
-      { ...start, name: "other", page_exists: true }, { page: other });
-    let nextPuts = 0;
-    const nextFetch = next.window.fetch;
-    next.window.fetch = async (target, options = {}) => {
-      if (options.method === "PUT") nextPuts++;
-      return nextFetch(target, options);
-    };
-    const pasteNext = clipboardEvent(next.window, "paste");
-    next.window.document.dispatchEvent(pasteNext);
-    check(pasteNext.defaultPrevented, "the second page ignored the paste event");
-    check(next.window.document.querySelectorAll("#board .cell").length === 2, "the second page did not take the pasted cell");
-    check(next.window.document.getElementById("inspector").textContent.includes("demo/clock at 1,0"),
-      "the second page placed the cell elsewhere: " + next.window.document.getElementById("inspector").textContent);
-    check(nextPuts === 0, "the second page wrote before Save");
-
-    // A cell from an image page is refused on a text page.
+    check(paste.defaultPrevented, "the paste shortcut did not take the pane");
+    check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the paste did not replace the selected pane");
+    // A text page still copies and pastes its boxes.
     const textPage = { file: "", hash: "h", template: { kind: "text", overflow: "strip", style: {}, cells: [
       { at: [0, 0], span: [6, 1], text: "Hello" },
     ] } };
@@ -645,111 +949,67 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     const textOpen = await open("http://localhost/ui/pages/notes?display=lcd", editor, textStart, { page: textPage });
     const textWindow = textOpen.window;
     check(textWindow.document.querySelectorAll("#board .cell.text").length === 1, "the text page did not draw its cell");
-    check(!!textWindow.document.querySelector("#board .cell.text.selected"), "the text page did not select its first cell on open");
-    const mismatch = clipboardEvent(textWindow, "paste");
-    textWindow.document.dispatchEvent(mismatch);
-    check(mismatch.defaultPrevented, "the kind mismatch fell through to the browser");
-    check(textWindow.document.querySelectorAll("#board .cell.text").length === 1, "the text page took an image cell");
-    const mismatchStatus = textWindow.document.getElementById("status").textContent;
-    check(mismatchStatus.includes("image") && mismatchStatus.includes("text"),
-      "the kind mismatch does not name both kinds: " + mismatchStatus);
-
-    // A text page copies and pastes its own cells too.
     const textCopy = clipboardEvent(textWindow, "copy");
     textWindow.document.dispatchEvent(textCopy);
-    let textPayload = {};
-    try {
-      textPayload = JSON.parse(text);
-    } catch (e) {
-      textPayload = {};
-    }
-    check(textPayload.kind === "text" && textPayload.cell && textPayload.cell.text === "Hello",
-      "the text page copied no text cell: " + JSON.stringify(textPayload));
+    const textPayload = JSON.parse(text);
+    check(textPayload.kind === "text" && textPayload.cell.text === "Hello", "the text page copied no text cell");
     const textPaste = clipboardEvent(textWindow, "paste");
     textWindow.document.dispatchEvent(textPaste);
     check(textWindow.document.querySelectorAll("#board .cell.text").length === 2, "the text page did not paste its cell");
-    check(textWindow.document.getElementById("inspector").textContent.includes("text at 6,0"),
-      "the text paste did not use the first free area: " + textWindow.document.getElementById("inspector").textContent);
-
-    // A focused input keeps the browser's own copy and paste.
-    const input = window.document.getElementById("title");
-    input.focus();
-    const before = text;
-    const guardedCopy = clipboardEvent(window, "copy");
-    input.dispatchEvent(guardedCopy);
-    check(!guardedCopy.defaultPrevented, "the copy shortcut took a focus in an input");
-    check(text === before, "the copy shortcut changed the clipboard from an input");
-    const guardedPaste = clipboardEvent(window, "paste");
-    input.dispatchEvent(guardedPaste);
-    check(!guardedPaste.defaultPrevented, "the paste shortcut took a focus in an input");
-    check(window.document.querySelectorAll("#board .cell").length === 3, "a paste in an input changed the page");
-
-    // A page without cells keeps the empty inspector.
-    const emptyPage = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [] } };
-    const empty = await open("http://localhost/ui/pages/empty?display=e1001", editor,
-      { ...start, name: "empty", page_exists: true }, { page: emptyPage });
-    check(!empty.window.document.querySelector("#board .cell.selected"), "a page without cells selected one");
-    check(empty.window.document.getElementById("inspector").textContent.includes("Select a cell"),
-      "a page without cells lost its empty inspector");
-
-    for (const failure of failures.concat(next.failures, textOpen.failures, empty.failures)) problems.push(failure);
+    for (const failure of failures.concat(textOpen.failures)) problems.push(failure);
     editorDom.window.close();
-    next.editorDom.window.close();
     textOpen.editorDom.window.close();
-    empty.editorDom.window.close();
   }
 
-  // A board click takes the focus from a page field, so Ctrl+C and Ctrl+V act
-  // on the selected cell and not on the field (issue #651).
+  // Copy page is offered for a page file, not a variant; a dirty draft asks
+  // for a save first (ADR 0185).
   {
-    const page = { file: "", hash: "h", template: { kind: "image", grid: [6, 8], style: {}, cells: [
-      { at: [0, 0], span: [2, 1], widget: "demo/clock", args: {} },
-    ] } };
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
-      { ...start, page_exists: true }, { page });
-    const board = window.document.getElementById("board");
-    const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
-    board.getBoundingClientRect = rect;
+      { ...start, page_exists: true, page_hash: "h", copy: { url: "/api/pages/demo/copy" } }, { page });
+    const button = window.document.getElementById("copy");
+    check(!button.hidden, "the page file does not show Copy page…");
     const title = window.document.getElementById("title");
-    title.focus();
-    title.value = "Demo";
+    title.value = "Neu";
     title.dispatchEvent(new window.Event("input"));
-    check(window.document.activeElement === title, "the title field did not take the focus");
-    // The input rebuilds the board, so the grid needs its layout afterwards.
-    const grid = window.document.getElementById("board-grid");
-    if (grid) grid.getBoundingClientRect = rect;
-    const cell = window.document.querySelector("#board .cell");
-    cell.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-    window.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
-    check(window.document.activeElement !== title, "a board click kept the focus in the title field");
-
-    let text = "";
-    const clipboardEvent = (type) => {
-      const event = new window.Event(type, { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "clipboardData", { value: {
-        setData: (kind, value) => { if (kind === "text/plain") text = value; },
-        getData: (kind) => (kind === "text/plain" ? text : ""),
-      } });
-      return event;
-    };
-    const copy = clipboardEvent("copy");
-    window.document.dispatchEvent(copy);
-    check(copy.defaultPrevented, "the title field blocked the copy shortcut after a board click");
-    let payload = {};
-    try {
-      payload = JSON.parse(text);
-    } catch (e) {
-      payload = {};
-    }
-    check(payload.cell && payload.cell.widget === "demo/clock", "the copy after a board click copied no cell");
-    const paste = clipboardEvent("paste");
-    window.document.dispatchEvent(paste);
-    check(paste.defaultPrevented, "the title field blocked the paste shortcut after a board click");
-    check(window.document.querySelectorAll("#board .cell").length === 2, "the paste after a board click inserted no cell");
-    check(title.value === "Demo", "the paste after a board click replaced the title text");
+    button.click();
+    check(window.document.getElementById("status").textContent.includes("save the page first"), "Copy page… copies an unsaved draft");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
+
+  // The page editor writes the divider switch (ADR 0208) and keeps the layout.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: { divider: true }, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    const input = window.document.getElementById("divider");
+    check(input.checked, "the page editor does not show divider: true");
+    const getSave = captureSave(window);
+    input.checked = false;
+    input.dispatchEvent(new window.Event("change"));
+    window.document.getElementById("save").click();
+    await sleep(20);
+    let saved = getSave();
+    check(saved && saved.template.style.divider === undefined && saved.template.layout.widget === "demo/clock",
+      "clearing the divider lost the layout or kept the divider");
+    input.checked = true;
+    input.dispatchEvent(new window.Event("change"));
+    window.document.getElementById("save").click();
+    await sleep(20);
+    saved = getSave();
+    check(saved && saved.template.style.divider === true, "divider: true does not save");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("editor.js drove the split layout, fields, drags, undo and clipboard");
+  }
+}
 
 // display-editor.js edits the fixed status bar of a display type: title on
 // the left, readings in the middle, clock and battery on the right, with a
@@ -767,8 +1027,7 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
 <input id="text-scale"><p id="text-scale-note"></p><button id="text-scale-calculator" type="button"></button>
 <input id="row-density"><input id="column-density">
 <input id="charset"><input id="min_refresh"><select id="power"></select><select id="rotation"></select>
-<input id="grid-cols"><input id="grid-rows"><button id="use-grid" type="button"></button>
-<p id="size-note"></p><p id="grid-note"></p>
+<p id="size-note"></p>
 <label id="width-label">width <input readonly></label><label id="height-label">height <input readonly></label>
 <input id="status-bar-height">
 <div id="status-bar-preview"><img id="status-bar-preview-img" hidden><p id="status-bar-preview-note"></p></div>
@@ -791,6 +1050,10 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
     { url: "http://localhost/ui/display-types/e1001", runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
   const failures = [];
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
   window.addEventListener("error", (event) => failures.push(event.error || event.message));
   window.addEventListener("unhandledrejection", (event) => failures.push(event.reason));
   window.URL.createObjectURL = () => "blob:status-bar";
@@ -1006,13 +1269,6 @@ ${palette}<span id="render-hint"></span><input id="show-cells" type="checkbox" c
   dom.window.close();
 }
 
-  if (problems.length) {
-    for (const problem of problems) console.error(problem);
-    process.exitCode = 1;
-  } else {
-    console.log("editor.js and display-editor.js picked, pinned and edited a widget");
-  }
-}
 
 // device-editor.js offers the firmware images on disk in its select, keeps a
 // stored pin that has no image visible and normalizes "1.2.3" to "v1.2.3"

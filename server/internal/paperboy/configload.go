@@ -88,7 +88,7 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 	path := l.ManifestPath()
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Stat(filepath.Join(dir, configFileName)); err == nil {
-			return nil, fmt.Errorf("%s: %w: this is a v3 instance layout; run `paperboy migrate -instance %s` (ADR 0183)", dir, ErrLayout, dir)
+			return nil, fmt.Errorf("%s: %w: this is a v3 instance layout; start Paperboy and open /ui/migrate, or run `paperboy migrate -instance %s` (ADR 0183, 0261)", dir, ErrLayout, dir)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "paperboy.json")); err == nil {
 			return nil, fmt.Errorf("%s: JSON configuration is no longer supported; convert it to %s (see paperboy.example.yaml)", filepath.Join(dir, "paperboy.json"), path)
@@ -489,14 +489,6 @@ func validateProfile(name string, p *Profile) error {
 		}
 		if p.Levels != 2 && p.Levels != 4 && p.Levels != 16 {
 			return fmt.Errorf("display type %s: gray_levels must be 1, 4 or 16", name)
-		}
-		if p.Grid == nil {
-			g := defaultGrid
-			p.Grid = &g
-		}
-		if p.Grid[0] < 1 || p.Grid[1] < 1 || p.Grid[0] > maxGrid || p.Grid[1] > maxGrid {
-			return fmt.Errorf("display type %s: grid [%d, %d]: expected [columns, rows] between 1 and %d",
-				name, p.Grid[0], p.Grid[1], maxGrid)
 		}
 	}
 	if !validRotation(p.Rotation) {

@@ -17,8 +17,14 @@ import (
 // either way, because Basic credentials are attached to cross-site form posts.
 // A configured ui.hosts list also stops DNS rebinding (ADR 0136).
 func (s *Server) requireUI(next http.Handler) http.Handler {
+	return requireUIConfig(s.config, next)
+}
+
+// requireUIConfig wraps a handler in the UI password, host and CSRF checks of
+// ADR 0096 and ADR 0136. The server and the migration page share it.
+func requireUIConfig(config func() *Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.config()
+		cfg := config()
 		if cfg.UI.LoopbackOnly && !loopbackRequest(r) {
 			slog.Info("UI request refused: degraded configuration, loopback only", "path", r.URL.Path, "remote", clientIP(r))
 			http.Error(w, "the operator UI is limited to this machine while paperboy.yaml is unusable (ADR 0253)", http.StatusForbidden)

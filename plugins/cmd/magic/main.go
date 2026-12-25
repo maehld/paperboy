@@ -206,12 +206,10 @@ func (m *magic) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "card", Title: "Magic card", Kinds: []string{plugin.KindImage},
 				MinWidth: 160, MinHeight: 224,
-				Sizes: []plugin.Span{{Columns: 2, Rows: 4}, {Columns: 3, Rows: 4}, {Columns: 4, Rows: 6}, {Columns: 6, Rows: 8}},
-				Args:  cardArgs},
+				Args: cardArgs},
 			{Widget: "panel", Title: "Magic card panel", Kinds: []string{plugin.KindImage},
 				MinWidth: 200, MinHeight: 200,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 4, Rows: 6}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}},
-				Args:  panelArgs},
+				Args: panelArgs},
 		},
 	}
 }

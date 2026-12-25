@@ -134,7 +134,7 @@ func TestDevicesAPIShowsServedPage(t *testing.T) {
 // page that was not drawn.
 func TestDevicesAPIReportsNoticeKeepsError(t *testing.T) {
 	s, _ := planServer(t, "pages: [kaputt]\n")
-	writePageFile(t, s.config().Pages+"/kaputt.yaml", "kind: image\ngrid: [1, 1]\ncells: [\n")
+	writePageFile(t, s.config().Pages+"/kaputt.yaml", "kind: image\nlayout: [\n")
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
 

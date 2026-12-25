@@ -1,10 +1,17 @@
-# The newest entries of two feeds: headlines with summaries on top, a mixed
-# list of every configured source below. Requires the rss plugin
-# (docs/plugins/rss.md).
 title: Nachrichten
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 4], widget: rss/feed, args: { feed: Tagesschau, header: true, summary: true } }
-  - { at: [0, 4], span: [6, 4], widget: rss/feed, args: { feed: all } }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - widget: rss/feed
+    args:
+      feed: Tagesschau
+      header: true
+      summary: true
+    weight: 0.5
+  - widget: rss/feed
+    args:
+      feed: all
+    weight: 0.5

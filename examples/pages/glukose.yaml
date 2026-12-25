@@ -1,11 +1,25 @@
-# The glucose page: the current reading next to the day, the numbers of the
-# day below. Requires the dexcom plugin (docs/plugins/dexcom.md).
 title: Glukose
 kind: image
-variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [2, 3], widget: dexcom/glucose }
-  - { at: [2, 0], span: [4, 3], widget: dexcom/graph, args: { period: day } }
-  - { at: [0, 3], span: [6, 5], widget: dexcom/values, args: { values: [avg, in-band, min, max, delta, count] } }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - split: row
+    children:
+    - widget: dexcom/glucose
+      weight: 0.33
+    - widget: dexcom/graph
+      args:
+        period: day
+      weight: 0.67
+  - widget: dexcom/values
+    args:
+      values:
+      - avg
+      - in-band
+      - min
+      - max
+      - delta
+      - count
+    weight: 0.62

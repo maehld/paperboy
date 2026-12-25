@@ -184,3 +184,21 @@ func TestTooSmallCell(t *testing.T) {
 		}
 	}
 }
+
+func TestBlankDrawsNothing(t *testing.T) {
+	img := render.NewCanvas(10, 10, 2)
+	before := img.Pix[0]
+	if err := (Plugin{}).Render(nil, plugin.WidgetRequest{Widget: "blank"}, img); err != nil {
+		t.Fatal(err)
+	}
+	for i, got := range img.Pix {
+		if got != before {
+			t.Fatalf("blank drew over pixel %d: %d, want %d", i, got, before)
+		}
+	}
+	for _, w := range (Plugin{}).Describe().Widgets {
+		if w.Widget == "blank" && len(w.Args) != 0 {
+			t.Fatalf("blank declares arguments: %+v", w.Args)
+		}
+	}
+}

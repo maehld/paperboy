@@ -44,9 +44,9 @@ func TestEncodeExamplesRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEncodeKeepsCellLayout verifies the readable layout: one flow cell per
-// line and the defaults left out.
-func TestEncodeKeepsCellLayout(t *testing.T) {
+// TestEncodeKeepsLayout verifies the readable layout: fixed keys, an indented
+// split tree and normalized ratios, with defaults left out.
+func TestEncodeKeepsLayout(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(previewYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -59,15 +59,21 @@ func TestEncodeKeepsCellLayout(t *testing.T) {
 	for _, want := range []string{
 		"title: Preview\n",
 		"kind: image\n",
-		"grid: [6, 8]\n",
-		"- {at: [0, 0], span: [6, 1], widget: paperboy/text, args: {text: x}}\n",
-		"args: {days: 3, start: today}",
+		"layout:\n",
+		"  split: row\n",
+		"  children:\n",
+		"    - weight: 0.4\n",
+		"      widget: paperboy/text\n",
+		"      args: {text: x}\n",
+		"    - weight: 0.6\n",
+		"      widget: calendar/week\n",
+		"      args: {days: 3, start: today}",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, unwanted := range []string{"notices: show", "actions:"} {
+	for _, unwanted := range []string{"grid:", "cells:", "notices: show", "actions:"} {
 		if strings.Contains(out, unwanted) {
 			t.Fatalf("unexpected %q in:\n%s", unwanted, out)
 		}
@@ -106,8 +112,8 @@ func TestEncodeStatusBarKeepsTheLine(t *testing.T) {
 // the display type's line.
 func TestEncodePageStatusBarSwitch(t *testing.T) {
 	show := ShowStatusBar(false)
-	tmpl := &Template{Kind: KindImage, Grid: [2]int{1, 1}, StatusBar: &show,
-		Cells: []Cell{{At: [2]int{0, 0}, Span: [2]int{1, 1}, Widget: "a/b"}}}
+	tmpl := &Template{Kind: KindImage, StatusBar: &show,
+		Layout: &LayoutNode{Widget: "a/b"}}
 	data, err := Encode(tmpl)
 	if err != nil {
 		t.Fatal(err)
@@ -125,14 +131,45 @@ func TestEncodePageStatusBarSwitch(t *testing.T) {
 	}
 }
 
+func TestWeightRoundTrip(t *testing.T) {
+	for _, raw := range []string{"0.01", "0.4", "0.50", "1", "2.5", "1.25"} {
+		var w Weight
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
+			t.Fatalf("json %s: %v", raw, err)
+		}
+		out, err := json.Marshal(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back Weight
+		if err := json.Unmarshal(out, &back); err != nil || back != w {
+			t.Fatalf("weight round trip %s -> %s: %v", raw, out, err)
+		}
+	}
+	for _, bad := range []string{"0", "-0.2", "1.234", `"0.4"`, ""} {
+		var w Weight
+		if err := json.Unmarshal([]byte(bad), &w); err == nil {
+			t.Errorf("weight accepted %s", bad)
+		}
+	}
+	if got := Weight(50).String(); got != "0.5" {
+		t.Fatalf("weight string = %q", got)
+	}
+	if got := Weight(5).String(); got != "0.05" {
+		t.Fatalf("weight string = %q", got)
+	}
+	if got := Weight(200).String(); got != "2" {
+		t.Fatalf("weight string = %q", got)
+	}
+}
+
 // TestDividerBooleanRoundTrip keeps `divider: true` in YAML and in the editor
 // JSON; a number stays the old width in points (ADR 0202).
 func TestDividerBooleanRoundTrip(t *testing.T) {
 	tmpl, err := Parse(strings.NewReader(`
 kind: image
-grid: [1, 1]
 style: { divider: true }
-cells: [{ widget: a/b }]
+layout: { widget: a/b }
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -167,22 +204,27 @@ cells: [{ widget: a/b }]
 const previewYAML = `
 title: Preview
 kind: image
-grid: [6, 8]
-cells:
-  - { at: [0, 0], span: [6, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], span: [6, 7], widget: calendar/week, args: { days: 3, start: today } }
+layout:
+  split: row
+  children:
+    - weight: 0.4
+      widget: paperboy/text
+      args: {text: x}
+    - weight: 0.6
+      widget: calendar/week
+      args: { days: 3, start: today }
 `
 
 // TestEncodeRejectsInvalidTemplate verifies that nothing is written for a
 // template Parse would reject as well.
 func TestEncodeRejectsInvalidTemplate(t *testing.T) {
+	w0 := Weight(0)
 	for name, tmpl := range map[string]*Template{
-		"overlap": {Kind: KindImage, Grid: [2]int{2, 2}, Cells: []Cell{
-			{At: [2]int{0, 0}, Span: [2]int{2, 2}, Widget: "a/b"},
-			{At: [2]int{1, 1}, Span: [2]int{1, 1}, Widget: "a/c"},
-		}},
-		"leaves grid": {Kind: KindImage, Grid: [2]int{1, 1}, Cells: []Cell{{At: [2]int{1, 0}, Span: [2]int{1, 1}, Widget: "a/b"}}},
-		"bad widget":  {Kind: KindImage, Grid: [2]int{1, 1}, Cells: []Cell{{At: [2]int{0, 0}, Span: [2]int{1, 1}, Widget: "nope"}}},
+		"one child":  {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Children: []*LayoutNode{{Widget: "a/b"}}}},
+		"bad weight": {Kind: KindImage, Layout: &LayoutNode{Split: SplitRow, Children: []*LayoutNode{{Widget: "a/b", Weight: &w0}, {Widget: "a/c"}}}},
+		"bad widget": {Kind: KindImage, Layout: &LayoutNode{Widget: "nope"}},
+		"old grid":   {Kind: KindImage, LegacyGrid: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
+		"variants":   {Kind: KindImage, LegacyVariants: &removedKey{}, Layout: &LayoutNode{Widget: "a/b"}},
 	} {
 		if _, err := Encode(tmpl); err == nil {
 			t.Fatalf("%s: expected an error", name)
@@ -193,10 +235,10 @@ func TestEncodeRejectsInvalidTemplate(t *testing.T) {
 // TestEncodeArgsKeepTheirTypes verifies that numbers, booleans and lists read
 // back as the types an operator wrote.
 func TestEncodeArgsKeepTheirTypes(t *testing.T) {
-	tmpl := &Template{Kind: KindImage, Grid: [2]int{1, 1}, Cells: []Cell{{
-		At: [2]int{0, 0}, Span: [2]int{1, 1}, Widget: "calendar/agenda",
-		Args: map[string]any{"days": 3.0, "empty": true, "lines": []any{"a", 2.0}, "city": "Münster: Mitte"},
-	}}}
+	tmpl := &Template{Kind: KindImage, Layout: &LayoutNode{
+		Widget: "calendar/agenda",
+		Args:   map[string]any{"days": 3.0, "empty": true, "lines": []any{"a", 2.0}, "city": "Münster: Mitte"},
+	}}
 	data, err := Encode(tmpl)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +247,7 @@ func TestEncodeArgsKeepTheirTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reparse: %v\n%s", err, data)
 	}
-	args := got.Cells[0].Args
+	args := got.Layout.Args
 	if args["city"] != "Münster: Mitte" {
 		t.Fatalf("string arg: %#v\n%s", args["city"], data)
 	}
@@ -215,5 +257,39 @@ func TestEncodeArgsKeepTheirTypes(t *testing.T) {
 	list, ok := args["lines"].([]any)
 	if !ok || len(list) != 2 || list[0] != "a" || list[1] != 2 {
 		t.Fatalf("list arg: %#v", args["lines"])
+	}
+}
+
+func TestEncodeSizeAndAspect(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: column
+  children:
+    - aspect: 1.78
+      widget: weather/current
+    - size: 120
+      widget: paperboy/battery
+    - widget: calendar/agenda
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Encode(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, want := range []string{"aspect: 1.78\n", "size: 120\n", "widget: calendar/agenda\n"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "weight:") {
+		t.Fatalf("default weight written with fixed children:\n%s", out)
+	}
+	got, err := Parse(bytes.NewReader(data))
+	if err != nil || !reflect.DeepEqual(tmpl, got) {
+		t.Fatalf("size/aspect round trip: %v\n%s", err, data)
 	}
 }

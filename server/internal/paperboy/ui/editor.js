@@ -22,25 +22,26 @@
     width: start.width, // characters of a text display, pixels of an image display
     height: start.height,
     textScale: start.text_scale || 1, // base text and status bar follow it (ADR 0208)
-    reference: start.reference, // grid plugins declare their sizes on
-    grid: start.grid, // grid a new page starts with
-    file: start.file || '', // label of the open file; empty: the page file
-    pageHash: start.page_hash || '', // hash of the page file, for a new variant
-    pageTitle: start.page_title || '', // the title of the page file, inherited by a variant (ADR 0110)
-    pageExists: !!start.page_exists, // the page file exists
+    size: Array.isArray(start.size) && start.size.length === 2 ? start.size.slice() : null, // widget preview size in pixels
+    pageHash: start.page_hash || '', // hash of the saved page file
+    pageExists: !!start.page_exists, // the saved page file exists
     displays: start.displays || [], // configured display types (ADR 0110)
-    named: !!start.named, // the page names this variant
     widgetsPage: !!start.widgets_page, // the widgets page: one widget, no page
     usedBy: start.usedBy || [], // plans that name the page, for the delete warning
     rename: start.rename || null, // endpoint and confirmation for a rename (ADR 0079)
     copy: start.copy || null, // endpoint of a page copy (ADR 0185)
-    orphan: start.orphan || '', // the variant has no page file (ADR 0110)
     hash: '',
     template: null,
     statusBar: null, // the preview display type's bar; the preview draws it (ADR 0168)
     readOnly: false,
-    selected: -1,
-    drag: null, // {kind, i, axis, grab, at, span, start, moved} while a box moves or resizes
+    selected: -1, // text page: selected box; image pages use selectedPath
+    selectedPath: null, // image page: path of the selected leaf or split ([] is the root)
+    drag: null, // text page: {kind, i, axis, grab, at, span, start, moved} while a box moves or resizes
+    leafDrag: null, // image page: {path, start, target, moved} while a leaf is dragged to swap
+    dividerDrag: null, // image page: {path, rect, start, moved} while a split line is dragged
+    dropTarget: null, // image page: {path, zone} under a palette drag
+    undoStack: [], // image page: snapshots of the layout tree
+    redoStack: [],
     placing: null, // {plugin, widget} or {plugin, name, value: true} waiting for a cell
     filter: '', // text of the palette filter
     collapsed: new Set(), // plugins whose values the palette hides
@@ -55,8 +56,6 @@
     signedOut: false, // the UI password changed: stop previews until the page reloads (ADR 0096)
     previewKind: '', // '' none, 'image' or 'text'
     previewLines: [], // the text lines of a text display, one char per cell
-    gridLock: false, // keep the grid ratio when one axis changes (ADR 0128)
-    gridRatio: null, // [columns, rows] the lock derives from, captured when it is switched on
   };
 
   state.statusBar = start.status_bar || null;
@@ -87,7 +86,7 @@
     }
     return true;
   };
-  const targetPath = () => 'config/pages/' + state.name + (state.file ? '.' + state.file : '') + '.yaml';
+  const targetPath = () => 'config/pages/' + state.name + '.yaml';
 
   // ---- status and where ----
 
@@ -101,29 +100,37 @@
   // bar to the name and the actions (ADR 0093).
   function updateWhere() {
     if (!state.widgetsPage) return;
-    const c = state.template && state.template.cells[0];
+    const leaf = state.template && state.template.layout;
+    const size = previewSize();
     el('preview-where').textContent = [
-      c ? c.widget + ' · ' + c.span[0] + '×' + c.span[1] : 'no widget yet',
+      leaf && leaf.widget ? leaf.widget + ' · ' + size[0] + '×' + size[1] + ' px' : 'no widget yet',
       state.display + ' display',
     ].join(' · ');
+    renderPreviewSizeInputs();
   }
 
-  // updateFile names the open file behind the page name: nothing for the page
-  // file, the label for a variant (ADR 0110).
-  function updateFile() {
-    const label = el('file-label');
-    if (label) label.textContent = state.file;
+  // previewSize is the pixel size of the Playground preview: the chosen size,
+  // else the full display canvas.
+  function previewSize() {
+    if (state.size && state.size[0] > 0 && state.size[1] > 0) return state.size.slice();
+    return [Math.max(1, state.width), Math.max(1, state.height)];
   }
 
-  // orphaned reports whether the open variant has no page file any more; the
-  // editor names it and the pages list offers to assign it (ADR 0110).
-  function orphaned() {
-    return !!state.orphan;
+  // renderPreviewSizeInputs keeps the Playground size fields in step with the
+  // selected display type and the current preview canvas (issue #938).
+  function renderPreviewSizeInputs() {
+    if (!state.widgetsPage) return;
+    const w = el('preview-width'), h = el('preview-height');
+    if (!w || !h) return;
+    const size = previewSize();
+    w.max = String(Math.max(1, state.width));
+    h.max = String(Math.max(1, state.height));
+    w.value = String(size[0]);
+    h.value = String(size[1]);
   }
 
   function updateSave() {
-    const content = rowsPage() ? textCellsValid()
-      : !!state.template && (!state.widgetsPage || state.template.cells.length > 0);
+    const content = rowsPage() ? textCellsValid() : !!state.template && !!state.template.layout;
     const hasCell = !!state.template && !state.readOnly && content;
     const save = el('save');
     if (save) save.disabled = !hasCell;
@@ -131,8 +138,8 @@
     if (del) del.hidden = state.widgetsPage || !state.hash;
     const rename = el('rename');
     if (rename) rename.hidden = state.widgetsPage || !state.rename;
-    // Copy page… writes the saved page file and its variants under a new name;
-    // a new page, a variant and a broken file have none (ADR 0185).
+    // Copy page… writes the saved page file under a new name; a new page and a
+    // broken file have none (ADR 0185).
     const copyButton = el('copy');
     if (copyButton) copyButton.hidden = state.widgetsPage || !state.copy || state.readOnly;
   }
@@ -151,9 +158,12 @@
       updateWhere();
     }
     updateSave();
+    updateUndoButtons();
     renderBoard();
-    // An edit in the inspector keeps its elements, and so its focus.
-    if (origin !== 'inspector') renderInspector();
+    // An edit in a card keeps its elements, and so its focus.
+    if (origin !== 'inspector') renderWidgetInspector();
+    if (origin !== 'layout') renderLayoutCard();
+    else updateTreeSizing();
     schedulePreview();
   }
 
@@ -162,25 +172,24 @@
   function blank() {
     if (rowsPage()) {
       return {
-        title: state.file ? '' : state.name,
+        title: state.name,
         kind: 'text',
         overflow: 'strip',
         cells: [{ at: [0, 0], span: [Math.max(1, state.width), 1], text: 'Text' }],
         style: {},
       };
     }
-    const grid = text() ? [state.width, state.height] : state.grid.slice();
-    return { title: state.file ? '' : state.name, kind: state.kind, grid: grid, style: {}, cells: [] };
+    return { title: state.name, kind: 'image', style: {}, layout: { widget: 'paperboy/blank', args: {} } };
   }
 
   // normalize keeps the model in the shape serialize writes back: two-element
-  // coordinates, args, styles and the variants map present.
+  // coordinates, args and styles present. Text pages use cells; image pages use
+  // the split tree of ADR 0261, 0262.
   function normalize(t) {
     if (rowsPage()) {
       t.kind = 'text';
-      t.grid = [state.width, state.height];
+      delete t.grid;
       t.style = t.style || {};
-      t.variants = t.variants || {};
       t.overflow = t.overflow || 'strip';
       t.cells = (t.cells || []).map((c) => {
         const at = Array.isArray(c.at) && c.at.length === 2 ? [Math.round(Number(c.at[0])) || 0, Math.round(Number(c.at[1])) || 0] : [0, 0];
@@ -202,18 +211,78 @@
       });
       return t;
     }
-    t.kind = t.kind || state.kind;
-    t.grid = Array.isArray(t.grid) && t.grid.length === 2 ? [t.grid[0], t.grid[1]] : state.grid.slice();
+    t.kind = 'image';
+    delete t.grid;
+    delete t.cells;
     t.style = t.style || {};
-    t.variants = t.variants || {};
     if (t.status_bar !== false) delete t.status_bar;
-    t.cells = (t.cells || []).map((c) => ({
-      at: [c.at[0], c.at[1]],
-      span: Array.isArray(c.span) && c.span.length === 2 ? [c.span[0], c.span[1]] : [1, 1],
-      widget: c.widget,
-      args: c.args || {},
-    }));
+    t.layout = normalizeLayout(t.layout || { widget: 'paperboy/blank', args: {} });
     return t;
+  }
+
+  // normalizeLayout keeps one node of the n-ary split tree in editor shape. A
+  // leaf has widget, args, weight, size and aspect; a split has row or column,
+  // weight, size, aspect and children (ADR 0261, 0262). Weight is stored in
+  // hundredths; size is in base pixels; aspect is width / height.
+  function weightValue(value) {
+    const n = Math.round(Number(value) * 100);
+    return Number.isFinite(n) && n >= 1 ? n : 100;
+  }
+
+  function weightText(value) {
+    const n = Math.max(1, Math.round(Number(value) || 100));
+    if (n % 100 === 0) return String(n / 100);
+    return (n / 100).toFixed(2).replace(/0$/, '');
+  }
+
+  function positiveNumber(value, max) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 && n <= max ? n : null;
+  }
+
+  function isFixedNode(node) {
+    return !!node && (typeof node.size === 'number' || typeof node.aspect === 'number');
+  }
+
+  function normalizeLayout(n) {
+    const weight = weightValue(n && n.weight !== undefined ? n.weight : 1);
+    const size = positiveNumber(n && n.size, 1000000);
+    const aspect = size === null ? positiveNumber(n && n.aspect, 1000) : null;
+    if (!n || typeof n !== 'object') return { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
+    if (typeof n.widget === 'string' && n.widget) {
+      return { widget: n.widget, args: plainObject(n.args) ? n.args : {}, weight, size, aspect };
+    }
+    if (n.split === 'row' || n.split === 'column') {
+      let children = Array.isArray(n.children) ? n.children.map(normalizeLayout) : [];
+      if (!children.length) children = [
+        { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null },
+        { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null },
+      ];
+      if (children.length === 1) children.push({ widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null });
+      return { split: n.split, weight, size, aspect, children };
+    }
+    return { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
+  }
+
+  function effectiveWeight(node) {
+    const n = Math.round(Number(node && node.weight));
+    return Number.isFinite(n) && n >= 1 ? n : 100;
+  }
+
+  function textScale() {
+    const scale = Number(state.textScale);
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
+
+  function numberText(value, places) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    return String(Number(n.toFixed(places === undefined ? 2 : places)));
+  }
+
+  function plainObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
   }
 
   // statusBarPixels is the status bar height on the preview: its base height
@@ -223,20 +292,6 @@
     const h = state.statusBar;
     if (!h || (state.template && state.template.status_bar === false)) return 0;
     return Math.max(1, Math.min(state.height - 1, Math.round(h.height * state.textScale)));
-  }
-
-  // mapSpan turns a span of the 6×8 reference grid into the page grid, so a
-  // widget that asks for half the width keeps half the width on 8×6 or 10×6
-  // as well (ADR 0128). It rounds and clamps to the grid.
-  function mapSpan(span, grid) {
-    const axis = (cells, want, of) => Math.max(1, Math.min(want, Math.round(cells * want / of)));
-    return [axis(span[0], grid[0], 6), axis(span[1], grid[1], 8)];
-  }
-
-  // cellGrid is the grid the cells are placed on: the open file's, or the
-  // display type's on the widgets page.
-  function cellGrid() {
-    return state.template && state.template.grid ? state.template.grid : state.grid;
   }
 
   function num(value) {
@@ -249,9 +304,30 @@
     return style && style.divider === true ? { divider: true } : {};
   }
 
+  // serializeLayout writes one node of the split tree without editor fields.
+  function serializeLayout(n, isRoot) {
+    if (n && typeof n.widget === 'string' && n.widget) {
+      const leaf = { widget: n.widget };
+      if (!isRoot) {
+        if (typeof n.size === 'number') leaf.size = n.size;
+        else if (typeof n.aspect === 'number') leaf.aspect = n.aspect;
+        else if (effectiveWeight(n) !== 100) leaf.weight = Number(weightText(n.weight));
+      }
+      if (n.args && Object.keys(n.args).length) leaf.args = n.args;
+      return leaf;
+    }
+    const split = { split: n && n.split === 'column' ? 'column' : 'row' };
+    if (!isRoot && n) {
+      if (typeof n.size === 'number') split.size = n.size;
+      else if (typeof n.aspect === 'number') split.aspect = n.aspect;
+      else if (effectiveWeight(n) !== 100) split.weight = Number(weightText(n.weight));
+    }
+    split.children = (n && Array.isArray(n.children) ? n.children : []).map((child) => serializeLayout(child, false));
+    return split;
+  }
+
   // serialize builds the body of PUT /api/pages: only the fields the API
-  // knows, with the defaults Page.Encode leaves out. The page file carries the
-  // title and the variants map; a variant carries neither (ADR 0110).
+  // knows, with the defaults Page.Encode leaves out.
   function serialize() {
     const t = state.template;
     const out = rowsPage()
@@ -272,26 +348,17 @@
         if (c.args && Object.keys(c.args).length) cell.args = c.args;
         return cell;
       }) }
-      : { kind: t.kind, grid: [t.grid[0], t.grid[1]], style: styleOut(t.style || {}), cells: [] };
-    if (!state.file) {
-      out.title = t.title || '';
-      if (t.variants && Object.keys(t.variants).length) out.variants = t.variants;
-    }
+      : { kind: 'image', style: styleOut(t.style || {}), layout: serializeLayout(t.layout, true) };
+    out.title = t.title || '';
     if (rowsPage()) return out;
     if (t.status_bar === false) out.status_bar = false;
-    out.cells = t.cells.map((c) => ({
-      at: [c.at[0], c.at[1]], span: [c.span[0], c.span[1]], widget: c.widget, args: c.args || {},
-    }));
     return out;
   }
 
-  // previewBody builds the body of POST /api/preview. Unlike serialize it also
-  // carries the inherited title of a variant (ADR 0110). The status bar comes from
+  // previewBody builds the body of POST /api/preview. The status bar comes from
   // the display type; the page editor only shows it.
   function previewBody() {
-    const template = serialize();
-    if (state.file) template.title = state.pageTitle || '';
-    return template;
+    return serialize();
   }
 
   function widgetInfo(plugin, widget) {
@@ -419,6 +486,67 @@
     window.addEventListener('pointercancel', cancel);
   }
 
+  // startWidgetDrag drags an image widget from the palette onto a pane. It
+  // uses pointer events, so touch drives the same edge split as a mouse; a
+  // touch drag starts on the thumbnail.
+  function startWidgetDrag(e, button, plugin, widget, id) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.pointerType === 'touch' && !(e.target.closest && e.target.closest('.thumb'))) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+    let active = false;
+    let ghost = null;
+    let finished = false;
+    const move = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!active && Math.abs(dx) + Math.abs(dy) < 4) return;
+      if (!active) {
+        active = true;
+        state.placing = null;
+        button.classList.add('dragging');
+        ghost = document.createElement('div');
+        ghost.className = 'palette-ghost';
+        ghost.textContent = id;
+        document.body.appendChild(ghost);
+      }
+      if (ev.cancelable) ev.preventDefault();
+      ghost.style.left = (ev.clientX + 12) + 'px';
+      ghost.style.top = (ev.clientY + 12) + 'px';
+      const drop = dropTargetOnBoard(ev);
+      state.dropTarget = drop;
+      if (drop) showImageDropMarker(drop);
+      else clearDropMarker();
+    };
+    const finish = (ev, dropIt) => {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      button.classList.remove('dragging');
+      if (ghost) ghost.remove();
+      const drop = dropIt ? dropTargetOnBoard(ev) : null;
+      clearDropMarker();
+      state.dropTarget = null;
+      if (button.hasPointerCapture && button.hasPointerCapture(pointerId)) {
+        try { button.releasePointerCapture(pointerId); } catch (err) { /* already gone */ }
+      }
+      if (!active) return;
+      suppressPaletteClick = true;
+      setTimeout(() => { suppressPaletteClick = false; }, 0);
+      if (drop) insertWidgetAt(drop, plugin, widget);
+      else renderPalette();
+    };
+    const up = (ev) => finish(ev, true);
+    const cancel = (ev) => finish(ev, false);
+    try { button.setPointerCapture && button.setPointerCapture(pointerId); } catch (err) { /* no capture */ }
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  }
+
   // pickTextValue and pickTextLiteral toggle click-then-place mode.
   function pickTextValue(plugin, name) {
     if (!state.template) return;
@@ -468,28 +596,6 @@
     renderPalette();
   }
 
-  // showDropMarker draws the rectangle a palette drop would create.
-  function showDropMarker(x, y, w, h, invalid) {
-    const board = el('board');
-    if (!board || !state.template) return;
-    clearDropMarker();
-    const width = Math.max(1, Math.min(w, state.width));
-    const height = Math.max(1, Math.min(h, state.height));
-    const col = Math.max(0, Math.min(state.width - width, x));
-    const row = Math.max(0, Math.min(state.height - height, y));
-    const marker = document.createElement('div');
-    marker.className = 'drop-marker' + (invalid ? ' invalid' : '');
-    marker.style.gridArea = (row + 1) + ' / ' + (col + 1) + ' / span ' + height + ' / span ' + width;
-    boardGrid().appendChild(marker);
-  }
-
-  function clearDropMarker() {
-    const board = el('board');
-    if (!board) return;
-    for (const node of board.querySelectorAll('.drop-marker')) node.remove();
-    for (const slot of board.querySelectorAll('.slot.drop')) slot.classList.remove('drop');
-  }
-
   // cellAtPointer maps the pointer to a slot only while it is over the board;
   // a drop outside the board cancels.
   function cellAtPointer(e) {
@@ -508,133 +614,368 @@
       y < c.at[1] + c.span[1] && c.at[1] < y + h);
   }
 
+  // ---- layout tree and undo ----
+
+  function cloneNode(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  // nodeAt follows child indices from the layout root.
+  function nodeAt(path, root) {
+    let node = root !== undefined ? root : (state.template && state.template.layout);
+    if (!Array.isArray(path) || !node) return null;
+    for (const step of path) {
+      if (!node || !Array.isArray(node.children)) return null;
+      node = node.children[step];
+    }
+    return node || null;
+  }
+
+  // replaceNodeAt writes one node at its path; the root replaces layout.
+  function replaceNodeAt(path, replacement) {
+    if (!state.template) return;
+    if (!path || path.length === 0) {
+      state.template.layout = replacement;
+      return;
+    }
+    const parent = nodeAt(path.slice(0, -1));
+    if (parent && Array.isArray(parent.children)) parent.children[path[path.length - 1]] = replacement;
+  }
+
+  function selectedNode() {
+    return nodeAt(state.selectedPath);
+  }
+
+  function selectedLeafNode() {
+    const n = selectedNode();
+    return n && typeof n.widget === 'string' ? n : null;
+  }
+
+  function samePath(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+
+  // firstLeafPath finds the first widget leaf below a node, in drawing order.
+  function firstLeafPath(node, base) {
+    if (!node) return null;
+    if (typeof node.widget === 'string') return base.slice();
+    for (let i = 0; i < (node.children || []).length; i++) {
+      const found = firstLeafPath(node.children[i], base.concat(i));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  // distribute divides total pixels among weights with cumulative rounding.
+  function distributeJS(total, weights) {
+    const out = weights.map(() => 0);
+    let sum = 0;
+    for (const w of weights) sum += w;
+    if (!weights.length || sum <= 0 || total <= 0) return out;
+    let cum = 0, used = 0;
+    for (let i = 0; i < weights.length; i++) {
+      cum += weights[i];
+      let boundary = total;
+      if (i < weights.length - 1) boundary = Math.round(total * cum / sum);
+      let size = boundary - used;
+      if (size < 0) size = 0;
+      out[i] = size;
+      used += size;
+    }
+    return out;
+  }
+
+  // childRectsJS mirrors childRects in server/internal/page/compose.go.
+  function childRectsJS(node, rect) {
+    const children = (node && Array.isArray(node.children)) ? node.children : [];
+    if (!children.length) return [];
+    const row = !node || node.split !== 'column';
+    const main = row ? rect.w : rect.h;
+    const cross = row ? rect.h : rect.w;
+    const scale = textScale();
+    const fixed = [];
+    const fixedSizes = [];
+    const flexIdx = [];
+    const flexWeights = [];
+    let fixedSum = 0;
+    children.forEach((child, i) => {
+      let px = 0;
+      if (typeof child.size === 'number') {
+        px = Math.max(1, Math.round(child.size * scale));
+      } else if (typeof child.aspect === 'number' && child.aspect > 0) {
+        px = row
+          ? Math.max(1, Math.round(cross * child.aspect))
+          : Math.max(1, Math.round(cross / child.aspect));
+      }
+      if (px > 0) {
+        fixed[i] = true;
+        fixedSizes[i] = px;
+        fixedSum += px;
+      } else {
+        fixed[i] = false;
+        fixedSizes[i] = 0;
+        flexIdx.push(i);
+        flexWeights.push(effectiveWeight(child));
+      }
+    });
+    const sizes = children.map(() => 0);
+    if (fixedSum > main) {
+      const idx = [], weights = [];
+      children.forEach((_, i) => { if (fixed[i]) { idx.push(i); weights.push(fixedSizes[i]); } });
+      distributeJS(main, weights).forEach((size, k) => { sizes[idx[k]] = size; });
+    } else if (flexIdx.length) {
+      const remaining = Math.max(main - fixedSum, 0);
+      children.forEach((_, i) => { if (fixed[i]) sizes[i] = fixedSizes[i]; });
+      distributeJS(remaining, flexWeights).forEach((size, k) => { sizes[flexIdx[k]] = size; });
+    } else {
+      children.forEach((_, i) => { sizes[i] = fixedSizes[i]; });
+    }
+    const out = [];
+    let start = row ? rect.x : rect.y;
+    for (let i = 0; i < children.length; i++) {
+      const end = start + sizes[i];
+      if (row) out.push({ x: start, y: rect.y, w: end - start, h: rect.h });
+      else out.push({ x: rect.x, y: start, w: rect.w, h: end - start });
+      start = end;
+    }
+    return out;
+  }
+
+  // layoutGeometry flattens the layout into leaves and splits in display
+  // pixels. The editor previews the status bar above the page (ADR 0168).
+  function layoutGeometry() {
+    const empty = { area: { x: 0, y: 0, w: state.width, h: state.height }, leaves: [], splits: [] };
+    if (!state.template || !state.template.layout) return empty;
+    if (state.widgetsPage) {
+      const size = previewSize();
+      const rect = { x: 0, y: 0, w: size[0], h: size[1] };
+      return { area: rect, leaves: [{ node: state.template.layout, path: [], rect: rect }], splits: [] };
+    }
+    const bar = statusBarPixels();
+    let top = bar, h = state.height - bar;
+    if (h < 1) { top = 0; h = state.height; }
+    const area = { x: 0, y: top, w: state.width, h: h };
+    const leaves = [];
+    const splits = [];
+    const walk = (node, path, rect) => {
+      if (!node) return;
+      if (typeof node.widget === 'string') {
+        leaves.push({ node: node, path: path, rect: rect });
+        return;
+      }
+      const rects = childRectsJS(node, rect);
+      splits.push({ node: node, path: path, rect: rect, rects: rects });
+      (node.children || []).forEach((child, i) => walk(child, path.concat(i), rects[i]));
+    };
+    walk(state.template.layout, [], area);
+    return { area: area, leaves: leaves, splits: splits };
+  }
+
+  function leafPixelRect(path) {
+    const leaf = layoutGeometry().leaves.find((l) => samePath(l.path, path));
+    return leaf ? leaf.rect : null;
+  }
+
+  function splitPixel(path) {
+    return layoutGeometry().splits.find((sp) => samePath(sp.path, path)) || null;
+  }
+
+  function pluginOfPath(path) {
+    const n = nodeAt(path);
+    return n && typeof n.widget === 'string' ? n.widget.split('/')[0] : '';
+  }
+
+  // ---- undo and redo ----
+
+  function layoutSnapshot() {
+    if (!state.template || rowsPage() || state.widgetsPage) return null;
+    return JSON.stringify({
+      template: state.template,
+      selectedPath: state.selectedPath,
+      selected: state.selected,
+    });
+  }
+
+  function updateUndoButtons() {
+    for (const [id, stack] of [['undo', state.undoStack], ['redo', state.redoStack]]) {
+      const b = el(id);
+      if (b) b.disabled = !stack || !stack.length;
+    }
+  }
+
+  function pushUndoSnapshot(snap) {
+    if (!snap) return false;
+    state.undoStack.push(snap);
+    if (state.undoStack.length > 100) state.undoStack.shift();
+    state.redoStack.length = 0;
+    updateUndoButtons();
+    return true;
+  }
+
+  function pushUndo() {
+    return pushUndoSnapshot(layoutSnapshot());
+  }
+
+  function restoreUndo(snap) {
+    const doc = JSON.parse(snap);
+    state.template = normalize(doc.template);
+    state.selectedPath = Array.isArray(doc.selectedPath) ? doc.selectedPath : null;
+    if (typeof doc.selected === 'number') state.selected = doc.selected;
+    if (state.selectedPath && !nodeAt(state.selectedPath)) {
+      state.selectedPath = firstLeafPath(state.template.layout, []);
+    }
+    state.dirty = true;
+    state.revision++;
+    setStatus('unsaved changes', '');
+    renderAll();
+  }
+
+  function undo() {
+    if (!state.undoStack.length) return;
+    const current = layoutSnapshot();
+    if (current) state.redoStack.push(current);
+    restoreUndo(state.undoStack.pop());
+    updateUndoButtons();
+  }
+
+  function redo() {
+    if (!state.redoStack.length) return;
+    const current = layoutSnapshot();
+    if (current) state.undoStack.push(current);
+    restoreUndo(state.redoStack.pop());
+    updateUndoButtons();
+  }
+
+  // selectPath selects a leaf or split in the image layout tree without
+  // rebuilding the board, so a drag keeps its element and pointer capture.
+  function selectPath(path) {
+    state.selectedPath = path;
+    const node = nodeAt(path);
+    const board = el('board');
+    if (board) {
+      for (const cell of board.querySelectorAll('.cell.pane')) {
+        cell.classList.toggle('selected', samePath(JSON.parse(cell.dataset.path || 'null'), path));
+      }
+      for (const div of board.querySelectorAll('.divider')) {
+        div.classList.toggle('selected', samePath(JSON.parse(div.dataset.path || 'null'), path));
+      }
+    }
+    updateSplitSelection();
+    renderInspector();
+    if (node && typeof node.widget === 'string') followSelectionPath(path);
+  }
+
+  // updateSplitSelection outlines the whole area of the selected split, so a
+  // row or column is visible as a container and not only as one blue line.
+  function updateSplitSelection() {
+    const grid = document.getElementById('board-grid');
+    if (!grid) return;
+    let marker = grid.querySelector('.split-selection');
+    const node = selectedNode();
+    const sp = node && node.split ? splitPixel(state.selectedPath) : null;
+    if (!sp) {
+      if (marker) marker.remove();
+      return;
+    }
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.className = 'split-selection';
+      grid.prepend(marker);
+    }
+    const area = layoutGeometry().area;
+    marker.style.left = ((sp.rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
+    marker.style.top = ((sp.rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
+    marker.style.width = (sp.rect.w / Math.max(1, area.w) * 100) + '%';
+    marker.style.height = (sp.rect.h / Math.max(1, area.h) * 100) + '%';
+  }
+
+  function followSelectionPath(path) {
+    const plugin = pluginOfPath(path);
+    if (!plugin || plugin === state.openPlugin || !knownPlugin(plugin)) return;
+    setOpenPlugin(plugin);
+    renderPalette();
+  }
+
+  function clearSelection() {
+    if (rowsPage()) {
+      select(-1);
+      return;
+    }
+    state.selectedPath = null;
+    state.selected = -1;
+    const board = el('board');
+    if (board) {
+      for (const node of board.querySelectorAll('.selected')) node.classList.remove('selected');
+    }
+    updateSplitSelection();
+    renderInspector();
+  }
+
+  function firstLeaf() {
+    return firstLeafPath(state.template && state.template.layout, []);
+  }
+
+  function selectFirstLeaf() {
+    if (rowsPage()) {
+      selectFirstCell();
+      return;
+    }
+    state.selectedPath = firstLeaf();
+  }
+
+  // showDragTip shows the ratio shares beside the pointer while a divider is
+  // dragged or focused with the arrow keys (ADR 0261).
+  function showDragTip(e, text) {
+    let tip = el('drag-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'drag-tip';
+      tip.className = 'drag-tip';
+      document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    tip.hidden = false;
+    if (e) {
+      tip.style.left = (e.clientX + 12) + 'px';
+      tip.style.top = (e.clientY + 12) + 'px';
+    }
+  }
+
+  function hideDragTip() {
+    const tip = el('drag-tip');
+    if (tip) tip.hidden = true;
+  }
+
   // ---- page settings ----
 
   function renderSettings() {
     if (state.widgetsPage) return;
     const t = state.template;
     const off = !t || state.readOnly;
-    for (const id of ['title', 'divider']) el(id).disabled = off;
+    const hist = el('history-actions');
+    if (hist) hist.hidden = text();
+    for (const id of ['title', 'divider']) {
+      if (el(id)) el(id).disabled = off;
+    }
     if (el('overflow')) el('overflow').disabled = off;
-    el('title').disabled = off;
-    // A variant inherits the title and cannot change it (ADR 0110).
-    el('title').readOnly = state.file !== '';
-    el('title').title = state.file ? 'The page file owns the title: pages/' + state.name + '.yaml' : '';
-    el('cols').disabled = off || text();
-    el('rows').disabled = off || text();
-    renderGridLock(off);
     if (!t) {
-      for (const id of ['title', 'cols', 'rows']) el(id).value = '';
-      el('divider').checked = false;
-      if (el('status-bar-note')) el('status-bar-note').textContent = '';
+      if (el('title')) el('title').value = '';
+      if (el('divider')) el('divider').checked = false;
       if (el('show-status-bar')) el('show-status-bar').disabled = true;
       return;
     }
-    if (state.gridLock && !state.gridRatio) state.gridRatio = t.grid.slice();
     const s = t.style || {};
-    el('title').value = t.title || state.pageTitle || '';
-    el('cols').value = rowsPage() ? state.width : t.grid[0];
-    el('rows').value = rowsPage() ? state.height : t.grid[1];
-    el('divider').checked = s.divider === true;
-    el('divider').disabled = off;
+    if (el('title')) el('title').value = t.title || '';
+    if (el('divider')) {
+      el('divider').checked = s.divider === true;
+      el('divider').disabled = off;
+    }
     if (el('overflow')) el('overflow').value = t.overflow || 'strip';
     const hasBar = !text() && !!state.statusBar;
     if (el('show-status-bar')) {
       el('show-status-bar').checked = t.status_bar !== false;
       el('show-status-bar').disabled = off || text() || !hasBar;
     }
-    if (el('status-bar-note')) {
-      const link = '<a href="/ui/display-types/' + encodeURIComponent(state.display) + '">' + state.display + '</a>';
-      el('status-bar-note').innerHTML = text()
-        ? ''
-        : state.statusBar
-          ? 'Status bar: ' + link + '.'
-          : 'No status bar.';
-    }
-  }
-
-  function clampCells(n) {
-    return Math.max(1, Math.min(80, Math.round(n)));
-  }
-
-  // gridFromInputs reads both fields. While the lock is on, the axis the
-  // operator did not change follows the ratio the lock was switched on with,
-  // rounded up: 6 × 8 gives 3 × 4, and 2 × 3 as well (ADR 0128). The ratio is
-  // the base, not the rounded result, so repeated changes do not drift.
-  function gridFromInputs(t, source) {
-    const cols = clampCells(Number(el('cols').value) || t.grid[0]);
-    const rows = clampCells(Number(el('rows').value) || t.grid[1]);
-    const r = state.gridLock ? state.gridRatio : null;
-    if (!r || !(r[0] > 0 && r[1] > 0)) return [cols, rows];
-    if (source === 'rows') return [clampCells(Math.ceil(rows * r[0] / r[1])), rows];
-    return [cols, clampCells(Math.ceil(cols * r[1] / r[0]))];
-  }
-
-  // cellSizeText names the pixels of one cell and how far they are from
-  // square, because a lock cannot make every density square.
-  // cellSizeText names the grid and the size of one cell in pixels, for the
-  // note under the board.
-  function cellSizeText(t) {
-    if (!t || text() || !(state.width > 0 && state.height > 0)) return '';
-    const cols = Number(el('cols').value) || t.grid[0];
-    const rows = Number(el('rows').value) || t.grid[1];
-    if (!(cols > 0 && rows > 0)) return '';
-    const w = state.width / cols;
-    const h = Math.max(1, state.height - statusBarPixels()) / rows;
-    const dev = Math.round(Math.abs(w / h - 1) * 100);
-    const shape = dev <= 1 ? ', square' : ', ' + dev + ' % ' + (w > h ? 'wider than tall' : 'taller than wide');
-    return cols + ' × ' + rows + ' cells, ' + Math.round(w) + ' × ' + Math.round(h) + ' px on ' + state.display + shape;
-  }
-
-  function renderGridLock(off) {
-    const b = el('grid-lock');
-    if (!b) return;
-    const t = state.template;
-    b.hidden = rowsPage() || text() || !t;
-    b.disabled = off === undefined ? !t || state.readOnly : off;
-    b.setAttribute('aria-pressed', state.gridLock ? 'true' : 'false');
-    const ratio = state.gridRatio ? state.gridRatio[0] + ' × ' + state.gridRatio[1] : '';
-    b.title = state.gridLock
-      ? 'The grid keeps ' + ratio + ' when one axis changes; click to release'
-      : 'Keep the grid ratio when one axis changes';
-  }
-
-  // setGridLock remembers the lock and the ratio it holds. The lock changes
-  // nothing by itself: like the chain of an image editor it applies to the next
-  // change of an axis, so a page keeps its grid and the ratio does not drift.
-  function setGridLock(on) {
-    state.gridLock = !!on;
-    state.gridRatio = state.gridLock && state.template ? state.template.grid.slice() : null;
-    try {
-      localStorage.setItem('paperboy.editor.gridlock', state.gridLock ? '1' : '0');
-    } catch (e) {
-      // storage may be off; the choice then lasts for this visit
-    }
-    renderGridLock();
-    renderSettings();
-  }
-
-  function applyGrid(source) {
-    const t = state.template;
-    if (!t || text()) return;
-    const [cols, rows] = gridFromInputs(t, source);
-    for (const c of t.cells) {
-      if (c.at[0] + c.span[0] > cols || c.at[1] + c.span[1] > rows) {
-        setStatus('a widget leaves the ' + cols + '×' + rows + ' grid; move or delete it first', 'error');
-        el('cols').value = t.grid[0];
-        el('rows').value = t.grid[1];
-        renderSettings();
-        return false;
-      }
-    }
-    el('cols').value = cols;
-    el('rows').value = rows;
-    if (cols !== t.grid[0] || rows !== t.grid[1]) {
-      t.grid = [cols, rows];
-      changed();
-    }
-    renderSettings();
-    return true;
   }
 
   // ---- palette ----
@@ -795,11 +1136,15 @@
     return state.plugins.some((p) => p.name === name && pluginHasImageWidget(p));
   }
 
-  // pluginOfCell names the plugin of a placed cell, or ''.
+  // pluginOfCell names the plugin of a placed text box, or ''.
   function pluginOfCell(i) {
     const cells = state.template && state.template.cells;
     const cell = cells && typeof i === 'number' && i >= 0 ? cells[i] : null;
     return cell && typeof cell.widget === 'string' ? cell.widget.split('/')[0] : '';
+  }
+
+  function pluginOfSelected() {
+    return pluginOfPath(state.selectedPath);
   }
 
   // setOpenPlugin makes one plugin group the open one and remembers the choice
@@ -816,21 +1161,26 @@
     renderPalette();
   }
 
-  // fitsSelectedCell says whether a widget fits the selected cell: 0 fits, 1
-  // unknown, 2 does not fit. Without a selected cell nothing is known, and on
-  // the widgets page a pick replaces the cell, so no widget is a misfit there.
+  // fitsSelectedCell says whether a widget fits the selected pane: 0 fits, 1
+  // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
+  // Playground pick replaces its widget, so no widget is a misfit there.
   function fitsSelectedCell(widget) {
     if (state.widgetsPage) return 1;
-    const cells = state.template && state.template.cells;
-    const cell = cells && typeof state.selected === 'number' ? cells[state.selected] : null;
-    if (!cell || !cell.span) return 1;
-    const grid = cellGrid();
-    const sizes = widget.sizes && widget.sizes.length ? widget.sizes : [{ columns: 2, rows: 2 }];
-    const fits = sizes.some((size) => {
-      const span = mapSpan([size.columns, size.rows], grid);
-      return span[0] <= cell.span[0] && span[1] <= cell.span[1];
-    });
-    return fits ? 0 : 2;
+    const leaf = selectedLeafNode();
+    if (!leaf) return 1;
+    const rect = leafPixelRect(state.selectedPath);
+    if (!rect) return 1;
+    const minW = Number(widget && widget.min_width) || 0;
+    const minH = Number(widget && widget.min_height) || 0;
+    if ((minW && rect.w < minW) || (minH && rect.h < minH)) return 2;
+    return 0;
+  }
+
+  function selectedPaneLabel() {
+    const leaf = selectedLeafNode();
+    if (!leaf) return '';
+    const rect = leafPixelRect(state.selectedPath);
+    return leaf.widget + (rect ? ' in ' + rect.w + ' × ' + rect.h + ' px' : '');
   }
 
   // Thumbnails load when the entry scrolls into view, so a folded or long
@@ -857,8 +1207,11 @@
     img.className = 'thumb';
     img.loading = 'lazy';
     img.alt = '';
+    img.draggable = false;
+    const w = Math.max(1, Math.round(state.width / 2));
+    const h = Math.max(1, Math.round(state.height / 2));
     const src = '/api/widget/' + encodeURIComponent(plugin) + '/' + encodeURIComponent(widget) +
-      '?' + new URLSearchParams({ display: state.display, grid: cellGrid().join('x') }).toString();
+      '?' + new URLSearchParams({ display: state.display, width: String(w), height: String(h) }).toString();
     if (thumbObserver) {
       img.dataset.src = src;
       thumbObserver.observe(img);
@@ -889,10 +1242,10 @@
       note.textContent = widget.title;
       label.appendChild(note);
     }
-    if (widget.sizes && widget.sizes.length) {
+    if (widget.min_width || widget.min_height) {
       const note = document.createElement('span');
       note.className = 'note';
-      note.textContent = widget.sizes.map((size) => mapSpan([size.columns, size.rows], cellGrid()).join('×')).join(', ');
+      note.textContent = 'min ' + (widget.min_width || 0) + '×' + (widget.min_height || 0) + ' px';
       label.appendChild(note);
     }
     b.appendChild(label);
@@ -914,9 +1267,8 @@
       }
       pick(plugin, widget.widget);
     });
-    b.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', id);
-      e.dataTransfer.effectAllowed = 'copy';
+    b.addEventListener('pointerdown', (e) => {
+      startWidgetDrag(e, b, plugin, widget.widget, id);
     });
     return b;
   }
@@ -999,7 +1351,7 @@
     if (!state.openResolved) {
       state.openResolved = true;
       const remembered = storedValue(openKey);
-      const own = pluginOfCell(state.selected);
+      const own = pluginOfSelected();
       const first = (state.plugins.find(pluginHasImageWidget) || {}).name || '';
       state.openPlugin = [own, remembered].find((name) => name && knownPlugin(name)) || first;
     }
@@ -1073,21 +1425,17 @@
     renderBoard();
   }
 
-  // setWidget puts one widget into the widgets page's single cell, at the first
-  // size its plugin declares.
+  // setWidget puts one widget into the widgets page's single leaf.
   function setWidget(plugin, widget) {
-    const info = widgetInfo(plugin, widget);
-    const ref = info && info.sizes && info.sizes.length ? [info.sizes[0].columns, info.sizes[0].rows] : [2, 1];
-    const grid = state.template.grid;
-    const span = mapSpan(ref, grid);
-    state.template.cells = [{ at: [0, 0], span: span, widget: plugin + '/' + widget, args: {}, style: {} }];
+    state.template.layout = { widget: plugin + '/' + widget, args: {} };
+    state.selectedPath = [];
     setOpenPlugin(plugin);
   }
 
   function showWidget(plugin, widget) {
     if (!state.template) return;
     setWidget(plugin, widget);
-    state.selected = 0;
+    state.selected = -1;
     setStatus('');
     changed();
     renderPalette();
@@ -1095,8 +1443,8 @@
 
   // firstWidget names the first widget the palette offers for a display kind,
   // in the order the palette lists the plugins (the built-in status bar), so the
-  // widgets page and a new variant open with a preview instead of an error
-  // (ADR 0084, 0110).
+  // widgets page and a new page open with a preview instead of an error
+  // (ADR 0084).
   function firstWidget(kind) {
     for (const p of state.plugins) {
       const widgets = (p.description && p.description.widgets) || [];
@@ -1106,40 +1454,18 @@
     return null;
   }
 
-  function place(plugin, widget, x, y) {
-    const t = state.template;
-    if (!t) return;
-    const info = widgetInfo(plugin, widget);
-    const ref = info && info.sizes && info.sizes.length ? [info.sizes[0].columns, info.sizes[0].rows] : [1, 1];
-    let span = mapSpan(ref, t.grid);
-    span = [Math.max(1, Math.min(span[0], t.grid[0] - x)), Math.max(1, Math.min(span[1], t.grid[1] - y))];
-    if (overlaps(x, y, span[0], span[1], -1)) {
-      span = [1, 1];
-      if (overlaps(x, y, 1, 1, -1)) {
-        setStatus('that cell is taken', 'error');
-        return;
-      }
-    }
-    t.cells.push({ at: [x, y], span: span, widget: plugin + '/' + widget, args: {}, style: {} });
-    state.selected = t.cells.length - 1;
-    state.placing = null;
-    setOpenPlugin(plugin);
-    setStatus('');
-    changed();
-    renderPalette();
-    renderInspector();
-  }
 
-  // moveCell puts a placed box on another cell and keeps its span. A drop near
-  // an edge lands as far as the box still fits, an occupied stretch refuses it.
+  // moveCell puts a placed text box on another slot and keeps its span. A drop
+  // near an edge lands as far as the box still fits, an occupied stretch
+  // refuses it.
   function moveCell(i, x, y) {
     const t = state.template;
     const c = t && t.cells[i];
     if (!c) return;
-    const span = [Math.min(c.span[0], t.grid[0]), Math.min(c.span[1], t.grid[1])];
+    const span = [Math.min(c.span[0], state.width), Math.min(c.span[1], state.height)];
     const at = [
-      Math.max(0, Math.min(t.grid[0] - span[0], x)),
-      Math.max(0, Math.min(t.grid[1] - span[1], y)),
+      Math.max(0, Math.min(state.width - span[0], x)),
+      Math.max(0, Math.min(state.height - span[1], y)),
     ];
     if (overlaps(at[0], at[1], span[0], span[1], i)) {
       setStatus('that cell is taken', 'error');
@@ -1153,14 +1479,14 @@
     changed();
   }
 
-  // setSpan commits a new size of a placed box; it clamps to the grid and
-  // refuses a size that would cover another box.
+  // setSpan commits a new size of a placed text box; it clamps to the
+  // character grid and refuses a size that would cover another box.
   function setSpan(i, w, h) {
     const t = state.template;
     const c = t && t.cells[i];
     if (!c) return;
-    w = Math.max(1, Math.min(t.grid[0] - c.at[0], w));
-    h = Math.max(1, Math.min(t.grid[1] - c.at[1], h));
+    w = Math.max(1, Math.min(state.width - c.at[0], w));
+    h = Math.max(1, Math.min(state.height - c.at[1], h));
     if (w === c.span[0] && h === c.span[1]) return;
     if (overlaps(c.at[0], c.at[1], w, h, i)) {
       setStatus('that size overlaps another widget', 'error');
@@ -1172,28 +1498,26 @@
     changed();
   }
 
-  // boardGrid is the element the page grid lives in: the grid below the status bar
-  // on an image page, the board itself on a text page (ADR 0166).
+  // boardGrid is the element the page area lives in: below the status bar on
+  // an image page, the board itself on a text page (ADR 0166).
   function boardGrid() {
     return document.getElementById('board-grid') || el('board');
   }
 
-  // cellAt maps a pointer to the board cell under it, clamped to the grid.
+  // cellAt maps a pointer to a text page slot, clamped to the character grid.
   function cellAt(e) {
     const board = boardGrid();
     const t = state.template;
     if (!board || !t) return null;
     const r = board.getBoundingClientRect();
     if (!r.width || !r.height) return null;
-    const x = Math.floor(((e.clientX - r.left) / r.width) * t.grid[0]);
-    const y = Math.floor(((e.clientY - r.top) / r.height) * t.grid[1]);
-    return { x: Math.max(0, Math.min(t.grid[0] - 1, x)), y: Math.max(0, Math.min(t.grid[1] - 1, y)) };
+    const x = Math.floor(((e.clientX - r.left) / r.width) * state.width);
+    const y = Math.floor(((e.clientY - r.top) / r.height) * state.height);
+    return { x: Math.max(0, Math.min(state.width - 1, x)), y: Math.max(0, Math.min(state.height - 1, y)) };
   }
 
-  // selectCell marks one box without rebuilding the board, so a drag that has
-  // just started keeps its element (and its pointer capture).
-  // followSelection opens the palette group of the selected cell, so a widget
-  // can be replaced without a search.
+  // followSelection opens the palette group of the selected text cell, so a
+  // widget can be replaced without a search.
   function followSelection(i) {
     const plugin = pluginOfCell(i);
     if (!plugin || plugin === state.openPlugin || !knownPlugin(plugin)) return;
@@ -1213,8 +1537,8 @@
     followSelection(i);
   }
 
-  // paintCell moves a box on the board while the pointer drags it; the model
-  // and the preview follow on pointerup.
+  // paintCell moves a text box on the board while the pointer drags it; the
+  // model and the preview follow on pointerup.
   function paintCell(i, at, span) {
     const board = el('board');
     const node = board && board.querySelector('.cell[data-i="' + i + '"]');
@@ -1237,9 +1561,9 @@
     if (selection && selection.removeAllRanges) selection.removeAllRanges();
   }
 
-  // startDrag begins moving a box (kind "move") or resizing it (kind "resize",
-  // axis x, y or both). The grabbed point stays under the pointer, so a box
-  // does not jump when it is picked up in the middle (ADR 0085).
+  // startDrag begins moving a text box (kind "move") or resizing it (kind
+  // "resize", axis x, y or both). The grabbed point stays under the pointer
+  // (ADR 0085).
   function startDrag(e, i, kind, axis) {
     const t = state.template;
     const c = t && t.cells[i];
@@ -1279,8 +1603,8 @@
     if (!pos) return;
     if (d.kind === 'move') {
       const at = [
-        Math.max(0, Math.min(t.grid[0] - c.span[0], pos.x - d.grab[0])),
-        Math.max(0, Math.min(t.grid[1] - c.span[1], pos.y - d.grab[1])),
+        Math.max(0, Math.min(state.width - c.span[0], pos.x - d.grab[0])),
+        Math.max(0, Math.min(state.height - c.span[1], pos.y - d.grab[1])),
       ];
       if (overlaps(at[0], at[1], c.span[0], c.span[1], d.i)) return;
       if (at[0] === d.at[0] && at[1] === d.at[1]) return;
@@ -1292,8 +1616,8 @@
     let w = d.span[0], h = d.span[1];
     if (d.axis !== 'y') w = pos.x - c.at[0] + 1;
     if (d.axis !== 'x') h = pos.y - c.at[1] + 1;
-    w = Math.max(1, Math.min(t.grid[0] - c.at[0], w));
-    h = Math.max(1, Math.min(t.grid[1] - c.at[1], h));
+    w = Math.max(1, Math.min(state.width - c.at[0], w));
+    h = Math.max(1, Math.min(state.height - c.at[1], h));
     if (overlaps(c.at[0], c.at[1], w, h, d.i)) return;
     if (w === d.span[0] && h === d.span[1]) return;
     d.moved = true;
@@ -1315,23 +1639,490 @@
     else setSpan(d.i, d.span[0], d.span[1]);
   }
 
-  // boardDragOver accepts a drag over the board and marks the drop position of
-  // a text page.
-  function boardDragOver(e) {
-    e.preventDefault();
+  // ---- split layout interactions (ADR 0261) ----
+
+  function pointOnBoard(e) {
+    const grid = document.getElementById('board-grid');
+    const t = state.template;
+    if (!grid || !t) return null;
+    const r = grid.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return null;
+    const area = layoutGeometry().area;
+    return {
+      x: (e.clientX - r.left) / r.width * area.w,
+      y: area.y + (e.clientY - r.top) / r.height * area.h,
+    };
   }
 
-  // boardDrop places a widget that was dragged out of the palette.
-  function boardDrop(e) {
+  function leafAtPoint(pt) {
+    if (!pt) return null;
+    const geom = layoutGeometry();
+    return geom.leaves.find((leaf) =>
+      pt.x >= leaf.rect.x && pt.x < leaf.rect.x + leaf.rect.w &&
+      pt.y >= leaf.rect.y && pt.y < leaf.rect.y + leaf.rect.h) || null;
+  }
+
+  // dropTargetOnBoard names the leaf and the zone under the pointer: an edge
+  // splits the pane, the center replaces its widget.
+  function dropTargetOnBoard(e) {
+    const pt = pointOnBoard(e);
+    const leaf = leafAtPoint(pt);
+    if (!leaf) return null;
+    const lx = (pt.x - leaf.rect.x) / Math.max(1, leaf.rect.w);
+    const ly = (pt.y - leaf.rect.y) / Math.max(1, leaf.rect.h);
+    const distances = [
+      { zone: 'left', d: lx },
+      { zone: 'right', d: 1 - lx },
+      { zone: 'top', d: ly },
+      { zone: 'bottom', d: 1 - ly },
+    ].sort((a, b) => a.d - b.d);
+    return {
+      path: leaf.path,
+      zone: distances[0].d < 0.25 ? distances[0].zone : 'center',
+      rect: leaf.rect,
+    };
+  }
+
+  function clearDropMarker() {
+    const board = el('board');
+    if (!board) return;
+    for (const node of board.querySelectorAll('.drop-marker')) node.remove();
+    for (const slot of board.querySelectorAll('.slot.drop')) slot.classList.remove('drop');
+  }
+
+  // showDropMarker draws the rectangle a text palette drop would create.
+  function showDropMarker(x, y, w, h, invalid) {
+    const board = el('board');
+    if (!board || !state.template) return;
+    clearDropMarker();
+    const width = Math.max(1, Math.min(w, state.width));
+    const height = Math.max(1, Math.min(h, state.height));
+    const col = Math.max(0, Math.min(state.width - width, x));
+    const row = Math.max(0, Math.min(state.height - height, y));
+    const marker = document.createElement('div');
+    marker.className = 'drop-marker' + (invalid ? ' invalid' : '');
+    marker.style.gridArea = (row + 1) + ' / ' + (col + 1) + ' / span ' + height + ' / span ' + width;
+    boardGrid().appendChild(marker);
+  }
+
+  // showImageDropMarker highlights the whole pane or the target half.
+  function showImageDropMarker(drop) {
+    const grid = document.getElementById('board-grid');
+    if (!grid || !drop) return;
+    clearDropMarker();
+    const area = layoutGeometry().area;
+    let rect = drop.rect;
+    if (drop.zone === 'left' || drop.zone === 'right') {
+      const w = Math.round(rect.w / 2);
+      rect = drop.zone === 'left'
+        ? { x: rect.x, y: rect.y, w: w, h: rect.h }
+        : { x: rect.x + w, y: rect.y, w: rect.w - w, h: rect.h };
+    } else if (drop.zone === 'top' || drop.zone === 'bottom') {
+      const h = Math.round(rect.h / 2);
+      rect = drop.zone === 'top'
+        ? { x: rect.x, y: rect.y, w: rect.w, h: h }
+        : { x: rect.x, y: rect.y + h, w: rect.w, h: rect.h - h };
+    }
+    const marker = document.createElement('div');
+    marker.className = 'drop-marker pane-drop';
+    marker.style.left = ((rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
+    marker.style.top = ((rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
+    marker.style.width = (rect.w / Math.max(1, area.w) * 100) + '%';
+    marker.style.height = (rect.h / Math.max(1, area.h) * 100) + '%';
+    grid.appendChild(marker);
+  }
+
+  // withPath returns a copy of path with one more step appended.
+  function withPath(path, step) {
+    return path.concat(step);
+  }
+
+  // insertLeafAtPath replaces a leaf or inserts fresh at the chosen edge of
+  // targetPath. On a matching parent split the leaf joins that split;
+  // otherwise the target becomes a new split with two children (ADR 0261,
+  // 0262).
+  function insertLeafAtPath(targetPath, zone, fresh) {
+    const leaf = nodeAt(targetPath);
+    if (!leaf || typeof leaf.widget !== 'string') return null;
+    let newPath;
+    if (zone === 'center') {
+      leaf.widget = fresh.widget;
+      leaf.args = fresh.args || {};
+      newPath = targetPath.slice();
+    } else {
+      const row = zone === 'left' || zone === 'right';
+      const orientation = row ? 'row' : 'column';
+      const before = zone === 'left' || zone === 'top';
+      const parentPath = targetPath.slice(0, -1);
+      const parent = targetPath.length ? nodeAt(parentPath) : null;
+      const at = targetPath[targetPath.length - 1];
+      if (parent && parent.split === orientation) {
+        const pos = at + (before ? 0 : 1);
+        parent.children.splice(pos, 0, fresh);
+        newPath = parentPath.concat(pos);
+      } else {
+        const old = cloneNode(leaf);
+        old.weight = 100;
+        old.size = null;
+        old.aspect = null;
+        const fixed = typeof leaf.size === 'number' || typeof leaf.aspect === 'number';
+        const split = {
+          split: orientation,
+          weight: fixed ? 100 : effectiveWeight(leaf),
+          size: typeof leaf.size === 'number' ? leaf.size : null,
+          aspect: typeof leaf.aspect === 'number' ? leaf.aspect : null,
+          children: before ? [fresh, old] : [old, fresh],
+        };
+        replaceNodeAt(targetPath, split);
+        newPath = targetPath.concat(before ? 0 : 1);
+      }
+    }
+    return newPath;
+  }
+
+  // insertWidgetAt replaces a leaf or adds it at the chosen edge. On an edge
+  // that matches the parent split the widget joins that split; otherwise the
+  // leaf becomes a new split with two children (ADR 0261, 0262).
+  function insertWidgetAt(drop, plugin, widget) {
+    if (!state.template || !drop) return;
+    const leaf = nodeAt(drop.path);
+    if (!leaf || typeof leaf.widget !== 'string') return;
+    pushUndo();
+    const fresh = { widget: plugin + '/' + widget, args: {}, weight: 100, size: null, aspect: null };
+    const newPath = insertLeafAtPath(drop.path, drop.zone, fresh);
+    if (!newPath) return;
+    state.placing = null;
+    state.selectedPath = newPath;
+    setOpenPlugin(plugin);
+    setStatus('');
+    changed();
+    renderPalette();
+    renderInspector();
+  }
+
+  // pathOfNode finds a node object in the layout tree after a move.
+  function pathOfNode(target, node, base) {
+    node = node || (state.template && state.template.layout);
+    base = base || [];
+    if (!node) return null;
+    if (node === target) return base;
+    if (Array.isArray(node.children)) {
+      for (let i = 0; i < node.children.length; i++) {
+        const found = pathOfNode(target, node.children[i], base.concat(i));
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  // moveLeafToDrop moves an existing pane to an edge of another pane. The
+  // source pane leaves its split, collapsing a split with one child left.
+  function moveLeafToDrop(sourcePath, drop) {
+    if (!state.template || !drop || !sourcePath || sourcePath.length === 0) return false;
+    if (drop.zone === 'center' || samePath(sourcePath, drop.path)) return false;
+    const from = nodeAt(sourcePath);
+    const to = nodeAt(drop.path);
+    if (!from || !to || typeof from.widget !== 'string' || typeof to.widget !== 'string') return false;
+    const parentPath = sourcePath.slice(0, -1);
+    const parent = nodeAt(parentPath);
+    if (!parent || !parent.split || !Array.isArray(parent.children)) return false;
+    const moved = { widget: from.widget, args: cloneNode(from.args || {}), weight: 100, size: null, aspect: null };
+    pushUndo();
+    parent.children.splice(sourcePath[sourcePath.length - 1], 1);
+    if (parent.children.length === 1) {
+      const only = parent.children[0];
+      only.weight = effectiveWeight(parent);
+      only.size = typeof parent.size === 'number' ? parent.size : null;
+      only.aspect = typeof parent.aspect === 'number' ? parent.aspect : null;
+      replaceNodeAt(parentPath, only);
+    }
+    const targetPath = pathOfNode(to);
+    if (!targetPath) return false;
+    const newPath = insertLeafAtPath(targetPath, drop.zone, moved);
+    if (!newPath) return false;
+    state.selectedPath = newPath;
+    setOpenPlugin(moved.widget.split('/')[0]);
+    setStatus('');
+    changed();
+    renderPalette();
+    renderInspector();
+    return true;
+  }
+
+  // startLeafDrag selects a pane and starts a pointer drag; dropping it on
+  // another pane's center swaps the widgets, and dropping it on an edge moves
+  // it into a new split (ADR 0261, 0262).
+  function startLeafDrag(e, path) {
+    if (e.button !== 0 || !state.template) return;
+    releaseFocus();
+    selectPath(path);
+    if (state.placing) {
+      insertWidgetAt({ path: path.slice(), zone: 'center' }, state.placing.plugin, state.placing.widget);
+      e.preventDefault();
+      return;
+    }
+    state.leafDrag = { path: path.slice(), start: [e.clientX, e.clientY], target: null, moved: false };
+    window.addEventListener('pointermove', leafMove);
+    window.addEventListener('pointerup', leafEnd);
+    window.addEventListener('pointercancel', leafEnd);
+  }
+
+  function leafMove(e) {
+    const d = state.leafDrag;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 4) return;
+    d.moved = true;
+    const drop = dropTargetOnBoard(e);
+    d.target = drop && !samePath(drop.path, d.path) ? drop : null;
+    const board = el('board');
+    if (board) {
+      const source = board.querySelector('.cell.pane.selected');
+      if (source) source.classList.add('dragging');
+      if (d.target) showImageDropMarker(d.target);
+      else clearDropMarker();
+    }
+  }
+
+  function leafEnd() {
+    window.removeEventListener('pointermove', leafMove);
+    window.removeEventListener('pointerup', leafEnd);
+    window.removeEventListener('pointercancel', leafEnd);
+    const d = state.leafDrag;
+    state.leafDrag = null;
+    clearDropMarker();
+    const board = el('board');
+    if (board) {
+      const node = board.querySelector('.cell.pane.dragging');
+      if (node) node.classList.remove('dragging');
+    }
+    if (!d || !d.moved || !d.target) return;
+    const sourcePath = d.path.slice();
+    const targetPath = d.target.path.slice();
+    if (d.target.zone !== 'center') {
+      moveLeafToDrop(sourcePath, d.target);
+      return;
+    }
+    const from = nodeAt(sourcePath);
+    const to = nodeAt(targetPath);
+    if (!from || !to || from === to) return;
+    pushUndo();
+    const widget = from.widget;
+    const args = from.args || {};
+    from.widget = to.widget;
+    from.args = to.args || {};
+    to.widget = widget;
+    to.args = args;
+    state.selectedPath = targetPath;
+    setStatus('');
+    changed();
+    renderInspector();
+  }
+
+  // pairWeights returns the two weights around a split boundary.
+  function pairWeights(node, edge) {
+    const a = effectiveWeight(node.children[edge]);
+    const b = effectiveWeight(node.children[edge + 1]);
+    return [a, b];
+  }
+
+  function boundaryShares(path, edge) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return '50 % / 50 %';
+    const row = sp.node.split === 'row';
+    const a = row ? sp.rects[edge].w : sp.rects[edge].h;
+    const b = row ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
+    const total = a + b;
+    if (total <= 0) return '50 % / 50 %';
+    const pct = Math.round(a * 100 / total);
+    return pct + ' % / ' + (100 - pct) + ' %';
+  }
+
+  // pairRect is the combined rectangle of the two children around a boundary.
+  function pairRect(sp, edge) {
+    const a = sp.rects[edge], b = sp.rects[edge + 1];
+    if (sp.node.split === 'row') return { x: a.x, y: a.y, w: (b.x + b.w) - a.x, h: a.h };
+    return { x: a.x, y: a.y, w: a.w, h: (b.y + b.h) - a.y };
+  }
+
+  // setFixedPixels writes the fixed size or aspect that gives a child px pixels
+  // along the split axis.
+  function setFixedPixels(child, row, px, cross) {
+    const scale = textScale();
+    if (typeof child.size === 'number') {
+      child.size = Math.max(0.01, Math.round(px / scale * 100) / 100);
+    } else if (typeof child.aspect === 'number') {
+      const value = row ? px / Math.max(1, cross) : cross / Math.max(1, px);
+      child.aspect = Math.max(0.01, Math.round(value * 100) / 100);
+    }
+  }
+
+  // applyBoundary moves one boundary to a pixels from the start of its pair.
+  // Flexible pairs keep their total weight; fixed children keep their mode and
+  // the other children keep their size.
+  function applyBoundary(path, edge, target) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return false;
+    const node = sp.node;
+    const row = node.split === 'row';
+    const aRect = sp.rects[edge], bRect = sp.rects[edge + 1];
+    const oldPx = sp.rects.map((r) => row ? r.w : r.h);
+    const pairTotal = oldPx[edge] + oldPx[edge + 1];
+    if (pairTotal < 2) return false;
+    const aPx = Math.max(1, Math.min(pairTotal - 1, Math.round(target)));
+    const bPx = pairTotal - aPx;
+    const a = node.children[edge], b = node.children[edge + 1];
+    const fixedA = isFixedNode(a), fixedB = isFixedNode(b);
+    const cross = row ? sp.rect.h : sp.rect.w;
+    if (!fixedA && !fixedB) {
+      const [wa, wb] = pairWeights(node, edge);
+      const total = wa + wb;
+      const next = Math.max(1, Math.min(total - 1, Math.round(aPx / pairTotal * total)));
+      if (next === wa) return false;
+      a.weight = next;
+      b.weight = total - next;
+      return true;
+    }
+    if (fixedA && fixedB) {
+      const before = [a.size, a.aspect, b.size, b.aspect];
+      setFixedPixels(a, row, aPx, cross);
+      setFixedPixels(b, row, bPx, cross);
+      return before[0] !== a.size || before[1] !== a.aspect || before[2] !== b.size || before[3] !== b.aspect;
+    }
+    const flexIdx = [];
+    node.children.forEach((child, i) => { if (!isFixedNode(child)) flexIdx.push(i); });
+    if (!flexIdx.length) return false;
+    const oldFlexTotal = flexIdx.reduce((sum, i) => sum + oldPx[i], 0);
+    const fixedIndex = fixedA ? edge : edge + 1;
+    const flexEdge = fixedA ? edge + 1 : edge;
+    const newFixedPx = fixedA ? aPx : bPx;
+    const delta = newFixedPx - oldPx[fixedIndex];
+    const newTargets = flexIdx.map((i) => i === flexEdge ? oldPx[i] - delta : oldPx[i]);
+    if (newTargets.some((px) => px < 1)) return false;
+    if (fixedA) setFixedPixels(a, row, aPx, cross);
+    else setFixedPixels(b, row, bPx, cross);
+    const total = flexIdx.reduce((sum, i) => sum + oldPx[i], 0) - delta;
+    if (total <= 0) return false;
+    flexIdx.forEach((i, k) => {
+      node.children[i].weight = Math.max(1, Math.round(newTargets[k] * 100));
+    });
+    return true;
+  }
+
+  // startDividerDrag drags one split line. A flexible pair keeps its total
+  // weight; a fixed child changes its size or aspect and the fill siblings
+  // absorb the difference.
+  function startDividerDrag(e, path, edge) {
+    if (e.button !== 0 || !state.template) return;
     e.preventDefault();
-    const t = state.template;
-    if (!t) return;
-    const id = e.dataTransfer.getData('text/plain');
-    const [plugin, widget] = id.split('/');
-    if (!plugin || !widget) return;
-    const pos = cellAt(e);
-    if (!pos) return;
-    place(plugin, widget, pos.x, pos.y);
+    e.stopPropagation();
+    releaseFocus();
+    selectPath(path);
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || edge < 0 || edge >= sp.rects.length - 1) return;
+    state.dividerDrag = {
+      path: path.slice(),
+      edge: edge,
+      rect: pairRect(sp, edge),
+      axis: nodeAt(path).split,
+      start: [e.clientX, e.clientY],
+      moved: false,
+    };
+    window.addEventListener('pointermove', dividerMove);
+    window.addEventListener('pointerup', dividerEnd);
+    window.addEventListener('pointercancel', dividerEnd);
+  }
+
+  function dividerMove(e) {
+    const d = state.dividerDrag;
+    if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.start[0]) + Math.abs(e.clientY - d.start[1]) < 3) return;
+    const grid = document.getElementById('board-grid');
+    if (!grid) return;
+    const r = grid.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const area = layoutGeometry().area;
+    let frac;
+    if (d.axis === 'row') {
+      const x = (e.clientX - r.left) / r.width * area.w;
+      frac = (x - d.rect.x) / Math.max(1, d.rect.w);
+    } else {
+      const y = area.y + (e.clientY - r.top) / r.height * area.h;
+      frac = (y - d.rect.y) / Math.max(1, d.rect.h);
+    }
+    const total = d.axis === 'row' ? d.rect.w : d.rect.h;
+    const target = Math.max(1, Math.min(total - 1, Math.round(frac * total)));
+    const snap = d.moved ? null : layoutSnapshot();
+    if (!applyBoundary(d.path, d.edge, target)) return;
+    if (snap) {
+      pushUndoSnapshot(snap);
+      d.moved = true;
+    }
+    changed('pointer');
+    showDragTip(e, boundaryShares(d.path, d.edge));
+  }
+
+  function dividerEnd() {
+    window.removeEventListener('pointermove', dividerMove);
+    window.removeEventListener('pointerup', dividerEnd);
+    window.removeEventListener('pointercancel', dividerEnd);
+    const d = state.dividerDrag;
+    state.dividerDrag = null;
+    hideDragTip();
+    if (d && d.moved) {
+      // Save the final normalization and refresh the inspector.
+      renderInspector();
+    }
+  }
+
+  function setSplitType(path, value) {
+    const node = nodeAt(path);
+    if (!node || !node.split || (value !== 'row' && value !== 'column')) return;
+    if (node.split === value) return;
+    pushUndo();
+    node.split = value;
+    changed();
+  }
+
+  function resetSplit(path, edge) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return;
+    const row = sp.node.split === 'row';
+    const total = (row ? sp.rects[edge].w + sp.rects[edge + 1].w : sp.rects[edge].h + sp.rects[edge + 1].h);
+    if (total < 2) return;
+    const snap = layoutSnapshot();
+    if (!applyBoundary(path, edge, Math.round(total / 2))) return;
+    pushUndoSnapshot(snap);
+    changed();
+    showDragTip(null, boundaryShares(path, edge));
+    setTimeout(hideDragTip, 700);
+  }
+
+  function onDividerKey(e, path, edge) {
+    const sp = splitPixel(path);
+    if (!sp || !sp.rects || !sp.rects[edge] || !sp.rects[edge + 1]) return;
+    const row = sp.node.split === 'row';
+    let delta = 0;
+    if (row) {
+      if (e.key === 'ArrowLeft') delta = -1;
+      else if (e.key === 'ArrowRight') delta = 1;
+    } else {
+      if (e.key === 'ArrowUp') delta = -1;
+      else if (e.key === 'ArrowDown') delta = 1;
+    }
+    if (!delta) return;
+    e.preventDefault();
+    selectPath(path);
+    const aPx = row ? sp.rects[edge].w : sp.rects[edge].h;
+    const bPx = row ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
+    const total = aPx + bPx;
+    const step = Math.max(1, Math.round(total * 0.01));
+    const snap = layoutSnapshot();
+    if (!applyBoundary(path, edge, aPx + delta * step)) return;
+    pushUndoSnapshot(snap);
+    changed();
+    showDragTip({ clientX: e.clientX, clientY: e.clientY }, boundaryShares(path, edge));
+    setTimeout(hideDragTip, 900);
   }
 
   // ---- board ----
@@ -1346,14 +2137,14 @@
 
   function cellsHidden() {
     const box = el('show-cells');
-    return !!box && !box.checked;
+    return !!box && box.getAttribute('aria-pressed') === 'false';
   }
 
-  // setCellsVisible drives the Cells switch and remembers the choice per
+  // setCellsVisible drives the Cells toggle and remembers the choice per
   // browser, so the overlay comes back the way the operator left it.
   function setCellsVisible(on) {
     const box = el('show-cells');
-    if (box) box.checked = on;
+    if (box) box.setAttribute('aria-pressed', on ? 'true' : 'false');
     const board = el('board');
     if (board) board.classList.toggle('hide-cells', !on);
     try {
@@ -1361,11 +2152,15 @@
     } catch (e) {
       // storage may be off; the switch still works for this view
     }
+    if (state.template && !state.widgetsPage) renderBoard();
   }
 
   function renderBoard() {
     if (state.widgetsPage) return;
     const board = el('board');
+    const active = document.activeElement;
+    const focusedDivider = active && active.classList && active.classList.contains('divider')
+      ? active.dataset.path + '|' + active.dataset.edge : '';
     board.innerHTML = '';
     board.className = boardClasses();
     board.style.gridTemplateColumns = '';
@@ -1422,65 +2217,96 @@
       return;
     }
 
-    // An image page has its grid below the display type's status bar. The
-    // line is part of the preview image, not a cell of this editor (ADR 0168).
+    // An image page is a split tree below the display type's status bar
+    // (ADR 0261). Leaf panes are boxes; split boundaries are drag handles.
     const statusBarHeight = statusBarPixels();
+    const geom = layoutGeometry();
+    const area = geom.area;
     const grid = document.createElement('div');
     grid.id = 'board-grid';
     grid.style.top = (statusBarHeight / state.height * 100) + '%';
-    grid.style.gridTemplateColumns = 'repeat(' + t.grid[0] + ', 1fr)';
-    grid.style.gridTemplateRows = 'repeat(' + t.grid[1] + ', 1fr)';
     board.appendChild(grid);
-    for (let y = 0; y < t.grid[1]; y++) {
-      for (let x = 0; x < t.grid[0]; x++) grid.appendChild(boardSlot(t, x, y));
-    }
-    t.cells.forEach((c, i) => {
+    for (const leaf of geom.leaves) {
       const cell = document.createElement('div');
-      cell.className = 'cell' + (i === state.selected ? ' selected' : '');
-      cell.dataset.i = String(i);
-      cell.style.gridArea = (c.at[1] + 1) + ' / ' + (c.at[0] + 1) + ' / span ' + c.span[1] + ' / span ' + c.span[0];
+      cell.className = 'cell pane' + (samePath(leaf.path, state.selectedPath) ? ' selected' : '');
+      cell.dataset.path = JSON.stringify(leaf.path);
+      cell.style.left = ((leaf.rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
+      cell.style.top = ((leaf.rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
+      cell.style.width = (leaf.rect.w / Math.max(1, area.w) * 100) + '%';
+      cell.style.height = (leaf.rect.h / Math.max(1, area.h) * 100) + '%';
       const name = document.createElement('span');
       name.className = 'w';
-      name.textContent = c.widget;
+      name.textContent = leaf.node.widget;
       const pos = document.createElement('span');
       pos.className = 'pos';
-      pos.textContent = c.at[0] + ',' + c.at[1] + ' · ' + c.span[0] + '×' + c.span[1];
+      pos.textContent = leaf.rect.w + '×' + leaf.rect.h + ' px';
       cell.append(name, pos);
-      // The body moves the box, an edge resizes it. The grabbed point stays
-      // under the pointer, so the box does not jump when it is picked up in the
-      // middle (ADR 0085).
       cell.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        startDrag(e, i, 'move');
+        startLeafDrag(e, leaf.path);
       });
-      for (const [axis, cls, label] of [
-        ['x', 'handle-x', 'Drag to change the width'],
-        ['y', 'handle-y', 'Drag to change the height'],
-        ['both', 'handle-xy', 'Drag to resize'],
-      ]) {
-        const handle = document.createElement('span');
-        handle.className = 'handle ' + cls;
-        handle.title = label;
-        handle.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          startDrag(e, i, 'resize', axis);
-        });
-        cell.appendChild(handle);
-      }
       grid.appendChild(cell);
-    });
-    const size = cellSizeText(t);
-    let note = size;
-    if (statusBarPixels() > 0) {
-      const bar = 'status bar ' + state.statusBar.height + ' pt';
-      note = note ? bar + ' · ' + note : bar;
     }
+    for (const sp of geom.splits) {
+      const vertical = sp.node.split === 'row';
+      for (let edge = 0; edge < sp.rects.length - 1; edge++) {
+        const div = document.createElement('div');
+        const a = sp.rects[edge];
+        div.className = 'divider ' + (vertical ? 'vertical' : 'horizontal') +
+          (samePath(sp.path, state.selectedPath) ? ' selected' : '');
+        div.dataset.path = JSON.stringify(sp.path);
+        div.dataset.edge = String(edge);
+        div.tabIndex = 0;
+        div.setAttribute('role', 'separator');
+        div.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
+        div.setAttribute('aria-valuemin', '1');
+        div.setAttribute('aria-valuemax', '99');
+        const shares = boundaryShares(sp.path, edge);
+        const rowAxis = sp.node.split === 'row';
+        const wa = rowAxis ? sp.rects[edge].w : sp.rects[edge].h;
+        const wb = rowAxis ? sp.rects[edge + 1].w : sp.rects[edge + 1].h;
+        div.setAttribute('aria-valuenow', String(wa + wb > 0 ? Math.round(wa * 100 / (wa + wb)) : 50));
+        div.setAttribute('aria-valuetext', shares);
+        div.title = shares + ' — drag, double-click for 50/50, arrow keys for 1 %';
+        if (vertical) {
+          div.style.left = ((a.x + a.w - area.x) / Math.max(1, area.w) * 100) + '%';
+          div.style.top = ((sp.rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
+          div.style.height = (sp.rect.h / Math.max(1, area.h) * 100) + '%';
+        } else {
+          div.style.top = ((a.y + a.h - area.y) / Math.max(1, area.h) * 100) + '%';
+          div.style.left = ((sp.rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
+          div.style.width = (sp.rect.w / Math.max(1, area.w) * 100) + '%';
+        }
+        div.addEventListener('pointerdown', (e) => startDividerDrag(e, sp.path, edge));
+        div.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          resetSplit(sp.path, edge);
+        });
+        div.addEventListener('keydown', (e) => onDividerKey(e, sp.path, edge));
+        div.addEventListener('focus', () => selectPath(sp.path));
+        grid.appendChild(div);
+      }
+    }
+    let note = state.width + ' × ' + state.height + ' px on ' + state.display + ' · ' + geom.leaves.length + ' panes';
+    if (statusBarPixels() > 0) {
+      note = 'status bar ' + state.statusBar.height + ' px · ' + note;
+    }
+    if (cellsHidden()) note += ' · overlay hidden';
+    updateSplitSelection();
     el('board-note').textContent = note;
+    if (focusedDivider) {
+      for (const div of grid.querySelectorAll('.divider')) {
+        if (div.dataset.path + '|' + div.dataset.edge === focusedDivider) {
+          div.focus({ preventScroll: true });
+          break;
+        }
+      }
+    }
     applyBoardPreview();
   }
 
-  // boardSlot is one grid square; a click places the pending widget or clears
-  // the selection.
+  // boardSlot is one character slot of a text page; a click places the
+  // pending value or clears the selection.
   function boardSlot(t, x, y) {
     const slot = document.createElement('div');
     slot.className = 'slot';
@@ -1489,10 +2315,7 @@
     slot.style.gridArea = (y + 1) + ' / ' + (x + 1);
     slot.addEventListener('click', () => {
       releaseFocus();
-      if (rowsPage()) {
-        if (state.placing) placeTextAt(x, y, state.placing.plugin, state.placing.name, state.placing.literal);
-        else select(-1);
-      } else if (state.placing) place(state.placing.plugin, state.placing.widget, x, y);
+      if (state.placing) placeTextAt(x, y, state.placing.plugin, state.placing.name, state.placing.literal);
       else select(-1);
     });
     return slot;
@@ -1511,8 +2334,9 @@
       board.style.backgroundImage = '';
     }
     for (const slot of board.querySelectorAll('.slot')) slot.textContent = '';
-    if (state.previewKind !== 'text' || !state.template) return;
-    const [cols, rows] = rowsPage() ? [state.width, state.height] : state.template.grid;
+    if (!rowsPage() || state.previewKind !== 'text' || !state.template) return;
+    const cols = state.width;
+    const rows = state.height;
     for (let y = 0; y < rows; y++) {
       const line = state.previewLines[y] || '';
       for (let x = 0; x < cols; x++) {
@@ -1535,7 +2359,7 @@
     followSelection(i);
   }
 
-  // selectFirstCell marks the first cell in file order after a file, a variant
+  // selectFirstCell marks the first cell in file order after a file
   // or a new page loads. It changes no data, so the page stays clean; a page
   // without cells keeps no selection.
   function selectFirstCell() {
@@ -1579,23 +2403,26 @@
     return !!state.template && !state.readOnly && !typedElsewhere(e) && !textSelected();
   }
 
-  // copyCell copies the selected cell with the fields of its kind.
+  // copyCell copies the selected text box or image pane with the fields of
+  // its kind.
   function copyCell(e) {
     if (!shortcutAllowed(e)) return;
-    const cell = state.template && state.template.cells[state.selected];
-    if (!cell) return;
     const data = e.clipboardData;
     if (!data || !data.setData) return;
     const payload = { [CELL_MARKER]: 1, kind: pageKind(), cell: {} };
-    for (const name of rowsPage() ? TEXT_CELL_FIELDS : IMAGE_CELL_FIELDS) {
-      if (cell[name] !== undefined) payload.cell[name] = cell[name];
+    if (rowsPage()) {
+      const cell = state.template && state.template.cells[state.selected];
+      if (!cell) return;
+      for (const name of TEXT_CELL_FIELDS) {
+        if (cell[name] !== undefined) payload.cell[name] = cell[name];
+      }
+    } else {
+      const leaf = selectedLeafNode();
+      if (!leaf) return;
+      payload.cell = { widget: leaf.widget, args: leaf.args || {} };
     }
     data.setData('text/plain', JSON.stringify(payload));
     e.preventDefault();
-  }
-
-  function plainObject(value) {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
   }
 
   // cellPair reads a two-number coordinate or span. Any other value is invalid.
@@ -1614,15 +2441,13 @@
     return flow.out && flow.in ? { out: flow.out, in: flow.in } : null;
   }
 
-  // copiedImageCell validates an image cell from the clipboard and builds a
-  // fresh one, so no unknown field reaches the draft.
+  // copiedImageCell validates an image pane from the clipboard and builds a
+  // fresh leaf, so no unknown field reaches the draft.
   function copiedImageCell(raw) {
     if (!plainObject(raw)) return null;
-    const span = cellPair(raw.span);
-    if (!span || span[0] < 1 || span[1] < 1) return null;
     if (typeof raw.widget !== 'string' || !raw.widget) return null;
     if (raw.args !== undefined && !plainObject(raw.args)) return null;
-    return { at: [0, 0], span: span, widget: raw.widget, args: raw.args || {} };
+    return { widget: raw.widget, args: raw.args || {} };
   }
 
   // copiedTextCell validates a text cell from the clipboard.
@@ -1664,12 +2489,11 @@
     return null;
   }
 
-  // pasteCell places a copy of the clipboard cell in the first free area. The
-  // span stays, clamped to the page grid; a paste that does not fit changes
-  // nothing.
+  // pasteCell replaces the selected image pane, or places a copied text box in
+  // the first free area of a text page.
   function pasteCell(e) {
     if (!shortcutAllowed(e)) return;
-    // The Playground has one cell that a pick replaces; a paste has no place.
+    // The Playground has one widget that a pick replaces; a paste has no place.
     if (state.widgetsPage) {
       setStatus('paste is not available in the Playground', 'error');
       e.preventDefault();
@@ -1696,13 +2520,39 @@
       e.preventDefault();
       return;
     }
-    const cell = rowsPage() ? copiedTextCell(payload.cell) : copiedImageCell(payload.cell);
+    if (!rowsPage()) {
+      const leaf = copiedImageCell(payload.cell);
+      if (!leaf) {
+        setStatus('the clipboard holds an invalid cell', 'error');
+        e.preventDefault();
+        return;
+      }
+      if (!state.selectedPath) {
+        setStatus('select a pane to paste into', 'error');
+        e.preventDefault();
+        return;
+      }
+      const target = nodeAt(state.selectedPath);
+      if (!target || typeof target.widget !== 'string') {
+        setStatus('select a pane to paste into', 'error');
+        e.preventDefault();
+        return;
+      }
+      pushUndo();
+      target.widget = leaf.widget;
+      target.args = leaf.args;
+      e.preventDefault();
+      changed();
+      followSelectionPath(state.selectedPath);
+      return;
+    }
+    const cell = copiedTextCell(payload.cell);
     if (!cell) {
       setStatus('the clipboard holds an invalid cell', 'error');
       e.preventDefault();
       return;
     }
-    const grid = rowsPage() ? [state.width, state.height] : cellGrid();
+    const grid = [state.width, state.height];
     const span = [Math.max(1, Math.min(grid[0], cell.span[0])), Math.max(1, Math.min(grid[1], cell.span[1]))];
     const at = freeArea(span[0], span[1], grid);
     if (!at) {
@@ -1745,105 +2595,555 @@
   const argValue = args.argValue;
 
   function renderArgFields(box, c, specs, opts) {
+    let pending = null;
+    const capture = () => {
+      if (!rowsPage() && !state.widgetsPage) pending = layoutSnapshot();
+    };
+    box.onfocusin = capture;
+    box.onpointerdown = capture;
     args.render(box, c, specs, Object.assign({
-      change: () => changed('inspector'),
+      change: () => {
+        if (!rowsPage() && !state.widgetsPage) {
+          if (pending) {
+            pushUndoSnapshot(pending);
+            pending = null;
+          }
+        }
+        changed('inspector');
+      },
       rerender: renderInspector,
     }, opts || {}));
   }
 
   function renderInspector() {
+    renderWidgetInspector();
+    renderLayoutCard();
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // iconButton builds an icon-only card action with its label as tooltip and
+  // accessible name.
+  function iconButton(icon, label, onclick, opts) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-button' + (opts && opts.danger ? ' danger' : '');
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    if (opts && opts.pressed !== undefined) b.setAttribute('aria-pressed', opts.pressed ? 'true' : 'false');
+    if (opts && opts.dataset) {
+      for (const [key, value] of Object.entries(opts.dataset)) b.dataset[key] = value;
+    }
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#i-' + icon);
+    svg.appendChild(use);
+    b.appendChild(svg);
+    b.addEventListener('click', onclick);
+    return b;
+  }
+
+  // panelHead builds a card header with its actions aligned to the top right.
+  function panelHead(title, actions) {
+    const head = document.createElement('div');
+    head.className = 'panel-head';
+    const h = document.createElement('h3');
+    h.textContent = title;
+    head.appendChild(h);
+    if (actions && actions.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'panel-actions';
+      for (const action of actions) wrap.appendChild(action);
+      head.appendChild(wrap);
+    }
+    return head;
+  }
+
+  function renderWidgetInspector() {
     const box = el('inspector');
     box.innerHTML = '';
-    const head = document.createElement('h3');
-    head.textContent = state.widgetsPage ? 'Widget' : 'Cell';
-    box.appendChild(head);
     if (rowsPage()) {
+      const cell = state.template && state.template.cells && state.selected >= 0 ? state.template.cells[state.selected] : null;
+      box.appendChild(panelHead('Cell', cell ? [iconButton('trash', 'Delete cell', removeCell, { danger: true })] : []));
       renderTextInspector(box);
+      updateUndoButtons();
       updateSave();
       return;
     }
-    const t = state.template;
-    const c = t && state.selected >= 0 ? t.cells[state.selected] : null;
-    if (!c) {
+    const node = selectedNode();
+    const actions = [];
+    if (node && typeof node.widget === 'string') {
+      const label = state.selectedPath && state.selectedPath.length ? 'Delete widget' : 'Clear widget';
+      actions.push(iconButton('trash', label, removeSelectedLeaf, { danger: true }));
+    }
+    box.appendChild(panelHead('Widget', actions));
+    if (!node) {
       const p = document.createElement('p');
       p.className = 'empty';
       p.textContent = state.widgetsPage
-        ? 'Pick a widget from the palette to change its size and its arguments.'
-        : 'Select a cell to change its size and its arguments.';
+        ? 'Pick a widget from the palette to change its arguments.'
+        : 'Select a pane to edit its widget arguments.';
       box.appendChild(p);
+      updateUndoButtons();
       updateSave();
       return;
     }
+    if (typeof node.widget === 'string') {
+      renderLeafInspector(box, node);
+    } else {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Select a pane to edit its widget.';
+      box.appendChild(p);
+    }
+    updateUndoButtons();
+    updateSave();
+  }
+
+  // layoutNodeLabel names the two sides of a split, so a nested split is
+  // visible in the layout card.
+  function layoutNodeLabel(node) {
+    if (!node) return 'empty';
+    if (typeof node.widget === 'string') return node.widget;
+    return 'nested ' + (node.split === 'column' ? 'column' : 'row') + ' split';
+  }
+
+  // renderLeafInspector edits the widget arguments of one pane.
+  function renderLeafInspector(box, leaf) {
+    const rect = leafPixelRect(state.selectedPath);
     const where = document.createElement('p');
     where.className = 'muted';
-    where.textContent = c.widget + ' at ' + c.at[0] + ',' + c.at[1];
+    where.textContent = leaf.widget + (rect ? ' · ' + rect.w + ' × ' + rect.h + ' px' : '');
     box.appendChild(where);
+    const info = widgetInfo(leaf.widget.split('/')[0], leaf.widget.split('/')[1]);
+    renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
+  }
 
-    // span, clipped to the grid and rejected when it would overlap
-    const spanWrap = document.createElement('span');
-    spanWrap.className = 'grid2';
-    const cols = numberInput(c.span[0], 1, 1);
-    cols.max = String(t.grid[0] - c.at[0]);
-    const rows = numberInput(c.span[1], 1, 1);
-    rows.max = String(t.grid[1] - c.at[1]);
-    spanWrap.append(cols, rows);
-    box.appendChild(field('Span', spanWrap));
-    const applySpan = () => {
-      const w = Math.max(1, Math.min(t.grid[0] - c.at[0], Math.round(num(cols.value) || 1)));
-      const h = Math.max(1, Math.min(t.grid[1] - c.at[1], Math.round(num(rows.value) || 1)));
-      if (overlaps(c.at[0], c.at[1], w, h, state.selected)) {
-        setStatus('that size overlaps another widget', 'error');
-        cols.value = c.span[0];
-        rows.value = c.span[1];
+  // sizingOf names the sizing mode icon and tooltip of a widget leaf.
+  function sizingOf(node) {
+    if (typeof node.size === 'number') return ['size', 'size ' + numberText(node.size, 2) + ' base px'];
+    if (typeof node.aspect === 'number') return ['aspect', 'aspect ' + numberText(node.aspect, 3)];
+    return ['fill', 'fill weight ' + weightText(effectiveWeight(node))];
+  }
+
+  // updateTreeSizing refreshes the leaf icons and tooltips without rebuilding
+  // the Layout card, so the focused field keeps focus while it edits.
+  function updateTreeSizing() {
+    const box = el('layout-card');
+    if (!box) return;
+    for (const button of box.querySelectorAll('.tree-node')) {
+      let path = null;
+      try {
+        path = JSON.parse(button.dataset.path || 'null');
+      } catch (e) {
+        path = null;
+      }
+      const node = Array.isArray(path) ? nodeAt(path) : null;
+      if (!node || typeof node.widget !== 'string') continue;
+      const sizing = sizingOf(node);
+      const use = button.querySelector('use');
+      if (use) use.setAttribute('href', '#i-' + sizing[0]);
+      button.title = node.widget + ' · ' + sizing[1];
+    }
+  }
+
+  // layoutTree builds the compact outline of the layout. A click selects the
+  // node on the board and in the fields below, so deep splits stay reachable.
+  function layoutTree(root) {
+    const outline = document.createElement('div');
+    outline.className = 'layout-tree-wrap';
+    const build = (node, path) => {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tree-node' + (samePath(path, state.selectedPath) ? ' selected' : '');
+      button.dataset.path = JSON.stringify(path);
+      button.addEventListener('click', () => {
+        selectPath(path.slice());
+        const nextBox = el('layout-card');
+        const key = JSON.stringify(path);
+        const next = nextBox && Array.from(nextBox.querySelectorAll('.tree-node'))
+          .find((node) => node.dataset.path === key);
+        if (next) next.focus({ preventScroll: true });
+      });
+      if (node && typeof node.widget === 'string') {
+        const sizing = sizingOf(node);
+        const icon = document.createElementNS(SVG_NS, 'svg');
+        icon.setAttribute('class', 'tree-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        const use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', '#i-' + sizing[0]);
+        icon.appendChild(use);
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.widget;
+        button.title = node.widget + ' · ' + sizing[1];
+        button.append(icon, name);
+        li.appendChild(button);
+        return li;
+      }
+      if (node && node.split) {
+        const icon = document.createElementNS(SVG_NS, 'svg');
+        icon.setAttribute('class', 'tree-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.setAttribute('focusable', 'false');
+        const use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', '#i-split-' + node.split);
+        icon.appendChild(use);
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.split;
+        const count = document.createElement('span');
+        count.className = 'tree-count';
+        count.textContent = String((node.children || []).length);
+        button.append(icon, name, count);
+        li.appendChild(button);
+        const children = document.createElement('ul');
+        children.className = 'layout-tree-children';
+        (node.children || []).forEach((child, i) => {
+          children.appendChild(build(child, path.concat(i)));
+        });
+        li.appendChild(children);
+        return li;
+      }
+      return li;
+    };
+    const list = document.createElement('ul');
+    list.className = 'layout-tree';
+    list.appendChild(build(root, []));
+    outline.appendChild(list);
+    return outline;
+  }
+
+  // renderLayoutCard edits the split tree around the selected node: split
+  // actions for a pane, orientation for a selected split, a layout tree for
+  // navigation, and the sizing rows of the selected node.
+  function renderLayoutCard() {
+    const box = el('layout-card');
+    if (!box) return;
+    box.innerHTML = '';
+    const node = selectedNode();
+    const actions = [];
+    if (node && typeof node.widget === 'string') {
+      actions.push(iconButton('split-row', 'Split row (side by side)', () => splitSelectedLeaf('row'),
+        { dataset: { action: 'split-row' } }));
+      actions.push(iconButton('split-column', 'Split column (stacked)', () => splitSelectedLeaf('column'),
+        { dataset: { action: 'split-column' } }));
+    } else if (node && node.split) {
+      const path = state.selectedPath.slice();
+      for (const [value, icon, label] of [
+        ['row', 'split-row', 'row: side by side'],
+        ['column', 'split-column', 'column: top and bottom'],
+      ]) {
+        actions.push(iconButton(icon, label, () => {
+          setSplitType(path, value);
+          const next = box.querySelector('.panel-actions [data-split="' + value + '"]');
+          if (next) next.focus();
+        }, { pressed: node.split === value, dataset: { split: value } }));
+      }
+    }
+    box.appendChild(panelHead('Layout', actions));
+    const layout = state.template && state.template.layout;
+    if (layout) box.appendChild(layoutTree(layout));
+    if (!node) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Select a pane or a split to change its layout.';
+      box.appendChild(p);
+      return;
+    }
+    if (typeof node.widget === 'string') {
+      const parent = state.selectedPath && state.selectedPath.length ? nodeAt(state.selectedPath.slice(0, -1)) : null;
+      if (!parent || !parent.split) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = 'One pane fills the page. Split it into a row or a column with the buttons above.';
+        box.appendChild(p);
         return;
       }
-      cols.value = w;
-      rows.value = h;
-      if (w !== c.span[0] || h !== c.span[1]) {
-        c.span = [w, h];
-        setStatus('');
-        changed('inspector');
-      }
-    };
-    cols.addEventListener('change', applySpan);
-    rows.addEventListener('change', applySpan);
+      const own = state.selectedPath[state.selectedPath.length - 1];
+      renderSplitFields(box, parent, state.selectedPath.slice(0, -1), own);
+      return;
+    }
+    renderSplitFields(box, node, state.selectedPath.slice());
+  }
 
-    // position, for a precise move without the mouse; it clamps like a drag
-    const posWrap = document.createElement('span');
-    posWrap.className = 'grid2';
-    const atX = numberInput(c.at[0], 1, 0);
-    atX.max = String(t.grid[0] - c.span[0]);
-    const atY = numberInput(c.at[1], 1, 0);
-    atY.max = String(t.grid[1] - c.span[1]);
-    posWrap.append(atX, atY);
-    box.appendChild(field('Position', posWrap));
-    const applyPos = () => {
-      const x = Math.max(0, Math.min(t.grid[0] - c.span[0], Math.round(num(atX.value) || 0)));
-      const y = Math.max(0, Math.min(t.grid[1] - c.span[1], Math.round(num(atY.value) || 0)));
-      if (overlaps(x, y, c.span[0], c.span[1], state.selected)) {
-        setStatus('that position overlaps another widget', 'error');
-        atX.value = c.at[0];
-        atY.value = c.at[1];
+  // renderSplitFields edits the orientation and per-child sizing of one split.
+  // Each child is fill (weight), size (base pixels) or aspect (width / height);
+  // values validate like the file parser (ADR 0262). ownIndex limits the rows
+  // to one child, so a selected pane edits its own value in its Layout card.
+  function renderSplitFields(box, split, path, ownIndex) {
+    const list = document.createElement('div');
+    list.className = 'weights';
+    const shares = [];
+    const modes = [];
+    const inputs = [];
+    const updateShares = () => {
+      const sp = splitPixel(path);
+      if (!sp || !sp.rects) {
+        for (const share of shares) share.textContent = '';
         return;
       }
-      atX.value = x;
-      atY.value = y;
-      if (x !== c.at[0] || y !== c.at[1]) moveCell(state.selected, x, y);
+      const row = split.split === 'row';
+      const total = row ? sp.rect.w : sp.rect.h;
+      split.children.forEach((_, i) => {
+        const rect = sp.rects[i];
+        if (!shares[i]) return;
+        const size = rect ? (row ? rect.w : rect.h) : 0;
+        shares[i].textContent = total > 0 ? Math.round(size * 100 / total) + ' %' : '0 %';
+      });
     };
-    atX.addEventListener('change', applyPos);
-    atY.addEventListener('change', applyPos);
+    const syncChild = (i) => {
+      const child = split.children[i];
+      const mode = modes[i], input = inputs[i];
+      if (!child || !mode || !input) return;
+      if (typeof child.size === 'number') mode.value = 'size';
+      else if (typeof child.aspect === 'number') mode.value = 'aspect';
+      else mode.value = 'fill';
+      if (mode.value === 'fill') {
+        input.value = weightText(effectiveWeight(child));
+        input.setAttribute('aria-label', 'Weight ' + (i + 1));
+        input.step = '0.01';
+        input.title = 'Weight of the filling space';
+      } else if (mode.value === 'size') {
+        input.value = numberText(child.size, 2);
+        input.setAttribute('aria-label', 'Size ' + (i + 1));
+        input.step = '1';
+        input.title = 'Fixed size in base pixels';
+      } else {
+        input.value = numberText(child.aspect, 3);
+        input.setAttribute('aria-label', 'Aspect ' + (i + 1));
+        input.step = '0.01';
+        input.title = 'Fixed aspect ratio (width / height)';
+      }
+    };
+    const indices = typeof ownIndex === 'number' ? [ownIndex] : split.children.map((_, i) => i);
+    indices.forEach((i) => {
+      const child = split.children[i];
+      const row = document.createElement('div');
+      row.className = 'weight-row' + (i === ownIndex ? ' own' : '');
+      const name = document.createElement('span');
+      name.className = 'weight-name';
+      name.textContent = layoutNodeLabel(child);
+      const mode = document.createElement('select');
+      mode.className = 'child-mode';
+      mode.setAttribute('aria-label', 'Sizing ' + (i + 1));
+      for (const [value, label] of [['fill', 'fill'], ['size', 'base px'], ['aspect', 'aspect']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        mode.appendChild(option);
+      }
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0.01';
+      const share = document.createElement('span');
+      share.className = 'weight-share';
+      shares[i] = share;
+      modes[i] = mode;
+      inputs[i] = input;
+      mode.addEventListener('change', () => {
+        const rect = (splitPixel(path) || { rects: [] }).rects[i];
+        pushUndo();
+        if (mode.value === 'fill') {
+          child.size = null;
+          child.aspect = null;
+        } else if (mode.value === 'size') {
+          const px = rect ? (split.split === 'row' ? rect.w : rect.h) : 100;
+          child.size = Math.max(0.01, Math.round(px / textScale() * 100) / 100);
+          child.aspect = null;
+        } else {
+          const ratio = rect && rect.h > 0 ? rect.w / rect.h : 1;
+          child.aspect = Math.max(0.01, Math.round(ratio * 1000) / 1000);
+          child.size = null;
+        }
+        syncChild(i);
+        changed('layout');
+        updateShares();
+      });
+      input.addEventListener('change', () => applyChild(i));
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyChild(i);
+        }
+      });
+      row.append(name, mode, input, share);
+      list.appendChild(row);
+    });
+    indices.forEach((i) => syncChild(i));
+    box.appendChild(list);
+    const hint = document.createElement('p');
+    hint.className = 'error';
+    hint.hidden = true;
+    const fail = (message) => {
+      hint.textContent = message;
+      hint.hidden = false;
+    };
+    const applyChild = (i) => {
+      const child = split.children[i];
+      const mode = modes[i], input = inputs[i];
+      if (!child || !mode || !input) return;
+      const raw = input.value.trim();
+      if (mode.value === 'fill') {
+        if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+          fail('Expected a positive weight with at most two decimals.');
+          return;
+        }
+        const hundredths = Math.round(Number(raw) * 100);
+        if (!Number.isFinite(hundredths) || hundredths < 1) {
+          fail('Expected a positive weight with at most two decimals.');
+          return;
+        }
+        hint.hidden = true;
+        if (hundredths === effectiveWeight(child) && typeof child.size !== 'number' && typeof child.aspect !== 'number') {
+          syncChild(i);
+          return;
+        }
+        pushUndo();
+        child.weight = hundredths;
+        child.size = null;
+        child.aspect = null;
+        syncChild(i);
+        changed('layout');
+        updateShares();
+        return;
+      }
+      if (mode.value === 'size') {
+        if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+          fail('Expected a positive size in base pixels with at most two decimals.');
+          return;
+        }
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0.01 || value > 1000000) {
+          fail('Expected a positive size in base pixels with at most two decimals.');
+          return;
+        }
+        hint.hidden = true;
+        if (value === child.size) {
+          syncChild(i);
+          return;
+        }
+        pushUndo();
+        child.size = value;
+        child.aspect = null;
+        syncChild(i);
+        changed('layout');
+        updateShares();
+        return;
+      }
+      if (!/^\d+(\.\d{1,3})?$/.test(raw)) {
+        fail('Expected a positive aspect ratio with at most three decimals.');
+        return;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0.01 || value > 1000) {
+        fail('Expected a positive aspect ratio with at most three decimals.');
+        return;
+      }
+      hint.hidden = true;
+      if (value === child.aspect) {
+        syncChild(i);
+        return;
+      }
+      pushUndo();
+      child.aspect = value;
+      child.size = null;
+      syncChild(i);
+      changed('layout');
+      updateShares();
+    };
+    updateShares();
+    box.appendChild(hint);
+  }
 
-    // arguments from the plugin's schema (ADR 0055)
-    const info = widgetInfo(c.widget.split('/')[0], c.widget.split('/')[1]);
-    renderArgFields(box, c, (info && info.args) || {}, { known: !!info });
+  // splitSelectedLeaf adds a sibling in the matching parent split, or wraps
+  // the leaf in a new split of two children. The new half starts blank, or
+  // takes the pending palette widget (ADR 0261, 0262).
+  function splitSelectedLeaf(dir) {
+    const leaf = selectedLeafNode();
+    if (!leaf || !state.selectedPath) return;
+    pushUndo();
+    const pending = state.placing;
+    const fresh = pending
+      ? { widget: pending.plugin + '/' + pending.widget, args: {}, weight: 100, size: null, aspect: null }
+      : { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null };
+    const orientation = dir === 'column' ? 'column' : 'row';
+    const parentPath = state.selectedPath.slice(0, -1);
+    const parent = parentPath.length || state.selectedPath.length ? nodeAt(parentPath) : null;
+    const at = state.selectedPath[state.selectedPath.length - 1];
+    let newPath;
+    if (parent && parent.split === orientation) {
+      const pos = at + 1;
+      parent.children.splice(pos, 0, fresh);
+      newPath = parentPath.concat(pos);
+    } else {
+      const old = cloneNode(leaf);
+      old.weight = 100;
+      old.size = null;
+      old.aspect = null;
+      const fixed = typeof leaf.size === 'number' || typeof leaf.aspect === 'number';
+      const node = {
+        split: orientation,
+        weight: fixed ? 100 : effectiveWeight(leaf),
+        size: typeof leaf.size === 'number' ? leaf.size : null,
+        aspect: typeof leaf.aspect === 'number' ? leaf.aspect : null,
+        children: [old, fresh],
+      };
+      replaceNodeAt(state.selectedPath, node);
+      newPath = state.selectedPath.concat(1);
+    }
+    state.selectedPath = newPath;
+    if (pending) {
+      state.placing = null;
+      setOpenPlugin(pending.plugin);
+    }
+    setStatus('');
+    changed();
+    renderPalette();
+    renderInspector();
+  }
 
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'danger';
-    remove.textContent = state.widgetsPage ? 'Clear' : 'Delete cell';
-    remove.addEventListener('click', removeCell);
-    box.appendChild(remove);
-    updateSave();
+  // removeSelectedLeaf removes a child from its parent split. A split with one
+  // child left collapses to it; removing the root widget clears it to blank
+  // (ADR 0261, 0262).
+  function removeSelectedLeaf() {
+    const leaf = selectedLeafNode();
+    if (!leaf || !state.selectedPath) return;
+    pushUndo();
+    if (state.widgetsPage || state.selectedPath.length === 0) {
+      replaceNodeAt([], { widget: 'paperboy/blank', args: {}, weight: 100, size: null, aspect: null });
+      state.selectedPath = [];
+    } else {
+      const parentPath = state.selectedPath.slice(0, -1);
+      const parent = nodeAt(parentPath);
+      if (!parent || !parent.split || !Array.isArray(parent.children)) return;
+      const idx = state.selectedPath[state.selectedPath.length - 1];
+      parent.children.splice(idx, 1);
+      if (parent.children.length === 1) {
+        const only = parent.children[0];
+        only.weight = effectiveWeight(parent);
+        only.size = typeof parent.size === 'number' ? parent.size : null;
+        only.aspect = typeof parent.aspect === 'number' ? parent.aspect : null;
+        replaceNodeAt(parentPath, only);
+        state.selectedPath = parentPath.slice();
+      } else if (parent.children.length === 0) {
+        replaceNodeAt(parentPath, {
+          widget: 'paperboy/blank', args: {}, weight: effectiveWeight(parent),
+          size: typeof parent.size === 'number' ? parent.size : null,
+          aspect: typeof parent.aspect === 'number' ? parent.aspect : null,
+        });
+        state.selectedPath = parentPath.slice();
+      } else {
+        state.selectedPath = parentPath.concat(Math.min(idx, parent.children.length - 1));
+      }
+    }
+    setStatus('unsaved changes', '');
+    changed();
+    renderInspector();
   }
 
   // renderTextInspector shows the fields of the selected text box.
@@ -1862,12 +3162,6 @@
     where.textContent = ((c.text || '') !== '' ? 'text' : (c.value || 'no value')) + ' at ' + c.at[0] + ',' + c.at[1];
     box.appendChild(where);
     textCellFields(box, c);
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'danger';
-    remove.textContent = 'Delete cell';
-    remove.addEventListener('click', removeCell);
-    box.appendChild(remove);
   }
 
   // textCellFields edits one text box in the inspector panel.
@@ -2183,11 +3477,15 @@
   }
 
   function removeCell() {
-    if (!state.template || state.selected < 0) return;
-    state.template.cells.splice(state.selected, 1);
-    state.selected = -1;
-    changed();
-    renderInspector();
+    if (rowsPage()) {
+      if (!state.template || state.selected < 0) return;
+      state.template.cells.splice(state.selected, 1);
+      state.selected = -1;
+      changed();
+      renderInspector();
+      return;
+    }
+    removeSelectedLeaf();
   }
 
   // ---- widgets page ----
@@ -2199,8 +3497,8 @@
   // back by their declared type, so a JSON-quoted string would keep its quotes.
   function updateURL() {
     if (!state.widgetsPage) return;
-    const c = state.template && state.template.cells[0];
-    const params = widgetParams(c);
+    const leaf = state.template && state.template.layout;
+    const params = widgetParams(leaf);
     const links = el('display-switch');
     if (links) {
       for (const a of links.querySelectorAll('a[data-display]')) {
@@ -2213,18 +3511,63 @@
   }
 
   // widgetParams is the query of a widgets page link: the display type, the
-  // widget and its size on the reference grid, and its args.
-  function widgetParams(c) {
+  // widget, its preview size in pixels and its args.
+  function widgetParams(leaf) {
     const params = new URLSearchParams({ display: state.display });
-    if (!c) return params;
-    params.set('widget', c.widget);
-    params.set('span', c.span[0] + 'x' + c.span[1]);
-    const grid = cellGrid();
-    params.set('grid', grid[0] + 'x' + grid[1]);
-    for (const [name, value] of Object.entries(c.args || {})) {
+    if (!leaf || typeof leaf.widget !== 'string') return params;
+    const size = previewSize();
+    params.set('widget', leaf.widget);
+    params.set('width', String(size[0]));
+    params.set('height', String(size[1]));
+    for (const [name, value] of Object.entries(leaf.args || {})) {
       params.set('arg.' + name, Array.isArray(value) ? value.join(', ') : String(value));
     }
     return params;
+  }
+
+  // renderDisplaySwitch marks the preview type and, on the page editor, keeps
+  // the fallback links in step with the current URL.
+  function renderDisplaySwitch() {
+    const links = el('display-switch');
+    if (!links) return;
+    for (const a of links.querySelectorAll('a[data-display]')) {
+      a.classList.toggle('active', a.dataset.display === state.display);
+      if (!state.widgetsPage) {
+        const own = new URL(location.href);
+        own.searchParams.set('display', a.dataset.display);
+        a.href = own.pathname + own.search + own.hash;
+      }
+    }
+  }
+
+  // updatePageURL records the preview type in the query without reloading, so
+  // a reload opens the same view and unsaved edits stay in memory (issue #938).
+  function updatePageURL() {
+    if (state.widgetsPage) return;
+    const url = new URL(location.href);
+    url.searchParams.set('display', state.display);
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+
+  // switchDisplay previews the current draft on another display type of the
+  // page's kind: size, text scale and status bar change, the draft does not.
+  function switchDisplay(name) {
+    const info = (state.displays || []).find((d) => d.name === name);
+    if (!info || info.kind !== state.kind || name === state.display) return;
+    state.display = name;
+    state.width = info.width;
+    state.height = info.height;
+    state.textScale = info.text_scale || 1;
+    state.statusBar = info.status_bar || null;
+    if (state.widgetsPage) {
+      if (state.size) {
+        state.size = [Math.min(state.size[0], Math.max(1, state.width)), Math.min(state.size[1], Math.max(1, state.height))];
+      }
+      updateURL();
+    } else {
+      updatePageURL();
+    }
+    renderAll();
   }
 
   // ---- preview ----
@@ -2361,7 +3704,7 @@
       setRendering(false);
       return;
     }
-    if (!state.template || !Array.isArray(state.template.cells) || state.template.cells.length === 0) {
+    if (!state.template || (rowsPage() ? !Array.isArray(state.template.cells) || state.template.cells.length === 0 : !state.template.layout)) {
       clearBoardPreview();
       if (error) {
         error.hidden = false;
@@ -2401,7 +3744,8 @@
       setRendering(false);
       return;
     }
-    if (!state.template.cells.length) {
+    const leaf = state.template && state.template.layout;
+    if (!leaf || typeof leaf.widget !== 'string') {
       img.hidden = pre.hidden = true;
       error.hidden = false;
       error.textContent = 'Pick a widget from the palette.';
@@ -2411,18 +3755,17 @@
     await previewWidget();
   }
 
-  // previewWidget renders the widgets page's widget in its own size, not the page
-  // around it.
+  // previewWidget renders the widgets page's widget in its own pixel size, not
+  // the page around it.
   async function previewWidget() {
     const img = el('preview-img');
     const pre = el('preview-text');
     const error = el('preview-error');
-    const c = state.template.cells[0];
-    const [plugin, widget] = c.widget.split('/');
-    const grid = state.template.grid;
-    const params = new URLSearchParams({ display: state.display, span: c.span[0] + 'x' + c.span[1],
-      grid: grid[0] + 'x' + grid[1] });
-    for (const [name, value] of Object.entries(c.args || {})) params.set('arg.' + name, JSON.stringify(value));
+    const leaf = state.template.layout;
+    const [plugin, widget] = leaf.widget.split('/');
+    const size = previewSize();
+    const params = new URLSearchParams({ display: state.display, width: String(size[0]), height: String(size[1]) });
+    for (const [name, value] of Object.entries(leaf.args || {})) params.set('arg.' + name, JSON.stringify(value));
     let res;
     try {
       res = await fetch('/api/widget/' + encodeURIComponent(plugin) + '/' + encodeURIComponent(widget) + '?' + params.toString(), { cache: 'no-store' });
@@ -2450,25 +3793,21 @@
 
   async function load() {
     setStatus('');
-    state.gridRatio = null;
     if (state.widgetsPage) {
       loadWidgetsPage();
       return;
     }
-    // A new page has no file yet; it starts from the preview display type and
-    // never from another file of the page (ADR 0110).
+    // A new page has no file yet; it starts from the preview display type.
     if (start.new) {
       state.template = blank();
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
-      selectFirstCell();
+      selectFirstLeaf();
       renderAll();
       return;
     }
-    // The open file is named exactly: without a label the page file, else the
-    // variant with that label (ADR 0110).
-    const res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '?file=' + encodeURIComponent(state.file), { cache: 'no-store' });
+    const res = await fetch('/api/pages/' + encodeURIComponent(state.name), { cache: 'no-store' });
     if (res.status === 401) {
       setStatus(signedOut(), 'error');
       return;
@@ -2478,7 +3817,7 @@
       state.hash = '';
       state.readOnly = false;
       state.dirty = false;
-      selectFirstCell();
+      selectFirstLeaf();
       renderAll();
       return;
     }
@@ -2487,9 +3826,8 @@
       return;
     }
     const doc = await res.json();
-    state.file = doc.file || '';
     state.hash = doc.hash || '';
-    if (!state.file) state.pageHash = state.hash;
+    state.pageHash = state.hash;
     state.dirty = false;
     if (doc.error) {
       // A broken file answers with its error and no model. Editing it would
@@ -2500,7 +3838,7 @@
     } else {
       state.template = normalize(doc.template || blank());
       state.readOnly = false;
-      selectFirstCell();
+      selectFirstLeaf();
     }
     renderAll();
   }
@@ -2517,21 +3855,17 @@
       const [plugin, widget] = String(start.widget).split('/');
       if (plugin && widget) {
         setWidget(plugin, widget);
-        const c = state.template.cells[0];
+        const leaf = state.template.layout;
         const info = widgetInfo(plugin, widget);
         const known = (info && info.args) || {};
-        for (const [name, raw] of Object.entries(start.args || {})) c.args[name] = argValue(raw, known[name]);
-        if (Array.isArray(start.span) && start.span[0] > 0) {
-          const grid = state.template.grid;
-          c.span = [Math.max(1, Math.min(start.span[0], grid[0])), Math.max(1, Math.min(start.span[1], grid[1]))];
-        }
+        for (const [name, raw] of Object.entries(start.args || {})) leaf.args[name] = argValue(raw, known[name]);
       }
     } else {
       // The Playground offers image display types only (ADR 0124).
       const first = firstWidget('image');
       if (first) setWidget(first.plugin, first.widget);
     }
-    selectFirstCell();
+    selectFirstLeaf();
     renderAll();
     updateURL();
   }
@@ -2543,7 +3877,7 @@
     setStatus('saving…', '');
     let res;
     try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '?file=' + encodeURIComponent(state.file), {
+      res = await fetch('/api/pages/' + encodeURIComponent(state.name), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hash: state.hash, template: serialize() }),
@@ -2571,19 +3905,15 @@
       setStatus(doc.error || 'save failed (' + res.status + ')', 'error');
       return;
     }
-    const firstSave = !state.pageExists && !state.file;
+    const firstSave = !state.pageExists;
     const changedSince = state.revision !== revision;
     state.hash = doc.hash || '';
-    state.file = doc.file || '';
-    if (!state.file) {
-      state.pageHash = state.hash;
-      state.pageExists = true;
-    }
+    state.pageHash = state.hash;
+    state.pageExists = true;
     if (changedSince) {
       // The operator kept editing while the request ran: keep the newer draft
       // and the dirty state, but take the hash of the saved file.
       state.dirty = true;
-      updateFile();
       updateSave();
       setStatus('saved ' + new Date().toLocaleTimeString() + '; newer edits are not saved yet', '');
       return;
@@ -2592,135 +3922,18 @@
     state.dirty = false;
     setStatus('saved ' + new Date().toLocaleTimeString(), 'ok');
     if (firstSave) {
-      // The coverage, the rename and the variant actions appear with the file.
+      // The rename and delete actions appear with the file.
       location.reload();
       return;
     }
     renderAll();
   }
 
-  // createVariant writes the layout of a display type in one action (ADR 0110).
-  // The variant starts from the display type: kind and grid come from the type,
-  // never from the open file, which is the defect of issue #238.
-  async function createVariant(display, label) {
-    const info = state.displays.find((d) => d.name === display) || {};
-    const kind = info.kind === 'text' ? 'text' : 'image';
-    const grid = kind === 'text' ? [info.width, info.height]
-      : (info.grid && info.grid.length ? info.grid.slice() : state.reference.slice());
-    const template = kind === 'text'
-      ? { kind: 'text', overflow: 'strip', cells: [{ at: [0, 0], span: [Math.max(1, info.width), 1], text: 'Text' }], style: {} }
-      : { kind: kind, grid: grid, style: {}, cells: [blankCell(kind, grid)] };
-    setStatus('creating the variant for ' + display + '…', '');
-    let res;
-    try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '/variant?display=' + encodeURIComponent(display) +
-        '&file=' + encodeURIComponent(label), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hash: state.pageHash, template: template }),
-      });
-    } catch (e) {
-      setStatus('creating the variant failed: ' + e, 'error');
-      return;
-    }
-    if (res.status === 401) {
-      setStatus(signedOut(), 'error');
-      return;
-    }
-    let doc = {};
-    const body = await res.text();
-    try {
-      doc = JSON.parse(body);
-    } catch (e) {
-      doc.error = body.trim();
-    }
-    if (res.status === 409) {
-      setStatus('the page changed on disk — Reload shows the newest version', 'error');
-      return;
-    }
-    if (!res.ok) {
-      setStatus(doc.error || 'creating the variant failed (' + res.status + ')', 'error');
-      return;
-    }
-    state.dirty = false;
-    const params = new URLSearchParams({ display: display });
-    if (doc.file) params.set('file', doc.file);
-    location.href = pageHref(state.name, params);
-  }
-
-  // changeServes writes the file that serves one display type (ADR 0110). The
-  // empty label is the page file; the server refuses a file that does not fit
-  // the type and a page that changed since it was read.
-  async function changeServes(select) {
-    const before = select.dataset.value || '';
-    // The map is written right away and the view reloads, which would drop an
-    // unsaved layout. Ask for a save first (ADR 0110).
-    if (state.dirty) {
-      select.value = before;
-      setStatus('save the layout first; changing a variant reloads the page', 'error');
-      return;
-    }
-    const display = select.dataset.serves;
-    const file = select.value === '__none__' ? '' : select.value;
-    setStatus('changing the file for ' + display + '…', '');
-    let res;
-    try {
-      res = await fetch('/api/pages/' + encodeURIComponent(state.name) + '/serves?display=' + encodeURIComponent(display), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ hash: state.pageHash, file: file }),
-      });
-    } catch (e) {
-      select.value = before;
-      setStatus('changing the file failed: ' + e, 'error');
-      return;
-    }
-    if (res.status === 401) {
-      select.value = before;
-      setStatus(signedOut(), 'error');
-      return;
-    }
-    let doc = {};
-    const body = await res.text();
-    try {
-      doc = JSON.parse(body);
-    } catch (e) {
-      doc.error = body.trim();
-    }
-    if (!res.ok) {
-      select.value = before;
-      setStatus(doc.error || 'changing the file failed (' + res.status + ')', 'error');
-      return;
-    }
-    select.dataset.value = file;
-    if (doc.hash) state.pageHash = doc.hash;
-    // The preview stays on a type the open file still serves; otherwise the
-    // next view starts from the first served type.
-    const params = new URLSearchParams(location.search);
-    const covered = (doc.coverage || []).find((c) => c.display === display);
-    const mine = covered && !covered.missing && !covered.error && (covered.file || '') === (state.file || '');
-    if (display === state.display && !mine) params.delete('display');
-    const query = params.toString();
-    location.href = location.pathname + (query ? '?' + query : '');
-  }
-
-  // blankCell starts a variant with the first widget the palette offers for the
-  // kind of the display type.
-  function blankCell(kind, grid) {
-    const first = firstWidget(kind);
-    const info = first ? widgetInfo(first.plugin, first.widget) : null;
-    let span = kind === 'text'
-      ? [grid[0], 1]
-      : (info && info.sizes && info.sizes.length ? [info.sizes[0].columns, info.sizes[0].rows] : [2, 1]);
-    span = [Math.max(1, Math.min(span[0], grid[0])), Math.max(1, Math.min(span[1], grid[1]))];
-    return { at: [0, 0], span: span, widget: first ? first.plugin + '/' + first.widget : 'paperboy/clock', args: {}, style: {} };
-  }
-
-  // variantURL is one action on the open variant file: a new label or another
-  // page (ADR 0110).
-  function variantURL(action) {
-    return '/api/pages/' + encodeURIComponent(state.name) + '/variant/' + action +
-      '?from=' + encodeURIComponent(state.file);
+  // blankLeaf starts a new image page with the first widget the
+  // palette offers for an image display, in one pane that fills the page.
+  function blankLeaf() {
+    const first = firstWidget('image');
+    return { widget: first ? first.plugin + '/' + first.widget : 'paperboy/clock', args: {} };
   }
 
   // showDialogError puts the answer of a refused action into its dialog, so the
@@ -2732,74 +3945,9 @@
     box.hidden = !message;
   }
 
-  // postAction sends one variant action and answers its JSON body, or the reason
-  // the server named.
-  async function postAction(url, body) {
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch (e) {
-      return { error: 'request failed: ' + e };
-    }
-    if (res.status === 401) return { error: signedOut() };
-    let doc = {};
-    const text = await res.text();
-    try {
-      doc = JSON.parse(text);
-    } catch (e) {
-      doc = { error: text.trim() };
-    }
-    if (!res.ok) return { error: doc.error || '(' + res.status + ')' };
-    return { doc: doc };
-  }
-
-  // openMovedFile follows a variant action: the answer names the editor link of
-  // the file at its new place, with a display type it renders (ADR 0110).
-  function openMovedFile(doc, name, label) {
-    state.dirty = false;
-    if (doc && doc.url) {
-      location.href = doc.url;
-      return;
-    }
-    const params = new URLSearchParams({ display: state.display, file: label });
-    location.href = pageHref(name, params);
-  }
-
-  // renameVariant gives the open variant a new label; the page rewrites every
-  // entry that names the old one (ADR 0110).
-  async function renameVariant(form, label) {
-    if (!label || !state.file) return;
-    setStatus('renaming the variant…', '');
-    const res = await postAction(variantURL('rename'), { name: label, hash: state.pageHash });
-    if (res.error) {
-      setStatus('rename failed: ' + res.error, 'error');
-      showDialogError(form, res.error);
-      return;
-    }
-    openMovedFile(res.doc, res.doc.name || state.name, res.doc.file || label);
-  }
-
-  // reassignVariant moves the open variant to another page and takes its entries
-  // with it (ADR 0110).
-  async function reassignVariant(form, page) {
-    if (!page || !state.file) return;
-    setStatus('moving the variant…', '');
-    const res = await postAction(variantURL('move'), { page: page, hash: state.pageHash });
-    if (res.error) {
-      setStatus('reassign failed: ' + res.error, 'error');
-      showDialogError(form, res.error);
-      return;
-    }
-    openMovedFile(res.doc, res.doc.name || page, res.doc.file || state.file);
-  }
-
-  // copyPage writes the saved page file and every variant file under a new
-  // name and opens the copy (ADR 0185). The draft stays in the editor: the
-  // action copies the file, so unsaved changes ask for a save first.
+  // copyPage writes the saved page file under a new name and opens the copy
+  // (ADR 0185). The draft stays in the editor: the action copies the file, so
+  // unsaved changes ask for a save first.
   async function copyPage() {
     if (!state.copy) return;
     if (state.dirty) {
@@ -2844,9 +3992,8 @@
     location.href = pageHref(name, params);
   }
 
-  // rename moves the page file and its variants, so the open page keeps its
-  // files under the new name; the plans that name the page keep the old name,
-  // so the confirmation names them (ADR 0079, 0113).
+  // rename moves the page file; the plans that name the page keep the old
+  // name, so the confirmation names them (ADR 0079).
   async function rename() {
     if (!state.rename) return;
     if (state.dirty && !(await pbAsk.confirm({
@@ -2895,16 +4042,12 @@
     let text = (used.length ? 'Plans that name it: ' + used.join(', ') + '.' : 'No plan names this page.') +
       (state.dirty ? '\n\nUnsaved changes are discarded.' : '') +
       '\n\nA copy stays under state/history/.';
-    if (state.file && state.named) {
-      text += '\n\nThe page still names this file: its display type has no page until the file is back or the entry is removed.';
-    }
     if (!(await pbAsk.confirm({ title: 'Delete ' + targetPath() + '?', text: text, ok: 'Delete', danger: true }))) return;
     setStatus('deleting…', '');
     let res;
     try {
       res = await fetch('/api/pages/' + encodeURIComponent(state.name) +
-        '?file=' + encodeURIComponent(state.file) +
-        '&hash=' + encodeURIComponent(state.hash), { method: 'DELETE' });
+        '?hash=' + encodeURIComponent(state.hash), { method: 'DELETE' });
     } catch (e) {
       setStatus('delete failed: ' + e, 'error');
       return;
@@ -2926,10 +4069,10 @@
 
   function renderAll() {
     renderSettings();
+    renderDisplaySwitch();
     renderPalette();
     renderBoard();
     renderInspector();
-    updateFile();
     updateWhere();
     updateSave();
     schedulePreview();
@@ -2949,48 +4092,18 @@
   on('delete', 'click', remove);
   on('rename', 'click', rename);
   on('copy', 'click', copyPage);
-  // The Variants table writes the page's variants map: the select names the
-  // file of one display type (ADR 0110).
-  for (const select of document.querySelectorAll('select[data-serves]')) {
-    select.addEventListener('change', () => changeServes(select));
-  }
-  // Create variant asks for a display type and a file label, then writes an
-  // empty layout that starts from the type (ADR 0110, issue #238).
-  const variantForm = document.querySelector('form[data-create-variant]');
-  if (variantForm) {
-    const types = variantForm.querySelector('select[name=display]');
-    const label = variantForm.querySelector('input[name=label]');
-    types.addEventListener('change', () => {
-      const option = types.options[types.selectedIndex];
-      if (option) label.value = option.dataset.label || option.value;
-    });
-    variantForm.addEventListener('submit', (e) => {
+  // The page editor switches the preview display type in place, with the
+  // unsaved draft intact (issue #938). Modified clicks keep the fallback link.
+  const displaySwitch = el('display-switch');
+  if (displaySwitch) {
+    displaySwitch.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a[data-display]');
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
-      const display = types.value;
-      const file = label.value.trim();
-      if (!display || !file) return;
-      createVariant(display, file);
+      switchDisplay(a.dataset.display);
     });
   }
-  // A variant renames its label or moves to another page; both rewrite the
-  // page's variants map and move the file (ADR 0110).
-  const renameVariantForm = document.querySelector('form[data-rename-variant]');
-  if (renameVariantForm) {
-    renameVariantForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      renameVariant(renameVariantForm, renameVariantForm.querySelector('input[name=label]').value.trim());
-    });
-  }
-  const reassignForm = document.querySelector('form[data-reassign]');
-  if (reassignForm) {
-    reassignForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const page = reassignForm.querySelector('select[name=page]');
-      if (page) reassignVariant(reassignForm, page.value);
-    });
-  }
-  // The Create variant button opens its dialog; a click beside the form closes
-  // it again.
+  // A dialog opens from its button; a click beside the form closes it again.
   for (const b of document.querySelectorAll('button[data-dialog]')) {
     b.addEventListener('click', () => {
       const d = document.getElementById(b.dataset.dialog);
@@ -3012,6 +4125,25 @@
       if (e.target === d) d.close();
     });
   }
+  const changePreviewSize = () => {
+    if (!state.widgetsPage) return;
+    let w = Math.round(Number(el('preview-width').value));
+    let h = Math.round(Number(el('preview-height').value));
+    w = Number.isFinite(w) && w >= 1 ? Math.min(w, Math.max(1, state.width)) : Math.max(1, state.width);
+    h = Number.isFinite(h) && h >= 1 ? Math.min(h, Math.max(1, state.height)) : Math.max(1, state.height);
+    state.size = [w, h];
+    updateWhere();
+    updateURL();
+    schedulePreview();
+  };
+  on('preview-width', 'change', changePreviewSize);
+  on('preview-height', 'change', changePreviewSize);
+  on('preview-width', 'keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); changePreviewSize(); }
+  });
+  on('preview-height', 'keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); changePreviewSize(); }
+  });
   on('palette-filter', 'input', () => {
     state.filter = el('palette-filter').value;
     renderPalette();
@@ -3044,7 +4176,7 @@
     e.preventDefault();
     el('palette-filter').focus();
   });
-  // The Cells switch over the board; the choice is remembered (ADR 0074).
+  // The Cells toggle over the board; the choice is remembered (ADR 0074).
   if (el('show-cells')) {
     let saved = '1';
     try {
@@ -3052,33 +4184,21 @@
     } catch (e) {
       // storage may be off; the boxes stay visible
     }
-    el('show-cells').checked = saved !== '0';
-    on('show-cells', 'change', () => setCellsVisible(el('show-cells').checked));
+    setCellsVisible(saved !== '0');
+    on('show-cells', 'click', () => setCellsVisible(cellsHidden()));
   }
-  // The board takes every drop: a palette widget is placed on the cell under
-  // the pointer, a dragged box moves there.
-  on('board', 'dragover', boardDragOver);
-  on('board', 'drop', boardDrop);
+  on('undo', 'click', undo);
+  on('redo', 'click', redo);
   window.addEventListener('resize', () => applyBoardPreview());
   on('title', 'input', () => {
     if (!state.template) return;
+    pushUndo();
     state.template.title = el('title').value;
     changed();
   });
-  on('cols', 'change', () => applyGrid('cols'));
-  on('rows', 'change', () => applyGrid('rows'));
-  // The grid lock is a preference like the Cells switch; it is not part of the
-  // page file (ADR 0128).
-  if (el('grid-lock')) {
-    try {
-      state.gridLock = localStorage.getItem('paperboy.editor.gridlock') === '1';
-    } catch (e) {
-      state.gridLock = false;
-    }
-    on('grid-lock', 'click', () => setGridLock(!state.gridLock));
-  }
   on('divider', 'change', () => {
     if (!state.template) return;
+    pushUndo();
     state.template.style = state.template.style || {};
     if (el('divider').checked) state.template.style.divider = true;
     else delete state.template.style.divider;
@@ -3086,28 +4206,54 @@
   });
   on('show-status-bar', 'change', () => {
     if (!state.template) return;
+    pushUndo();
     if (el('show-status-bar').checked) delete state.template.status_bar;
     else state.template.status_bar = false;
     changed();
   });
   on('overflow', 'change', () => {
     if (!state.template || !rowsPage()) return;
+    pushUndo();
     state.template.overflow = el('overflow').value || 'strip';
     changed();
   });
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+    if ((e.ctrlKey || e.metaKey) && !typing && !state.widgetsPage && !rowsPage()) {
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+    }
     if (e.key === 'Escape') {
       if (state.placing) {
         state.placing = null;
+        state.dropTarget = null;
+        clearDropMarker();
         renderPalette();
         renderBoard();
-      } else if (state.selected >= 0) select(-1);
+      } else if (rowsPage()) {
+        if (state.selected >= 0) select(-1);
+      } else {
+        clearSelection();
+      }
       return;
     }
-    if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && state.selected >= 0) {
-      e.preventDefault();
-      removeCell();
+    if (!typing && (e.key === 'Delete' || e.key === 'Backspace')) {
+      if (rowsPage() && state.selected >= 0) {
+        e.preventDefault();
+        removeCell();
+      } else if (!rowsPage() && !state.widgetsPage && state.selectedPath) {
+        e.preventDefault();
+        removeSelectedLeaf();
+      }
     }
   });
   // Copy and paste use the events and their clipboardData, not

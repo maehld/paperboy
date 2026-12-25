@@ -1,10 +1,40 @@
-# evcc values without a graph: today's energy next to meter readings and
-# charging statistics.
 title: Werte
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [3, 8], widget: evcc/values, args: { values: [pv-today, home-today, grid-import-today, grid-export-today, battery-charge-today, battery-discharge-today, charge-today] } }
-  - { at: [3, 0], span: [3, 4], widget: evcc/values, args: { values: [pv-energy, grid-import, grid-export, battery-charge, battery-discharge] } }
-  - { at: [3, 4], span: [3, 4], widget: evcc/values, args: { values: [charge-total, charge-total-solar, charge-total-price, charge-year, charge-year-solar, charge-year-price] } }
+style:
+  divider: true
+layout:
+  split: row
+  children:
+  - widget: evcc/values
+    args:
+      values:
+      - pv-today
+      - home-today
+      - grid-import-today
+      - grid-export-today
+      - battery-charge-today
+      - battery-discharge-today
+      - charge-today
+    weight: 0.5
+  - split: column
+    children:
+    - widget: evcc/values
+      args:
+        values:
+        - pv-energy
+        - grid-import
+        - grid-export
+        - battery-charge
+        - battery-discharge
+      weight: 0.5
+    - widget: evcc/values
+      args:
+        values:
+        - charge-total
+        - charge-total-solar
+        - charge-total-price
+        - charge-year
+        - charge-year-solar
+        - charge-year-price
+      weight: 0.5
+    weight: 0.5

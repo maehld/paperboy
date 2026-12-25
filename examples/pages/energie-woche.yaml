@@ -1,10 +1,15 @@
-# evcc: the energy flow of this week as energy, not power, and the same split
-# as a balance. The page status bar names the period; neither widget carries a
-# label.
 title: Energie · Woche
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 4], widget: evcc/flow, args: { period: week } }
-  - { at: [0, 4], span: [6, 4], widget: evcc/balance, args: { period: week } }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - widget: evcc/flow
+    args:
+      period: week
+    weight: 0.5
+  - widget: evcc/balance
+    args:
+      period: week
+    weight: 0.5

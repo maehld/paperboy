@@ -50,9 +50,9 @@ type BatteryMigration struct {
 	Hardware string
 }
 
-// Migrate converts a v3 instance to the role-based layout and a v3 or v4
-// instance to format 5 (ADR 0183, ADR 0208). The command is idempotent: a run
-// on a format 5 instance says that there is nothing to do.
+// Migrate converts a v3 instance to the role-based layout and a v3, v4 or v5
+// instance to the current format 6 (ADR 0183, ADR 0208, ADR 0261). The command
+// is idempotent: a run on a current instance says that there is nothing to do.
 func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	dir := opts.Dir
 	if dir == "" {
@@ -86,8 +86,12 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		case format == FormatVersion:
 			report.AlreadyCurrent = true
 			return report, nil
-		default:
+		case format == format5Version:
+			return migrateFormat6(l, report, opts)
+		case format == 4:
 			return migrateFormat5(l, report, opts)
+		default:
+			return nil, fmt.Errorf("%s: %w: format %d is not a supported older format", dir, ErrLayout, format)
 		}
 	}
 	if _, err := os.Stat(l.Config); err == nil {
@@ -162,8 +166,11 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", dir, err)
 		}
-		report.Pages, report.Displays = conv.Pages, conv.Displays
-		report.Notes = conv.notes()
+		conv6, err := convertFormat6Stage(stage)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", dir, err)
+		}
+		recordFormat6Conversion(report, conv, conv6)
 		return report, nil
 	}
 	// The snapshot comes first: a validation failure keeps it, and it is the
@@ -184,8 +191,11 @@ func Migrate(opts MigrationOptions) (*MigrationReport, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
-	report.Pages, report.Displays = conv.Pages, conv.Displays
-	report.Notes = conv.notes()
+	conv6, err := convertFormat6Stage(stage)
+	if err != nil {
+		return nil, fmt.Errorf("the format 6 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	recordFormat6Conversion(report, conv, conv6)
 	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -222,8 +232,11 @@ func migrateFormat5(l Layout, report *MigrationReport, opts MigrationOptions) (*
 			return nil, fmt.Errorf("%s: %w", l.Dir, err)
 		}
 		defer os.RemoveAll(stage)
-		report.Pages, report.Displays = conv.Pages, conv.Displays
-		report.Notes = conv.notes()
+		conv6, err := convertFormat6Stage(stage)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Dir, err)
+		}
+		recordFormat6Conversion(report, conv, conv6)
 		return report, nil
 	}
 	report.Snapshot = snapshotFormat4Dir(l, time.Now())
@@ -235,8 +248,11 @@ func migrateFormat5(l Layout, report *MigrationReport, opts MigrationOptions) (*
 		return nil, fmt.Errorf("the format 5 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
 	}
 	defer os.RemoveAll(stage)
-	report.Pages, report.Displays = conv.Pages, conv.Displays
-	report.Notes = conv.notes()
+	conv6, err := convertFormat6Stage(stage)
+	if err != nil {
+		return nil, fmt.Errorf("the format 6 conversion failed, the instance is unchanged (snapshot: %s): %w", report.Snapshot, err)
+	}
+	recordFormat6Conversion(report, conv, conv6)
 	marker := filepath.Join(l.StateDir, migratingMarker)
 	if err := os.MkdirAll(l.StateDir, 0o755); err != nil {
 		return nil, err
@@ -251,6 +267,31 @@ func migrateFormat5(l Layout, report *MigrationReport, opts MigrationOptions) (*
 		return nil, err
 	}
 	return report, nil
+}
+
+// recordFormat6Conversion sums the format 5 and format 6 conversions in the
+// report without duplicate page or display names.
+func recordFormat6Conversion(report *MigrationReport, conv5 *format5Conversion, conv6 *format6Conversion) {
+	report.Pages = appendUnique(report.Pages, conv5.Pages...)
+	report.Pages = appendUnique(report.Pages, conv6.Pages...)
+	report.Displays = appendUnique(report.Displays, conv5.Displays...)
+	report.Displays = appendUnique(report.Displays, conv6.Displays...)
+	report.Notes = append(report.Notes, conv5.notes()...)
+	report.Notes = append(report.Notes, conv6.notes()...)
+}
+
+func appendUnique(list []string, values ...string) []string {
+	seen := map[string]bool{}
+	for _, v := range list {
+		seen[v] = true
+	}
+	for _, v := range values {
+		if !seen[v] {
+			seen[v] = true
+			list = append(list, v)
+		}
+	}
+	return list
 }
 
 // snapshotFormat4Dir names the snapshot directory of a format 4 run.
@@ -351,7 +392,8 @@ func snapshot(l Layout, dir, dest string, manifest []byte, withState bool) error
 }
 
 // splitManifest builds config/paperboy.yaml with format 5 and one file per
-// plugin, both as yaml.Node so comments and ${VAR} survive.
+// plugin, both as yaml.Node so comments and ${VAR} survive. Format 6 runs after
+// the format 5 conversion and raises the format again.
 func splitManifest(data []byte) ([]byte, []string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -380,7 +422,7 @@ func splitManifest(data []byte) ([]byte, []string, error) {
 	removeMappingKey(root, "defaults", "battery")
 	removeMappingKey(root, "firmware", "min_battery_volts")
 	removeMappingKey(root, "firmware", "version")
-	setFormat(root, FormatVersion)
+	setFormat(root, format5Version)
 	out, err := marshalDocument(&doc)
 	return out, plugins, err
 }
@@ -677,7 +719,7 @@ func stageConfigTree(parent, dir string, manifest, oldManifest []byte, deviceFil
 }
 
 func writeStagedFile(path string, data []byte) error {
-	return atomicfile.WriteFileIn(path, data, 0o755, 0o644)
+	return atomicfile.WriteFileInKeepMode(path, data, 0o755, 0o644)
 }
 
 // copyTree copies a directory tree; filter may skip files by relative path.

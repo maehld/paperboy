@@ -125,7 +125,6 @@ func (u *unifi) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "status", Title: "Network status", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 6, Rows: 1}},
 				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"focus": {
@@ -141,7 +140,6 @@ func (u *unifi) Describe() plugin.Description {
 			},
 			{
 				Widget: "wan", Title: "Internet status", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 6, Rows: 1}},
 				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"traffic": {

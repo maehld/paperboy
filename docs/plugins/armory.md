@@ -50,20 +50,27 @@ another one with its `character` argument, which also accepts a full
 `Name@realm`. One page can therefore show several characters:
 
 ```yaml
-plugins:
-  armory:
-    command: [armory]
-    config:
-      region: eu
-      characters: [Thrall@frostwolf, Jaina@proudmoore]
-      client_id: "…"
-      client_secret: "…"
+# config/plugins/armory.yaml
+version: v1.1.30
+config:
+  region: eu
+  characters: [Thrall@frostwolf, Jaina@proudmoore]
+  client_id: "…"
+  client_secret: "…"
+```
 
-pages:
-  wow:
-    cells:
-      - { at: [0, 0], span: [3, 8], widget: armory/character, args: { character: Thrall@frostwolf } }
-      - { at: [3, 0], span: [3, 4], widget: armory/mythic, args: { character: Jaina@proudmoore } }
+```yaml
+# config/pages/wow.yaml
+title: Wow
+kind: image
+layout:
+  split: row
+  children:
+    - { widget: armory/character, args: { character: Thrall@frostwolf } }
+    - split: column
+      children:
+        - { widget: armory/mythic, args: { character: Jaina@proudmoore } }
+        - { widget: paperboy/blank }
 ```
 
 The realm is the realm's slug: lowercase, with hyphens instead of spaces. A

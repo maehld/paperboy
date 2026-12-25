@@ -1,6 +1,6 @@
-# 0260: A split layout for image pages
+# 0261: A split layout for image pages
 
-- Status: Proposed
+- Status: Accepted, implemented
 - Date: 2026-12-24
 - Builds on: [ADR 0049](0049-plugin-widgets.md) (plugin widgets), [ADR 0110](0110-pages-serve-their-kind-and-name-variants.md) (page kinds and variants), [ADR 0183](0183-a-role-based-instance-layout-and-the-v3-migration.md) (instance migration and snapshots), [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels)
 - Answers: issue #938
@@ -88,7 +88,8 @@ A ratio split does not fit a character grid, so text pages keep their model.
    the grid.
 
 7. **The editor works with pointer and with fields.** The first placed widget
-   fills the page. A palette widget drags onto a pane. A drop on an edge splits
+   fills the page. A palette widget drags onto a pane with pointer events, so
+   mouse and touch from the thumbnail share one path. A drop on an edge splits
    the pane along that edge, drops the widget into the new half and starts at
    `ratio: 0.5`. A drop on the center replaces the widget of the pane. The
    board highlights the target: the whole pane for a replace or the half for a
@@ -100,12 +101,16 @@ A ratio split does not fit a character grid, so text pages keep their model.
    shares in a tooltip. Arrow keys move the line by 1 %. A double click returns
    the split to 50/50.
 
-   The inspector has editable fields for the selected node. A split has a
-   `Split` field for `row` or `column` and a `Ratio` field from 0.01 to 0.99
-   with at most two decimals. An invalid value shows a hint and leaves the
-   model unchanged. A widget leaf keeps its widget arguments. The fields give
-   exact values and a path without a pointer. Undo and redo cover pointer
-   edits, field edits, split, collapse and ratio changes.
+   A layout card holds the actions of the selected node. A pane gets row and
+   column split icon buttons and a summary of its parent split, with both
+   direct children. A selected split gets two icon buttons for `row` or
+   `column` and a `Ratio` field from 0.01 to 0.99 with at most two decimals.
+   An invalid value shows a hint and leaves the model unchanged. A separate
+   widget card keeps the widget arguments of the leaf and an icon button to
+   delete or clear it. Icon actions sit at the top right of their card with
+   their label as tooltip. The fields give exact values and a path without a
+   pointer. Undo and redo icon buttons in the board card cover pointer edits,
+   field edits, split, collapse and ratio changes.
 
 8. **Text pages keep their character grid.** A text page still carries boxes
    with `at`, `span`, a text or value and an overflow policy. It has no

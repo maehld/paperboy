@@ -1,9 +1,19 @@
-# evcc: energy flow on top, site values and the charging point below.
 title: Energie
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 4], widget: evcc/flow }
-  - { at: [0, 4], span: [3, 4], widget: evcc/site, args: { columns: 2 } }
-  - { at: [3, 4], span: [3, 4], widget: evcc/loadpoint, args: { index: 0 } }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - widget: evcc/flow
+    weight: 0.5
+  - split: row
+    children:
+    - widget: evcc/site
+      args:
+        columns: 2
+      weight: 0.5
+    - widget: evcc/loadpoint
+      args:
+        index: 0
+      weight: 0.5

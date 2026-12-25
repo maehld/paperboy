@@ -1,7 +1,9 @@
-# Calendar: the coming days as columns.
 title: Woche
 kind: image
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 8], widget: calendar/week, args: { days: 7, start: today } }
+style:
+  divider: true
+layout:
+  widget: calendar/week
+  args:
+    days: 7
+    start: today

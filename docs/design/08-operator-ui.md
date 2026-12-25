@@ -59,6 +59,8 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 - One primary action per surface. It is the save or the confirm.
 - A danger button names what it deletes.
+- An editor card keeps its icon actions at the top right of its header.
+- An icon button carries its label as tooltip and `aria-label`.
 - A disabled button says why in a hint, not in a tooltip alone.
 
 ### Fields

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/ui.css">
+<link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
+<title>Migrate instance · Paperboy</title>
+<style>
+.card { max-width: 46rem; margin: 2rem auto; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: 1.2rem; }
+.brand { display: inline-block; margin-bottom: 1rem; }
+h1 { font-size: 1.25rem; margin: 0 0 .6rem; }
+p { font-size: .92rem; line-height: 1.45; }
+.muted { color: var(--pb-ink-muted); }
+.warn { margin: .8rem 0; padding: .6rem .7rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: .88rem; }
+.error { margin: .8rem 0; padding: .6rem .7rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .88rem; word-break: break-word; }
+ul { font-size: .88rem; padding-left: 1.2rem; }
+li { margin: .15rem 0; }
+.report { margin: .9rem 0; }
+.report h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); margin: 1rem 0 .3rem; }
+code { font-size: .86rem; }
+button.primary { margin-top: .9rem; }
+</style>
+</head>
+<body>
+<main class="card">
+  <img class="brand" src="/ui/logo.svg" alt="Paperboy" width="226" height="48">
+  <h1>Migrate this instance to format {{.Target}}</h1>
+  {{if .Current}}
+  <p class="warn">This instance is already format {{.Target}}. Restart Paperboy to serve the normal operator UI.</p>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{else}}
+  <p>This instance uses format {{.From}}. Paperboy cannot serve it until the configuration is migrated. The migration changes image pages to split layouts and updates display types, pages and variants.</p>
+  <p class="muted">Paperboy is in migration mode: the device API answers 503 and plugins stay stopped until the migration finishes.</p>
+  {{if .ReadOnly}}<p class="warn">The configuration directory is not writeable. Fix the permissions to run the migration.</p>{{end}}
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Report}}
+  <div class="report">
+    <h2>What the migration will change</h2>
+    {{if .Report.Displays}}<p>Display types:</p><ul>{{range .Report.Displays}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    {{if .Report.Pages}}<p>Image pages and variants:</p><ul>{{range .Report.Pages}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
+    {{if .Report.Notes}}<ul>{{range .Report.Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{if and (not .Report.Pages) (not .Report.Displays)}}<p>No page or display type needs a change.</p>{{end}}
+  </div>
+  {{end}}
+  <p class="muted">The migration keeps a snapshot of <code>config/</code> under <code>state/migrations/</code> before it writes. After success Paperboy returns to the dashboard without a restart.</p>
+  <form method="post" action="/ui/migrate">
+    <button class="primary" type="submit"{{if or .ReadOnly .Error}} disabled{{end}}>Migrate now</button>
+  </form>
+  {{end}}
+</main>
+</body>
+</html>

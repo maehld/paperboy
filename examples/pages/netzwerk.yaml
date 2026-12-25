@@ -1,19 +1,56 @@
-# The home network in the shapes of both widgets: the status tiles, the internet
-# status with and without traffic, and the two wide rows. One 2x2 tile hides the
-# status line.
-# Requires the unifi plugin and its url and api_key (docs/plugins/unifi.md).
 title: Netzwerk
 kind: image
-variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [2, 2], widget: unifi/status, args: { focus: clients } }
-  - { at: [2, 0], span: [2, 2], widget: unifi/status, args: { focus: devices } }
-  - { at: [4, 0], span: [2, 2], widget: unifi/status, args: { focus: clients, detail: false } }
-  - { at: [0, 2], span: [3, 2], widget: unifi/status, args: { focus: clients } }
-  - { at: [3, 2], span: [3, 2], widget: unifi/status, args: { focus: devices } }
-  - { at: [0, 4], span: [3, 2], widget: unifi/wan, args: { traffic: true } }
-  - { at: [3, 4], span: [3, 2], widget: unifi/wan, args: { ip: true } }
-  - { at: [0, 6], span: [6, 1], widget: unifi/status, args: { focus: devices } }
-  - { at: [0, 7], span: [6, 1], widget: unifi/wan }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - split: column
+    children:
+    - split: row
+      children:
+      - widget: unifi/status
+        args:
+          focus: clients
+        weight: 0.33
+      - split: row
+        children:
+        - widget: unifi/status
+          args:
+            focus: devices
+          weight: 0.5
+        - widget: unifi/status
+          args:
+            detail: false
+            focus: clients
+          weight: 0.5
+    - split: row
+      children:
+      - widget: unifi/status
+        args:
+          focus: clients
+        weight: 0.5
+      - widget: unifi/status
+        args:
+          focus: devices
+        weight: 0.5
+  - split: column
+    children:
+    - split: row
+      children:
+      - widget: unifi/wan
+        args:
+          traffic: true
+        weight: 0.5
+      - widget: unifi/wan
+        args:
+          ip: true
+        weight: 0.5
+    - split: column
+      children:
+      - widget: unifi/status
+        args:
+          focus: devices
+        weight: 0.5
+      - widget: unifi/wan
+        weight: 0.5

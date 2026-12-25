@@ -1,9 +1,12 @@
-# Timetable: the week of one child as a grid.
 title: Stundenplan
 kind: image
-variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [6, 8], widget: timetable/week,
-      args: { child: anna, days: 5, times: range, breaks: false, end: false } }
+style:
+  divider: true
+layout:
+  widget: timetable/week
+  args:
+    breaks: false
+    child: anna
+    days: 5
+    end: false
+    times: range

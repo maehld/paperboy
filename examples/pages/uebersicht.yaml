@@ -1,14 +1,25 @@
-# Overview for image displays of any size: the page file serves every display
-# type of its kind, and variants names the exceptions (ADR 0110). The display
-# type's status bar sits above the grid, so the grid keeps a coarse unit
-# (ADR 0168).
 title: Übersicht
 kind: image
-variants: { sticky: sticky, lcd2004: lcd2004 }
-grid: [6, 7]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [3, 3], widget: weather/current }
-  - { at: [3, 0], span: [3, 3], widget: evcc/site, args: { columns: 2 } }
-  - { at: [0, 3], span: [3, 4], widget: calendar/agenda }
-  - { at: [3, 3], span: [3, 4], widget: weather/days, args: { days: 3 } }
+style:
+  divider: true
+layout:
+  split: row
+  children:
+  - split: column
+    children:
+    - widget: weather/current
+      weight: 0.43
+    - widget: calendar/agenda
+      weight: 0.57
+    weight: 0.5
+  - split: column
+    children:
+    - widget: evcc/site
+      args:
+        columns: 2
+      weight: 0.43
+    - widget: weather/days
+      args:
+        days: 3
+      weight: 0.57
+    weight: 0.5

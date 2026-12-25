@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -68,12 +67,8 @@ func TestDescribe(t *testing.T) {
 	if w.MinWidth != 120 || w.MinHeight != 60 {
 		t.Errorf("min size = %dx%d, want 120x60", w.MinWidth, w.MinHeight)
 	}
-	var spans []string
-	for _, s := range w.Sizes {
-		spans = append(spans, fmt.Sprintf("%dx%d", s.Columns, s.Rows))
-	}
-	if strings.Join(spans, ",") != "2x2,3x2,6x1" {
-		t.Errorf("sizes = %v", spans)
+	if len(w.Kinds) != 1 || w.Kinds[0] != plugin.KindImage {
+		t.Errorf("kinds = %v, want image", w.Kinds)
 	}
 	if focus := w.Args["focus"]; focus.Type != "string" || focus.Default != "clients" {
 		t.Errorf("focus arg = %+v", focus)

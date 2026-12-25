@@ -1,9 +1,5 @@
-# Pokémon of the day as a full-screen card. Add args: { seed: <name> } to give
-# a page its own random Pokémon (a page per device shows a different one).
 title: Pokémon
 kind: image
 status_bar: false
-grid: [6, 8]
-
-cells:
-  - { at: [0, 0], span: [6, 8], widget: pokedex/card }
+layout:
+  widget: pokedex/card

@@ -77,20 +77,20 @@ func (Plugin) Describe() plugin.Description {
 			{Name: reading.Humidity, Title: "Room humidity", Type: plugin.ValueNumber, Unit: "%", Precision: 0},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "battery", Title: "Battery", Kinds: image, Sizes: []plugin.Span{{Columns: 1, Rows: 1}, {Columns: 2, Rows: 1}, {Columns: 3, Rows: 1}, {Columns: 2, Rows: 2}},
+			{Widget: "battery", Title: "Battery", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"device": {Type: "string", Description: "device id; default the device that shows the page"},
 					"label":  {Type: "string", Default: "auto", Description: "auto, percent, volts or none", Enum: []any{"auto", "percent", "volts", "none"}},
 					"align":  {Type: "string", Default: "center", Description: "left, center or right", Enum: []any{"left", "center", "right"}},
 				}},
-			{Widget: "device-status", Title: "Device status", Kinds: image, Sizes: []plugin.Span{{Columns: 2, Rows: 2}, {Columns: 3, Rows: 2}, {Columns: 6, Rows: 1}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 3}},
+			{Widget: "device-status", Title: "Device status", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"devices": {Type: "list", Description: "device ids; default the device that shows the page"},
 					"battery": {Type: "bool", Default: true, Description: "battery charge"},
 					"runtime": {Type: "bool", Default: true, Description: "estimated battery runtime"},
 					"seen":    {Type: "bool", Default: true, Description: "time since the last contact"},
 				}},
-			{Widget: "reading", Title: "Reading", Kinds: image, Sizes: []plugin.Span{{Columns: 1, Rows: 1}, {Columns: 2, Rows: 1}, {Columns: 3, Rows: 1}, {Columns: 3, Rows: 2}},
+			{Widget: "reading", Title: "Reading", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"name":   {Type: "string", Default: reading.Temperature, Description: "reading of the catalog", Enum: readingNames()},
 					"device": {Type: "string", Description: "device id; default the device that shows the page"},
@@ -99,29 +99,30 @@ func (Plugin) Describe() plugin.Description {
 					"age":    {Type: "bool", Default: true, Description: "age in the caption once the value is older than an hour"},
 					"align":  {Type: "string", Default: "center", Description: "left, center or right", Enum: []any{"left", "center", "right"}},
 				}},
-			{Widget: "text", Title: "Text", Kinds: image, Sizes: []plugin.Span{{Columns: 2, Rows: 1}, {Columns: 6, Rows: 1}},
+			{Widget: "text", Title: "Text", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"text":  {Type: "string", Required: true, Description: "lines separated by \\n"},
 					"align": {Type: "string", Default: "center", Enum: []any{"left", "center", "right"}},
 					"size":  {Type: "float", Default: 0.5, Description: "text height as a fraction of the line height"},
 					"bold":  {Type: "bool", Default: false},
 				}},
-			{Widget: "banner", Title: "Banner", Kinds: image, Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 2}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}},
+			{Widget: "banner", Title: "Banner", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"emoji":    {Type: "string", Description: "large emoji above the title; unsupported sequences are removed"},
 					"title":    {Type: "string", Required: true, Description: "lines separated by \\n"},
 					"subtitle": {Type: "string", Description: "lines separated by \\n"},
 					"invert":   {Type: "bool", Default: false, Description: "white ink on a black cell"},
 				}},
-			{Widget: "clock", Title: "Clock", Kinds: image, Sizes: []plugin.Span{{Columns: 2, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
+			{Widget: "clock", Title: "Clock", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"format": {Type: "string", Default: "time", Description: "time, date, datetime or auto: the longest date form that fits plus the time", Enum: []any{"time", "date", "datetime", "auto"}},
 					"align":  {Type: "string", Default: "center", Description: "left, center or right", Enum: []any{"left", "center", "right"}},
 				}},
-			{Widget: "logo", Title: "Paperboy logo", Kinds: []string{plugin.KindImage}, Sizes: []plugin.Span{{Columns: 2, Rows: 1}, {Columns: 3, Rows: 2}, {Columns: 4, Rows: 3}, {Columns: 6, Rows: 3}},
+			{Widget: "logo", Title: "Paperboy logo", Kinds: []string{plugin.KindImage},
 				Args: map[string]plugin.Arg{
 					"wordmark": {Type: "bool", Default: false, Description: "with the wordmark, as in the lockup"},
 				}},
+			{Widget: "blank", Title: "Blank", Kinds: image},
 		},
 	}
 }
@@ -189,6 +190,8 @@ func (p Plugin) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.P
 		return p.deviceStatus(req, w, img)
 	case "reading":
 		return p.readingWidget(req, w, img)
+	case "blank":
+		return nil
 	}
 	return fmt.Errorf("%w %q", plugin.ErrUnknownWidget, w.Widget)
 }

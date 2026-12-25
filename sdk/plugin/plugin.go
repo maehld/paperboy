@@ -11,8 +11,8 @@
 //
 //   - "state": the stored state and blobs, once after configure; protocol 5
 //     only (ADR 0081).
-//   - "describe": the widgets the plugin offers, the sizes they are made for,
-//     their arguments and the plugin's configuration keys, for an editor.
+//   - "describe": the widgets the plugin offers, their arguments and the
+//     plugin's configuration keys, for an editor.
 //   - "render": draw widgets for an image display, each in exactly the given
 //     pixel size and number of gray levels, returned as PNG.
 //   - "values": the declared values a text page lays out (ADR 0111).
@@ -43,7 +43,8 @@
 // type and removes plan conditions; version 11 replaces the style block with
 // the logical layout; version 12 adds the resolved row size; version 13 removes
 // plugin actions; version 14 adds argument choices that depend on another
-// argument. Otherwise it grows additively. Paperboy accepts every plugin
+// argument; version 15 removes widget sizes and the Span type (ADR 0261).
+// Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
 // actions without changing the meaning of the existing ones.
@@ -94,10 +95,11 @@ import (
 // cell. The device status inside server_status grows without a version change,
 // because only the built-in plugin receives it (ADR 0115, 0163). Version 14
 // (ADR 0231) adds DependsOn and EnumBy to an argument, so the choices of one
-// argument follow the value of another.
+// argument follow the value of another. Version 15 (ADR 0261) removes the
+// widget sizes field and the Span type.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 14
+const Version = 15
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -327,19 +329,12 @@ type WidgetInfo struct {
 	Widget string   `json:"widget"`
 	Title  string   `json:"title"`
 	Kinds  []string `json:"kinds"` // image
-	// Sizes are the grid spans the widget is designed for, as columns x
-	// rows of the reference grid of 6 x 8 cells. They are hints for an
-	// editor and the widget gallery; Paperboy enforces none of it.
-	Sizes     []Span         `json:"sizes,omitempty"`
+	// MinWidth and MinHeight are the smallest cell in pixels the widget can
+	// draw in; zero means no minimum. The widget answers ErrTooSmall below
+	// them.
 	MinWidth  int            `json:"min_width,omitempty"`  // pixels
 	MinHeight int            `json:"min_height,omitempty"` // pixels
 	Args      map[string]Arg `json:"args,omitempty"`
-}
-
-// Span is a size in grid cells.
-type Span struct {
-	Columns int `json:"columns"`
-	Rows    int `json:"rows"`
 }
 
 // Kinds of values (ADR 0111). The type is what Paperboy formats for a text

@@ -20,7 +20,7 @@ import (
 )
 
 const reloadConfig = `
-format: 5
+format: 6
 language: de
 `
 
@@ -304,7 +304,7 @@ func TestConfigReloadReconfiguresPlugins(t *testing.T) {
 config: { black: ` + fmt.Sprint(black) + `, secret: "${PAPERBOY_TEST_SECRET}" }
 `
 	}
-	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), "kind: image\ngrid: [1, 1]\ncells: [{widget: test/area}]\n")
+	writePageFile(t, filepath.Join(dir, configDirName, pagesDirName, "eins.yaml"), "kind: image\nlayout: {widget: test/area}\n")
 	writePageFile(t, filepath.Join(dir, configDirName, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	installTestPlugin(t, dir, "test")
 	writeConfig(t, dir, fmt.Sprintf(timezoneConfig, "UTC"))
@@ -471,7 +471,7 @@ func TestDegradedStartAnswers503(t *testing.T) {
 
 // timezoneConfig is one device on a plan, parameterized by the global timezone.
 const timezoneConfig = `
-format: 5
+format: 6
 timezone: %s
 `
 

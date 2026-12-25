@@ -64,28 +64,26 @@ func request(t *testing.T, s *Server, method, path string, body any, out any) *h
 	return rec
 }
 
-// pageWithVariant is a page file that sends the display type small to the
-// variant "hochkant" (ADR 0110).
-const pageWithVariant = `
+// pageWithLayout is a single-page file with a two-child split layout.
+const pageWithLayout = `
 title: Solar
 kind: image
-grid: [2, 2]
-variants:
-  small: hochkant
-cells:
-  - { at: [0, 0], span: [2, 1], widget: paperboy/text, args: {text: x} }
-  - { at: [0, 1], span: [2, 1], widget: paperboy/text, args: { text: "4,2 kW" } }
+layout:
+  split: column
+  children:
+    - { widget: paperboy/text, args: {text: x} }
+    - { widget: paperboy/text, args: { text: "4,2 kW" } }
 `
 
-// variantPage is the layout of a variant: no title and no variants.
-const variantPage = `
+// otherPage is a single-widget page.
+const otherPage = `
+title: Klein
 kind: image
-grid: [2, 2]
-cells:
-  - { at: [0, 0], span: [2, 2], widget: paperboy/text, args: { text: hochkant } }
+layout:
+  widget: paperboy/text
+  args: { text: hochkant }
 `
 
-// textVariant is a text layout for the LCD of editorServer.
 const textVariant = `
 kind: text
 cells:
@@ -95,153 +93,52 @@ cells:
   - { at: [0, 3], span: [20, 1], value: paperboy/now, align: decimal }
 `
 
-// coverageOf returns the coverage entry of one display type.
-func coverageOf(t *testing.T, page editorPage, display string) pageCoverageEntry {
-	t.Helper()
-	for _, c := range page.Coverage {
-		if c.Display == display {
-			return c
-		}
-	}
-	t.Fatalf("coverage has no %q: %+v", display, page.Coverage)
-	return pageCoverageEntry{}
-}
-
 func TestPagesListAndRead(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithVariant)
-	writePage(t, s, "solar", "hochkant", variantPage)
-	writePage(t, s, "orphan", "klein", variantPage)
+	writePage(t, s, "solar", "", pageWithLayout)
+	writePage(t, s, "klein", "", otherPage)
 
 	var list struct{ Pages []editorPageFile }
 	if rec := request(t, s, http.MethodGet, "/api/pages", nil, &list); rec.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
-	if len(list.Pages) != 3 {
+	if len(list.Pages) != 2 {
 		t.Fatalf("pages: %+v", list.Pages)
 	}
-	byFile := map[string]editorPageFile{}
+	byName := map[string]editorPageFile{}
 	for _, f := range list.Pages {
-		byFile[f.Name+"/"+f.Label] = f
+		byName[f.Name] = f
 	}
-	if f := byFile["solar/"]; f.Label != "" || f.Title != "Solar" || f.Kind != "image" || f.Grid != [2]int{2, 2} ||
-		f.Hash == "" || f.Variants["small"] != "hochkant" || f.Orphan {
+	if f := byName["solar"]; f.Title != "Solar" || f.Kind != "image" || f.Layout == nil || f.Layout.LeafCount() != 2 || f.Hash == "" {
 		t.Fatalf("page file: %+v", f)
 	}
-	if f := byFile["solar/hochkant"]; f.Label != "hochkant" || f.Title != "" || f.Orphan || len(f.Variants) != 0 {
-		t.Fatalf("variant: %+v", f)
-	}
-	// A variant without its page file is an orphan.
-	if f := byFile["orphan/klein"]; !f.Orphan {
-		t.Fatalf("orphan variant: %+v", f)
+	if f := byName["klein"]; f.Title != "Klein" || f.Layout == nil || f.Layout.LeafCount() != 1 {
+		t.Fatalf("second page: %+v", f)
 	}
 
 	var one editorPage
 	if rec := request(t, s, http.MethodGet, "/api/pages/solar", nil, &one); rec.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", rec.Code, rec.Body)
 	}
-	if one.File != "" || one.Template == nil || one.Template.Title != "Solar" || one.Hash != byFile["solar/"].Hash ||
-		one.Variants["small"] != "hochkant" {
+	if one.Template == nil || one.Template.Title != "Solar" || one.Hash != byName["solar"].Hash {
 		t.Fatalf("read page file: %+v", one)
 	}
-	// The page sends small to the variant, so the coverage names that file.
-	if c := coverageOf(t, one, "small"); c.File != "hochkant" || c.Missing || c.Error != "" {
-		t.Fatalf("coverage small: %+v", c)
-	}
-	// The image page cannot serve the text display.
-	if c := coverageOf(t, one, "lcd"); c.File != "" || c.Missing || !strings.Contains(c.Error, "image displays") {
-		t.Fatalf("coverage lcd: %+v", c)
-	}
-
-	var variant editorPage
-	if rec := request(t, s, http.MethodGet, "/api/pages/solar?file=hochkant", nil, &variant); rec.Code != http.StatusOK {
-		t.Fatalf("read variant: %d %s", rec.Code, rec.Body)
-	}
-	if variant.File != "hochkant" || variant.Path != "config/pages/solar.hochkant.yaml" || variant.Template == nil ||
-		variant.Template.Title != "" || len(variant.Variants) != 0 || variant.Hash != byFile["solar/hochkant"].Hash {
-		t.Fatalf("read variant: %+v", variant)
-	}
-
-	for _, path := range []string{"/api/pages/unknown", "/api/pages/unknown?file=klein", "/api/pages/..%2Fx", "/api/pages/solar?file=Nope"} {
+	for _, path := range []string{"/api/pages/unknown", "/api/pages/..%2Fx"} {
 		if rec := request(t, s, http.MethodGet, path, nil, nil); rec.Code != http.StatusNotFound && rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d", path, rec.Code)
 		}
 	}
 }
 
-// TestPageCoverage tells a missing page file, a missing variant and a variant
-// of another kind apart (ADR 0110).
-func TestPageCoverage(t *testing.T) {
-	s := editorServer(t)
-	// The page names a variant that is not there, and its text layout does not
-	// have the character grid of the LCD.
-	writePage(t, s, "solar", "", `
-title: Solar
-kind: text
-variants:
-  small: fehlt
-cells:
-  - { at: [0, 0], span: [40, 1], value: paperboy/title }
-`)
-	writePage(t, s, "broken", "klein", "kind: image\ngrid: [1, 1]\ncells: [{ at: [0, 0], span: [1, 1], widget: paperboy/text }]\ntitle: nope\n")
-
-	var read editorPage
-	if rec := request(t, s, http.MethodGet, "/api/pages/solar", nil, &read); rec.Code != http.StatusOK {
-		t.Fatalf("read: %d %s", rec.Code, rec.Body)
-	}
-	// small is named, but its file is missing.
-	if c := coverageOf(t, read, "small"); !c.Missing || c.File != "fehlt" || !strings.Contains(c.Error, "solar.fehlt.yaml is missing") {
-		t.Fatalf("coverage small: %+v", c)
-	}
-	// The page is text with another grid than the LCD.
-	if c := coverageOf(t, read, "lcd"); c.Missing || c.Error == "" || !strings.Contains(c.Error, "leaves the 20x4 character grid") {
-		t.Fatalf("coverage lcd: %+v", c)
-	}
-
-	// Without a page file every type is unserved.
-	writePage(t, s, "lost", "klein", variantPage)
-	var lost editorPage
-	if rec := request(t, s, http.MethodGet, "/api/pages/lost?file=klein", nil, &lost); rec.Code != http.StatusOK {
-		t.Fatalf("read orphan: %d %s", rec.Code, rec.Body)
-	}
-	for _, c := range lost.Coverage {
-		if !c.Missing || !strings.Contains(c.Error, "config/pages/lost.yaml is missing") {
-			t.Fatalf("coverage of an orphan: %+v", lost.Coverage)
-		}
-	}
-
-	// A variant file that does not parse is named with its error, and it costs
-	// only its display type.
-	writePage(t, s, "solar", "", "kind: image\ngrid: [2, 2]\nvariants: {small: klein}\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
-	writePage(t, s, "solar", "klein", "title: nope\nkind: image\ngrid: [2, 2]\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
-	var broken editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar", nil, &broken)
-	if c := coverageOf(t, broken, "small"); !c.Missing || c.File != "klein" || !strings.Contains(c.Error, "title belongs to the page") {
-		t.Fatalf("coverage of a broken variant: %+v", c)
-	}
-
-	// A variant of the other kind costs its display type: the entry stays, the
-	// file exists, and the type is not served (ADR 0110).
-	writePage(t, s, "solar", "", "kind: image\ngrid: [2, 2]\nvariants: {lcd: bild}\ncells: [{ at: [0, 0], span: [2, 2], widget: paperboy/text }]\n")
-	writePage(t, s, "solar", "bild", variantPage)
-	var crossKind editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar", nil, &crossKind)
-	if c := coverageOf(t, crossKind, "lcd"); c.Missing || c.File != "bild" || !strings.Contains(c.Error, "image displays") {
-		t.Fatalf("coverage of a variant of the other kind: %+v", c)
-	}
-}
-
 func TestSavePage(t *testing.T) {
 	s := editorServer(t)
-	writePage(t, s, "solar", "", pageWithVariant)
-	writePage(t, s, "solar", "hochkant", variantPage)
+	writePage(t, s, "solar", "", pageWithLayout)
 
 	var read editorPage
 	request(t, s, http.MethodGet, "/api/pages/solar", nil, &read)
 
 	edited := *read.Template
 	edited.Title = "Sonne"
-	edited.Variants = map[string]string{"small": "hochkant"}
 	rec := request(t, s, http.MethodPut, "/api/pages/solar", pageSave{Hash: read.Hash, Template: &edited}, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
@@ -250,7 +147,7 @@ func TestSavePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "title: Sonne") || !strings.Contains(string(data), "small: hochkant") {
+	if !strings.Contains(string(data), "title: Sonne") {
 		t.Fatalf("file: %s", data)
 	}
 	if _, err := page.Parse(bytes.NewReader(data)); err != nil {
@@ -275,36 +172,9 @@ func TestSavePage(t *testing.T) {
 		t.Fatal("a conflicted save changed the file")
 	}
 
-	// A variant carries neither a title nor a variants map (ADR 0110).
-	var variant editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar?file=hochkant", nil, &variant)
-	withTitle := *variant.Template
-	withTitle.Title = "Sonne"
-	if rec := request(t, s, http.MethodPut, "/api/pages/solar?file=hochkant",
-		pageSave{Hash: variant.Hash, Template: &withTitle}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("variant with a title: %d %s", rec.Code, rec.Body)
-	}
-	// A layout that parses is written as it is.
-	saved := *variant.Template
-	saved.Cells[0].Args = map[string]any{"text": "neu"}
-	if rec := request(t, s, http.MethodPut, "/api/pages/solar?file=hochkant",
-		pageSave{Hash: variant.Hash, Template: &saved}, nil); rec.Code != http.StatusOK {
-		t.Fatalf("save variant: %d %s", rec.Code, rec.Body)
-	}
-	variantData, err := os.ReadFile(filepath.Join(s.config().Pages, "solar.hochkant.yaml"))
-	if err != nil || !strings.Contains(string(variantData), "neu") || strings.Contains(string(variantData), "title:") {
-		t.Fatalf("variant file: %s %v", variantData, err)
-	}
-	if _, err := page.ParseVariant(bytes.NewReader(variantData)); err != nil {
-		t.Fatalf("written variant: %v", err)
-	}
-	if files, _ := filepath.Glob(filepath.Join(s.config().Dir, "state", "history", "pages", "solar.hochkant", "*.yaml")); len(files) != 1 {
-		t.Fatalf("variant backup: %v", files)
-	}
-
 	// Invalid templates never reach the file.
 	bad := *read.Template
-	bad.Grid = [2]int{1, 1}
+	bad.Layout = nil
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar",
 		pageSave{Template: &bad}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid template: %d %s", rec.Code, rec.Body)
@@ -314,7 +184,7 @@ func TestSavePage(t *testing.T) {
 	}
 	// Unknown body fields fail instead of being dropped.
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar",
-		`{"hash":"`+read.Hash+`","template":{"grid":[2,2],"cells":[]},"nope":1}`, nil); rec.Code != http.StatusBadRequest {
+		`{"hash":"`+read.Hash+`","template":{"kind":"image"},"nope":1}`, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d", rec.Code)
 	}
 
@@ -324,70 +194,6 @@ func TestSavePage(t *testing.T) {
 	if rec := request(t, s, http.MethodPut, "/api/pages/solar",
 		pageSave{Hash: read.Hash, Template: &edited}, nil); rec.Code != http.StatusConflict {
 		t.Fatalf("removed file: %d %s", rec.Code, rec.Body)
-	}
-}
-
-// TestCreateVariant creates the layout of a display type in one action: the
-// file and its entry in the page's variants map (ADR 0110). The layout starts
-// from the display type, so the image grid of the page never becomes a text
-// variant (issue #238).
-func TestCreateVariant(t *testing.T) {
-	s := editorServer(t)
-	writePage(t, s, "solar", "", previewTemplate)
-
-	var read editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar", nil, &read)
-
-	text, err := page.ParseVariant(strings.NewReader(textVariant))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The image grid of the open page does not fit the text display.
-	wrong := *text
-	wrong.Grid = [2]int{6, 8}
-	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
-		pageSave{Hash: read.Hash, Template: &wrong}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("wrong grid: %d %s", rec.Code, rec.Body)
-	}
-	// A stale page hash is a conflict.
-	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
-		pageSave{Hash: "stale", Template: text}, nil); rec.Code != http.StatusConflict {
-		t.Fatalf("stale hash: %d %s", rec.Code, rec.Body)
-	}
-	// An unknown display type is refused.
-	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=nope",
-		pageSave{Hash: read.Hash, Template: text}, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("unknown display: %d %s", rec.Code, rec.Body)
-	}
-
-	var created editorPage
-	rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
-		pageSave{Hash: read.Hash, Template: text}, &created)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("create: %d %s", rec.Code, rec.Body)
-	}
-	if created.File != "lcd" || created.Path != "config/pages/solar.lcd.yaml" || created.Template == nil ||
-		created.Template.Kind != page.KindText || len(created.Template.Cells) != 4 {
-		t.Fatalf("created variant: %+v", created)
-	}
-	if c := coverageOf(t, created, "lcd"); c.File != "lcd" || c.Missing || c.Error != "" {
-		t.Fatalf("coverage lcd: %+v", c)
-	}
-	// The page file names the new variant and keeps its own layout.
-	var pageNow editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar", nil, &pageNow)
-	if pageNow.Variants["lcd"] != "lcd" || pageNow.Template.Kind != page.KindImage {
-		t.Fatalf("page after the variant: %+v", pageNow)
-	}
-	// A second call does not overwrite the file.
-	if rec := request(t, s, http.MethodPost, "/api/pages/solar/variant?display=lcd",
-		pageSave{Hash: pageNow.Hash, Template: text}, nil); rec.Code != http.StatusConflict {
-		t.Fatalf("existing variant: %d %s", rec.Code, rec.Body)
-	}
-	// The page needs a file to take an entry.
-	if rec := request(t, s, http.MethodPost, "/api/pages/nope/variant?display=lcd",
-		pageSave{Template: text}, nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("missing page: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -507,34 +313,29 @@ func TestDeleteFiles(t *testing.T) {
 	}
 
 	// A page: the stale hash is a conflict, the right one removes the file.
-	writePage(t, s, "solar", "klein", variantPage)
+	writePage(t, s, "solar", "", otherPage)
 	var read editorPage
-	request(t, s, http.MethodGet, "/api/pages/solar?file=klein", nil, &read)
-	pagePath := filepath.Join(s.config().Pages, "solar.klein.yaml")
-	if rec := request(t, s, http.MethodDelete, "/api/pages/solar?file=klein&hash=stale", nil, nil); rec.Code != http.StatusConflict {
+	request(t, s, http.MethodGet, "/api/pages/solar", nil, &read)
+	pagePath := filepath.Join(s.config().Pages, "solar.yaml")
+	if rec := request(t, s, http.MethodDelete, "/api/pages/solar?hash=stale", nil, nil); rec.Code != http.StatusConflict {
 		t.Fatalf("stale hash: %d %s", rec.Code, rec.Body)
 	}
 	if _, err := os.Stat(pagePath); err != nil {
 		t.Fatalf("a conflicted delete removed the page: %v", err)
 	}
 	var deleted struct{ Deleted string }
-	rec := request(t, s, http.MethodDelete, "/api/pages/solar?file=klein&hash="+read.Hash, nil, &deleted)
-	if rec.Code != http.StatusOK || deleted.Deleted != "config/pages/solar.klein.yaml" {
+	rec := request(t, s, http.MethodDelete, "/api/pages/solar?hash="+read.Hash, nil, &deleted)
+	if rec.Code != http.StatusOK || deleted.Deleted != "config/pages/solar.yaml" {
 		t.Fatalf("delete page: %d %s", rec.Code, rec.Body)
 	}
 	if _, err := os.Stat(pagePath); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("page still there: %v", err)
 	}
-	if files := backups("pages", "solar.klein"); len(files) != 1 {
+	if files := backups("pages", "solar"); len(files) != 1 {
 		t.Fatalf("page backup: %v", files)
 	}
-	if rec := request(t, s, http.MethodDelete, "/api/pages/solar?file=klein", nil, nil); rec.Code != http.StatusNotFound {
+	if rec := request(t, s, http.MethodDelete, "/api/pages/solar", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("deleted page again: %d", rec.Code)
-	}
-	// The page file is a file of its own and is not touched by that.
-	writePage(t, s, "solar", "", previewTemplate)
-	if _, err := os.Stat(filepath.Join(s.config().Pages, "solar.yaml")); err != nil {
-		t.Fatalf("page file: %v", err)
 	}
 
 	// A plan: no hash deletes it deliberately, like an overwrite without one.
@@ -617,9 +418,8 @@ func TestDraftPreview(t *testing.T) {
 	if lines := strings.Count(rec.Body.String(), "\n"); lines != 4 {
 		t.Fatalf("draft text lines: %d (%q)", lines, rec.Body)
 	}
-	// A variant carries no title of its own, so the editor sends the title of
-	// its page file with the draft. The title value and the header then show it
-	// in the preview as on the device (ADR 0110).
+	// The draft keeps its title, so the title value and the header show it in
+	// the preview as on the device.
 	titled, err := page.Parse(strings.NewReader("title: Solar\nkind: text\ncells:\n  - { at: [0, 0], span: [20, 1], value: paperboy/title }\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -635,7 +435,7 @@ func TestDraftPreview(t *testing.T) {
 	if rec := request(t, s, http.MethodPost, "/api/preview/nope", map[string]any{"template": tmpl}, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown display: %d", rec.Code)
 	}
-	if rec := request(t, s, http.MethodPost, "/api/preview/small", map[string]any{"template": &page.Template{Grid: [2]int{1, 1}}}, nil); rec.Code != http.StatusBadRequest {
+	if rec := request(t, s, http.MethodPost, "/api/preview/small", map[string]any{"template": &page.Template{Kind: page.KindImage}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid draft: %d", rec.Code)
 	}
 }

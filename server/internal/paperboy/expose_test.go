@@ -55,7 +55,7 @@ func exposeServer(t *testing.T, touch bool, planYAML string) (*Server, *testDevi
 }
 
 func exposePageFile(title string) string {
-	return "title: " + title + "\nkind: image\ngrid: [1, 1]\ncells:\n  - { widget: paperboy/text, args: { text: \"" + title + "\" } }\n"
+	return "title: " + title + "\nkind: image\nlayout:\n  widget: paperboy/text\n  args: { text: \"" + title + "\" }\n"
 }
 
 // exposeViewNow computes the visible viewport of the expose view as the server

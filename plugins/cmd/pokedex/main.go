@@ -147,8 +147,7 @@ func (p *pokedex) Describe() plugin.Description {
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "card", Title: "Pokémon card", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 240,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 4}, {Columns: 6, Rows: 8}},
-				Args:  cardArgs},
+				Args: cardArgs},
 		},
 	}
 }

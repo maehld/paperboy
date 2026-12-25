@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -554,18 +553,4 @@ func inkRows(img *image.Paletted, r image.Rectangle) int {
 		inBand = ink
 	}
 	return rows
-}
-
-func TestBatterySpans(t *testing.T) {
-	want := []plugin.Span{{Columns: 1, Rows: 1}, {Columns: 2, Rows: 1}, {Columns: 3, Rows: 1}, {Columns: 2, Rows: 2}}
-	for _, d := range (Plugin{}).Describe().Widgets {
-		if d.Widget != "battery" {
-			continue
-		}
-		if !slices.Equal(d.Sizes, want) {
-			t.Errorf("battery spans: %v, want %v", d.Sizes, want)
-		}
-		return
-	}
-	t.Fatal("the battery widget is not described")
 }

@@ -1,12 +1,15 @@
-# The printer at the desk: the progress as a ring with the temperatures beside
-# it, and the state card below. Requires the prusalink plugin and its url and
-# api_key (docs/plugins/prusalink.md).
 title: Drucker
 kind: image
-variants: {lcd2004: lcd2004}
-grid: [6, 8]
-style: { divider: true }
-cells:
-  - { at: [0, 0], span: [4, 4], widget: prusalink/progress }
-  - { at: [4, 0], span: [2, 4], widget: prusalink/temperatures }
-  - { at: [0, 4], span: [6, 4], widget: prusalink/printer }
+style:
+  divider: true
+layout:
+  split: column
+  children:
+  - split: row
+    children:
+    - widget: prusalink/progress
+      weight: 0.67
+    - widget: prusalink/temperatures
+      weight: 0.33
+  - widget: prusalink/printer
+    weight: 0.5

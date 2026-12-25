@@ -243,7 +243,7 @@ func (dependentEnumHandler) Describe() Description {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 14 {
+	if Version != 15 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }

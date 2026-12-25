@@ -69,14 +69,11 @@ func (f *fuel) Describe() plugin.Description {
 		},
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "prices", Title: "Nearest stations", Kinds: image, MinWidth: 200, MinHeight: 80,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 6, Rows: 3}},
-				Args:  map[string]plugin.Arg{"fuel": fuelArg, "stations": stationsArg}},
+				Args: map[string]plugin.Arg{"fuel": fuelArg, "stations": stationsArg}},
 			{Widget: "cheapest", Title: "Cheapest station", Kinds: image, MinWidth: 160, MinHeight: 70,
-				Sizes: []plugin.Span{{Columns: 3, Rows: 2}, {Columns: 6, Rows: 2}},
-				Args:  map[string]plugin.Arg{"fuel": fuelArg}},
+				Args: map[string]plugin.Arg{"fuel": fuelArg}},
 			{Widget: "history", Title: "Price history", Kinds: image, MinWidth: 220, MinHeight: 90,
-				Sizes: []plugin.Span{{Columns: 6, Rows: 2}, {Columns: 3, Rows: 3}},
-				Args:  map[string]plugin.Arg{"fuel": fuelArg, "span": spanArg, "mark": markArg}},
+				Args: map[string]plugin.Arg{"fuel": fuelArg, "span": spanArg, "mark": markArg}},
 		},
 	}
 }

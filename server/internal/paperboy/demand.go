@@ -92,7 +92,7 @@ func (s *Server) pluginDemand() map[string]time.Time {
 			if err != nil || t == nil {
 				continue
 			}
-			for _, c := range t.Cells {
+			for _, c := range t.AllCells() {
 				if plugin := c.Plugin(); plugin != "" && plugin != builtin.Name {
 					needed[plugin] = true
 				}

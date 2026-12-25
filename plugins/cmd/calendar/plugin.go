@@ -143,7 +143,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "agenda", Title: "Upcoming events", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
 					"location":   {Type: "bool", Default: false, Description: "append the location to the title"},
@@ -158,7 +157,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "birthdays", Title: "Next birthdays", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 4}, {Columns: 3, Rows: 7}, {Columns: 6, Rows: 4}},
 				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
 					"headings":  {Type: "bool", Default: true, Description: "day headings"},
@@ -169,7 +167,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "month", Title: "Month grid", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 3, Rows: 7}, {Columns: 6, Rows: 7}},
 				MinWidth: 210, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"titles":    {Type: "bool", Default: true, Description: "event titles in the day cells when they fit; otherwise up to four blocks in a row, one per event"},
@@ -179,7 +176,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "week", Title: "Week view", Kinds: image,
-				Sizes:    []plugin.Span{{Columns: 6, Rows: 4}, {Columns: 6, Rows: 7}},
 				MinWidth: 320, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"days":      {Type: "int", Default: 7, Description: "number of day columns, 1 to 14 (5 for a work week); text displays show as many days as lines"},
