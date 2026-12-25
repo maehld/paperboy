@@ -181,6 +181,9 @@ func (s *Server) handleRenamePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
+	s.invalidatePagePreviews(cfg, old)
+	s.invalidatePagePreviews(cfg, name)
+	s.schedulePagePreviews(cfg, name)
 	writeJSON(w, http.StatusOK, renameAnswer(cfg, name, moves))
 }
 
@@ -340,6 +343,8 @@ func (s *Server) handleRenameDisplay(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "%v", err)
 		return
 	}
+	s.invalidateProfilePreviews(old)
+	s.scheduleProfilePreviews(s.config(), name)
 	writeJSON(w, http.StatusOK, renameAnswer(cfg, name, moves))
 }
 

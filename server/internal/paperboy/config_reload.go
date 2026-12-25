@@ -196,7 +196,8 @@ func DegradedConfig(dir string) *Config {
 // plugin section to the widget host, so plugins follow the configuration
 // even when no device wakes up (ADR 0047, 0049).
 func (s *Server) configLoop(ctx context.Context) {
-	s.configurePlugins(s.config())
+	last := s.config()
+	s.configurePlugins(last)
 	ticker := time.NewTicker(configPollInterval)
 	defer ticker.Stop()
 	for {
@@ -205,6 +206,14 @@ func (s *Server) configLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		s.configurePlugins(s.config())
+		cfg := s.config()
+		if cfg != last {
+			last = cfg
+			// A changed display type or page changes what the saved previews
+			// look like; refresh only the targets whose sources changed
+			// (ADR 0266).
+			go s.warmExposePreviews(ctx)
+		}
+		s.configurePlugins(cfg)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/maehld/paperboy/sdk/plugin"
@@ -59,22 +60,29 @@ type Server struct {
 	renderedHash   map[string]*renderedPage // content hash → render, for the page download
 	previewMu      sync.Mutex
 	previewClock   uint64                   // access order for the bounded preview cache
-	previews       map[string]exposePreview // "<profile>/<page>" → saved expose preview (ADR 0230)
+	previews       map[string]exposePreview // "<profile>/<page>" → saved page preview (ADR 0230, 0266)
 	previewWriteMu sync.Mutex
 	previewsDir    string // cache/previews, empty without an instance directory
-	exposeThumbMu  sync.Mutex
-	exposeThumbs   map[exposeThumbKey]exposeThumb // scaled previews for the expose view
-	hints          map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
-	logs           *logSeen                       // delivered device log entries (own lock)
-	firmware       *firmwareStore                 // OTA images (ADR 0043; own lock)
-	fwNotes        map[string]string              // device ID → last logged reason for withholding an update
-	pages          *pageLoader                    // pages by file, reloaded on change (own lock)
-	skipNotes      map[string]string              // "<profile>/<page>" → last logged reason for skipping it
-	qoiNotes       map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
-	pageKeyNotes   map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
-	unknownNotes   map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
-	widgets        *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
-	download       *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
+	// previewPending deduplicates background preview renders; previewScanMu
+	// serializes scanning all targets at startup and after a config reload.
+	previewPendingMu sync.Mutex
+	previewPending   map[string]bool
+	previewAgain     map[string]bool
+	previewScanMu    sync.Mutex
+	running          atomic.Bool // Start turned on background preview refresh
+	exposeThumbMu    sync.Mutex
+	exposeThumbs     map[exposeThumbKey]exposeThumb // scaled previews for the expose view
+	hints            map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
+	logs             *logSeen                       // delivered device log entries (own lock)
+	firmware         *firmwareStore                 // OTA images (ADR 0043; own lock)
+	fwNotes          map[string]string              // device ID → last logged reason for withholding an update
+	pages            *pageLoader                    // pages by file, reloaded on change (own lock)
+	skipNotes        map[string]string              // "<profile>/<page>" → last logged reason for skipping it
+	qoiNotes         map[string]string              // page path → last logged reason for simplifying it (ADR 0088)
+	pageKeyNotes     map[string]pageKeyNote         // page path → last logged reason for refusing it (ADR 0097)
+	unknownNotes     map[string]time.Time           // MAC key → last log about its unclaimed registration (ADR 0137)
+	widgets          *widget.Host                   // plugins and their widget cache (ADR 0049; own lock)
+	download         *downloadStatus                // the release checks, one state per train (ADR 0060, 0190)
 
 	// Runtime numbers of the operator page (ADR 0104): the named timings of
 	// the device handlers, when the server started, and the CPU gauges that
@@ -168,6 +176,7 @@ func New(cfg *Config) (*Server, error) {
 // with ctx.
 func (s *Server) Start(ctx context.Context) {
 	s.ctx = ctx
+	s.running.Store(true)
 	s.widgets.Start(ctx)
 	go s.configLoop(ctx)
 	go s.downloadLoop(ctx)
@@ -245,6 +254,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/playground", s.handleWidgetsPage},
 		{"GET /ui/virtual", s.handleVirtual},
 		{"GET /ui/virtual.js", s.handleVirtualJS},
+		{"GET /ui/previews/{display}/{page}", s.handleUIPreview},
 		// The virtual display has no device key, so it loads its picture
 		// through these two routes (ADR 0091, 0097).
 		{"GET /ui/virtual/pages/{profile}/{page}/{file}", withPageDevice(virtualDeviceID, s.handleRenderedImage)},

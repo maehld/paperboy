@@ -79,6 +79,12 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - Machine data uses the monospace stack (`td.file`, `td.key`).
 - Below 64 rem a list turns into cards. Each cell carries its column name as `data-label`.
 
+### Page cards
+
+- The pages list shows compact cards by default; `List` switches to the table ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
+- A card carries one small saved preview and the name, kind, layout or rows, and title.
+- A text page shows its saved lines in the LCD box; a missing preview shows a placeholder.
+
 ### States
 
 - A badge says `ok`, `late`, `never`, `battery low` or `battery critical`, and colour follows the state.
@@ -99,7 +105,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - One template renders the card on the overview and in the device editor ([ADR 0191](../adr/0191-the-device-card-lives-in-the-device-editor.md)).
 - The overview shows the simple form: header, preview, plan, last contact and power.
 - The editor adds the details block and the two commands *Signal* and *Next page…*. *Plan preview* and *Virtual display* form a link row below them ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md)).
-- A queued page shows as a *Next page* row with the page name and `next sync`. The page picker is a native dialog: one preview per image page, the name of a text page, and one row per eligible page.
+- A queued page shows as a *Next page* row with the page name and `next sync`. The page picker is a native dialog: one saved preview per image page, the name of a text page and one row per eligible page. It follows [ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md).
 - A weak battery carries a badge in the header ([ADR 0202](../adr/0202-the-weak-battery-carries-a-badge.md)). `battery critical` also gives the card an error-coloured left border.
 - A click on the preview opens the zoom dialog. The dialog sits outside the polled region.
 
@@ -107,6 +113,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 - The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
 - Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere.
+- The Everything else cards on the overview carry the same type icons ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.
 - The title line carries the breadcrumb, the object and the page actions ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)).
 - The title bar actions share one size. A page styles its content, not the bar.

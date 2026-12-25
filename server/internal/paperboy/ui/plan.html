@@ -50,8 +50,9 @@ figure .error { margin: 0; }
     {{if .Skipped}}<p class="skipped">Skipped: {{.Skipped}}</p>
     {{else if .Error}}<p class="error">{{.Error}}</p>
     {{else if .ImageURL}}<img class="preview" src="{{.ImageURL}}" alt="{{.Name}}" width="{{.Width}}" height="{{.Height}}" loading="lazy">
-    {{else}}<pre class="lcd">{{range $i, $l := .Text}}{{if $i}}
-{{end}}{{$l}}{{end}}</pre>{{end}}
+    {{else if .Text}}<pre class="lcd">{{range $i, $l := .Text}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>
+    {{else}}<p class="skipped">No preview yet.</p>{{end}}
   </figure>
   {{end}}
 </div>

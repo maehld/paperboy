@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"bytes"
+	"context"
 	"image/png"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 func TestEditorOverview(t *testing.T) {
 	s := editorServer(t)
 	writePage(t, s, "solar", "", pageWithLayout)
+	s.warmExposePreviews(context.Background())
 
 	rec := request(t, s, http.MethodGet, "/ui/pages", nil, nil)
 	if rec.Code != http.StatusOK {
@@ -21,11 +23,14 @@ func TestEditorOverview(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`<td class="page name" data-label="Page"><a href="/ui/pages/solar?display=small">solar</a></td>`,
-		`class="rowlink" data-href="/ui/pages/solar?display=small"`,
-		`<td data-label="Kind">image</td>`,
-		`<td class="num" data-label="Layout">2 cells</td>`,
-		`<td data-label="Title">Solar</td>`,
+		`<div class="page-cards" id="page-cards">`,
+		`<a class="page-card" href="/ui/pages/solar?display=small">`,
+		`<img class="page-thumb" src="/ui/previews/small/solar" alt="" loading="lazy">`,
+		`<span class="page-name">solar</span>`,
+		`<span class="page-meta">Kind image</span>`,
+		`<span class="page-meta">2 cells</span>`,
+		`<span class="page-title">Solar</span>`,
+		`href="/ui/pages?view=list"`, `href="/ui/pages?view=cards"`,
 		"New page",
 		`data-dialog="new-page"`, `id="new-page"`, `action="/ui/pages/new"`,
 		`<select name="kind" id="new-kind">`, `<option value="text">text</option>`,
@@ -94,9 +99,10 @@ func TestEditorTextRows(t *testing.T) {
 	if strings.Contains(body, "board-caption") {
 		t.Fatal("the editor still carries a caption below the board")
 	}
+	s.warmExposePreviews(context.Background())
 	list := request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
-	if !strings.Contains(list, `<td class="num" data-label="Layout">4 rows</td>`) {
-		t.Fatalf("the pages list does not count the rows:\n%s", list)
+	if !strings.Contains(list, `<span class="page-meta">4 rows</span>`) || !strings.Contains(list, `<pre class="page-lcd">`) {
+		t.Fatalf("the pages list does not count the rows or show the saved text preview:\n%s", list)
 	}
 	for _, want := range []string{"renderTextInspector", "textCellFields", "renderValuePalette",
 		"placeTextAt", "pickTextValue", "pickTextLiteral", "startPaletteDrag", "startDrag",
@@ -158,9 +164,9 @@ func TestEditorPageRows(t *testing.T) {
 
 	body := request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
 	for _, want := range []string{
-		`class="rowlink" data-href="/ui/pages/solar?display=small"`,
-		`class="rowlink" data-href="/ui/pages/clock?display=lcd"`,
-		`<td class="num" data-label="Layout">2 rows</td>`,
+		`<a class="page-card" href="/ui/pages/solar?display=small">`,
+		`<a class="page-card" href="/ui/pages/clock?display=lcd">`,
+		`<span class="page-meta">2 rows</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("pages tab lacks %q:\n%s", want, body)
@@ -205,7 +211,7 @@ func TestEditorTabs(t *testing.T) {
 		t.Fatalf("devices tab:\n%s", devices)
 	}
 	// An unknown tab falls back to the pages.
-	if body := tab("nope"); !strings.Contains(body, `id="page-table"`) {
+	if body := tab("nope"); !strings.Contains(body, `id="page-cards"`) {
 		t.Fatalf("unknown tab:\n%s", body)
 	}
 }
@@ -228,7 +234,7 @@ func TestEditorDeleteWarnings(t *testing.T) {
 	if strings.Contains(plans, "data-delete=") || strings.Contains(plans, "data-rename=") {
 		t.Fatalf("the plans tab acts on files:\n%s", plans)
 	}
-	body := request(t, s, http.MethodGet, "/ui/pages?display=small", nil, nil).Body.String()
+	body := request(t, s, http.MethodGet, "/ui/pages?display=small&view=list", nil, nil).Body.String()
 	if !strings.Contains(body, `class="rowlink" data-href="/ui/pages/solar?display=small"`) {
 		t.Fatalf("pages tab lacks the row link:\n%s", body)
 	}

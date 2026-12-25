@@ -122,6 +122,7 @@ type manifestForm struct {
 	Language       string        `json:"language"`
 	Timezone       string        `json:"timezone"`
 	Refresh        string        `json:"refresh"`
+	PreviewMaxAge  string        `json:"preview_max_age"`
 	FirmwareUpdate string        `json:"firmware_update"`
 	Download       *downloadForm `json:"download"`
 	UI             uiForm        `json:"ui"`
@@ -148,6 +149,7 @@ type manifestFormState struct {
 	Language       string         `json:"language"`
 	Timezone       string         `json:"timezone"`
 	Refresh        string         `json:"refresh"`
+	PreviewMaxAge  string         `json:"preview_max_age"`
 	FirmwareUpdate string         `json:"firmware_update"`
 	Download       *downloadState `json:"download,omitempty"`
 	UI             uiState        `json:"ui"`
@@ -217,6 +219,7 @@ func manifestSaveForm(st *manifestFormState) *manifestForm {
 		return &manifestForm{}
 	}
 	f := &manifestForm{Language: st.Language, Timezone: st.Timezone, Refresh: st.Refresh,
+		PreviewMaxAge:  st.PreviewMaxAge,
 		FirmwareUpdate: st.FirmwareUpdate,
 		UI:             uiForm{Hosts: append([]string{}, st.UI.Hosts...)}}
 	if st.Download != nil {
@@ -236,6 +239,7 @@ func manifestFormStateFrom(f *manifestForm) *manifestFormState {
 		return &manifestFormState{}
 	}
 	st := &manifestFormState{Language: f.Language, Timezone: f.Timezone, Refresh: f.Refresh,
+		PreviewMaxAge:  f.PreviewMaxAge,
 		FirmwareUpdate: f.FirmwareUpdate,
 		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
 	if f.Download != nil {
@@ -340,6 +344,7 @@ func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 		Language:       f.Language,
 		Timezone:       f.Timezone,
 		Refresh:        compactDuration(time.Duration(f.Defaults.Refresh)),
+		PreviewMaxAge:  compactDuration(time.Duration(f.PreviewMaxAge)),
 		FirmwareUpdate: f.Firmware.Update,
 		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)},
 	}
@@ -588,6 +593,9 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 	if want.Refresh != have.Refresh {
 		setNestedScalar(root, "defaults", "refresh", want.Refresh)
 		changed = true
+	}
+	if want.PreviewMaxAge != have.PreviewMaxAge {
+		changed = setScalar(root, "preview_max_age", want.PreviewMaxAge) || changed
 	}
 	if want.FirmwareUpdate != have.FirmwareUpdate {
 		setNestedScalar(root, "firmware", "update", want.FirmwareUpdate)

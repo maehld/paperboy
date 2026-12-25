@@ -197,6 +197,10 @@ const (
 
 	minRefresh     = time.Minute
 	defaultRefresh = 5 * time.Minute
+	// defaultPreviewMaxAge is how long a saved page preview stays fresh; a
+	// page save or a changed display type invalidates it sooner (ADR 0266).
+	defaultPreviewMaxAge = 24 * time.Hour
+	minPreviewMaxAge     = time.Minute
 )
 
 // Position of a device's status bar (ADR 0195). Empty means the header.
@@ -220,7 +224,9 @@ type Config struct {
 	Language string         // "de" or "en"; built-in texts and number formats
 	Timezone *time.Location // plans and built-in dates
 	Refresh  Duration       // default interval of a device; a plan refresh window may override it
-	Firmware FirmwareConfig
+	// PreviewMaxAge is how long a saved page preview stays fresh (ADR 0266).
+	PreviewMaxAge Duration
+	Firmware      FirmwareConfig
 	// DeprecatedFirmwareVersion is the instance-wide pin a v4.1 manifest still
 	// carries. It has no effect; the manifest editor offers the move to the
 	// device files (ADR 0188).
@@ -321,12 +327,13 @@ type downloadFile struct {
 
 // fileConfig mirrors config/paperboy.yaml, the instance manifest (ADR 0183).
 type fileConfig struct {
-	Format   int    `yaml:"format"`    // 4; a missing value is a v3 instance
-	Language string `yaml:"language"`  // de or en; default: system language
-	Timezone string `yaml:"timezone"`  // IANA name; default: system timezone
-	Server   any    `yaml:"server"`    // removed in v2; rejected with a hint
-	Old      any    `yaml:"providers"` // removed in v2; rejected with a hint
-	Defaults struct {
+	Format        int      `yaml:"format"`    // 4; a missing value is a v3 instance
+	Language      string   `yaml:"language"`  // de or en; default: system language
+	Timezone      string   `yaml:"timezone"`  // IANA name; default: system timezone
+	Server        any      `yaml:"server"`    // removed in v2; rejected with a hint
+	Old           any      `yaml:"providers"` // removed in v2; rejected with a hint
+	PreviewMaxAge Duration `yaml:"preview_max_age"`
+	Defaults      struct {
 		Refresh     Duration `yaml:"refresh"`
 		PageTimeout any      `yaml:"page_timeout"`       // removed by ADR 0130; rejected with a hint
 		MenuShow    any      `yaml:"menu_show_duration"` // removed by ADR 0161; rejected with a hint

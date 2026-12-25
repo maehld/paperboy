@@ -377,6 +377,7 @@ type dashboardPage struct {
 type dashboardLink struct {
 	Label string
 	URL   string
+	Icon  string // the rail icon of the same destination (ADR 0152)
 	Count int
 }
 
@@ -536,17 +537,17 @@ func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices
 func contentCards(cfg *Config) []dashboardLink {
 	cards := []dashboardLink{}
 	if n, err := pageCount(cfg.Pages); err == nil {
-		cards = append(cards, dashboardLink{Label: "Pages", URL: "/ui/pages", Count: n})
+		cards = append(cards, dashboardLink{Label: "Pages", URL: "/ui/pages", Icon: "pages", Count: n})
 	} else {
 		slog.Warn("page count for the overview failed", "error", err)
 	}
 	if n, err := planCount(cfg.Plans); err == nil {
-		cards = append(cards, dashboardLink{Label: "Plans", URL: "/ui/plans", Count: n})
+		cards = append(cards, dashboardLink{Label: "Plans", URL: "/ui/plans", Icon: "plans", Count: n})
 	} else {
 		slog.Warn("plan count for the overview failed", "error", err)
 	}
-	cards = append(cards, dashboardLink{Label: "Display types", URL: "/ui/display-types", Count: len(cfg.Profiles)})
-	cards = append(cards, dashboardLink{Label: "Plugins", URL: "/ui/config/plugins", Count: len(cfg.Plugins)})
+	cards = append(cards, dashboardLink{Label: "Display types", URL: "/ui/display-types", Icon: "display-types", Count: len(cfg.Profiles)})
+	cards = append(cards, dashboardLink{Label: "Plugins", URL: "/ui/config/plugins", Icon: "plugins", Count: len(cfg.Plugins)})
 	return cards
 }
 

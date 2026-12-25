@@ -240,6 +240,7 @@ func TestQueuePickerMarksTheServedPage(t *testing.T) {
 // commands, the link row, the dialog and the clear action (ADR 0214).
 func TestDeviceEditorQueuesPage(t *testing.T) {
 	s, _ := planServer(t, testPlan)
+	s.warmExposePreviews(context.Background())
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
 	queueForDevice(t, s, "test", "zwei")
@@ -248,11 +249,15 @@ func TestDeviceEditorQueuesPage(t *testing.T) {
 	for _, want := range []string{
 		`<dt>Next page</dt>`, "zwei", "next sync", ">Next page…<", "data-queue",
 		`action="/api/devices/test/queue"`, `id="queue"`, "Clear queued page",
+		`src="/ui/previews/small/eins"`, `src="/ui/previews/small/zwei"`,
 		"Plan preview", "Virtual display", "showing",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the editor lacks %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, `src="/api/preview/small/`) {
+		t.Fatalf("the queue dialog must use saved previews, not live previews:\n%s", body)
 	}
 
 	rec := request(t, s, http.MethodPost, "/api/devices/test/queue/clear", nil, nil)

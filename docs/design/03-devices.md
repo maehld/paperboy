@@ -213,7 +213,7 @@ The sensor sits next to the panel and the battery, so it reads slightly warm. Th
 
 A preview without a device gets a sample device ([ADR 0123](../adr/0123-a-sample-device-in-previews.md)). Its id is `preview`; its status is `ok` and its display type the previewed one. It shows 78 %, 4.05 V, not charging, a runtime of about 12 days, 21.5 °C and 45 %. It reads no state file and writes no render cache, so every preview shows the same row.
 
-`GET /api/preview/{display}/{page}?device=<id>` draws the page for that device, so the widgets show its real values. The card fallback and the plan preview pass the parameter. A page that names an unknown id keeps its `unknown` row.
+`GET /api/preview/{display}/{page}?device=<id>` draws the page for that device, so the widgets show its real values. The card fallback passes the parameter. The plan preview uses the saved page preview and its sample device ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)). A page that names an unknown id keeps its `unknown` row.
 
 ## Pages to the device
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -178,7 +177,6 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 			view.Next += " → " + strings.Join(parts, " · ")
 		}
 	}
-	text := cfg.Profiles[dev.Profile].text()
 	for i, tr := range p.Triggers {
 		vt := planViewTrigger{Number: i + 1, Page: tr.Page, Show: string(tr.Show), Alert: string(tr.Alert),
 			Active: tr.Page == res.trigger, PageNote: res.fit[tr.Page]}
@@ -205,7 +203,7 @@ func (s *Server) handlePlanView(w http.ResponseWriter, r *http.Request) {
 		view.Triggers = append(view.Triggers, vt)
 	}
 	for _, pg := range p.Pages {
-		vp := s.planViewPage(cfg, dev.ID, dev.Profile, pg.Name, text, at)
+		vp := s.planViewPage(cfg, dev.Profile, pg.Name)
 		vp.Visible = pg.Visible.Label()
 		vp.InRotation = p.InRotation(pg.Name, at)
 		vp.Triggered = pg.Name == res.trigger
@@ -224,9 +222,9 @@ func atInterval(d *Device, p *plan.Plan, at time.Time) time.Duration {
 }
 
 // planViewPage resolves one page the way the device would: skipped when it does
-// not fit the display type, a notice when it is broken. id names the device, so
-// a preview shows its status widgets (ADR 0123).
-func (s *Server) planViewPage(cfg *Config, id, profile, name string, text bool, at time.Time) planViewPage {
+// not fit the display type, a notice when it is broken. The preview comes from
+// the saved page preview; a missing or stale one queues a refresh (ADR 0266).
+func (s *Server) planViewPage(cfg *Config, profile, name string) planViewPage {
 	vp := planViewPage{Name: name}
 	if err := s.fits(cfg, profile, name); err != nil {
 		vp.Skipped = err.Error()
@@ -236,18 +234,15 @@ func (s *Server) planViewPage(cfg *Config, id, profile, name string, text bool, 
 		vp.Error = shortError(err)
 		return vp
 	}
-	if text {
-		text, err := s.renderText(cfg, profile, name, at, pagePosition{index: 0, count: 1}, id, nil, "plan", nil)
-		if err != nil {
-			vp.Error = shortError(err)
-			return vp
-		}
-		vp.Text = text.Lines
+	p, ok := cfg.Profiles[profile]
+	if !ok {
 		return vp
 	}
-	p := cfg.Profiles[profile]
-	q := url.Values{"at": {at.Format(atLayout)}, "device": {id}}
-	vp.ImageURL = "/api/preview/" + url.PathEscape(profile) + "/" + url.PathEscape(name) + "?" + q.Encode()
+	if p.text() {
+		vp.Text = s.savedTextPagePreview(cfg, profile, name)
+		return vp
+	}
+	vp.ImageURL = s.savedImagePreviewURL(cfg, profile, name)
 	vp.Width, vp.Height = p.Width, p.Height
 	return vp
 }

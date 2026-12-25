@@ -231,8 +231,7 @@ func (s *Server) queuePickerOf(ctx context.Context, cfg *Config, id string) *que
 	for _, name := range pages {
 		opt := queuePageOption{Name: name}
 		if !p.Text {
-			opt.Preview = "/api/preview/" + url.PathEscape(d.Profile) + "/" + url.PathEscape(name) +
-				"?device=" + url.QueryEscape(d.ID)
+			opt.Preview = s.savedImagePreviewURL(cfg, d.Profile, name)
 		}
 		p.Pages = append(p.Pages, opt)
 	}
