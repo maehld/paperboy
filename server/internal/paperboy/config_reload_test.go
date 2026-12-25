@@ -1,7 +1,9 @@
 package paperboy
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"net/http"
@@ -206,11 +208,41 @@ func TestDegradedStartAppliesConfig(t *testing.T) {
 // set, the copied test binary serves the plugin instead of running tests
 // (ADR 0060: a plugin program is named like the plugin, without arguments).
 func TestMain(m *testing.M) {
-	if os.Getenv("PAPERBOY_TEST_PLUGIN") == "1" {
-		plugin.Serve(&testPlugin{})
+	if mode := os.Getenv("PAPERBOY_TEST_PLUGIN"); mode != "" {
+		if mode == "old" {
+			serveOldTestPlugin()
+		} else {
+			plugin.Serve(&testPlugin{})
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// serveOldTestPlugin speaks protocol 16: it declares its config keys but has no
+// validate_config request, so the editor keeps the static checks (ADR 0267).
+func serveOldTestPlugin() {
+	enc := json.NewEncoder(os.Stdout)
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(make([]byte, 64<<10), 8<<20)
+	for sc.Scan() {
+		var req plugin.Request
+		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+			continue
+		}
+		m := plugin.Message{ID: req.ID, Version: 16}
+		switch req.Action {
+		case plugin.ActionConfigure, plugin.ActionLoadState:
+		case plugin.ActionDescribe:
+			d := (&testPlugin{}).Describe()
+			m.Description = &d
+		default:
+			m.Error = fmt.Sprintf("unknown action %q", req.Action)
+		}
+		if err := enc.Encode(m); err != nil {
+			return
+		}
+	}
 }
 
 // installTestPlugin copies the test binary into the instance's plugins
@@ -247,8 +279,22 @@ type testPlugin struct {
 
 func (p *testPlugin) Describe() plugin.Description {
 	return plugin.Description{Title: "Test",
+		Config:  testPluginConfig,
 		Widgets: []plugin.WidgetInfo{{Widget: "area", Kinds: []string{plugin.KindImage}}},
 		Values:  []plugin.ValueSpec{{Name: "state", Type: plugin.ValueEnum, Enum: []string{"normal", "low"}}}}
+}
+
+// testPluginConfig covers the config form types and a cross-field rule.
+var testPluginConfig = map[string]plugin.Arg{
+	"secret":     {Type: "string", Required: true, Secret: true, Description: "plugin secret"},
+	"black":      {Type: "bool", Default: false, Description: "fill black"},
+	"state_file": {Type: "string", Description: "value source file"},
+	"email":      {Type: "string", Description: "account e-mail"},
+	"password":   {Type: "string", Secret: true, Description: "account password"},
+	"ratio":      {Type: "float", Default: 0.5, Description: "a ratio from 0 to 1"},
+	"mode":       {Type: "string", Default: "auto", Enum: []any{"auto", "cards"}, EnumLabels: map[string]string{"auto": "Automatic"}, Description: "mode"},
+	"modes":      {Type: "list", Enum: []any{"a", "b"}, Description: "enabled modes"},
+	"cards":      {Type: "list", Description: "YAML entries"},
 }
 
 func (p *testPlugin) Configure(cfg plugin.Values, _ *plugin.Request) error {
@@ -257,6 +303,29 @@ func (p *testPlugin) Configure(cfg plugin.Values, _ *plugin.Request) error {
 	}
 	p.black = cfg.Bool("black", false)
 	p.stateFile = cfg.String("state_file", "")
+	return nil
+}
+
+// ValidateConfig checks the test plugin's cross-field rules without network
+// or state (ADR 0267).
+func (p *testPlugin) ValidateConfig(cfg plugin.Values, _ *plugin.Request) error {
+	errs := plugin.CheckConfig(cfg, testPluginConfig)
+	if len(errs) > 0 {
+		return errs
+	}
+	email, password := cfg.String("email", ""), cfg.String("password", "")
+	switch {
+	case email != "" && password == "":
+		errs = append(errs, plugin.ConfigError{Key: "password", Message: "required when email is set"})
+	case email == "" && password != "":
+		errs = append(errs, plugin.ConfigError{Key: "email", Message: "required when password is set"})
+	}
+	if ratio := cfg.Float("ratio", 0.5); ratio < 0 || ratio > 1 {
+		errs = append(errs, plugin.ConfigError{Key: "ratio", Message: "must be within 0..1"})
+	}
+	if len(errs) > 0 {
+		return errs
+	}
 	return nil
 }
 

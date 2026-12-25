@@ -13,6 +13,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .notice { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-warn-bg); border-left: 3px solid var(--pb-warn); font-size: var(--pb-text-sm); }
 textarea.block { width: 100%; min-height: 8rem; font: .8rem/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
 textarea.block.tall { min-height: 16rem; }
+.field > .error { grid-column: 2; margin: .15rem 0 0; }
+.choices { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: var(--pb-text-sm); }
+.choice { display: inline-flex; align-items: center; gap: .25rem; }
+.undeclared { margin-bottom: .6rem; font-size: var(--pb-text-sm); }
+.undeclared pre { margin: .2rem 0 .2rem 0; padding: .45rem .55rem; background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; font: .78rem/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 dd { margin: 0; min-width: 0; word-break: break-word; }
 dl { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: .2rem .6rem; margin: 0; font-size: var(--pb-text-sm); }
 dt { color: var(--pb-ink-muted); }
@@ -22,6 +27,7 @@ dt { color: var(--pb-ink-muted); }
 {{template "chrome" .}}
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{range .FormErrors}}<p class="error">{{.}}</p>{{end}}
 {{if .State.ReadOnly}}<p class="notice"><strong>Read-only:</strong> <code>config/</code> takes no write on this instance.</p>{{end}}
 {{if .State.ProgramMissing}}<p class="notice"><strong>No program yet.</strong> Put its program in <code>bin/plugins</code> or on PATH.</p>{{end}}
 {{if .State.Error}}<p class="notice">{{if .Unparsed}}The form is unavailable: {{.State.Error}}. Repair the file by hand.{{else}}This file does not load: {{.State.Error}}.{{end}}</p>{{end}}
@@ -46,7 +52,41 @@ dt { color: var(--pb-ink-muted); }
     </section>
     <section class="panel">
       <h3>Config</h3>
+      {{if .Fallback}}
       <textarea class="block tall" name="config" spellcheck="false" placeholder="caldav: https://caldav.icloud.com">{{.State.Form.Config}}</textarea>
+      {{else}}
+      <input type="hidden" name="structured" value="1">
+      {{range .Fields}}
+      {{$key := .Key}}
+      <label class="field wide">
+        <span>{{.Key}}{{if .Required}} *{{end}}</span>
+        {{if eq .Kind "select"}}
+        <select name="config.{{$key}}">{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+        {{else if eq .Kind "checkboxes"}}
+        <span class="choices">{{range .Options}}<span class="choice"><input type="checkbox" name="config.{{$key}}" value="{{.Value}}"{{if .Selected}} checked{{end}}> {{.Label}}</span>{{end}}</span>
+        {{else if eq .Kind "textarea"}}
+        <textarea class="block" name="config.{{$key}}" spellcheck="false" placeholder="{{.Placeholder}}">{{.Value}}</textarea>
+        {{else if eq .Kind "secret"}}
+        <input type="password" name="config.{{$key}}" value="" placeholder="{{.Placeholder}}" autocomplete="new-password">
+        {{else}}
+        <input type="text" name="config.{{$key}}" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off" spellcheck="false">
+        {{end}}
+        {{if .Description}}<span class="hint">{{.Description}}</span>{{end}}
+        {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+      </label>
+      {{end}}
+      {{if .Undeclared}}
+      <h4>Undeclared keys</h4>
+      <p class="hint">These keys are in the file but not in the plugin declaration. The form keeps them; remove them by hand.</p>
+      {{range .Undeclared}}
+      <div class="undeclared">
+        <code>{{.Key}}</code>
+        <pre>{{.Value}}</pre>
+        {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+      </div>
+      {{end}}
+      {{end}}
+      {{end}}
     </section>
   </fieldset>
 </form>

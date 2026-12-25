@@ -79,9 +79,9 @@ func main() {
 
 var configKeys = map[string]plugin.Arg{
 	"client_id":     {Type: "string", Required: true, Description: "client ID of the personal API client in the Viessmann developer portal"},
-	"refresh_token": {Type: "string", Description: "refresh token printed by the plugin's -login"},
+	"refresh_token": {Type: "string", Secret: true, Description: "refresh token printed by the plugin's -login"},
 	"email":         {Type: "string", Description: "ViCare account e-mail, to seed the token chain when no token works"},
-	"password":      {Type: "string", Description: "ViCare account password for that fallback, preferably via ${VICARE_PASSWORD}"},
+	"password":      {Type: "string", Secret: true, Description: "ViCare account password for that fallback, preferably via ${VICARE_PASSWORD}"},
 	"installation":  {Type: "string", Description: "installation ID; discovered from the account when empty"},
 	"gateway":       {Type: "string", Description: "gateway serial; discovered when empty"},
 	"device":        {Type: "string", Description: "device ID on the gateway, default the heating device"},
@@ -233,27 +233,16 @@ func (v *vicare) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("vicare needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateVicareConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	v.clientID = strings.TrimSpace(cfg.String("client_id", ""))
-	if v.clientID == "" {
-		return errors.New("client_id is empty")
-	}
 	// Describe has no language of its own; the configure request is where the
 	// plugin learns it, so the value labels match the widgets.
 	v.lang = req.Lang()
 	v.seedRefresh = strings.TrimSpace(cfg.String("refresh_token", ""))
 	v.email = strings.TrimSpace(cfg.String("email", ""))
 	v.password = cfg.String("password", "")
-	switch {
-	case v.email != "" && v.password == "":
-		return errors.New("password is empty for the configured email")
-	case v.email == "" && v.password != "":
-		return errors.New("email is empty for the configured password")
-	case v.seedRefresh == "" && v.password == "":
-		return errors.New("refresh_token is empty: run the plugin with -login, or set email and password")
-	}
 	v.installation = strings.TrimSpace(cfg.String("installation", ""))
 	v.gateway = strings.TrimSpace(cfg.String("gateway", ""))
 	v.device = strings.TrimSpace(cfg.String("device", ""))
@@ -269,10 +258,7 @@ func (v *vicare) Configure(cfg plugin.Values, req *plugin.Request) error {
 		v.iam = defaultIAM
 	}
 
-	refresh, err := cfg.Duration("refresh", 10*time.Minute)
-	if err != nil {
-		return err
-	}
+	refresh, _ := cfg.Duration("refresh", 10*time.Minute)
 	if refresh < minRefresh {
 		fmt.Fprintf(os.Stderr, "vicare: refresh %s is below the minimum, using %s\n", refresh, minRefresh)
 		refresh = minRefresh

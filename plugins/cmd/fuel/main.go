@@ -210,7 +210,7 @@ func redactURLError(err error) error {
 
 // configKeys is the configuration of the plugin.
 var configKeys = map[string]plugin.Arg{
-	"apikey":      {Type: "string", Required: true, Description: "personal Tankerkönig API key"},
+	"apikey":      {Type: "string", Required: true, Secret: true, Description: "personal Tankerkönig API key"},
 	"lat":         {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
 	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
 	"radius":      {Type: "float", Default: 5.0, Description: "search radius in km, at most 25"},
@@ -265,65 +265,28 @@ func (f *fuel) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("fuel needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateFuelConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	f.apikey = strings.TrimSpace(cfg.String("apikey", ""))
-	if f.apikey == "" {
-		return errors.New("apikey is empty; create a key at https://creativecommons.tankerkoenig.de")
-	}
-	number := func(name string) (float64, error) {
+	number := func(name string) float64 {
 		switch v := cfg[name].(type) {
 		case float64:
-			return v, nil
+			return v
 		case int:
-			return float64(v), nil
+			return float64(v)
 		}
-		return 0, fmt.Errorf("%s must be a number", name)
+		return 0
 	}
-	lat, err := number("lat")
-	if err != nil {
-		return err
-	}
-	lon, err := number("lon")
-	if err != nil {
-		return err
-	}
-	f.lat, f.lon = lat, lon
-	if f.lat < -90 || f.lat > 90 || f.lon < -180 || f.lon > 180 {
-		return errors.New("lat must be within -90..90 and lon within -180..180")
-	}
+	f.lat, f.lon = number("lat"), number("lon")
 	if _, ok := cfg["radius"]; ok {
-		if f.radius, err = number("radius"); err != nil {
-			return err
-		}
+		f.radius = number("radius")
 	} else {
 		f.radius = 5
 	}
-	if f.radius <= 0 || f.radius > maxRadius {
-		return fmt.Errorf("radius must be within 0..%g km", maxRadius)
-	}
-	refresh, err := cfg.Duration("refresh", 10*time.Minute)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh must be at least %s", minRefresh)
-	}
-	span, err := cfg.Duration("span", 7*24*time.Hour)
-	if err != nil {
-		return err
-	}
-	if span < minSpan || span > maxSpan {
-		return fmt.Errorf("span must be within %s..%s", minSpan, maxSpan)
-	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return err
-	}
-	if staleAfter < refresh {
-		return errors.New("stale_after must be at least refresh")
-	}
+	refresh, _ := cfg.Duration("refresh", 10*time.Minute)
+	span, _ := cfg.Duration("span", 7*24*time.Hour)
+	staleAfter, _ := cfg.Duration("stale_after", 3*refresh)
 	f.refresh, f.staleAfter, f.span = refresh, staleAfter, span
 	f.base = cfg.String("base", defaultBase)
 	f.series = history{}

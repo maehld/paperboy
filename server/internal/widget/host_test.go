@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -63,6 +64,8 @@ func fakePlugin(mode string) {
 		version = plugin.MinVersion - 1
 	case "newer":
 		version = plugin.Version + 1
+	case "prevversion":
+		version = plugin.Version - 1
 	}
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
@@ -77,6 +80,22 @@ func fakePlugin(mode string) {
 		}
 		var req plugin.Request
 		json.Unmarshal(sc.Bytes(), &req)
+		if path := os.Getenv("FAKE_CALLS"); path != "" && req.Action != "" {
+			appendLine(path, req.Action)
+		}
+		if req.Action == plugin.ActionValidateConfig {
+			if version < 17 {
+				enc.Encode(plugin.Message{ID: req.ID, Version: version, Error: fmt.Sprintf("unknown action %q", req.Action)})
+				continue
+			}
+			var errs []plugin.ConfigError
+			if req.Config["ok"] != true {
+				errs = append(errs, plugin.ConfigError{Key: "ok", Message: "is required"})
+				errs = append(errs, plugin.ConfigError{Message: "one setting is required"})
+			}
+			enc.Encode(plugin.Message{ID: req.ID, Version: version, ConfigErrors: errs})
+			continue
+		}
 		if req.Action == plugin.ActionConfigure {
 			if mode == "slowconfig" {
 				fakeGate()
@@ -252,6 +271,16 @@ func appendFile(path string) {
 	}
 	b, _ := os.ReadFile(path)
 	os.WriteFile(path, append(b, 'x'), 0o644)
+}
+
+// appendLine adds one line to a log file the fake keeps for a test.
+func appendLine(path, line string) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	f.WriteString(line + "\n")
 }
 
 // waitForFile polls a file for up to two seconds until ok accepts its content.
@@ -441,6 +470,66 @@ func TestHostProtocolReportsThePluginVersion(t *testing.T) {
 	if got := h.Protocol("fake"); got != plugin.Version {
 		t.Fatalf("protocol = %d, want %d", got, plugin.Version)
 	}
+}
+
+// TestHostValidateConfigUsesAFreshProcess checks validate_config (ADR 0267):
+// the request goes to a fresh process with no configure, no state directory
+// and no widget request, returns keyed errors, and an older plugin reports the
+// request as unsupported.
+func TestHostValidateConfigUsesAFreshProcess(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	stateDir := filepath.Join(dir, "state")
+	f := newFake(t)
+	specs := f.spec("ok")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_CALLS"] = calls
+	spec.StateDir = stateDir
+	h := newHost(t, specs)
+
+	errs, supported, err := h.ValidateConfig(context.Background(), spec, map[string]any{"ok": false})
+	if err != nil || !supported {
+		t.Fatalf("validate: supported %v err %v", supported, err)
+	}
+	want := []plugin.ConfigError{{Key: "ok", Message: "is required"}, {Message: "one setting is required"}}
+	if !reflect.DeepEqual(errs, want) {
+		t.Fatalf("errors = %+v, want %+v", errs, want)
+	}
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
+		t.Fatalf("validation created the state directory: %v", err)
+	}
+	if got := strings.TrimSpace(mustReadFile(t, calls)); got != "validate_config" {
+		t.Fatalf("calls = %q, want only validate_config", got)
+	}
+
+	errs, supported, err = h.ValidateConfig(context.Background(), spec, map[string]any{"ok": true})
+	if err != nil || !supported || len(errs) != 0 {
+		t.Fatalf("valid config: %+v supported %v err %v", errs, supported, err)
+	}
+	if n := runs(f.count); n != 0 {
+		t.Fatalf("validation sent %d widget requests", n)
+	}
+
+	old := f.spec("prevversion")["fake"]
+	old.Env = maps.Clone(old.Env)
+	old.Env["FAKE_CALLS"] = filepath.Join(dir, "old-calls")
+	errs, supported, err = h.ValidateConfig(context.Background(), old, map[string]any{"ok": false})
+	if err != nil || supported || len(errs) != 0 {
+		t.Fatalf("older plugin: errs %+v supported %v err %v", errs, supported, err)
+	}
+	if got := strings.TrimSpace(mustReadFile(t, filepath.Join(dir, "old-calls"))); got != "validate_config" {
+		t.Fatalf("older plugin calls = %q", got)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestHostValues(t *testing.T) {

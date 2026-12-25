@@ -351,28 +351,13 @@ func (w *weather) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("weather needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateWeatherConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	w.lat, w.lon = cfg.Float("lat", 0), cfg.Float("lon", 0)
-	if w.lat < -90 || w.lat > 90 || w.lon < -180 || w.lon > 180 {
-		return errors.New("lat must be within -90..90 and lon within -180..180")
-	}
 	w.base = cfg.String("base", defaultBase)
-	refresh, err := cfg.Duration("refresh", 15*time.Minute)
-	if err != nil {
-		return err
-	}
-	if refresh < time.Minute {
-		return errors.New("refresh must be at least 1m")
-	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return err
-	}
-	if staleAfter < refresh {
-		return errors.New("stale_after must be at least refresh")
-	}
+	refresh, _ := cfg.Duration("refresh", 15*time.Minute)
+	staleAfter, _ := cfg.Duration("stale_after", 3*refresh)
 	w.refresh, w.staleAfter, w.language = refresh, staleAfter, req.Lang()
 	return nil
 }

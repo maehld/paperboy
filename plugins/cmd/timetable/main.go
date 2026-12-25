@@ -129,13 +129,10 @@ func (p *timetable) childArg() plugin.Arg {
 // Configure reads the config section. The timetables are static, so nothing
 // loads in the background.
 func (p *timetable) Configure(cfg plugin.Values, req *plugin.Request) error {
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateTimetableConfig(cfg); len(errs) > 0 {
+		return errs
 	}
-	children, err := parseChildren(cfg["children"])
-	if err != nil {
-		return err
-	}
+	children, _ := parseChildren(cfg["children"])
 	p.children = children
 	p.names = make([]string, 0, len(children))
 	for name := range children {

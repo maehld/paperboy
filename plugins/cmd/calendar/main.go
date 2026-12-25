@@ -20,7 +20,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -70,7 +69,7 @@ var configKeys = map[string]plugin.Arg{
 	"caldav":             {Type: "string", Description: "CalDAV server or calendar URL, e.g. https://caldav.icloud.com"},
 	"carddav":            {Type: "string", Description: "CardDAV server for contact birthdays, e.g. https://contacts.icloud.com"},
 	"user":               {Type: "string", Description: "CalDAV or CardDAV user name, for iCloud the Apple ID"},
-	"password":           {Type: "string", Description: "CalDAV or CardDAV password; use ${VAR} to read it from the environment"},
+	"password":           {Type: "string", Secret: true, Description: "CalDAV or CardDAV password; use ${VAR} to read it from the environment"},
 	"calendars":          {Type: "list", Description: "CalDAV calendars to include by name; default all"},
 	"birthday_calendars": {Type: "list", Description: "calendars whose yearly events are birthdays; their titles carry the age"},
 	"ics":                {Type: "list", Description: "iCalendar URLs (https:// or webcal://) as strings or {name, url} entries"},
@@ -83,11 +82,12 @@ var configKeys = map[string]plugin.Arg{
 }
 
 // parseConfig turns the config section into options.
-func parseConfig(cfg plugin.Values, language string, loc *time.Location) (options, error) {
+func parseConfig(cfg plugin.Values, language string, loc *time.Location) (options, plugin.ConfigErrors) {
 	var o options
-	if err := cfg.Check(configKeys); err != nil {
-		return o, err
+	if errs := plugin.CheckConfig(cfg, configKeys); len(errs) > 0 {
+		return o, errs
 	}
+	var errs plugin.ConfigErrors
 	o.caldav = cfg.String("caldav", "")
 	o.carddav = cfg.String("carddav", "")
 	o.user = cfg.String("user", "")
@@ -97,53 +97,64 @@ func parseConfig(cfg plugin.Values, language string, loc *time.Location) (option
 	seen := map[string]bool{}
 	ics, err := parseICSSources(cfg["ics"], "ics", "url", seen)
 	if err != nil {
-		return o, err
+		errs = append(errs, plugin.ConfigError{Key: "ics", Message: err.Error()})
 	}
 	o.ics = ics
 	icsFiles, err := parseICSSources(cfg["ics_files"], "ics_files", "file", seen)
 	if err != nil {
-		return o, err
+		errs = append(errs, plugin.ConfigError{Key: "ics_files", Message: err.Error()})
 	}
 	o.icsFiles = icsFiles
 	holidays, err := parseHolidayRegions(cfg["holidays"])
 	if err != nil {
-		return o, err
+		errs = append(errs, plugin.ConfigError{Key: "holidays", Message: err.Error()})
 	}
 	o.holidays = holidays
 	o.days = cfg.Int("days", 14)
 	o.maxEvents = cfg.Int("max_events", 200)
-	refresh, err := cfg.Duration("refresh", 15*time.Minute)
-	if err != nil {
-		return o, err
+	refresh, refreshErr := cfg.Duration("refresh", 15*time.Minute)
+	if refreshErr != nil {
+		errs = append(errs, plugin.ConfigError{Key: "refresh", Message: refreshErr.Error()})
 	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return o, err
+	staleDefault := 3 * refresh
+	if refreshErr != nil {
+		staleDefault = 45 * time.Minute
 	}
-	if staleAfter < refresh {
-		return o, errors.New("stale_after must be at least refresh")
+	staleAfter, staleErr := cfg.Duration("stale_after", staleDefault)
+	if staleErr != nil {
+		errs = append(errs, plugin.ConfigError{Key: "stale_after", Message: staleErr.Error()})
+	} else if refreshErr == nil && staleAfter < refresh {
+		errs = append(errs, plugin.ConfigError{Key: "stale_after", Message: "must be at least refresh"})
 	}
 	o.refresh, o.staleAfter = refresh, staleAfter
 	o.language, o.location = language, loc
-	if o.caldav == "" && o.carddav == "" && len(o.ics) == 0 && len(o.icsFiles) == 0 && len(o.holidays) == 0 {
-		return o, errors.New("caldav, carddav, ics, ics_files or holidays is required")
+	if len(errs) > 0 {
+		return o, errs
 	}
-	if (o.caldav != "" || o.carddav != "") && (o.user == "" || o.password == "") {
-		return o, errors.New("caldav or carddav needs user and password")
+	if o.caldav == "" && o.carddav == "" && len(o.ics) == 0 && len(o.icsFiles) == 0 && len(o.holidays) == 0 {
+		errs = append(errs, plugin.ConfigError{Message: "caldav, carddav, ics, ics_files or holidays is required"})
+	}
+	if o.caldav != "" || o.carddav != "" {
+		if o.user == "" {
+			errs = append(errs, plugin.ConfigError{Key: "user", Message: "is required for caldav or carddav"})
+		}
+		if o.password == "" {
+			errs = append(errs, plugin.ConfigError{Key: "password", Message: "is required for caldav or carddav"})
+		}
 	}
 	if o.caldav == "" && len(o.calendars) > 0 {
-		return o, errors.New("calendars needs caldav")
+		errs = append(errs, plugin.ConfigError{Key: "calendars", Message: "calendars needs caldav"})
 	}
 	if o.days < 1 || o.days > 366 {
-		return o, errors.New("days must be within 1..366")
+		errs = append(errs, plugin.ConfigError{Key: "days", Message: "must be within 1..366"})
 	}
 	if o.maxEvents < 1 {
-		return o, errors.New("max_events must be positive")
+		errs = append(errs, plugin.ConfigError{Key: "max_events", Message: "must be positive"})
 	}
 	if o.refresh < time.Minute {
-		return o, errors.New("refresh must be at least 1m")
+		errs = append(errs, plugin.ConfigError{Key: "refresh", Message: "must be at least 1m"})
 	}
-	return o, nil
+	return o, errs
 }
 
 // parseICSSources reads one iCalendar source list. An entry is a plain URL or

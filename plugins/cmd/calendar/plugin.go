@@ -255,6 +255,15 @@ func (p *calendarPlugin) calendarChoices() []any {
 	return out
 }
 
+// ValidateConfig checks the calendar config without loading calendars
+// (ADR 0267).
+func (p *calendarPlugin) ValidateConfig(cfg plugin.Values, req *plugin.Request) error {
+	if _, errs := parseConfig(cfg, req.Lang(), req.Location()); len(errs) > 0 {
+		return errs
+	}
+	return nil
+}
+
 // Configure reads the config section; the calendars load in Start.
 func (p *calendarPlugin) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {

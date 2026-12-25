@@ -16,6 +16,7 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash; the manifest keeps its versions in `state/history/config/` itself | backups, editor backups, undo |
 | **restore** | writes one history version back to `config/` under the write rules of the editors; the replaced content becomes a new version | undo, history |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |
+| **config form** | The plugin config fields built from `describe.Config`: a secret stays hidden, and Paperboy and the plugin validate the candidate config before a save ([ADR 0267](adr/0267-a-plugin-config-form-and-a-validation-request.md)) | plugin form, config fields |
 | **migration** | The operator UI page `/ui/migrate` or the command `paperboy migrate -instance <dir>` that converts an old instance to the current format and snapshots the old config | upgrade, conversion |
 | **split layout** | An image page as a tree of `row` and `column` splits with any number of children sized by weight, base-pixel size or aspect and widget leaves; a blank leaf holds empty space ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md), [0262](adr/0262-n-ary-layouts-and-no-variants.md)) | grid, tile layout, dashboard |
 | **plugin** | A long-running program that draws widgets and answers values | provider, backend, service |

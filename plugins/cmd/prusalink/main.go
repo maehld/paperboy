@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -79,7 +78,7 @@ var configKeys = map[string]plugin.Arg{
 		Description: "PrusaLink address of the printer, e.g. http://prusa-core-one.local",
 	},
 	"api_key": {
-		Type: "string", Required: true,
+		Type: "string", Required: true, Secret: true,
 		Description: "PrusaLink API key from the printer's network settings",
 	},
 	"refresh": {
@@ -124,21 +123,11 @@ func (p *prusalink) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("prusalink needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validatePrusaLinkConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	raw := strings.TrimRight(strings.TrimSpace(cfg.String("url", "")), "/")
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("url: %q is not an http(s) URL", raw)
-	}
-	refresh, err := cfg.Duration("refresh", defaultRefresh)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh must be at least %s", minRefresh)
-	}
+	refresh, _ := cfg.Duration("refresh", defaultRefresh)
 	p.base = raw
 	p.apiKey = strings.TrimSpace(cfg.String("api_key", ""))
 	p.refresh = refresh

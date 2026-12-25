@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/plugin"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -207,9 +209,13 @@ type manifestSave struct {
 type pluginForm struct {
 	Version string `json:"version"`
 	Timeout string `json:"timeout"`
-	// Env is one KEY=value per line; Config is the plugin's own YAML block.
-	Env    string `json:"env"`
-	Config string `json:"config"`
+	// Env is one KEY=value per line. Config is the plugin's own YAML block
+	// for the fallback form; Fields carries the declared keys as a form
+	// (ADR 0184, 0266).
+	Env        string         `json:"env"`
+	Config     string         `json:"config,omitempty"`
+	Fields     map[string]any `json:"fields,omitempty"`
+	Structured bool           `json:"structured,omitempty"`
 }
 
 // manifestSaveForm turns a read state into the body of a form save: the
@@ -256,7 +262,15 @@ func pluginSaveForm(st *pluginFormState) *pluginForm {
 	if st == nil {
 		return &pluginForm{}
 	}
-	return &pluginForm{Version: st.Version, Timeout: st.Timeout, Env: st.Env, Config: st.Config}
+	f := &pluginForm{Version: st.Version, Timeout: st.Timeout, Env: st.Env,
+		Config: st.Config, Structured: st.Structured}
+	if st.Fields != nil {
+		f.Fields = make(map[string]any, len(st.Fields))
+		for k, v := range st.Fields {
+			f.Fields[k] = v
+		}
+	}
+	return f
 }
 
 // pluginState is the answer of GET /api/config/plugins/{name}.
@@ -278,13 +292,30 @@ type pluginState struct {
 	// Versions lists the downloaded programs, newest first, for the select of
 	// the editor (ADR 0184).
 	Versions []string `json:"versions,omitempty"`
+	// ConfigErrors are the keyed validation messages of a rejected save
+	// (ADR 0267). A missing key is a form-level message.
+	ConfigErrors []plugin.ConfigError `json:"config_errors,omitempty"`
 }
 
 type pluginFormState struct {
 	Version string `json:"version"`
 	Timeout string `json:"timeout"`
 	Env     string `json:"env"`
-	Config  string `json:"config"`
+	// Config is the raw YAML block of the fallback form.
+	Config string `json:"config,omitempty"`
+	// Fields carries the declared config keys of the structured form. Secrets
+	// stay out: SecretRefs names a pure ${VAR} reference, SecretSet says a
+	// literal value is stored (ADR 0267).
+	Fields     map[string]any          `json:"fields,omitempty"`
+	SecretRefs map[string]string       `json:"secret_refs,omitempty"`
+	SecretSet  map[string]bool         `json:"secret_set,omitempty"`
+	Undeclared []pluginUndeclaredField `json:"undeclared,omitempty"`
+	Structured bool                    `json:"structured,omitempty"`
+}
+
+type pluginUndeclaredField struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 type pluginSave struct {
@@ -770,11 +801,17 @@ func parseEnvText(text string) (map[string]string, error) {
 	return env, nil
 }
 
-// pluginFormFrom turns a plugin file into the form: the env lines and the
-// config block as the YAML they are, both without a resolved `${VAR}`.
-func pluginFormFrom(data []byte, f *pluginFile) (*pluginFormState, error) {
+// pluginFormFrom turns a plugin file into the form: the env lines and either
+// the declared config fields or the raw config block. A resolved `${VAR}` is
+// never shown (ADR 0184, 0266).
+func pluginFormFrom(data []byte, f *pluginFile, desc *plugin.Description) (*pluginFormState, error) {
 	st := &pluginFormState{Version: f.Version, Timeout: compactDuration(time.Duration(f.Timeout)),
 		Env: envText(f.Env)}
+	if desc != nil && len(desc.Config) > 0 {
+		st.Structured = true
+		st.Fields, st.SecretRefs, st.SecretSet, st.Undeclared = pluginConfigFields(f.Config, desc.Config)
+		return st, nil
+	}
 	_, root, err := yamlDocumentRoot(data)
 	if err != nil {
 		return nil, err
@@ -838,8 +875,9 @@ func setConfig(root *yaml.Node, text string) error {
 }
 
 // applyPluginForm writes the form into the document, comparing with the state
-// the file had so that an untouched block keeps its comments.
-func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState) (bool, error) {
+// the file had so that an untouched block keeps its comments. A structured
+// form edits only the declared config keys and keeps undeclared ones.
+func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState, desc *plugin.Description) (plugin.ConfigErrors, bool, error) {
 	changed := false
 	if want.Version != have.Version {
 		changed = setScalar(root, "version", want.Version) || changed
@@ -849,17 +887,26 @@ func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState) (
 	}
 	if normalizeText(want.Env) != normalizeText(have.Env) {
 		if err := setEnv(root, want.Env); err != nil {
-			return false, err
+			return nil, false, err
 		}
 		changed = true
+	}
+	structured := want.Structured || want.Fields != nil
+	if desc != nil && len(desc.Config) > 0 && structured {
+		errs, fieldChanged := applyConfigFields(root, want.Fields, desc.Config)
+		if len(errs) > 0 {
+			return errs, false, nil
+		}
+		changed = changed || fieldChanged
+		return nil, changed, nil
 	}
 	if normalizeText(want.Config) != normalizeText(have.Config) {
 		if err := setConfig(root, want.Config); err != nil {
-			return false, err
+			return nil, false, err
 		}
 		changed = true
 	}
-	return changed, nil
+	return nil, changed, nil
 }
 
 func normalizeText(s string) string {
@@ -867,25 +914,26 @@ func normalizeText(s string) string {
 }
 
 // mergePluginForm writes the form into the current bytes.
-func mergePluginForm(current []byte, want *pluginForm, have *pluginFormState) ([]byte, bool, error) {
+func mergePluginForm(current []byte, want *pluginForm, have *pluginFormState, desc *plugin.Description) ([]byte, bool, plugin.ConfigErrors, error) {
 	doc, root, err := yamlDocumentRoot(current)
 	if err != nil {
-		return nil, false, err
+		return nil, false, nil, err
 	}
-	changed, err := applyPluginForm(root, want, have)
-	if err != nil {
-		return nil, false, err
+	errs, changed, err := applyPluginForm(root, want, have, desc)
+	if err != nil || len(errs) > 0 {
+		return nil, false, errs, err
 	}
 	if !changed {
-		return current, false, nil
+		return current, false, nil, nil
 	}
 	data, err := marshalDocument(doc)
-	return data, true, err
+	return data, true, nil, err
 }
 
 // readPluginState reads one plugin file for the editor. A missing file answers
-// an empty form, so the editor can create it.
-func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) {
+// an empty form, so the editor can create it. desc turns the config block into
+// declared form fields (ADR 0267).
+func (s *Server) readPluginState(cfg *Config, name string, desc *plugin.Description) (pluginState, error) {
 	if !validName(name) {
 		return pluginState{}, fmt.Errorf("plugin name %q: only a-z, 0-9 and -", name)
 	}
@@ -909,7 +957,7 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 		}
 		return st, nil
 	}
-	st.Form, err = pluginFormFrom(data, f)
+	st.Form, err = pluginFormFrom(data, f, desc)
 	if err != nil {
 		st.Error = err.Error()
 		return st, nil
@@ -925,19 +973,22 @@ func (s *Server) readPluginState(cfg *Config, name string) (pluginState, error) 
 // savePluginState writes one plugin file through the shared write rules. A new
 // file may name a plugin whose program is not there yet: the next plugin check
 // installs a program the release ships, and a custom plugin arrives by hand
-// (ADR 0197).
-func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (pluginState, int, error) {
+// (ADR 0197). The candidate config is validated before the write (ADR 0267).
+func (s *Server) savePluginState(ctx context.Context, cfg *Config, name string, body pluginSave, desc *plugin.Description) (pluginState, int, error) {
 	if !validName(name) {
 		return pluginState{}, http.StatusBadRequest, fmt.Errorf("plugin name %q: only a-z, 0-9 and -", name)
 	}
 	unlock := s.lockFile(cfg.PluginConfigPath(name))
 	defer unlock()
-	state, err := s.readPluginState(cfg, name)
+	state, err := s.readPluginState(cfg, name, desc)
 	if err != nil {
 		return state, http.StatusBadRequest, err
 	}
 	if state.ReadOnly {
 		return state, http.StatusForbidden, errConfigReadOnly
+	}
+	if body.Form != nil && (body.Form.Structured || body.Form.Fields != nil) && desc == nil {
+		return state, http.StatusBadRequest, errors.New("the plugin declaration is unavailable; reload the page and edit the YAML block")
 	}
 	current, err := readCurrentFile(cfg.PluginConfigPath(name), body.Hash, "plugin file")
 	if err != nil {
@@ -959,10 +1010,12 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 		}
 		have = state.Form
 	}
-	var data []byte
-	data, changed, err := mergePluginForm(current.data, body.Form, have)
+	data, changed, fieldErrs, err := mergePluginForm(current.data, body.Form, have, desc)
 	if err != nil {
 		return state, http.StatusBadRequest, err
+	}
+	if len(fieldErrs) > 0 {
+		return state, http.StatusBadRequest, &configValidationError{Errors: fieldErrs}
 	}
 	if !changed && current.exists {
 		// The draft is the file itself; validate it before saying "saved".
@@ -971,13 +1024,34 @@ func (s *Server) savePluginState(cfg *Config, name string, body pluginSave) (plu
 	if err := checkPluginDocument(name, data); err != nil {
 		return state, http.StatusBadRequest, err
 	}
+	staged, err := parsePluginDocument(name, data)
+	if err != nil {
+		return state, http.StatusBadRequest, err
+	}
+	if desc != nil {
+		if errs := validateDeclaredConfig(staged.Config, desc.Config); len(errs) > 0 {
+			return state, http.StatusBadRequest, &configValidationError{Errors: errs}
+		}
+	}
+	spec, specErr := pluginValidationSpec(cfg, name, staged)
+	if specErr == nil {
+		errs, supported, validateErr := s.widgets.ValidateConfig(ctx, spec, spec.Config)
+		switch {
+		case validateErr != nil && desc != nil:
+			return state, http.StatusBadRequest, fmt.Errorf("config validation failed: %w", validateErr)
+		case validateErr == nil && supported && len(errs) > 0:
+			return state, http.StatusBadRequest, &configValidationError{Errors: errs}
+		}
+	} else if desc != nil {
+		return state, http.StatusBadRequest, specErr
+	}
 	if current.exists && bytes.Equal(current.data, data) {
 		return state, 0, nil
 	}
 	if err := s.keepAndWrite(cfg, current, historyPlugins, name, data, "plugin file"); err != nil {
 		return state, writeStatus(err), err
 	}
-	next, err := s.readPluginState(cfg, name)
+	next, err := s.readPluginState(cfg, name, desc)
 	if err != nil {
 		return state, http.StatusInternalServerError, err
 	}
@@ -1003,7 +1077,7 @@ func (s *Server) readAllPluginStates(cfg *Config) ([]pluginState, error) {
 		if !found {
 			continue
 		}
-		st, err := s.readPluginState(cfg, name)
+		st, err := s.readPluginState(cfg, name, nil)
 		if err != nil {
 			// A file with a name that is not an ident still breaks the load;
 			// list it with its error, like the pages list (ADR 0184).
@@ -1082,7 +1156,9 @@ func (s *Server) handlePluginConfigs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePluginConfig(w http.ResponseWriter, r *http.Request) {
-	state, err := s.readPluginState(s.config(), r.PathValue("name"))
+	name := r.PathValue("name")
+	desc := s.pluginConfigDescription(r.Context(), name)
+	state, err := s.readPluginState(s.config(), name, desc)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
@@ -1096,12 +1172,29 @@ func (s *Server) handleSavePluginConfig(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	state, status, err := s.savePluginState(s.config(), r.PathValue("name"), body)
+	name := r.PathValue("name")
+	cfg := s.config()
+	desc := s.pluginConfigDescription(r.Context(), name)
+	state, status, err := s.savePluginState(r.Context(), cfg, name, body, desc)
 	if err != nil {
+		var invalid *configValidationError
+		if errors.As(err, &invalid) {
+			writeJSON(w, status, configValidationAnswer{
+				Error: "configuration is invalid", ConfigErrors: invalid.Errors, Hash: state.Hash})
+			return
+		}
 		writeSaveError(w, status, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
+}
+
+// configValidationAnswer answers a rejected plugin config write. The config
+// stays unchanged; config_errors binds messages to fields (ADR 0267).
+type configValidationAnswer struct {
+	Error        string               `json:"error"`
+	ConfigErrors []plugin.ConfigError `json:"config_errors"`
+	Hash         string               `json:"hash,omitempty"`
 }
 
 // handleDeletePluginConfig removes one plugin file with the delete rules of the
@@ -1111,7 +1204,7 @@ func (s *Server) handleSavePluginConfig(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleDeletePluginConfig(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	name := r.PathValue("name")
-	state, err := s.readPluginState(cfg, name)
+	state, err := s.readPluginState(cfg, name, nil)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return

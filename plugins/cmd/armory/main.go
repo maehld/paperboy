@@ -32,7 +32,7 @@ var configKeys = map[string]plugin.Arg{
 	"region":        {Type: "string", Default: "eu", Description: "the game region", Enum: []any{"us", "eu", "kr", "tw"}},
 	"characters":    {Type: "list", Description: "the characters, as Name@realm or a bare name"},
 	"client_id":     {Type: "string", Description: "Blizzard client id; without it only Raider.IO answers"},
-	"client_secret": {Type: "string", Description: "Blizzard client secret"},
+	"client_secret": {Type: "string", Secret: true, Description: "Blizzard client secret"},
 	"namespace":     {Type: "string", Description: "the profile namespace; default profile-<region>"},
 	"base":          {Type: "string", Default: defaultBase, Description: "Raider.IO base URL"},
 	"api_base":      {Type: "string", Description: "Blizzard API base URL; default the region's host"},
@@ -94,8 +94,8 @@ func (a *armory) Describe() plugin.Description {
 }
 
 func (a *armory) Configure(cfg plugin.Values, req *plugin.Request) error {
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateArmoryConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	a.region = cfg.String("region", "eu")
 	a.base = cfg.String("base", defaultBase)
@@ -105,21 +105,12 @@ func (a *armory) Configure(cfg plugin.Values, req *plugin.Request) error {
 	a.secret = cfg.String("client_secret", "")
 	a.ns = cfg.String("namespace", "")
 	a.lang = req.Language
-	d, err := cfg.Duration("refresh", 30*time.Minute)
-	if err != nil {
-		return err
-	}
-	if d < time.Minute {
-		return errors.New("refresh must be at least 1m")
-	}
+	d, _ := cfg.Duration("refresh", 30*time.Minute)
 	a.refresh = d
 
 	a.chars = nil
 	for _, s := range cfg.Strings("characters") {
-		n, err := parseName(s)
-		if err != nil {
-			return err
-		}
+		n, _ := parseName(s)
 		a.chars = append(a.chars, n)
 	}
 	return nil

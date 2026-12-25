@@ -45,7 +45,8 @@
 // plugin actions; version 14 adds argument choices that depend on another
 // argument; version 15 removes widget sizes and the Span type (ADR 0261);
 // version 16 adds the optional next_change hint on a widget result and a value
-// (ADR 0265).
+// (ADR 0265). Version 17 adds validate_config, config_errors, ConfigValidator
+// and Arg.secret (ADR 0267).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -65,6 +66,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -100,10 +102,12 @@ import (
 // argument follow the value of another. Version 15 (ADR 0261) removes the
 // widget sizes field and the Span type. Version 16 (ADR 0265) adds the
 // optional next_change hint to a widget result and a value, and the optional
-// NextChanger interface for rendered widgets.
+// NextChanger interface for rendered widgets. Version 17 (ADR 0267) adds the
+// optional validate_config request, Message.config_errors, the ConfigValidator
+// interface and Arg.secret for config keys the editor must not echo.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 16
+const Version = 17
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -118,6 +122,9 @@ const (
 	ActionRender    = "render"
 	// ActionValues asks for declared values a text page lays out (ADR 0111).
 	ActionValues = "values"
+	// ActionValidateConfig checks a candidate config without network, state or
+	// background work (ADR 0267).
+	ActionValidateConfig = "validate_config"
 )
 
 // EventChanged tells Paperboy that widgets are out of date.
@@ -281,9 +288,12 @@ type Message struct {
 	// Version is the protocol version the plugin speaks. Handle fills it; a
 	// plugin written by hand must set it, and a missing version counts as one
 	// from before the field existed (ADR 0058).
-	Version int      `json:"version,omitempty"`
-	Error   string   `json:"error,omitempty"` // the request failed as a whole
-	Widgets []Result `json:"widgets,omitempty"`
+	Version int    `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"` // the request failed as a whole
+	// ConfigErrors are the invalid config values an answer to validate_config
+	// reports (ADR 0267). A missing key binds the message to the whole form.
+	ConfigErrors []ConfigError `json:"config_errors,omitempty"`
+	Widgets      []Result      `json:"widgets,omitempty"`
 	// Values is the answer to a values request, keyed by the requested name
 	// (ADR 0111). A missing name is an error for that cell.
 	Values      map[string]Value `json:"values,omitempty"`
@@ -509,9 +519,12 @@ var ErrUnknownValue = errors.New("unknown value")
 
 // Arg describes one argument or configuration key.
 type Arg struct {
-	Type        string `json:"type"` // string, int, float, bool, duration, list
-	Default     any    `json:"default,omitempty"`
-	Required    bool   `json:"required,omitempty"`
+	Type     string `json:"type"` // string, int, float, bool, duration, list
+	Default  any    `json:"default,omitempty"`
+	Required bool   `json:"required,omitempty"`
+	// Secret marks a config key whose literal value the editor must not show
+	// (ADR 0267). A pure ${VAR} reference is not a secret.
+	Secret      bool   `json:"secret,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Enum lists the allowed values, if there is a fixed set (ADR 0055);
 	// for a list, the allowed elements. A plugin may compute them from its
@@ -670,6 +683,122 @@ type NextChanger interface {
 	NextChange(req *Request, w WidgetRequest) time.Time
 }
 
+// ConfigValidator is implemented by plugins that validate a candidate config
+// for the editor (ADR 0267). ValidateConfig performs no network operation,
+// writes no state or blob, starts no background work and changes nothing in
+// the running plugin. It reads req.Config and returns ConfigErrors, or a plain
+// error for a form-level message. An error meaning "invalid" is not a request
+// failure; Handle copies it into Message.ConfigErrors.
+type ConfigValidator interface {
+	ValidateConfig(cfg Values, req *Request) error
+}
+
+// configValueTypeError checks the declared type of one config value.
+func configValueTypeError(a Arg, v any) string {
+	number := func() (float64, bool) {
+		switch x := v.(type) {
+		case int:
+			return float64(x), true
+		case int64:
+			return float64(x), true
+		case float64:
+			return x, true
+		case float32:
+			return float64(x), true
+		}
+		return 0, false
+	}
+	switch a.Type {
+	case "string":
+		if _, ok := v.(string); !ok {
+			return "expected a string"
+		}
+	case "int":
+		x, ok := number()
+		if !ok || math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
+			return "expected a whole number"
+		}
+	case "float":
+		x, ok := number()
+		if !ok || math.IsNaN(x) || math.IsInf(x, 0) {
+			return "expected a number"
+		}
+	case "bool":
+		if _, ok := v.(bool); !ok {
+			return "expected true or false"
+		}
+	case "duration":
+		s, ok := v.(string)
+		if !ok {
+			return "expected a duration such as 15m"
+		}
+		if _, err := time.ParseDuration(s); err != nil {
+			return "expected a duration such as 15m"
+		}
+	case "list":
+		switch v.(type) {
+		case []any, map[string]any, string:
+		default:
+			return "expected a list"
+		}
+	}
+	return ""
+}
+
+// CheckConfig checks cfg against its declared keys: unknown keys, required
+// keys, declared types and enum values. Every violation is a keyed
+// ConfigError. ValidateConfig starts with it and adds the plugin's cross-field
+// rules.
+func CheckConfig(cfg Values, known map[string]Arg) ConfigErrors {
+	var errs ConfigErrors
+	unknown := make([]string, 0, len(cfg))
+	for k := range cfg {
+		if _, ok := known[k]; !ok {
+			unknown = append(unknown, k)
+		}
+	}
+	sort.Strings(unknown)
+	for _, k := range unknown {
+		errs = append(errs, ConfigError{Key: k, Message: "unknown key"})
+	}
+	names := make([]string, 0, len(known))
+	for k := range known {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		a := known[k]
+		if _, ok := cfg[k]; a.Required && !ok {
+			errs = append(errs, ConfigError{Key: k, Message: "is required"})
+		}
+	}
+	for _, k := range names {
+		a := known[k]
+		v, ok := cfg[k]
+		if !ok {
+			continue
+		}
+		if msg := configValueTypeError(a, v); msg != "" {
+			errs = append(errs, ConfigError{Key: k, Message: msg})
+			continue
+		}
+		choices, constrained, dep := a.choicesFor(cfg, known)
+		if !constrained || allowsChoices(choices, v) {
+			continue
+		}
+		if len(choices) == 0 && a.DependsOn != "" {
+			if dep == nil {
+				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not available for %s", v, a.DependsOn)})
+			} else {
+				errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not available for %s %v", v, a.DependsOn, dep)})
+			}
+			continue
+		}
+		errs = append(errs, ConfigError{Key: k, Message: fmt.Sprintf("%v is not one of %s", v, choicesText(choices))})
+	}
+	return errs
+}
+
 // Preparer is implemented by plugins that set up shared state once per
 // request, before its widgets.
 type Preparer interface {
@@ -681,6 +810,39 @@ type Preparer interface {
 // Paperboy that widgets changed (none = all).
 type Starter interface {
 	Start(ctx context.Context, notify func(widgets ...string))
+}
+
+// ConfigError is one message of validate_config (ADR 0267). Key names a
+// config key and binds the message to its field. An empty key is a form-level
+// message.
+type ConfigError struct {
+	Key     string `json:"key,omitempty"`
+	Message string `json:"message"`
+}
+
+// String writes the key and the message for logs and errors.
+func (e ConfigError) String() string {
+	if e.Key == "" {
+		return e.Message
+	}
+	if strings.HasPrefix(e.Message, e.Key+":") || strings.HasPrefix(e.Message, e.Key+" ") {
+		return e.Message
+	}
+	return e.Key + ": " + e.Message
+}
+
+// ConfigErrors is the list of validation messages a ValidateConfig method
+// returns as an error. Handle copies it into Message.ConfigErrors. Error joins
+// the messages, so Configure keeps its error text.
+type ConfigErrors []ConfigError
+
+// Error implements error.
+func (e ConfigErrors) Error() string {
+	parts := make([]string, 0, len(e))
+	for _, item := range e {
+		parts = append(parts, item.String())
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Ager is implemented by plugins that set how long Paperboy may reuse their
@@ -839,10 +1001,24 @@ func Handle(h Handler, req *Request) (m Message) {
 		}
 	case ActionValues:
 		handleValues(h, req, &m)
+	case ActionValidateConfig:
+		v, ok := h.(ConfigValidator)
+		if !ok {
+			m.Error = "plugin has no config validator"
+			return m
+		}
+		if err := v.ValidateConfig(Values(req.Config), req); err != nil {
+			var errs ConfigErrors
+			if errors.As(err, &errs) && len(errs) > 0 {
+				m.ConfigErrors = append([]ConfigError(nil), errs...)
+			} else {
+				m.ConfigErrors = []ConfigError{{Message: err.Error()}}
+			}
+		}
 	default:
 		m.Error = fmt.Sprintf("unknown action %q", req.Action)
 	}
-	if m.Error == "" {
+	if m.Error == "" && req.Action != ActionValidateConfig {
 		m = withState(h, m)
 	}
 	return m
