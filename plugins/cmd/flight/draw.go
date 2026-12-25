@@ -108,9 +108,9 @@ func radarMargin(s design.Scale) float64 { return math.Ceil(radarLabelSize(s)) +
 
 // drawRadar draws a north-up top view of the configured radius. The outer
 // ring is the radius; equally spaced inner rings follow the ring count, and
-// crosshair lines mark the cardinal directions. Aircraft silhouettes point
-// along the track, and the nearest aircraft is filled black and carries its
-// label.
+// crosshair lines mark the cardinal directions. Aircraft family icons point
+// along the track, and every aircraft carries its callsign or registration
+// label. The nearest aircraft is black and bold.
 func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
 		return err
@@ -156,8 +156,8 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	drawCompassLabels(img, cx, cy, outer, radarLabelSize(s))
 
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
-	otherLen := max(g.Px(15), 4.5)
-	nearestLen := max(g.Px(22), 6.0)
+	otherLen := max(g.Px(20), 6.0)
+	nearestLen := max(g.Px(28), 8.0)
 	for i, a := range cur {
 		frac := a.DistKm / f.radius
 		if f.radius <= 0 {
@@ -174,9 +174,13 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 			length = nearestLen
 			idx = inkIndex(img, color.Black)
 		}
-		fillAircraft(img, area, px, py, track, length, idx)
+		if contours := flightIcons[iconKey(a.Type, a.Category)]; len(contours) > 0 {
+			drawFlightIcon(img, area, px, py, track, length, contours, idx)
+		} else {
+			fillAircraft(img, area, px, py, track, length, idx)
+		}
 	}
-	drawNearestLabel(img, b, cur[0], cx, cy, outer, f.radius, nearestLen, s)
+	drawAircraftLabels(img, b, cur, cx, cy, outer, f.radius, otherLen, nearestLen, s)
 	return nil
 }
 
@@ -188,36 +192,44 @@ func radarPoint(cx, cy, radius, bearingDeg, distanceShare float64) (float64, flo
 	return cx + math.Sin(rad)*radius*frac, cy - math.Cos(rad)*radius*frac
 }
 
-// drawNearestLabel places the callsign of the nearest aircraft next to its
-// symbol and keeps it inside the cell.
-func drawNearestLabel(img *image.Paletted, b image.Rectangle, a aircraft, cx, cy, outer, radius, length float64, s design.Scale) {
+// drawAircraftLabels places the label of every aircraft next to its symbol
+// and keeps it inside the cell. The nearest aircraft is bold black, the
+// others use the muted ink.
+func drawAircraftLabels(img *image.Paletted, b image.Rectangle, planes []aircraft, cx, cy, outer, radius, otherLen, nearestLen float64, s design.Scale) {
 	if radius <= 0 {
 		return
 	}
-	frac := a.DistKm / radius
-	px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
 	size := max(s.Tiny, render.MinSize)
 	available := b.Dx() - 12
 	if available < 1 {
 		return
 	}
-	offset := max(int(math.Round(length*0.55))+3, 6)
-	text := render.Ellipsize(a.label(), size, true, available)
-	width := render.Measure(text, size, true)
-	x := int(math.Round(px)) + offset
-	if x+width > b.Max.X-2 {
-		x = int(math.Round(px)) - offset - width
+	for i, a := range planes {
+		length := otherLen
+		bold, ink := false, design.Muted(img)
+		if i == 0 {
+			length, bold, ink = nearestLen, true, color.Black
+		}
+		frac := a.DistKm / radius
+		px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
+		offset := max(int(math.Round(length*0.55))+3, 6)
+		text := render.Ellipsize(a.label(), size, bold, available)
+		width := render.Measure(text, size, bold)
+		x := int(math.Round(px)) + offset
+		if x+width > b.Max.X-2 {
+			x = int(math.Round(px)) - offset - width
+		}
+		x = max(x, b.Min.X+2)
+		if x+width > b.Max.X-2 {
+			x = max(b.Max.X-2-width, b.Min.X+2)
+		}
+		baseline := int(math.Round(py)) - 5
+		if baseline < b.Min.Y+int(math.Ceil(size)) {
+			baseline = int(math.Round(py)) + int(math.Ceil(size)) + 4
+		}
+		baseline = min(baseline, b.Max.Y-2)
+		render.TextAt(img, text, x, baseline, size, bold, ink, render.Left)
 	}
-	x = max(x, b.Min.X+2)
-	if x+width > b.Max.X-2 {
-		x = max(b.Max.X-2-width, b.Min.X+2)
-	}
-	baseline := int(math.Round(py)) - 5
-	if baseline < b.Min.Y+int(math.Ceil(size)) {
-		baseline = int(math.Round(py)) + int(math.Ceil(size)) + 4
-	}
-	baseline = min(baseline, b.Max.Y-2)
-	render.TextAt(img, text, x, baseline, size, true, color.Black, render.Left)
 }
 
 // drawCompassLabels places N, E, S and W outside the outer ring.
@@ -283,6 +295,69 @@ func drawRing(img *image.Paletted, cx, cy, radius float64, thickness int, idx ui
 			}
 		}
 	}
+}
+
+// drawFlightIcon draws a family icon at x, y that points along trackDeg. The
+// contours are flat int16 pairs in thousandths of half the icon's largest
+// dimension, so length is the icon's largest extent in pixels.
+func drawFlightIcon(img *image.Paletted, clip image.Rectangle, x, y, trackDeg, length float64, contours []iconContour, idx uint8) {
+	rad := trackDeg * math.Pi / 180
+	fx, fy := math.Sin(rad), -math.Cos(rad)
+	rx, ry := -fy, fx
+	scale := length / 2000
+	var minX, minY, maxX, maxY float64
+	set := false
+	polys := make([][]point, 0, len(contours))
+	for _, c := range contours {
+		if len(c) < 6 {
+			continue
+		}
+		pts := make([]point, 0, len(c)/2)
+		for i := 0; i+1 < len(c); i += 2 {
+			u := float64(c[i]) * scale
+			v := float64(c[i+1]) * scale
+			px := x + fx*u + rx*v
+			py := y + fy*u + ry*v
+			pts = append(pts, point{px, py})
+			if !set {
+				minX, maxX, minY, maxY, set = px, px, py, py, true
+			} else {
+				minX, maxX = min(minX, px), max(maxX, px)
+				minY, maxY = min(minY, py), max(maxY, py)
+			}
+		}
+		if len(pts) >= 3 {
+			polys = append(polys, pts)
+		}
+	}
+	if !set || len(polys) == 0 {
+		return
+	}
+	clip = clip.Intersect(img.Rect)
+	if clip.Empty() {
+		return
+	}
+	x0 := max(int(math.Floor(minX)), clip.Min.X)
+	x1 := min(int(math.Ceil(maxX)), clip.Max.X-1)
+	y0 := max(int(math.Floor(minY)), clip.Min.Y)
+	y1 := min(int(math.Ceil(maxY)), clip.Max.Y-1)
+	for py := y0; py <= y1; py++ {
+		for px := x0; px <= x1; px++ {
+			if pointInContours(float64(px)+0.5, float64(py)+0.5, polys) {
+				img.SetColorIndex(px, py, idx)
+			}
+		}
+	}
+}
+
+func pointInContours(x, y float64, polys [][]point) bool {
+	inside := false
+	for _, pts := range polys {
+		if pointInPolygon(x, y, pts) {
+			inside = !inside
+		}
+	}
+	return inside
 }
 
 // fillAircraft draws a top-view airplane silhouette at x, y that points along

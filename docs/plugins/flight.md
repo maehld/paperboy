@@ -79,6 +79,14 @@ altitude, speed, track and vertical rate. It carries no route, airline,
 airport or schedule. The callsign is the primary label; the registration and
 the transponder address replace it when the callsign is empty.
 
+## Icons
+
+The radar uses family icons from [ADS-B Radar](https://www.adsb-radar.com/help/icons.html).
+The icon set is free for personal and commercial use with a backlink to
+<https://adsb-radar.com>. Paperboy names the source on the About page. The
+plugin maps the ICAO type designator to an icon family. Unknown types use the
+emitter category and then the generic airplane silhouette.
+
 ## Widget `overhead`
 
 The nearest aircraft as a list. A row shows the callsign or registration, the
@@ -101,8 +109,9 @@ radius into equal steps, and the outer ring is the radius. The default `3`
 draws rings at one third, two thirds and the radius, so radius 75 km gives
 rings at 25, 50 and 75 km. Crosshair lines through the centre mark north, east,
 south and west, with N, E, S and W labels outside the outer ring. Each aircraft
-is a small top-view airplane silhouette that points along its track. The
-nearest aircraft is black and carries its label; the others use the muted ink.
+draws its family icon and points along its track. Every aircraft carries its
+callsign or registration label; the nearest aircraft is bold black and the
+others use the muted ink.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of

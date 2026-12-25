@@ -40,6 +40,9 @@ func TestAboutPage(t *testing.T) {
 		"Shopicons",
 		`<a href="https://www.npmjs.com/package/@h2d2/shopicons" rel="noreferrer">Shopicons</a>`,
 		"the pictograms of evcc and the battery icons",
+		"ADS-B Radar aircraft icons",
+		`<a href="https://www.adsb-radar.com/help/icons.html" rel="noreferrer">ADS-B Radar aircraft icons</a>`,
+		"the aircraft family icons of the flight plugin",
 		"golang.org/x/image",
 		"docs/plugins",
 	} {

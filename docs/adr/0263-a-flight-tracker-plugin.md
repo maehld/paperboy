@@ -55,9 +55,10 @@ must not restore an old picture.
    vertical trend with an arrow. An empty radius shows a notice.
 7. **`radar` draws a north-up top view.** It shows `rings` equally spaced
    range rings including the outer ring, crosshair lines with N, E, S and W
-   labels, and aircraft silhouettes that follow the track. The nearest aircraft
-   is black and labelled. It uses the graphic scale and needs an inner side of
-   at least 4 × the body text. A smaller cell answers `ErrTooSmall`.
+   labels, and aircraft family icons that follow the track. Every aircraft
+   carries its callsign or registration label; the nearest is bold black and
+   the others use muted ink. It uses the graphic scale and needs an inner side
+   of at least 4 × the body text. A smaller cell answers `ErrTooSmall`.
 8. **The plugin declares four values.** `count`, `nearest`, `altitude` in
    metres and `distance` in kilometres serve text pages and plan conditions
    ([ADR 0111](0111-text-pages-from-plugin-values.md)). Without aircraft the
@@ -65,6 +66,13 @@ must not restore an old picture.
 9. **Attribution stays off the widget.** Paperboy names adsb.fi with a link on
    the About page and in `docs/plugins/flight.md`. A widget line would spend
    e-paper space on every page.
+10. **The radar draws family icons from ADS-B Radar.** The plugin maps the ICAO
+    type designator to about 40 family icons, falls back to the emitter
+    category and then to the generic silhouette. A generator flattens the
+    source SVGs into contours. Their licence asks for a backlink to
+    <https://adsb-radar.com>, which Paperboy adds to the About page and to
+    `docs/plugins/flight.md`. A later set with 2,615 type-code icons under
+    CC BY 4.0 is recorded in issue #950.
 
 ## Consequences
 
@@ -96,3 +104,7 @@ must not restore an old picture.
 - **A widget attribution line.** Rejected. The About page and the plugin
   documentation carry the citation and link without a permanent cost on the
   display.
+- **Flyt Wingsuit icons for all 2,615 type codes.** Deferred in issue #950.
+  The set is CC BY 4.0 and exact per type code, but the black variant is about
+  16 MB of detailed SVG and needs a larger conversion step. Family icons cover
+  the radar size for now.

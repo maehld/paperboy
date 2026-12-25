@@ -33,6 +33,7 @@ for app in armory calendar weather fuel flight evcc pokedex xkcd magic departure
     go build -trimpath -ldflags="-s -w" -o "$stage/plugins/$app-v$version$ext" "./plugins/cmd/$app")
 done
 cp "$root/plugins/cmd/weather/icons/OFL.txt" "$stage/plugins/weather-icons-OFL.txt"
+cp "$root/plugins/cmd/flight/icons/NOTICE.txt" "$stage/plugins/flight-icons-ADS-B-Radar.txt"
 cp "$root/sdk/shopicons/icons/LICENSE" "$stage/plugins/shopicons-Apache-2.0.txt"
 cp "$root/sdk/render/notoemoji-OFL.txt" "$stage/plugins/notoemoji-OFL.txt"
 

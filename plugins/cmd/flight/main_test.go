@@ -60,7 +60,7 @@ func TestFetch(t *testing.T) {
 		gotAgent = r.UserAgent()
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"ac":[
-			{"hex":"abc123","flight":" DLH123  ","r":"D-AIZZ","t":"A320","desc":"AIRBUS A-320",
+			{"hex":"abc123","flight":" DLH123  ","r":"D-AIZZ","t":"A320","category":"A3","desc":"AIRBUS A-320",
 			 "lat":52.558,"lon":13.471,"alt_baro":32808,"gs":420,"track":220,"baro_rate":1200},
 			{"hex":"def456","flight":"","r":"SP-RSQ","t":"B738",
 			 "lat":52.437,"lon":13.519,"alt_geom":18000,"gs":350,"true_heading":320,"geom_rate":-1500},
@@ -84,7 +84,7 @@ func TestFetch(t *testing.T) {
 	if len(planes) != 2 {
 		t.Fatalf("planes = %d: %+v", len(planes), planes)
 	}
-	if planes[0].label() != "DLH123" || planes[0].typeLabel() != "A320" {
+	if planes[0].label() != "DLH123" || planes[0].typeLabel() != "A320" || planes[0].Category != "A3" {
 		t.Errorf("first = %+v", planes[0])
 	}
 	if planes[1].label() != "SP-RSQ" {
@@ -479,6 +479,53 @@ func TestRadarRingSubdivision(t *testing.T) {
 	}
 	if !hasInkNear(img, cx, int(math.Floor(float64(cy)-outer))-3, 4) {
 		t.Error("north label missing")
+	}
+}
+
+func TestIconKey(t *testing.T) {
+	for _, tc := range []struct {
+		typ, category, want string
+	}{
+		{"A320", "", "a320"},
+		{" b738 ", "A3", "b737"},
+		{"C172", "", "cessna"},
+		{"H47", "", "a7"},
+		{"", "A7", "a7"},
+		{"", "B1", "b1"},
+		{"UNKNOWN", "A3", "a3"},
+		{"UNKNOWN", "ZZ", ""},
+		{"", "", ""},
+	} {
+		if got := iconKey(tc.typ, tc.category); got != tc.want {
+			t.Errorf("iconKey(%q, %q) = %q, want %q", tc.typ, tc.category, got, tc.want)
+		}
+	}
+	if len(iconByType) < 500 {
+		t.Errorf("iconByType has %d entries", len(iconByType))
+	}
+	for typ, key := range iconByType {
+		if _, ok := flightIcons[key]; !ok {
+			t.Errorf("type %s names missing icon %q", typ, key)
+		}
+	}
+}
+
+func TestFlightIconsDraw(t *testing.T) {
+	for key, contours := range flightIcons {
+		if len(contours) == 0 {
+			t.Errorf("%s: no contours", key)
+			continue
+		}
+		for i, c := range contours {
+			if len(c) < 6 || len(c)%2 != 0 {
+				t.Errorf("%s contour %d has %d values", key, i, len(c))
+			}
+		}
+		img := render.NewCanvas(64, 64, 2)
+		drawFlightIcon(img, img.Rect, 32, 32, 35, 48, contours, 0)
+		if drawnPixels(img) == 0 {
+			t.Errorf("%s: no ink", key)
+		}
 	}
 }
 

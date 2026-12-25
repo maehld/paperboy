@@ -127,6 +127,7 @@ type aircraft struct {
 	Callsign     string
 	Registration string
 	Type         string
+	Category     string
 	Desc         string
 	Lat          float64
 	Lon          float64
@@ -197,6 +198,7 @@ type rawAircraft struct {
 	Flight       string      `json:"flight"`
 	Registration string      `json:"r"`
 	Type         string      `json:"t"`
+	Category     string      `json:"category"`
 	Desc         string      `json:"desc"`
 	Lat          *float64    `json:"lat"`
 	Lon          *float64    `json:"lon"`
@@ -277,7 +279,8 @@ func fetch(ctx context.Context, client *http.Client, base string, lat, lon, radi
 			Hex:          strings.ToLower(strings.TrimSpace(raw.Hex)),
 			Callsign:     strings.TrimSpace(raw.Flight),
 			Registration: strings.TrimSpace(raw.Registration),
-			Type:         strings.TrimSpace(raw.Type),
+			Type:         strings.ToUpper(strings.TrimSpace(raw.Type)),
+			Category:     strings.ToUpper(strings.TrimSpace(raw.Category)),
 			Desc:         strings.TrimSpace(raw.Desc),
 			Lat:          alat,
 			Lon:          alon,
@@ -346,8 +349,8 @@ func signature(planes []aircraft) string {
 	}
 	var b strings.Builder
 	for _, a := range planes {
-		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%t|%.1f|%t|%.1f|%t|%.1f|%t|%.1f|%.1f|%.1f;",
-			a.Hex, a.Callsign, a.Registration, a.Type, a.Desc,
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%s|%t|%.1f|%t|%.1f|%t|%.1f|%t|%.1f|%.1f|%.1f;",
+			a.Hex, a.Callsign, a.Registration, a.Type, a.Category, a.Desc,
 			a.HasAltitude, a.AltM, a.HasSpeed, a.SpeedKmh,
 			a.HasTrack, a.TrackDeg, a.HasVertical, a.VerticalMps,
 			a.DistKm, a.BearingDeg)

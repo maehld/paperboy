@@ -1,0 +1,8 @@
+Aircraft family icons in this directory come from ADS-B Radar:
+https://www.adsb-radar.com/help/icons.html
+
+They are free to use for personal and commercial projects. The licence asks
+for a backlink to ADS-B Radar (https://adsb-radar.com) somewhere in the
+project, website or documentation.
+
+Attribution: Icons by ADS-B Radar for macOS - https://adsb-radar.com
