@@ -101,8 +101,8 @@ radius into equal steps, and the outer ring is the radius. The default `3`
 draws rings at one third, two thirds and the radius, so radius 75 km gives
 rings at 25, 50 and 75 km. Crosshair lines through the centre mark north, east,
 south and west, with N, E, S and W labels outside the outer ring. Each aircraft
-is a triangle that points along its track. The nearest aircraft is black and
-carries its label; the others use the muted ink.
+is a small top-view airplane silhouette that points along its track. The
+nearest aircraft is black and carries its label; the others use the muted ink.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of

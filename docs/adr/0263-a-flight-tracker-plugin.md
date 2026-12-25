@@ -55,7 +55,7 @@ must not restore an old picture.
    vertical trend with an arrow. An empty radius shows a notice.
 7. **`radar` draws a north-up top view.** It shows `rings` equally spaced
    range rings including the outer ring, crosshair lines with N, E, S and W
-   labels, and aircraft triangles that follow the track. The nearest aircraft
+   labels, and aircraft silhouettes that follow the track. The nearest aircraft
    is black and labelled. It uses the graphic scale and needs an inner side of
    at least 4 × the body text. A smaller cell answers `ErrTooSmall`.
 8. **The plugin declares four values.** `count`, `nearest`, `altitude` in

@@ -510,10 +510,10 @@ func TestFillAircraftFollowsTrack(t *testing.T) {
 		behindX int
 		behindY int
 	}{
-		{0, 100, 90, 100, 118},
-		{90, 110, 100, 82, 100},
-		{180, 100, 110, 100, 82},
-		{270, 90, 100, 118, 100},
+		{0, 100, 94, 100, 125},
+		{90, 106, 100, 75, 100},
+		{180, 100, 106, 100, 75},
+		{270, 94, 100, 125, 100},
 	} {
 		img := render.NewCanvas(200, 200, 2)
 		bg := img.ColorIndexAt(0, 0)
