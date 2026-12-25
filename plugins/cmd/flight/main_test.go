@@ -495,7 +495,7 @@ func TestFillAircraftFollowsTrack(t *testing.T) {
 	} {
 		img := render.NewCanvas(200, 200, 2)
 		bg := img.ColorIndexAt(0, 0)
-		fillAircraft(img, 100, 100, tc.track, 20, 0)
+		fillAircraft(img, img.Rect, 100, 100, tc.track, 20, 0)
 		if img.ColorIndexAt(tc.aheadX, tc.aheadY) == bg {
 			t.Errorf("track %v: pixel ahead is background", tc.track)
 		}

@@ -339,11 +339,11 @@ func signature(planes []aircraft) string {
 	}
 	var b strings.Builder
 	for _, a := range planes {
-		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%t|%.1f|%t|%.1f|%t|%.1f|%t|%.1f|%t|%.1f|%.1f;",
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%t|%.1f|%t|%.1f|%t|%.1f|%t|%.1f|%.1f|%.1f;",
 			a.Hex, a.Callsign, a.Registration, a.Type, a.Desc,
 			a.HasAltitude, a.AltM, a.HasSpeed, a.SpeedKmh,
 			a.HasTrack, a.TrackDeg, a.HasVertical, a.VerticalMps,
-			a.HasAltitude, a.DistKm, a.BearingDeg)
+			a.DistKm, a.BearingDeg)
 	}
 	return b.String()
 }

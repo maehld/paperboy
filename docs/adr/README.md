@@ -250,7 +250,6 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0135](0135-a-minimal-environment-for-plugins.md) | A minimal environment for plugins | Accepted, implemented |
 | [0141](0141-keep-caldav-credentials-on-their-hosts.md) | Keep CalDAV credentials on their hosts | Accepted, implemented; limits the redirect handling of [ADR-0048](0048-calendar-provider-and-agenda.md) |
 | [0143](0143-a-fuel-price-plugin-with-its-own-history.md) | A fuel price plugin with its own history | Accepted, implemented |
-| [0263](0263-a-flight-tracker-plugin.md) | A flight tracker plugin from adsb.fi | Accepted, implemented; adds `flight` with `overhead`, `radar` and values from the adsb.fi open data API |
 | [0144](0144-a-github-plugin-for-repository-status.md) | A GitHub plugin for repository status | Accepted, implemented |
 | [0145](0145-a-period-and-a-balance-in-the-evcc-plugin.md) | A period and a balance in the evcc plugin | Accepted, implemented; adds `period` to the flow and the `balance` widget, and draws a link only while power or energy flows |
 | [0149](0149-a-prusalink-plugin-for-printer-status.md) | A PrusaLink plugin for 3D printer status | Accepted, implemented |
@@ -306,6 +305,7 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0258](0258-follow-myskoda-consent-redirects-during-login.md) | Follow MyŠkoda consent redirects during login | Accepted, implemented; amends [ADR-0256](0256-a-myskoda-account-login-for-shared-vehicles.md) and [ADR-0257](0257-skip-myskoda-marketing-consent-during-login.md): follows intermediate `/consent/` redirects like evcc and reports consent only for a final consent page, with a regression test for the callback chain |
 | [0259](0259-the-shared-meter-marks-a-target.md) | The shared meter marks a target | Accepted, implemented; amends [ADR-0151](0151-a-shared-design-language-for-plugin-widgets.md): adds an optional target tick to `design.Meter`, moves the evcc loadpoint bar onto it, and uses the frame wall, shaded/solid fill and target tick in the myskoda battery and car bars; the tick size and position are superseded by [ADR-0260](0260-keep-the-meter-target-inside-the-bar.md) |
 | [0260](0260-keep-the-meter-target-inside-the-bar.md) | Keep the meter target inside the bar | Accepted, implemented; supersedes decision 2 of [ADR-0259](0259-the-shared-meter-marks-a-target.md): the target tick spans the full bar height inside the outline with a 1 px white gap on each side of the fill, for evcc and myskoda |
+| [0263](0263-a-flight-tracker-plugin.md) | A flight tracker plugin from adsb.fi | Accepted, implemented; adds `flight` with `overhead`, `radar` and values from the adsb.fi open data API |
 
 ## Delivery and releases
 

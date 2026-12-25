@@ -302,6 +302,8 @@ the same dot with `DrawMark`.
 its value lists, `DrawMeter` for its loadpoint bar and the graphic scale for
 its flow diagram.
 [`fuel`](../plugins/fuel.md) uses `DrawHero` and `DrawTrend`.
+[`flight`](../plugins/flight.md) uses `Rows`, `Notice`, the graphic scale and
+the secondary ink.
 [`weather`](../plugins/weather.md) uses `DrawHero`, `DrawTrend` and `Values`.
 [`countdown`](../plugins/countdown.md) uses `DrawMeter` and, for its ring
 style, `DrawProgressRing`.

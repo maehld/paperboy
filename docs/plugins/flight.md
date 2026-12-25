@@ -48,10 +48,11 @@ plugins:
       radius: 25
 ```
 
-**Demand:** Paperboy names the next moment a display needs the aircraft and the
-plugin fetches then, never more often than `refresh`
+**Demand:** The plugin reads once at start. Then Paperboy names the next moment
+a display needs the aircraft and the plugin fetches then, never more often than
+`refresh`
 ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). A page that no
-display shows costs no request.
+display shows costs no request after the start.
 
 After a failed refresh the plugin answers an error once its data is older than
 `stale_after`. Paperboy marks its widgets stale then. The plugin stores no state;

@@ -33,10 +33,11 @@ must not restore an old picture.
    required. `radius` is in km with a default of 25 and a maximum of 463 km,
    which is 250 NM. The plugin rounds the radius up to the next nautical mile
    for the request and filters by the exact km radius.
-3. **The plugin fetches on demand.** It uses the schedule event of ADR 0126 and
-   never fetches more often than `refresh`, which defaults to 10m and is at
-   least 2m. A failed refresh keeps the last answer until `stale_after`, which
-   defaults to 3 × `refresh`. A failed fetch with no earlier answer is an error.
+3. **The plugin fetches once at start and then on demand.** It uses the
+   schedule event of ADR 0126 and never fetches more often than `refresh`,
+   which defaults to 10m and is at least 2m. A failed refresh keeps the last
+   answer until `stale_after`, which defaults to 3 × `refresh`. A failed fetch
+   with no earlier answer is an error.
 4. **The plugin keeps no state.** The latest answer lives in memory only. A
    restart fetches again, because old aircraft positions are not continuity
    ([ADR 0081](0081-plugin-state-over-the-protocol.md) keeps live data out of
@@ -70,7 +71,7 @@ must not restore an old picture.
 - The plugin shows live traffic, not flight status. Delays, gates and routes
   need another data source and another decision.
 - A display that refreshes every 10 minutes costs one request per contact. With
-  no demand the plugin makes no request at all.
+  no demand the plugin makes no request after the first fetch.
 - The answer has no history and no state. A restart costs one request.
 - The API has no SLA. A changed answer shape fails the fetch, keeps the last
   answer and logs the error once.

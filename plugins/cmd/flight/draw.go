@@ -153,7 +153,7 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 			length = nearestLen
 			idx = inkIndex(img, color.Black)
 		}
-		fillAircraft(img, px, py, track, length, idx)
+		fillAircraft(img, area, px, py, track, length, idx)
 	}
 	drawNearestLabel(img, b, cur[0], cx, cy, outer, f.radius, s)
 	return nil
@@ -222,8 +222,9 @@ func drawRing(img *image.Paletted, cx, cy, radius float64, thickness int, idx ui
 	}
 }
 
-// fillAircraft draws a triangle at x, y that points along trackDeg.
-func fillAircraft(img *image.Paletted, x, y, trackDeg, length float64, idx uint8) {
+// fillAircraft draws a triangle at x, y that points along trackDeg, clipped
+// to the radar square so it never enters the padding.
+func fillAircraft(img *image.Paletted, clip image.Rectangle, x, y, trackDeg, length float64, idx uint8) {
 	rad := trackDeg * math.Pi / 180
 	fx, fy := math.Sin(rad), -math.Cos(rad)
 	rx, ry := -fy, fx
@@ -232,18 +233,19 @@ func fillAircraft(img *image.Paletted, x, y, trackDeg, length float64, idx uint8
 	tip := point{x + fx*length, y + fy*length}
 	left := point{x - fx*back - rx*half, y - fy*back - ry*half}
 	right := point{x - fx*back + rx*half, y - fy*back + ry*half}
-	fillTriangle(img, tip, left, right, idx)
+	fillTriangle(img, clip, tip, left, right, idx)
 }
 
-func fillTriangle(img *image.Paletted, a, b, c point, idx uint8) {
+func fillTriangle(img *image.Paletted, clip image.Rectangle, a, b, c point, idx uint8) {
 	area := (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
 	if area == 0 {
 		return
 	}
-	minX := max(int(math.Floor(min(a.x, b.x, c.x))), img.Rect.Min.X)
-	maxX := min(int(math.Ceil(max(a.x, b.x, c.x))), img.Rect.Max.X-1)
-	minY := max(int(math.Floor(min(a.y, b.y, c.y))), img.Rect.Min.Y)
-	maxY := min(int(math.Ceil(max(a.y, b.y, c.y))), img.Rect.Max.Y-1)
+	clip = clip.Intersect(img.Rect)
+	minX := max(int(math.Floor(min(a.x, b.x, c.x))), clip.Min.X)
+	maxX := min(int(math.Ceil(max(a.x, b.x, c.x))), clip.Max.X-1)
+	minY := max(int(math.Floor(min(a.y, b.y, c.y))), clip.Min.Y)
+	maxY := min(int(math.Ceil(max(a.y, b.y, c.y))), clip.Max.Y-1)
 	for y := minY; y <= maxY; y++ {
 		for x := minX; x <= maxX; x++ {
 			px := float64(x) + 0.5
