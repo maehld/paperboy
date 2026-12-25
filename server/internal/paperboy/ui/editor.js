@@ -2857,13 +2857,7 @@
     }
     if (typeof node.widget === 'string') {
       const parent = state.selectedPath && state.selectedPath.length ? nodeAt(state.selectedPath.slice(0, -1)) : null;
-      if (!parent || !parent.split) {
-        const p = document.createElement('p');
-        p.className = 'muted';
-        p.textContent = 'One pane fills the page. Split it into a row or a column with the buttons above.';
-        box.appendChild(p);
-        return;
-      }
+      if (!parent || !parent.split) return;
       const own = state.selectedPath[state.selectedPath.length - 1];
       renderSplitFields(box, parent, state.selectedPath.slice(0, -1), own);
       return;
