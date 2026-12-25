@@ -266,7 +266,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
-<div id="board"></div><p id="board-note"></p><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><p id="preview-error" hidden></p><section id="layout-card"></section><section id="inspector"></section>`;
+<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001</a><a href="#" data-display="e1003">e1003</a></div><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -430,6 +430,33 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const savedChildren = (saved.template.layout.children || []).map((c) => c.widget).join(",");
     check(savedChildren === "demo/chart,demo/clock", "the saved split tree is wrong: " + JSON.stringify(saved && saved.template.layout));
     check(!("grid" in saved.template) && !("cells" in saved.template), "the saved image page still carries grid or cells");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A portrait display type fits the editor column's height without scrolling.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const portrait = {
+      ...start, display: "sticky", width: 480, height: 800,
+      displays: [{ name: "sticky", kind: "image", width: 480, height: 800, text_scale: 3 }],
+    };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=sticky", editor,
+      { ...portrait, page_exists: true, page_hash: "h" }, { page });
+    const board = window.document.getElementById("board");
+    const panel = board.closest(".board-panel");
+    const col = panel && panel.closest(".col");
+    check(!!panel && !!col, "the editor test page lacks the board panel or column");
+    if (panel && col) {
+      Object.defineProperty(col, "clientHeight", { value: 760, configurable: true });
+      const fullH = 1000 * 800 / 480;
+      board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: fullH, right: 1000, bottom: fullH });
+      panel.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: fullH + 120, right: 1000, bottom: fullH + 120 });
+      window.dispatchEvent(new window.Event("resize"));
+      const expected = Math.floor((760 - 120) * 480 / 800);
+      check(board.style.maxWidth === expected + "px",
+        "a portrait board did not cap its width to the available column height: " + board.style.maxWidth);
+    }
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
