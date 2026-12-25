@@ -2155,6 +2155,27 @@
     if (state.template && !state.widgetsPage) renderBoard();
   }
 
+  // fitBoard caps the board width so its aspect ratio fits the height of the
+  // editor column as well as its width. A portrait display type then fits
+  // without scrolling. The CSS keeps width: 100% and centers the capped board.
+  function fitBoard() {
+    const board = el('board');
+    if (!board) return;
+    const panel = board.closest ? board.closest('.board-panel') : null;
+    const col = panel && panel.closest('.col');
+    if (!panel || !col) return;
+    board.style.maxWidth = '';
+    const colH = col.clientHeight;
+    const panelH = panel.getBoundingClientRect().height;
+    const boardH = board.getBoundingClientRect().height;
+    if (!(colH > 0) || !(boardH > 0) || !(panelH >= boardH)) return;
+    const maxH = colH - (panelH - boardH);
+    if (!(maxH > 0)) return;
+    const ratio = Math.max(1, state.width) / Math.max(1, state.height);
+    const maxW = Math.floor(maxH * ratio);
+    if (maxW > 0) board.style.maxWidth = maxW + 'px';
+  }
+
   function renderBoard() {
     if (state.widgetsPage) return;
     const board = el('board');
@@ -2165,6 +2186,7 @@
     board.className = boardClasses();
     board.style.gridTemplateColumns = '';
     board.style.gridTemplateRows = '';
+    board.style.maxWidth = '';
     const t = state.template;
     if (!t) {
       el('board-note').textContent = 'The file cannot be edited until it reads as a page again.';
@@ -2213,6 +2235,7 @@
         note += ' · scrolls, step ' + step + ' ms';
       }
       el('board-note').textContent = note;
+      fitBoard();
       applyBoardPreview();
       return;
     }
@@ -2302,6 +2325,7 @@
         }
       }
     }
+    fitBoard();
     applyBoardPreview();
   }
 
@@ -4183,7 +4207,10 @@
   }
   on('undo', 'click', undo);
   on('redo', 'click', redo);
-  window.addEventListener('resize', () => applyBoardPreview());
+  window.addEventListener('resize', () => {
+    fitBoard();
+    applyBoardPreview();
+  });
   on('title', 'input', () => {
     if (!state.template) return;
     pushUndo();

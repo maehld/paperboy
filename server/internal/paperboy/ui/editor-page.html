@@ -91,7 +91,7 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .action-sep { width: 1px; height: 1.25rem; background: var(--pb-hairline); margin: 0 .15rem; flex: none; }
 /* The board is the rendered page with the pane boxes and split lines on top
    (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
-#board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; touch-action: manipulation; }
+#board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; margin-inline: auto; touch-action: manipulation; }
 #board-grid { position: absolute; left: 0; right: 0; bottom: 0; }
 .cell.pane { position: absolute; cursor: grab; }
 .cell.pane .w { pointer-events: none; }
