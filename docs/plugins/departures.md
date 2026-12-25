@@ -143,9 +143,14 @@ it is the town. A name without a comma keeps EFA's text.
 The image widget `next` shows one departure prominently with `DrawHero`.
 It is left-aligned. The line is the label (`Linie 4`), the destination the
 large value, and the caption reads `in 5 min · 14:35`. Muted details show the
-delay and the platform when present. A cancelled departure stays visible and
-gets the bold note `Ausfall`. Without a matching departure the widget shows
-`Keine Abfahrten`. A cell too small for the hero answers `ErrTooSmall`.
+delay and the direction label of the departure's platform group when present.
+The direction uses the same label as the `direction` argument choices and
+follows `locality`. With `platform: auto` (default) the detail is hidden when
+`direction` already selects one platform group. Without a derived direction
+the detail falls back to a localized `Gleis`/`Platform` plus the platform id.
+A cancelled departure stays visible and gets the bold note `Ausfall`. Without
+a matching departure the widget shows `Keine Abfahrten`. A cell too small for
+the hero answers `ErrTooSmall`.
 
 The arguments:
 
@@ -158,13 +163,14 @@ The arguments:
 | `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
 | `to` | Optional destination stop by name; keeps departures whose route reaches it |
 | `via` | Configured via stops named in the details when the chosen departure passes them |
+| `platform` | `auto` (default) hides the platform/direction detail when `direction` selects one platform group; `always` shows it; `never` hides it |
 
 With `stop`, the `direction` filter applies to that stop. Without `stop` there
 are no direction choices, and a direction is an error. The `to` filter keeps
 only departures whose route reaches that configured stop. It combines with
 `stop` and `direction`. Without `stop`, the widget searches all configured
 stops. Passed via stops follow the destination. The departure delay and the
-platform follow. A cancelled departure keeps the `Ausfall` note.
+platform/direction detail follow. A cancelled departure keeps the `Ausfall` note.
 
 ## Values
 

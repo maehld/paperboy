@@ -124,6 +124,10 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	if err != nil {
 		return nextSlide{}, err
 	}
+	platformMode, err := platformMode(w)
+	if err != nil {
+		return nextSlide{}, err
+	}
 	sel, err := p.chooseNext(w, now)
 	if err != nil {
 		return nextSlide{}, err
@@ -154,8 +158,14 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	if delay := delayDetail(d); delay != "" && !d.Cancelled {
 		details = append(details, delay)
 	}
-	if platform := p.platformText(d); platform != "" {
-		details = append(details, platform)
+	if platformMode != "never" && !(platformMode == "auto" && oneDirection(w)) {
+		detail := p.directionText(v, d, locMode)
+		if detail == "" {
+			detail = p.platformText(d)
+		}
+		if detail != "" {
+			details = append(details, detail)
+		}
 	}
 	hero.Details = details
 	slide.hero = hero
@@ -170,15 +180,54 @@ func delayDetail(d departure) string {
 	return ""
 }
 
-// platformText is the platform as shown in the hero details, or empty.
-func (p *departures) platformText(d departure) string {
-	if name := strings.TrimSpace(d.PlatformName); name != "" {
-		return name
+// directionText is the direction label of the departure's platform group,
+// formatted with the locality mode. It is empty when the platform has no
+// derived direction.
+func (p *departures) directionText(v *stopView, d departure, mode string) string {
+	if v == nil {
+		return ""
 	}
-	if d.Platform != "" {
-		return p.t("Gleis ", "Platform ") + d.Platform
+	for _, dir := range v.directions {
+		if dir.Key == d.PlatformKey {
+			return strings.TrimSpace(dir.labelFor(mode))
+		}
 	}
 	return ""
+}
+
+// oneDirection reports whether the direction argument selects exactly one
+// platform group, so the direction detail would only repeat the filter.
+func oneDirection(w plugin.WidgetRequest) bool {
+	seen := map[string]bool{}
+	for _, label := range selectedDirectionLabels(w) {
+		if label = strings.TrimSpace(label); label != "" {
+			seen[label] = true
+		}
+	}
+	return len(seen) == 1
+}
+
+// platformMode validates the platform detail argument.
+func platformMode(w plugin.WidgetRequest) (string, error) {
+	m := w.Arg().String("platform", "auto")
+	switch m {
+	case "auto", "always", "never":
+		return m, nil
+	}
+	return "", fmt.Errorf("platform: %q is not auto, always or never", m)
+}
+
+// platformText is the fallback platform detail, localized and never a bare
+// number when the platform id is known.
+func (p *departures) platformText(d departure) string {
+	if id := strings.TrimSpace(d.Platform); id != "" {
+		return p.t("Gleis ", "Platform ") + id
+	}
+	name := strings.TrimSpace(d.PlatformName)
+	if name != "" && name[0] >= '0' && name[0] <= '9' {
+		return p.t("Gleis ", "Platform ") + name
+	}
+	return name
 }
 
 // relativeIn is the relative minutes until t: "in 5 min", or "jetzt"/"now".

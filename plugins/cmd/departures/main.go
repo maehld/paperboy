@@ -162,6 +162,9 @@ func (p *departures) Describe() plugin.Description {
 	toArg := valueArgs["to"]
 	viaArg := valueArgs["via"]
 	nextStopArg := p.nextStopArg()
+	platformArg := plugin.Arg{Type: "string", Default: "auto",
+		Description: "platform or direction detail: auto hides it when direction selects one platform, always or never",
+		Enum:        []any{"auto", "always", "never"}}
 	nextArgs := map[string]plugin.Arg{"stop": stopArg, "direction": dirArg, "to": toArg}
 	return plugin.Description{
 		Title:   "Departures",
@@ -198,6 +201,7 @@ func (p *departures) Describe() plugin.Description {
 					"direction": dirArg,
 					"to":        toArg,
 					"via":       viaArg,
+					"platform":  platformArg,
 				}},
 		},
 	}
