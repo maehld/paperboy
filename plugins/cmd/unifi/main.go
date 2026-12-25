@@ -19,11 +19,9 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -56,7 +54,7 @@ var configKeys = map[string]plugin.Arg{
 		Description: "https address of the UniFi controller, e.g. https://192.168.1.1",
 	},
 	"api_key": {
-		Type: "string", Required: true,
+		Type: "string", Required: true, Secret: true,
 		Description: "API key of the UniFi integration, sent as X-API-KEY",
 	},
 	"site": {
@@ -164,25 +162,12 @@ func (u *unifi) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("unifi needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateUnifiConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	raw := strings.TrimRight(strings.TrimSpace(cfg.String("url", "")), "/")
-	base, err := url.Parse(raw)
-	if err != nil || base.Scheme != "https" || base.Host == "" {
-		return fmt.Errorf("url: expected an https address such as https://192.168.1.1, got %q", raw)
-	}
 	key := strings.TrimSpace(cfg.String("api_key", ""))
-	if key == "" {
-		return errors.New("api_key: empty")
-	}
-	refresh, err := cfg.Duration("refresh", defaultRefresh)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh: %s is below the minimum of %s", refresh, minRefresh)
-	}
+	refresh, _ := cfg.Duration("refresh", defaultRefresh)
 
 	client := u.client
 	if client == nil {

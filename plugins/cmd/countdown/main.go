@@ -95,6 +95,9 @@ func (countdown) Describe() plugin.Description {
 // a widget argument.
 func (countdown) Configure(plugin.Values, *plugin.Request) error { return nil }
 
+// ValidateConfig accepts an empty config section (ADR 0267).
+func (countdown) ValidateConfig(plugin.Values, *plugin.Request) error { return nil }
+
 // args is one widget's arguments with the dates resolved for the request.
 type args struct {
 	label  string

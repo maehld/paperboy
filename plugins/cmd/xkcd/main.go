@@ -23,7 +23,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -172,46 +171,11 @@ func (x *xkcd) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("xkcd needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	mode, number, base, refresh, errs := parseXkcdConfig(cfg)
+	if len(errs) > 0 {
+		return errs
 	}
-	x.base = cfg.String("base", defaultBase)
-	switch c := cfg["comic"].(type) {
-	case nil:
-		x.mode = "latest"
-	case string:
-		switch c {
-		case "latest", "random":
-			x.mode = c
-		default:
-			n, err := strconv.Atoi(c)
-			if err != nil {
-				return fmt.Errorf("comic: expected latest, random or a number, got %q", c)
-			}
-			x.mode, x.number = "number", n
-		}
-	case float64:
-		x.mode, x.number = "number", int(c)
-	case int:
-		x.mode, x.number = "number", c
-	default:
-		return errors.New("comic: expected latest, random or a number")
-	}
-	if x.mode == "number" && (x.number < 1 || x.number == missingComic) {
-		return fmt.Errorf("comic: %d does not exist", x.number)
-	}
-	key, def := "refresh", time.Hour
-	if x.mode == "random" {
-		key, def = "rotate", 24*time.Hour
-	}
-	d, err := cfg.Duration(key, def)
-	if err != nil {
-		return err
-	}
-	if d < time.Minute {
-		return fmt.Errorf("%s must be at least 1m", key)
-	}
-	x.refresh = d
+	x.mode, x.number, x.base, x.refresh = mode, number, base, refresh
 	if x.pick == nil {
 		x.pick = func(max int) int { return 1 + rand.IntN(max) }
 	}

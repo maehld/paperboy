@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -86,6 +85,7 @@ var configKeys = map[string]plugin.Arg{
 	},
 	"token": {
 		Type:        "string",
+		Secret:      true,
 		Description: "GitHub token; raises the rate limit and reads private repositories",
 	},
 	"refresh": {
@@ -180,25 +180,12 @@ func (p *github) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("github needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateGithubConfig(cfg); len(errs) > 0 {
+		return errs
 	}
-	refresh, err := cfg.Duration("refresh", defaultRefresh)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh must be at least %s", minRefresh)
-	}
+	refresh, _ := cfg.Duration("refresh", defaultRefresh)
 	api := strings.TrimRight(strings.TrimSpace(cfg.String("api", defaultAPI)), "/")
-	u, err := url.Parse(api)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("api: %q is not an http(s) URL", api)
-	}
-	repos, err := parseRepositories(cfg["repositories"])
-	if err != nil {
-		return err
-	}
+	repos, _ := parseRepositories(cfg["repositories"])
 	p.api, p.token, p.refresh, p.repos = api, cfg.String("token", ""), refresh, repos
 	return nil
 }

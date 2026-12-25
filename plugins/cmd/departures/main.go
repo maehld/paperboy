@@ -353,52 +353,14 @@ func (p *departures) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("departures needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if _, ok := cfg["stop"]; ok {
-		return errors.New("stop is no longer a config key, list it under stops: stops: [{name: \"<name>\", stop: \"<stop>\"}]")
+	if errs := validateDeparturesConfig(cfg); len(errs) > 0 {
+		return errs
 	}
-	if _, ok := cfg["targets"]; ok {
-		return errors.New("targets is no longer a config key, list those stops under stops: stops: [{name: \"<name>\", stop: \"<stop>\"}]")
-	}
-	if _, ok := cfg["directions"]; ok {
-		return errors.New("directions is no longer a config key, select a direction on the widget instead")
-	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
-	}
-	if b := cfg.String("backend", "efa"); b != "efa" {
-		return fmt.Errorf("backend: %q is not supported, only efa", b)
-	}
-	u, err := url.Parse(strings.TrimRight(cfg.String("base", defaultBase), "/"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("base: expected http(s)://host/path of the EFA installation")
-	}
-	refresh, err := cfg.Duration("refresh", 60*time.Second)
-	if err != nil {
-		return err
-	}
-	if refresh < 30*time.Second {
-		return errors.New("refresh must be at least 30s")
-	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return err
-	}
-	if staleAfter < refresh {
-		return errors.New("stale_after must be at least refresh")
-	}
-	max := cfg.Int("max", 8)
-	if max < 1 || max > 20 {
-		return errors.New("max must be between 1 and 20")
-	}
-	walk := cfg.Int("walk_minutes", 0)
-	if walk < 0 || walk > 120 {
-		return errors.New("walk_minutes must be between 0 and 120")
-	}
-	stops, err := parseStops(cfg["stops"])
-	if err != nil {
-		return err
-	}
-	p.base, p.stops, p.max, p.refresh, p.stale, p.walk = u.String(), stops, max, refresh, staleAfter, time.Duration(walk)*time.Minute
+	u, _ := url.Parse(strings.TrimRight(cfg.String("base", defaultBase), "/"))
+	refresh, _ := cfg.Duration("refresh", 60*time.Second)
+	staleAfter, _ := cfg.Duration("stale_after", 3*refresh)
+	stops, _ := parseStops(cfg["stops"])
+	p.base, p.stops, p.max, p.refresh, p.stale, p.walk = u.String(), stops, cfg.Int("max", 8), refresh, staleAfter, time.Duration(cfg.Int("walk_minutes", 0))*time.Minute
 	p.lines = cfg.Strings("lines")
 	return nil
 }

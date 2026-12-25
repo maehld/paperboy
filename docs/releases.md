@@ -38,6 +38,10 @@ You can also start a release in the GitHub Actions UI: *Release* → *Run workfl
 
 The *Release* workflow builds only that train's assets. It attaches them to one release and writes notes per train. For a server release it also builds and pushes the image. A firmware release builds the `lcd2004` ESPHome image and every own IDF board, signs the own-family images in the protected `firmware-signing` environment with the `OTA_SIGNING_KEY` secret and attaches `paperboy-factory-firmware.zip` beside the OTA bundle ([ADR 0237](adr/0237-factory-images-from-the-firmware-build.md), [ADR 0255](adr/0255-isolate-firmware-signing.md)). Without that secret the release fails. The newest final server release is GitHub's latest; a prerelease, an older final server release and a plugin or firmware release do not take the badge. The Docker tag `latest` names the newest final server release; an older final release leaves it unchanged. A tag with a suffix (`server-v1.4.0-rc.1`, `plugins-2026.11.21-rc.1`) becomes a prerelease; only the `latest` channel installs it ([ADR 0089](adr/0089-release-channels.md), see [Downloads](#downloads)).
 
+## Plugin config editor
+
+The plugin page at `/ui/config/plugins/<name>` builds its fields from the plugin's `describe.Config` declaration. A save validates declared types, required keys and enums in Paperboy, and cross-field rules in the plugin before it writes. Install the plugin programs of the current release: protocol 17 adds `validate_config` ([ADR 0267](adr/0267-a-plugin-config-form-and-a-validation-request.md)). An older plugin keeps the static checks and its configure path; a plugin without a declaration keeps the generic YAML block. A rejected save leaves the file and history unchanged.
+
 ## Upgrading to format 6
 
 Format 6 replaces the image page grid with a split layout and removes the display type `grid` ([ADR 0261](adr/0261-a-split-layout-for-image-pages.md)). It also raises the plugin protocol to 15, which removes the widget `sizes` spans; install the current plugin programs before the migration.

@@ -218,59 +218,12 @@ func (m *magic) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 12 {
 		return fmt.Errorf("magic needs Paperboy protocol 12 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	s, errs := parseMagicConfig(cfg)
+	if len(errs) > 0 {
+		return errs
 	}
-	base := strings.TrimRight(cfg.String("base", defaultBase), "/")
-	if u, err := url.Parse(base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("base: expected http(s)://host/path")
-	}
-	list, err := cardList(cfg["cards"])
-	if err != nil {
-		return err
-	}
-	mode := cfg.String("mode", "")
-	if mode == "" {
-		mode = "random"
-		if len(list) > 0 {
-			mode = "cards"
-		}
-	}
-	switch mode {
-	case "cards":
-		if len(list) == 0 {
-			return errors.New("mode cards needs cards")
-		}
-	case "random":
-		if len(list) > 0 {
-			return errors.New("mode random does not take cards")
-		}
-	default:
-		return fmt.Errorf("mode %q: expected cards or random", mode)
-	}
-	rotate, err := cfg.Duration("rotate", 24*time.Hour)
-	if err != nil {
-		return err
-	}
-	if rotate < time.Hour {
-		return errors.New("rotate must be at least 1h")
-	}
-	sets, err := setList(cfg["sets"])
-	if err != nil {
-		return err
-	}
-	if mode == "cards" {
-		for _, k := range []string{"formats", "rarities", "types", "sets"} {
-			if len(cfg.Strings(k)) > 0 {
-				return fmt.Errorf("%s only applies to the random mode", k)
-			}
-		}
-	}
-	m.base, m.mode, m.list, m.rotate = base, mode, list, rotate
-	m.formats = cfg.Strings("formats")
-	m.rarities = cfg.Strings("rarities")
-	m.types = cfg.Strings("types")
-	m.sets = sets
+	m.base, m.mode, m.list, m.rotate = s.base, s.mode, s.list, s.rotate
+	m.formats, m.rarities, m.types, m.sets = s.formats, s.rarities, s.types, s.sets
 	_, off := m.now().In(req.Location()).Zone()
 	m.offset = int64(off)
 	return nil

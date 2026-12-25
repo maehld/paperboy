@@ -17,7 +17,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -156,58 +155,11 @@ func (p *pokedex) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("pokedex needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	s, errs := parsePokedexConfig(cfg)
+	if len(errs) > 0 {
+		return errs
 	}
-	base := strings.TrimRight(cfg.String("base", defaultBase), "/")
-	if u, err := url.Parse(base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("base: expected http(s)://host/path")
-	}
-	fixed := strings.ToLower(strings.TrimSpace(cfg.String("pokemon", "")))
-	mode := cfg.String("mode", "")
-	if mode == "" {
-		mode = "random"
-		if fixed != "" {
-			mode = "fixed"
-		}
-	}
-	switch mode {
-	case "fixed":
-		if fixed == "" {
-			return errors.New("mode fixed needs pokemon")
-		}
-		if strings.ContainsAny(fixed, "/?# ") {
-			return fmt.Errorf("pokemon %q: expected a name or a number", fixed)
-		}
-	case "random":
-		fixed = ""
-	default:
-		return fmt.Errorf("mode %q: expected fixed or random", mode)
-	}
-	rotate, err := cfg.Duration("rotate", 24*time.Hour)
-	if err != nil {
-		return err
-	}
-	if rotate < time.Hour {
-		return errors.New("rotate must be at least 1h")
-	}
-	gens, err := generationList(cfg["generations"])
-	if err != nil {
-		return err
-	}
-	var cands []int
-	if len(gens) > 0 {
-		for _, n := range gens {
-			for id := generations[n-1][0]; id <= generations[n-1][1]; id++ {
-				cands = append(cands, id)
-			}
-		}
-	} else {
-		for id := 1; id <= generations[len(generations)-1][1]; id++ {
-			cands = append(cands, id)
-		}
-	}
-	p.base, p.fixed, p.rotate, p.candidates = base, fixed, rotate, cands
+	p.base, p.fixed, p.rotate, p.candidates = s.base, s.fixed, s.rotate, s.candidates
 	_, off := p.now().In(req.Location()).Zone()
 	p.offset = int64(off)
 	return nil

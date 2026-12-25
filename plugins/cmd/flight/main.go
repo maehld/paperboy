@@ -21,7 +21,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -483,35 +482,18 @@ func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("flight needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateFlightConfig(cfg); len(errs) > 0 {
+		return errs
 	}
-	lat, _, err := number(cfg, "lat")
-	if err != nil {
-		return err
-	}
-	lon, _, err := number(cfg, "lon")
-	if err != nil {
-		return err
-	}
-	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
-		return errors.New("lat must be within -90..90 and lon within -180..180")
-	}
+	lat, _, _ := number(cfg, "lat")
+	lon, _, _ := number(cfg, "lon")
 	f.lat, f.lon = lat, lon
 	radius := defaultRadius
-	if v, ok, err := number(cfg, "radius"); err != nil {
-		return err
-	} else if ok {
+	if v, ok, _ := number(cfg, "radius"); ok {
 		radius = v
 	}
-	if radius <= 0 || radius > maxRadiusKM {
-		return fmt.Errorf("radius must be within 0..%g km", maxRadiusKM)
-	}
 	f.radius = radius
-	locations, err := parseLocations(cfg["locations"])
-	if err != nil {
-		return err
-	}
+	locations, _ := parseLocations(cfg["locations"])
 	kept := make([]place, 0, len(locations))
 	for _, loc := range locations {
 		dist, bearing := distanceBearing(lat, lon, loc.Lat, loc.Lon)
@@ -523,39 +505,14 @@ func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 	}
 	f.locations = kept
 	rings := defaultRings
-	if v, ok, err := integer(cfg, "rings"); err != nil {
-		return err
-	} else if ok {
+	if v, ok, _ := integer(cfg, "rings"); ok {
 		rings = v
 	}
-	if rings < 1 || rings > maxRings {
-		return fmt.Errorf("rings must be within 1..%d", maxRings)
-	}
 	f.rings = rings
-	refresh, err := cfg.Duration("refresh", defaultRefresh)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh must be at least %s", minRefresh)
-	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return err
-	}
-	if staleAfter < refresh {
-		return errors.New("stale_after must be at least refresh")
-	}
+	refresh, _ := cfg.Duration("refresh", defaultRefresh)
+	staleAfter, _ := cfg.Duration("stale_after", 3*refresh)
 	f.refresh, f.staleAfter = refresh, staleAfter
-	rawBase := strings.TrimSpace(cfg.String("base", defaultBase))
-	if rawBase == "" {
-		return errors.New("base must not be empty")
-	}
-	u, err := url.Parse(rawBase)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("base: expected an http or https address, got %q", rawBase)
-	}
-	f.base = strings.TrimRight(rawBase, "/")
+	f.base = strings.TrimRight(strings.TrimSpace(cfg.String("base", defaultBase)), "/")
 	return nil
 }
 

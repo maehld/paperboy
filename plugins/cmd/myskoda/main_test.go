@@ -90,15 +90,15 @@ func TestConfigure(t *testing.T) {
 		{"below minimum", plugin.Values{"api_key": "k", "vin": vin, "refresh": "5m"}, "", minRefresh, false, defaultBase},
 		{"account", plugin.Values{"email": email, "password": "pw", "vin": vin}, "", time.Hour, true, defaultLegacyBase},
 		{"account custom base", plugin.Values{"email": email, "password": "pw", "vin": vin, "base": "https://example.test/"}, "", time.Hour, true, "https://example.test"},
-		{"no credentials", plugin.Values{"vin": vin}, "api_key or email and password is required", 0, false, ""},
-		{"empty key", plugin.Values{"api_key": " ", "vin": vin}, "api_key or email and password is required", 0, false, ""},
-		{"email only", plugin.Values{"email": email, "vin": vin}, "password is empty", 0, false, ""},
-		{"password only", plugin.Values{"password": "pw", "vin": vin}, "email is empty", 0, false, ""},
+		{"no credentials", plugin.Values{"vin": vin}, "api_key", 0, false, ""},
+		{"empty key", plugin.Values{"api_key": " ", "vin": vin}, "api_key", 0, false, ""},
+		{"email only", plugin.Values{"email": email, "vin": vin}, "password", 0, false, ""},
+		{"password only", plugin.Values{"password": "pw", "vin": vin}, "email", 0, false, ""},
 		{"both logins", plugin.Values{"api_key": "k", "email": email, "password": "pw", "vin": vin}, "not both", 0, false, ""},
-		{"no vin", plugin.Values{"api_key": "k"}, "vin is required", 0, false, ""},
+		{"no vin", plugin.Values{"api_key": "k"}, "vin", 0, false, ""},
 		{"short vin", plugin.Values{"api_key": "k", "vin": "ABC"}, "17 characters", 0, false, ""},
 		{"bad base", plugin.Values{"api_key": "k", "vin": vin, "base": "public.api"}, "http(s)", 0, false, ""},
-		{"unknown key", plugin.Values{"api_key": "k", "vin": vin, "token": "x"}, "unknown keys: token", 0, false, ""},
+		{"unknown key", plugin.Values{"api_key": "k", "vin": vin, "token": "x"}, "token: unknown key", 0, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

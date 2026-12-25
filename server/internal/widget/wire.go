@@ -83,8 +83,8 @@ type Traffic struct {
 
 // wireActionOrder is the order of the protocol actions in the table.
 var wireActionOrder = []string{
-	plugin.ActionConfigure, plugin.ActionLoadState, plugin.ActionDescribe,
-	plugin.ActionRender, plugin.ActionValues,
+	plugin.ActionConfigure, plugin.ActionValidateConfig, plugin.ActionLoadState,
+	plugin.ActionDescribe, plugin.ActionRender, plugin.ActionValues,
 }
 
 // wire collects the traffic of one plugin. It survives a process restart, so

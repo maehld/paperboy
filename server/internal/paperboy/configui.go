@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/server/internal/builtin"
 )
 
@@ -77,6 +79,12 @@ type pluginEditorView struct {
 	Notice      string
 	Error       string
 	Unparsed    bool // the file did not parse; the form is blank
+	// Fields, Undeclared and FormErrors carry the declared config form
+	// (ADR 0267). Fallback keeps the generic YAML block.
+	Fields     []pluginFieldView
+	Undeclared []pluginUndeclaredView
+	FormErrors []string
+	Fallback   bool
 }
 
 func (s *Server) manifestView() configEditorView {
@@ -227,12 +235,89 @@ func applyManifestDraft(state *manifestState, body manifestSave) {
 	}
 }
 
-// applyPluginDraft is applyManifestDraft for a plugin file.
-func applyPluginDraft(state *pluginState, body pluginSave) {
-	if body.Form != nil {
-		state.Form = &pluginFormState{Version: body.Form.Version, Timeout: body.Form.Timeout,
-			Env: body.Form.Env, Config: body.Form.Config}
+// applyPluginDraft is applyManifestDraft for a plugin file. A structured form
+// keeps the submitted non-secret values; a submitted secret is never echoed
+// (ADR 0184, 0266).
+func applyPluginDraft(state *pluginState, body pluginSave, desc *plugin.Description) {
+	if body.Form == nil {
+		return
 	}
+	if state.Form == nil {
+		state.Form = &pluginFormState{}
+	}
+	state.Form.Version = body.Form.Version
+	state.Form.Timeout = body.Form.Timeout
+	state.Form.Env = body.Form.Env
+	structured := body.Form.Structured || body.Form.Fields != nil
+	if desc == nil || len(desc.Config) == 0 || !structured {
+		if !structured {
+			state.Form.Config = body.Form.Config
+		}
+		return
+	}
+	fields := map[string]any{}
+	for key, arg := range desc.Config {
+		if arg.Secret && arg.Type == "string" {
+			continue
+		}
+		if v, ok := body.Form.Fields[key]; ok {
+			fields[key] = v
+		}
+	}
+	state.Form.Fields = fields
+	state.Form.Config = ""
+	state.Form.Structured = true
+	// SecretRefs and SecretSet stay from the stored state, so a stored secret
+	// still shows its placeholder. A typed replacement is dropped on failure.
+}
+
+// fillPluginEditorForm builds the fields of the plugin editor view. The
+// generic YAML block stays when no declaration is available.
+func fillPluginEditorForm(v *pluginEditorView, desc *plugin.Description) {
+	state := &v.State
+	if state.Form != nil && state.Form.Structured && desc != nil && len(desc.Config) > 0 {
+		v.Fields, v.Undeclared, v.FormErrors = pluginFieldsView(desc, state)
+		v.Fallback = false
+		return
+	}
+	v.Fallback = true
+	for _, e := range state.ConfigErrors {
+		v.FormErrors = append(v.FormErrors, e.String())
+	}
+}
+
+// pluginSaveErrorView renders the editor page after a failed save. A
+// configValidationError attaches its messages to the fields; any other error
+// stays in the banner.
+func (s *Server) renderPluginSaveError(w http.ResponseWriter, r *http.Request, cfg *Config, name string,
+	body pluginSave, desc *plugin.Description, err error, status int) {
+	state, readErr := s.readPluginState(cfg, name, desc)
+	if readErr != nil {
+		http.Error(w, readErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	version, goVersion := editorVersion(cfg)
+	unparsed := state.Form == nil
+	applyPluginDraft(&state, body, desc)
+	var invalid *configValidationError
+	errorText := err.Error()
+	if errors.As(err, &invalid) {
+		state.ConfigErrors = append([]plugin.ConfigError(nil), invalid.Errors...)
+		errorText = ""
+	}
+	v := pluginEditorView{Version: version, GoVersion: goVersion,
+		Nav:            navFor("Plugin config"),
+		Breadcrumb:     crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
+		FileHint:       state.Path,
+		State:          state,
+		VersionOptions: pluginVersionOptions(state),
+		Download:       cfg.Download != nil,
+		Error:          errorText,
+		Unparsed:       unparsed}
+	blankPluginForm(&v.State)
+	fillPluginEditorForm(&v, desc)
+	pluginDeleteUsage(cfg, name, &v)
+	renderPluginEditor(w, v, status)
 }
 
 // splitHosts reads the host list of the form: one per line or comma.
@@ -382,14 +467,17 @@ func pluginVersionOptions(state pluginState) []uiOption {
 func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request) {
 	cfg := s.config()
 	name := r.PathValue("name")
-	state, err := s.readPluginState(cfg, name)
+	desc := s.pluginConfigDescription(r.Context(), name)
+	state, err := s.readPluginState(cfg, name, desc)
 	if err != nil {
 		version, goVersion := editorVersion(cfg)
 		v := pluginEditorView{Version: version, GoVersion: goVersion,
 			Nav:        navFor("Plugin config"),
 			Breadcrumb: crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
 			Download:   cfg.Download != nil,
-			Error:      err.Error()}
+			Error:      err.Error(),
+			Fallback:   true}
+		blankPluginForm(&v.State)
 		renderPluginEditor(w, v, http.StatusBadRequest)
 		return
 	}
@@ -401,7 +489,8 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 			FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 			State:      state,
 			Download:   cfg.Download != nil,
-			Error:      fmt.Sprintf("there is no plugin file config/plugins/%s.yaml; create it from the list", name)}
+			Error:      fmt.Sprintf("there is no plugin file config/plugins/%s.yaml; create it from the list", name),
+			Fallback:   true}
 		v.Unparsed = state.Form == nil
 		blankPluginForm(&v.State)
 		renderPluginEditor(w, v, http.StatusNotFound)
@@ -417,6 +506,7 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 		Download:       cfg.Download != nil}
 	v.Unparsed = state.Form == nil
 	blankPluginForm(&v.State)
+	fillPluginEditorForm(&v, desc)
 	pluginDeleteUsage(cfg, name, &v)
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
@@ -424,14 +514,36 @@ func (s *Server) handlePluginConfigEditor(w http.ResponseWriter, r *http.Request
 	renderPluginEditor(w, v, http.StatusOK)
 }
 
-// pluginFormFromPost reads the plugin form of the HTML page.
+// pluginFormFromPost reads the plugin form of the HTML page. Declared keys are
+// posted as config.<key>; the fallback form posts the raw config block.
 func pluginFormFromPost(r *http.Request) *pluginForm {
-	return &pluginForm{
+	form := &pluginForm{
 		Version: strings.TrimSpace(r.PostFormValue("version")),
 		Timeout: strings.TrimSpace(r.PostFormValue("timeout")),
 		Env:     r.PostFormValue("env"),
 		Config:  r.PostFormValue("config"),
 	}
+	if r.PostFormValue("structured") != "" {
+		form.Structured = true
+	}
+	fields := map[string]any{}
+	for name, values := range r.PostForm {
+		if !strings.HasPrefix(name, "config.") {
+			continue
+		}
+		form.Structured = true
+		key := strings.TrimPrefix(name, "config.")
+		if len(values) == 1 {
+			fields[key] = values[0]
+		} else {
+			fields[key] = stringsAsAny(values)
+		}
+	}
+	if form.Structured {
+		form.Fields = fields
+		form.Config = ""
+	}
+	return form
 }
 
 // handlePluginConfigForm saves one plugin configuration file.
@@ -442,30 +554,12 @@ func (s *Server) handlePluginConfigForm(w http.ResponseWriter, r *http.Request) 
 	}
 	cfg := s.config()
 	name := r.PathValue("name")
+	desc := s.pluginConfigDescription(r.Context(), name)
 	body := pluginSave{Hash: r.PostFormValue("hash"), Create: r.PostFormValue("create") != "",
 		Form: pluginFormFromPost(r)}
-	_, status, err := s.savePluginState(cfg, name, body)
+	_, status, err := s.savePluginState(r.Context(), cfg, name, body, desc)
 	if err != nil {
-		state, readErr := s.readPluginState(cfg, name)
-		if readErr != nil {
-			http.Error(w, readErr.Error(), http.StatusInternalServerError)
-			return
-		}
-		version, goVersion := editorVersion(cfg)
-		unparsed := state.Form == nil
-		applyPluginDraft(&state, body)
-		v := pluginEditorView{Version: version, GoVersion: goVersion,
-			Nav:            navFor("Plugin config"),
-			Breadcrumb:     crumbPath(crumb{Label: "Plugins", URL: "/ui/config/plugins"}, crumb{Label: name}),
-			FileHint:       state.Path,
-			State:          state,
-			VersionOptions: pluginVersionOptions(state),
-			Download:       cfg.Download != nil,
-			Error:          err.Error(),
-			Unparsed:       unparsed}
-		blankPluginForm(&v.State)
-		pluginDeleteUsage(cfg, name, &v)
-		renderPluginEditor(w, v, status)
+		s.renderPluginSaveError(w, r, cfg, name, body, desc, err, status)
 		return
 	}
 	http.Redirect(w, r, "/ui/config/plugins/"+url.PathEscape(name)+"?saved=1", http.StatusSeeOther)

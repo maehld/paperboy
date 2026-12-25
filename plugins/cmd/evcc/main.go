@@ -219,34 +219,13 @@ func (e *evcc) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("evcc needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateEvccConfig(cfg); len(errs) > 0 {
+		return errs
 	}
-	u, err := url.Parse(strings.TrimRight(cfg.String("url", ""), "/"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return errors.New("url: expected http(s)://host:port")
-	}
-	refresh, err := cfg.Duration("refresh", 30*time.Second)
-	if err != nil {
-		return err
-	}
-	if refresh < 10*time.Second {
-		return errors.New("refresh must be at least 10s")
-	}
-	historyRefresh, err := cfg.Duration("history_refresh", 15*time.Minute)
-	if err != nil {
-		return err
-	}
-	if historyRefresh < time.Minute {
-		return errors.New("history_refresh must be at least 1m")
-	}
-	staleAfter, err := cfg.Duration("stale_after", 3*refresh)
-	if err != nil {
-		return err
-	}
-	if staleAfter < refresh {
-		return errors.New("stale_after must be at least refresh")
-	}
+	u, _ := url.Parse(strings.TrimRight(cfg.String("url", ""), "/"))
+	refresh, _ := cfg.Duration("refresh", 30*time.Second)
+	historyRefresh, _ := cfg.Duration("history_refresh", 15*time.Minute)
+	staleAfter, _ := cfg.Duration("stale_after", 3*refresh)
 	// Describe has no language of its own; the configure request is where the
 	// plugin learns it, so the arg labels match the widgets.
 	e.lang = req.Lang()

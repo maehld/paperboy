@@ -270,6 +270,12 @@ func (h *Host) Start(ctx context.Context) {
 	}()
 }
 
+// Stop ends all running plugin processes and waits for them. Start does this
+// when its context ends; a host that was not started closes with Stop.
+func (h *Host) Stop() {
+	h.stopAll()
+}
+
 // Configure applies a new configuration: plugins that are gone or changed
 // stop and start again on the next request.
 func (h *Host) Configure(specs map[string]Spec, env Env) {

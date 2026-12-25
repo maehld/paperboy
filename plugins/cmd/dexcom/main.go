@@ -20,15 +20,12 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -66,7 +63,7 @@ var stderr io.Writer = os.Stderr
 var configKeys = map[string]plugin.Arg{
 	"account_name": {Type: "string", Description: "Dexcom account name (e-mail address); exchanged for the account ID once"},
 	"account_id":   {Type: "string", Description: "account ID (a GUID), if you have it instead of the account name"},
-	"password":     {Type: "string", Required: true, Description: "account password, preferably via ${VAR} from the environment"},
+	"password":     {Type: "string", Required: true, Secret: true, Description: "account password, preferably via ${VAR} from the environment"},
 	"app_id": {Type: "string", Required: true,
 		Description: "application ID (a GUID) of the app that created the share"},
 	"region": {Type: "string", Required: true, Enum: []any{"eu", "us"},
@@ -225,72 +222,10 @@ func (d *dexcom) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("dexcom needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	base, name, id, password, appID, region, refresh, unit, set, errs := parseDexcomConfig(cfg)
+	if len(errs) > 0 {
+		return errs
 	}
-	name := strings.TrimSpace(cfg.String("account_name", ""))
-	id := strings.TrimSpace(cfg.String("account_id", ""))
-	switch {
-	case name == "" && id == "":
-		return errors.New("account_name: required unless account_id is given")
-	case name != "" && id != "":
-		return errors.New("account_name and account_id: give only one of them")
-	}
-	if id != "" && !looksLikeGUID(id) {
-		return errors.New("account_id: expected a GUID")
-	}
-	password := cfg.String("password", "")
-	if password == "" {
-		return errors.New("password: empty")
-	}
-	appID := strings.TrimSpace(cfg.String("app_id", ""))
-	if !looksLikeGUID(appID) {
-		return errors.New("app_id: expected the GUID of the app that created the share")
-	}
-	region := strings.ToLower(strings.TrimSpace(cfg.String("region", "")))
-	base, ok := shareRegions[region]
-	if !ok {
-		return fmt.Errorf("region: expected eu or us, got %q", region)
-	}
-	if own := strings.TrimSpace(cfg.String("base", "")); own != "" {
-		u, err := url.Parse(own)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("base: expected http(s)://host")
-		}
-		base = strings.TrimRight(own, "/")
-	}
-	refresh, err := cfg.Duration("refresh", defaultRefresh)
-	if err != nil {
-		return err
-	}
-	if refresh < minRefresh {
-		return fmt.Errorf("refresh: %s is below the minimum of %s", refresh, minRefresh)
-	}
-	unit := strings.TrimSpace(cfg.String("unit", "auto"))
-	switch unit {
-	case "auto", "":
-		unit = ""
-	case unitMGDL, unitMMOL:
-	default:
-		return fmt.Errorf("unit: expected auto, %s or %s, got %q", unitMGDL, unitMMOL, unit)
-	}
-
-	set := map[string]float64{}
-	for _, key := range []string{"urgent", "low", "high", "very_high", "tight_low", "tight_high", "min", "max"} {
-		if _, ok := cfg[key]; !ok {
-			continue
-		}
-		v := cfg.Float(key, 0)
-		if v < 0 {
-			return fmt.Errorf("%s: %g is negative", key, v)
-		}
-		set[key] = v
-	}
-	// The order holds in both units, so it can be checked here.
-	if err := apply(defaults(unitMGDL), set).check(); err != nil {
-		return err
-	}
-
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.api = &shareClient{base: base, appID: appID, http: &http.Client{Timeout: requestTimeout}}

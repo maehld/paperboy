@@ -89,9 +89,9 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"api_key":  {Type: "string", Description: "API key from the MyŠkoda app, bound to the vehicle"},
+	"api_key":  {Type: "string", Secret: true, Description: "API key from the MyŠkoda app, bound to the vehicle"},
 	"email":    {Type: "string", Description: "MyŠkoda account e-mail; with password uses the unofficial API for shared vehicles"},
-	"password": {Type: "string", Description: "MyŠkoda account password for the unofficial API, preferably via ${SKODA_PASSWORD}"},
+	"password": {Type: "string", Secret: true, Description: "MyŠkoda account password for the unofficial API, preferably via ${SKODA_PASSWORD}"},
 	"vin":      {Type: "string", Required: true, Description: "vehicle identification number, 17 characters"},
 	"refresh":  {Type: "duration", Default: "1h", Description: "how often the vehicle state is read, at least 10m"},
 	"base":     {Type: "string", Description: "API base URL; default depends on the login mode"},
@@ -409,30 +409,14 @@ func (m *myskoda) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("myskoda needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
 	}
-	if err := cfg.Check(configKeys); err != nil {
-		return err
+	if errs := validateMyskodaConfig(cfg); len(errs) > 0 {
+		return errs
 	}
 	m.apiKey = strings.TrimSpace(cfg.String("api_key", ""))
 	m.email = strings.TrimSpace(cfg.String("email", ""))
 	m.password = cfg.String("password", "")
-	switch {
-	case m.apiKey != "" && (m.email != "" || m.password != ""):
-		return errors.New("use either api_key or email and password, not both")
-	case m.apiKey != "":
-		m.account = false
-	case m.email != "" && m.password != "":
-		m.account = true
-	case m.email != "":
-		return errors.New("password is empty for the configured email")
-	case m.password != "":
-		return errors.New("email is empty for the configured password")
-	default:
-		return errors.New("api_key or email and password is required")
-	}
+	m.account = m.apiKey == "" && m.email != "" && m.password != ""
 	m.vin = strings.ToUpper(strings.TrimSpace(cfg.String("vin", "")))
-	if len(m.vin) != 17 {
-		return fmt.Errorf("vin: expected 17 characters, got %d", len(m.vin))
-	}
 	baseDefault := defaultBase
 	if m.account {
 		baseDefault = defaultLegacyBase
@@ -440,14 +424,8 @@ func (m *myskoda) Configure(cfg plugin.Values, req *plugin.Request) error {
 			m.identity = defaultIdentityBase
 		}
 	}
-	base, err := url.Parse(strings.TrimRight(cfg.String("base", baseDefault), "/"))
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return errors.New("base: expected http(s)://host")
-	}
-	refresh, err := cfg.Duration("refresh", time.Hour)
-	if err != nil {
-		return err
-	}
+	base, _ := url.Parse(strings.TrimRight(cfg.String("base", baseDefault), "/"))
+	refresh, _ := cfg.Duration("refresh", time.Hour)
 	if refresh < minRefresh {
 		fmt.Fprintf(os.Stderr, "myskoda: refresh %s is below the minimum, using %s\n", refresh, minRefresh)
 		refresh = minRefresh

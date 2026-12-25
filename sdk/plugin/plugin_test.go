@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -243,7 +244,7 @@ func (dependentEnumHandler) Describe() Description {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 16 {
+	if Version != 17 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }
@@ -632,5 +633,93 @@ func TestStateTravelsWithEveryAnswer(t *testing.T) {
 	}
 	if m.ID != "3" || m.Error != "" {
 		t.Fatalf("state answer: %+v", m)
+	}
+}
+
+// validateHandler answers validate_config and would attach state if Handle
+// asked it to (ADR 0267).
+type validateHandler struct {
+	stateHandler
+	cfg   Values
+	calls int
+	err   error
+}
+
+func (h *validateHandler) ValidateConfig(cfg Values, _ *Request) error {
+	h.calls++
+	h.cfg = cfg
+	return h.err
+}
+
+// TestValidateConfig checks the validate_config request: keyed messages travel
+// in config_errors, a plain error becomes a form-level message, state stays
+// off the answer and a plugin without the interface says so.
+func TestValidateConfig(t *testing.T) {
+	state := json.RawMessage(`{"n":1}`)
+	h := &validateHandler{
+		stateHandler: stateHandler{state: state, blobs: map[string][]byte{"render.png": []byte("png")}},
+		err: ConfigErrors{
+			{Key: "password", Message: "required when email is set"},
+			{Message: "one source is required"},
+		},
+	}
+	req := &Request{ID: "7", Action: ActionValidateConfig, Config: map[string]any{"email": "a@example.com"}}
+	m := Handle(h, req)
+	if m.ID != "7" || m.Version != Version || m.Error != "" {
+		t.Fatalf("answer: %+v", m)
+	}
+	if h.calls != 1 || h.cfg.String("email", "") != "a@example.com" {
+		t.Fatalf("validator call: %d %v", h.calls, h.cfg)
+	}
+	want := []ConfigError{{Key: "password", Message: "required when email is set"}, {Message: "one source is required"}}
+	if !reflect.DeepEqual(m.ConfigErrors, want) {
+		t.Fatalf("config_errors = %+v, want %+v", m.ConfigErrors, want)
+	}
+	if m.State != nil || m.Blobs != nil {
+		t.Fatalf("validate_config attached state or blobs: %+v", m)
+	}
+
+	h.err = errors.New("base: not a URL")
+	m = Handle(h, req)
+	if m.Error != "" || len(m.ConfigErrors) != 1 || m.ConfigErrors[0].Key != "" || m.ConfigErrors[0].Message != "base: not a URL" {
+		t.Fatalf("plain error: %+v", m)
+	}
+
+	h.err = nil
+	m = Handle(h, req)
+	if m.Error != "" || len(m.ConfigErrors) != 0 {
+		t.Fatalf("valid config: %+v", m)
+	}
+
+	if m := Handle(&testHandler{}, req); m.Error == "" || len(m.ConfigErrors) != 0 {
+		t.Fatalf("plugin without ConfigValidator: %+v", m)
+	}
+}
+
+// TestCheckConfig checks the shared declaration rules: unknown keys, missing
+// required keys and enum violations are keyed.
+func TestCheckConfig(t *testing.T) {
+	known := map[string]Arg{
+		"email":    {Type: "string"},
+		"password": {Type: "string", Required: true},
+		"region":   {Type: "string", Enum: []any{"eu", "us"}},
+	}
+	errs := CheckConfig(Values{"email": "a@example.com", "region": "de", "extra": true}, known)
+	if len(errs) != 3 {
+		t.Fatalf("errors: %+v", errs)
+	}
+	if errs[0].Key != "extra" || errs[1].Key != "password" || errs[2].Key != "region" {
+		t.Fatalf("keys: %+v", errs)
+	}
+	if errs[1].Message != "is required" || !strings.Contains(errs[2].Message, "not one of eu, us") {
+		t.Fatalf("messages: %+v", errs)
+	}
+	if err := (ConfigErrors{{Key: "password", Message: "empty"}}).Error(); err != "password: empty" {
+		t.Fatalf("Error() = %q", err)
+	}
+	// An enum failure does not echo the value, even for a secret key.
+	errs = CheckConfig(Values{"secret": "leak"}, map[string]Arg{"secret": {Type: "string", Secret: true, Enum: []any{"ok"}}})
+	if len(errs) != 1 || errs[0].Key != "secret" || strings.Contains(errs[0].Message, "leak") {
+		t.Fatalf("secret enum error = %+v", errs)
 	}
 }

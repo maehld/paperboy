@@ -4,9 +4,9 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **16** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)).
+- Current version: **17** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md), [ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)).
   The version history below lists the changes.
-  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Version 16 adds optional `next_change` hints to widget results and values ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Version 16 adds optional `next_change` hints to widget results and values ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). Version 17 adds `validate_config`, `config_errors`, `ConfigValidator` and `Arg.secret` ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -72,8 +72,8 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `16` |
-| `action` | `configure`, `state`, `describe`, `render` or `values` |
+| `version` | Protocol version, currently `17` |
+| `action` | `configure`, `validate_config`, `state`, `describe`, `render` or `values` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
 | `now` | Time of the request, RFC 3339 |
@@ -83,7 +83,7 @@ Every request carries:
 | `device` | For `values`: `id`, `name`, `hardware`; absent for a preview |
 | `server_status` | For `render`, built-in plugin only: `current_device_status` and `selected_devices_status` (ADR 0115) |
 | `levels` | For `render`: gray levels of the display, 1–256; the canvas falls back to 2, 4 or 16 tones |
-| `config` | For `configure`: the plugin's section of `paperboy.yaml` |
+| `config` | For `configure` and `validate_config`: the plugin's section of `paperboy.yaml` or a candidate config |
 | `state` | For `state`: the JSON object the plugin stored last time; missing when there is none ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)) |
 | `blobs` | For `state`: the stored blobs by name, base64 in JSON ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)) |
 
@@ -96,7 +96,21 @@ rejects unknown keys and missing required keys, usually with
 the cells that use it.
 
 ```json
-{"id":"1","version":16,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
+{"id":"1","version":17,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
+```
+
+### `validate_config`
+
+Checks a candidate config for the operator editor ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)). The request carries the candidate `config` expanded like `configure`, plus `language`, `timezone` and `now`. Paperboy sends it to a fresh process without `configure` or `state` and without a state directory. The process stops after the answer. The validation performs no network operation, writes no state or blob, starts no background work and changes nothing in a running plugin. An optional `ConfigValidator` interface implements `ValidateConfig(cfg, req)`; `Configure` uses the same validation function.
+
+```json
+{"id":"8","version":17,"action":"validate_config","language":"de","timezone":"Europe/Berlin","now":"2026-12-26T12:00:00+01:00","config":{"email":"a@example.com"}}
+```
+
+The answer carries `config_errors` when the candidate is invalid. Each item is `{key, message}`; `key` names a config key and an empty key is a form-level message. An empty list and no `error` mean valid. `error` stays a request failure such as a missing validator, process failure or timeout. A plugin below protocol 17 cannot answer the request; Paperboy keeps the static checks and the current configure path.
+
+```json
+{"id":"8","version":17,"config_errors":[{"key":"password","message":"required when email is set"},{"message":"one source is required"}]}
 ```
 
 ### `state`
@@ -108,7 +122,7 @@ request. The answer may return `state` and `blobs` to store; an empty answer is
 enough.
 
 ```json
-{"id":"2","version":16,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
+{"id":"2","version":17,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
 ```
 
 ### `describe`
@@ -193,7 +207,7 @@ and lines from `layout.padding_px` and `layout.rule_px`. `design.Pen` turns
 draws on a text display; text pages read values instead.
 
 ```json
-{"id":"3","version":16,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
+{"id":"3","version":17,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
 ```
 
 ```json
@@ -222,11 +236,11 @@ result. A plugin returns the hint from the optional `NextChanger` interface.
 Answers the values of a text page ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). One request covers every key of the page that belongs to this plugin and has the same arguments. It carries the usual `page`, optional `device`, `language`, `timezone` and `now`, the names in `values` and their arguments in `value_args`.
 
 ```json
-{"id":"7","version":16,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
+{"id":"7","version":17,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
 ```
 
 ```json
-{"id":"7","version":16,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3","next_change":"2026-11-15T12:05:00+01:00"}},"max_age":60}
+{"id":"7","version":17,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3","next_change":"2026-11-15T12:05:00+01:00"}},"max_age":60}
 ```
 
 - The answer is a map from the requested name to one value. Exactly one field carries the value:
@@ -295,7 +309,8 @@ address.
 ## Answers and events
 
 An answer carries `id`, its `version` and optionally `error`, plus the payload
-for its request: `widgets`, `values`, `description` or `max_age`.
+for its request: `widgets`, `values`, `description`, `config_errors` or
+`max_age`.
 `Handle` fills `version` with the protocol version the plugin was built
 against, in every answer and in the `changed` event. Paperboy calls
 `Message.CheckVersion` on every answer and refuses the plugin when the version
@@ -351,6 +366,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 | `type` | `string`, `int`, `float`, `bool`, `duration` or `list` |
 | `default` | Default value |
 | `required` | The key must be set |
+| `secret` | A string config key the editor hides; a pure `${VAR}` reference is not a secret ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)) |
 | `description` | Help text for an editor |
 | `enum` | Allowed values, or allowed elements of a list ([ADR 0055](../adr/0055-allowed-arg-values-and-gallery-form.md)); with `enum_by`, a fallback for older clients |
 | `enum_labels` | Display text per enum value, keyed by `fmt.Sprint` of the value; the stored value stays the key |
@@ -372,6 +388,12 @@ list allows no value except an empty list. A non-nil empty `enum_by` map is
 constrained the same way; a nil map falls back to `enum`. The editor shows the
 dependency field before its dependents. It rerenders when that value changes.
 A stored value outside the current choices stays marked as not available.
+
+`CheckConfig(cfg, known)` checks unknown keys, required keys, declared types
+and enums and returns a keyed `ConfigError` per failure. `ValidateConfig`
+starts with it and adds cross-field rules. A plain `error` becomes one unkeyed
+`ConfigError`; a `ConfigErrors` value keeps its keys in
+`Message.config_errors`.
 
 ## State between restarts
 
