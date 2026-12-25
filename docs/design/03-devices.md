@@ -139,7 +139,7 @@ While the manifest is unusable (a degraded start), register, sync and text poll 
 | `battery` | `volts` (required), `percent`, `mah`, `ma` (positive while charging) and `charging` |
 | `readings` | Measured values of this wake as `{name, value}`; the name comes from Paperboy's reading catalog ([ADR 0134](../adr/0134-readings-from-the-device.md)) |
 | `rssi` | Signal strength |
-| `log` | Lines from the device's log ring (24 lines in RTC, [ADR 0171](../adr/0171-a-ring-buffer-of-device-log-lines.md)); each entry carries `id`, `time` and `level`, Paperboy writes it to the journal once and keeps the newest 100 in the state for the device editor |
+| `log` | Lines from the device's log ring (24 lines in RTC, [ADR 0171](../adr/0171-a-ring-buffer-of-device-log-lines.md)); each entry carries `id`, `time` and `level`, Paperboy writes it to the debug log once and keeps the newest 100 in the state for the device editor |
 | `power` | `battery` or `mains`, if the device can tell |
 | `family` | `esphome` or `idf`; older ESPHome firmware omits it and Paperboy reads it as `esphome`; any other value is rejected ([ADR 0232](../adr/0232-own-idf-firmware-family.md), [ADR 0233](../adr/0233-every-firmware-sends-its-family.md)) |
 | `partial` | `true` when the hardware paints partial overlay patches ([ADR 0229](../adr/0229-partial-overlay-updates-on-the-e1003.md)); absent or false otherwise |

@@ -9,12 +9,18 @@ import (
 	"time"
 )
 
-// captureLog redirects the default logger into a buffer for one test.
+// captureLog redirects the default logger at info level into a buffer for one test.
 func captureLog(t *testing.T) func() string {
+	t.Helper()
+	return captureLogLevel(t, slog.LevelInfo)
+}
+
+// captureLogLevel redirects the default logger at the given level into a buffer.
+func captureLogLevel(t *testing.T, level slog.Level) func() string {
 	t.Helper()
 	var buf bytes.Buffer
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: level})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	return func() string { return buf.String() }
 }
@@ -130,10 +136,29 @@ func TestSyncLogMarksNoticePages(t *testing.T) {
 	}
 }
 
-// TestDeviceLogFromSync checks that firmware log entries in a sync become one
-// readable line per entry, with level, source and age.
-func TestDeviceLogFromSync(t *testing.T) {
+// TestDeviceLogHiddenAtInfo checks that firmware log entries stay silent in
+// the journal at info level and are still stored in the device state.
+func TestDeviceLogHiddenAtInfo(t *testing.T) {
 	logs := captureLog(t)
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	dev.req.Log = []deviceLogEntry{
+		{Time: now.Unix(), ID: 7, Level: "error", Message: "image download failed", Source: "http"},
+	}
+	displayPage(t, s, dev)
+	if lines := logLines(logs(), "display log"); len(lines) != 0 {
+		t.Fatalf("device log lines must stay silent at info: %q", lines)
+	}
+	st := s.state[s.config().Devices[0].stateKey()]
+	if st == nil || len(st.Log) != 1 {
+		t.Fatalf("the sync must still store the line: %+v", st)
+	}
+}
+
+// TestDeviceLogFromSync checks that firmware log entries in a sync become one
+// readable debug line per entry, with firmware level, source and age.
+func TestDeviceLogFromSync(t *testing.T) {
+	logs := captureLogLevel(t, slog.LevelDebug)
 	s, now := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	dev.req.Log = []deviceLogEntry{
@@ -146,12 +171,13 @@ func TestDeviceLogFromSync(t *testing.T) {
 	if len(first) != 1 {
 		t.Fatalf("one line per entry: %q", out)
 	}
-	for _, want := range []string{"level=ERROR", "device=test", "source=http", "age=2h0m0s"} {
+	for _, want := range []string{"level=DEBUG", "firmware_level=error", "device=test", "source=http", "age=2h0m0s"} {
 		if !strings.Contains(first[0], want) {
 			t.Fatalf("%q missing in %q", want, first[0])
 		}
 	}
-	if second := logLines(out, "wifi weak"); len(second) != 1 || !strings.Contains(second[0], "level=WARN") {
+	if second := logLines(out, "wifi weak"); len(second) != 1 ||
+		!strings.Contains(second[0], "level=DEBUG") || !strings.Contains(second[0], "firmware_level=warn") {
 		t.Fatalf("second entry: %q", second)
 	}
 

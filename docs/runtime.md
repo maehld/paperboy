@@ -153,7 +153,7 @@ Own firmware verifies the signed manifest before it downloads and flashes an own
 
 ### Device logs
 
-The sync carries firmware log entries (`level`, `message`, optional `source`, `time` and `id`). Paperboy writes one line per entry with device, level, source and age. An entry with a `time` or `id` that a repeated sync delivers again is logged only once.
+The sync carries firmware log entries (`level`, `message`, optional `source`, `time` and `id`). Paperboy keeps the newest 100 lines per device in the state and shows them in the device editor ([ADR 0171](adr/0171-a-ring-buffer-of-device-log-lines.md)). At debug level it also writes one journal line per entry with device, firmware level, source and message. An entry with a `time` or `id` that a repeated sync delivers again is logged only once.
 
 ### Device list
 
