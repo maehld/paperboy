@@ -60,6 +60,7 @@ var pluginSources = map[string]aboutPlugin{
 	"departures": {Source: "an EFA installation of the local transit provider"},
 	"dexcom":     {Source: "Dexcom Share", URL: "https://developer.dexcom.com/"},
 	"evcc":       {Source: "the operator's evcc", URL: "https://evcc.io"},
+	"flight":     {Source: "adsb.fi", URL: "https://adsb.fi"},
 	"fuel":       {Source: "Tankerkönig (MTS-K)", URL: "https://creativecommons.tankerkoenig.de"},
 	"github":     {Source: "the GitHub REST API", URL: "https://docs.github.com/rest"},
 	"myskoda":    {Source: "the MyŠkoda Public API and the unofficial account API", URL: "https://public.api.connect.skoda-auto.cz/docs"},

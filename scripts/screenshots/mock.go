@@ -76,6 +76,8 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.armory(w, r)
 	case r.URL.Path == "/json/list.php":
 		m.fuel(w)
+	case strings.HasPrefix(r.URL.Path, "/v3/lat/"):
+		m.flight(w)
 	case r.URL.Path == "/General/AuthenticatePublisherAccount":
 		fmt.Fprint(w, `"`+dexAccount+`"`)
 	case r.URL.Path == "/General/LoginPublisherAccountById":
@@ -437,6 +439,29 @@ func (m *mock) fuel(w http.ResponseWriter) {
 		{"id": "station-6", "name": "Total Energies", "brand": "Total", "street": "Westallee 2", "place": "Münster", "dist": 4.2, "diesel": 1.839, "e5": 1.899, "e10": 1.879, "isOpen": true},
 	}
 	writeJSON(w, map[string]any{"ok": true, "stations": stations})
+}
+
+// ---- flight ----
+
+// flight answers the adsb.fi endpoint with four aircraft around Berlin, a
+// ground vehicle and one aircraft without a position.
+func (m *mock) flight(w http.ResponseWriter) {
+	writeJSON(w, map[string]any{
+		"now": m.now.UnixMilli(),
+		"ac": []map[string]any{
+			{"hex": "3c6444", "flight": "DLH123  ", "r": "D-AIZZ", "t": "A320", "desc": "AIRBUS A-320",
+				"lat": 52.540, "lon": 13.465, "alt_baro": 28500, "gs": 410, "track": 250, "baro_rate": 1200},
+			{"hex": "48c239", "flight": "EJU95LP ", "r": "OE-IJO", "t": "A320", "desc": "AIRBUS A-320",
+				"lat": 52.445, "lon": 13.505, "alt_baro": 18000, "gs": 350, "track": 320, "baro_rate": -1500},
+			{"hex": "4bbd0b", "flight": "THY6JK  ", "r": "TC-JHZ", "t": "A321", "desc": "AIRBUS A-321",
+				"lat": 52.500, "lon": 13.155, "alt_baro": 38000, "gs": 480, "track": 80, "baro_rate": 0},
+			{"hex": "440175", "flight": "RYR61SJ ", "r": "SP-RSQ", "t": "B738", "desc": "BOEING 737-800",
+				"lat": 52.655, "lon": 13.185, "alt_baro": 9000, "gs": 220, "track": 135, "baro_rate": -300},
+			{"hex": "abc999", "flight": "GND1    ", "r": "D-GND1", "t": "C172", "desc": "CESSNA 172",
+				"lat": 52.521, "lon": 13.405, "alt_baro": "ground", "gs": 12, "track": 0},
+			{"hex": "def000", "flight": "NOPOS   ", "r": "D-NOP", "t": "A320", "alt_baro": 10000},
+		},
+	})
 }
 
 // ---- PrusaLink ----

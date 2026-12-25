@@ -2,7 +2,7 @@
 
 The pages under `pages/` are split layouts of widgets from the shipped plugins
 ([ADR 0049](../docs/adr/0049-plugin-widgets.md), [ADR 0261](../docs/adr/0261-a-split-layout-for-image-pages.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
-`myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
+`myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `flight`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
 files you need into the `config/pages/` directory of your instance and adapt the
 panes, weights and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
@@ -27,6 +27,9 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `spritpreise.yaml` - the cheapest station, the nearest stations and the price
   history of the day from Tankerkönig; `spritpreise-text.yaml` shows two
   prices, the cheapest station, the time of the fetch and a list on 20×4.
+- `flug.yaml` - live aircraft from adsb.fi: the nearest aircraft as a list and
+  a radar view around the configured location; `flug-text.yaml` shows the
+  nearest aircraft, altitude, distance and count on 20×4.
 - `laden.yaml` - evcc: energy flow, the charging point and the forecast;
   `laden-text.yaml` shows PV, home and the first charging point from the
   evcc values on 20×4.

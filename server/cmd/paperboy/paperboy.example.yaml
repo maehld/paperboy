@@ -70,6 +70,9 @@ defaults:
 #     lon: 13.40
 #     radius: 5
 #
+# config/plugins/flight.yaml
+#   config: { lat: 52.52, lon: 13.40, radius: 25 }
+#
 # config/plugins/myskoda.yaml
 #   config:
 #     api_key: ${SKODA_API_KEY}

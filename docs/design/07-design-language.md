@@ -144,6 +144,7 @@ absolute values of the audit and their class.
 | Ring minimum (3.5 × `Body`) | scale-relative | 56 px at a body of 16 px and 112 px at 32 px. `MinRingDiameter` rounds the same share up for space reservations. |
 | Ring wall and thickness minimums (2 and 4 px) | deliberate token | The wall inset and the thickness stay visible. Below an opening of four pixels the ring returns false. |
 | `prusalink` progress cell minimum (130 × 90 px) | deliberate token | The ring is a graphic, so the cell minimum stays fixed pixels; a larger text scale does not raise it. |
+| `flight` radar minimum (4 × `Body`) | scale-relative | 64 px at a body of 16 px and 128 px at 32 px. The radar needs this inner side for its rings and labels. |
 | Values tile minimum width (4.5 × `Body`) | scale-relative | 72 px at a body of 16 px and 144 px at 32 px. The `Detail × 3.2` part follows the type scale too. |
 | Values tile insets (2 and 1 px) | deliberate token | The inset otherwise follows the text. The floor keeps the label off the divider. |
 | Tile floor (80 × 32 px stacked, 80 × 24 px row) | deliberate token | The `unifi` status and wan widgets hold a label and a value at `render.MinSize` inside these page pixels. A larger `text_scale` does not raise the floor. |

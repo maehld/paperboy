@@ -37,6 +37,7 @@ server/internal/semver/          Version grammar for plugin and firmware names (
 plugins/                         Go module github.com/maehld/paperboy/plugins
 plugins/cmd/weather/             Weather plugin: Open-Meteo (ADR 0049)
 plugins/cmd/fuel/                Fuel plugin: Tankerkönig prices and their history
+plugins/cmd/flight/              Flight plugin: live aircraft from adsb.fi (ADR 0263)
 plugins/cmd/calendar/            Calendar plugin: CalDAV and iCalendar (ADR 0048, 0049)
 plugins/cmd/evcc/                evcc plugin: energy flow, charging point, forecast, history, chart, values
 plugins/cmd/xkcd/                xkcd plugin: comic with optional title and alt text

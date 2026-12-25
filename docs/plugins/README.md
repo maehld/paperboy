@@ -23,6 +23,7 @@ Paperboy ships the plugins below. One zip per platform (`paperboy-plugins-linux-
 - [`vicare`](vicare.md) – a Viessmann heating system from the ViCare cloud API: heating circuits, domestic hot water, burner or compressor, the heating curve and the device state, plus values for text pages.
 - [`weather`](weather.md) – current weather and forecast from [Open-Meteo](https://open-meteo.com/), pictograms from [Weather Icons](https://erikflowers.github.io/weather-icons/).
 - [`fuel`](fuel.md) – fuel prices around a location from [Tankerkönig](https://creativecommons.tankerkoenig.de): the nearest stations, the cheapest price and its history, plus values for text pages.
+- [`flight`](flight.md) – live aircraft around a location from [adsb.fi](https://adsb.fi): the nearest aircraft as a list and a radar view, plus values for text pages.
 - [`calendar`](calendar.md) – agenda, week, month and birthdays from CalDAV, iCalendar and computed German holidays.
 - [`pokedex`](pokedex.md) – a Pokémon card from [PokéAPI](https://pokeapi.co).
 - [`magic`](magic.md) – a Magic: The Gathering card from [Scryfall](https://scryfall.com): the complete printed scan or a drawn panel with name, mana cost, type line, rules text and power/toughness.

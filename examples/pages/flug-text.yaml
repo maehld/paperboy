@@ -1,0 +1,42 @@
+title: Flug
+kind: text
+cells:
+- at:
+  - 0
+  - 0
+  span:
+  - 20
+  - 1
+  value: paperboy/title
+- at:
+  - 0
+  - 1
+  span:
+  - 20
+  - 1
+  value: flight/nearest
+  label: Nächstes
+- at:
+  - 0
+  - 2
+  span:
+  - 13
+  - 1
+  value: flight/altitude
+  label: Höhe
+- at:
+  - 13
+  - 2
+  span:
+  - 7
+  - 1
+  value: flight/distance
+  align: right
+- at:
+  - 0
+  - 3
+  span:
+  - 20
+  - 1
+  value: flight/count
+  label: Flugzeuge

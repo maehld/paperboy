@@ -58,7 +58,7 @@ func TestAboutPageNamesConfiguredPlugins(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &Config{Dir: dir, Timezone: time.UTC,
 		Profiles: map[string]Profile{"small": {Width: 40, Height: 20, PPI: 125, Levels: 4}},
-		Plugins:  []Plugin{{Name: "weather"}, {Name: "armory"}, {Name: "vicare"}, {Name: "timetable"}}}
+		Plugins:  []Plugin{{Name: "weather"}, {Name: "armory"}, {Name: "vicare"}, {Name: "timetable"}, {Name: "flight"}}}
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +77,8 @@ func TestAboutPageNamesConfiguredPlugins(t *testing.T) {
 		`<a href="https://developer.viessmann-climatesolutions.com" rel="noreferrer">the Viessmann ViCare cloud API</a>`,
 		`<td class="name">timetable</td>`,
 		"none, the subjects are in the plugin config",
+		`<td class="name">flight</td>`,
+		`<a href="https://adsb.fi" rel="noreferrer">adsb.fi</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("about page misses %q:\n%s", want, body)

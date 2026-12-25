@@ -1,0 +1,13 @@
+title: Flugverkehr
+kind: image
+style:
+  divider: true
+layout:
+  split: row
+  children:
+  - widget: flight/overhead
+    args:
+      count: 3
+    weight: 0.45
+  - widget: flight/radar
+    weight: 0.55
