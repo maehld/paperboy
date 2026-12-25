@@ -832,8 +832,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
-  // Variants: create and remove in the page editor title bar, mark the type in
-  // the switch, keep one type on the base and undo the change (ADR 0264).
+  // Variants: toggle next to the display switch, mark the type in the switch,
+  // keep one type on the base, ask only when the variant differs and undo the
+  // change (ADR 0264).
   {
     const varStart = { ...start, display: "e1001", new: true, displays: [
       { name: "e1001", kind: "image", width: 800, height: 480, text_scale: 1 },
@@ -856,6 +857,15 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     check(!markOf("e1001").hasAttribute("hidden") && markOf("e1003").hasAttribute("hidden"),
       "the display switch did not mark the new variant");
     check(window.document.getElementById("status").textContent === "unsaved changes", "creating a variant did not dirty the page");
+    // A fresh copy of the base removes without a question.
+    const beforeSame = asks.length;
+    toggle.click();
+    await sleep(20);
+    check(asks.length === beforeSame && toggle.getAttribute("aria-pressed") === "false" && !toggle.disabled,
+      "an unchanged variant asked before removal");
+    toggle.click();
+    await sleep(20);
+    check(toggle.getAttribute("aria-pressed") === "true", "the toggle did not create the variant again");
     window.document.getElementById("save").click();
     await sleep(20);
     const saved = getSave();
@@ -869,19 +879,23 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.document.querySelector('#display-switch a[data-display="e1001"]').click();
     await sleep(20);
     check(toggle.getAttribute("aria-pressed") === "true", "switching back did not open the variant again");
+    const divider = window.document.getElementById("divider");
+    divider.checked = true;
+    divider.dispatchEvent(new window.Event("change"));
     const beforeCancel = asks.length;
     confirmAnswer = false;
     toggle.click();
     await sleep(20);
     check(asks.length === beforeCancel + 1 && asks[asks.length - 1].title === "Remove variant for e1001?" &&
       toggle.getAttribute("aria-pressed") === "true",
-      "a cancelled removal changed the variant or skipped the question");
+      "a cancelled removal of a changed variant changed the variant or skipped the question");
     confirmAnswer = true;
     toggle.click();
     await sleep(20);
     check(toggle.getAttribute("aria-pressed") === "false" && !toggle.disabled,
       "confirmed removal did not return to the base");
     check(markOf("e1001").hasAttribute("hidden"), "the display switch kept the removed variant mark");
+    check(divider.checked === false, "the base kept the variant's divider setting");
     window.document.getElementById("undo").click();
     check(toggle.getAttribute("aria-pressed") === "true" && !markOf("e1001").hasAttribute("hidden"),
       "undo did not restore the removed variant");

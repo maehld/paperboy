@@ -63,8 +63,9 @@ display type would move the display type into scheduling and duplicate plans.
    variant, or the base when the type has none. A toggle button next to the
    display type switch is active when the current type has a variant. Turning
    it on creates a variant from the active layout and page settings. Turning
-   it off asks for confirmation and removes the variant, and the type returns
-   to the base layout. The operator edits the draft and saves the page once.
+   it off removes the variant and returns the type to the base layout. It asks
+   for confirmation only when the variant differs from the base. The operator
+   edits the draft and saves the page once.
 
 7. **The parser and encoder stay strict.** Variants validate like their page
    kind. The encoder writes the map in display type order and leaves the

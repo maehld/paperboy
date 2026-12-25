@@ -281,6 +281,29 @@
     renderAll();
   }
 
+  // sameData compares JSON-like values with object keys in any order.
+  function sameData(a, b) {
+    if (a === b) return true;
+    if (typeof a !== typeof b || a === null || b === null) return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      return a.every((value, i) => sameData(value, b[i]));
+    }
+    if (typeof a === 'object') {
+      const keys = Object.keys(a);
+      if (keys.length !== Object.keys(b).length) return false;
+      return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameData(a[key], b[key]));
+    }
+    return false;
+  }
+
+  // variantDiffersFromBase reports whether removing the current variant would
+  // lose anything beyond the base layout.
+  function variantDiffersFromBase() {
+    if (!hasVariant(state.display)) return false;
+    return !sameData(serializeTarget(state.variants[state.display]), serializeTarget(state.base));
+  }
+
   function removeVariant() {
     if (!hasVariant(state.display)) return;
     if (!rowsPage()) pushUndo();
@@ -4368,7 +4391,7 @@
       createVariant();
       return;
     }
-    if (!(await pbAsk.confirm({
+    if (variantDiffersFromBase() && !(await pbAsk.confirm({
       title: 'Remove variant for ' + state.display + '?',
       text: 'The display type returns to the base layout.',
       ok: 'Remove variant',
