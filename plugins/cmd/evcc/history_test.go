@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,6 +138,127 @@ func historyValues(t *testing.T, e *evcc, args map[string]any) (string, string, 
 		t.Fatalf("%v: %v", args, err)
 	}
 	return metric, heading, list
+}
+
+// A failed history refresh reports stale data after stale_after while the
+// state refresh keeps working.
+func TestHistoryReportsStaleData(t *testing.T) {
+	e, req := newHistoryPlugin(t)
+	// The successful history refresh stamped histAt; the state is fresh.
+	e.mu.Lock()
+	if e.histAt.IsZero() {
+		e.mu.Unlock()
+		t.Fatal("a successful history refresh did not record histAt")
+	}
+	e.at = time.Now()
+	e.loadErr = nil
+	e.histErr = errors.New("evcc history unavailable")
+	e.histAt = time.Now().Add(-e.staleAfter - time.Second)
+	e.mu.Unlock()
+	if err := e.Prepare(req); err != nil {
+		t.Fatalf("stale history failed the state: %v", err)
+	}
+	if _, _, _, err := e.historyValues(plugin.WidgetRequest{Widget: "history"}, false); !errors.Is(err, errHistoryStale) {
+		t.Errorf("history: %v, want a stale error", err)
+	}
+	if _, err := e.balancePeriod("today"); !errors.Is(err, errHistoryStale) {
+		t.Errorf("balance: %v, want a stale error", err)
+	}
+	if _, err := e.flowPeriod("today"); !errors.Is(err, errHistoryStale) {
+		t.Errorf("flow: %v, want a stale error", err)
+	}
+	if got := e.valueText("pv-today"); got != "–" {
+		t.Errorf("pv-today = %q, want a dash", got)
+	}
+
+	// Within stale_after a failed refresh keeps the old rows.
+	e.mu.Lock()
+	e.histAt = time.Now().Add(-e.staleAfter / 2)
+	e.mu.Unlock()
+	if _, _, list := historyValues(t, e, nil); len(list) == 0 {
+		t.Error("history within stale_after has no rows")
+	}
+	if _, err := e.balancePeriod("today"); err != nil {
+		t.Errorf("balance within stale_after: %v", err)
+	}
+	if _, err := e.flowPeriod("today"); err != nil {
+		t.Errorf("flow within stale_after: %v", err)
+	}
+
+	// Data that is old only because the history idled stays usable.
+	e.mu.Lock()
+	e.histAt = time.Now().Add(-e.staleAfter - time.Second)
+	e.histErr = nil
+	e.mu.Unlock()
+	if _, _, list := historyValues(t, e, nil); len(list) == 0 {
+		t.Error("idle history has no rows")
+	}
+}
+
+// Repeated history failures against a successful state refresh report the old
+// rows as stale; the next successful history refresh clears the error.
+func TestHistoryRefreshFailuresReportStaleData(t *testing.T) {
+	var fail atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/state":
+			w.Write([]byte(stateJSON))
+		case "/api/history/energy":
+			if fail.Load() {
+				http.Error(w, "history unavailable", http.StatusInternalServerError)
+				return
+			}
+			writeHistoryFixture(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	e := &evcc{client: srv.Client()}
+	req := &plugin.Request{Language: "de", Timezone: "UTC", Now: time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Height: 480}}
+	if err := e.Configure(plugin.Values{"url": srv.URL}, req); err != nil {
+		t.Fatal(err)
+	}
+	// The test runs the history loop faster than the configured minute.
+	e.historyRefresh = 20 * time.Millisecond
+	e.staleAfter = 200 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	e.Start(ctx, func(...string) {})
+	if err := e.Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	// The schedule wakes the history loop, which then polls at its interval.
+	now := time.Now()
+	e.Event(plugin.Event{Event: plugin.EventSchedule, NextRefresh: &now})
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, _, _, err := e.historyValues(plugin.WidgetRequest{Widget: "history"}, false)
+		if errors.Is(err, errHistoryStale) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("history after repeated failures = %v, want a stale error", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := e.Prepare(req); err != nil {
+		t.Fatalf("stale history failed the state: %v", err)
+	}
+	fail.Store(false)
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		_, _, _, err := e.historyValues(plugin.WidgetRequest{Widget: "history"}, false)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("history after recovery = %v, want usable data", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestHistoryValues(t *testing.T) {

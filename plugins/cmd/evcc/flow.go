@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -455,10 +454,7 @@ func (e *evcc) flowPeriod(period string) (*flowModel, error) {
 	}
 	days, _, histErr := e.historyData()
 	if days == nil {
-		if histErr != nil {
-			return nil, fmt.Errorf("evcc history: %w", histErr)
-		}
-		return nil, errors.New("evcc history is still loading")
+		return nil, historyUnavailable(histErr)
 	}
 	row := historyRow{from: from, to: to}
 	sum := func(key, metric string) float64 {

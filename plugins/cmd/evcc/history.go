@@ -272,7 +272,7 @@ func (e *evcc) watchHistory(ctx context.Context, notify func(widgets ...string))
 			}
 			e.hist, e.hours = days, hours
 		} else {
-			e.hist, e.hours, e.histErr = days, hours, nil
+			e.hist, e.hours, e.histErr, e.histAt = days, hours, nil, time.Now()
 		}
 		e.mu.Unlock()
 		if err == nil {
@@ -291,12 +291,34 @@ func (e *evcc) watchHistory(ctx context.Context, notify func(widgets ...string))
 	}
 }
 
+// errHistoryStale marks a failed history refresh whose data is older than
+// stale_after.
+var errHistoryStale = errors.New("evcc history is stale")
+
 // historyData returns the last day and hour buckets and the error of the last
-// refresh.
+// refresh. A failed refresh older than stale_after drops the buckets and
+// reports a stale error.
 func (e *evcc) historyData() (map[string][]energyPoint, map[string][]energyPoint, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.histErr != nil && e.staleAfter > 0 && !e.histAt.IsZero() {
+		if age := time.Since(e.histAt); age > e.staleAfter {
+			return nil, nil, fmt.Errorf("%w: last update %s ago: %w", errHistoryStale, age.Round(time.Second), e.histErr)
+		}
+	}
 	return e.hist, e.hours, e.histErr
+}
+
+// historyUnavailable returns the error of a history that cannot answer: still
+// loading, the failed refresh, or stale data after a failed refresh.
+func historyUnavailable(err error) error {
+	if err == nil {
+		return errors.New("evcc history is still loading")
+	}
+	if errors.Is(err, errHistoryStale) {
+		return err
+	}
+	return fmt.Errorf("evcc history: %w", err)
 }
 
 // historyRow is one period of the widget; from is inclusive, to exclusive.
@@ -429,15 +451,12 @@ func (e *evcc) historyValues(w plugin.WidgetRequest, hourly bool) (string, strin
 		values = hours
 	}
 	if values == nil {
-		if histErr != nil {
-			return "", "", nil, fmt.Errorf("evcc history: %w", histErr)
-		}
-		return "", "", nil, errors.New("evcc history is still loading")
+		return "", "", nil, historyUnavailable(histErr)
 	}
 	list, ok := values[key]
 	if !ok {
 		if histErr != nil {
-			return "", "", nil, fmt.Errorf("evcc history: %w", histErr)
+			return "", "", nil, historyUnavailable(histErr)
 		}
 		return "", "", nil, fmt.Errorf("evcc has no history for %s", heading)
 	}

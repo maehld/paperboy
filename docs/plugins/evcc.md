@@ -34,11 +34,11 @@ the month and the year:
 | `url` | evcc address, e.g. `http://evcc:7070` |
 | `refresh` | Poll interval for `/api/state`, default `30s`, at least `10s` |
 | `history_refresh` | Interval for the energy history, default `15m`, at least `1m` |
-| `stale_after` | Maximum age of loaded data after a failed refresh before the plugin answers an error, default `3 × refresh` |
+| `stale_after` | Maximum age of state or history data after a failed refresh before the plugin answers an error, default `3 × refresh` |
 
 **Demand:** Paperboy names the next moment a display needs evcc's data and the plugin reads then ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)). `refresh` and `history_refresh` are the minimum intervals; a page that no display shows costs no request.
 
-After a failed refresh the plugin answers an error once its data is older than `stale_after`. Paperboy marks its widgets stale then.
+After a failed refresh the plugin answers an error once its data is older than `stale_after`. The state and history refreshes count separately from their last success. A failed history refresh affects history, chart, flow period and balance period widgets, while state widgets keep working. Daily values show a dash while the history is stale. Paperboy marks its widgets stale then.
 
 ## Widgets
 
