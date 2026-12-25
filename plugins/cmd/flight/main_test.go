@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -571,6 +572,196 @@ func TestFillAircraftFollowsTrack(t *testing.T) {
 		if img.ColorIndexAt(tc.behindX, tc.behindY) != bg {
 			t.Errorf("track %v: pixel behind is ink", tc.track)
 		}
+	}
+}
+
+func TestRadarRangeText(t *testing.T) {
+	for _, tc := range []struct {
+		km   float64
+		lang string
+		want string
+	}{
+		{25, "de", "25 km"},
+		{25.0 / 3, "de", "8,3 km"},
+		{50.0 / 3, "en", "16.7 km"},
+		{2.5, "en", "2.5 km"},
+	} {
+		if got := radarRangeText(tc.km, tc.lang); got != tc.want {
+			t.Errorf("radarRangeText(%v, %q) = %q, want %q", tc.km, tc.lang, got, tc.want)
+		}
+	}
+}
+
+func TestRadarRingLabels(t *testing.T) {
+	img := render.NewCanvas(240, 240, 4)
+	b := img.Rect.Inset(5)
+	labels := drawRingLabels(img, b, 120, 120, 100, 25, 3, 8, "de", design.Muted(img), nil, nil)
+	if len(labels) != 3 {
+		t.Fatalf("ring labels = %d, want 3", len(labels))
+	}
+	for i, box := range labels {
+		if !box.In(b) {
+			t.Errorf("ring label %d at %v leaves the cell %v", i, box, b)
+		}
+		for j := i + 1; j < len(labels); j++ {
+			if box.Overlaps(labels[j]) {
+				t.Errorf("ring labels %d and %d overlap: %v, %v", i, j, box, labels[j])
+			}
+		}
+	}
+	if drawnPixels(img) == 0 {
+		t.Error("ring labels drew no ink")
+	}
+}
+
+func TestAircraftLabelLeaderAndDistance(t *testing.T) {
+	img := render.NewCanvas(240, 240, 4)
+	b := img.Rect.Inset(5)
+	size := 8.0
+	plane := radarPlane{
+		a: aircraft{Callsign: "DLH123"}, px: 120, py: 120, length: 20,
+		bold: true, ink: color.Black, index: inkIndex(img, color.Black),
+	}
+	labels := placeAircraftLabels(b, 120, 120, 100, []radarPlane{plane}, size, nil, nil)
+	if len(labels) != 1 {
+		t.Fatalf("labels = %d, want 1", len(labels))
+	}
+	l := labels[0]
+	if l.from == l.to {
+		t.Error("leader line has zero length")
+	}
+	if got := math.Hypot(l.from.x-plane.px, l.from.y-plane.py); math.Abs(got-plane.length*0.55) > 0.1 {
+		t.Errorf("leader starts %.2f px from the aircraft, want %.2f", got, plane.length*0.55)
+	}
+	// The far slot is preferred: the label box keeps the far gap from the icon.
+	dx := max(float64(l.box.Min.X)-plane.px, plane.px-float64(l.box.Max.X), 0)
+	dy := max(float64(l.box.Min.Y)-plane.py, plane.py-float64(l.box.Max.Y), 0)
+	if gap := math.Hypot(dx, dy) - plane.length*0.55; gap < 2.5*size-1.5 {
+		t.Errorf("label gap = %.2f px, want the far slot at least %.2f", gap, 2.5*size)
+	}
+}
+
+func TestAircraftLabelsSkipOverlaps(t *testing.T) {
+	b := image.Rect(5, 5, 235, 235)
+	size := 8.0
+	planes := make([]radarPlane, 40)
+	for i := range planes {
+		planes[i] = radarPlane{
+			a: aircraft{Callsign: fmt.Sprintf("PLANE%d", i)}, px: 120, py: 120, length: 20,
+			bold: i == 0, ink: color.Black, index: 0,
+		}
+	}
+	labels := placeAircraftLabels(b, 120, 120, 100, planes, size, nil, nil)
+	if len(labels) == 0 {
+		t.Fatal("no labels placed")
+	}
+	if len(labels) >= len(planes) {
+		t.Fatalf("labels = %d, want overlaps skipped", len(labels))
+	}
+	for i, l := range labels {
+		if !l.box.In(b) {
+			t.Errorf("label %d at %v leaves the cell", i, l.box)
+		}
+		for j := i + 1; j < len(labels); j++ {
+			if l.box.Overlaps(labels[j].box) {
+				t.Errorf("labels %d and %d overlap: %v, %v", i, j, l.box, labels[j].box)
+			}
+			if segmentsIntersect(l.from, l.to, labels[j].from, labels[j].to) {
+				t.Errorf("leader lines %d and %d cross", i, j)
+			}
+			if segmentIntersectsRect(l.from, l.to, labels[j].box) {
+				t.Errorf("leader line %d crosses label %d", i, j)
+			}
+		}
+	}
+}
+
+func TestAircraftLabelsStayInSector(t *testing.T) {
+	b := image.Rect(5, 5, 235, 235)
+	cx, cy := 120.0, 120.0
+	size := 8.0
+	for _, tc := range []struct {
+		name       string
+		px, py     float64
+		minX, minY bool // sector floor from the centre on each axis
+	}{
+		{"NE", 150, 90, true, false},
+		{"NW", 90, 90, false, false},
+		{"SE", 150, 150, true, true},
+		{"SW", 90, 150, false, true},
+	} {
+		plane := radarPlane{
+			a: aircraft{Callsign: "DLH123"}, px: tc.px, py: tc.py, length: 20,
+			bold: true, ink: color.Black, index: 0,
+		}
+		labels := placeAircraftLabels(b, cx, cy, 100, []radarPlane{plane}, size, nil, nil)
+		if len(labels) != 1 {
+			t.Fatalf("%s: labels = %d, want 1", tc.name, len(labels))
+		}
+		box := labels[0].box
+		east := box.Min.X >= int(cx)+1
+		west := box.Max.X <= int(cx)-1
+		south := box.Min.Y >= int(cy)+1
+		north := box.Max.Y <= int(cy)-1
+		if tc.minX {
+			if !east {
+				t.Errorf("%s label %v not east of the centre", tc.name, box)
+			}
+		} else if !west {
+			t.Errorf("%s label %v not west of the centre", tc.name, box)
+		}
+		if tc.minY {
+			if !south {
+				t.Errorf("%s label %v not south of the centre", tc.name, box)
+			}
+		} else if !north {
+			t.Errorf("%s label %v not north of the centre", tc.name, box)
+		}
+	}
+}
+
+func TestRadarTrackLine(t *testing.T) {
+	img := render.NewCanvas(100, 100, 2)
+	bg := img.ColorIndexAt(0, 0)
+	// A heading east draws the trail behind the aircraft to the west.
+	drawTrackLine(img, img.Rect, 50, 50, 40, 50, 50, 90, 10, 1, 0)
+	if img.ColorIndexAt(35, 50) == bg {
+		t.Error("west trail missing behind the eastbound aircraft")
+	}
+	if img.ColorIndexAt(56, 50) != bg {
+		t.Error("trail drawn ahead of the aircraft")
+	}
+	// The line stops at the outer radar circle.
+	out := render.NewCanvas(100, 100, 2)
+	drawTrackLine(out, out.Rect, 50, 50, 40, 20, 50, 90, 10, 1, 0)
+	if out.ColorIndexAt(12, 50) == bg {
+		t.Error("trail missing inside the outer ring")
+	}
+	if out.ColorIndexAt(8, 50) != bg {
+		t.Error("trail left the outer ring")
+	}
+}
+
+func TestRadarDrawsTrackOnlyWithHeading(t *testing.T) {
+	req := testRequest("de")
+	w := testWidget("radar", 240, 240)
+	withTrack := testFlight()
+	withTrack.planes = withTrack.planes[:1]
+	withTrack.planes[0].HasTrack = true
+	withTrack.planes[0].TrackDeg = 90
+	withoutTrack := testFlight()
+	withoutTrack.planes = withoutTrack.planes[:1]
+	withoutTrack.planes[0].HasTrack = false
+	imgTrack, err := renderFlight(t, withTrack, req, w, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgPlain, err := renderFlight(t, withoutTrack, req, w, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if drawnPixels(imgTrack) <= drawnPixels(imgPlain) {
+		t.Error("radar without a track heading drew as much as one with it")
 	}
 }
 

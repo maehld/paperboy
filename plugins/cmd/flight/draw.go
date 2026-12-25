@@ -33,6 +33,33 @@ type point struct {
 	x, y float64
 }
 
+// radarPlane is one aircraft resolved to radar pixels.
+type radarPlane struct {
+	a       aircraft
+	px, py  float64
+	length  float64
+	bold    bool
+	ink     color.Color
+	index   uint8
+	iconBox image.Rectangle
+}
+
+// lineSegment is a leader or trail line in radar pixels.
+type lineSegment struct {
+	a, b point
+}
+
+// radarLabel is a placed aircraft label with its leader line.
+type radarLabel struct {
+	text     string
+	box      image.Rectangle
+	size     float64
+	bold     bool
+	ink      color.Color
+	index    uint8
+	from, to point
+}
+
 // drawOverhead lists the nearest aircraft with callsign or registration,
 // type, altitude, distance, bearing, speed and climb or descent arrow.
 func (f *flight) drawOverhead(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
@@ -99,18 +126,43 @@ func (f *flight) drawOverhead(req *plugin.Request, w plugin.WidgetRequest, img *
 	return nil
 }
 
-// radarLabelSize is the text size of the compass labels and the nearest
-// aircraft label.
+// radarLabelSize is the text size of the compass, ring and aircraft labels.
 func radarLabelSize(s design.Scale) float64 { return max(s.Tiny, render.MinSize) }
 
 // radarMargin reserves room around the outer ring for the compass labels.
 func radarMargin(s design.Scale) float64 { return math.Ceil(radarLabelSize(s)) + 3 }
 
+// radarTextAscent and radarTextDescent bound one line of label text around
+// its baseline for placement and collision checks.
+func radarTextAscent(size float64) int  { return int(math.Ceil(size * 0.78)) }
+func radarTextDescent(size float64) int { return int(math.Ceil(size * 0.24)) }
+
+func alignedTextBox(x, baseline, width int, size float64, align render.Align) image.Rectangle {
+	switch align {
+	case render.Center:
+		x -= width / 2
+	case render.Right:
+		x -= width
+	}
+	return image.Rect(x, baseline-radarTextAscent(size), x+width, baseline+radarTextDescent(size))
+}
+
+// radarRangeText formats a ring radius for the radar label.
+func radarRangeText(km float64, lang string) string {
+	decimals := 1
+	if math.Abs(km-math.Round(km)) < 0.05 {
+		decimals = 0
+	}
+	return format.Number(km, decimals, lang) + " km"
+}
+
 // drawRadar draws a north-up top view of the configured radius. The outer
 // ring is the radius; equally spaced inner rings follow the ring count, and
-// crosshair lines mark the cardinal directions. Aircraft family icons point
-// along the track, and every aircraft carries its callsign or registration
-// label. The nearest aircraft is black and bold.
+// crosshair lines mark the cardinal directions. Every ring carries its range
+// label. Aircraft family icons point along the track with a trail line behind
+// the symbol. Labels sit around each symbol with a leader line when space
+// allows; labels that would overlap another label, symbol or ring label are
+// left out. The nearest aircraft is black and bold.
 func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
 		return err
@@ -146,41 +198,71 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	if outer <= 0 {
 		return plugin.TooSmall(w)
 	}
+	black := inkIndex(img, color.Black)
 	muted := inkIndex(img, design.Muted(img))
 	drawLine(img, int(math.Round(cx)), int(math.Round(cy-outer)), int(math.Round(cx)), int(math.Round(cy+outer)), pen.Hairline, muted)
 	drawLine(img, int(math.Round(cx-outer)), int(math.Round(cy)), int(math.Round(cx+outer)), int(math.Round(cy)), pen.Hairline, muted)
 	for _, share := range radarRingShares(f.rings) {
 		drawRing(img, cx, cy, outer*share, pen.Hairline, muted)
 	}
-	drawRing(img, cx, cy, outer, pen.Rule, inkIndex(img, color.Black))
-	drawCompassLabels(img, cx, cy, outer, radarLabelSize(s))
+	drawRing(img, cx, cy, outer, pen.Rule, black)
 
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
 	otherLen := max(g.Px(20), 6.0)
 	nearestLen := max(g.Px(28), 8.0)
+	labelSize := radarLabelSize(s)
+	occupied := make([]image.Rectangle, 0, len(cur)*2+8)
+	planes := make([]radarPlane, len(cur))
 	for i, a := range cur {
 		frac := a.DistKm / f.radius
 		if f.radius <= 0 {
 			frac = 0
 		}
 		px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
-		track := 0.0
-		if a.HasTrack {
-			track = a.TrackDeg
-		}
 		length := otherLen
-		idx := muted
+		bold, ink, idx := false, design.Muted(img), muted
 		if i == 0 {
-			length = nearestLen
-			idx = inkIndex(img, color.Black)
+			length, bold, ink, idx = nearestLen, true, color.Black, black
 		}
-		if contours := flightIcons[iconKey(a.Type, a.Category)]; len(contours) > 0 {
-			drawFlightIcon(img, area, px, py, track, length, contours, idx)
-		} else {
-			fillAircraft(img, area, px, py, track, length, idx)
+		radius := length*0.55 + 1
+		iconBox := image.Rect(
+			int(math.Round(px-radius)), int(math.Round(py-radius)),
+			int(math.Round(px+radius)), int(math.Round(py+radius)),
+		)
+		planes[i] = radarPlane{a: a, px: px, py: py, length: length, bold: bold, ink: ink, index: idx, iconBox: iconBox}
+		occupied = append(occupied, iconBox)
+	}
+	var lines []lineSegment
+	for _, p := range planes {
+		if p.a.HasTrack {
+			clip := area.Intersect(planeSectorRect(area, p.px, p.py, cx, cy, 1))
+			if clip.Empty() {
+				continue
+			}
+			seg, ok := trackLineSegment(cx, cy, outer, p.px, p.py, p.a.TrackDeg, p.length)
+			if !ok || segmentsCross(seg.a, seg.b, lines) {
+				continue
+			}
+			drawLineIn(img, clip, int(math.Round(seg.a.x)), int(math.Round(seg.a.y)), int(math.Round(seg.b.x)), int(math.Round(seg.b.y)), pen.Hairline, p.index)
+			lines = append(lines, seg)
 		}
 	}
-	drawAircraftLabels(img, b, cur, cx, cy, outer, f.radius, otherLen, nearestLen, s)
+	occupied = append(occupied, drawCompassLabels(img, cx, cy, outer, labelSize)...)
+	occupied = append(occupied, drawRingLabels(img, b, cx, cy, outer, f.radius, f.rings, labelSize, req.Lang(), design.Muted(img), occupied, lines)...)
+	for _, p := range planes {
+		track := 0.0
+		if p.a.HasTrack {
+			track = p.a.TrackDeg
+		}
+		if contours := flightIcons[iconKey(p.a.Type, p.a.Category)]; len(contours) > 0 {
+			drawFlightIcon(img, area, p.px, p.py, track, p.length, contours, p.index)
+		} else {
+			fillAircraft(img, area, p.px, p.py, track, p.length, p.index)
+		}
+	}
+	for _, l := range placeAircraftLabels(b, cx, cy, outer, planes, labelSize, occupied, lines) {
+		drawAircraftLabel(img, l)
+	}
 	return nil
 }
 
@@ -192,64 +274,400 @@ func radarPoint(cx, cy, radius, bearingDeg, distanceShare float64) (float64, flo
 	return cx + math.Sin(rad)*radius*frac, cy - math.Cos(rad)*radius*frac
 }
 
-// drawAircraftLabels places the label of every aircraft next to its symbol
-// and keeps it inside the cell. The nearest aircraft is bold black, the
-// others use the muted ink.
-func drawAircraftLabels(img *image.Paletted, b image.Rectangle, planes []aircraft, cx, cy, outer, radius, otherLen, nearestLen float64, s design.Scale) {
-	if radius <= 0 {
-		return
-	}
-	size := max(s.Tiny, render.MinSize)
-	available := b.Dx() - 12
-	if available < 1 {
-		return
-	}
-	for i, a := range planes {
-		length := otherLen
-		bold, ink := false, design.Muted(img)
-		if i == 0 {
-			length, bold, ink = nearestLen, true, color.Black
-		}
-		frac := a.DistKm / radius
-		px, py := radarPoint(cx, cy, outer, a.BearingDeg, frac)
-		offset := max(int(math.Round(length*0.55))+3, 6)
-		text := render.Ellipsize(a.label(), size, bold, available)
-		width := render.Measure(text, size, bold)
-		x := int(math.Round(px)) + offset
-		if x+width > b.Max.X-2 {
-			x = int(math.Round(px)) - offset - width
-		}
-		x = max(x, b.Min.X+2)
-		if x+width > b.Max.X-2 {
-			x = max(b.Max.X-2-width, b.Min.X+2)
-		}
-		baseline := int(math.Round(py)) - 5
-		if baseline < b.Min.Y+int(math.Ceil(size)) {
-			baseline = int(math.Round(py)) + int(math.Ceil(size)) + 4
-		}
-		baseline = min(baseline, b.Max.Y-2)
-		render.TextAt(img, text, x, baseline, size, bold, ink, render.Left)
-	}
+// radarRingLabelAngles tries diagonals first so the range labels stay clear
+// of the crosshair lines.
+var radarRingLabelAngles = []float64{45, 135, 225, 315, 30, 60, 120, 150, 210, 240, 300, 330}
+
+// ringLabelPlacement is one range label with its chosen box.
+type ringLabelPlacement struct {
+	text string
+	box  image.Rectangle
 }
 
-// drawCompassLabels places N, E, S and W outside the outer ring.
-func drawCompassLabels(img *image.Paletted, cx, cy, outer, size float64) {
+// placeRingLabelsAtAngle tries all rings along one radial angle. It returns
+// false when a label leaves the cell or overlaps an occupied area.
+func placeRingLabelsAtAngle(b image.Rectangle, cx, cy, outer, radius float64, rings int, angle, size float64, lang string, occupied []image.Rectangle, lines []lineSegment) ([]ringLabelPlacement, bool) {
+	inner := b.Inset(1)
+	if inner.Empty() {
+		return nil, false
+	}
+	height := radarTextAscent(size) + radarTextDescent(size)
+	occ := append([]image.Rectangle(nil), occupied...)
+	placements := make([]ringLabelPlacement, 0, rings)
+	for i := rings; i >= 1; i-- {
+		share := float64(i) / float64(rings)
+		text := radarRangeText(radius*share, lang)
+		width := render.Measure(text, size, false)
+		if width <= 0 {
+			return nil, false
+		}
+		px, py := radarPoint(cx, cy, outer*share, angle, 1)
+		x0 := int(math.Round(px - float64(width)/2))
+		y0 := int(math.Round(py - float64(height)/2))
+		box := image.Rect(x0, y0, x0+width, y0+height)
+		if !box.In(inner) {
+			return nil, false
+		}
+		padded := box.Inset(-2)
+		if overlapsAny(padded, occ) || boxCrossesLines(padded, lines) {
+			return nil, false
+		}
+		occ = append(occ, padded)
+		placements = append(placements, ringLabelPlacement{text: text, box: box})
+	}
+	return placements, true
+}
+
+// drawRingLabels labels all rings from the outer ring inward. It first tries
+// one shared radial angle, then falls back to an angle per ring.
+func drawRingLabels(img *image.Paletted, b image.Rectangle, cx, cy, outer, radius float64, rings int, size float64, lang string, ink color.Color, occupied []image.Rectangle, lines []lineSegment) []image.Rectangle {
+	if rings < 1 || radius <= 0 {
+		return nil
+	}
+	ascent := radarTextAscent(size)
+	height := ascent + radarTextDescent(size)
+	for _, angle := range radarRingLabelAngles {
+		placements, ok := placeRingLabelsAtAngle(b, cx, cy, outer, radius, rings, angle, size, lang, occupied, lines)
+		if !ok {
+			continue
+		}
+		drawn := make([]image.Rectangle, 0, len(placements))
+		for _, p := range placements {
+			clearRect(img, p.box)
+			render.TextAt(img, p.text, p.box.Min.X, p.box.Min.Y+ascent, size, false, ink, render.Left)
+			drawn = append(drawn, p.box)
+		}
+		return drawn
+	}
+	inner := b.Inset(1)
+	if inner.Empty() {
+		return nil
+	}
+	occ := append([]image.Rectangle(nil), occupied...)
+	var drawn []image.Rectangle
+	for i := rings; i >= 1; i-- {
+		share := float64(i) / float64(rings)
+		text := radarRangeText(radius*share, lang)
+		width := render.Measure(text, size, false)
+		if width <= 0 {
+			continue
+		}
+		for _, angle := range radarRingLabelAngles {
+			px, py := radarPoint(cx, cy, outer*share, angle, 1)
+			x0 := int(math.Round(px - float64(width)/2))
+			y0 := int(math.Round(py - float64(height)/2))
+			box := image.Rect(x0, y0, x0+width, y0+height)
+			if !box.In(inner) {
+				continue
+			}
+			padded := box.Inset(-2)
+			if overlapsAny(padded, occ) || boxCrossesLines(padded, lines) {
+				continue
+			}
+			clearRect(img, box)
+			render.TextAt(img, text, box.Min.X, box.Min.Y+ascent, size, false, ink, render.Left)
+			drawn = append(drawn, box)
+			occ = append(occ, padded)
+			break
+		}
+	}
+	return drawn
+}
+
+// placeAircraftLabels finds a free spot around each aircraft, farthest first,
+// and returns the labels with their leader lines. Labels that find no free
+// spot are skipped.
+func placeAircraftLabels(b image.Rectangle, cx, cy, outer float64, planes []radarPlane, size float64, occupied []image.Rectangle, lines []lineSegment) []radarLabel {
+	inner := b.Inset(1)
+	available := b.Dx() - 12
+	if inner.Empty() || available < 1 {
+		return nil
+	}
+	ascent := radarTextAscent(size)
+	height := ascent + radarTextDescent(size)
+	gaps := []float64{2.5 * size, 1.5 * size, 0.5 * size}
+	occ := append([]image.Rectangle(nil), occupied...)
+	segments := append([]lineSegment(nil), lines...)
+	labels := make([]radarLabel, 0, len(planes))
+	for _, p := range planes {
+		frame := inner.Intersect(planeSectorRect(b, p.px, p.py, cx, cy, 1))
+		if frame.Empty() {
+			continue
+		}
+		text := render.Ellipsize(p.a.label(), size, p.bold, available)
+		width := render.Measure(text, size, p.bold)
+		if width <= 0 {
+			continue
+		}
+		planeR := p.length * 0.55
+		placed := false
+		// Prefer a slot outside the radar circle, where the square cell has
+		// room in its corners, then fall back to slots beside the symbol.
+		for _, outsideOnly := range []bool{true, false} {
+			for _, gap := range gaps {
+				if placed {
+					break
+				}
+				for k := 0; k < 16; k++ {
+					rad := float64(k) * 22.5 * math.Pi / 180
+					dx, dy := math.Cos(rad), math.Sin(rad)
+					if p.a.HasTrack {
+						trackRad := p.a.TrackDeg * math.Pi / 180
+						if dx*math.Sin(trackRad)+dy*(-math.Cos(trackRad)) > math.Cos(35*math.Pi/180) {
+							continue
+						}
+					}
+					extent := math.Abs(dx)*float64(width)/2 + math.Abs(dy)*float64(height)/2
+					dist := planeR + gap + extent
+					boxX := p.px + dx*dist
+					boxY := p.py + dy*dist
+					x0 := int(math.Round(boxX - float64(width)/2))
+					y0 := int(math.Round(boxY - float64(height)/2))
+					box := image.Rect(x0, y0, x0+width, y0+height)
+					if !box.In(frame) || overlapsAny(box.Inset(-2), occ) || boxCrossesLines(box.Inset(-2), segments) {
+						continue
+					}
+					if outsideOnly && !rectOutsideCircle(box, cx, cy, outer) {
+						continue
+					}
+					end := point{
+						x: clampFloat(p.px, float64(box.Min.X), float64(box.Max.X)),
+						y: clampFloat(p.py, float64(box.Min.Y), float64(box.Max.Y)),
+					}
+					vx, vy := end.x-p.px, end.y-p.py
+					distToBox := math.Hypot(vx, vy)
+					if distToBox <= planeR {
+						continue
+					}
+					from := point{p.px + vx*planeR/distToBox, p.py + vy*planeR/distToBox}
+					if segmentsCross(from, end, segments) || segmentHitsRects(from, end, occ, p.iconBox) {
+						continue
+					}
+					labels = append(labels, radarLabel{
+						text: text, box: box, size: size, bold: p.bold, ink: p.ink, index: p.index,
+						from: from, to: end,
+					})
+					occ = append(occ, box.Inset(-2))
+					segments = append(segments, lineSegment{a: from, b: end})
+					placed = true
+					break
+				}
+			}
+		}
+	}
+	return labels
+}
+
+// drawAircraftLabel draws the leader line, clears the label area and writes
+// the text. The nearest label is bold black, the others use the muted ink.
+func drawAircraftLabel(img *image.Paletted, l radarLabel) {
+	drawLine(img, int(math.Round(l.from.x)), int(math.Round(l.from.y)), int(math.Round(l.to.x)), int(math.Round(l.to.y)), 1, l.index)
+	clearRect(img, l.box)
+	render.TextAt(img, l.text, l.box.Min.X, l.box.Min.Y+radarTextAscent(l.size), l.size, l.bold, l.ink, render.Left)
+}
+
+// drawTrackLine draws a short trail line behind an aircraft in the opposite
+// direction of its track, clipped to the outer radar circle.
+func trackLineSegment(cx, cy, outer, px, py, trackDeg, length float64) (lineSegment, bool) {
+	rad := trackDeg * math.Pi / 180
+	fx, fy := -math.Sin(rad), math.Cos(rad)
+	ox, oy := px-cx, py-cy
+	b := ox*fx + oy*fy
+	c := ox*ox + oy*oy - outer*outer
+	disc := b*b - c
+	if disc < 0 {
+		return lineSegment{}, false
+	}
+	limit := -b + math.Sqrt(disc)
+	t := min(length*1.5, limit)
+	if t <= length*0.5 {
+		return lineSegment{}, false
+	}
+	return lineSegment{a: point{px, py}, b: point{px + fx*t, py + fy*t}}, true
+}
+
+func drawTrackLine(img *image.Paletted, clip image.Rectangle, cx, cy, outer, px, py, trackDeg, length float64, thickness int, idx uint8) (lineSegment, bool) {
+	seg, ok := trackLineSegment(cx, cy, outer, px, py, trackDeg, length)
+	if !ok {
+		return lineSegment{}, false
+	}
+	drawLineIn(img, clip, int(math.Round(seg.a.x)), int(math.Round(seg.a.y)), int(math.Round(seg.b.x)), int(math.Round(seg.b.y)), thickness, idx)
+	return seg, true
+}
+
+// drawCompassLabels places N, E, S and W outside the outer ring and returns
+// their boxes.
+func drawCompassLabels(img *image.Paletted, cx, cy, outer, size float64) []image.Rectangle {
 	cxInt, cyInt := int(math.Round(cx)), int(math.Round(cy))
 	top := int(math.Floor(cy-outer)) - 3
 	bottom := int(math.Ceil(cy+outer)) + 2 + int(math.Round(size*0.72))
 	middle := cyInt + int(math.Round(size*0.35))
 	left := int(math.Floor(cx-outer)) - 3
 	right := int(math.Ceil(cx+outer)) + 3
-	render.TextAt(img, "N", cxInt, top, size, false, color.Black, render.Center)
-	render.TextAt(img, "S", cxInt, bottom, size, false, color.Black, render.Center)
-	render.TextAt(img, "W", left, middle, size, false, color.Black, render.Right)
-	render.TextAt(img, "E", right, middle, size, false, color.Black, render.Left)
+	labels := []struct {
+		text     string
+		x        int
+		baseline int
+		align    render.Align
+	}{
+		{"N", cxInt, top, render.Center},
+		{"S", cxInt, bottom, render.Center},
+		{"W", left, middle, render.Right},
+		{"E", right, middle, render.Left},
+	}
+	rects := make([]image.Rectangle, 0, len(labels))
+	for _, l := range labels {
+		render.TextAt(img, l.text, l.x, l.baseline, size, false, color.Black, l.align)
+		w := render.Measure(l.text, size, false)
+		rects = append(rects, alignedTextBox(l.x, l.baseline, w, size, l.align))
+	}
+	return rects
+}
+
+// planeSectorRect returns the quadrant around the radar centre that belongs
+// to an aircraft. A coordinate on the axis stays free.
+func planeSectorRect(base image.Rectangle, px, py, cx, cy float64, gap int) image.Rectangle {
+	r := base
+	const tol = 0.5
+	if px >= cx+tol {
+		r.Min.X = max(r.Min.X, int(math.Ceil(cx))+gap)
+	} else if px <= cx-tol {
+		r.Max.X = min(r.Max.X, int(math.Floor(cx))-gap)
+	}
+	if py >= cy+tol {
+		r.Min.Y = max(r.Min.Y, int(math.Ceil(cy))+gap)
+	} else if py <= cy-tol {
+		r.Max.Y = min(r.Max.Y, int(math.Floor(cy))-gap)
+	}
+	return r
+}
+
+func segmentsCross(a, b point, lines []lineSegment) bool {
+	for _, l := range lines {
+		if segmentsIntersect(a, b, l.a, l.b) {
+			return true
+		}
+	}
+	return false
+}
+
+func segmentHitsRects(a, b point, rects []image.Rectangle, skip image.Rectangle) bool {
+	for _, r := range rects {
+		if r == skip {
+			continue
+		}
+		if segmentIntersectsRect(a, b, r) {
+			return true
+		}
+	}
+	return false
+}
+
+const segmentEps = 1e-9
+
+func cross(a, b, c point) float64 {
+	return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
+}
+
+func between(a, b, p point) bool {
+	return p.x >= min(a.x, b.x)-segmentEps && p.x <= max(a.x, b.x)+segmentEps &&
+		p.y >= min(a.y, b.y)-segmentEps && p.y <= max(a.y, b.y)+segmentEps
+}
+
+func segmentsIntersect(a, b, c, d point) bool {
+	d1, d2 := cross(a, b, c), cross(a, b, d)
+	d3, d4 := cross(c, d, a), cross(c, d, b)
+	if ((d1 > segmentEps && d2 < -segmentEps) || (d1 < -segmentEps && d2 > segmentEps)) &&
+		((d3 > segmentEps && d4 < -segmentEps) || (d3 < -segmentEps && d4 > segmentEps)) {
+		return true
+	}
+	return (math.Abs(d1) <= segmentEps && between(a, b, c)) ||
+		(math.Abs(d2) <= segmentEps && between(a, b, d)) ||
+		(math.Abs(d3) <= segmentEps && between(c, d, a)) ||
+		(math.Abs(d4) <= segmentEps && between(c, d, b))
+}
+
+func pointInRect(p point, r image.Rectangle) bool {
+	return p.x >= float64(r.Min.X) && p.x <= float64(r.Max.X) &&
+		p.y >= float64(r.Min.Y) && p.y <= float64(r.Max.Y)
+}
+
+func segmentIntersectsRect(a, b point, r image.Rectangle) bool {
+	if pointInRect(a, r) || pointInRect(b, r) {
+		return true
+	}
+	x0, y0 := float64(r.Min.X), float64(r.Min.Y)
+	x1, y1 := float64(r.Max.X), float64(r.Max.Y)
+	corners := [4]point{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}
+	for i := 0; i < 4; i++ {
+		if segmentsIntersect(a, b, corners[i], corners[(i+1)%4]) {
+			return true
+		}
+	}
+	return false
+}
+
+// rectOutsideCircle reports whether a rectangle lies completely outside the
+// radar circle.
+func rectOutsideCircle(r image.Rectangle, cx, cy, outer float64) bool {
+	x := clampFloat(cx, float64(r.Min.X), float64(r.Max.X))
+	y := clampFloat(cy, float64(r.Min.Y), float64(r.Max.Y))
+	return math.Hypot(x-cx, y-cy) >= outer+1
+}
+
+func boxCrossesLines(r image.Rectangle, lines []lineSegment) bool {
+	for _, l := range lines {
+		if segmentIntersectsRect(l.a, l.b, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func overlapsAny(r image.Rectangle, rects []image.Rectangle) bool {
+	for _, o := range rects {
+		if r.Overlaps(o) {
+			return true
+		}
+	}
+	return false
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// clearRect fills a rectangle with the canvas background before text is
+// drawn over the radar lines.
+func clearRect(img *image.Paletted, r image.Rectangle) {
+	r = r.Intersect(img.Rect)
+	bg := inkIndex(img, color.White)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			img.SetColorIndex(x, y, bg)
+		}
+	}
 }
 
 // drawLine draws a segment in the palette's tone.
 func drawLine(img *image.Paletted, x0, y0, x1, y1, thickness int, idx uint8) {
+	drawLineIn(img, img.Rect, x0, y0, x1, y1, thickness, idx)
+}
+
+// drawLineIn draws a segment clipped to clip.
+func drawLineIn(img *image.Paletted, clip image.Rectangle, x0, y0, x1, y1, thickness int, idx uint8) {
 	if thickness < 1 {
 		thickness = 1
+	}
+	clip = clip.Intersect(img.Rect)
+	if clip.Empty() {
+		return
 	}
 	steps := max(absInt(x1-x0), absInt(y1-y0), 1)
 	for i := 0; i <= steps; i++ {
@@ -258,7 +676,7 @@ func drawLine(img *image.Paletted, x0, y0, x1, y1, thickness int, idx uint8) {
 		for dy := 0; dy < thickness; dy++ {
 			for dx := 0; dx < thickness; dx++ {
 				px, py := x+dx, y+dy
-				if image.Pt(px, py).In(img.Rect) {
+				if image.Pt(px, py).In(clip) {
 					img.SetColorIndex(px, py, idx)
 				}
 			}

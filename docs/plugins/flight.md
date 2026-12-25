@@ -107,11 +107,17 @@ hold one row answers `ErrTooSmall`.
 A north-up top view of the configured radius. The `rings` count divides the
 radius into equal steps, and the outer ring is the radius. The default `3`
 draws rings at one third, two thirds and the radius, so radius 75 km gives
-rings at 25, 50 and 75 km. Crosshair lines through the centre mark north, east,
-south and west, with N, E, S and W labels outside the outer ring. Each aircraft
-draws its family icon and points along its track. Every aircraft carries its
-callsign or registration label; the nearest aircraft is bold black and the
-others use the muted ink.
+rings at 25, 50 and 75 km. Each ring has a range label in kilometres.
+Crosshair lines through the centre mark north, east, south and west, with N,
+E, S and W labels outside the outer ring. Each aircraft draws its family icon
+and points along its track. A short trail line behind the icon points back along
+the track when the API reports it. Every aircraft carries its callsign or
+registration label around the symbol with a leader line. The nearest aircraft
+is bold black and the others use the muted ink. Labels prefer a far spot
+outside the radar circle when the square cell has room there. A label that
+would overlap another label, a symbol or a ring label is left out. A label
+and its leader line stay in the aircraft's quadrant. Crossing leader lines
+are not drawn.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of
