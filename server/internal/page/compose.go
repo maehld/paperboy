@@ -199,6 +199,9 @@ type Result struct {
 	Spec  plugin.ValueSpec // the declaration of a value
 	Err   error
 	Stale bool // an older result, because the plugin failed
+	// NextChange is the earliest moment the answer may change (ADR 0265).
+	// Zero means the plugin gave no hint (or the result is stale).
+	NextChange time.Time
 }
 
 // WidgetSource fetches the widgets of a page; the result has one entry per
@@ -554,6 +557,9 @@ type Rendered struct {
 	Image          *image.Paletted
 	Stale          []string // widgets that answered from an older result
 	StatusBarShown bool     // the bar is part of the image
+	// NextChange is the earliest next_change hint of the widgets in the
+	// image (ADR 0265); zero when none gave a hint.
+	NextChange time.Time
 }
 
 // RenderImage composes the page for an image display. A widget that fails
@@ -571,31 +577,32 @@ func (t *Template) RenderImageLayout(d Display, c Context) (Rendered, error) {
 	if c.Message != "" {
 		d.StatusBarForced = true
 	}
-	img, stale, err := t.renderImage(d, c, c.Message, c.MessageKind)
+	img, stale, nextChange, err := t.renderImage(d, c, c.Message, c.MessageKind)
 	if err != nil {
 		return Rendered{}, err
 	}
 	if c.Message != "" || len(stale) == 0 || d.StatusBar == nil {
-		return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+		return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, NextChange: nextChange}, nil
 	}
 	message := text(d.language(), "Veraltet", "Outdated")
 	first := img
 	d.StatusBarForced = true
-	img, _, err = t.renderImage(d, c, message, "stale")
+	img, _, _, err = t.renderImage(d, c, message, "stale")
 	if err != nil {
 		// The first pass was valid. Keep it rather than turning the page into a
 		// notice because the forced bar does not fit.
 		d.StatusBarForced = false
-		return Rendered{Image: first, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+		return Rendered{Image: first, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, NextChange: nextChange}, nil
 	}
-	return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0}, nil
+	return Rendered{Image: img, Stale: stale, StatusBarShown: t.statusBarHeight(d) > 0, NextChange: nextChange}, nil
 }
 
 // renderImage draws one pass. It returns the stale widgets, so the caller can
-// turn the status bar into the message on a second pass.
-func (t *Template) renderImage(d Display, c Context, message, kind string) (*image.Paletted, []string, error) {
+// turn the status bar into the message on a second pass. It also returns the
+// earliest next_change hint of the non-stale results (ADR 0265).
+func (t *Template) renderImage(d Display, c Context, message, kind string) (*image.Paletted, []string, time.Time, error) {
 	if err := t.Fits(d); err != nil {
-		return nil, nil, err
+		return nil, nil, time.Time{}, err
 	}
 	placed := t.placedCells(d)
 	lineParts := t.statusBarParts(d)
@@ -617,6 +624,7 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 	language := d.language()
 	img := render.NewCanvas(d.Width, d.Height, d.levels())
 	var stale []string
+	var nextChange time.Time
 	drawResult := func(r Result, area image.Rectangle, label string) {
 		switch {
 		case r.Image == nil:
@@ -635,6 +643,10 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 		drawQuantized(img, area, r.Image)
 		if r.Stale {
 			stale = append(stale, label)
+			return
+		}
+		if !r.NextChange.IsZero() && (nextChange.IsZero() || r.NextChange.Before(nextChange)) {
+			nextChange = r.NextChange
 		}
 	}
 	for i, part := range lineParts {
@@ -652,7 +664,7 @@ func (t *Template) renderImage(d Display, c Context, message, kind string) (*ima
 		drawResult(results[offset+i], p.rect, p.cell.Widget)
 	}
 	t.dividers(img, d)
-	return img, stale, nil
+	return img, stale, nextChange, nil
 }
 
 // statusBarArgs adds the message to one status bar request without changing

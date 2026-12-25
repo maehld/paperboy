@@ -157,6 +157,19 @@ func TestRotation(t *testing.T) {
 	if want := time.Date(2026, 11, 7, 23, 0, 0, 0, time.UTC); !next.Equal(want) {
 		t.Errorf("next rotation %v, want %v", next, want)
 	}
+	// The change hint is that rotation boundary (ADR 0265). A fixed Pokémon
+	// has no hint.
+	w := plugin.WidgetRequest{Widget: "card"}
+	if got := p.NextChange(&plugin.Request{Now: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}, w); !got.Equal(next) {
+		t.Errorf("NextChange = %v, want %v", got, next)
+	}
+	fixed := newPokedex(nil)
+	if err := fixed.Configure(plugin.Values{"pokemon": "Pikachu"}, &plugin.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fixed.NextChange(&plugin.Request{Now: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}, w); !got.IsZero() {
+		t.Errorf("fixed NextChange = %v, want zero", got)
+	}
 }
 
 // TestSeedPicks checks that a seed gives its own pick of the interval and

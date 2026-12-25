@@ -490,6 +490,16 @@ func (x *syncSession) render() {
 	}
 	x.served.refresh = max(x.served.refresh, x.floor)
 	x.served.interval = max(x.served.interval, x.floor)
+	// A plugin hint wakes the device when the shown page or a trigger
+	// condition value may change. It only shortens the sleep and never goes
+	// below the floor (ADR 0265). Text displays keep polling.
+	if !x.critical && !x.textDisplay {
+		if until, ok := nextChangeUntil(now, x.opt.valuesHint, x.served.nextChange); ok {
+			if cap := max(x.floor, until); cap < x.served.refresh {
+				x.served.refresh = cap
+			}
+		}
+	}
 	x.refresh = x.served.refresh
 	// A timer sync lands on the grid of its interval, so a page that shows a
 	// clock, a departure or a schedule is composed at that time (ADR 0129).
@@ -518,6 +528,28 @@ func (x *syncSession) render() {
 	case x.served.err != nil:
 		x.errText = shortError(x.served.err)
 	}
+}
+
+// nextChangeUntil returns the time until the earliest plugin change hint, or
+// ok false when no hint is set. A hint at or before now returns 0 and true, so
+// the floor bounds the sleep (ADR 0265).
+func nextChangeUntil(now time.Time, hints ...time.Time) (time.Duration, bool) {
+	var earliest time.Time
+	for _, h := range hints {
+		if h.IsZero() {
+			continue
+		}
+		if earliest.IsZero() || h.Before(earliest) {
+			earliest = h
+		}
+	}
+	if earliest.IsZero() {
+		return 0, false
+	}
+	if !earliest.After(now) {
+		return 0, true
+	}
+	return earliest.Sub(now), true
 }
 
 // finish stores what the device now shows and builds the answer.

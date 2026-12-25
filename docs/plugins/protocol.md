@@ -4,9 +4,9 @@ Paperboy and its plugins talk over standard input and standard output, one
 JSON object per line ([ADR 0049](../adr/0049-plugin-widgets.md)). This document is the reference for the wire
 format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
-- Current version: **15** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
+- Current version: **16** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)).
   The version history below lists the changes.
-  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Version 16 adds optional `next_change` hints to widget results and values ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -72,7 +72,7 @@ Every request carries:
 | Field | Meaning |
 |---|---|
 | `id` | Request identifier; the answer repeats it |
-| `version` | Protocol version, currently `15` |
+| `version` | Protocol version, currently `16` |
 | `action` | `configure`, `state`, `describe`, `render` or `values` |
 | `language` | `"de"` or `"en"` |
 | `timezone` | IANA name such as `Europe/Berlin` |
@@ -96,7 +96,7 @@ rejects unknown keys and missing required keys, usually with
 the cells that use it.
 
 ```json
-{"id":"1","version":15,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
+{"id":"1","version":16,"action":"configure","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","config":{"lat":52.5,"lon":13.4}}
 ```
 
 ### `state`
@@ -108,7 +108,7 @@ request. The answer may return `state` and `blobs` to store; an empty answer is
 enough.
 
 ```json
-{"id":"2","version":15,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
+{"id":"2","version":16,"action":"state","language":"de","timezone":"Europe/Berlin","now":"2026-11-07T12:00:00+01:00","state":{"fetched_at":"2026-11-07T11:00:00Z"},"blobs":{"render.png":"iVBORw0…"}}
 ```
 
 ### `describe`
@@ -193,11 +193,11 @@ and lines from `layout.padding_px` and `layout.rule_px`. `design.Pen` turns
 draws on a text display; text pages read values instead.
 
 ```json
-{"id":"3","version":15,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
+{"id":"3","version":16,"action":"render","levels":4,"page":{"title":"Overview","number":1,"count":3,"width":800,"height":480},"widgets":[{"widget":"site","layout":{"cell":{"width":400,"height":240},"body_px":40,"padding_px":11,"rule_px":2,"row_px":40,"units":{"columns":9,"rows":5}},"args":{"short":true}}]}
 ```
 
 ```json
-{"id":"3","widgets":[{"png":"…base64…"}],"max_age":300}
+{"id":"3","widgets":[{"png":"…base64…","next_change":"2026-12-23T10:15:00+01:00"}],"max_age":300}
 ```
 
 An answer carries one result per widget, in the request's order. A widget that
@@ -208,20 +208,34 @@ with the cell's pixel size. It reads `cell too small: 800x180`. `max_age`
 (seconds) tells Paperboy how long it may reuse the results; `0` means its
 default of five minutes.
 
+A result may carry the optional RFC 3339 `next_change` hint (protocol 16,
+[ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). It names
+the earliest moment the widget's output may change. Paperboy uses it only to
+shorten the device sleep: it caps `refresh_s` at the earliest hint over the
+shown page and over the plan's trigger condition values. It never extends the
+sleep past the plan ceiling or goes below the power floor. A missing field
+means no hint, and Paperboy ignores a malformed hint or a hint on a stale
+result. A plugin returns the hint from the optional `NextChanger` interface.
+
 ### `values`
 
 Answers the values of a text page ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). One request covers every key of the page that belongs to this plugin and has the same arguments. It carries the usual `page`, optional `device`, `language`, `timezone` and `now`, the names in `values` and their arguments in `value_args`.
 
 ```json
-{"id":"7","version":15,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
+{"id":"7","version":16,"action":"values","language":"de","timezone":"Europe/Berlin","now":"2026-11-15T12:00:00+01:00","device":{"id":"kueche"},"page":{"title":"Werte","number":1,"count":1,"width":20,"height":4},"values":["stop","next"],"value_args":{"stop":"Rathaus"}}
 ```
 
 ```json
-{"id":"7","version":15,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3"}},"max_age":60}
+{"id":"7","version":16,"values":{"stop":{"text":"Bielefeld, Rathaus"},"next":{"text":"4 Sieker 3","next_change":"2026-11-15T12:05:00+01:00"}},"max_age":60}
 ```
 
 - The answer is a map from the requested name to one value. Exactly one field carries the value:
   `{"number": 12.5}`, `{"text": "…"}`, `{"duration": 3600}` in seconds, `{"timestamp": "2026-11-15T12:00:00+01:00"}` in RFC 3339 and `{"direction": 1}` with 1 up, 0 flat and -1 down. An enum value answers `{"enum": "low"}` with one key of the declaration.
+- A value may also carry the optional RFC 3339 `next_change` hint (protocol 16,
+  [ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). It
+  names the earliest moment the answer may change and has the same sleep cap
+  as a widget hint. A plan condition value's hint can wake the device even
+  when the trigger currently does not match.
 - An enum value may answer an empty object, `{}`, when it has no key now, such as a stale reading. A plan condition does not match then, and a text cell shows `?`.
 - A missing name is an error for that cell; Paperboy shows a `? …` cell. The other values still reach the page.
 - `value_args` holds the arguments of every name in `values`; a value without arguments omits the field. The plugin checks them with `plugin.Values.Check`, like a widget's arguments.
@@ -419,6 +433,7 @@ Optional interfaces:
 | `Preparer` | `Prepare(req) error` once per request, before its widgets |
 | `Starter` | `Start(ctx, notify)` for background work; `notify` sends `changed` |
 | `Ager` | `MaxAge(req) time.Duration` for widget and value caching |
+| `NextChanger` | `NextChange(req, w) time.Time` gives a rendered widget's optional `next_change` hint; a zero time omits it |
 | `Stater` | `LoadState(state, blobs)` when the `state` request arrives and `State() json.RawMessage`: the object to store, nil when unchanged |
 | `Blober` | `Blobs() map[string][]byte`: changed blobs, nil when none; clear the marks |
 
@@ -473,6 +488,8 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 12 | The display's list row size arrives as `layout.row_px`, one role for every list of a display type; version 12 becomes the minimum ([ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)) |
 | 13 | Plugin actions are removed: `describe.actions`, the `actions`, `action_options` and `action` requests, `Answer.actions`/`options`/`result`, the `Actioner` and `ActionOptioner` interfaces and their types; version 13 becomes the minimum ([ADR 0224](../adr/0224-remove-widget-actions.md)) |
 | 14 | Argument choices that depend on another argument: `Arg.depends_on` and `Arg.enum_by` ([ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md)); additive, the minimum stays 13 |
+| 15 | Widget `sizes` and the `Span` type are removed; `min_width` and `min_height` are pixel minimums ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)); additive, the minimum stays 13 |
+| 16 | Optional `next_change` hint on widget results and values, with `Value.WithNextChange` and the optional `NextChanger` interface ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)); additive, the minimum stays 13 |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
 not equality: Paperboy requires version 13 and accepts newer ones.
@@ -481,6 +498,7 @@ Version 8 removed the text action. Version 9 adds the schedule event and the
 version 13 removes plugin actions. Version 11 replaces `style` with `layout`.
 Version 12 adds `row_px` to the layout. Version 13 removes the action requests
 and interfaces. Version 14 adds argument choices that depend on another
-argument. Paperboy rejects an older plugin at its first answer. Rebuild
+argument. Version 15 removes widget sizes. Version 16 adds the optional
+`next_change` hint. Paperboy rejects an older plugin at its first answer. Rebuild
 every plugin against the current SDK. That version is the only thing a plugin
 has to announce; there is no separate capability list.

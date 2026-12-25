@@ -43,7 +43,9 @@
 // type and removes plan conditions; version 11 replaces the style block with
 // the logical layout; version 12 adds the resolved row size; version 13 removes
 // plugin actions; version 14 adds argument choices that depend on another
-// argument; version 15 removes widget sizes and the Span type (ADR 0261).
+// argument; version 15 removes widget sizes and the Span type (ADR 0261);
+// version 16 adds the optional next_change hint on a widget result and a value
+// (ADR 0265).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -96,10 +98,12 @@ import (
 // because only the built-in plugin receives it (ADR 0115, 0163). Version 14
 // (ADR 0231) adds DependsOn and EnumBy to an argument, so the choices of one
 // argument follow the value of another. Version 15 (ADR 0261) removes the
-// widget sizes field and the Span type.
+// widget sizes field and the Span type. Version 16 (ADR 0265) adds the
+// optional next_change hint to a widget result and a value, and the optional
+// NextChanger interface for rendered widgets.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 15
+const Version = 16
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -298,6 +302,10 @@ type Message struct {
 type Result struct {
 	PNG   []byte `json:"png,omitempty"` // base64 in JSON
 	Error string `json:"error,omitempty"`
+	// NextChange is the earliest moment the widget output may change, as an
+	// RFC 3339 timestamp (ADR 0265). It is optional advice: Paperboy uses
+	// it only to shorten the device sleep and never extends it.
+	NextChange *string `json:"next_change,omitempty"`
 }
 
 // Description is the answer to describe.
@@ -400,6 +408,10 @@ type Value struct {
 	Timestamp *string  `json:"timestamp,omitempty"` // RFC 3339
 	Direction *int     `json:"direction,omitempty"` // 1 up, 0 flat, -1 down
 	Enum      *string  `json:"enum,omitempty"`      // one key of ValueSpec.Enum
+	// NextChange is the earliest moment the value may change, as an RFC 3339
+	// timestamp (ADR 0265). It is optional advice next to the value type;
+	// Paperboy uses it only to shorten the device sleep and never extends it.
+	NextChange *string `json:"next_change,omitempty"`
 }
 
 // NumberValue returns a value of type number.
@@ -425,6 +437,38 @@ func DirectionValue(d int) Value { return Value{Direction: &d} }
 
 // EnumValue returns a value of type enum, one key of the declaration's Enum.
 func EnumValue(key string) Value { return Value{Enum: &key} }
+
+// WithNextChange attaches a change hint to v (ADR 0265). A zero time returns
+// v unchanged.
+func (v Value) WithNextChange(t time.Time) Value {
+	if t.IsZero() {
+		return v
+	}
+	s := t.Format(time.RFC3339)
+	v.NextChange = &s
+	return v
+}
+
+// NextChangeTime parses the optional change hint of a value answer.
+func (v Value) NextChangeTime() (time.Time, bool) {
+	return parseNextChange(v.NextChange)
+}
+
+// NextChangeTime parses the optional change hint of a widget result.
+func (r Result) NextChangeTime() (time.Time, bool) {
+	return parseNextChange(r.NextChange)
+}
+
+func parseNextChange(s *string) (time.Time, bool) {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, *s)
+	if err != nil || t.IsZero() {
+		return time.Time{}, false
+	}
+	return t, true
+}
 
 // Type names the field a value carries, or "" when it carries none.
 func (v Value) Type() string {
@@ -615,6 +659,15 @@ type Handler interface {
 // checks them with Values.Check (ADR 0120).
 type Valuer interface {
 	Values(req *Request) (map[string]Value, error)
+}
+
+// NextChanger is implemented by plugins that report when a rendered widget may
+// next change (ADR 0265). NextChange runs after a successful Render for that
+// widget in the same request. The returned moment becomes the result's
+// next_change; a zero time omits the hint. It is optional advice and never
+// extends the device sleep.
+type NextChanger interface {
+	NextChange(req *Request, w WidgetRequest) time.Time
 }
 
 // Preparer is implemented by plugins that set up shared state once per
@@ -904,7 +957,14 @@ func renderOne(h Handler, req *Request, w WidgetRequest) (res Result) {
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, canvas); err != nil {
 		return Result{Error: err.Error()}
 	}
-	return Result{PNG: buf.Bytes()}
+	res = Result{PNG: buf.Bytes()}
+	if n, ok := h.(NextChanger); ok {
+		if t := n.NextChange(req, w); !t.IsZero() {
+			s := t.Format(time.RFC3339)
+			res.NextChange = &s
+		}
+	}
+	return res
 }
 
 // ErrUnknownWidget is returned for a widget name the plugin does not know.

@@ -48,6 +48,14 @@ func fakePlugin(mode string) {
 	// The protocol version a plugin speaks; the modes below break it on
 	// purpose (ADR 0058).
 	version := plugin.Version
+	hint := os.Getenv("FAKE_NEXT_CHANGE")
+	withHint := func(v plugin.Value) plugin.Value {
+		if hint != "" {
+			s := hint
+			v.NextChange = &s
+		}
+		return v
+	}
 	switch mode {
 	case "noversion":
 		version = 0
@@ -145,19 +153,19 @@ func fakePlugin(mode string) {
 			for _, name := range req.Values {
 				switch name {
 				case "a":
-					msg.Values[name] = plugin.NumberValue(12.5)
+					msg.Values[name] = withHint(plugin.NumberValue(12.5))
 				case "b":
-					msg.Values[name] = plugin.TextValue("text")
+					msg.Values[name] = withHint(plugin.TextValue("text"))
 				case "echo":
-					msg.Values[name] = plugin.TextValue(fmt.Sprint(req.ValueArgs))
+					msg.Values[name] = withHint(plugin.TextValue(fmt.Sprint(req.ValueArgs)))
 				case "state":
-					msg.Values[name] = plugin.EnumValue("low")
+					msg.Values[name] = withHint(plugin.EnumValue("low"))
 				case "badenum":
-					msg.Values[name] = plugin.EnumValue("nope")
+					msg.Values[name] = withHint(plugin.EnumValue("nope"))
 				case "emptyenum":
-					msg.Values[name] = plugin.Value{}
+					msg.Values[name] = withHint(plugin.Value{})
 				default:
-					msg.Values[name] = plugin.Value{}
+					msg.Values[name] = withHint(plugin.Value{})
 				}
 			}
 			enc.Encode(msg)
@@ -191,7 +199,12 @@ func fakePlugin(mode string) {
 			}
 			var buf bytes.Buffer
 			png.Encode(&buf, image.NewGray(image.Rect(0, 0, width, w.Layout.Cell.Height)))
-			msg.Widgets = append(msg.Widgets, plugin.Result{PNG: buf.Bytes()})
+			res := plugin.Result{PNG: buf.Bytes()}
+			if hint != "" {
+				s := hint
+				res.NextChange = &s
+			}
+			msg.Widgets = append(msg.Widgets, res)
 		}
 		switch mode {
 		case "state", "stateonconfigure":
@@ -315,6 +328,54 @@ func TestHostCachesAndBatches(t *testing.T) {
 	h.Fetch(context.Background(), b)
 	if n, s := runs(f.count), runs(f.starts); n != 2 || s != 1 {
 		t.Errorf("requests %d (want 2), starts %d (want 1)", n, s)
+	}
+}
+
+// TestHostNextChangeStopsCacheReuse checks that a next_change hint is parsed
+// into the result and keeps the cached widget or value from being reused at
+// or after that moment (ADR 0265).
+func TestHostNextChangeStopsCacheReuse(t *testing.T) {
+	f := newFake(t)
+	at := time.Date(2026, 12, 23, 10, 15, 0, 0, time.UTC)
+	specs := f.spec("values")
+	spec := specs["fake"]
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env["FAKE_NEXT_CHANGE"] = at.Format(time.RFC3339)
+	specs["fake"] = spec
+	h := newHost(t, specs)
+	now := at.Add(-time.Minute)
+	h.Now = func() time.Time { return now }
+
+	b := batch(w("fake", "a", 10, 5))
+	out := h.Fetch(context.Background(), b)
+	if len(out) != 1 || out[0].Err != nil || !out[0].NextChange.Equal(at) {
+		t.Fatalf("widget result: %+v", out)
+	}
+	h.Fetch(context.Background(), b)
+	if n := runs(f.count); n != 1 {
+		t.Fatalf("before the hint the cache was missed: %d requests", n)
+	}
+	now = at
+	h.Fetch(context.Background(), b)
+	if n := runs(f.count); n != 2 {
+		t.Fatalf("at the hint the cache was reused: %d requests", n)
+	}
+
+	now = at.Add(-time.Minute)
+	vb := page.ValueBatch{Values: []page.ValueRequest{{Plugin: "fake", Name: "a"}}}
+	before := runs(f.count)
+	vals := h.FetchValues(context.Background(), vb)
+	if len(vals) != 1 || vals[0].Err != nil || !vals[0].NextChange.Equal(at) {
+		t.Fatalf("value result: %+v", vals)
+	}
+	h.FetchValues(context.Background(), vb)
+	if n := runs(f.count); n != before+1 {
+		t.Fatalf("value cache missed before the hint: %d requests", n-before)
+	}
+	now = at
+	h.FetchValues(context.Background(), vb)
+	if n := runs(f.count); n != before+2 {
+		t.Fatalf("value cache was reused at the hint: %d requests", n-before)
 	}
 }
 

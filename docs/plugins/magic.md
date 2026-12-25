@@ -59,7 +59,9 @@ fetches the picture again. One rotation keeps its own cards and pictures; the
 next rotation drops them. A restart fetches them again. Paperboy draws a magic
 cell once per rotation and reuses the image until the next rotation. A rest of
 less than one minute becomes one minute, so the old card can stay up to a
-minute into the next rotation.
+minute into the next rotation. The plugin reports the exact rotation slot end
+as `next_change` ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)),
+so a device wakes when the card can first differ.
 
 ## Widget `card`
 

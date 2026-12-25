@@ -583,6 +583,60 @@ func TestRenderImageStatusBar(t *testing.T) {
 	}
 }
 
+// TestRenderImageNextChange keeps the earliest change hint of the composed
+// widgets and ignores stale results (ADR 0265).
+func TestRenderImageNextChange(t *testing.T) {
+	tmpl, err := Parse(strings.NewReader(`
+kind: image
+layout:
+  split: row
+  children:
+    - { widget: a/one }
+    - { widget: a/two }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	early := time.Date(2026, 12, 23, 10, 15, 0, 0, time.UTC)
+	late := early.Add(time.Hour)
+	render := func(one, two Result) Rendered {
+		t.Helper()
+		src := func(b Batch) []Result {
+			out := make([]Result, len(b.Widgets))
+			for i, w := range b.Widgets {
+				out[i] = Result{Image: image.NewGray(image.Rect(0, 0, w.Layout.Cell.Width, w.Layout.Cell.Height))}
+			}
+			out[0] = one
+			out[1] = two
+			return out
+		}
+		r, err := tmpl.RenderImageLayout(Display{Width: 100, Height: 50, Levels: 2}, Context{Widgets: src})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	gray := func() image.Image { return image.NewGray(image.Rect(0, 0, 50, 50)) }
+	one := Result{Image: gray(), NextChange: late}
+	two := Result{Image: gray(), NextChange: early}
+	if got := render(one, two).NextChange; !got.Equal(early) {
+		t.Fatalf("earliest hint = %v, want %v", got, early)
+	}
+	// A stale result contributes no hint.
+	one.Stale = true
+	if got := render(one, two).NextChange; !got.Equal(early) {
+		t.Fatalf("stale result changed the hint: %v", got)
+	}
+	two.Stale = true
+	if got := render(one, two).NextChange; !got.IsZero() {
+		t.Fatalf("all stale results gave a hint: %v", got)
+	}
+	// Results without a hint leave it zero.
+	if got := render(Result{Image: gray()}, Result{Image: gray()}).NextChange; !got.IsZero() {
+		t.Fatalf("no hint gave %v", got)
+	}
+}
+
 // TestRenderImageStaleTurnsStatusBarIntoMessage marks the status bar request
 // with the stale message and drops the separate banner (ADR 0196).
 func TestRenderImageStaleTurnsStatusBarIntoMessage(t *testing.T) {

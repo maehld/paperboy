@@ -28,6 +28,7 @@ func writePlan(t *testing.T, s *Server, name, body string) {
 type planValuePlugin struct {
 	key   string
 	err   error
+	until time.Time
 	calls int
 }
 
@@ -51,7 +52,7 @@ func (p *planValuePlugin) Values(req *plugin.Request) (map[string]plugin.Value, 
 	if p.key == "" {
 		return map[string]plugin.Value{"state": {}}, nil
 	}
-	return map[string]plugin.Value{"state": plugin.EnumValue(p.key)}, nil
+	return map[string]plugin.Value{"state": plugin.EnumValue(p.key).WithNextChange(p.until)}, nil
 }
 
 // TestPlanValues feeds a plan's trigger conditions from the plugin host

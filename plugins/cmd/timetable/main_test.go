@@ -385,6 +385,33 @@ func TestMaxAge(t *testing.T) {
 	}
 }
 
+func TestNextChange(t *testing.T) {
+	p := configured(t)
+	loc := berlin(t)
+	req := func(now time.Time) *plugin.Request {
+		return &plugin.Request{Timezone: "Europe/Berlin", Now: now}
+	}
+	anna := plugin.WidgetRequest{Widget: "week", Args: map[string]any{"child": "anna"}}
+	ben := plugin.WidgetRequest{Widget: "week", Args: map[string]any{"child": "ben"}}
+	// 08:00: Anna's first period ends at 08:45; Ben's starts at 09:00.
+	now := time.Date(2026, 12, 7, 8, 0, 0, 0, loc)
+	if got, want := p.NextChange(req(now), anna), time.Date(2026, 12, 7, 8, 45, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("anna NextChange = %v, want %v", got, want)
+	}
+	if got, want := p.NextChange(req(now), ben), time.Date(2026, 12, 7, 9, 0, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("ben NextChange = %v, want %v", got, want)
+	}
+	// No period is left: the hint is local midnight.
+	evening := time.Date(2026, 12, 7, 20, 0, 0, 0, loc)
+	if got, want := p.NextChange(req(evening), anna), time.Date(2026, 12, 8, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("evening NextChange = %v, want %v", got, want)
+	}
+	// An unknown child cannot be rendered, so it has no hint.
+	if got := p.NextChange(req(now), plugin.WidgetRequest{Args: map[string]any{"child": "nope"}}); !got.IsZero() {
+		t.Errorf("unknown child NextChange = %v", got)
+	}
+}
+
 func TestRenderViaProtocol(t *testing.T) {
 	p := configured(t)
 	now := at(t, 2026, 12, 7, 9, 0)

@@ -151,18 +151,19 @@ type declaration struct {
 
 // entry is one cached widget or value and what is needed to render it again.
 type entry struct {
-	job      job
-	img      image.Image
-	value    *plugin.Value
-	spec     plugin.ValueSpec
-	declGen  int // generation of spec; values only
-	stale    bool
-	created  time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
-	expires  time.Time
-	maxAge   time.Duration // the plugin's max_age of this result, kept across a changed invalidation
-	lastUsed time.Time
-	uses     int64 // one per cache hit or stale fallback; the cache log reports it on eviction
-	expired  bool  // the expiry event was already counted and logged
+	job        job
+	img        image.Image
+	value      *plugin.Value
+	spec       plugin.ValueSpec
+	declGen    int // generation of spec; values only
+	stale      bool
+	created    time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
+	expires    time.Time
+	nextChange time.Time     // plugin hint: the entry is not reused at or after it (ADR 0265)
+	maxAge     time.Duration // the plugin's max_age of this result, kept across a changed invalidation
+	lastUsed   time.Time
+	uses       int64 // one per cache hit or stale fallback; the cache log reports it on eviction
+	expired    bool  // the expiry event was already counted and logged
 }
 
 // job is one widget request with its request header.
@@ -542,7 +543,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 						debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", "declaration")...)
 					}
 					delete(h.cache, key)
-				} else if now.Before(e.expires) {
+				} else if now.Before(e.expires) && (e.nextChange.IsZero() || now.Before(e.nextChange)) {
 					if j.warmKey != "" {
 						e.job.warmKey = j.warmKey
 					}
@@ -631,7 +632,8 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 }
 
 func (e *entry) result(stale bool) page.Result {
-	return page.Result{Image: e.img, Value: e.value, Spec: e.spec, Stale: stale || e.stale}
+	return page.Result{Image: e.img, Value: e.value, Spec: e.spec, Stale: stale || e.stale,
+		NextChange: e.nextChange}
 }
 
 // run sends the jobs of one plugin and request header group, stores the
@@ -743,7 +745,7 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, configGen int, jobs 
 				continue
 			}
 			out[i] = r
-			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec,
+			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec, nextChange: r.NextChange,
 				created: now, expires: expires, maxAge: maxAge, lastUsed: now}
 			if stored, uses := h.store(j, env, e, configGen, gen, origin); stored && debugCacheEnabled() {
 				slog.Debug("widget created", append(cacheJobAttrs(j),
@@ -791,7 +793,20 @@ func decode(j job, r plugin.Result) (page.Result, error) {
 	if b := img.Bounds(); b.Dx() != j.widget.Layout.Cell.Width || b.Dy() != j.widget.Layout.Cell.Height {
 		return page.Result{}, fmt.Errorf("image is %dx%d, requested %dx%d", b.Dx(), b.Dy(), j.widget.Layout.Cell.Width, j.widget.Layout.Cell.Height)
 	}
-	return page.Result{Image: img}, nil
+	out := page.Result{Image: img}
+	if t, ok := r.NextChangeTime(); ok {
+		out.NextChange = t
+	}
+	return out, nil
+}
+
+// valueResult attaches the change hint of a value answer to its result.
+func valueResult(v plugin.Value, spec plugin.ValueSpec) page.Result {
+	r := page.Result{Value: &v, Spec: spec}
+	if t, ok := v.NextChangeTime(); ok {
+		r.NextChange = t
+	}
+	return r
 }
 
 // decodeValue reads one answer of a values request. A missing name is an
@@ -805,7 +820,7 @@ func decodeValue(j job, values map[string]plugin.Value) (page.Result, error) {
 	}
 	if v.Type() == "" {
 		if j.spec.Type == plugin.ValueEnum {
-			return page.Result{Value: &v, Spec: j.spec}, nil
+			return valueResult(v, j.spec), nil
 		}
 		return page.Result{}, errors.New("value carries no number, text, duration, timestamp or direction")
 	}
@@ -815,12 +830,12 @@ func decodeValue(j job, values map[string]plugin.Value) (page.Result, error) {
 		}
 		for _, key := range j.spec.Enum {
 			if key == *v.Enum {
-				return page.Result{Value: &v, Spec: j.spec}, nil
+				return valueResult(v, j.spec), nil
 			}
 		}
 		return page.Result{}, fmt.Errorf("key %q is not one of %s", *v.Enum, strings.Join(j.spec.Enum, ", "))
 	}
-	return page.Result{Value: &v, Spec: j.spec}, nil
+	return valueResult(v, j.spec), nil
 }
 
 // builtin answers widgets of an in-process plugin directly.

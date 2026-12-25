@@ -333,6 +333,16 @@ func TestMaxAgeEndsWithTheRotation(t *testing.T) {
 	if got := m.MaxAge(&plugin.Request{}); got != time.Minute {
 		t.Errorf("MaxAge without req.Now = %v, want 1m", got)
 	}
+
+	// The change hint is the exact slot boundary, not raised to the one-minute
+	// cache floor (ADR 0265).
+	w := plugin.WidgetRequest{Widget: "card"}
+	if got := m.NextChange(&plugin.Request{Now: now}, w); !got.Equal(now.Add(13 * time.Hour)) {
+		t.Errorf("NextChange = %v, want %v", got, now.Add(13*time.Hour))
+	}
+	if got := m.NextChange(&plugin.Request{Now: late}, w); !got.Equal(time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC)) {
+		t.Errorf("NextChange at the end of the slot = %v, want 23:00 UTC", got)
+	}
 }
 
 func TestPrepareStoresASmallCopy(t *testing.T) {
