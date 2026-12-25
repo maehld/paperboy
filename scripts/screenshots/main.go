@@ -293,7 +293,7 @@ defaults:
 		"weather":   fmt.Sprintf("config: {lat: 52.52, lon: 13.405, base: %q, refresh: 1h}\n", base),
 		"evcc":      fmt.Sprintf("config: {url: %q}\n", base),
 		"fuel":      fmt.Sprintf("config: {apikey: demo, lat: 52.52, lon: 13.405, radius: 5, base: %q}\n", base),
-		"flight":    fmt.Sprintf("config: {lat: 52.52, lon: 13.405, radius: 25, base: %q, refresh: 10m}\n", base),
+		"flight":    fmt.Sprintf("config: {lat: 52.52, lon: 13.405, radius: 25, base: %q, refresh: 10m, locations: [{label: BER, lat: 52.3667, lon: 13.5033}]}\n", base),
 		"pokedex":   fmt.Sprintf("config: {pokemon: pikachu, base: %q}\n", base+"/api/v2"),
 		"xkcd":      fmt.Sprintf("config: {comic: 927, base: %q}\n", base),
 		"magic":     fmt.Sprintf("config: {mode: cards, cards: [Test Card], base: %q}\n", base+"/magic"),

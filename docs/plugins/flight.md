@@ -36,6 +36,7 @@ Flugzeuge 4
 | `lat`, `lon` | Required. The centre of the search. |
 | `radius` | Search radius in km, default `25`, at most `463`. |
 | `rings` | Number of radar rings including the outer ring, default `3`, 1 to 10. |
+| `locations` | Places to mark on the radar, as `{label, lat, lon}` entries. Only places inside the radius show. |
 | `refresh` | How often the plugin fetches, default `10m`, at least `2m`. |
 | `base` | Another adsb.fi-compatible API address. |
 | `stale_after` | Maximum age of loaded data after a failed refresh before the plugin answers an error, default `3 × refresh`. |
@@ -47,6 +48,9 @@ plugins:
       lat: 52.52
       lon: 13.40
       radius: 25
+      locations:
+        - {label: BER, lat: 52.3667, lon: 13.5033}
+        - {label: Alexanderplatz, lat: 52.5219, lon: 13.4132}
 ```
 
 **Demand:** The plugin reads once at start. Then Paperboy names the next moment
@@ -107,11 +111,25 @@ hold one row answers `ErrTooSmall`.
 A north-up top view of the configured radius. The `rings` count divides the
 radius into equal steps, and the outer ring is the radius. The default `3`
 draws rings at one third, two thirds and the radius, so radius 75 km gives
-rings at 25, 50 and 75 km. Crosshair lines through the centre mark north, east,
-south and west, with N, E, S and W labels outside the outer ring. Each aircraft
-draws its family icon and points along its track. Every aircraft carries its
-callsign or registration label; the nearest aircraft is bold black and the
-others use the muted ink.
+rings at 25, 50 and 75 km. Each ring has a range label in kilometres.
+Crosshair lines through the centre mark north, east, south and west, with N,
+E, S and W labels outside the outer ring. Each aircraft draws its family icon
+and points along its track. Every aircraft carries its callsign or
+registration label around the symbol with a leader line. The nearest aircraft
+is bold black and the others use the muted ink. Labels prefer a far spot
+outside the radar circle when the square cell has room there. A label that
+would overlap another label, a symbol or a ring label is left out. A label
+and its leader line stay in the aircraft's quadrant. Crossing leader lines
+are not drawn. Configured `locations` inside the radius show as a small dot
+with their label.
+
+| Argument | Description |
+|---|---|
+| `scale` | Range scale: `inline` labels the rings, `left` or `right` draws a vertical scale at that edge, default `inline` |
+
+The edge scale shows the ring distances from top to bottom, for example `75`,
+`50`, `25`, `0`, `25`, `50` and `75` for radius 75 km. The inline labels clear
+a small margin around their text on the ring.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of
