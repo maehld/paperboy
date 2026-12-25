@@ -70,7 +70,7 @@ var pageShots = map[string][]string{
 
 // widgetArgs overrides the arguments of a widget preview where the plugin
 // needs one to draw something useful.
-// widgetAltShots renders a widget in a second pane size, named
+// widgetAltShots renders a widget in a second cell size, named
 // <widget>-<name>.png, where the other size changes the layout. The file name
 // part stays as the docs link it.
 type widgetAltShot struct {
@@ -639,7 +639,7 @@ type widgetInfo struct {
 	MinHeight int    `json:"min_height"`
 }
 
-// widgetShotSize picks a pane for the docs screenshot: a wide default of 400 ×
+// widgetShotSize picks a cell for the docs screenshot: a wide default of 400 ×
 // 240 on the e1001, grown to the widget's pixel minimum and capped to the panel.
 func widgetShotSize(minWidth, minHeight int) (string, string) {
 	width, height := 400, 240

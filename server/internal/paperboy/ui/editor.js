@@ -486,7 +486,7 @@
     window.addEventListener('pointercancel', cancel);
   }
 
-  // startWidgetDrag drags an image widget from the palette onto a pane. It
+  // startWidgetDrag drags an image widget from the palette onto a cell. It
   // uses pointer events, so touch drives the same edge split as a mouse; a
   // touch drag starts on the thumbnail.
   function startWidgetDrag(e, button, plugin, widget, id) {
@@ -853,7 +853,7 @@
     const node = nodeAt(path);
     const board = el('board');
     if (board) {
-      for (const cell of board.querySelectorAll('.cell.pane')) {
+      for (const cell of board.querySelectorAll('.cell.image')) {
         cell.classList.toggle('selected', samePath(JSON.parse(cell.dataset.path || 'null'), path));
       }
       for (const div of board.querySelectorAll('.divider')) {
@@ -1172,7 +1172,7 @@
     ];
   }
 
-  // fitsSelectedCell says whether a widget fits the selected pane: 0 fits, 1
+  // fitsSelectedCell says whether a widget fits the selected cell: 0 fits, 1
   // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
   // Playground pick replaces its widget, so no widget is a misfit there.
   function fitsSelectedCell(widget) {
@@ -1186,7 +1186,7 @@
     return 0;
   }
 
-  function selectedPaneLabel() {
+  function selectedCellLabel() {
     const leaf = selectedLeafNode();
     if (!leaf) return '';
     const rect = leafPixelRect(state.selectedPath);
@@ -1675,7 +1675,7 @@
   }
 
   // dropTargetOnBoard names the leaf and the zone under the pointer: an edge
-  // splits the pane, the center replaces its widget.
+  // splits the cell, the center replaces its widget.
   function dropTargetOnBoard(e) {
     const pt = pointOnBoard(e);
     const leaf = leafAtPoint(pt);
@@ -1717,7 +1717,7 @@
     boardGrid().appendChild(marker);
   }
 
-  // showImageDropMarker highlights the whole pane or the target half.
+  // showImageDropMarker highlights the whole cell or the target half.
   function showImageDropMarker(drop) {
     const grid = document.getElementById('board-grid');
     if (!grid || !drop) return;
@@ -1736,7 +1736,7 @@
         : { x: rect.x, y: rect.y + h, w: rect.w, h: rect.h - h };
     }
     const marker = document.createElement('div');
-    marker.className = 'drop-marker pane-drop';
+    marker.className = 'drop-marker cell-drop';
     marker.style.left = ((rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
     marker.style.top = ((rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
     marker.style.width = (rect.w / Math.max(1, area.w) * 100) + '%';
@@ -1827,8 +1827,8 @@
     return null;
   }
 
-  // moveLeafToDrop moves an existing pane to an edge of another pane. The
-  // source pane leaves its split, collapsing a split with one child left.
+  // moveLeafToDrop moves an existing cell to an edge of another cell. The
+  // source cell leaves its split, collapsing a split with one child left.
   function moveLeafToDrop(sourcePath, drop) {
     if (!state.template || !drop || !sourcePath || sourcePath.length === 0) return false;
     if (drop.zone === 'center' || samePath(sourcePath, drop.path)) return false;
@@ -1861,8 +1861,8 @@
     return true;
   }
 
-  // startLeafDrag selects a pane and starts a pointer drag; dropping it on
-  // another pane's center swaps the widgets, and dropping it on an edge moves
+  // startLeafDrag selects a cell and starts a pointer drag; dropping it on
+  // another cell's center swaps the widgets, and dropping it on an edge moves
   // it into a new split (ADR 0261, 0262).
   function startLeafDrag(e, path) {
     if (e.button !== 0 || !state.template) return;
@@ -1888,7 +1888,7 @@
     d.target = drop && !samePath(drop.path, d.path) ? drop : null;
     const board = el('board');
     if (board) {
-      const source = board.querySelector('.cell.pane.selected');
+      const source = board.querySelector('.cell.image.selected');
       if (source) source.classList.add('dragging');
       if (d.target) showImageDropMarker(d.target);
       else clearDropMarker();
@@ -1904,7 +1904,7 @@
     clearDropMarker();
     const board = el('board');
     if (board) {
-      const node = board.querySelector('.cell.pane.dragging');
+      const node = board.querySelector('.cell.image.dragging');
       if (node) node.classList.remove('dragging');
     }
     if (!d || !d.moved || !d.target) return;
@@ -2252,7 +2252,7 @@
     }
 
     // An image page is a split tree below the display type's status bar
-    // (ADR 0261). Leaf panes are boxes; split boundaries are drag handles.
+    // (ADR 0261). Leaf cells are boxes; split boundaries are drag handles.
     const statusBarHeight = statusBarPixels();
     const geom = layoutGeometry();
     const area = geom.area;
@@ -2262,7 +2262,7 @@
     board.appendChild(grid);
     for (const leaf of geom.leaves) {
       const cell = document.createElement('div');
-      cell.className = 'cell pane' + (samePath(leaf.path, state.selectedPath) ? ' selected' : '');
+      cell.className = 'cell image' + (samePath(leaf.path, state.selectedPath) ? ' selected' : '');
       cell.dataset.path = JSON.stringify(leaf.path);
       cell.style.left = ((leaf.rect.x - area.x) / Math.max(1, area.w) * 100) + '%';
       cell.style.top = ((leaf.rect.y - area.y) / Math.max(1, area.h) * 100) + '%';
@@ -2321,7 +2321,7 @@
         grid.appendChild(div);
       }
     }
-    let note = state.width + ' × ' + state.height + ' px on ' + state.display + ' · ' + geom.leaves.length + ' panes';
+    let note = state.width + ' × ' + state.height + ' px on ' + state.display + ' · ' + geom.leaves.length + ' cells';
     if (statusBarPixels() > 0) {
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
@@ -2438,7 +2438,7 @@
     return !!state.template && !state.readOnly && !typedElsewhere(e) && !textSelected();
   }
 
-  // copyCell copies the selected text box or image pane with the fields of
+  // copyCell copies the selected text box or image cell with the fields of
   // its kind.
   function copyCell(e) {
     if (!shortcutAllowed(e)) return;
@@ -2476,7 +2476,7 @@
     return flow.out && flow.in ? { out: flow.out, in: flow.in } : null;
   }
 
-  // copiedImageCell validates an image pane from the clipboard and builds a
+  // copiedImageCell validates an image cell from the clipboard and builds a
   // fresh leaf, so no unknown field reaches the draft.
   function copiedImageCell(raw) {
     if (!plainObject(raw)) return null;
@@ -2524,7 +2524,7 @@
     return null;
   }
 
-  // pasteCell replaces the selected image pane, or places a copied text box in
+  // pasteCell replaces the selected image cell, or places a copied text box in
   // the first free area of a text page.
   function pasteCell(e) {
     if (!shortcutAllowed(e)) return;
@@ -2563,13 +2563,13 @@
         return;
       }
       if (!state.selectedPath) {
-        setStatus('select a pane to paste into', 'error');
+        setStatus('select a cell to paste into', 'error');
         e.preventDefault();
         return;
       }
       const target = nodeAt(state.selectedPath);
       if (!target || typeof target.widget !== 'string') {
-        setStatus('select a pane to paste into', 'error');
+        setStatus('select a cell to paste into', 'error');
         e.preventDefault();
         return;
       }
@@ -2719,7 +2719,7 @@
       p.className = 'empty';
       p.textContent = state.widgetsPage
         ? 'Pick a widget from the palette to change its arguments.'
-        : 'Select a pane to edit its widget arguments.';
+        : 'Select a cell to edit its widget arguments.';
       box.appendChild(p);
       updateUndoButtons();
       updateSave();
@@ -2730,7 +2730,7 @@
     } else {
       const p = document.createElement('p');
       p.className = 'empty';
-      p.textContent = 'Select a pane to edit its widget.';
+      p.textContent = 'Select a cell to edit its widget.';
       box.appendChild(p);
     }
     updateUndoButtons();
@@ -2745,7 +2745,7 @@
     return 'nested ' + (node.split === 'column' ? 'column' : 'row') + ' split';
   }
 
-  // renderLeafInspector edits the widget arguments of one pane.
+  // renderLeafInspector edits the widget arguments of one cell.
   function renderLeafInspector(box, leaf) {
     const rect = leafPixelRect(state.selectedPath);
     const where = document.createElement('p');
@@ -2854,7 +2854,7 @@
   }
 
   // renderLayoutCard edits the split tree around the selected node: split
-  // actions for a pane, orientation for a selected split, a layout tree for
+  // actions for a cell, orientation for a selected split, a layout tree for
   // navigation, and the sizing rows of the selected node.
   function renderLayoutCard() {
     const box = el('layout-card');
@@ -2886,7 +2886,7 @@
     if (!node) {
       const p = document.createElement('p');
       p.className = 'empty';
-      p.textContent = 'Select a pane or a split to change its layout.';
+      p.textContent = 'Select a cell or a split to change its layout.';
       box.appendChild(p);
       return;
     }
@@ -2903,7 +2903,7 @@
   // renderSplitFields edits the orientation and per-child sizing of one split.
   // Each child is fill (weight), size (base pixels) or aspect (width / height);
   // values validate like the file parser (ADR 0262). ownIndex limits the rows
-  // to one child, so a selected pane edits its own value in its Layout card.
+  // to one child, so a selected cell edits its own value in its Layout card.
   function renderSplitFields(box, split, path, ownIndex) {
     const list = document.createElement('div');
     list.className = 'weights';
@@ -3959,7 +3959,7 @@
   }
 
   // blankLeaf starts a new image page with the first widget the
-  // palette offers for an image display, in one pane that fills the page.
+  // palette offers for an image display, in one cell that fills the page.
   function blankLeaf() {
     const first = firstWidget('image');
     return { widget: first ? first.plugin + '/' + first.widget : 'paperboy/clock', args: {} };

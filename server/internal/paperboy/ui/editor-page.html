@@ -89,14 +89,14 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .board-panel .panel-head { margin-bottom: .45rem; }
 .board-panel .panel-head .muted { font-size: .78rem; }
 .action-sep { width: 1px; height: 1.25rem; background: var(--pb-hairline); margin: 0 .15rem; flex: none; }
-/* The board is the rendered page with the pane boxes and split lines on top
+/* The board is the rendered page with the cell boxes and split lines on top
    (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
 #board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; margin-inline: auto; touch-action: manipulation; }
 #board-grid { position: absolute; left: 0; right: 0; bottom: 0; }
-.cell.pane { position: absolute; cursor: grab; }
-.cell.pane .w { pointer-events: none; }
-.cell.pane .pos { pointer-events: none; }
-.cell.pane.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
+.cell.image { position: absolute; cursor: grab; }
+.cell.image .w { pointer-events: none; }
+.cell.image .pos { pointer-events: none; }
+.cell.image.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
 .divider.horizontal { height: 12px; transform: translateY(-50%); cursor: ns-resize; }
@@ -107,7 +107,7 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .divider.selected::before { background: var(--pb-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pb-accent) 28%, transparent); }
 .divider:focus-visible { outline: 2px solid var(--pb-accent); outline-offset: 2px; border-radius: 4px; }
 .split-selection { position: absolute; z-index: 3; box-sizing: border-box; border: 2px solid var(--pb-accent); border-radius: 2px; background: color-mix(in srgb, var(--pb-accent) 10%, transparent); pointer-events: none; }
-.drop-marker.pane-drop { position: absolute; z-index: 5; background: var(--pb-warn-wash); border: 2px dashed var(--pb-warn-border); box-sizing: border-box; pointer-events: none; }
+.drop-marker.cell-drop { position: absolute; z-index: 5; background: var(--pb-warn-wash); border: 2px dashed var(--pb-warn-border); box-sizing: border-box; pointer-events: none; }
 .drag-tip { position: fixed; z-index: 1000; pointer-events: none; background: var(--pb-accent); color: var(--pb-surface); border-radius: 4px; padding: .15rem .4rem; font-size: .78rem; box-shadow: var(--pb-shadow-float); }
 .history-actions { display: inline-flex; gap: .25rem; padding-left: .35rem; border-left: 1px solid var(--pb-hairline); }
 
@@ -279,7 +279,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       {{if not .TextPage}}<label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>{{end}}
       <div id="style-fields"{{if .TextPage}} hidden{{end}}>
         <h4>Lines</h4>
-        <label class="check"><input id="divider" type="checkbox"> Lines between panes</label>
+        <label class="check"><input id="divider" type="checkbox"> Lines between cells</label>
       </div>
       {{if .TextPage}}<label class="field"><span>overflow</span><select id="overflow"><option value="strip">strip</option><option value="wrap">wrap</option><option value="scroll">scroll</option></select></label>{{end}}
     </section>
@@ -315,7 +315,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
             {{range .Displays}}<a href="{{.URL}}" data-display="{{.Name}}"{{if .Selected}} class="active"{{end}}>{{.Name}}</a>{{end}}
           </div>
           <span class="action-sep" aria-hidden="true"></span>{{end}}
-          <button type="button" id="show-cells" class="icon-button" title="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-label="{{if .TextPage}}Show the cell boxes over the page{{else}}Show the pane boxes over the page{{end}}" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
+          <button type="button" id="show-cells" class="icon-button" title="Show the cell boxes over the page" aria-label="Show the cell boxes over the page" aria-pressed="true"><svg aria-hidden="true" focusable="false"><use href="#i-cells"/></svg></button>
           <span class="history-actions" id="history-actions">
             <button type="button" id="undo" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-undo"/></svg></button>
             <button type="button" id="redo" class="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg aria-hidden="true" focusable="false"><use href="#i-redo"/></svg></button>

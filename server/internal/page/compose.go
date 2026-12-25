@@ -395,7 +395,7 @@ func distribute(total int, weights []int) []int {
 	return out
 }
 
-// childRects divides a pane into the rectangles of a split's children. A child
+// childRects divides a cell into the rectangles of a split's children. A child
 // with size (base pixels, scaled by text_scale) or aspect (width / height) is
 // fixed; the remaining children share the rest by weight. Every boundary is
 // rounded from the parent rectangle, so nested splits accumulate no rounding

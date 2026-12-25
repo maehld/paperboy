@@ -2,7 +2,7 @@
 
 # Content
 
-A page is a split layout of panes on an image display and a character grid of boxes on a text display. An image page carries the status bar of its display type above or below its page (ADR 0168, 0195). Every pane shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when (ADR 0261).
+A page is a split layout of cells on an image display and a character grid of boxes on a text display. An image page carries the status bar of its display type above or below its page (ADR 0168, 0195). Every cell shows one widget from one plugin, and every text cell shows one value a plugin declares. A plan decides which page a device gets and when (ADR 0261).
 
 ## Pages
 
@@ -37,7 +37,7 @@ A `row` places its children side by side. A `column` places them top to bottom. 
 | `cells` | Text pages only: boxes with `at`, `span`, `text` or `value`, `label`, `unit`, `scale`, `flow`, `align` and `overflow` |
 | `overflow` | Text pages: default `strip`, `wrap` or `scroll` ([text pages](#text-pages)) |
 
-Parsing is strict: an unknown key or a second YAML document is an error. A split node has at least two children; a widget leaf carries no children. A text page has no overlapping boxes. A page has no size in points and a pane has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)).
+Parsing is strict: an unknown key or a second YAML document is an error. A split node has at least two children; a widget leaf carries no children. A text page has no overlapping boxes. A page has no size in points and a cell has no style block. The display type sets the layout ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [0261](../adr/0261-a-split-layout-for-image-pages.md), [0262](../adr/0262-n-ary-layouts-and-no-variants.md)).
 
 ### Typography
 
@@ -141,17 +141,17 @@ marker and notice lines.
 ## Image pages
 
 A page has a pixel size from its display type. `RenderImage` reserves the status
-bar, flattens the split tree into pane rectangles, and calls the widget host
+bar, flattens the split tree into cell rectangles, and calls the widget host
 once for the whole page ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 
-For each pane, in this order:
+For each cell, in this order:
 
-1. The widget's PNG arrives at exactly the pane size, or the pane carries a notice.
+1. The widget's PNG arrives at exactly the cell size, or the cell carries a notice.
 2. Paperboy quantizes the PNG to the gray levels of the display type (2, 4 or 16) with the nearest level, without dithering. A plugin that needs dithering does it itself.
 3. The image is pasted one to one. There is no scaling at this point: a widget that returns the wrong size gets a hatched notice with the reason.
 4. A result that is older than its `max_age` turns the status bar into `Veraltet` (*Outdated*). A text display keeps its `!`.
 
-The status bar is one widget result and follows the same steps in its rectangle. The internal bar itself never goes stale. A split boundary draws a rule when the page sets `style.divider: true`. A leaf widget gets its pane rectangle in pixels.
+The status bar is one widget result and follows the same steps in its rectangle. The internal bar itself never goes stale. A split boundary draws a rule when the page sets `style.divider: true`. A leaf widget gets its cell rectangle in pixels.
 
 The built-in plugin draws text, lines and fills, so a page that is only text needs no image file. A page that shows its own device is cached per device; a page that only names other devices stays shared (ADR 0115).
 
@@ -278,7 +278,7 @@ The built-in plugin `paperboy` needs no data and is never cached ([ADR 0049](../
 
 | Widget | Draws |
 |---|---|
-| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; a tall 2 × 2 pane puts the value below the icon, a wide pane beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
+| `battery` | The battery of one device as a Shopicons icon with percentage or voltage; without `device` it shows the device that renders the page; a tall 2 × 2 cell puts the value below the icon, a wide cell beside it ([ADR 0121](../adr/0121-segmented-battery-gauge.md)). The icon turns 90 degrees, shows one of five levels and takes its size from the cell height. While the device charges below 100 %, the charge icon replaces the level; at 100 % the full icon returns. A missing reading draws no icon ([ADR 0219](../adr/0219-the-battery-icon-is-a-shopicons-pictogram.md)) |
 | `device-status` | One row per device with battery, estimated runtime and the time since the last contact; `devices` selects ids, otherwise it shows the device that renders the page; the stalest row comes first |
 | `reading` | One measured value of a device, `temperature` or `humidity`, with its unit and an optional label; without `device` it shows the device that renders the page; the caption names the age once the value is older than an hour ([ADR 0134](../adr/0134-readings-from-the-device.md), [0163](../adr/0163-the-readings-in-the-device-status-and-a-reading-widget.md)) |
 | `text` | Free text, on text displays an overlong line untrimmed when the cell scrolls |

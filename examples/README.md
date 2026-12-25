@@ -4,7 +4,7 @@ The pages under `pages/` are split layouts of widgets from the shipped plugins
 ([ADR 0049](../docs/adr/0049-plugin-widgets.md), [ADR 0261](../docs/adr/0261-a-split-layout-for-image-pages.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
 `myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `flight`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
 files you need into the `config/pages/` directory of your instance and adapt the
-panes, weights and the arguments. A text page's value cells read the same
+cells, weights and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
 date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 
@@ -102,7 +102,7 @@ every widget in the size of its cell. There are no variants: text pages have
 their own files and names, and the LCD uses its own plan `standard-text`. A
 text page carries boxes of values or literal text, and every box must fit the
 character grid of the display. A layout child with `size` or `aspect` keeps a
-fixed length or shape; the filling pane takes the rest.
+fixed length or shape; the filling cell takes the rest.
 
 The image display types under `displays/` carry a status bar with the page
 title, the room temperature, the battery and the clock (ADR 0168). A page

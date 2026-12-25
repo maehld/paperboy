@@ -1,9 +1,9 @@
 // Package page parses page templates and composes them from widgets
 // (ADR 0049, 0260) and plugin values (ADR 0111).
 //
-// An image page is a split tree of panes. Every leaf shows one widget of a
+// An image page is a split tree of cells. Every leaf shows one widget of a
 // plugin, e.g. "calendar/agenda". The splits divide the pixels; Paperboy asks
-// the plugins for every widget in exactly the size of its pane and pastes the
+// the plugins for every widget in exactly the size of its cell and pastes the
 // results; it never scales them.
 //
 // A text page is a layout of boxes of values on the character grid of a text
@@ -62,7 +62,7 @@ type Template struct {
 	// may override it (ADR 0118).
 	Overflow string `yaml:"overflow" json:"overflow,omitempty"`
 	// Layout is the split tree of an image page (ADR 0261). A leaf names one
-	// widget; a split divides a pane into two parts.
+	// widget; a split divides a cell into two parts.
 	Layout *LayoutNode `yaml:"layout,omitempty" json:"layout,omitempty"`
 	// Cells are boxes of a text page in character columns and rows
 	// (ADR 0111, 0117).
