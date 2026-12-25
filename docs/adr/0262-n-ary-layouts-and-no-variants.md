@@ -45,10 +45,10 @@ aspect while the remaining widgets fill the rest.
    one kind and one layout. The `variants` key is rejected with a hint. Plans
    and devices stay display-type agnostic; text and image pages are separate
    pages with separate names. The page editor board title line has a display type
-   switch that previews the same draft on any type of the page's kind without saving
-   or reloading. `?display=` follows the preview for a reload or a shared link.
-   The Playground uses the same switch and previews the widget on the full
-   display canvas; width and height fields shrink the preview.
+   switch. It previews the same draft on any type of the page's kind without
+   saving or reloading. `?display=` follows the preview for a reload or a
+   shared link. The Playground uses the same switch and previews the widget on
+   the full display canvas; width and height fields shrink the preview.
 6. **Format 6 migration is simple.** Every old image page and its variants put
    their widgets in reading order into one row. Empty grid cells disappear.
    Each old variant file becomes a standalone page named `<page>-<label>` with
