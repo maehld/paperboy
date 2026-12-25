@@ -143,5 +143,7 @@ func (s *Server) handleCopyPage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, writeStatus(err), "%v", err)
 		return
 	}
+	s.invalidatePagePreviews(cfg, body.Name)
+	s.schedulePagePreviews(cfg, body.Name)
 	writeJSON(w, http.StatusOK, renameAnswer(cfg, body.Name, copies))
 }

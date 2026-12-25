@@ -15,6 +15,8 @@
 .lists a:hover { background: var(--pb-surface-hover); border-color: var(--pb-hairline-strong); }
 .lists .count { margin-left: auto; font-family: var(--pb-font-mono); color: var(--pb-ink-muted); }
 .lists .label { font-weight: 600; }
+.lists a .rail-icon { width: 16px; height: 16px; flex: none; color: var(--pb-ink-muted); }
+.lists a:hover .rail-icon { color: var(--pb-ink); }
 .update { margin: .7rem 0 0; padding: .5rem .6rem; background: var(--pb-accent-bg); border-left: 3px solid var(--pb-accent); font-size: .9rem; }
 </style>
 </head>
@@ -42,7 +44,7 @@
 <h2 class="section">Everything else</h2>
 <div class="lists">
   {{range .Content}}
-  <a href="{{.URL}}"><span class="label">{{.Label}}</span><span class="count">{{.Count}}</span></a>
+  <a href="{{.URL}}"><svg class="rail-icon" aria-hidden="true" focusable="false"><use href="#i-{{.Icon}}"/></svg><span class="label">{{.Label}}</span><span class="count">{{.Count}}</span></a>
   {{end}}
 </div>
 {{end}}

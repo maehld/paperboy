@@ -195,6 +195,7 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 		Language:       strings.TrimSpace(r.PostFormValue("language")),
 		Timezone:       strings.TrimSpace(r.PostFormValue("timezone")),
 		Refresh:        strings.TrimSpace(r.PostFormValue("refresh")),
+		PreviewMaxAge:  strings.TrimSpace(r.PostFormValue("preview_max_age")),
 		FirmwareUpdate: strings.TrimSpace(r.PostFormValue("firmware_update")),
 		UI:             uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
 	}

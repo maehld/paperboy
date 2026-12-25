@@ -11,7 +11,8 @@ One term per thing. If a document needs a second word for the same thing, the wo
 | **config directory** | `config/` inside the instance: the manifest, pages, plans, devices, display types and plugin configs; hand-editable and part of the backup | instance, data |
 | **state directory** | `state/` inside the instance: device and plugin state, history and migration snapshots; written by Paperboy and part of the backup | data, runtime |
 | **installation directory** | `bin/` inside the instance: plugin programs and firmware images; recreatable from a release or a build | programs, plugins |
-| **cache directory** | `cache/` inside the instance: release lists, archives, saved expose previews and download staging; never part of a backup | downloads, state |
+| **cache directory** | `cache/` inside the instance: release lists, archives, saved page previews and download staging; never part of a backup | downloads, state |
+| **saved preview** | The persisted render of one page for a display type under `cache/previews/`: a PNG for an image page or text lines for a text page; used by the expose view, the pages list, the Next page dialog and the plan preview ([ADR 0230](adr/0230-cache-expose-previews-on-disk.md), [0266](adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)) | expose preview, thumbnail, cache preview |
 | **history** | `state/history/<kind>/<label>/`: the versions Paperboy wrote, with time, source, path and hash; the manifest keeps its versions in `state/history/config/` itself | backups, editor backups, undo |
 | **restore** | writes one history version back to `config/` under the write rules of the editors; the replaced content becomes a new version | undo, history |
 | **config editor** | `/ui/config` and `/ui/config/plugins/<name>`: the forms that write the manifest and one plugin file | manifest editor, settings page |

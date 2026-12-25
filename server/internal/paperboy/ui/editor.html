@@ -35,6 +35,19 @@ dialog .hint { margin: .2rem 0 0; }
 dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
 .hint { margin: .6rem 0 0; font-size: .85rem; color: var(--pb-ink-muted); }
 .empty { margin: 0; padding: 2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); }
+.view-switch { display: flex; justify-content: flex-end; gap: .3rem; margin-bottom: .5rem; }
+.view-switch a { font-size: var(--pb-text-xs); text-decoration: none; color: var(--pb-ink-muted); padding: .15rem .5rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); }
+.view-switch a.active { color: var(--pb-accent); border-color: var(--pb-accent); background: var(--pb-accent-bg); }
+.page-cards { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); }
+.page-card { display: flex; flex-direction: column; gap: .3rem; padding: .4rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); background: var(--pb-surface); color: var(--pb-ink); text-decoration: none; min-width: 0; }
+a.page-card:hover { background: var(--pb-surface-hover); border-color: var(--pb-hairline-strong); }
+.page-thumb { display: block; width: 100%; height: 4.5rem; object-fit: contain; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); image-rendering: pixelated; }
+.page-thumb.empty { display: flex; align-items: center; justify-content: center; color: var(--pb-ink-faint); font-size: var(--pb-text-xs); }
+.page-lcd { margin: 0; padding: .25rem .35rem; height: 4.5rem; overflow: hidden; background: var(--pb-lcd-panel); color: var(--pb-lcd-pixel); font: .55rem/1.15 ui-monospace, Consolas, monospace; white-space: pre; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); }
+.page-card .page-name { font-size: .8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-card .page-meta, .page-card .page-title { font-size: .7rem; color: var(--pb-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-card .page-title { color: var(--pb-ink); }
+.page-card-wrap .error, .page-card-wrap .hint { margin: .25rem 0 0; font-size: .7rem; }
 </style>
 </head>
 <body>
@@ -43,6 +56,28 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
 <section class="card">
   {{if not .Kinds}}<p class="empty">No display types configured.</p>{{end}}
   {{if .Groups}}
+  <div class="view-switch">
+    <a href="/ui/pages?view=cards" data-page-view="cards"{{if .Cards}} class="active" aria-current="true"{{end}}>Cards</a>
+    <a href="/ui/pages?view=list" data-page-view="list"{{if not .Cards}} class="active" aria-current="true"{{end}}>List</a>
+  </div>
+  {{if .Cards}}
+  <div class="page-cards" id="page-cards">
+    {{range .Groups}}
+    <article class="page-card-wrap">
+      {{if .PageURL}}<a class="page-card" href="{{.PageURL}}">{{else}}<div class="page-card">{{end}}
+        {{if .PreviewURL}}<img class="page-thumb" src="{{.PreviewURL}}" alt="" loading="lazy">{{else if .TextPage}}{{if .Text}}<pre class="page-lcd">{{range $i, $l := .Text}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>{{else}}<span class="page-thumb empty">No preview yet</span>{{end}}{{else}}<span class="page-thumb empty">No preview</span>{{end}}
+        <span class="page-name">{{.Name}}</span>
+        <span class="page-meta">Kind {{.Kind}}</span>
+        {{if .Layout}}<span class="page-meta">{{.Layout}}</span>{{end}}
+        <span class="page-title">{{.Title}}</span>
+      {{if .PageURL}}</a>{{else}}</div>{{end}}
+      {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
+      {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    </article>
+    {{end}}
+  </div>
+  {{else}}
   <table id="page-table" class="cards">
     <thead><tr><th>Page</th><th>Kind</th><th>Layout / rows</th><th>Title</th></tr></thead>
     <tbody>
@@ -58,6 +93,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       {{end}}
     </tbody>
   </table>
+  {{end}}
   {{else}}
   <p class="empty">No pages yet.</p>
   {{end}}
@@ -310,6 +346,26 @@ for (const b of document.querySelectorAll('button[data-forget]')) {
     alert('Forget failed: ' + msg);
     b.disabled = false;
   });
+}
+// The pages tab remembers whether cards or the table were open; a link
+// without ?view= reopens the remembered view (ADR 0266).
+{
+  const links = document.querySelectorAll('a[data-page-view]');
+  for (const a of links) {
+    a.addEventListener('click', () => {
+      try { localStorage.setItem('pb-page-view', a.dataset.pageView); } catch (e) { /* private mode */ }
+    });
+  }
+  if (document.getElementById('page-cards') || document.getElementById('page-table')) {
+    const q = new URLSearchParams(location.search);
+    let stored = '';
+    try { stored = localStorage.getItem('pb-page-view') || ''; } catch (e) { /* private mode */ }
+    if (!q.has('view') && stored === 'list') {
+      location.replace('/ui/pages?view=list');
+    } else if (q.has('view')) {
+      try { localStorage.setItem('pb-page-view', q.get('view') === 'list' ? 'list' : 'cards'); } catch (e) { /* private mode */ }
+    }
+  }
 }
 </script>
 {{template "chrome-end"}}</body>

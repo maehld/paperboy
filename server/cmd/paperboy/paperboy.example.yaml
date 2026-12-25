@@ -12,6 +12,8 @@ format: 6               # required; 5 is the current layout (ADR 0208)
 
 defaults:
   refresh: 5m
+# Optional: how long a saved page preview stays fresh (ADR 0266).
+# preview_max_age: 24h    # default 24h, at least 1m
 
 # Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-esphome-v<version>.bin
 # or <hardware>-idf-v<version>.bin; the highest version is offered in the sync.

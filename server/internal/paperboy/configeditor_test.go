@@ -702,3 +702,37 @@ func TestCompactDuration(t *testing.T) {
 		}
 	}
 }
+
+// TestManifestPreviewMaxAge reads and saves preview_max_age, whose default is
+// 24h (ADR 0266).
+func TestManifestPreviewMaxAge(t *testing.T) {
+	s := configEditorServer(t, baseManifest+"preview_max_age: 6h\n", nil)
+	if got := time.Duration(s.config().PreviewMaxAge); got != 6*time.Hour {
+		t.Fatalf("preview_max_age: %s", got)
+	}
+	var state manifestState
+	if rec := request(t, s, http.MethodGet, "/api/config", nil, &state); rec.Code != http.StatusOK || state.Form == nil || state.Form.PreviewMaxAge != "6h" {
+		t.Fatalf("manifest state: %d %+v", rec.Code, state)
+	}
+	form := manifestSaveForm(state.Form)
+	form.PreviewMaxAge = "12h"
+	if rec := request(t, s, http.MethodPut, "/api/config", manifestSave{Hash: state.Hash, Form: form}, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	if got := time.Duration(s.config().PreviewMaxAge); got != 12*time.Hour {
+		t.Fatalf("saved preview_max_age: %s", got)
+	}
+	if data := mustReadFile(t, s.config().ManifestPath()); !strings.Contains(data, "preview_max_age: 12h") {
+		t.Fatalf("manifest: %s", data)
+	}
+	request(t, s, http.MethodGet, "/api/config", nil, &state)
+	form = manifestSaveForm(state.Form)
+	form.PreviewMaxAge = "30s"
+	if rec := request(t, s, http.MethodPut, "/api/config", manifestSave{Hash: state.Hash, Form: form}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("short preview_max_age: %d %s", rec.Code, rec.Body)
+	}
+	form.PreviewMaxAge = "0s"
+	if rec := request(t, s, http.MethodPut, "/api/config", manifestSave{Hash: state.Hash, Form: form}, nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("zero preview_max_age: %d %s", rec.Code, rec.Body)
+	}
+}

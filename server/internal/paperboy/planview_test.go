@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 // touching the device state.
 func TestPlanViewShowsPagesAndInterval(t *testing.T) {
 	s, _ := planServer(t, testPlan)
+	s.warmExposePreviews(context.Background())
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
 	s.mu.Lock()
@@ -27,7 +29,7 @@ func TestPlanViewShowsPagesAndInterval(t *testing.T) {
 	for _, want := range []string{
 		"refresh <strong>every 5 min</strong>",
 		"next change Wed 19:00 → every 30 min",
-		"/api/preview/small/eins?at=2026-10-21T08%3A00&amp;device=test",
+		`src="/ui/previews/small/eins"`,
 		"alarm",
 		"never",
 		"not in the rotation",
@@ -137,18 +139,19 @@ func TestPlanViewSkippedAndBrokenPages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.config().Pages, "kaputt.yaml"), []byte("kind: image\nlayout: {widget: paperboy/text, nope: 1}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	s.warmExposePreviews(context.Background())
 	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
 	for _, want := range []string{
 		"Skipped: no page for this display type",
 		`<p class="error">`,
 		"kaputt.yaml",
-		"/api/preview/small/eins",
+		`src="/ui/previews/small/eins"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("plan view misses %q: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "/api/preview/small/kaputt") || strings.Contains(body, "/api/preview/small/fehlt") {
+	if strings.Contains(body, "/ui/previews/small/kaputt") || strings.Contains(body, "/ui/previews/small/fehlt") {
 		t.Fatalf("skipped or broken pages must not be previewed: %s", body)
 	}
 }

@@ -242,7 +242,7 @@ func TestEditorRenameButtons(t *testing.T) {
 	writeDeviceFile(t, s.config().Dir, "test", "display_type: small\nmac: \"aa:bb:cc:dd:ee:01\"\nplan: tour\n")
 
 	for _, tc := range []struct{ path, link string }{
-		{"/ui/pages", "/ui/pages/solar?display=small"},
+		{"/ui/pages?view=list", "/ui/pages/solar?display=small"},
 		{"/ui/plans", "/ui/plans/tour"},
 		{"/ui/devices", "/ui/devices/test"},
 		{"/ui/display-types", "/ui/display-types/small"},

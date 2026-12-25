@@ -35,14 +35,14 @@ Background loops keep the service warm:
 - A stamp of name, size and modification time reloads when a file under `config/displays/`, `config/devices/` or `config/plugins/` changes.
 - The widget host evicts idle entries and refreshes warm pages before they expire ([ADR 0049](../adr/0049-plugin-widgets.md), [0224](../adr/0225-per-page-demand-and-warm-pages.md)).
 - The warm pass starts shortly before a contact and seeds the plugin cache for the pages the next sync can select ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)).
-- At startup, one background pass loads saved expose previews and renders each visible image plan page once ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md)).
+- At startup, one background pass loads saved page previews and renders only missing, changed, invalid or expired targets ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md), [0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - Each release train checks at startup and then once per its own interval ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
 
 Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices. Every change to one device state, including a queued page or a manual alert, holds that device's state lock from the snapshot through the write.
 
 Paperboy replaces every file below `state/` through a unique temporary file and a rename. The writer syncs the temporary file before the rename and the directory after it. A power loss leaves the old file or the new one, never empty or truncated. Two editors, a repeated sync or a plugin that saves at the same time therefore leave a complete file, never a mix.
 
-Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. A reused render refreshes its timestamp, so a page in use does not age out. The notice pages hold at most 500 entries and drop the least recently used. The saved expose previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
+Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. A reused render refreshes its timestamp, so a page in use does not age out. The notice pages hold at most 500 entries and drop the least recently used. The saved image previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. Text preview lines are read from their files and have no memory entry. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
 
 ## Data flow
 
@@ -52,7 +52,7 @@ Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-c
 4. The page composes its cells. All widgets of an image page or all values of a text page go to the plugin host in one request per plugin. The render therefore costs one round trip per plugin, not one per cell.
 5. The plugin host answers from its cache. A missing or expired entry is drawn or answered by the plugin process.
 6. Paperboy quantizes every widget image to the gray levels of the display type, pastes it one to one into the page and hashes the pixels. A text page formats its values and lays them into its boxes (ADR 0118).
-7. The finished page is kept in memory as PNG and as its hash. A device downloads it from `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). A shared image render also updates its saved expose preview ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md)).
+7. The finished page is kept in memory as PNG and as its hash. A device downloads it from `/pages/{display type}/{page}/{hash}.png`, or as QOI with `?format=qoi` for the firmware ([ADR 0072](../adr/0072-pages-as-qoi.md)). A shared image render also updates its saved page preview ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md), [0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 8. The device paints the page, reports its battery and goes back to sleep, or stays awake for further input.
 9. A page that cannot be composed becomes a notice page (`/hints/{hash}.png`), never an error.
 
@@ -78,7 +78,8 @@ state/history/config/<version>              the manifest versions, without a lab
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
 state/migrations/v4-<stamp>/               snapshot of a format 4 migration
 state/migrations/v5-<stamp>/               snapshot of a format 5 migration
-cache/previews/<display type>/<page>.png      saved previews for the expose view (ADR 0230)
+cache/previews/<display type>/<page>.png      saved page previews for image pages (ADR 0230, 0266)
+cache/previews/<display type>/<page>.json     saved text preview lines for text pages (ADR 0266)
 cache/releases/<train>/cache.json          release lists per release train (ADR 0090)
 cache/tmp/                                 download staging, emptied at startup
 ```
@@ -105,6 +106,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 | `language`, `timezone` | Language and zone for every page, plan and plugin ([ADR 0033](../adr/0033-global-language-and-timezone.md)) |
 | `download` | `source`, `token`, `interval`, `plugin_interval`, `firmware_interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md), [0190](../adr/0190-check-the-release-trains-separately.md)) |
 | `defaults` | `refresh` |
+| `preview_max_age` | Freshness limit of a saved page preview; default 24h, at least 1m ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)) |
 | `firmware` | `update`; a pin belongs to the device file ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
 | `ui` | `password` and `hosts` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md), [0136](../adr/0136-harden-the-operator-ui.md)) |
 
@@ -123,6 +125,7 @@ A save through the config editor is a file change like a hand edit. The watcher 
 - A broken file keeps the last valid configuration and logs the error. The service never stops because of a typo.
 - A start with a broken file serves an empty configuration until the file loads.
 - The background loop hands the plugin files to the widget host every two seconds. A changed specification restarts the plugin, and a removed one drops its cached results.
+- A reload refreshes saved page previews whose page or display type file changed ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - A named plan that is missing no longer aborts the start.
 - A device whose display type is not configured still loads, but carries a `Problem`. Its sync and text poll answer 503 with the reason ([ADR 0079](../adr/0079-rename-config-items.md)).
 

@@ -104,11 +104,12 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	c := &Config{
-		Layout:   l,
-		Language: f.Language,
-		Timezone: tz,
-		Refresh:  f.Defaults.Refresh,
-		Firmware: FirmwareConfig{Update: f.Firmware.Update},
+		Layout:        l,
+		Language:      f.Language,
+		Timezone:      tz,
+		Refresh:       f.Defaults.Refresh,
+		PreviewMaxAge: f.PreviewMaxAge,
+		Firmware:      FirmwareConfig{Update: f.Firmware.Update},
 	}
 	c.DeprecatedFirmwareVersion = strings.TrimSpace(f.Firmware.Version)
 	c.Profiles, err = loadDisplays(c.DisplaysDir)
@@ -251,6 +252,12 @@ func (c *Config) validateManifest() error {
 	}
 	if time.Duration(c.Refresh) < minRefresh {
 		return fmt.Errorf("defaults: refresh must be at least 1m")
+	}
+	if c.PreviewMaxAge == 0 {
+		c.PreviewMaxAge = Duration(defaultPreviewMaxAge)
+	}
+	if time.Duration(c.PreviewMaxAge) < minPreviewMaxAge {
+		return fmt.Errorf("preview_max_age %s: expected at least %s", time.Duration(c.PreviewMaxAge), minPreviewMaxAge)
 	}
 	switch c.Firmware.Update {
 	case "":

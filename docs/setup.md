@@ -24,7 +24,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
     history/         versions Paperboy wrote: <kind>/<label>/ with content and metadata (ADR 0183)
     migrations/      snapshot of a v3, format 4 or format 5 migration
   cache/             never back it up
-    previews/        saved full-page renders for the expose view, one PNG per display type and page (ADR 0230)
+    previews/        saved page previews: one PNG per display type and image page, one JSON of lines per text page (ADR 0230, 0266)
     releases/        cache per train: plugins/ and firmware/ with cache.json and one archive each, paperboy/ with cache.json only (ADR 0060, 0090, 0101)
     tmp/             download staging, emptied at startup
 ```
@@ -43,6 +43,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
 format: 6               # required; 6 is the current layout
 language: de            # de or en; default: system language
 timezone: Europe/Berlin # IANA zone; default: system timezone
+preview_max_age: 24h    # optional: freshness limit of saved page previews; default 24h (ADR 0266)
 defaults:
   refresh: 5m          # regular interval; a plan refresh window may override it (ADR 0129 aligns the sleep)
 firmware:
@@ -75,6 +76,7 @@ config:              # sent to the plugin once after its start
 
 - The file name is the plugin name ([ADR 0049](adr/0049-plugin-widgets.md)). An empty file or one with comments only loads the plugin with its default config, like an empty `plugins:` entry did in v3. `config` is the plugin's own section. String values expand `${VAR}` from the environment of Paperboy: an unset variable rejects the configuration, `$$` is a literal `$`, so secrets stay out of the file. The plugin checks its keys and rejects unknown ones. A rejected configuration appears as a notice in the cells of that plugin and in the log. The name `paperboy` is reserved for the built-in plugin.
 - Battery thresholds are no longer configurable. The warning and the firmware update gate are code profiles per hardware type ([ADR 0183](adr/0183-a-role-based-instance-layout-and-the-v3-migration.md)).
+- `preview_max_age` is how long a saved page preview stays fresh. A page or display type change invalidates it sooner. The default is 24h and the minimum is 1m ([ADR 0266](adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - `language` (`de` or `en`) selects the language of the built-in image texts, the number format and the language plugins draw in. Without it, Paperboy uses the system language (Windows UI language, otherwise `LANG`/`LC_ALL`/`LC_MESSAGES`) and falls back to English. `timezone` (IANA name) applies to plans and built-in dates; without it, Paperboy uses the system timezone.
 - `-instance` names the instance directory (default `.`). `-config` stays as a deprecated alias for one release. Paperboy reads `<dir>/config/paperboy.yaml` and finds all other directories there. Paperboy rejects a file argument with an explanation and does not read a `.json` configuration.
 - Paperboy reloads the configuration on change without a restart ([ADR 0047](adr/0047-config-reload.md)). Handlers pick up a modified manifest, a changed file under `config/displays/`, `config/devices/` or `config/plugins/` on the next request. Plugins whose section changed are restarted, and their cached widgets are dropped. A broken file keeps the last valid configuration. If the manifest is not usable at startup in an existing instance directory, the server still starts in degraded mode. It serves no display types and no devices, and applies the file as soon as it loads, also when its mod time did not change. A wrong `-instance` stays fatal. During a degraded start the `ui` section keeps its password and host list; if it cannot be read, only loopback clients reach the UI ([ADR 0253](adr/0253-the-degraded-start-keeps-ui-authentication.md)).

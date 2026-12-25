@@ -36,6 +36,9 @@ func parseManifestDocument(data []byte, dir string) (*fileConfig, *time.Location
 	if f.Format > FormatVersion {
 		return nil, nil, fmt.Errorf("%w: instance format %d needs a newer Paperboy; this server is too old and knows format %d", ErrLayout, f.Format, FormatVersion)
 	}
+	if hasKey(data, "preview_max_age") && f.PreviewMaxAge == 0 {
+		return nil, nil, fmt.Errorf("preview_max_age %s: expected at least %s", time.Duration(f.PreviewMaxAge), minPreviewMaxAge)
+	}
 	tz := time.Local
 	if f.Timezone != "" {
 		loc, err := time.LoadLocation(f.Timezone)
@@ -84,11 +87,12 @@ func checkManifestDocument(data []byte, dir string) error {
 		return err
 	}
 	c := &Config{
-		Language: f.Language,
-		Timezone: tz,
-		Refresh:  f.Defaults.Refresh,
-		Firmware: FirmwareConfig{Update: f.Firmware.Update},
-		UI:       UIConfig{Hosts: append([]string(nil), f.UI.Hosts...)},
+		Language:      f.Language,
+		Timezone:      tz,
+		Refresh:       f.Defaults.Refresh,
+		PreviewMaxAge: f.PreviewMaxAge,
+		Firmware:      FirmwareConfig{Update: f.Firmware.Update},
+		UI:            UIConfig{Hosts: append([]string(nil), f.UI.Hosts...)},
 	}
 	switch {
 	case f.Download != nil:

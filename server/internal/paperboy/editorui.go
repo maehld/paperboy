@@ -43,13 +43,16 @@ var editorJS []byte
 
 // editorPageGroup is one page in the overview.
 type editorPageGroup struct {
-	Name    string
-	Title   string
-	Kind    string
-	Layout  string
-	Error   string // the file does not parse
-	Note    string // the row cannot be opened
-	PageURL string // the page file in the editor; empty when it cannot be opened
+	Name       string
+	Title      string
+	Kind       string
+	Layout     string
+	Error      string   // the file does not parse
+	Note       string   // the row cannot be opened
+	PageURL    string   // the page file in the editor; empty when it cannot be opened
+	PreviewURL string   // saved base preview for an image page (ADR 0266)
+	TextPage   bool     // the base display type is a text display
+	Text       []string // saved preview lines of a text page
 }
 
 type editorListPage struct {
@@ -59,6 +62,9 @@ type editorListPage struct {
 	Breadcrumb []crumb   // the path to this page
 	FileHint   string    // the count in the title line
 	Groups     []editorPageGroup
+	Cards      bool               // the pages tab shows cards instead of the table
+	ToggleURL  string             // switch to the other pages view
+	ToggleText string             // label of the other pages view
 	Kinds      []uiOption         // kinds of the new-page form
 	Grids      []uiOption         // character grids of a text page, by display type
 	Plans      []editorPlanRow    // the plan files next to the pages (ADR 0069)
@@ -366,6 +372,33 @@ func editorVersion(cfg *Config) (version, goVersion string) {
 	return versionText(build, loc), build.Go
 }
 
+// fillPagePreviews adds the saved base preview of every page to its group. The
+// base display type is the first one that fits, like the page editor opens it
+// (ADR 0266). A missing or stale preview queues a background render.
+func (s *Server) fillPagePreviews(cfg *Config, groups []editorPageGroup, files []editorPageFile) {
+	byName := make(map[string]editorPageFile, len(files))
+	for _, f := range files {
+		byName[f.Name] = f
+	}
+	for i := range groups {
+		f := byName[groups[i].Name]
+		if f.Error != "" {
+			continue
+		}
+		display, _ := filePreview(f, cfg.Profiles)
+		if display == "" {
+			continue
+		}
+		p := cfg.Profiles[display]
+		if p.text() {
+			groups[i].TextPage = true
+			groups[i].Text = s.savedTextPagePreview(cfg, display, f.Name)
+			continue
+		}
+		groups[i].PreviewURL = s.savedImagePreviewURL(cfg, display, f.Name)
+	}
+}
+
 // handleEditor lists the page files by page name, the plans and the device
 // files, one object type per sub-tab; the pages
 // tab offers a new page (ADR 0068).
@@ -388,8 +421,11 @@ func (s *Server) handleEditor(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("plan list for the page overview failed", "error", err)
 	}
+	groups := groupPageFiles(files, cfg.Profiles)
+	s.fillPagePreviews(cfg, groups, files)
+	cards := q.Get("view") != "list"
 	v := editorListPage{Version: version, GoVersion: goVersion, Tab: tab,
-		Groups: groupPageFiles(files, cfg.Profiles)}
+		Groups: groups, Cards: cards}
 	// A list names itself in the breadcrumb, so the top bar says where the
 	// operator is and every page starts its content at the same height
 	// (ADR 0152).

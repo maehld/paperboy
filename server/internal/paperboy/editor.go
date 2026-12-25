@@ -377,6 +377,8 @@ func (s *Server) handleSavePage(w http.ResponseWriter, r *http.Request) {
 	if !s.saveEditedFile(w, cfg, current, "pages", name, data, "page") {
 		return
 	}
+	s.invalidatePagePreviews(cfg, name)
+	s.schedulePagePreviews(cfg, name)
 	out := editorPage{Name: name, Path: relativePath(cfg, path), Hash: fileHash(data), YAML: string(data)}
 	t, err := page.Parse(bytes.NewReader(data))
 	if err != nil { // never expected: Encode wrote what Parse reads
@@ -847,6 +849,8 @@ func (s *Server) handleSaveDisplay(w http.ResponseWriter, r *http.Request) {
 	if !s.saveEditedFile(w, cfg, current, "displays", name, data, "display type") {
 		return
 	}
+	s.invalidateProfilePreviews(name)
+	s.scheduleProfilePreviews(s.config(), name)
 	writeJSON(w, http.StatusOK, editorDisplayType{Name: name, Path: relativePath(cfg, path), Hash: fileHash(data),
 		YAML: string(data), Display: &written})
 }
@@ -860,7 +864,9 @@ func (s *Server) handleDeletePage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	s.deleteFile(w, cfg, "pages", name, path, r.URL.Query().Get("hash"), "page")
+	if s.deleteFile(w, cfg, "pages", name, path, r.URL.Query().Get("hash"), "page") {
+		s.invalidatePagePreviews(cfg, name)
+	}
 }
 
 // handleDeletePlan removes one plan file.
@@ -898,7 +904,9 @@ func (s *Server) handleDeleteDisplay(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "%v", err)
 		return
 	}
-	s.deleteFile(w, cfg, "displays", name, path, r.URL.Query().Get("hash"), "display type")
+	if s.deleteFile(w, cfg, "displays", name, path, r.URL.Query().Get("hash"), "display type") {
+		s.invalidateProfilePreviews(name)
+	}
 }
 
 // deleteEditedFile removes one file an editor read, after a copy under
@@ -929,13 +937,14 @@ func (s *Server) deleteEditedFile(cfg *Config, kind, label, path, hash, noun str
 
 // deleteFile answers a delete: the removed path as JSON, or the status and the
 // reason why nothing was removed.
-func (s *Server) deleteFile(w http.ResponseWriter, cfg *Config, kind, label, path, hash, noun string) {
+func (s *Server) deleteFile(w http.ResponseWriter, cfg *Config, kind, label, path, hash, noun string) bool {
 	status, err := s.deleteEditedFile(cfg, kind, label, path, hash, noun)
 	if err != nil {
 		writeAPIError(w, status, "%v", err)
-		return
+		return false
 	}
 	writeJSON(w, http.StatusOK, deletedAnswer{Deleted: relativePath(cfg, path)})
+	return true
 }
 
 // handleDisplayStatusBarPreview renders the status bar of a display type as
