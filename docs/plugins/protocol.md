@@ -160,7 +160,7 @@ and the page editor.
   `kind` is `value` (default) or `list`; protocol 7 answers only single values. A value is data, not text: the plugin never pads or formats it.
   `args` uses the same [argument schema](#arguments) as a widget; an empty or missing map means the value reads none.
 - `version` is the plugin's own version, matching the `-v<version>` of its program name ([ADR 0075](../adr/0075-plugin-versions.md)). It is optional; Paperboy compares it with the file name and logs one warning when they differ.
-- `widgets[].min_width` and `widgets[].min_height` are pixel minimum hints for the palette. A widget draws from its actual cell and reports `ErrTooSmall` when it cannot. The old `sizes` spans are gone in protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
+- `widgets[].min_width` and `widgets[].min_height` are minimum hints for the palette in base pixels at text scale 100 %. The editor scales them by the display's `text_scale` ([ADR 0263](../adr/0263-scale-the-palette-minimums-with-the-text-scale.md)). A widget draws from its actual cell and reports `ErrTooSmall` when it cannot. The old `sizes` spans are gone in protocol 15 ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)).
 - `args` use the same [argument schema](#arguments) as configuration keys.
 - `blobs` names the files the plugin keeps besides its state, such as a
   downloaded image ([ADR 0081](../adr/0081-plugin-state-over-the-protocol.md)). Paperboy logs files below `blobs/` that the

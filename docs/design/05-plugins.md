@@ -42,7 +42,7 @@ A plugin answers with `version`, optionally `state`, `blobs`, `widgets`, `values
 
 `describe` is how the editors learn what a plugin offers:
 
-- **Widgets** with their pixel minimum `min_width` and `min_height` as hints for the palette, and the arguments of each widget. There are no declared grid sizes.
+- **Widgets** with their minimum `min_width` and `min_height` as base-pixel hints for the palette, and the arguments of each widget. The editor scales them with the display's `text_scale` ([ADR 0263](../adr/0263-scale-the-palette-minimums-with-the-text-scale.md)). There are no declared grid sizes.
 - **Values** with name, title, type, unit, precision, progression, kind, enum keys and args. A text cell and a plan condition read them ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md), [0122](../adr/0122-hide-and-progress-a-unit.md), [0127](../adr/0127-plan-conditions-are-values.md)). The unit is the base unit the plugin answers in; the progression names the larger steps Paperboy may use. An `enum` value declares its allowed keys. Paperboy rejects an answer outside them. The declaration carries no labels; a text cell labels the keys it shows.
 - **Config keys**, the **blob names** that Paperboy stores for it, and its own **version**.
 

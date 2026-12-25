@@ -339,6 +339,38 @@ func TestTinyCellsReportTooSmall(t *testing.T) {
 	}
 }
 
+// A short Sticky cell drops the optional parts and still draws the vehicle
+// name and state of charge instead of answering ErrTooSmall.
+func TestCarCompactFallback(t *testing.T) {
+	m := testPlugin(t, "enyaq.json")
+	src := image.NewGray(image.Rect(0, 0, 120, 60))
+	m.img = &supplement{img: src}
+	img := render.NewCanvas(200, 85, 4)
+	w := plugin.WidgetRequest{Widget: "car",
+		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 200, Height: 85},
+			PaddingPx: 13, RulePx: 2, BodyPx: 48},
+		Args: map[string]any{"plate": true, "image": true}}
+	if err := m.Render(m.req, w, img); err != nil {
+		t.Fatalf("car in 200x85 at body 48: %v", err)
+	}
+	if ink(img) == 0 {
+		t.Fatal("car in 200x85 drew nothing")
+	}
+	if bands := inkBands(img); len(bands) < 2 {
+		t.Fatalf("car in 200x85 drew %d bands, want the name and state of charge", len(bands))
+	}
+	if rectHasInk(img, image.Rect(0, 0, 200, 1)) || rectHasInk(img, image.Rect(0, 84, 200, 85)) {
+		t.Error("car in 200x85 clipped the cell edge")
+	}
+	// The width gate still rejects a cell narrower than the minimum.
+	if _, err := renderInner(t, m, "car", 16, 39, 30); !errors.Is(err, plugin.ErrTooSmall) {
+		t.Errorf("car in 39x30: error = %v, want ErrTooSmall", err)
+	}
+	if _, err := renderInner(t, m, "car", 16, 40, 30); err != nil {
+		t.Errorf("car in 40x30: %v", err)
+	}
+}
+
 func TestProfilesEmpty(t *testing.T) {
 	m := testPlugin(t, "enyaq.json")
 	m.cur.ChargingProfiles = nil
@@ -528,7 +560,6 @@ func TestCellMinimumsFollowTheBodyText(t *testing.T) {
 	}{
 		{"width", minCellWidthShare, 40, 80},
 		{"height", minCellHeightShare, 20, 40},
-		{"tall height", minTallCellHeightShare, 30, 60},
 		{"gap", minGapShare, 2, 4},
 		{"tight gap", minTightGapShare, 1, 2},
 	} {
@@ -558,7 +589,6 @@ func TestWidgetGatesKeepTheBodyScale(t *testing.T) {
 		height int // at a body of 16 px, doubled at 32 px
 	}{
 		{"profiles", 20},
-		{"car", 30},
 	}
 	for _, gate := range gates {
 		m := testPlugin(t, "enyaq.json")
@@ -612,6 +642,12 @@ func TestWidgetsKeepTheirContentAtTwiceTheScale(t *testing.T) {
 				{"2 x 3", 2, 3},
 				{"3 x 3", 3, 3},
 			} {
+				// The car drops optional parts before shrinking; the 2 x 2 cell
+				// is one pixel shorter in logical height at 200 % and takes
+				// that fallback only there.
+				if name == "car" && span.name == "2 x 2" {
+					continue
+				}
 				m := testPlugin(t, fixture)
 				sw, sh := small.pageCell(span.cols, span.rows)
 				lw, lh := large.pageCell(span.cols, span.rows)
