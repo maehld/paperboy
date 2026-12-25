@@ -16,9 +16,18 @@ import (
 // at a body of 16 px.
 const radarMinShare = 4.0
 
-// radarRings are the inner range rings as shares of the radius. Together with
-// the outer ring they divide the radius into four quarter steps.
-var radarRings = []float64{0.25, 0.5, 0.75}
+// radarRingShares returns the inner range rings as shares of the radius. The
+// outer ring at 1 is drawn separately, so rings is the total ring count.
+func radarRingShares(rings int) []float64 {
+	if rings < 2 {
+		return nil
+	}
+	out := make([]float64, 0, rings-1)
+	for i := 1; i < rings; i++ {
+		out = append(out, float64(i)/float64(rings))
+	}
+	return out
+}
 
 type point struct {
 	x, y float64
@@ -90,10 +99,17 @@ func (f *flight) drawOverhead(req *plugin.Request, w plugin.WidgetRequest, img *
 	return nil
 }
 
+// radarLabelSize is the text size of the compass labels and the nearest
+// aircraft label.
+func radarLabelSize(s design.Scale) float64 { return max(s.Tiny, render.MinSize) }
+
+// radarMargin reserves room around the outer ring for the compass labels.
+func radarMargin(s design.Scale) float64 { return math.Ceil(radarLabelSize(s)) + 3 }
+
 // drawRadar draws a north-up top view of the configured radius. The outer
-// ring is the radius; inner rings divide it into quarters. Triangles point
-// along the track, and the nearest aircraft is filled black and carries its
-// label.
+// ring is the radius; equally spaced inner rings follow the ring count, and
+// crosshair lines mark the cardinal directions. Triangles point along the
+// track, and the nearest aircraft is filled black and carries its label.
 func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
 	if err := w.Arg().Check(map[string]plugin.Arg{}); err != nil {
 		return err
@@ -125,14 +141,18 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 	cx := float64(area.Min.X) + float64(side)/2
 	cy := float64(area.Min.Y) + float64(side)/2
 	pen := design.NewPen(w.Layout.RulePx)
-	outer := float64(side)/2 - float64(pen.Rule)/2 - 1.5
+	outer := float64(side)/2 - radarMargin(s) - float64(pen.Rule)/2
 	if outer <= 0 {
 		return plugin.TooSmall(w)
 	}
-	for _, share := range radarRings {
-		drawRing(img, cx, cy, outer*share, pen.Hairline, inkIndex(img, design.Muted(img)))
+	muted := inkIndex(img, design.Muted(img))
+	drawLine(img, int(math.Round(cx)), int(math.Round(cy-outer)), int(math.Round(cx)), int(math.Round(cy+outer)), pen.Hairline, muted)
+	drawLine(img, int(math.Round(cx-outer)), int(math.Round(cy)), int(math.Round(cx+outer)), int(math.Round(cy)), pen.Hairline, muted)
+	for _, share := range radarRingShares(f.rings) {
+		drawRing(img, cx, cy, outer*share, pen.Hairline, muted)
 	}
 	drawRing(img, cx, cy, outer, pen.Rule, inkIndex(img, color.Black))
+	drawCompassLabels(img, cx, cy, outer, radarLabelSize(s))
 
 	g := design.NewGraphic(area, design.Canvas{Width: 400, Height: 400})
 	otherLen := max(g.Px(12), 4.0)
@@ -148,7 +168,7 @@ func (f *flight) drawRadar(req *plugin.Request, w plugin.WidgetRequest, img *ima
 			track = a.TrackDeg
 		}
 		length := otherLen
-		idx := inkIndex(img, design.Muted(img))
+		idx := muted
 		if i == 0 {
 			length = nearestLen
 			idx = inkIndex(img, color.Black)
@@ -196,6 +216,47 @@ func drawNearestLabel(img *image.Paletted, b image.Rectangle, a aircraft, cx, cy
 	}
 	baseline = min(baseline, b.Max.Y-2)
 	render.TextAt(img, text, x, baseline, size, true, color.Black, render.Left)
+}
+
+// drawCompassLabels places N, E, S and W outside the outer ring.
+func drawCompassLabels(img *image.Paletted, cx, cy, outer, size float64) {
+	cxInt, cyInt := int(math.Round(cx)), int(math.Round(cy))
+	top := int(math.Floor(cy-outer)) - 3
+	bottom := int(math.Ceil(cy+outer)) + 2 + int(math.Round(size*0.72))
+	middle := cyInt + int(math.Round(size*0.35))
+	left := int(math.Floor(cx-outer)) - 3
+	right := int(math.Ceil(cx+outer)) + 3
+	render.TextAt(img, "N", cxInt, top, size, false, color.Black, render.Center)
+	render.TextAt(img, "S", cxInt, bottom, size, false, color.Black, render.Center)
+	render.TextAt(img, "W", left, middle, size, false, color.Black, render.Right)
+	render.TextAt(img, "E", right, middle, size, false, color.Black, render.Left)
+}
+
+// drawLine draws a segment in the palette's tone.
+func drawLine(img *image.Paletted, x0, y0, x1, y1, thickness int, idx uint8) {
+	if thickness < 1 {
+		thickness = 1
+	}
+	steps := max(absInt(x1-x0), absInt(y1-y0), 1)
+	for i := 0; i <= steps; i++ {
+		x := x0 + (x1-x0)*i/steps
+		y := y0 + (y1-y0)*i/steps
+		for dy := 0; dy < thickness; dy++ {
+			for dx := 0; dx < thickness; dx++ {
+				px, py := x+dx, y+dy
+				if image.Pt(px, py).In(img.Rect) {
+					img.SetColorIndex(px, py, idx)
+				}
+			}
+		}
+	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // drawRing draws a non-antialiased circle in the palette's tone.

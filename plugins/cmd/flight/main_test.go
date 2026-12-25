@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
 	"github.com/maehld/paperboy/sdk/render"
 )
@@ -39,7 +40,7 @@ func testPlanes() []aircraft {
 
 func testFlight() *flight {
 	f := &flight{
-		lat: 52.52, lon: 13.405, radius: 25,
+		lat: 52.52, lon: 13.405, radius: 25, rings: defaultRings,
 		refresh: 10 * time.Minute, staleAfter: 30 * time.Minute,
 		base:  defaultBase,
 		clock: func() time.Time { return testNow },
@@ -168,33 +169,37 @@ func TestConfigure(t *testing.T) {
 	if err := f.Configure(cfg, testRequest("de")); err != nil {
 		t.Fatal(err)
 	}
-	if f.radius != defaultRadius || f.refresh != defaultRefresh || f.staleAfter != 3*defaultRefresh || f.base != defaultBase {
+	if f.radius != defaultRadius || f.rings != defaultRings || f.refresh != defaultRefresh || f.staleAfter != 3*defaultRefresh || f.base != defaultBase {
 		t.Errorf("defaults = %+v", f)
 	}
 
 	f = &flight{}
-	if err := f.Configure(plugin.Values{"lat": 52.5, "lon": 13.4, "radius": 100.0, "refresh": "5m", "stale_after": "20m", "base": "http://example.test/api/"}, testRequest("en")); err != nil {
+	if err := f.Configure(plugin.Values{"lat": 52.5, "lon": 13.4, "radius": 100.0, "rings": 4, "refresh": "5m", "stale_after": "20m", "base": "http://example.test/api/"}, testRequest("en")); err != nil {
 		t.Fatal(err)
 	}
-	if f.radius != 100 || f.refresh != 5*time.Minute || f.staleAfter != 20*time.Minute || f.base != "http://example.test/api" {
+	if f.radius != 100 || f.rings != 4 || f.refresh != 5*time.Minute || f.staleAfter != 20*time.Minute || f.base != "http://example.test/api" {
 		t.Errorf("custom = %+v", f)
 	}
 
 	bad := map[string]plugin.Values{
-		"lat":           {"lon": 13.4},
-		"lon":           {"lat": 52.5},
-		"lat type":      {"lat": "52.5", "lon": 13.4},
-		"lat range":     {"lat": 91.0, "lon": 13.4},
-		"lon range":     {"lat": 52.5, "lon": -181.0},
-		"radius":        {"lat": 52.5, "lon": 13.4, "radius": 0.0},
-		"radius max":    {"lat": 52.5, "lon": 13.4, "radius": 500.0},
-		"radius type":   {"lat": 52.5, "lon": 13.4, "radius": "5"},
-		"refresh":       {"lat": 52.5, "lon": 13.4, "refresh": "1m"},
-		"refresh parse": {"lat": 52.5, "lon": 13.4, "refresh": "m1"},
-		"stale":         {"lat": 52.5, "lon": 13.4, "refresh": "5m", "stale_after": "2m"},
-		"unknown":       {"lat": 52.5, "lon": 13.4, "airport": "EDDF"},
-		"empty base":    {"lat": 52.5, "lon": 13.4, "base": " "},
-		"bad base":      {"lat": 52.5, "lon": 13.4, "base": "ftp://example.test"},
+		"lat":            {"lon": 13.4},
+		"lon":            {"lat": 52.5},
+		"lat type":       {"lat": "52.5", "lon": 13.4},
+		"lat range":      {"lat": 91.0, "lon": 13.4},
+		"lon range":      {"lat": 52.5, "lon": -181.0},
+		"radius":         {"lat": 52.5, "lon": 13.4, "radius": 0.0},
+		"radius max":     {"lat": 52.5, "lon": 13.4, "radius": 500.0},
+		"radius type":    {"lat": 52.5, "lon": 13.4, "radius": "5"},
+		"rings":          {"lat": 52.5, "lon": 13.4, "rings": 0},
+		"rings max":      {"lat": 52.5, "lon": 13.4, "rings": 11},
+		"rings type":     {"lat": 52.5, "lon": 13.4, "rings": "3"},
+		"rings fraction": {"lat": 52.5, "lon": 13.4, "rings": 2.5},
+		"refresh":        {"lat": 52.5, "lon": 13.4, "refresh": "1m"},
+		"refresh parse":  {"lat": 52.5, "lon": 13.4, "refresh": "m1"},
+		"stale":          {"lat": 52.5, "lon": 13.4, "refresh": "5m", "stale_after": "2m"},
+		"unknown":        {"lat": 52.5, "lon": 13.4, "airport": "EDDF"},
+		"empty base":     {"lat": 52.5, "lon": 13.4, "base": " "},
+		"bad base":       {"lat": 52.5, "lon": 13.4, "base": "ftp://example.test"},
 	}
 	for name, cfg := range bad {
 		if err := (&flight{}).Configure(cfg, testRequest("de")); err == nil {
@@ -446,17 +451,34 @@ func TestRadarRingSubdivision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The square is centred in the 230 x 230 inner cell: centre (120, 120),
-	// outer radius 115 - 0.5 - 1.5 = 113. South is free of test aircraft.
-	const cx, cy, outer = 120, 120, 113
-	for _, share := range radarRings {
+	// The square is centred in the 230 x 230 inner cell: centre (120, 120).
+	// South is free of test aircraft.
+	const cx, cy, half = 120, 120, 115
+	outer := float64(half) - radarMargin(design.NewScale(16, 230)) - 0.5
+	shares := radarRingShares(f.rings)
+	if len(shares) != 2 || math.Abs(shares[0]-1.0/3) > 1e-9 || math.Abs(shares[1]-2.0/3) > 1e-9 {
+		t.Errorf("ring shares for 3 rings = %v", shares)
+	}
+	if got := radarRingShares(1); len(got) != 0 {
+		t.Errorf("ring shares for 1 ring = %v, want none", got)
+	}
+	if got := radarRingShares(4); len(got) != 3 || got[0] != 0.25 || got[1] != 0.5 || got[2] != 0.75 {
+		t.Errorf("ring shares for 4 rings = %v", got)
+	}
+	for _, share := range shares {
 		y := cy + int(math.Round(outer*share))
 		if !hasInkNear(img, cx, y, 2) {
 			t.Errorf("ring at %.0f%% missing near (%d, %d)", share*100, cx, y)
 		}
 	}
-	if !hasInkNear(img, cx, cy+outer, 2) {
+	if !hasInkNear(img, cx, cy+int(math.Round(outer)), 2) {
 		t.Error("outer ring missing")
+	}
+	if !hasInkNear(img, cx, cy, 2) {
+		t.Error("cardinal lines missing at the centre")
+	}
+	if !hasInkNear(img, cx, int(math.Floor(float64(cy)-outer))-3, 4) {
+		t.Error("north label missing")
 	}
 }
 

@@ -35,6 +35,7 @@ Flugzeuge 4
 |---|---|
 | `lat`, `lon` | Required. The centre of the search. |
 | `radius` | Search radius in km, default `25`, at most `463`. |
+| `rings` | Number of radar rings including the outer ring, default `3`, 1 to 10. |
 | `refresh` | How often the plugin fetches, default `10m`, at least `2m`. |
 | `base` | Another adsb.fi-compatible API address. |
 | `stale_after` | Maximum age of loaded data after a failed refresh before the plugin answers an error, default `3 × refresh`. |
@@ -95,10 +96,13 @@ hold one row answers `ErrTooSmall`.
 
 ## Widget `radar`
 
-A north-up top view of the configured radius. The outer ring is the radius and
-three inner rings mark 25, 50 and 75 percent of it. Each aircraft is a triangle
-that points along its track. The nearest aircraft is black and carries its
-label; the others use the muted ink.
+A north-up top view of the configured radius. The `rings` count divides the
+radius into equal steps, and the outer ring is the radius. The default `3`
+draws rings at one third, two thirds and the radius, so radius 75 km gives
+rings at 25, 50 and 75 km. Crosshair lines through the centre mark north, east,
+south and west, with N, E, S and W labels outside the outer ring. Each aircraft
+is a triangle that points along its track. The nearest aircraft is black and
+carries its label; the others use the muted ink.
 
 The radar uses the smaller side of the inner cell for a square and centres it.
 It needs an inner side of at least 4 × the body text, so 64 px at a body of

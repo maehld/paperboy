@@ -55,6 +55,11 @@ const (
 	maxOverhead = 5
 	// defaultOverhead is the default len of the overhead list.
 	defaultOverhead = 3
+	// defaultRings is the default number of radar rings including the outer
+	// ring.
+	defaultRings = 3
+	// maxRings bounds the radar rings.
+	maxRings = 10
 	// earthRadiusKM is the mean Earth radius for great-circle distances.
 	earthRadiusKM = 6371.0088
 )
@@ -67,6 +72,7 @@ var configKeys = map[string]plugin.Arg{
 	"lat":         {Type: "float", Required: true, Description: "latitude of the centre, e.g. 52.52"},
 	"lon":         {Type: "float", Required: true, Description: "longitude of the centre, e.g. 13.40"},
 	"radius":      {Type: "float", Default: defaultRadius, Description: "search radius in km, at most 463"},
+	"rings":       {Type: "int", Default: defaultRings, Description: "number of radar rings including the outer ring, 1 to 10"},
 	"refresh":     {Type: "duration", Default: "10m", Description: "how often aircraft are fetched, at least 2m"},
 	"base":        {Type: "string", Default: defaultBase, Description: "adsb.fi API base URL"},
 	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it turns stale; default 3 x refresh"},
@@ -87,6 +93,7 @@ type flight struct {
 	lat        float64
 	lon        float64
 	radius     float64
+	rings      int
 	refresh    time.Duration
 	staleAfter time.Duration
 	base       string
@@ -369,6 +376,23 @@ func number(cfg plugin.Values, name string) (float64, bool, error) {
 	return 0, true, fmt.Errorf("%s must be a number", name)
 }
 
+func integer(cfg plugin.Values, name string) (int, bool, error) {
+	v, ok := cfg[name]
+	if !ok {
+		return 0, false, nil
+	}
+	switch n := v.(type) {
+	case int:
+		return n, true, nil
+	case float64:
+		if n != math.Trunc(n) {
+			return 0, true, fmt.Errorf("%s must be an integer", name)
+		}
+		return int(n), true, nil
+	}
+	return 0, true, fmt.Errorf("%s must be an integer", name)
+}
+
 func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 	if req.Version != 0 && req.Version < 9 {
 		return fmt.Errorf("flight needs Paperboy protocol 9 or newer; this Paperboy reports %d", req.Version)
@@ -398,6 +422,16 @@ func (f *flight) Configure(cfg plugin.Values, req *plugin.Request) error {
 		return fmt.Errorf("radius must be within 0..%g km", maxRadiusKM)
 	}
 	f.radius = radius
+	rings := defaultRings
+	if v, ok, err := integer(cfg, "rings"); err != nil {
+		return err
+	} else if ok {
+		rings = v
+	}
+	if rings < 1 || rings > maxRings {
+		return fmt.Errorf("rings must be within 1..%d", maxRings)
+	}
+	f.rings = rings
 	refresh, err := cfg.Duration("refresh", defaultRefresh)
 	if err != nil {
 		return err

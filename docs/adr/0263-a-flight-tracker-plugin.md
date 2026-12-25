@@ -29,10 +29,12 @@ must not restore an old picture.
 1. **One plugin `flight` uses the adsb.fi open data API.** It reads
    `/v3/lat/{lat}/lon/{lon}/dist/{distance}` and accepts `base` for tests or a
    compatible mirror. No API key is stored.
-2. **The configuration names the centre and the radius.** `lat` and `lon` are
-   required. `radius` is in km with a default of 25 and a maximum of 463 km,
-   which is 250 NM. The plugin rounds the radius up to the next nautical mile
-   for the request and filters by the exact km radius.
+2. **The configuration names the centre, the radius and the rings.** `lat` and
+   `lon` are required. `radius` is in km with a default of 25 and a maximum of
+   463 km, which is 250 NM. The plugin rounds the radius up to the next nautical
+   mile for the request and filters by the exact km radius. `rings` sets the
+   number of radar rings including the outer ring, from 1 to 10 with a default
+   of 3.
 3. **The plugin fetches once at start and then on demand.** It uses the
    schedule event of ADR 0126 and never fetches more often than `refresh`,
    which defaults to 10m and is at least 2m. A failed refresh keeps the last
@@ -51,11 +53,11 @@ must not restore an old picture.
    argument picks 1 to 5 rows, default 3. A row names the callsign or
    registration, the type, distance, bearing, speed and altitude and marks the
    vertical trend with an arrow. An empty radius shows a notice.
-7. **`radar` draws a north-up top view.** It shows the outer range ring, three
-   inner rings at quarter steps and aircraft triangles that follow the track.
-   The nearest aircraft is black and labelled. It uses the graphic scale and
-   needs an inner side of at least 4 × the body text. A smaller cell answers
-   `ErrTooSmall`.
+7. **`radar` draws a north-up top view.** It shows `rings` equally spaced
+   range rings including the outer ring, crosshair lines with N, E, S and W
+   labels, and aircraft triangles that follow the track. The nearest aircraft
+   is black and labelled. It uses the graphic scale and needs an inner side of
+   at least 4 × the body text. A smaller cell answers `ErrTooSmall`.
 8. **The plugin declares four values.** `count`, `nearest`, `altitude` in
    metres and `distance` in kilometres serve text pages and plan conditions
    ([ADR 0111](0111-text-pages-from-plugin-values.md)). Without aircraft the
