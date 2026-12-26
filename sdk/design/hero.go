@@ -171,6 +171,13 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 		add(p.meterH, p.gapMeter)
 		return p, p.total
 	}
+	fitWidth := func(s Scale) int {
+		w := heroWidth(h, s, caption, note)
+		for i := 0; i < details; i++ {
+			w = max(w, render.Measure(h.Details[i], s.Detail, false))
+		}
+		return w
+	}
 	p, total := layout(s)
 	cur := s
 	for i := 0; i < 8; i++ {
@@ -178,10 +185,10 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 		if total > r.Dy() {
 			f = float64(r.Dy()) / float64(total)
 		}
-		// A mandatory line that is wider than the cell shrinks the type
-		// too. The details are checked after the fit: an optional line
-		// drops before it gets an ellipsis.
-		if w := heroWidth(h, cur, caption, note); w > r.Dx() {
+		// A line that is wider than the cell shrinks the type too. The
+		// optional lines given by the caller count here, so more height
+		// never drops a line that fits at a shorter height.
+		if w := fitWidth(cur); w > r.Dx() {
 			f = min(f, float64(r.Dx())/float64(w))
 		}
 		if f >= 1 {
@@ -198,21 +205,16 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 	if total <= 0 || total > r.Dy() || p.s.Hero < render.MinSize {
 		return heroPlan{}, false
 	}
-	if heroWidth(h, p.s, caption, note) > r.Dx() {
+	if fitWidth(p.s) > r.Dx() {
 		return heroPlan{}, false
-	}
-	for i := 0; i < details; i++ {
-		if render.Measure(h.Details[i], p.s.Detail, false) > r.Dx() {
-			return heroPlan{}, false
-		}
 	}
 	p.top = r.Min.Y + (r.Dy()-total)/2
 	return p, true
 }
 
-// heroWidth is the width of the longest line a hero must draw: the label, the
-// value with its badge and unit, the caption and the note. The details are
-// optional and do not shrink the type.
+// heroWidth is the width of the longest mandatory line a hero must draw: the
+// label, the value with its badge and unit, the caption and the note. The
+// caller adds the candidate details.
 func heroWidth(h Hero, s Scale, caption, note bool) int {
 	w := 0
 	if h.Label != "" {
