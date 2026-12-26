@@ -82,6 +82,13 @@ var configKeys = map[string]plugin.Arg{
 	"repositories": {
 		Type: "list", Required: true,
 		Description: "repositories as owner/repo or {name, repo} entries; the name is what the widgets select",
+		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
+			{Type: "string", Title: "owner/repo"},
+			{Type: "object", Title: "Named repository", Fields: map[string]plugin.Arg{
+				"name": {Type: "string", Description: "name the widgets select"},
+				"repo": {Type: "string", Required: true, Description: "repository as owner/repo"},
+			}},
+		}},
 	},
 	"token": {
 		Type:        "string",

@@ -73,7 +73,26 @@ func weekdayIndex(t time.Time) int {
 
 // configKeys are the keys of the plugin's config section.
 var configKeys = map[string]plugin.Arg{
-	"children": {Type: "list", Description: "one entry per child; each entry carries periods, duration and week, see the plugin page"},
+	"children": {
+		Type:        "map",
+		Description: "one entry per child; each entry carries periods, duration and week, see the plugin page",
+		Values: &plugin.Arg{Type: "object", Fields: map[string]plugin.Arg{
+			"periods": {
+				Type: "list", Required: true,
+				Description: "start times of the lessons as HH:MM, ascending and without overlap",
+				Items:       &plugin.Arg{Type: "string"},
+			},
+			"duration": {
+				Type: "duration", Default: "45m",
+				Description: "length of one lesson, 20m to 3h",
+			},
+			"week": {
+				Type: "map", Required: true,
+				Description: "days from mon to sun, each a list of subjects",
+				Values:      &plugin.Arg{Type: "list", Items: &plugin.Arg{Type: "string"}},
+			},
+		}},
+	},
 }
 
 // Describe reports the widgets, values and config keys.

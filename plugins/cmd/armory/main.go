@@ -30,7 +30,7 @@ func main() {
 
 var configKeys = map[string]plugin.Arg{
 	"region":        {Type: "string", Default: "eu", Description: "the game region", Enum: []any{"us", "eu", "kr", "tw"}},
-	"characters":    {Type: "list", Description: "the characters, as Name@realm or a bare name"},
+	"characters":    {Type: "list", Description: "the characters, as Name@realm or a bare name", Items: &plugin.Arg{Type: "string"}},
 	"client_id":     {Type: "string", Description: "Blizzard client id; without it only Raider.IO answers"},
 	"client_secret": {Type: "string", Secret: true, Description: "Blizzard client secret"},
 	"namespace":     {Type: "string", Description: "the profile namespace; default profile-<region>"},

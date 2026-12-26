@@ -60,12 +60,12 @@ var (
 
 var configKeys = map[string]plugin.Arg{
 	"mode":     {Type: "string", Enum: []any{"cards", "random"}, Description: "cards picks from the list, random asks Scryfall (default: cards with a list, else random)"},
-	"cards":    {Type: "list", Description: "card names or Scryfall ids; one is picked at random"},
+	"cards":    {Type: "list", Description: "card names or Scryfall ids; one is picked at random", Items: &plugin.Arg{Type: "string"}},
 	"rotate":   {Type: "duration", Default: "24h", Description: "how often the card changes, at least 1h"},
 	"formats":  {Type: "list", Enum: formats, Description: "random mode: only cards legal in these formats"},
 	"rarities": {Type: "list", Enum: rarities, Description: "random mode: only cards of these rarities"},
 	"types":    {Type: "list", Enum: types, Description: "random mode: only cards of these types"},
-	"sets":     {Type: "list", Description: "random mode: only cards from these set codes"},
+	"sets":     {Type: "list", Description: "random mode: only cards from these set codes", Items: &plugin.Arg{Type: "string"}},
 	"base":     {Type: "string", Default: defaultBase, Description: "another Scryfall address"},
 }
 

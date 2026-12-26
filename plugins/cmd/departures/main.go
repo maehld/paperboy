@@ -50,9 +50,16 @@ const (
 )
 
 var configKeys = map[string]plugin.Arg{
-	"backend":      {Type: "string", Default: "efa", Description: "data source; only efa (rapidJSON interface of an EFA installation) exists", Enum: []any{"efa"}},
-	"base":         {Type: "string", Default: defaultBase, Description: "EFA base URL, without /XML_DM_REQUEST"},
-	"stops":        {Type: "list", Required: true, Description: "the stop pool for widgets and values, as {name, stop} entries; name is the enum key, not the display name, and stop is a name or ID resolved once"},
+	"backend": {Type: "string", Default: "efa", Description: "data source; only efa (rapidJSON interface of an EFA installation) exists", Enum: []any{"efa"}},
+	"base":    {Type: "string", Default: defaultBase, Description: "EFA base URL, without /XML_DM_REQUEST"},
+	"stops": {Type: "list", Required: true, Description: "the stop pool for widgets and values, as {name, stop} entries; name is the enum key, not the display name, and stop is a name or ID resolved once",
+		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
+			{Type: "string", Title: "Stop name or ID"},
+			{Type: "object", Title: "Named stop", Fields: map[string]plugin.Arg{
+				"name": {Type: "string", Description: "enum key used by widgets and values"},
+				"stop": {Type: "string", Required: true, Description: "stop name or ID resolved once"},
+			}},
+		}}},
 	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
 	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
 	"refresh":      {Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
