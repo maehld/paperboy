@@ -81,8 +81,9 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 ### Page cards
 
-- The pages list shows compact cards by default; `List` switches to the table ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
-- A card carries one small saved preview and the name, kind, layout or rows, and title.
+- The pages list shows compact cards by default; the Cards and List icon buttons in the title bar switch between both views ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
+- The cards sit on the page background and use the overview gap of 1 rem.
+- A card carries one large saved preview and the name, kind, layout or rows, and title.
 - A text page shows its saved lines in the LCD box; a missing preview shows a placeholder.
 
 ### States
@@ -117,7 +118,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.
 - The title line carries the breadcrumb, the object and the page actions ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)).
 - The title bar actions share one size. A page styles its content, not the bar.
-- The primary action sits in the title bar. The secondary actions move into a `⋯` menu below 40 rem.
+- The primary action sits in the title bar. The secondary actions move into a `⋯` menu below 40 rem. The icon view switch stays in the title bar.
 - The command palette opens with `⌘K` or `Ctrl+K` and searches the sections and the objects.
 
 ## Light and dark
