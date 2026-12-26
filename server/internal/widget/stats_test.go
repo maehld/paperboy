@@ -38,7 +38,9 @@ func TestStatsReportsRequestsAndCache(t *testing.T) {
 	if row.Requests != 1 || row.Errors != 0 {
 		t.Fatalf("requests = %d, errors = %d", row.Requests, row.Errors)
 	}
-	if row.Answer.Count != 1 || row.Answer.Last <= 0 {
+	// A fast answer can measure as zero on Windows timer resolution, so the
+	// count and consistency of the snapshot prove the observation.
+	if row.Answer.Count != 1 || row.Answer.Total < row.Answer.Last {
 		t.Fatalf("answer timing = %+v", row.Answer)
 	}
 	if row.CacheEntries != 1 || row.CacheBytes == 0 {
