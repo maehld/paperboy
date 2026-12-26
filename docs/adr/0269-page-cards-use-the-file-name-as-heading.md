@@ -21,7 +21,7 @@ The pages list marks the file name as the row title.
    the heading size of the overview device card.
 2. **The card omits the kind.** The preview shows whether a page is an image
    page or a text page.
-3. **Below the preview sit the layout or row count and the page title.** The
+3. **Below the preview sit the page title and the layout or row count.** The
    card shows no other table value.
 4. **The Cards and List switch sits in the title bar as icon buttons.** Both
    buttons carry their label as tooltip and `aria-label`. The switch stays in

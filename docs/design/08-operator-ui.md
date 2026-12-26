@@ -84,7 +84,7 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - The pages list shows compact cards by default; the Cards and List icon buttons in the title bar switch between both views ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md), [0269](../adr/0269-page-cards-use-the-file-name-as-heading.md)).
 - The cards sit on the page background and use the overview gap of 1 rem.
 - The file name is the card heading above the preview, at the overview heading size. The preview shows the kind, so the card names no kind.
-- A card carries one large saved preview and the layout or rows and title below it.
+- A card carries one large saved preview, then the page title and the layout or rows.
 - A text page shows its saved lines in the LCD box; a missing preview shows a placeholder.
 
 ### States

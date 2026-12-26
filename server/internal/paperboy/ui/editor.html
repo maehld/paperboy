@@ -70,8 +70,8 @@ a.page-card:hover { background: var(--pb-surface-hover); border-color: var(--pb-
         <span class="page-name">{{.Name}}</span>
         {{if .PreviewURL}}<img class="page-thumb" src="{{.PreviewURL}}" alt="" loading="lazy">{{else if .TextPage}}{{if .Text}}<pre class="page-lcd">{{range $i, $l := .Text}}{{if $i}}
 {{end}}{{$l}}{{end}}</pre>{{else}}<span class="page-thumb empty">No preview yet</span>{{end}}{{else}}<span class="page-thumb empty">No preview</span>{{end}}
-        {{if .Layout}}<span class="page-meta">{{.Layout}}</span>{{end}}
         {{if .Title}}<span class="page-title">{{.Title}}</span>{{end}}
+        {{if .Layout}}<span class="page-meta">{{.Layout}}</span>{{end}}
       {{if .PageURL}}</a>{{else}}</div>{{end}}
       {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
       {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
