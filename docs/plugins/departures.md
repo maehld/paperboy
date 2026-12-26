@@ -19,7 +19,7 @@ The `abfahrten` text page on a 20 × 4 display:
 ```text
 Abfahrten           
 Demo, Marktplatz    
-1 Demo, Rathaus 18:0
+1 Demo, Rathaus ab 1
 S 5 Demo, Zentralsta
 ```
 
@@ -104,21 +104,25 @@ row ([ADR 0214](../adr/0214-one-shared-list-row.md), [ADR 0218](../adr/0218-the-
 All rows use the display type's row size. The widget shows as many departures
 as fit; a short block keeps its natural pitch and aligns to the top.
 
-The primary line shows the line number, the destination, the departure time
-and the delay as `+N`. The departure time is the minutes until departure or a
-clock time from one hour on. The arg `time` selects `auto` (default), `minutes`
-or `clock`. In a narrow cell the delay drops first. Then the last element of
-the `locality` format drops. An ellipsis follows when the rest does not fit.
-The line, the destination and the departure time always stay. Cancelled trips
-are struck through with „Ausfall“. `header: true` adds the stop name.
+The primary line shows the line number as white bold text in a filled rounded
+badge, the destination, the departure time and the delay as `+N`. The departure
+time is the minutes until departure or a clock time from one hour on. A clock
+time starts with `ab` (`from` in English): `ab 14:35`
+([ADR 0275](../adr/0275-departure-labels-use-ab-and-an-and-list-lines-draw-as-badges.md)).
+The arg `time` selects `auto` (default), `minutes` or `clock`. In a narrow cell
+the delay drops first. Then the last element of the `locality` format drops. An
+ellipsis follows when the rest does not fit. The line, the destination and the
+departure time always stay. Cancelled trips are struck through with „Ausfall“.
+`header: true` adds the stop name.
 
 The second line is the route detail. It names the passed via stops with their
 arrival times, followed by the arrival at the route end, for example `über
 Hauptbahnhof 12:45 · an 14:52`. Without passed via stops it reads `direkt · an
-14:52`. A narrow cell shortens the second line with an ellipsis. The arrival is
-`arrivalTimeEstimated` when present, else `arrivalTimePlanned`. A real arrival
-delay follows as `+3`. A cancelled departure keeps its strike and the `Ausfall`
-mark, shows the planned arrival and no delay.
+14:52`. Arrival times use `an` (`at` in English). The `ab`/`an` pair is the
+same in both widgets. A narrow cell shortens the second line with an ellipsis.
+The arrival is `arrivalTimeEstimated` when present, else `arrivalTimePlanned`.
+A real arrival delay follows as `+3`. A cancelled departure keeps its strike
+and the `Ausfall` mark, shows the planned arrival and no delay.
 
 EFA names stops and destinations `<town>, <stop>`, such as „Bielefeld, Sieker“.
 The arg `locality` is one combo with three formats:
@@ -144,13 +148,13 @@ The image widget `next` shows one departure prominently with `DrawHero`.
 It is left-aligned. The line number is white bold text in a filled rounded
 badge before the large destination value
 ([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)). The caption reads
-`in 5 min · 14:35`. The caption starts with `Abfahrt` (`Departs` in English)
-when it fits: `Abfahrt in 5 min · 14:35`, `Abfahrt 11:17` from one hour on and
-`Abfahrt 12:40` for a cancelled departure
-([ADR 0272](../adr/0272-a-clock-only-caption-names-the-departure.md),
-[ADR 0273](../adr/0273-the-next-caption-always-names-the-departure.md)). When
-the caption with the label is wider than the cell, the label drops first and
-the time stays. The caption stays on a short cell: the hero shrinks below its
+`in 5 min · ab 14:35`. A clock time starts with `ab` (`from` in English):
+`ab 11:17` from one hour on, `ab 12:40` for a cancelled departure and `in 5 min
+· ab 14:35` below one hour. A relative caption reads `in 5 min` or `jetzt`
+without a label
+([ADR 0275](../adr/0275-departure-labels-use-ab-and-an-and-list-lines-draw-as-badges.md)).
+When the caption with `ab` is wider than the cell, `ab` drops first and the
+time stays. The caption stays on a short cell: the hero shrinks below its
 usual floor to keep the departure time and the cancellation note
 ([ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)). The hero
 never drops the departure time or the cancellation note; a cell too small for
@@ -172,7 +176,7 @@ The arguments:
 |---|---|
 | `stop` | Optional origin stop by name. Empty picks the earliest next departure across all configured stops |
 | `header` | Show the stop name above the hero |
-| `time` | `auto` (default) shows `Abfahrt in 5 min · 14:35` below one hour and `Abfahrt 11:17` from one hour on; `minutes` shows `Abfahrt in 5 min` or `Abfahrt jetzt`; `clock` shows `Abfahrt 11:17`. A cancelled departure shows `Abfahrt` and its clock time. The label drops when the caption with it is wider than the cell |
+| `time` | `auto` (default) shows `in 5 min · ab 14:35` below one hour and `ab 11:17` from one hour on; `minutes` shows `in 5 min` or `jetzt`; `clock` shows `ab 11:17`. A cancelled departure shows `ab` and its clock time. `ab` drops when the caption with it is wider than the cell |
 | `locality` | Format the destination, via stops and header like the list |
 | `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
 | `to` | Optional destination stop by name; keeps departures whose route reaches it |
@@ -190,12 +194,12 @@ platform/direction detail follow. A cancelled departure keeps the `Ausfall` note
 
 A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). The value arguments pick the stop, direction, destination stop and format like the widget's arguments. The `departures` and `next` values also take `via`, the configured stops for the route detail. `stop` picks one of the configured stops by name; the default is the first. `direction` takes one or more direction labels. `to` names a configured destination stop; every value except `stop` accepts it. `time` and `locality` format the output. Without `stop` the values describe the first configured stop. The `stop` value takes only the `stop` argument. The values use the same balanced selection as the merged list.
 
-The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure. The direction choices follow the selected stop like the widgets. The `to` filter applies to every value except `stop`.
+The `departures` and `next` values append the route detail as `über ... · an 14:52` or `direkt · an 14:52`. They include the arrival delay when real-time data exists. A clock time in the `departures` value starts with `ab` like the list. A cancelled `next` value appends `Ausfall` and the `departures` line keeps `Ausf.`. `next-at` and `next-in` stay the departure time and duration of the next matching departure. `arrival-at` and `arrival-in` give the arrival at the route end and return `–` without a matching departure. The direction choices follow the selected stop like the widgets. The `to` filter applies to every value except `stop`.
 
 | Value | Type | Meaning |
 |---|---|---|
 | `stop` | text | name of the stop as EFA writes it |
-| `departures` | text | one line per departure: line, destination, delay, minutes and route detail; `examples/pages/abfahrten.lcd2004.yaml` |
+| `departures` | text | one line per departure: line, destination, delay, minutes and route detail; `examples/pages/abfahrten-text.yaml` |
 | `next` | text | line, destination and route detail of the next departure |
 | `next-at` | timestamp | time of the next departure |
 | `next-in` | duration | seconds until the next departure |

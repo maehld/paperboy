@@ -498,6 +498,47 @@ func hasTone(img *image.Paletted, r image.Rectangle, tone color.Color) bool {
 	return false
 }
 
+// A badge lead takes the width of the shared badge and draws white text in a
+// filled box before the title.
+func TestRowsLeadBadge(t *testing.T) {
+	s := NewScale(20, 200)
+	rows := []Row{{Lead: "R 82", LeadBadge: true, Title: "Standup"}}
+	st, ok := MeasureRows(image.Rect(0, 0, 400, 200), rows, s, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("no style")
+	}
+	w, h := badgeBoxAt("R 82", st.Role)
+	if st.Lead != w {
+		t.Fatalf("lead column %d, want the badge width %d", st.Lead, w)
+	}
+	img := render.NewCanvas(400, 200, 4)
+	if got := Rows(img, img.Rect, rows, s, RowOptions{Fixed: true, Limit: 1}); got != 1 {
+		t.Fatalf("Rows = %d, want 1", got)
+	}
+	rowH, top := placeRows(200, 1, st)
+	box := image.Rect(0, top, w, top+h)
+	if box.Max.Y > top+rowH {
+		t.Fatalf("badge %d high in a %d px row", box.Dy(), rowH)
+	}
+	black, white := 0, 0
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			switch img.ColorIndexAt(x, y) {
+			case 0:
+				black++
+			case uint8(len(img.Palette) - 1):
+				white++
+			}
+		}
+	}
+	if black == 0 || white == 0 {
+		t.Fatalf("badge has %d black and %d white pixels, want a filled box with white text", black, white)
+	}
+	if x := firstInkX(img, image.Rect(w+1, top, 400, top+rowH)); x <= w {
+		t.Errorf("title starts at %d, want after the badge %d", x, w)
+	}
+}
+
 func TestRowsRuleHeadings(t *testing.T) {
 	s := NewScale(20, 300)
 	rows := []Row{

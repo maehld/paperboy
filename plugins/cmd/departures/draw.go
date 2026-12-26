@@ -117,7 +117,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 				Title:     names[item.dep],
 				Meta:      meta[item.dep],
 				Right:     times[item.dep],
-				LeadBold:  true,
+				LeadBadge: d.Line != "",
 				RightBold: true,
 				Strike:    d.Cancelled,
 			}
@@ -309,6 +309,12 @@ func delayText(d departure) string {
 	return ""
 }
 
+// departureClock formats a departure clock time as "ab 12:50" ("from 12:50"),
+// matching the arrival in the route detail.
+func (p *departures) departureClock(t time.Time) string {
+	return fmt.Sprintf(p.t("ab %s", "from %s"), t.In(p.location).Format("15:04"))
+}
+
 // timeText is the minutes until departure, or the clock time from one hour on.
 // A cancelled departure shows that instead.
 func (p *departures) timeText(d departure, now time.Time, mode string) string {
@@ -324,7 +330,7 @@ func (p *departures) timeIn(d departure, now time.Time, mode string, compact boo
 	}
 	mins := int(d.when().Sub(now) / time.Minute)
 	if mode == "clock" || (mode == "auto" && mins >= 60) {
-		return d.when().In(p.location).Format("15:04")
+		return p.departureClock(d.when())
 	}
 	if mins <= 0 {
 		return p.t("jetzt", "now")

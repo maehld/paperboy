@@ -10,21 +10,39 @@ import (
 
 // badgeBox returns the size of a hero badge at the Body role.
 func badgeBox(text string, s Scale) (w, h int) {
+	return badgeBoxAt(text, s.Body)
+}
+
+// badgeBoxAt returns the size of a badge at a role size.
+func badgeBoxAt(text string, size float64) (w, h int) {
 	if text == "" {
 		return 0, 0
 	}
-	pad := max(int(math.Round(s.Body*0.28)), 2)
-	return render.Measure(text, s.Body, true) + 2*pad, lineHeight(s.Body)
+	pad := badgePad(size)
+	return render.Measure(text, size, true) + 2*pad, lineHeight(size)
 }
 
-// drawBadge draws a short label as bold white text in a filled rounded box.
+// badgePad is the horizontal padding inside a badge.
+func badgePad(size float64) int {
+	return max(int(math.Round(size*0.28)), 2)
+}
+
+// drawBadge draws a hero badge at the Body role.
 func drawBadge(dst *image.Paletted, r image.Rectangle, text string, s Scale) {
+	drawBadgeAt(dst, r, text, s.Body)
+}
+
+// drawBadgeAt draws a short label as bold white text in a filled rounded box.
+// A box narrower than the text shortens the label with an ellipsis.
+func drawBadgeAt(dst *image.Paletted, r image.Rectangle, text string, size float64) {
 	if text == "" || r.Empty() {
 		return
 	}
 	fillRounded(dst, r, max(2, r.Dy()/3), render.Black)
-	render.TextAt(dst, text, r.Min.X+r.Dx()/2, capBaseline(r.Min.Y, r.Dy(), s.Body),
-		s.Body, true, render.White, render.Center)
+	inner := max(r.Dx()-2*badgePad(size), 1)
+	text = render.Ellipsize(text, size, true, inner)
+	render.TextAt(dst, text, r.Min.X+r.Dx()/2, capBaseline(r.Min.Y, r.Dy(), size),
+		size, true, render.White, render.Center)
 }
 
 // fillRounded fills a rounded rectangle with one color.

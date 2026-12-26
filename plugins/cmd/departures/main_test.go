@@ -451,7 +451,7 @@ func TestResolveOnceAndValues(t *testing.T) {
 	if len(lines) != 8 || lines[0] != "355 Beispielstadt, Depot +7 11" || lines[1] != "R82 Neustadt 20" {
 		t.Fatalf("departures = %q", lines)
 	}
-	if !strings.HasSuffix(lines[2], "Ausf.") || lines[3] != "355 Beispielstadt, Depot +1 14:05" {
+	if !strings.HasSuffix(lines[2], "Ausf.") || lines[3] != "355 Beispielstadt, Depot +1 ab 14:05" {
 		t.Errorf("departures = %q", lines)
 	}
 	if v := values["next"]; v.Text == nil || *v.Text != "355 Beispielstadt, Depot" {
