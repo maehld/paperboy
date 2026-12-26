@@ -221,15 +221,17 @@ details from the bottom. A hero treats the details as ranks: the first line
 has the highest priority. It shrinks the type to fit the value, the label, the
 caption, the note and every detail it keeps. A detail that still does not fit
 the width drops with the lower ranks instead of getting an ellipsis. While an
-optional detail remains, a hero never shrinks below 65 % of its roles. The
-same lines bound the width and height fit, so more height never drops a line
-that fits at a shorter height. A hero with `KeepCaption` holds
+optional detail remains, a hero never shrinks its body, detail or caption
+roles below 65 %. When the hero value row alone is wider than the cell, only
+the Hero role shrinks until the row fits. The same lines bound the width and
+height fit, so more height never drops a line that fits at a shorter height. A hero with `KeepCaption` holds
 its caption and its note. When only they and the value remain, it may shrink
 further to keep the present lines. It returns false instead of drawing the
 value without them
 ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md),
 amended by [ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md),
-[ADR 0279](../adr/0279-hero-lines-shrink-the-type-in-both-axes.md)).
+[ADR 0279](../adr/0279-hero-lines-shrink-the-type-in-both-axes.md),
+[ADR 0281](../adr/0281-the-hero-row-yields-width-before-details-drop.md)).
 An optional `Badge` sits on the value row before the value. It is bold white
 text in a filled rounded box at `max(Body, 0.55 × Hero)`. It follows the value
 size and shrinks with the hero scale
