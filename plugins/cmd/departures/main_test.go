@@ -601,12 +601,23 @@ func TestDeparturesRowRoleComesFromTheLayout(t *testing.T) {
 		}
 		return img
 	}
+	var small, large *image.Paletted
 	for _, role := range []float64{24, 72} {
-		rows, _ := design.FitRows(inner.Dy(), 0, role, 2)
-		want := min(rows, len(v.list)) - 1 // a divider between the drawn rows
-		if got := rowRules(render(role), inner); got != want {
-			t.Errorf("row %v: %d dividers, want %d", role, got, want)
+		img := render(role)
+		if got := rowRules(img, inner); got != 0 {
+			t.Errorf("row %v: %d dividers, want none between rows", role, got)
 		}
+		if !hasInk(img) {
+			t.Errorf("row %v: empty widget", role)
+		}
+		if role == 24 {
+			small = img
+		} else {
+			large = img
+		}
+	}
+	if bytes.Equal(small.Pix, large.Pix) {
+		t.Error("the row role did not change the departures render")
 	}
 }
 

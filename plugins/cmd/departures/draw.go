@@ -58,10 +58,7 @@ func (p *departures) renderDepartures(req *plugin.Request, w plugin.WidgetReques
 	limit := max(w.Arg().Int("limit", 0), 0)
 	role := req.RowPx(w)
 	pitch := design.RowPitch(role, rule)
-	opts := design.RowOptions{Rule: rule, Role: role, Mode: design.RuleBetween, Fixed: true}
-	if groups {
-		opts.Mode = design.RuleHeadings
-	}
+	opts := design.RowOptions{Rule: rule, Role: role, Mode: design.RuleNone, Fixed: true}
 	if p.anyMeta(v, locMode) {
 		probe := design.RowOptions{Rule: rule, Role: role, Mode: opts.Mode, Fixed: true}
 		if st, ok := design.MeasureRows(image.Rect(0, 0, max(area.Dx(), 1), 1<<20),

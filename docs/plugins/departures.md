@@ -101,8 +101,10 @@ the rows of the cell. With `header: true` the header shows the stop name.
 
 The widget is for image displays. A departure uses two lines on the shared list
 row ([ADR 0214](../adr/0214-one-shared-list-row.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md)).
-All rows use the display type's row size. The widget shows as many departures
-as fit; a short block keeps its natural pitch and aligns to the top.
+All rows use the display type's row size. The rows have no divider rules
+between them ([ADR 0277](../adr/0277-departure-rows-have-no-divider-rules.md)).
+The widget shows as many departures as fit; a short block keeps its natural
+pitch and aligns to the top.
 
 The primary line shows the line number as white bold text in a filled rounded
 badge, the destination, the departure time and the delay as `+N`. The departure
