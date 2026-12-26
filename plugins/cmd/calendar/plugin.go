@@ -533,7 +533,7 @@ func (p *calendarPlugin) text(de, en string) string {
 // The time column of an all-day birthday or holiday on image displays.
 const (
 	birthdayIcon = "🎂"
-	holidayIcon  = "📅"
+	holidayIcon  = "🗓"
 )
 
 type agendaLine struct {
