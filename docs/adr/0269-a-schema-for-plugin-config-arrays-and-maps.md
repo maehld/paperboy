@@ -22,19 +22,22 @@ owns cross-field rules through `validate_config` ([ADR 0267](0267-a-plugin-confi
 1. **Protocol 18 extends `Arg` with a recursive element schema.**
    `Arg.items` describes each list element, `Arg.values` each map value and
    `Arg.fields` the fixed keys of an object. `Arg.one_of` lists alternatives
-   and `Arg.title` labels a choice or field. The types `map`, `object` and
-   `one_of` join the existing scalar types and `list`. A list with `items`
-   validates every element; a map validates every value; an object validates
-   its fields, required keys and unknown keys. A legacy list without `items`
-   keeps the acceptance of a string, map or unchecked array. `CheckConfig`
-   reports nested failures under the top-level key, with the nested path in
-   the message.
+   and `Arg.title` labels a choice or field. `Arg.order` places a config key
+   in the form order before unordered keys; equal or absent values keep the
+   alphabetical order. The types `map`, `object` and `one_of` join the existing
+   scalar types and `list`. A list with `items` validates every element; a
+   map validates every value; an object validates its fields, required keys
+   and unknown keys. A legacy list without `items` keeps the acceptance of a
+   string, map or unchecked array. `CheckConfig` reports nested failures under
+   the top-level key, with the nested path in the message.
 
 2. **The plugin declares the shape of its structured keys.** The shipped
    plugins declare entries for feeds, stops, calendar sources, repositories,
    radar locations, timetable children, magic cards and armory characters.
-   Every plugin raises its version because `sdk/plugin` changes
-   ([ADR 0107](0107-plugin-builds-reach-installations.md)).
+   Each shipped plugin also numbers its config keys with `order` in its
+   logical declaration order, so related keys stay together, such as `user`
+   and `password` in `calendar`. Every plugin raises its version because
+   `sdk/plugin` changes ([ADR 0107](0107-plugin-builds-reach-installations.md)).
 
 3. **The form renders the schema as a recursive editor.** Lists add, remove
    and move entries. Maps edit key and value rows. Objects show their declared
@@ -73,6 +76,7 @@ owns cross-field rules through `validate_config` ([ADR 0267](0267-a-plugin-confi
 
 - The operator edits nested plugin configuration as named fields, map rows
   and list entries. The schema is visible in `describe.Config` and `/api/plugins`.
+  Related fields stay together in the order the plugin declares with `Arg.order`.
 - Protocol 18 is additive. An older plugin keeps the generic YAML field for
   its lists and maps. A newer server accepts older plugins.
 - Changing a structured key rewrites that key as a whole. Comments outside

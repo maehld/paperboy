@@ -74,6 +74,7 @@ func weekdayIndex(t time.Time) int {
 // configKeys are the keys of the plugin's config section.
 var configKeys = map[string]plugin.Arg{
 	"children": {
+		Order:       1,
 		Type:        "map",
 		Description: "one entry per child; each entry carries periods, duration and week, see the plugin page",
 		Values: &plugin.Arg{Type: "object", Fields: map[string]plugin.Arg{

@@ -78,16 +78,16 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"client_id":     {Type: "string", Required: true, Description: "client ID of the personal API client in the Viessmann developer portal"},
-	"refresh_token": {Type: "string", Secret: true, Description: "refresh token printed by the plugin's -login"},
-	"email":         {Type: "string", Description: "ViCare account e-mail, to seed the token chain when no token works"},
-	"password":      {Type: "string", Secret: true, Description: "ViCare account password for that fallback, preferably via ${VICARE_PASSWORD}"},
-	"installation":  {Type: "string", Description: "installation ID; discovered from the account when empty"},
-	"gateway":       {Type: "string", Description: "gateway serial; discovered when empty"},
-	"device":        {Type: "string", Description: "device ID on the gateway, default the heating device"},
-	"refresh":       {Type: "duration", Default: "10m", Description: "how often the device is read, at least 5m"},
-	"base":          {Type: "string", Default: defaultBase, Description: "API base URL"},
-	"iam":           {Type: "string", Default: defaultIAM, Description: "token host, for a proxy or a test"},
+	"client_id":     {Order: 1, Type: "string", Required: true, Description: "client ID of the personal API client in the Viessmann developer portal"},
+	"refresh_token": {Order: 2, Type: "string", Secret: true, Description: "refresh token printed by the plugin's -login"},
+	"email":         {Order: 3, Type: "string", Description: "ViCare account e-mail, to seed the token chain when no token works"},
+	"password":      {Order: 4, Type: "string", Secret: true, Description: "ViCare account password for that fallback, preferably via ${VICARE_PASSWORD}"},
+	"installation":  {Order: 5, Type: "string", Description: "installation ID; discovered from the account when empty"},
+	"gateway":       {Order: 6, Type: "string", Description: "gateway serial; discovered when empty"},
+	"device":        {Order: 7, Type: "string", Description: "device ID on the gateway, default the heating device"},
+	"refresh":       {Order: 8, Type: "duration", Default: "10m", Description: "how often the device is read, at least 5m"},
+	"base":          {Order: 9, Type: "string", Default: defaultBase, Description: "API base URL"},
+	"iam":           {Order: 10, Type: "string", Default: defaultIAM, Description: "token host, for a proxy or a test"},
 }
 
 // stateVersion is the format of the plugin state; one of another version is

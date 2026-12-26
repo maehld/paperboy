@@ -66,13 +66,13 @@ func main() {
 
 // configKeys are the keys of the plugin's config section.
 var configKeys = map[string]plugin.Arg{
-	"caldav":             {Type: "string", Description: "CalDAV server or calendar URL, e.g. https://caldav.icloud.com"},
-	"carddav":            {Type: "string", Description: "CardDAV server for contact birthdays, e.g. https://contacts.icloud.com"},
-	"user":               {Type: "string", Description: "CalDAV or CardDAV user name, for iCloud the Apple ID"},
-	"password":           {Type: "string", Secret: true, Description: "CalDAV or CardDAV password; use ${VAR} to read it from the environment"},
-	"calendars":          {Type: "list", Description: "CalDAV calendars to include by name; default all", Items: &plugin.Arg{Type: "string"}},
-	"birthday_calendars": {Type: "list", Description: "calendars whose yearly events are birthdays; their titles carry the age", Items: &plugin.Arg{Type: "string"}},
-	"ics": {Type: "list", Description: "iCalendar URLs (https:// or webcal://) as strings or {name, url} entries",
+	"caldav":             {Order: 1, Type: "string", Description: "CalDAV server or calendar URL, e.g. https://caldav.icloud.com"},
+	"carddav":            {Order: 2, Type: "string", Description: "CardDAV server for contact birthdays, e.g. https://contacts.icloud.com"},
+	"user":               {Order: 3, Type: "string", Description: "CalDAV or CardDAV user name, for iCloud the Apple ID"},
+	"password":           {Order: 4, Type: "string", Secret: true, Description: "CalDAV or CardDAV password; use ${VAR} to read it from the environment"},
+	"calendars":          {Order: 5, Type: "list", Description: "CalDAV calendars to include by name; default all", Items: &plugin.Arg{Type: "string"}},
+	"birthday_calendars": {Order: 6, Type: "list", Description: "calendars whose yearly events are birthdays; their titles carry the age", Items: &plugin.Arg{Type: "string"}},
+	"ics": {Order: 7, Type: "list", Description: "iCalendar URLs (https:// or webcal://) as strings or {name, url} entries",
 		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
 			{Type: "string", Title: "URL"},
 			{Type: "object", Title: "Named entry", Fields: map[string]plugin.Arg{
@@ -80,7 +80,7 @@ var configKeys = map[string]plugin.Arg{
 				"url":  {Type: "string", Description: "iCalendar URL (https:// or webcal://)"},
 			}},
 		}}},
-	"ics_files": {Type: "list", Description: "local iCalendar files as strings or {name, file} entries",
+	"ics_files": {Order: 8, Type: "list", Description: "local iCalendar files as strings or {name, file} entries",
 		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
 			{Type: "string", Title: "File"},
 			{Type: "object", Title: "Named entry", Fields: map[string]plugin.Arg{
@@ -88,11 +88,11 @@ var configKeys = map[string]plugin.Arg{
 				"file": {Type: "string", Description: "path to a local iCalendar file"},
 			}},
 		}}},
-	"holidays":    {Type: "list", Description: "German public holidays as DE or DE-<state> (ISO 3166-2), one code or a list", Items: &plugin.Arg{Type: "string"}},
-	"days":        {Type: "int", Default: 14, Description: "days from today the agenda covers"},
-	"max_events":  {Type: "int", Default: 200},
-	"refresh":     {Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
-	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
+	"holidays":    {Order: 9, Type: "list", Description: "German public holidays as DE or DE-<state> (ISO 3166-2), one code or a list", Items: &plugin.Arg{Type: "string"}},
+	"days":        {Order: 10, Type: "int", Default: 14, Description: "days from today the agenda covers"},
+	"max_events":  {Order: 11, Type: "int", Default: 200},
+	"refresh":     {Order: 12, Type: "duration", Default: "15m", Description: "how often the calendars are read again"},
+	"stale_after": {Order: 13, Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // parseConfig turns the config section into options.

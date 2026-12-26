@@ -122,10 +122,10 @@ func fetchComic(ctx context.Context, client *http.Client, base string, n int) (*
 }
 
 var configKeys = map[string]plugin.Arg{
-	"comic":   {Type: "string", Default: "latest", Description: "latest, random or a comic number"},
-	"refresh": {Type: "duration", Default: "1h", Description: "how often the latest comic is checked"},
-	"rotate":  {Type: "duration", Default: "24h", Description: "how often a random comic is replaced"},
-	"base":    {Type: "string", Default: defaultBase, Description: "xkcd base URL"},
+	"comic":   {Order: 1, Type: "string", Default: "latest", Description: "latest, random or a comic number"},
+	"refresh": {Order: 2, Type: "duration", Default: "1h", Description: "how often the latest comic is checked"},
+	"rotate":  {Order: 3, Type: "duration", Default: "24h", Description: "how often a random comic is replaced"},
+	"base":    {Order: 4, Type: "string", Default: defaultBase, Description: "xkcd base URL"},
 }
 
 // xkcd is the plugin.

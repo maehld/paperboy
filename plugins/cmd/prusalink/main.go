@@ -78,15 +78,18 @@ type prusalink struct {
 
 var configKeys = map[string]plugin.Arg{
 	"url": {
-		Type: "string", Required: true,
+		Order: 1,
+		Type:  "string", Required: true,
 		Description: "PrusaLink address of the printer, e.g. http://prusa-core-one.local",
 	},
 	"api_key": {
-		Type: "string", Required: true, Secret: true,
+		Order: 2,
+		Type:  "string", Required: true, Secret: true,
 		Description: "PrusaLink API key from the printer's network settings",
 	},
 	"refresh": {
-		Type: "duration", Default: "1m",
+		Order: 3,
+		Type:  "duration", Default: "1m",
 		Description: "how often the printer is read, at least 30s",
 	},
 }

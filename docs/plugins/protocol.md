@@ -6,7 +6,7 @@ format; the Go types live in [`sdk/plugin`](../../sdk/plugin/plugin.go).
 
 - Current version: **18** ([ADR 0208](../adr/0208-the-layout-uses-logical-pixels-and-a-display-scale.md), [ADR 0218](../adr/0218-the-display-type-sets-the-list-density.md), [ADR 0224](../adr/0224-remove-widget-actions.md), [ADR 0231](../adr/0231-argument-choices-can-depend-on-another-argument.md), [ADR 0261](../adr/0261-a-split-layout-for-image-pages.md), [ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md), [ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md), [ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)).
   The version history below lists the changes.
-  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Version 16 adds optional `next_change` hints to widget results and values ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). Version 17 adds `validate_config`, `config_errors`, `ConfigValidator` and `Arg.secret` ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)). Version 18 adds the recursive `Arg` schema (`items`, `values`, `fields`, `one_of`, `title`) ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
+  From version 5 to 10 the protocol grew additively. Version 8 removed the text action. Version 9 adds an inbound event and the `enum` value type, and removes the conditions of version 6. Version 10 added the `action_options` request with the `active` flag; version 13 removes plugin actions. Version 11 replaces the `style` block with the logical `layout` block and removes `page.ppi`. Version 12 adds the display's list row size as `row_px`. Version 14 adds `depends_on` and `enum_by` to an argument. Version 15 removes the widget `sizes` spans ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)). Version 16 adds optional `next_change` hints to widget results and values ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)). Version 17 adds `validate_config`, `config_errors`, `ConfigValidator` and `Arg.secret` ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)). Version 18 adds the recursive `Arg` schema (`items`, `values`, `fields`, `one_of`, `title`, `order`) ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)). Paperboy requires version 13 and rejects an older plugin at the version check; rebuild every plugin against the current SDK.
   `server_status` is additive and keeps version 6
   ([ADR 0115](../adr/0115-device-status-in-a-widget.md)).
 - Paperboy starts a plugin on first use and keeps it running.
@@ -365,6 +365,7 @@ schedule ([ADR 0126](../adr/0126-a-schedule-event-for-plugin-demand.md)):
 |---|---|
 | `type` | `string`, `int`, `float`, `bool`, `duration`, `list`, `map`, `object` or `one_of` |
 | `title` | Label of a `one_of` alternative or object field ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)) |
+| `order` | Form position of a config key; smaller values come first, unordered keys follow alphabetically ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)) |
 | `default` | Default value |
 | `required` | The key or object field must be set |
 | `secret` | A top-level string config key the editor hides; a pure `${VAR}` reference is not a secret ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)) |
@@ -402,7 +403,8 @@ without `items` still accepts a string, map or unchecked array. A `map`
 checks every value and an `object` checks its fixed fields, required fields
 and unknown keys. `ValidateConfig` starts with it and adds cross-field rules.
 A plain `error` becomes one unkeyed `ConfigError`; a `ConfigErrors` value
-keeps its keys in `Message.config_errors`.
+keeps its keys in `Message.config_errors`. A config form sorts fields by
+`order` ascending and puts keys without `order` after them alphabetically.
 
 ## State between restarts
 
@@ -522,7 +524,7 @@ with `State` and `Blobs`, so a held lock deadlocks the plugin.
 | 15 | Widget `sizes` and the `Span` type are removed; `min_width` and `min_height` are pixel minimums ([ADR 0261](../adr/0261-a-split-layout-for-image-pages.md)); additive, the minimum stays 13 |
 | 16 | Optional `next_change` hint on widget results and values, with `Value.WithNextChange` and the optional `NextChanger` interface ([ADR 0265](../adr/0265-plugin-change-hints-bound-the-device-sleep.md)); additive, the minimum stays 13 |
 | 17 | `validate_config`, `config_errors`, `ConfigValidator` and `Arg.secret` ([ADR 0267](../adr/0267-a-plugin-config-form-and-a-validation-request.md)); additive, the minimum stays 13 |
-| 18 | Recursive argument schema: `Arg.title`, `Arg.items`, `Arg.values`, `Arg.fields`, `Arg.one_of` and the types `map`, `object` and `one_of` ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)); additive, the minimum stays 13 |
+| 18 | Recursive argument schema: `Arg.title`, `Arg.order`, `Arg.items`, `Arg.values`, `Arg.fields`, `Arg.one_of` and the types `map`, `object` and `one_of` ([ADR 0269](../adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)); additive, the minimum stays 13 |
 
 A plugin is used as a whole or not at all ([ADR 0058](../adr/0058-plugin-protocol-version-check.md)). The check is a floor,
 not equality: Paperboy requires version 13 and accepts newer ones.

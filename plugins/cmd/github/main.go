@@ -80,7 +80,8 @@ func (s repoSpec) Value() string { return s.Owner + "/" + s.Repo }
 
 var configKeys = map[string]plugin.Arg{
 	"repositories": {
-		Type: "list", Required: true,
+		Order: 1,
+		Type:  "list", Required: true,
 		Description: "repositories as owner/repo or {name, repo} entries; the name is what the widgets select",
 		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
 			{Type: "string", Title: "owner/repo"},
@@ -91,16 +92,19 @@ var configKeys = map[string]plugin.Arg{
 		}},
 	},
 	"token": {
+		Order:       2,
 		Type:        "string",
 		Secret:      true,
 		Description: "GitHub token; raises the rate limit and reads private repositories",
 	},
 	"refresh": {
-		Type: "duration", Default: "15m",
+		Order: 3,
+		Type:  "duration", Default: "15m",
 		Description: "how often every repository is fetched, at least 5m",
 	},
 	"api": {
-		Type: "string", Default: defaultAPI,
+		Order: 4,
+		Type:  "string", Default: defaultAPI,
 		Description: "API base URL, for GitHub Enterprise",
 	},
 }

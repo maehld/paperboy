@@ -525,9 +525,12 @@ type Arg struct {
 	// Type is string, int, float, bool, duration, list, map, object or one_of
 	// (ADR 0269). The list, map and object types carry their element schema;
 	// one_of lists alternatives in OneOf.
-	Type    string `json:"type"`
-	Title   string `json:"title,omitempty"` // label of one choice or nested field
-	Default any    `json:"default,omitempty"`
+	Type  string `json:"type"`
+	Title string `json:"title,omitempty"` // label of one choice or nested field
+	// Order places a config field before keys without an order (ADR 0269).
+	// Smaller values come first; equal values sort by key.
+	Order   int `json:"order,omitempty"`
+	Default any `json:"default,omitempty"`
 	// Required marks a fixed key or object field that must be set.
 	Required bool `json:"required,omitempty"`
 	// Secret marks a string config key whose literal value the editor must not

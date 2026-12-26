@@ -50,9 +50,9 @@ const (
 )
 
 var configKeys = map[string]plugin.Arg{
-	"backend": {Type: "string", Default: "efa", Description: "data source; only efa (rapidJSON interface of an EFA installation) exists", Enum: []any{"efa"}},
-	"base":    {Type: "string", Default: defaultBase, Description: "EFA base URL, without /XML_DM_REQUEST"},
-	"stops": {Type: "list", Required: true, Description: "the stop pool for widgets and values, as {name, stop} entries; name is the enum key, not the display name, and stop is a name or ID resolved once",
+	"backend": {Order: 1, Type: "string", Default: "efa", Description: "data source; only efa (rapidJSON interface of an EFA installation) exists", Enum: []any{"efa"}},
+	"base":    {Order: 2, Type: "string", Default: defaultBase, Description: "EFA base URL, without /XML_DM_REQUEST"},
+	"stops": {Order: 3, Type: "list", Required: true, Description: "the stop pool for widgets and values, as {name, stop} entries; name is the enum key, not the display name, and stop is a name or ID resolved once",
 		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
 			{Type: "string", Title: "Stop name or ID"},
 			{Type: "object", Title: "Named stop", Fields: map[string]plugin.Arg{
@@ -60,11 +60,11 @@ var configKeys = map[string]plugin.Arg{
 				"stop": {Type: "string", Required: true, Description: "stop name or ID resolved once"},
 			}},
 		}}},
-	"lines":        {Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
-	"max":          {Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
-	"refresh":      {Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
-	"stale_after":  {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
-	"walk_minutes": {Type: "int", Default: 0, Description: "hide departures leaving sooner than this many minutes"},
+	"lines":        {Order: 4, Type: "list", Description: "only these lines (e.g. [355, R82]); default all"},
+	"max":          {Order: 5, Type: "int", Default: 8, Description: "most departures the plugin keeps per stop, 1 to 20"},
+	"refresh":      {Order: 6, Type: "duration", Default: "60s", Description: "how often every stop is polled, at least 30s"},
+	"stale_after":  {Order: 7, Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
+	"walk_minutes": {Order: 8, Type: "int", Default: 0, Description: "hide departures leaving sooner than this many minutes"},
 }
 
 // stopSpec is one configured stop: the name a widget picks and the stop it

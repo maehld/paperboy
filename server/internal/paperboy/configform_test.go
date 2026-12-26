@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maehld/paperboy/sdk/plugin"
 )
 
 // decodeJSON reads an error answer, which request() does not decode.
@@ -495,6 +497,22 @@ config:
       items: [a, b]
       enabled: false
 `
+
+// TestSortedArgKeysUsesOrder checks the form order: explicit Order values come
+// first in ascending order, then the other keys alphabetically (ADR 0269).
+func TestSortedArgKeysUsesOrder(t *testing.T) {
+	args := map[string]plugin.Arg{
+		"z":        {},
+		"password": {Order: 2},
+		"user":     {Order: 1},
+		"a":        {},
+	}
+	got := sortedArgKeys(args)
+	want := []string{"user", "password", "a", "z"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
 
 // TestPluginConfigStructuredEditor serves the schema and initial values of
 // list, map and object fields, and the script that edits them (ADR 0269).

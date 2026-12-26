@@ -156,11 +156,11 @@ func glyphMask(face font.Face, r rune) *render.Mask {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"lat":         {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
-	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
-	"base":        {Type: "string", Default: defaultBase, Description: "Open-Meteo base URL"},
-	"refresh":     {Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
-	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
+	"lat":         {Order: 1, Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
+	"lon":         {Order: 2, Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
+	"base":        {Order: 3, Type: "string", Default: defaultBase, Description: "Open-Meteo base URL"},
+	"refresh":     {Order: 4, Type: "duration", Default: "15m", Description: "how often the forecast is fetched"},
+	"stale_after": {Order: 5, Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // weather is the plugin. The forecast is fetched with the configured

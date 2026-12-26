@@ -29,15 +29,15 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"region":        {Type: "string", Default: "eu", Description: "the game region", Enum: []any{"us", "eu", "kr", "tw"}},
-	"characters":    {Type: "list", Description: "the characters, as Name@realm or a bare name", Items: &plugin.Arg{Type: "string"}},
-	"client_id":     {Type: "string", Description: "Blizzard client id; without it only Raider.IO answers"},
-	"client_secret": {Type: "string", Secret: true, Description: "Blizzard client secret"},
-	"namespace":     {Type: "string", Description: "the profile namespace; default profile-<region>"},
-	"base":          {Type: "string", Default: defaultBase, Description: "Raider.IO base URL"},
-	"api_base":      {Type: "string", Description: "Blizzard API base URL; default the region's host"},
-	"oauth_base":    {Type: "string", Default: defaultOAuthBase, Description: "Battle.net OAuth base URL"},
-	"refresh":       {Type: "duration", Default: "30m", Description: "how long a character's data stays fresh"},
+	"region":        {Order: 1, Type: "string", Default: "eu", Description: "the game region", Enum: []any{"us", "eu", "kr", "tw"}},
+	"characters":    {Order: 2, Type: "list", Description: "the characters, as Name@realm or a bare name", Items: &plugin.Arg{Type: "string"}},
+	"client_id":     {Order: 3, Type: "string", Description: "Blizzard client id; without it only Raider.IO answers"},
+	"client_secret": {Order: 4, Type: "string", Secret: true, Description: "Blizzard client secret"},
+	"namespace":     {Order: 5, Type: "string", Description: "the profile namespace; default profile-<region>"},
+	"base":          {Order: 6, Type: "string", Default: defaultBase, Description: "Raider.IO base URL"},
+	"api_base":      {Order: 7, Type: "string", Description: "Blizzard API base URL; default the region's host"},
+	"oauth_base":    {Order: 8, Type: "string", Default: defaultOAuthBase, Description: "Battle.net OAuth base URL"},
+	"refresh":       {Order: 9, Type: "duration", Default: "30m", Description: "how long a character's data stays fresh"},
 }
 
 // characterArg is the argument every widget and value takes.

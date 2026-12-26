@@ -77,12 +77,27 @@ func (e *configValidationError) Error() string {
 	return "invalid configuration: " + plugin.ConfigErrors(e.Errors).Error()
 }
 
+// sortedArgKeys returns the declared keys in their form order: keys with an
+// explicit Order come first in ascending order, then the rest alphabetically
+// (ADR 0269).
 func sortedArgKeys(args map[string]plugin.Arg) []string {
 	keys := make([]string, 0, len(args))
 	for k := range args {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		oi, oj := args[keys[i]].Order, args[keys[j]].Order
+		if oi != oj {
+			if oi == 0 {
+				return false
+			}
+			if oj == 0 {
+				return true
+			}
+			return oi < oj
+		}
+		return keys[i] < keys[j]
+	})
 	return keys
 }
 
