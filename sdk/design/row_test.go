@@ -537,6 +537,18 @@ func TestRowsLeadBadge(t *testing.T) {
 	if x := firstInkX(img, image.Rect(w+1, top, 400, top+rowH)); x <= w {
 		t.Errorf("title starts at %d, want after the badge %d", x, w)
 	}
+
+	// The badge follows the row role.
+	big := NewScale(40, 400)
+	bigRows := []Row{{Lead: "R 82", LeadBadge: true, Title: "Standup"}}
+	bigStyle, ok := MeasureRows(image.Rect(0, 0, 800, 400), bigRows, big, RowOptions{Fixed: true})
+	if !ok {
+		t.Fatal("large scale: no style")
+	}
+	bigW, bigH := badgeBoxAt("R 82", bigStyle.Role)
+	if bigStyle.Lead != bigW || bigW <= w || bigH <= h {
+		t.Errorf("large badge %dx%d and column %d, want larger than %dx%d", bigW, bigH, bigStyle.Lead, w, h)
+	}
 }
 
 func TestRowsRuleHeadings(t *testing.T) {

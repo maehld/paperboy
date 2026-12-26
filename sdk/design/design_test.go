@@ -367,6 +367,31 @@ func TestHeroBadgeBeforeTheValue(t *testing.T) {
 	}
 }
 
+// The hero badge follows the value size and never falls below the body role.
+func TestHeroBadgeScalesWithTheValue(t *testing.T) {
+	large := NewScale(28, 400)
+	p, ok := planHeroFloor(Hero{Badge: "1", Value: "Rathaus", Caption: "in 5 min"},
+		image.Rect(0, 0, 600, 400), large, 0, true, false, heroFitFloor)
+	if !ok {
+		t.Fatal("large hero did not plan")
+	}
+	wantW, wantH := badgeBoxAt("1", heroBadgeSize(large))
+	if p.badgeW != wantW || p.badgeH != wantH {
+		t.Fatalf("badge = %dx%d, want %dx%d", p.badgeW, p.badgeH, wantW, wantH)
+	}
+	if wantH <= lineHeight(large.Body) {
+		t.Fatalf("hero badge %d px high, want more than the body role %d px", wantH, lineHeight(large.Body))
+	}
+	short := large.Scaled(0.5)
+	if got, want := heroBadgeSize(short), heroBadgeSize(large)/2; math.Abs(got-want) > 0.01 {
+		t.Errorf("half-scale badge size %v, want %v", got, want)
+	}
+	tiny := NewScale(28, 40)
+	if got, body := heroBadgeSize(tiny), tiny.Body; got != body {
+		t.Errorf("small hero badge size %v, want the body role %v", got, body)
+	}
+}
+
 func TestValueSizesStayWithinTheScale(t *testing.T) {
 	s := NewScale(20, 400)
 	p, ok := planTile(Tile{Label: "PV", Value: "9,7", Unit: "kW"}, image.Rect(0, 0, 300, 300), s)

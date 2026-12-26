@@ -14,7 +14,7 @@ import (
 type Hero struct {
 	Label string
 	// Badge is a short label before the value. It draws as bold white text in a
-	// filled rounded box at the Body role.
+	// filled rounded box and follows the value size, never below Body.
 	Badge   string
 	Value   string
 	Unit    string
@@ -261,7 +261,7 @@ func drawHero(dst *image.Paletted, r image.Rectangle, h Hero, p heroPlan) bool {
 				x = r.Max.X - rowW
 			}
 			top := y + (p.valueH-p.badgeH)/2
-			drawBadge(dst, image.Rect(x, top, x+p.badgeW, top+p.badgeH), h.Badge, p.s)
+			drawBadgeAt(dst, image.Rect(x, top, x+p.badgeW, top+p.badgeH), h.Badge, heroBadgeSize(p.s))
 			if h.Value != "" {
 				x += p.badgeW + p.gapValue
 				drawValue(dst, image.Rect(x, y, x+rowW-p.badgeW-p.gapValue, y+p.valueH),

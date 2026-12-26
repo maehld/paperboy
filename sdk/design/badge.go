@@ -8,9 +8,15 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-// badgeBox returns the size of a hero badge at the Body role.
+// heroBadgeSize scales the hero badge with the value, never below the body
+// role. A large hero value gets a larger badge; a short cell shrinks both.
+func heroBadgeSize(s Scale) float64 {
+	return max(s.Body, s.Hero*0.55)
+}
+
+// badgeBox returns the size of a hero badge.
 func badgeBox(text string, s Scale) (w, h int) {
-	return badgeBoxAt(text, s.Body)
+	return badgeBoxAt(text, heroBadgeSize(s))
 }
 
 // badgeBoxAt returns the size of a badge at a role size.
@@ -25,11 +31,6 @@ func badgeBoxAt(text string, size float64) (w, h int) {
 // badgePad is the horizontal padding inside a badge.
 func badgePad(size float64) int {
 	return max(int(math.Round(size*0.28)), 2)
-}
-
-// drawBadge draws a hero badge at the Body role.
-func drawBadge(dst *image.Paletted, r image.Rectangle, text string, s Scale) {
-	drawBadgeAt(dst, r, text, s.Body)
 }
 
 // drawBadgeAt draws a short label as bold white text in a filled rounded box.
