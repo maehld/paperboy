@@ -1577,7 +1577,7 @@ func TestCurrentPreferredSize(t *testing.T) {
 	for _, widget := range w.Describe().Widgets {
 		if widget.Widget == "current" {
 			if widget.MinWidth != 160 || widget.MinHeight != 80 ||
-				widget.PreferredWidth != 320 || widget.PreferredHeight != 160 {
+				widget.PreferredWidth != 240 || widget.PreferredHeight != 100 {
 				t.Fatalf("current size hints = min %dx%d, preferred %dx%d",
 					widget.MinWidth, widget.MinHeight, widget.PreferredWidth, widget.PreferredHeight)
 			}
@@ -1601,11 +1601,11 @@ func TestCurrentFitsPreferredCell(t *testing.T) {
 	}
 	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
 		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
-		Page: plugin.PageInfo{Width: 320, Height: 160}}
+		Page: plugin.PageInfo{Width: 240, Height: 100}}
 	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
-	layout := plugin.Layout{Cell: plugin.CellSize{Width: 320, Height: 160},
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 240, Height: 100},
 		BodyPx: 16, PaddingPx: 4, RulePx: 1, RowPx: 16}
-	img := render.NewCanvas(320, 160, 2)
+	img := render.NewCanvas(240, 100, 2)
 	if err := p.Render(req, plugin.WidgetRequest{Widget: "current", Layout: layout}, img); err != nil {
 		t.Fatalf("current at preferred cell: %v", err)
 	}
