@@ -2,7 +2,9 @@
 
 - Status: Accepted, implemented
 - Date: 2026-12-26
-- Builds on: [ADR 0261](0261-a-split-layout-for-image-pages.md) (split layout), [ADR 0263](0263-scale-the-palette-minimums-with-the-text-scale.md) (scaled palette minimums), [ADR 0274](0274-preferred-widget-sizes-are-editor-hints.md) (preferred widget sizes), [ADR 0279](0279-hero-lines-shrink-the-type-in-both-axes.md) (hero width fit)
+- Builds on: [ADR 0261](0261-a-split-layout-for-image-pages.md) (split layout), [ADR 0279](0279-hero-lines-shrink-the-type-in-both-axes.md) (hero width fit)
+- Supersedes: [ADR 0263](0263-scale-the-palette-minimums-with-the-text-scale.md) (scaled palette minimums), [ADR 0274](0274-preferred-widget-sizes-are-editor-hints.md) (preferred widget sizes)
+- Amends: decision 5 of [ADR 0261](0261-a-split-layout-for-image-pages.md) (pixel minimums) and the palette fit/rank part of [ADR 0152](0152-a-design-system-and-a-rail-for-the-operator-ui.md)
 - Answers: issue #991
 
 ## Context

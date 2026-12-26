@@ -237,7 +237,7 @@ try {
       description: {
         title: "Demo",
         widgets: [
-          { widget: "clock", title: "Clock" },
+          { widget: "clock", title: "Clock", args: { step: { type: "number", default: 1 } } },
           { widget: "chart", title: "Chart" },
         ],
       },
@@ -287,8 +287,12 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
         return { ...answer, status: 404, ok: false, json: async () => ({}) };
       }
       if (path.includes("/fit?")) {
-        const axis = new URL(path, "http://localhost").searchParams.get("axis");
-        const data = routes.fit ? routes.fit[axis] : { min: axis === "height" ? 40 : 80, preferred: axis === "height" ? 60 : 120 };
+        const url = new URL(path, "http://localhost");
+        const axis = url.searchParams.get("axis");
+        if (routes.fitCalls) routes.fitCalls.push(url);
+        let data = { min: axis === "height" ? 40 : 80, preferred: axis === "height" ? 60 : 120 };
+        if (typeof routes.fit === "function") data = routes.fit(url, axis);
+        else if (routes.fit) data = routes.fit[axis];
         return { ...answer, json: async () => data || {} };
       }
       return { ...answer, json: async () => ({}) };
@@ -426,19 +430,22 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   // The sizing probe finds min and preferred along the parent split axis and a
   // click writes the fixed base-pixel size (ADR 0280).
   {
-    const openSplit = async (split, fit) => {
+    const openSplit = async (split, fit, fitCalls) => {
       const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-        split: split, children: [{ widget: "demo/clock", args: { marks: "x" }, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
+        split: split, children: [{ widget: "demo/clock", args: { step: 1 }, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
       } } };
       const opened = await open("http://localhost/ui/pages/demo?display=e1001", editor,
-        { ...start, page_exists: true, page_hash: "h" }, { page, fit: fit });
+        { ...start, page_exists: true, page_hash: "h" }, { page, fit: fit, fitCalls: fitCalls });
       await sleep(20);
       return opened;
     };
     {
-      const { editorDom, window, failures } = await openSplit("row", {
-        width: { min: 80, preferred: 120 }, height: { min: 40, preferred: 60 },
-      });
+      const calls = [];
+      const { editorDom, window, failures } = await openSplit("row", (url, axis) => {
+        const step = Number(url.searchParams.get("arg.step"));
+        if (axis === "height") return { min: 40, preferred: 60 };
+        return step === 2 ? { min: 60, preferred: 90 } : { min: 80, preferred: 120 };
+      }, calls);
       mockBoard(window);
       const minimum = window.document.querySelector('#inspector [data-size-hint="min"]');
       const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
@@ -447,13 +454,40 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled &&
         preferred.textContent.includes("width 120 base px") && preferred.title.includes("width"),
         "the row split does not offer the measured preferred width: " + (preferred && preferred.textContent));
-      if (preferred) preferred.click();
+      check(calls.length > 0 && calls[0].searchParams.get("axis") === "width" &&
+        calls[0].searchParams.get("arg.step") === "1",
+        "the sizing probe query lacks the display size, axis or arguments");
+      // Re-selecting a split child hits the client cache and still fills its chips.
+      const leafButton = (path) => Array.from(window.document.querySelectorAll("#layout-card .tree-node"))
+        .find((b) => b.dataset.path === path);
+      leafButton("[1]").click();
+      await sleep(10);
+      leafButton("[0]").click();
+      await sleep(10);
+      const again = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      check(!!again && !again.disabled && again.textContent.includes("width 120 base px"),
+        "a cached probe left the chips measuring: " + (again && again.textContent));
+      // Changing an argument probes again with the new value.
+      const argInput = Array.from(window.document.querySelectorAll("#inspector .arg input"))
+        .find((input) => input.value === "1");
+      if (argInput) {
+        argInput.value = "2";
+        argInput.dispatchEvent(new window.Event("input"));
+        await sleep(20);
+      }
+      const reprobed = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      check(!!argInput && calls.some((url) => url.searchParams.get("arg.step") === "2"),
+        "an argument change did not probe again with the new arguments");
+      check(!!reprobed && reprobed.textContent.includes("width 90 base px"),
+        "an argument change left the old measured size: " + (reprobed && reprobed.textContent));
+      const preferredNow = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      if (preferredNow) preferredNow.click();
       const getSave = captureSave(window);
       window.document.getElementById("save").click();
       await sleep(20);
       const saved = getSave();
       const child = saved && saved.template.layout.children[0];
-      check(!!child && child.size === 120 && !("aspect" in child),
+      check(!!child && child.size === 90 && !("aspect" in child),
         "the row preferred size did not set the fixed width: " + JSON.stringify(child));
       window.document.getElementById("undo").click();
       await sleep(10);

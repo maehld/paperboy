@@ -88,7 +88,7 @@ func DrawHeroFit(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) (drawn
 		return false, false
 	}
 	draw := func(p heroPlan) (bool, bool) {
-		return drawHero(dst, textR, h, p), iconOK && heroComplete(h, p)
+		return drawHero(dst, textR, h, p), iconOK && heroComplete(h, p, textR.Dx())
 	}
 	for n := len(h.Details); n >= 0; n-- {
 		if p, ok := planHero(h, textR, s, n, h.Caption != "", h.Note != ""); ok {
@@ -118,7 +118,7 @@ func DrawHeroFit(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) (drawn
 }
 
 // heroComplete reports whether p draws every optional line the Hero carries.
-func heroComplete(h Hero, p heroPlan) bool {
+func heroComplete(h Hero, p heroPlan, width int) bool {
 	if p.details != len(h.Details) {
 		return false
 	}
@@ -128,7 +128,7 @@ func heroComplete(h Hero, p heroPlan) bool {
 	if h.Note != "" && !p.showNote {
 		return false
 	}
-	return h.Meter == nil || p.meterH > 0
+	return h.Meter == nil || (p.meterH > 0 && width >= 4)
 }
 
 // planHero resolves a hero with the given number of details.

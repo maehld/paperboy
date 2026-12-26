@@ -166,6 +166,7 @@
     renderBoard();
     // An edit in a card keeps its elements, and so its focus.
     if (origin !== 'inspector') renderWidgetInspector();
+    else refreshWidgetSizes();
     if (origin !== 'layout') renderLayoutCard();
     else updateTreeSizing();
     schedulePreview();
@@ -2943,10 +2944,11 @@
     }
   }
 
-  // renderWidgetSizes shows the current cell and, for a split child, the two
-  // clickable base-pixel sizes along the parent axis (ADR 0280).
-  function renderWidgetSizes(box, leaf, rect) {
-    if (!rect) return;
+  // widgetSizesNode builds the current cell and, for a split child, the two
+  // clickable base-pixel sizes along the parent axis (ADR 0280). It appends
+  // the nodes before starting the probe so a cached result can fill them.
+  function widgetSizesNode(leaf, rect) {
+    if (!rect) return null;
     const sizes = document.createElement('div');
     sizes.className = 'widget-sizes';
     sizes.appendChild(sizeChip('cell', rect.w + ' × ' + rect.h + ' px', false));
@@ -2959,9 +2961,26 @@
       minChip.disabled = prefChip.disabled = true;
       minChip.title = prefChip.title = 'Measuring…';
       sizes.append(minChip, prefChip);
-      probeWidgetSizes(state.selectedPath.slice(), leaf, rect, axis, minChip, prefChip);
+      queueMicrotask(() => probeWidgetSizes(state.selectedPath.slice(), leaf, rect, axis, minChip, prefChip));
     }
-    box.appendChild(sizes);
+    return sizes;
+  }
+
+  // renderWidgetSizes shows the measured sizes under the widget name.
+  function renderWidgetSizes(box, leaf, rect) {
+    const sizes = widgetSizesNode(leaf, rect);
+    if (sizes) box.appendChild(sizes);
+  }
+
+  // refreshWidgetSizes replaces only the chips after an argument change, so
+  // the argument field keeps focus and the probe follows the new arguments.
+  function refreshWidgetSizes() {
+    const box = el('inspector');
+    const old = box && box.querySelector('.widget-sizes');
+    const leaf = selectedLeafNode();
+    if (!old || !leaf) return;
+    const next = widgetSizesNode(leaf, leafPixelRect(state.selectedPath));
+    if (next) old.replaceWith(next);
   }
 
   // renderLeafInspector edits the widget arguments of one cell.
