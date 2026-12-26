@@ -141,16 +141,21 @@ it is the town. A name without a comma keeps EFA's text.
 ## Widget `next`
 
 The image widget `next` shows one departure prominently with `DrawHero`.
-It is left-aligned. The line is the label (`Linie 4`), the destination the
-large value, and the caption reads `in 5 min · 14:35`. Muted details show the
-delay and the direction label of the departure's platform group when present.
+It is left-aligned. The line number is white bold text in a filled rounded
+badge before the large destination value
+([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)). The caption reads
+`in 5 min · 14:35`. The caption stays on a short cell: the hero shrinks below
+its usual floor to keep the departure time and the cancellation note
+([ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)). The hero
+never drops the departure time or the cancellation note; a cell too small for
+them answers `ErrTooSmall`. Muted details show the delay and the direction
+label of the departure's platform group when present.
 The direction uses the same label as the `direction` argument choices and
 follows `locality`. With `platform: auto` (default) the detail is hidden when
 `direction` already selects one platform group. Without a derived direction
 the detail falls back to a localized `Gleis`/`Platform` plus the platform id.
 A cancelled departure stays visible and gets the bold note `Ausfall`. Without
-a matching departure the widget shows `Keine Abfahrten`. A cell too small for
-the hero answers `ErrTooSmall`.
+a matching departure the widget shows `Keine Abfahrten`.
 
 The arguments:
 

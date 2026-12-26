@@ -319,11 +319,14 @@ func TestNextSelection(t *testing.T) {
 	if !slide.found || slide.header != "" {
 		t.Errorf("slide = %+v", slide)
 	}
-	if slide.hero.Label != "Linie M1" || slide.hero.Value != "Beispielstadt, Rathaus" {
+	if slide.hero.Badge != "M1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("hero = %+v", slide.hero)
 	}
 	if slide.hero.Caption != "in 2 min · 12:32" {
 		t.Errorf("caption = %q", slide.hero.Caption)
+	}
+	if !slide.hero.KeepCaption {
+		t.Error("the next hero does not keep its departure time on a short cell")
 	}
 	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf || slide.hero.Note != "" {
 		t.Errorf("details = %v note %q", slide.hero.Details, slide.hero.Note)
@@ -433,7 +436,7 @@ func TestNextDirection(t *testing.T) {
 		t.Errorf("two directions details = %v", slide.hero.Details)
 	}
 	slide = slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirNachbar}, "time": "clock"})
-	if !slide.found || slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
+	if !slide.found || slide.hero.Badge != "S 5" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
 		slide.hero.Note != "Ausfall" || slide.hero.Caption != "12:40" {
 		t.Errorf("cancelled direction hero = %+v", slide.hero)
 	}
@@ -453,7 +456,7 @@ func TestNextDirection(t *testing.T) {
 		"via":       []any{"Zwischen"},
 		"time":      "clock",
 	})
-	if !slide.found || slide.hero.Label != "Linie 4" || slide.hero.Value != "Beispielstadt, Hauptbahnhof" {
+	if !slide.found || slide.hero.Badge != "4" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Hauptbahnhof" {
 		t.Errorf("direction hero = %+v", slide.hero)
 	}
 	if slide.hero.Caption != "12:37" {
@@ -515,7 +518,7 @@ func TestNextCancelledAndEmpty(t *testing.T) {
 	if !slide.found || slide.hero.Caption != "12:40" || slide.hero.Note != "Ausfall" {
 		t.Errorf("cancelled slide = %+v", slide)
 	}
-	if slide.hero.Label != "Linie S 5" || slide.hero.Value != "Beispielstadt, Zentralstation" {
+	if slide.hero.Badge != "S 5" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Zentralstation" {
 		t.Errorf("cancelled hero = %+v", slide.hero)
 	}
 
@@ -569,12 +572,12 @@ func TestNextStopFilter(t *testing.T) {
 	}
 	// Empty stop takes the earliest departure across both configured stops.
 	slide := slideOf(t, nil)
-	if !slide.found || slide.hero.Label != "Linie M1" || slide.hero.Value != "Beispielstadt, Rathaus" {
+	if !slide.found || slide.hero.Badge != "M1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("all stops next = %+v", slide.hero)
 	}
 	// An explicit stop picks that stop's next departure and header.
 	slide = slideOf(t, map[string]any{"stop": "Hbf", "header": true})
-	if !slide.found || slide.hero.Label != "Linie 1" || slide.hero.Value != "Beispielstadt, Depot" {
+	if !slide.found || slide.hero.Badge != "1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Depot" {
 		t.Errorf("Hbf next = %+v", slide.hero)
 	}
 	if slide.hero.Caption != "in 4 min · 12:34" {
@@ -584,7 +587,7 @@ func TestNextStopFilter(t *testing.T) {
 		t.Errorf("Hbf header = %q", slide.header)
 	}
 	slide = slideOf(t, map[string]any{"stop": "Markt"})
-	if !slide.found || slide.hero.Label != "Linie M1" {
+	if !slide.found || slide.hero.Badge != "M1" || slide.hero.Label != "" {
 		t.Errorf("Markt next = %+v", slide.hero)
 	}
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{"stop": "Nope"}}, req.Now); err == nil {
