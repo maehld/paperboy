@@ -172,12 +172,10 @@ func (d *dexcom) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "glucose", Title: "Glucose reading", Kinds: image,
-				MinWidth: 120, MinHeight: 80,
 				Args: map[string]plugin.Arg{"sign": signArg},
 			},
 			{
 				Widget: "graph", Title: "Glucose history", Kinds: []string{plugin.KindImage},
-				MinWidth: 200, MinHeight: 120,
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "day", Enum: []any{"day", "hour"},
 						EnumLabels:  map[string]string{"day": "24 hours", "hour": "Last hour"},
@@ -189,7 +187,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "agp", Title: "Glucose profile (AGP)", Kinds: image,
-				MinWidth: 300, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"days": {Type: "int", Default: 14,
 						Description: "how many days the profile covers, 1 to 30"},
@@ -197,7 +194,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "ranges", Title: "Time in ranges", Kinds: image,
-				MinWidth: 160, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"days": {Type: "int", Default: 14,
 						Description: "how many days the ranges cover, 1 to 30"},
@@ -205,7 +201,6 @@ func (d *dexcom) Describe() plugin.Description {
 			},
 			{
 				Widget: "values", Title: "Glucose values", Kinds: image,
-				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"title": {Type: "string", Description: "heading, empty for none"},
 					"values": {Type: "list", Enum: valueKeys(),

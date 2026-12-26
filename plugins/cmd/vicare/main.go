@@ -194,30 +194,30 @@ func (v *vicare) Describe() plugin.Description {
 			{Name: "updated", Title: "Data from", Type: plugin.ValueTimestamp},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "heating", Title: "Heating", Kinds: image, MinWidth: 160, MinHeight: 80,
+			{Widget: "heating", Title: "Heating", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 					"room":    {Type: "bool", Default: true, Description: "show the room temperature"},
 				}},
-			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+			{Widget: "values", Title: "Values", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: defaultValueKeys, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(v.lang)},
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 				}},
-			{Widget: "dhw", Title: "Domestic hot water", Kinds: image, MinWidth: 160, MinHeight: 80,
+			{Widget: "dhw", Title: "Domestic hot water", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"meter": {Type: "bool", Default: true, Description: "show the bar to the target temperature"},
 				}},
-			{Widget: "burner", Title: "Burner", Kinds: image, MinWidth: 160, MinHeight: 80,
+			{Widget: "burner", Title: "Burner", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"stats": {Type: "bool", Default: true, Description: "show hours and starts"},
 				}},
-			{Widget: "overview", Title: "Overview", Kinds: image, MinWidth: 160, MinHeight: 80,
+			{Widget: "overview", Title: "Overview", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"circuit": {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 				}},
-			{Widget: "curve", Title: "Heating curve", Kinds: image, MinWidth: 240, MinHeight: 120,
+			{Widget: "curve", Title: "Heating curve", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"circuit":     {Type: "int", Default: 0, Description: "heating circuit, 0 for the first"},
 					"outside_min": {Type: "int", Default: -20, Description: "left end of the outside axis, °C"},

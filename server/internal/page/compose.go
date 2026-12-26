@@ -202,6 +202,9 @@ type Result struct {
 	// NextChange is the earliest moment the answer may change (ADR 0265).
 	// Zero means the plugin gave no hint (or the result is stale).
 	NextChange time.Time
+	// Complete reports whether the widget drew all its content (ADR 0280).
+	// Nil means the plugin does not say.
+	Complete *bool
 }
 
 // WidgetSource fetches the widgets of a page; the result has one entry per

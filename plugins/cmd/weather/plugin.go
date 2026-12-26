@@ -334,14 +334,14 @@ func (w *weather) Describe() plugin.Description {
 			{Name: "forecast", Title: "Daily forecast", Type: plugin.ValueText, Args: forecastArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "current", Title: "Current weather", Kinds: image, MinWidth: 160, MinHeight: 80, PreferredWidth: 320, PreferredHeight: 160},
-			{Widget: "days", Title: "Daily forecast", Kinds: image, MinWidth: 200, MinHeight: 80,
+			{Widget: "current", Title: "Current weather", Kinds: image},
+			{Widget: "days", Title: "Daily forecast", Kinds: image,
 				Args: forecastArgs},
-			{Widget: "hours", Title: "Temperature today", Kinds: image, MinWidth: 200, MinHeight: 80,
+			{Widget: "hours", Title: "Temperature today", Kinds: image,
 				Args: map[string]plugin.Arg{"mark": markArg, "legend": legendArg}},
-			{Widget: "sun", Title: "Sunrise and sunset", Kinds: image, MinWidth: 200, MinHeight: 80},
-			{Widget: "moon", Title: "Moon phase", Kinds: image, MinWidth: 160, MinHeight: 80},
-			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+			{Widget: "sun", Title: "Sunrise and sunset", Kinds: image},
+			{Widget: "moon", Title: "Moon phase", Kinds: image},
+			{Widget: "values", Title: "Values", Kinds: image,
 				Args: valuesArgs(w.language)},
 		},
 	}
@@ -468,14 +468,33 @@ func (w *weather) Render(req *plugin.Request, wr plugin.WidgetRequest, img *imag
 }
 
 func (w *weather) current(wr plugin.WidgetRequest, img *image.Paletted) error {
+	_, err := w.drawCurrent(wr, img)
+	return err
+}
+
+func (w *weather) drawCurrent(wr plugin.WidgetRequest, img *image.Paletted) (bool, error) {
 	b := img.Rect.Inset(wr.Layout.PaddingPx)
 	if b.Empty() {
-		return plugin.TooSmall(wr)
+		return false, plugin.TooSmall(wr)
 	}
-	if !design.DrawHero(img, b, w.currentHero(), design.NewScale(w.req.TextPx(wr), b.Dy())) {
-		return plugin.TooSmall(wr)
+	drawn, complete := design.DrawHeroFit(img, b, w.currentHero(), design.NewScale(w.req.TextPx(wr), b.Dy()))
+	if !drawn {
+		return false, plugin.TooSmall(wr)
 	}
-	return nil
+	return complete, nil
+}
+
+// RenderFit reports whether current drew every hero line at this cell size
+// (ADR 0280).
+func (w *weather) RenderFit(req *plugin.Request, wr plugin.WidgetRequest, img *image.Paletted) (bool, bool, error) {
+	if wr.Widget != "current" {
+		return false, false, w.Render(req, wr, img)
+	}
+	complete, err := w.drawCurrent(wr, img)
+	if err != nil {
+		return false, false, err
+	}
+	return complete, true, nil
 }
 
 // currentHero builds the hero of the current widget. The details are ranks:

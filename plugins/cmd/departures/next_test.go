@@ -183,9 +183,6 @@ func TestNextDescribe(t *testing.T) {
 	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage {
 		t.Errorf("next declaration = %+v", next)
 	}
-	if next.MinWidth != 160 || next.MinHeight != 80 || next.PreferredWidth != 360 || next.PreferredHeight != 180 {
-		t.Errorf("next size hints = min %dx%d, preferred %dx%d", next.MinWidth, next.MinHeight, next.PreferredWidth, next.PreferredHeight)
-	}
 	for _, name := range []string{"stop", "header", "time", "locality", "direction", "to", "via"} {
 		if _, ok := next.Args[name]; !ok {
 			t.Errorf("next misses arg %q", name)
@@ -693,6 +690,13 @@ func TestNextRender(t *testing.T) {
 		if err := p.Render(req, w, img); !errors.Is(err, plugin.ErrTooSmall) {
 			t.Errorf("tiny cell header=%v: %v, want ErrTooSmall", header, err)
 		}
+	}
+	img := render.NewCanvas(640, 360, 4)
+	w := plugin.WidgetRequest{Widget: "next", Layout: plugin.Layout{
+		Cell: plugin.CellSize{Width: 640, Height: 360}, PaddingPx: 10, RulePx: 1, BodyPx: 28}}
+	complete, known, err := p.RenderFit(req, w, img)
+	if err != nil || !known || !complete {
+		t.Errorf("next RenderFit at 640x360: complete=%v known=%v err=%v", complete, known, err)
 	}
 	if err := p.Render(req, plugin.WidgetRequest{Widget: "nope",
 		Layout: plugin.Layout{Cell: plugin.CellSize{Width: 100, Height: 100}}},

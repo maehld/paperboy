@@ -161,12 +161,10 @@ func (p *rss) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "feed", Title: "Newest entries of a feed", Kinds: image,
-				MinWidth: 160, MinHeight: 50,
 				Args: feedArgs,
 			},
 			{
 				Widget: "headline", Title: "The newest entry, large", Kinds: image,
-				MinWidth: 200, MinHeight: 70,
 				Args: headlineArgs,
 			},
 		},

@@ -1570,24 +1570,7 @@ func countInk(img *image.Paletted) int {
 	return n
 }
 
-// The current widget declares the cell where it shows all hero lines at text
-// scale 100 %.
-func TestCurrentPreferredSize(t *testing.T) {
-	w := &weather{language: "de"}
-	for _, widget := range w.Describe().Widgets {
-		if widget.Widget == "current" {
-			if widget.MinWidth != 160 || widget.MinHeight != 80 ||
-				widget.PreferredWidth != 320 || widget.PreferredHeight != 160 {
-				t.Fatalf("current size hints = min %dx%d, preferred %dx%d",
-					widget.MinWidth, widget.MinHeight, widget.PreferredWidth, widget.PreferredHeight)
-			}
-			return
-		}
-	}
-	t.Fatal("no current widget declared")
-}
-
-// The current widget draws all hero lines in its preferred cell at text scale
+// The current widget draws all hero lines in a 320 × 160 cell at text scale
 // 100 %.
 func TestCurrentFitsPreferredCell(t *testing.T) {
 	base := serve(t, testPayload(t), http.StatusOK)
@@ -1606,8 +1589,12 @@ func TestCurrentFitsPreferredCell(t *testing.T) {
 	layout := plugin.Layout{Cell: plugin.CellSize{Width: 320, Height: 160},
 		BodyPx: 16, PaddingPx: 4, RulePx: 1, RowPx: 16}
 	img := render.NewCanvas(320, 160, 2)
-	if err := p.Render(req, plugin.WidgetRequest{Widget: "current", Layout: layout}, img); err != nil {
+	complete, known, err := p.RenderFit(req, plugin.WidgetRequest{Widget: "current", Layout: layout}, img)
+	if err != nil {
 		t.Fatalf("current at preferred cell: %v", err)
+	}
+	if !known || !complete {
+		t.Fatalf("current at preferred cell: complete=%v known=%v", complete, known)
 	}
 	if countInk(img) == 0 {
 		t.Fatal("current at preferred cell drew no ink")

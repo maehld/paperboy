@@ -386,16 +386,16 @@ func (m *myskoda) Describe() plugin.Description {
 			{Name: "captured", Title: "Data from", Type: plugin.ValueTimestamp},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 160, MinHeight: 60,
+			{Widget: "values", Title: "Values", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"title":  {Type: "string", Description: "heading, empty for none"},
 					"values": {Type: "list", Default: defaultValueKeys, Description: "the values to show, in order", Enum: valueEnum(), EnumLabels: valueLabels(m.language)},
 				}},
-			{Widget: "profiles", Title: "Charging profiles", Kinds: image, MinWidth: 200, MinHeight: 100,
+			{Widget: "profiles", Title: "Charging profiles", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"max": {Type: "int", Default: 2, Description: "profiles to show, 1 to 5"},
 				}},
-			{Widget: "car", Title: "Vehicle overview", Kinds: image, MinWidth: 50, MinHeight: 24,
+			{Widget: "car", Title: "Vehicle overview", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"plate": {Type: "bool", Default: false, Description: "show the license plate"},
 					"image": {Type: "bool", Default: false, Description: "show the vehicle image"},

@@ -173,42 +173,42 @@ func (e *evcc) Describe() plugin.Description {
 		Config:  configKeys,
 		Values:  valueSpecs(),
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "site", Title: "Energy flow", Kinds: image, MinWidth: 200, MinHeight: 80,
+			{Widget: "site", Title: "Energy flow", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"columns": {Type: "int", Default: 2, Description: "tiles per row: 2 or 4", Enum: []any{2, 4}},
 				}},
-			{Widget: "flow", Title: "Energy flow diagram", Kinds: image, MinWidth: 240, MinHeight: 200,
+			{Widget: "flow", Title: "Energy flow diagram", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "now", Description: "now, today, yesterday, week, last_week, month, last_month, year or last_year", Enum: periods},
 				}},
-			{Widget: "balance", Title: "Energy balance", Kinds: image, MinWidth: 260, MinHeight: 120,
+			{Widget: "balance", Title: "Energy balance", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"period": {Type: "string", Default: "now", Description: "now, today, yesterday, week, last_week, month, last_month, year or last_year", Enum: periods},
 				}},
-			{Widget: "loadpoint", Title: "Charging point", Kinds: image, MinWidth: 200, MinHeight: 100,
+			{Widget: "loadpoint", Title: "Charging point", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"index": {Type: "int", Default: 0, Description: "loadpoint, counted from 0"},
 				}},
-			{Widget: "history", Title: "Energy history", Kinds: image, MinWidth: 160, MinHeight: 100,
+			{Widget: "history", Title: "Energy history", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"source": {Type: "string", Default: "pv", Description: "pv, battery, loadpoint, grid or home", Enum: []any{"pv", "battery", "loadpoint", "grid", "home"}},
 					"metric": {Type: "string", Default: "energy", Description: "energy, or return for battery discharge and grid export", Enum: []any{"energy", "return"}},
 					"index":  {Type: "int", Default: 0, Description: "loadpoint, counted from 0 (source loadpoint)"},
 				}},
-			{Widget: "values", Title: "Values", Kinds: image, MinWidth: 120, MinHeight: 40,
+			{Widget: "values", Title: "Values", Kinds: image,
 				Args: map[string]plugin.Arg{
 					"title":   {Type: "string", Description: "heading, empty for none"},
 					"values":  {Type: "list", Default: []any{"pv", "home", "grid", "battery"}, Description: "the values to show", Enum: valueEnum(), EnumLabels: valueLabels(e.lang)},
 					"columns": {Type: "int", Default: 1, Description: "kept for older pages; the cell decides the layout", Enum: []any{1, 2, 3, 4}},
 				}},
-			{Widget: "chart", Title: "Energy chart", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 100,
+			{Widget: "chart", Title: "Energy chart", Kinds: []string{plugin.KindImage},
 				Args: map[string]plugin.Arg{
 					"source": {Type: "string", Default: "pv", Description: "pv, battery, loadpoint, grid or home", Enum: []any{"pv", "battery", "loadpoint", "grid", "home"}},
 					"metric": {Type: "string", Default: "energy", Description: "energy, or return for battery discharge and grid export", Enum: []any{"energy", "return"}},
 					"index":  {Type: "int", Default: 0, Description: "loadpoint, counted from 0 (source loadpoint)"},
 					"period": {Type: "string", Default: "year", Description: "today, yesterday, week, last_week, month, last_month, year or last_year", Enum: []any{"today", "yesterday", "week", "last_week", "month", "last_month", "year", "last_year"}},
 				}},
-			{Widget: "forecast", Title: "Solar forecast and grid price", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 100,
+			{Widget: "forecast", Title: "Solar forecast and grid price", Kinds: []string{plugin.KindImage},
 				Args: map[string]plugin.Arg{
 					"hours": {Type: "int", Default: 24, Description: "hours ahead, 6 to 48"},
 				}},

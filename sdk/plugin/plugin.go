@@ -48,7 +48,9 @@
 // (ADR 0265). Version 17 adds validate_config, config_errors, ConfigValidator
 // and Arg.secret (ADR 0267). Version 18 adds the recursive element schema of
 // Arg: items, values, fields, one_of and title (ADR 0269). Version 19 adds
-// preferred_width and preferred_height as editor hints (ADR 0274).
+// preferred_width and preferred_height as editor hints (ADR 0274). Version 20
+// adds the optional complete flag on a widget result and the FitRenderer
+// interface (ADR 0280).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -109,10 +111,12 @@ import (
 // interface and Arg.secret for config keys the editor must not echo. Version
 // 18 (ADR 0269) adds the recursive Arg schema for list items, map values,
 // object fields and one-of choices. Version 19 (ADR 0274) adds the optional
-// preferred_width and preferred_height hints to a widget description.
+// preferred_width and preferred_height hints to a widget description. Version
+// 20 (ADR 0280) adds the optional complete flag on a widget result and the
+// FitRenderer interface.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 19
+const Version = 20
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -321,6 +325,9 @@ type Result struct {
 	// RFC 3339 timestamp (ADR 0265). It is optional advice: Paperboy uses
 	// it only to shorten the device sleep and never extends it.
 	NextChange *string `json:"next_change,omitempty"`
+	// Complete reports whether the widget drew all its content at this cell
+	// size (ADR 0280). Missing means the plugin does not say.
+	Complete *bool `json:"complete,omitempty"`
 }
 
 // Description is the answer to describe.
@@ -347,23 +354,13 @@ const (
 	KindImage = "image"
 )
 
-// WidgetInfo describes one widget.
+// WidgetInfo describes one widget. ADR 0280 removed the static size hints;
+// the editor measures the minimum and preferred sizes with render probes.
 type WidgetInfo struct {
-	Widget string   `json:"widget"`
-	Title  string   `json:"title"`
-	Kinds  []string `json:"kinds"` // image
-	// MinWidth and MinHeight are the smallest cell in pixels the widget can
-	// draw in; zero means no minimum. The widget answers ErrTooSmall below
-	// them.
-	MinWidth  int `json:"min_width,omitempty"`  // pixels
-	MinHeight int `json:"min_height,omitempty"` // pixels
-	// PreferredWidth and PreferredHeight are the cell in pixels in which the
-	// widget shows its content without dropping optional parts. They are
-	// editor hints in base pixels at text scale 100 %, like the minimums.
-	// Zero means no preference. The widget still draws from its actual cell.
-	PreferredWidth  int            `json:"preferred_width,omitempty"`  // pixels
-	PreferredHeight int            `json:"preferred_height,omitempty"` // pixels
-	Args            map[string]Arg `json:"args,omitempty"`
+	Widget string         `json:"widget"`
+	Title  string         `json:"title"`
+	Kinds  []string       `json:"kinds"` // image
+	Args   map[string]Arg `json:"args,omitempty"`
 }
 
 // Kinds of values (ADR 0111). The type is what Paperboy formats for a text
@@ -709,6 +706,13 @@ type Valuer interface {
 // extends the device sleep.
 type NextChanger interface {
 	NextChange(req *Request, w WidgetRequest) time.Time
+}
+
+// FitRenderer is implemented by plugins that can say whether a render drew
+// all content (ADR 0280). RenderFit draws like Render. known false means the
+// plugin does not report completeness for that widget.
+type FitRenderer interface {
+	RenderFit(req *Request, w WidgetRequest, canvas *image.Paletted) (complete bool, known bool, err error)
 }
 
 // ConfigValidator is implemented by plugins that validate a candidate config
@@ -1255,14 +1259,23 @@ func renderOne(h Handler, req *Request, w WidgetRequest) (res Result) {
 		return Result{Error: "invalid size"}
 	}
 	canvas := render.NewCanvas(w.Layout.Cell.Width, w.Layout.Cell.Height, req.Levels)
-	if err := h.Render(req, w, canvas); err != nil {
+	var complete *bool
+	if fr, ok := h.(FitRenderer); ok {
+		full, known, err := fr.RenderFit(req, w, canvas)
+		if err != nil {
+			return Result{Error: err.Error()}
+		}
+		if known {
+			complete = &full
+		}
+	} else if err := h.Render(req, w, canvas); err != nil {
 		return Result{Error: err.Error()}
 	}
 	var buf bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, canvas); err != nil {
 		return Result{Error: err.Error()}
 	}
-	res = Result{PNG: buf.Bytes()}
+	res = Result{PNG: buf.Bytes(), Complete: complete}
 	if n, ok := h.(NextChanger); ok {
 		if t := n.NextChange(req, w); !t.IsZero() {
 			s := t.Format(time.RFC3339)

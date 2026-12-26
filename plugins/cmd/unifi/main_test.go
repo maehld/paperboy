@@ -64,9 +64,6 @@ func TestDescribe(t *testing.T) {
 		t.Fatalf("widgets = %+v", d.Widgets)
 	}
 	w := d.Widgets[0]
-	if w.MinWidth != 120 || w.MinHeight != 60 {
-		t.Errorf("min size = %dx%d, want 120x60", w.MinWidth, w.MinHeight)
-	}
 	if len(w.Kinds) != 1 || w.Kinds[0] != plugin.KindImage {
 		t.Errorf("kinds = %v, want image", w.Kinds)
 	}

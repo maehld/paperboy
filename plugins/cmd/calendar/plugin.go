@@ -143,7 +143,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "agenda", Title: "Upcoming events", Kinds: image,
-				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
 					"location":   {Type: "bool", Default: false, Description: "append the location to the title"},
 					"headings":   {Type: "bool", Default: true, Description: "day headings"},
@@ -157,7 +156,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "birthdays", Title: "Next birthdays", Kinds: image,
-				MinWidth: 160, MinHeight: 80,
 				Args: map[string]plugin.Arg{
 					"headings":  {Type: "bool", Default: true, Description: "day headings"},
 					"days":      {Type: "int", Description: "days to show starting today, 1 to the loaded window (the configured days, but at least the month grid's 42 days); default: the loaded window"},
@@ -167,7 +165,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "month", Title: "Month grid", Kinds: image,
-				MinWidth: 210, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"titles":    {Type: "bool", Default: true, Description: "event titles in the day cells when they fit; otherwise up to four blocks in a row, one per event"},
 					"more":      {Type: "bool", Default: true, Description: "show \"+N\" for events that did not fit; false fills the day cells with titles"},
@@ -176,7 +173,6 @@ func (p *calendarPlugin) Describe() plugin.Description {
 			},
 			{
 				Widget: "week", Title: "Week view", Kinds: image,
-				MinWidth: 320, MinHeight: 160,
 				Args: map[string]plugin.Arg{
 					"days":      {Type: "int", Default: 7, Description: "number of day columns, 1 to 14 (5 for a work week); text displays show as many days as lines"},
 					"start":     {Type: "string", Default: "week", Description: "first column: week = start of the week (Monday for German, Sunday otherwise), today = today (default week; today on text displays)", Enum: []any{"week", "today"}},

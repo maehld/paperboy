@@ -170,9 +170,7 @@ follows `locality`. With `platform: auto` (default) the detail is hidden when
 `direction` already selects one platform group. Without a derived direction
 the detail falls back to a localized `Gleis`/`Platform` plus the platform id.
 A cancelled departure stays visible and gets the bold note `Ausfall`. Without
-a matching departure the widget shows `Keine Abfahrten`. Its preferred cell is
-360 × 180 px at text scale 100 %
-([ADR 0274](../adr/0274-preferred-widget-sizes-are-editor-hints.md)).
+a matching departure the widget shows `Keine Abfahrten`.
 
 The arguments:
 

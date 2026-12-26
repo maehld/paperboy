@@ -306,9 +306,6 @@ func TestDescribe(t *testing.T) {
 	names := map[string]string{}
 	for _, w := range d.Widgets {
 		names[w.Widget] = w.Title
-		if w.MinWidth == 0 || w.MinHeight == 0 {
-			t.Fatalf("widget %q: no minimum size", w.Widget)
-		}
 	}
 	for _, want := range []string{"character", "portrait", "stats", "mythic", "raid", "gear"} {
 		if _, ok := names[want]; !ok {
@@ -797,16 +794,7 @@ func TestStatsWidget(t *testing.T) {
 
 func TestStatsDeclaredMinimum(t *testing.T) {
 	a, _ := started(t, fullConfig())
-	var stats plugin.WidgetInfo
-	for _, info := range a.Describe().Widgets {
-		if info.Widget == "stats" {
-			stats = info
-		}
-	}
-	if stats.MinWidth == 0 || stats.MinHeight == 0 {
-		t.Fatal("stats has no declared minimum")
-	}
-	w := widget("stats", stats.MinWidth, stats.MinHeight, nil)
+	w := widget("stats", 200, 160, nil)
 	// The declared minimum is a pixel size at the 100 % body text; a larger
 	// body needs a larger cell.
 	w.Layout.BodyPx = 16
