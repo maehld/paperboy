@@ -452,7 +452,9 @@ func TestFetchUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 		if c.HTTP.Timeout != 0 {
 			t.Fatalf("the client still has a total timeout: %s", c.HTTP.Timeout)
 		}
-		c.IdleTimeout = 40 * time.Millisecond
+		// Keep ample headroom over a 10 ms byte interval for Windows timer
+		// resolution and busy CI runners. The 20 bytes still outlast this idle.
+		c.IdleTimeout = 120 * time.Millisecond
 		start := time.Now()
 		path, err := c.Fetch(context.Background(), relFor(srv), FirmwareAsset)
 		if err != nil {
