@@ -61,29 +61,29 @@ func main() {
 var stderr io.Writer = os.Stderr
 
 var configKeys = map[string]plugin.Arg{
-	"account_name": {Type: "string", Description: "Dexcom account name (e-mail address); exchanged for the account ID once"},
-	"account_id":   {Type: "string", Description: "account ID (a GUID), if you have it instead of the account name"},
-	"password":     {Type: "string", Required: true, Secret: true, Description: "account password, preferably via ${VAR} from the environment"},
-	"app_id": {Type: "string", Required: true,
+	"account_name": {Order: 1, Type: "string", Description: "Dexcom account name (e-mail address); exchanged for the account ID once"},
+	"account_id":   {Order: 2, Type: "string", Description: "account ID (a GUID), if you have it instead of the account name"},
+	"password":     {Order: 3, Type: "string", Required: true, Secret: true, Description: "account password, preferably via ${VAR} from the environment"},
+	"app_id": {Order: 4, Type: "string", Required: true,
 		Description: "application ID (a GUID) of the app that created the share"},
-	"region": {Type: "string", Required: true, Enum: []any{"eu", "us"},
+	"region": {Order: 5, Type: "string", Required: true, Enum: []any{"eu", "us"},
 		Description: "host of the account: eu or us; the account may live on another host than its country"},
-	"base": {Type: "string",
+	"base": {Order: 6, Type: "string",
 		Description: "another Share base URL; overrides the host of the region"},
-	"refresh": {Type: "duration", Default: "5m", Description: "how often the readings are read, at least 1m"},
-	"unit": {Type: "string", Default: "auto", Enum: []any{"auto", "mg/dL", "mmol/L"},
+	"refresh": {Order: 7, Type: "duration", Default: "5m", Description: "how often the readings are read, at least 1m"},
+	"unit": {Order: 8, Type: "string", Default: "auto", Enum: []any{"auto", "mg/dL", "mmol/L"},
 		Description: "unit of the thresholds and the widgets; auto takes what the account reports"},
-	"urgent": {Type: "float", Description: "urgent low threshold; 0 disables the state; default " + "55 mg/dL or 3.1 mmol/L"},
-	"low":    {Type: "float", Description: "lower edge of the target range, time in range; default 70 mg/dL or 3.9 mmol/L"},
-	"high":   {Type: "float", Description: "upper edge of the target range, time in range; default 180 mg/dL or 10.0 mmol/L"},
-	"tight_low": {Type: "float", Description: "lower edge of the tight range, time in tight range; " +
+	"urgent": {Order: 9, Type: "float", Description: "urgent low threshold; 0 disables the state; default " + "55 mg/dL or 3.1 mmol/L"},
+	"low":    {Order: 10, Type: "float", Description: "lower edge of the target range, time in range; default 70 mg/dL or 3.9 mmol/L"},
+	"high":   {Order: 11, Type: "float", Description: "upper edge of the target range, time in range; default 180 mg/dL or 10.0 mmol/L"},
+	"tight_low": {Order: 12, Type: "float", Description: "lower edge of the tight range, time in tight range; " +
 		"default the lower edge of the target range"},
-	"tight_high": {Type: "float", Description: "upper edge of the tight range, time in tight range; " +
+	"tight_high": {Order: 13, Type: "float", Description: "upper edge of the tight range, time in tight range; " +
 		"default 140 mg/dL or 7.8 mmol/L, at most high"},
-	"very_high": {Type: "float", Description: "threshold of the very high range; 0 merges high and very high; " +
+	"very_high": {Order: 14, Type: "float", Description: "threshold of the very high range; 0 merges high and very high; " +
 		"default 250 mg/dL or 13.9 mmol/L"},
-	"min": {Type: "float", Description: "bottom of the chart scale; default 40 mg/dL or 2.2 mmol/L"},
-	"max": {Type: "float", Description: "top of the chart scale; default 300 mg/dL or 16.7 mmol/L"},
+	"min": {Order: 15, Type: "float", Description: "bottom of the chart scale; default 40 mg/dL or 2.2 mmol/L"},
+	"max": {Order: 16, Type: "float", Description: "top of the chart scale; default 300 mg/dL or 16.7 mmol/L"},
 }
 
 // markArg selects the extrema the graph labels.

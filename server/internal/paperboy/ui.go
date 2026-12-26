@@ -312,6 +312,18 @@ func (s *Server) handleUIArgsJS(w http.ResponseWriter, r *http.Request) {
 	w.Write(uiArgsJS)
 }
 
+// uiConfigValueJS edits declared plugin config lists, maps, objects and
+// choices recursively, with the YAML textarea as the no-JS fallback (ADR 0269).
+//
+//go:embed ui/config-value.js
+var uiConfigValueJS []byte
+
+func (s *Server) handleUIConfigValueJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(uiConfigValueJS)
+}
+
 // dashboardDevice is one card of the overview. It carries display-ready texts
 // so the template holds no formatting logic.
 type dashboardDevice struct {

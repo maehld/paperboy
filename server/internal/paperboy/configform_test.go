@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/maehld/paperboy/sdk/plugin"
 )
 
 // decodeJSON reads an error answer, which request() does not decode.
@@ -478,5 +480,137 @@ func TestPluginConfigUndeclaredKeyRejectsSave(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.PluginConfigPath("test")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const structuredPluginYAML = `env:
+  PAPERBOY_TEST_PLUGIN: "1"
+config:
+  # keep this comment
+  secret: ${PAPERBOY_TEST_SECRET}
+  entries:
+    - "https://example.com/feed"
+    - name: local
+      url: "https://example.com/rss"
+  groups:
+    anna:
+      items: [a, b]
+      enabled: false
+`
+
+// TestSortedArgKeysUsesOrder checks the form order: explicit Order values come
+// first in ascending order, then the other keys alphabetically (ADR 0269).
+func TestSortedArgKeysUsesOrder(t *testing.T) {
+	args := map[string]plugin.Arg{
+		"z":        {},
+		"password": {Order: 2},
+		"user":     {Order: 1},
+		"a":        {},
+	}
+	got := sortedArgKeys(args)
+	want := []string{"user", "password", "a", "z"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+// TestPluginConfigStructuredEditor serves the schema and initial values of
+// list, map and object fields, and the script that edits them (ADR 0269).
+func TestPluginConfigStructuredEditor(t *testing.T) {
+	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
+	s, _ := pluginConfigServer(t, structuredPluginYAML)
+	var state pluginState
+	rec := request(t, s, http.MethodGet, "/api/config/plugins/test", nil, &state)
+	if rec.Code != http.StatusOK || state.Form == nil || !state.Form.Structured {
+		t.Fatalf("read: %d %s form %+v", rec.Code, rec.Body, state.Form)
+	}
+	entries, ok := state.Form.Fields["entries"].([]any)
+	if !ok || len(entries) != 2 {
+		t.Fatalf("entries = %#v", state.Form.Fields["entries"])
+	}
+	groups, ok := state.Form.Fields["groups"].(map[string]any)
+	if !ok || groups["anna"] == nil {
+		t.Fatalf("groups = %#v", state.Form.Fields["groups"])
+	}
+	page := htmlRequest(t, s, "/ui/config/plugins/test")
+	body := page.Body.String()
+	for _, want := range []string{
+		`<script src="/ui/config-value.js" defer></script>`,
+		`<symbol id="i-trash"`,
+		`data-schema=`,
+		`data-value=`,
+		`name="config.entries"`,
+		`name="config.groups"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the page lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "secret") && strings.Contains(body, `data-value="secret`) {
+		t.Fatal("a secret appears in a structured value")
+	}
+	script := request(t, s, http.MethodGet, "/ui/config-value.js", nil, nil)
+	if script.Code != http.StatusOK || !strings.Contains(script.Body.String(), "pbConfigValue") {
+		t.Fatalf("config-value.js: %d %s", script.Code, script.Body)
+	}
+}
+
+// TestPluginConfigStructuredSave checks a JSON value from the structured
+// editor saves as YAML and a nested schema violation names the config key.
+func TestPluginConfigStructuredSave(t *testing.T) {
+	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
+	s, cfg := pluginConfigServer(t, structuredPluginYAML)
+	var state pluginState
+	request(t, s, http.MethodGet, "/api/config/plugins/test", nil, &state)
+	form := pluginSaveForm(state.Form)
+	form.Fields["entries"] = []any{"https://example.com/feed", map[string]any{"name": "delta", "url": "https://example.com/other"}}
+	form.Fields["groups"] = map[string]any{"anna": map[string]any{"items": []any{"a", "b", "c"}, "enabled": false}}
+	rec := request(t, s, http.MethodPut, "/api/config/plugins/test",
+		pluginSave{Hash: state.Hash, Form: form}, &state)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	written := mustReadFile(t, cfg.PluginConfigPath("test"))
+	for _, want := range []string{
+		"# keep this comment", "entries:", "name: delta", "https://example.com/other",
+		"groups:", "anna:", "items:", "- c", "enabled: false",
+	} {
+		if !strings.Contains(written, want) {
+			t.Fatalf("written file lacks %q:\n%s", want, written)
+		}
+	}
+
+	// The HTML path posts the same value as the JSON text the script writes.
+	page := htmlRequest(t, s, "/ui/config/plugins/test")
+	hash := hashFromPage(t, page.Body.String())
+	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/test", url.Values{
+		"hash":           {hash},
+		"structured":     {"1"},
+		"version":        {""},
+		"timeout":        {"30s"},
+		"env":            {"PAPERBOY_TEST_PLUGIN=1\n"},
+		"config.secret":  {""},
+		"config.entries": {`[{"name":"x"}]`},
+		"config.groups":  {`{"anna":{"items":["a","b"],"enabled":false}}`},
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "url: is required") {
+		t.Fatalf("nested invalid save: %d %s", rec.Code, rec.Body)
+	}
+	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/test", url.Values{
+		"hash":           {hash},
+		"structured":     {"1"},
+		"version":        {""},
+		"timeout":        {"30s"},
+		"env":            {"PAPERBOY_TEST_PLUGIN=1\n"},
+		"config.secret":  {""},
+		"config.entries": {`[{"name":"local","url":"https://example.com/rss"}]`},
+		"config.groups":  {`{"ben":{"items":["x"],"enabled":true}}`},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("structured HTML save: %d %s", rec.Code, rec.Body)
+	}
+	written = mustReadFile(t, cfg.PluginConfigPath("test"))
+	if !strings.Contains(written, "ben:") || !strings.Contains(written, "- x") {
+		t.Fatalf("the JSON map did not save as YAML:\n%s", written)
 	}
 }

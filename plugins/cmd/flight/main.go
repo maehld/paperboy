@@ -68,14 +68,19 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"lat":         {Type: "float", Required: true, Description: "latitude of the centre, e.g. 52.52"},
-	"lon":         {Type: "float", Required: true, Description: "longitude of the centre, e.g. 13.40"},
-	"radius":      {Type: "float", Default: defaultRadius, Description: "search radius in km, at most 463"},
-	"rings":       {Type: "int", Default: defaultRings, Description: "number of radar rings including the outer ring, 1 to 10"},
-	"locations":   {Type: "list", Description: "places to mark on the radar, as {label, lat, lon} entries"},
-	"refresh":     {Type: "duration", Default: "10m", Description: "how often aircraft are fetched, at least 2m"},
-	"base":        {Type: "string", Default: defaultBase, Description: "adsb.fi API base URL"},
-	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it turns stale; default 3 x refresh"},
+	"lat":    {Order: 1, Type: "float", Required: true, Description: "latitude of the centre, e.g. 52.52"},
+	"lon":    {Order: 2, Type: "float", Required: true, Description: "longitude of the centre, e.g. 13.40"},
+	"radius": {Order: 3, Type: "float", Default: defaultRadius, Description: "search radius in km, at most 463"},
+	"rings":  {Order: 4, Type: "int", Default: defaultRings, Description: "number of radar rings including the outer ring, 1 to 10"},
+	"locations": {Order: 5, Type: "list", Description: "places to mark on the radar, as {label, lat, lon} entries",
+		Items: &plugin.Arg{Type: "object", Fields: map[string]plugin.Arg{
+			"label": {Type: "string", Required: true, Description: "label shown beside the place"},
+			"lat":   {Type: "float", Required: true, Description: "latitude of the place"},
+			"lon":   {Type: "float", Required: true, Description: "longitude of the place"},
+		}}},
+	"refresh":     {Order: 6, Type: "duration", Default: "10m", Description: "how often aircraft are fetched, at least 2m"},
+	"base":        {Order: 7, Type: "string", Default: defaultBase, Description: "adsb.fi API base URL"},
+	"stale_after": {Order: 8, Type: "duration", Description: "maximum age of loaded data after a failed refresh before it turns stale; default 3 x refresh"},
 }
 
 var overheadArgs = map[string]plugin.Arg{

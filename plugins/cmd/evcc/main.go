@@ -47,10 +47,10 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"url":             {Type: "string", Required: true, Description: "evcc base URL, e.g. http://evcc:7070"},
-	"refresh":         {Type: "duration", Default: "30s", Description: "how often /api/state is read"},
-	"history_refresh": {Type: "duration", Default: "15m", Description: "how often the energy history (/api/history/energy) is read"},
-	"stale_after":     {Type: "duration", Description: "maximum age of loaded state or history data after a failed refresh before it answers an error; default 3 x refresh"},
+	"url":             {Order: 1, Type: "string", Required: true, Description: "evcc base URL, e.g. http://evcc:7070"},
+	"refresh":         {Order: 2, Type: "duration", Default: "30s", Description: "how often /api/state is read"},
+	"history_refresh": {Order: 3, Type: "duration", Default: "15m", Description: "how often the energy history (/api/history/energy) is read"},
+	"stale_after":     {Order: 4, Type: "duration", Description: "maximum age of loaded state or history data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // state is the part of /api/state the widgets use. Newer evcc versions answer

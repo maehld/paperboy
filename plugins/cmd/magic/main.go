@@ -59,14 +59,14 @@ var (
 )
 
 var configKeys = map[string]plugin.Arg{
-	"mode":     {Type: "string", Enum: []any{"cards", "random"}, Description: "cards picks from the list, random asks Scryfall (default: cards with a list, else random)"},
-	"cards":    {Type: "list", Description: "card names or Scryfall ids; one is picked at random"},
-	"rotate":   {Type: "duration", Default: "24h", Description: "how often the card changes, at least 1h"},
-	"formats":  {Type: "list", Enum: formats, Description: "random mode: only cards legal in these formats"},
-	"rarities": {Type: "list", Enum: rarities, Description: "random mode: only cards of these rarities"},
-	"types":    {Type: "list", Enum: types, Description: "random mode: only cards of these types"},
-	"sets":     {Type: "list", Description: "random mode: only cards from these set codes"},
-	"base":     {Type: "string", Default: defaultBase, Description: "another Scryfall address"},
+	"mode":     {Order: 1, Type: "string", Enum: []any{"cards", "random"}, Description: "cards picks from the list, random asks Scryfall (default: cards with a list, else random)"},
+	"cards":    {Order: 2, Type: "list", Description: "card names or Scryfall ids; one is picked at random", Items: &plugin.Arg{Type: "string"}},
+	"rotate":   {Order: 3, Type: "duration", Default: "24h", Description: "how often the card changes, at least 1h"},
+	"formats":  {Order: 4, Type: "list", Enum: formats, Description: "random mode: only cards legal in these formats"},
+	"rarities": {Order: 5, Type: "list", Enum: rarities, Description: "random mode: only cards of these rarities"},
+	"types":    {Order: 6, Type: "list", Enum: types, Description: "random mode: only cards of these types"},
+	"sets":     {Order: 7, Type: "list", Description: "random mode: only cards from these set codes", Items: &plugin.Arg{Type: "string"}},
+	"base":     {Order: 8, Type: "string", Default: defaultBase, Description: "another Scryfall address"},
 }
 
 var seedArg = plugin.Arg{Type: "string", Description: "a label such as a device name; every seed picks its own card"}

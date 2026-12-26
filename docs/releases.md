@@ -40,7 +40,7 @@ The *Release* workflow builds only that train's assets. It attaches them to one 
 
 ## Plugin config editor
 
-The plugin page at `/ui/config/plugins/<name>` builds its fields from the plugin's `describe.Config` declaration. A save validates declared types, required keys and enums in Paperboy, and cross-field rules in the plugin before it writes. Install the plugin programs of the current release: protocol 17 adds `validate_config` ([ADR 0267](adr/0267-a-plugin-config-form-and-a-validation-request.md)). An older plugin keeps the static checks and its configure path; a plugin without a declaration keeps the generic YAML block. A rejected save leaves the file and history unchanged.
+The plugin page at `/ui/config/plugins/<name>` builds its fields from the plugin's `describe.Config` declaration. Lists, maps and objects use the recursive element schema and open an editor; without JavaScript they keep a YAML textarea ([ADR 0269](adr/0269-a-schema-for-plugin-config-arrays-and-maps.md)). A save validates declared types, nested schema fields, required keys and enums in Paperboy, and cross-field rules in the plugin before it writes. Install the plugin programs of the current release: protocol 17 adds `validate_config` ([ADR 0267](adr/0267-a-plugin-config-form-and-a-validation-request.md)), and protocol 18 adds the element schema. An older plugin keeps the static checks and its configure path; a plugin without a declaration keeps the generic YAML block. A rejected save leaves the file and history unchanged.
 
 ## Upgrading to format 6
 

@@ -49,11 +49,20 @@ func main() {
 
 var configKeys = map[string]plugin.Arg{
 	"feeds": {
-		Type: "list", Required: true,
+		Order: 1,
+		Type:  "list", Required: true,
 		Description: "feeds as {name, url} entries; a plain URL uses its host as the name",
+		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
+			{Type: "string", Title: "URL"},
+			{Type: "object", Title: "Named feed", Fields: map[string]plugin.Arg{
+				"name": {Type: "string", Description: "name used by widgets and values"},
+				"url":  {Type: "string", Required: true, Description: "RSS or Atom feed URL"},
+			}},
+		}},
 	},
 	"refresh": {
-		Type: "duration", Default: "15m",
+		Order: 2,
+		Type:  "duration", Default: "15m",
 		Description: "how often every feed is fetched, at least 5m",
 	},
 }

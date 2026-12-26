@@ -2045,3 +2045,130 @@ zwei</pre></button>
   }
   dom.window.close();
 }
+
+// config-value.js edits declared plugin config lists, maps and objects from
+// their schema and writes JSON back into the fallback YAML textarea (ADR 0269).
+{
+  const script = await readFile(join(root, "server/internal/paperboy/ui/config-value.js"), "utf8");
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/ui", runScripts: "outside-only" });
+  const { window } = dom;
+  window.eval(script);
+  const problems = [];
+  const check = (condition, message) => {
+    if (!condition) problems.push(message);
+  };
+  const fire = (el, type) => el.dispatchEvent(new window.Event(type, { bubbles: true }));
+  const addRoot = (id, schema, value, yaml) => {
+    const root = window.document.createElement("div");
+    root.id = id;
+    root.className = "value-editor";
+    root.dataset.schema = JSON.stringify(schema);
+    root.dataset.value = JSON.stringify(value);
+    const ta = window.document.createElement("textarea");
+    ta.value = yaml || "";
+    root.appendChild(ta);
+    window.document.body.appendChild(root);
+    window.pbConfigValue.enhance(root);
+    return { root, ta };
+  };
+  const parse = (ta) => JSON.parse(ta.value);
+
+  const feedSchema = {
+    type: "list",
+    items: {
+      type: "one_of",
+      one_of: [
+        { type: "string", title: "URL" },
+        { type: "object", title: "Named entry", fields: {
+          name: { type: "string" },
+          url: { type: "string", required: true },
+        } },
+      ],
+    },
+  };
+  const feeds = addRoot("feeds", feedSchema, ["https://a", { name: "b", url: "https://b" }], "- https://a\n");
+  check(feeds.ta.hidden, "the YAML fallback textarea is still visible");
+  check(feeds.root.querySelectorAll(".cv-editor > .cv-list > .value-list > .value-card").length === 2, "the list did not render its two entries");
+  check(feeds.root.querySelector(".cv-editor > .cv-list > .value-list > .value-card > .value-card-row").lastElementChild.classList.contains("row-tools"),
+    "the entry buttons are not after the value");
+  const feedCards = () => feeds.root.querySelectorAll(".cv-editor > .cv-list > .value-list > .value-card");
+  check(feedCards()[0].querySelector("select.cv-kind").value === "0" && feedCards()[1].querySelector("select.cv-kind").value === "1",
+    "the one_of choice did not follow the stored value");
+  const urlInputs = feedCards()[1].querySelectorAll('input[type="text"]');
+  check(urlInputs.length === 2 && urlInputs[1].value === "https://b", "the object fields did not show the stored entry");
+
+  const addEntry = feeds.root.querySelector(".cv-editor > .cv-list > .add-btn");
+  check(addEntry.textContent === "+" && addEntry.title === "Add entry", "the add button is not a + with a tooltip");
+  const removeEntry = feedCards()[0].querySelector('button[title="Remove entry"]');
+  check(removeEntry && removeEntry.textContent === "" && removeEntry.querySelector("use").getAttribute("href") === "#i-trash",
+    "the remove button is not the trash icon");
+  addEntry.click();
+  check(feedCards().length === 3, "Add entry did not append an entry");
+  const newInput = feedCards()[2].querySelector('input[type="text"]');
+  newInput.value = "https://c";
+  fire(newInput, "input");
+  let saved = parse(feeds.ta);
+  check(Array.isArray(saved) && saved.length === 3 && saved[2] === "https://c", "a scalar entry did not serialize: " + feeds.ta.value);
+
+  const firstKind = feedCards()[0].querySelector("select.cv-kind");
+  firstKind.value = "1";
+  fire(firstKind, "change");
+  const firstInputs = feedCards()[0].querySelectorAll('input[type="text"]');
+  check(firstInputs.length === 2, "switching the entry kind did not show the object fields");
+  firstInputs[1].value = "https://x";
+  fire(firstInputs[1], "input");
+  saved = parse(feeds.ta);
+  check(saved[0] && saved[0].url === "https://x", "an object entry did not serialize: " + feeds.ta.value);
+
+  const groupSchema = {
+    type: "map",
+    values: {
+      type: "object",
+      fields: {
+        items: { type: "list", items: { type: "string" } },
+        enabled: { type: "bool", default: true },
+      },
+    },
+  };
+  const groups = addRoot("groups", groupSchema, { anna: { items: ["a"], enabled: false } }, "anna:\n  items: [a]\n");
+  const groupCard = groups.root.querySelector(".value-card");
+  check(groupCard.querySelector(".cv-key").value === "anna", "the map key did not render");
+  const groupInputs = groupCard.querySelectorAll('input[type="text"]');
+  check(groupInputs.length === 2 && groupInputs[1].value === "a", "the nested list did not show its entry");
+  const enabled = groupCard.querySelector("select.cv-control");
+  check(enabled && enabled.value === "false", "the nested bool did not show false");
+  const addGroup = groups.root.querySelector(".cv-editor > .cv-map > .add-btn");
+  addGroup.click();
+  const cards = groups.root.querySelectorAll(".cv-editor > .cv-map > .value-list > .value-card");
+  check(cards.length === 2, "Add entry did not append a map entry");
+  const key = cards[1].querySelector(".cv-key");
+  key.value = "ben";
+  fire(key, "input");
+  const itemsAdd = cards[1].querySelector(".cv-list .add-btn");
+  itemsAdd.click();
+  const itemInput = cards[1].querySelector('.cv-list input[type="text"]');
+  itemInput.value = "x";
+  fire(itemInput, "input");
+  const bool = cards[1].querySelector("select.cv-control");
+  bool.value = "true";
+  fire(bool, "change");
+  saved = parse(groups.ta);
+  check(saved && saved.ben && saved.ben.items && saved.ben.items[0] === "x" && saved.ben.enabled === true,
+    "the nested map value did not serialize: " + groups.ta.value);
+
+  // A schema-less legacy list is a freeform value with a kind choice.
+  const free = addRoot("free", { type: "list" }, "one");
+  const kind = free.root.querySelector(".cv-any-head select.cv-kind");
+  check(kind && kind.value === "string", "a freeform value did not start from its stored type");
+  kind.value = "number";
+  fire(kind, "change");
+  check(parse(free.ta) === 0, "switching a freeform value to a number did not update the fallback: " + free.ta.value);
+
+  if (problems.length) {
+    for (const problem of problems) console.error(problem);
+    process.exitCode = 1;
+  } else {
+    console.log("config-value.js edited nested lists, maps, objects and choices");
+  }
+  dom.window.close();
+}

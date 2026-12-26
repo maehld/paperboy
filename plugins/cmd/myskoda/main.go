@@ -89,12 +89,12 @@ func main() {
 }
 
 var configKeys = map[string]plugin.Arg{
-	"api_key":  {Type: "string", Secret: true, Description: "API key from the MyŠkoda app, bound to the vehicle"},
-	"email":    {Type: "string", Description: "MyŠkoda account e-mail; with password uses the unofficial API for shared vehicles"},
-	"password": {Type: "string", Secret: true, Description: "MyŠkoda account password for the unofficial API, preferably via ${SKODA_PASSWORD}"},
-	"vin":      {Type: "string", Required: true, Description: "vehicle identification number, 17 characters"},
-	"refresh":  {Type: "duration", Default: "1h", Description: "how often the vehicle state is read, at least 10m"},
-	"base":     {Type: "string", Description: "API base URL; default depends on the login mode"},
+	"api_key":  {Order: 1, Type: "string", Secret: true, Description: "API key from the MyŠkoda app, bound to the vehicle"},
+	"email":    {Order: 2, Type: "string", Description: "MyŠkoda account e-mail; with password uses the unofficial API for shared vehicles"},
+	"password": {Order: 3, Type: "string", Secret: true, Description: "MyŠkoda account password for the unofficial API, preferably via ${SKODA_PASSWORD}"},
+	"vin":      {Order: 4, Type: "string", Required: true, Description: "vehicle identification number, 17 characters"},
+	"refresh":  {Order: 5, Type: "duration", Default: "1h", Description: "how often the vehicle state is read, at least 10m"},
+	"base":     {Order: 6, Type: "string", Description: "API base URL; default depends on the login mode"},
 }
 
 // ---- API answer ----

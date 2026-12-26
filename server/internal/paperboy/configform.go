@@ -2,6 +2,7 @@ package paperboy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -46,8 +47,10 @@ type pluginFieldOption struct {
 type pluginFieldView struct {
 	Key         string
 	Description string
-	Kind        string // text, secret, select, checkboxes, textarea
+	Kind        string // text, secret, select, checkboxes, textarea, structured
 	Value       string
+	ValueJSON   string // initial JSON of a structured editor (ADR 0269)
+	SchemaJSON  string // Arg schema of a structured editor
 	Placeholder string
 	Required    bool
 	SecretRef   string
@@ -74,12 +77,27 @@ func (e *configValidationError) Error() string {
 	return "invalid configuration: " + plugin.ConfigErrors(e.Errors).Error()
 }
 
+// sortedArgKeys returns the declared keys in their form order: keys with an
+// explicit Order come first in ascending order, then the rest alphabetically
+// (ADR 0269).
 func sortedArgKeys(args map[string]plugin.Arg) []string {
 	keys := make([]string, 0, len(args))
 	for k := range args {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		oi, oj := args[keys[i]].Order, args[keys[j]].Order
+		if oi != oj {
+			if oi == 0 {
+				return false
+			}
+			if oj == 0 {
+				return true
+			}
+			return oi < oj
+		}
+		return keys[i] < keys[j]
+	})
 	return keys
 }
 
@@ -282,14 +300,22 @@ func pluginFieldsView(desc *plugin.Description, st *pluginState) (fields []plugi
 				{Value: "true", Label: "true", Selected: selected == "true"},
 				{Value: "false", Label: "false", Selected: selected == "false"},
 			}
-		case arg.Type == "list":
-			fv.Kind = "textarea"
+		case arg.Type == "list" || arg.Type == "map" || arg.Type == "object" || arg.Type == "one_of" || len(arg.OneOf) > 0:
+			fv.Kind = "structured"
 			if has {
 				if text, ok := raw.(string); ok {
 					fv.Value = text
 				} else {
 					fv.Value = yamlText(raw)
 				}
+				if data, err := json.Marshal(raw); err == nil {
+					fv.ValueJSON = string(data)
+				}
+			} else {
+				fv.ValueJSON = "null"
+			}
+			if schema, err := json.Marshal(arg); err == nil {
+				fv.SchemaJSON = string(schema)
 			}
 			if arg.Default != nil {
 				fv.Placeholder = yamlText(arg.Default)
@@ -379,6 +405,8 @@ func validateDeclaredConfig(cfg map[string]any, args map[string]plugin.Arg) []pl
 			empty = x == ""
 		case []any:
 			empty = len(x) == 0
+		case map[string]any:
+			empty = len(x) == 0
 		}
 		if !empty {
 			continue
@@ -467,18 +495,15 @@ func parseFieldValue(arg plugin.Arg, raw any, provided bool) (value any, remove 
 				return nil, false, errors.New("expected a duration such as 15m")
 			}
 			return trimmed, false, nil
-		case "list":
-			if len(arg.Enum) > 0 {
+		case "list", "map", "object", "one_of":
+			if arg.Type == "list" && len(arg.Enum) > 0 {
 				return []any{enumMatch(arg, trimmed)}, false, nil
 			}
 			var parsed any
 			if err := yaml.Unmarshal([]byte(s), &parsed); err != nil {
 				return nil, false, fmt.Errorf("invalid YAML: %v", err)
 			}
-			if parsed == nil {
-				return nil, true, nil
-			}
-			if list, ok := parsed.([]any); ok && len(list) == 0 {
+			if emptyStructuredValue(parsed) {
 				return nil, true, nil
 			}
 			return parsed, false, nil
@@ -536,6 +561,11 @@ func parseFieldValue(arg plugin.Arg, raw any, provided bool) (value any, remove 
 			list = x
 		case []string:
 			list = stringsAsAny(x)
+		case map[string]any, string:
+			if len(arg.Enum) > 0 {
+				return nil, false, errors.New("expected a list")
+			}
+			return raw, false, nil
 		default:
 			return nil, false, errors.New("expected a list")
 		}
@@ -550,8 +580,40 @@ func parseFieldValue(arg plugin.Arg, raw any, provided bool) (value any, remove 
 			return nil, true, nil
 		}
 		return list, false, nil
+	case "map", "object", "one_of":
+		if raw == nil {
+			return nil, true, nil
+		}
+		if emptyStructuredValue(raw) {
+			return nil, true, nil
+		}
+		if arg.Type == "map" {
+			if _, ok := raw.(map[string]any); !ok {
+				return nil, false, errors.New("expected a map")
+			}
+		}
+		if arg.Type == "object" {
+			if _, ok := raw.(map[string]any); !ok {
+				return nil, false, errors.New("expected an object")
+			}
+		}
+		return raw, false, nil
 	}
 	return nil, false, fmt.Errorf("unsupported config type %q", arg.Type)
+}
+
+// emptyStructuredValue reports whether a submitted structured value removes
+// its config key instead of writing an empty list or map.
+func emptyStructuredValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
+	}
+	return false
 }
 
 func normalizeConfigValue(v any) any {

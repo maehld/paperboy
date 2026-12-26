@@ -50,27 +50,33 @@ func newPlugin() *unifi {
 
 var configKeys = map[string]plugin.Arg{
 	"url": {
-		Type: "string", Required: true,
+		Order: 1,
+		Type:  "string", Required: true,
 		Description: "https address of the UniFi controller, e.g. https://192.168.1.1",
 	},
 	"api_key": {
-		Type: "string", Required: true, Secret: true,
+		Order: 2,
+		Type:  "string", Required: true, Secret: true,
 		Description: "API key of the UniFi integration, sent as X-API-KEY",
 	},
 	"site": {
+		Order:       3,
 		Type:        "string",
 		Description: "site to read, by name or id; without it the first site is used",
 	},
 	"refresh": {
-		Type: "duration", Default: "5m",
+		Order: 4,
+		Type:  "duration", Default: "5m",
 		Description: "how often the controller is read, at least 1m",
 	},
 	"insecure": {
-		Type: "bool", Default: false,
+		Order: 5,
+		Type:  "bool", Default: false,
 		Description: "accept the controller's own TLS certificate",
 	},
 	"wan": {
-		Type: "bool", Default: true,
+		Order: 6,
+		Type:  "bool", Default: true,
 		Description: "read the WAN summary and count its state; off skips the private call and hides the WAN line",
 	},
 }

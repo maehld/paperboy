@@ -210,14 +210,14 @@ func redactURLError(err error) error {
 
 // configKeys is the configuration of the plugin.
 var configKeys = map[string]plugin.Arg{
-	"apikey":      {Type: "string", Required: true, Secret: true, Description: "personal Tankerkönig API key"},
-	"lat":         {Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
-	"lon":         {Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
-	"radius":      {Type: "float", Default: 5.0, Description: "search radius in km, at most 25"},
-	"refresh":     {Type: "duration", Default: "10m", Description: "how often the prices are fetched, at least 5m"},
-	"span":        {Type: "duration", Default: "168h", Description: "how much price history to keep, 1h to 168h"},
-	"base":        {Type: "string", Default: defaultBase, Description: "Tankerkönig base URL"},
-	"stale_after": {Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
+	"apikey":      {Order: 1, Type: "string", Required: true, Secret: true, Description: "personal Tankerkönig API key"},
+	"lat":         {Order: 2, Type: "float", Required: true, Description: "latitude, e.g. 52.52"},
+	"lon":         {Order: 3, Type: "float", Required: true, Description: "longitude, e.g. 13.40"},
+	"radius":      {Order: 4, Type: "float", Default: 5.0, Description: "search radius in km, at most 25"},
+	"refresh":     {Order: 5, Type: "duration", Default: "10m", Description: "how often the prices are fetched, at least 5m"},
+	"span":        {Order: 6, Type: "duration", Default: "168h", Description: "how much price history to keep, 1h to 168h"},
+	"base":        {Order: 7, Type: "string", Default: defaultBase, Description: "Tankerkönig base URL"},
+	"stale_after": {Order: 8, Type: "duration", Description: "maximum age of loaded data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
 // fuel is the plugin.
