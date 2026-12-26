@@ -287,6 +287,7 @@ func (s *Server) uiRoutes() []route {
 		{"POST /api/state/devices/{mac}/pair", s.handlePairDevice},
 		{"GET /api/preview/{display}/{page}", s.handlePreview},
 		{"GET /api/widget/{plugin}/{widget}", s.handleWidget},
+		{"GET /api/widget/{plugin}/{widget}/fit", s.handleWidgetFit},
 		// The config editor and the history restore (ADR 0184).
 		{"GET /api/config", s.handleConfig},
 		{"PUT /api/config", s.handleSaveConfig},

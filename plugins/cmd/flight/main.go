@@ -618,12 +618,10 @@ func (f *flight) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "overhead", Title: "Aircraft overhead", Kinds: imageKinds,
-				MinWidth: 200, MinHeight: 80,
 				Args: overheadArgs,
 			},
 			{
 				Widget: "radar", Title: "Aircraft radar", Kinds: imageKinds,
-				MinWidth: 120, MinHeight: 120,
 				Args: radarArgs,
 			},
 		},

@@ -129,7 +129,6 @@ func (u *unifi) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "status", Title: "Network status", Kinds: image,
-				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"focus": {
 						Type: "string", Default: "clients", Enum: []any{"clients", "devices"},
@@ -144,7 +143,6 @@ func (u *unifi) Describe() plugin.Description {
 			},
 			{
 				Widget: "wan", Title: "Internet status", Kinds: image,
-				MinWidth: 120, MinHeight: 60,
 				Args: map[string]plugin.Arg{
 					"traffic": {
 						Type: "bool", Default: false,

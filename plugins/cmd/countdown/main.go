@@ -81,12 +81,10 @@ func (countdown) Describe() plugin.Description {
 			{Name: "percent", Title: "Passed share", Type: plugin.ValueNumber, Unit: "%", Precision: 0, Args: percentArgs},
 		},
 		Widgets: []plugin.WidgetInfo{{
-			Widget:    "countdown",
-			Title:     "Days to a date",
-			Kinds:     []string{plugin.KindImage},
-			MinWidth:  120,
-			MinHeight: 40,
-			Args:      widgetArgs,
+			Widget: "countdown",
+			Title:  "Days to a date",
+			Kinds:  []string{plugin.KindImage},
+			Args:   widgetArgs,
 		}},
 	}
 }

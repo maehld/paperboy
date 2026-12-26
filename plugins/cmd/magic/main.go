@@ -205,10 +205,8 @@ func (m *magic) Describe() plugin.Description {
 		Config:  configKeys,
 		Widgets: []plugin.WidgetInfo{
 			{Widget: "card", Title: "Magic card", Kinds: []string{plugin.KindImage},
-				MinWidth: 160, MinHeight: 224,
 				Args: cardArgs},
 			{Widget: "panel", Title: "Magic card panel", Kinds: []string{plugin.KindImage},
-				MinWidth: 200, MinHeight: 200,
 				Args: panelArgs},
 		},
 	}

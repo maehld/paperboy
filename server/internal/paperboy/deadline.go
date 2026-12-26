@@ -39,6 +39,7 @@ func routeDeadline(pattern string) deadlineKind {
 	case "POST /api/device/sync", "GET /api/device/text",
 		"POST /ui/virtual/sync", "GET /api/preview/{display}/{page}",
 		"POST /api/preview/{display}", "GET /api/widget/{plugin}/{widget}",
+		"GET /api/widget/{plugin}/{widget}/fit",
 		"GET /ui/devices/{id}/plan":
 		return deadlinePlugin
 	case "GET /firmware/{file}",

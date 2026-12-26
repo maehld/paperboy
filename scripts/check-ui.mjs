@@ -237,8 +237,8 @@ try {
       description: {
         title: "Demo",
         widgets: [
-          { widget: "clock", title: "Clock", min_width: 80, min_height: 40, preferred_width: 120, preferred_height: 60 },
-          { widget: "chart", title: "Chart", min_width: 300, min_height: 200 },
+          { widget: "clock", title: "Clock", args: { step: { type: "number", default: 1 } } },
+          { widget: "chart", title: "Chart" },
         ],
       },
     }, {
@@ -246,7 +246,7 @@ try {
       description: {
         title: "Extra",
         widgets: [
-          { widget: "gauge", title: "Gauge", min_width: 100, min_height: 50 },
+          { widget: "gauge", title: "Gauge" },
         ],
       },
     }],
@@ -285,6 +285,15 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       if (path.startsWith("/api/pages/")) {
         if (routes.page) return { ...answer, json: async () => routes.page };
         return { ...answer, status: 404, ok: false, json: async () => ({}) };
+      }
+      if (path.includes("/fit?")) {
+        const url = new URL(path, "http://localhost");
+        const axis = url.searchParams.get("axis");
+        if (routes.fitCalls) routes.fitCalls.push(url);
+        let data = { min: axis === "height" ? 40 : 80, preferred: axis === "height" ? 60 : 120 };
+        if (typeof routes.fit === "function") data = routes.fit(url, axis);
+        else if (routes.fit) data = routes.fit[axis];
+        return { ...answer, json: async () => data || {} };
       }
       return { ...answer, json: async () => ({}) };
     };
@@ -338,7 +347,6 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/playground?display=e1001", playground, { ...start, widgets_page: true });
     check(window.document.querySelectorAll("#palette button.widget").length === 2, "the Playground palette does not list the widgets");
     check(window.document.getElementById("inspector").textContent.includes("demo/clock"), "the Playground did not select its widget on open");
-    check(!window.document.querySelector("#palette button.widget.nofit"), "the Playground marks a widget as a misfit");
     entry(window, "chart").click();
     await sleep(10);
     const params = new URLSearchParams(window.location.search);
@@ -388,24 +396,14 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const cellChip = () => window.document.querySelector('#inspector [data-size-hint="cell"]');
     check(!!cellChip() && cellChip().textContent.includes("200 × 100 px"),
       "the Playground inspector cell chip did not follow the size fields: " + (cellChip() && cellChip().textContent));
-    const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
-    check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled,
-      "the Playground does not offer the preferred size as a button");
-    check(!!preferred && preferred.title === "Resize the preview to 240 × 120 px",
-      "the Playground preferred tooltip did not scale: " + (preferred && preferred.title));
-    if (preferred) preferred.click();
-    await sleep(30);
-    const hinted = new URLSearchParams(window.location.search);
-    check(hinted.get("width") === "240" && hinted.get("height") === "120",
-      "the Playground preferred hint did not resize the preview: " + window.location.search);
-    check(!!cellChip() && cellChip().textContent.includes("240 × 120 px"),
-      "the Playground inspector cell chip did not follow the preferred hint: " + (cellChip() && cellChip().textContent));
+    check(!window.document.querySelector('#inspector [data-size-hint="min"]'),
+      "the Playground inspector offers a split-axis size without a split");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // The palette fit check scales the minimums; the Widget inspector shows the
-  // base-pixel hints (ADR 0263, ADR 0274).
+  // The palette carries no static size hints; the Widget inspector shows the
+  // cell size and measures min/preferred along the parent split axis (ADR 0280).
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const scaled = {
@@ -415,50 +413,82 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=sticky", editor,
       { ...scaled, page_exists: true, page_hash: "h" }, { page });
     const clock = entry(window, "clock");
-    const chart = entry(window, "chart");
     const notes = Array.from(clock.querySelectorAll(".note")).map((n) => n.textContent);
     check(!notes.some((text) => text.startsWith("min ") || text.startsWith("preferred ")),
       "the palette still carries the size hints: " + notes.join(", "));
-    check(!clock.classList.contains("nofit") && chart.classList.contains("nofit"),
-      "the palette fit check did not scale the minimums with the text scale");
+    check(!window.document.querySelector("#palette button.widget.nofit"),
+      "the palette still fades a widget by a minimum hint");
     const inspector = window.document.getElementById("inspector");
     const chip = (name) => inspector.querySelector('[data-size-hint="' + name + '"]');
     check(!!chip("cell") && chip("cell").textContent.includes("cell") && chip("cell").textContent.includes("px"),
       "the Widget inspector does not show the current cell size");
-    check(!!chip("min") && chip("min").textContent.includes("80 × 40 base px"),
-      "the Widget inspector does not show the minimum in base pixels");
-    check(!!chip("preferred") && chip("preferred").textContent.includes("120 × 60 base px"),
-      "the Widget inspector does not show the preferred size in base pixels");
-    check(!!chip("preferred") && chip("preferred").title === "Split the cell to set a base-pixel size",
-      "the root widget hint is not disabled: " + (chip("preferred") && chip("preferred").title));
+    check(!chip("min") && !chip("preferred"), "the root widget shows split-axis size chips");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // A min or preferred hint in the Widget inspector sets the fixed base-pixel
-  // size along the parent split axis (ADR 0274).
+  // The sizing probe finds min and preferred along the parent split axis and a
+  // click writes the fixed base-pixel size (ADR 0280).
   {
-    const openSplit = async (split) => {
+    const openSplit = async (split, fit, fitCalls) => {
       const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-        split: split, children: [{ widget: "demo/clock", args: {}, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
+        split: split, children: [{ widget: "demo/clock", args: { step: 1 }, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
       } } };
-      return await open("http://localhost/ui/pages/demo?display=e1001", editor,
-        { ...start, page_exists: true, page_hash: "h" }, { page });
+      const opened = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+        { ...start, page_exists: true, page_hash: "h" }, { page, fit: fit, fitCalls: fitCalls });
+      await sleep(20);
+      return opened;
     };
     {
-      const { editorDom, window, failures } = await openSplit("row");
+      const calls = [];
+      const { editorDom, window, failures } = await openSplit("row", (url, axis) => {
+        const step = Number(url.searchParams.get("arg.step"));
+        if (axis === "height") return { min: 40, preferred: 60 };
+        return step === 2 ? { min: 60, preferred: 90 } : { min: 80, preferred: 120 };
+      }, calls);
       mockBoard(window);
+      const minimum = window.document.querySelector('#inspector [data-size-hint="min"]');
       const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
-      check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled && preferred.title.includes("width"),
-        "the row split does not offer the preferred width: " + (preferred && preferred.title));
-      if (preferred) preferred.click();
+      check(!!minimum && minimum.textContent.includes("width 80 base px") && !minimum.disabled,
+        "the row split does not offer the measured minimum width: " + (minimum && minimum.textContent));
+      check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled &&
+        preferred.textContent.includes("width 120 base px") && preferred.title.includes("width"),
+        "the row split does not offer the measured preferred width: " + (preferred && preferred.textContent));
+      check(calls.length > 0 && calls[0].searchParams.get("axis") === "width" &&
+        calls[0].searchParams.get("arg.step") === "1",
+        "the sizing probe query lacks the display size, axis or arguments");
+      // Re-selecting a split child hits the client cache and still fills its chips.
+      const leafButton = (path) => Array.from(window.document.querySelectorAll("#layout-card .tree-node"))
+        .find((b) => b.dataset.path === path);
+      leafButton("[1]").click();
+      await sleep(10);
+      leafButton("[0]").click();
+      await sleep(10);
+      const again = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      check(!!again && !again.disabled && again.textContent.includes("width 120 base px"),
+        "a cached probe left the chips measuring: " + (again && again.textContent));
+      // Changing an argument probes again with the new value.
+      const argInput = Array.from(window.document.querySelectorAll("#inspector .arg input"))
+        .find((input) => input.value === "1");
+      if (argInput) {
+        argInput.value = "2";
+        argInput.dispatchEvent(new window.Event("input"));
+        await sleep(20);
+      }
+      const reprobed = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      check(!!argInput && calls.some((url) => url.searchParams.get("arg.step") === "2"),
+        "an argument change did not probe again with the new arguments");
+      check(!!reprobed && reprobed.textContent.includes("width 90 base px"),
+        "an argument change left the old measured size: " + (reprobed && reprobed.textContent));
+      const preferredNow = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      if (preferredNow) preferredNow.click();
       const getSave = captureSave(window);
       window.document.getElementById("save").click();
       await sleep(20);
       const saved = getSave();
       const child = saved && saved.template.layout.children[0];
-      check(!!child && child.size === 120 && !("aspect" in child),
-        "the row preferred hint did not set the fixed width: " + JSON.stringify(child));
+      check(!!child && child.size === 90 && !("aspect" in child),
+        "the row preferred size did not set the fixed width: " + JSON.stringify(child));
       window.document.getElementById("undo").click();
       await sleep(10);
       window.document.getElementById("save").click();
@@ -471,11 +501,14 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       editorDom.window.close();
     }
     {
-      const { editorDom, window, failures } = await openSplit("column");
+      const { editorDom, window, failures } = await openSplit("column", {
+        width: { min: 80, preferred: 120 }, height: { min: 40, preferred: 60 },
+      });
       mockBoard(window);
       const minimum = window.document.querySelector('#inspector [data-size-hint="min"]');
-      check(!!minimum && minimum.tagName === "BUTTON" && !minimum.disabled && minimum.title.includes("height"),
-        "the column split does not offer the minimum height: " + (minimum && minimum.title));
+      check(!!minimum && minimum.textContent.includes("height 40 base px") &&
+        minimum.tagName === "BUTTON" && !minimum.disabled && minimum.title.includes("height"),
+        "the column split does not offer the measured minimum height: " + (minimum && minimum.textContent));
       if (minimum) minimum.click();
       const getSave = captureSave(window);
       window.document.getElementById("save").click();
@@ -483,7 +516,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       const saved = getSave();
       const child = saved && saved.template.layout.children[0];
       check(!!child && child.size === 40 && !("aspect" in child),
-        "the column minimum hint did not set the fixed height: " + JSON.stringify(child));
+        "the column minimum size did not set the fixed height: " + JSON.stringify(child));
       for (const failure of failures) problems.push(failure);
       editorDom.window.close();
     }

@@ -160,6 +160,7 @@ type entry struct {
 	created    time.Time // when the plugin drew it; the runtime page ages the cache by it (ADR 0104)
 	expires    time.Time
 	nextChange time.Time     // plugin hint: the entry is not reused at or after it (ADR 0265)
+	complete   *bool         // plugin fit report carried with the result (ADR 0280)
 	maxAge     time.Duration // the plugin's max_age of this result, kept across a changed invalidation
 	lastUsed   time.Time
 	uses       int64 // one per cache hit or stale fallback; the cache log reports it on eviction
@@ -177,6 +178,7 @@ type job struct {
 	declGen int                // action values: the generation of that declaration
 	device  *plugin.DeviceInfo // action values: the display the page is for
 	warmKey string             // page identity for per-page demand (issue #711)
+	probe   bool               // a sizing probe: bypass the cache (ADR 0280)
 }
 
 func (j job) key(env Env) string {
@@ -354,9 +356,20 @@ func (h *Host) Fetch(ctx context.Context, b page.Batch) []page.Result {
 	return out
 }
 
+// Probe renders widgets without reading or writing the cache, for editor
+// sizing probes (ADR 0280). It uses the same plugins, timeouts and layout.
+func (h *Host) Probe(ctx context.Context, b page.Batch) []page.Result {
+	out, _ := h.fetchCounted(ctx, b, true)
+	return out
+}
+
 // FetchCounted is Fetch and also reports the cache hits and misses of this
 // batch, for the page render log (issue #717).
 func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, page.CacheCounts) {
+	return h.fetchCounted(ctx, b, false)
+}
+
+func (h *Host) fetchCounted(ctx context.Context, b page.Batch, probe bool) ([]page.Result, page.CacheCounts) {
 	var counts page.CacheCounts
 	h.mu.Lock()
 	specs, env, configGen := h.specs, h.env, h.configGen
@@ -378,7 +391,7 @@ func (h *Host) FetchCounted(ctx context.Context, b page.Batch) ([]page.Result, p
 		for _, i := range idx {
 			w := b.Widgets[i]
 			jobs = append(jobs, job{plugin: w.Plugin, action: action, levels: levels, page: b.Page,
-				widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}, warmKey: b.WarmKey})
+				widget: plugin.WidgetRequest{Widget: w.Widget, Layout: w.Layout, Args: w.Args}, warmKey: b.WarmKey, probe: probe})
 		}
 		if handler, ok := h.Builtin[name]; ok {
 			// Only the built-in plugin gets Paperboy's device status: its
@@ -540,6 +553,11 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 		}
 		for n, i := range idx {
 			j := jobs[n]
+			if j.probe {
+				missing = append(missing, j)
+				missingIdx = append(missingIdx, i)
+				continue
+			}
 			key := j.key(env)
 			if e, ok := h.cache[key]; ok {
 				e.lastUsed = now
@@ -613,7 +631,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 	results, _ := h.run(ctx, spec, env, configGen, missing, "request")
 	var stale []cacheLog
 	for n, i := range missingIdx {
-		if results[n].Err == nil {
+		if results[n].Err == nil || missing[n].probe {
 			out[i] = results[n]
 			continue
 		}
@@ -645,7 +663,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 
 func (e *entry) result(stale bool) page.Result {
 	return page.Result{Image: e.img, Value: e.value, Spec: e.spec, Stale: stale || e.stale,
-		NextChange: e.nextChange}
+		NextChange: e.nextChange, Complete: e.complete}
 }
 
 // run sends the jobs of one plugin and request header group, stores the
@@ -757,8 +775,11 @@ func (h *Host) run(ctx context.Context, spec Spec, env Env, configGen int, jobs 
 				continue
 			}
 			out[i] = r
+			if j.probe {
+				continue
+			}
 			e := &entry{job: j, img: r.Image, value: r.Value, spec: j.spec, nextChange: r.NextChange,
-				created: now, expires: expires, maxAge: maxAge, lastUsed: now}
+				complete: r.Complete, created: now, expires: expires, maxAge: maxAge, lastUsed: now}
 			if stored, uses := h.store(j, env, e, configGen, gen, origin); stored && debugCacheEnabled() {
 				slog.Debug("widget created", append(cacheJobAttrs(j),
 					"reason", origin, "max_age", maxAge, "took", time.Since(start), "uses", uses)...)
@@ -808,6 +829,10 @@ func decode(j job, r plugin.Result) (page.Result, error) {
 	out := page.Result{Image: img}
 	if t, ok := r.NextChangeTime(); ok {
 		out.NextChange = t
+	}
+	if r.Complete != nil {
+		v := *r.Complete
+		out.Complete = &v
 	}
 	return out, nil
 }

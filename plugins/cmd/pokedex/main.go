@@ -145,7 +145,7 @@ func (p *pokedex) Describe() plugin.Description {
 			{Name: "flavor", Title: "Flavor text", Type: plugin.ValueText, Args: valueArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "card", Title: "Pokémon card", Kinds: []string{plugin.KindImage}, MinWidth: 240, MinHeight: 240,
+			{Widget: "card", Title: "Pokémon card", Kinds: []string{plugin.KindImage},
 				Args: cardArgs},
 		},
 	}

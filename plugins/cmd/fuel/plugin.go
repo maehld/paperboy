@@ -68,11 +68,11 @@ func (f *fuel) Describe() plugin.Description {
 			{Name: "updated", Title: "Time of the last fetch", Type: plugin.ValueTimestamp},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "prices", Title: "Nearest stations", Kinds: image, MinWidth: 200, MinHeight: 80,
+			{Widget: "prices", Title: "Nearest stations", Kinds: image,
 				Args: map[string]plugin.Arg{"fuel": fuelArg, "stations": stationsArg}},
-			{Widget: "cheapest", Title: "Cheapest station", Kinds: image, MinWidth: 160, MinHeight: 70,
+			{Widget: "cheapest", Title: "Cheapest station", Kinds: image,
 				Args: map[string]plugin.Arg{"fuel": fuelArg}},
-			{Widget: "history", Title: "Price history", Kinds: image, MinWidth: 220, MinHeight: 90,
+			{Widget: "history", Title: "Price history", Kinds: image,
 				Args: map[string]plugin.Arg{"fuel": fuelArg, "span": spanArg, "mark": markArg}},
 		},
 	}

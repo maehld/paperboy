@@ -166,6 +166,7 @@
     renderBoard();
     // An edit in a card keeps its elements, and so its focus.
     if (origin !== 'inspector') renderWidgetInspector();
+    else refreshWidgetSizes();
     if (origin !== 'layout') renderLayoutCard();
     else updateTreeSizing();
     schedulePreview();
@@ -1316,31 +1317,6 @@
     renderPalette();
   }
 
-  // widgetMinimum returns the palette minimum in panel pixels. The plugin
-  // declares base pixels at text scale 100 %, so the display's text scale
-  // multiplies them (ADR 0263).
-  function widgetMinimum(widget) {
-    const scale = textScale();
-    return [
-      (Number(widget && widget.min_width) || 0) * scale,
-      (Number(widget && widget.min_height) || 0) * scale,
-    ];
-  }
-
-  // fitsSelectedCell says whether a widget fits the selected cell: 0 fits, 1
-  // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
-  // Playground pick replaces its widget, so no widget is a misfit there.
-  function fitsSelectedCell(widget) {
-    if (state.widgetsPage) return 1;
-    const leaf = selectedLeafNode();
-    if (!leaf) return 1;
-    const rect = leafPixelRect(state.selectedPath);
-    if (!rect) return 1;
-    const [minW, minH] = widgetMinimum(widget);
-    if ((minW && rect.w < minW) || (minH && rect.h < minH)) return 2;
-    return 0;
-  }
-
   function selectedCellLabel() {
     const leaf = selectedLeafNode();
     if (!leaf) return '';
@@ -1387,14 +1363,13 @@
   }
 
   // widgetButton builds one entry: the picture, the name, the title and the
-  // sizes it declares, plus the pin.
-  function widgetButton(plugin, widget, fits) {
+  // pin.
+  function widgetButton(plugin, widget) {
     const id = plugin + '/' + widget.widget;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'widget' + (state.placing && state.placing.plugin === plugin &&
-      state.placing.widget === widget.widget ? ' active' : '') + (fits === 2 ? ' nofit' : '');
-    b.title = fits === 2 ? 'Does not fit the selected cell' : '';
+      state.placing.widget === widget.widget ? ' active' : '');
     b.appendChild(widgetThumb(plugin, widget.widget));
     const label = document.createElement('span');
     label.className = 'label';
@@ -1521,7 +1496,7 @@
       if (pinned.length) {
         box.appendChild(widgetSection('Pinned', pinned.map((id) => {
           const entry = known.get(id);
-          return widgetButton(entry.plugin, entry.widget, fitsSelectedCell(entry.widget));
+          return widgetButton(entry.plugin, entry.widget);
         }), state.collapsedSections.has('pinned'), () => toggleSection('pinned')));
       }
     }
@@ -1552,13 +1527,10 @@
         note.textContent = p.error;
         section.appendChild(note);
       }
-      // The widgets that fit the selected cell come first (ADR 0152).
-      const ranked = found
-        .map((w) => ({ w: w, rank: fitsSelectedCell(w) }))
-        .sort((a, b) => a.rank - b.rank || a.w.widget.localeCompare(b.w.widget));
-      for (const item of ranked) {
+      const sorted = found.slice().sort((a, b) => a.widget.localeCompare(b.widget));
+      for (const item of sorted) {
         shown++;
-        section.appendChild(widgetButton(p.name, item.w, item.rank));
+        section.appendChild(widgetButton(p.name, item));
       }
       box.appendChild(section);
     }
@@ -2893,36 +2865,11 @@
     return 'nested ' + (node.split === 'column' ? 'column' : 'row') + ' split';
   }
 
-  // applyWidgetHint applies a declared min or preferred size. In the page
-  // editor it sets the fixed base-pixel size along the parent split axis, so a
-  // row takes the width and a column the height. In the Playground it resizes
-  // the preview canvas. The root leaf has no split axis, so it stays disabled.
-  function widgetPreviewSize(width, height) {
-    const scale = textScale();
-    const current = previewSize();
-    let w = width ? Math.round(width * scale) : current[0];
-    let h = height ? Math.round(height * scale) : current[1];
-    w = Math.min(Math.max(w, 1), Math.max(1, state.width));
-    h = Math.min(Math.max(h, 1), Math.max(1, state.height));
-    return [w, h];
-  }
-
-  function applyWidgetHint(leaf, width, height) {
-    if (!width && !height) return;
-    if (state.widgetsPage) {
-      state.size = widgetPreviewSize(width, height);
-      renderPreviewSizeInputs();
-      renderWidgetInspector();
-      updateWhere();
-      updateURL();
-      schedulePreview();
-      return;
-    }
-    const parent = state.selectedPath && state.selectedPath.length
-      ? nodeAt(state.selectedPath.slice(0, -1)) : null;
-    if (!parent || !parent.split) return;
-    const base = parent.split === 'row' ? width : height;
-    if (!base) return;
+  // applyFitSize writes a measured base-pixel size into the selected leaf
+  // along its parent split axis (ADR 0280).
+  function applyFitSize(path, base) {
+    const leaf = nodeAt(path);
+    if (!leaf || typeof leaf.widget !== 'string') return;
     if (leaf.size === base && typeof leaf.aspect !== 'number') return;
     pushUndo();
     leaf.size = base;
@@ -2930,63 +2877,110 @@
     changed();
   }
 
-  // widgetHintState says whether a size hint can be applied and names the
-  // action in its tooltip.
-  function widgetHintState(width, height) {
-    if (!width && !height) return { disabled: true, title: '' };
-    if (state.widgetsPage) {
-      const [w, h] = widgetPreviewSize(width, height);
-      return { disabled: false, title: 'Resize the preview to ' + w + ' × ' + h + ' px' };
-    }
-    const parent = state.selectedPath && state.selectedPath.length
-      ? nodeAt(state.selectedPath.slice(0, -1)) : null;
-    if (!parent || !parent.split) {
-      return { disabled: true, title: 'Split the cell to set a base-pixel size' };
-    }
-    const row = parent.split === 'row';
-    const base = row ? width : height;
-    if (!base) {
-      return { disabled: true, title: 'No ' + (row ? 'width' : 'height') + ' hint declared' };
-    }
-    return { disabled: false, title: 'Use ' + base + ' base px as ' + (row ? 'width' : 'height') };
+  // chip builds one size chip; buttons start disabled until the probe answers.
+  function sizeChip(name, value, button) {
+    const node = document.createElement(button ? 'button' : 'span');
+    node.className = 'size-chip' + (name === 'cell' ? ' cell' : '');
+    if (button) node.type = 'button';
+    node.dataset.sizeHint = name;
+    const label = document.createElement('span');
+    label.className = 'size-label';
+    label.textContent = name;
+    const number = document.createElement('span');
+    number.className = 'size-value';
+    number.textContent = value;
+    node.append(label, number);
+    return node;
   }
 
-  // renderWidgetSizes shows the current cell and the declared base-pixel
-  // hints under the widget name (ADR 0274).
-  function renderWidgetSizes(box, leaf, info, rect) {
+  // probeWidgetSizes asks the server for the minimum and preferred base-pixel
+  // sizes along axis for the current cell cross size (ADR 0280).
+  async function probeWidgetSizes(path, leaf, rect, axis, minChip, prefChip) {
+    const [plugin, widget] = leaf.widget.split('/');
+    const args = leaf.args || {};
+    const key = JSON.stringify([state.display, plugin, widget, args, rect.w, rect.h, axis]);
+    if (!state.fitCache) state.fitCache = new Map();
+    const apply = (data) => {
+      if (!minChip.isConnected) return;
+      const set = (chip, verb, value, title, unavailable) => {
+        const number = chip.querySelector('.size-value');
+        if (value) {
+          number.textContent = axis + ' ' + value + ' base px';
+          chip.disabled = false;
+          chip.title = title;
+          chip.onclick = () => applyFitSize(path, value);
+        } else {
+          number.textContent = axis + ' –';
+          chip.disabled = true;
+          chip.title = unavailable;
+        }
+      };
+      set(minChip, 'min', data.min,
+        'Use ' + (data.min || 0) + ' base px as ' + axis,
+        'The widget does not draw at this cross size');
+      set(prefChip, 'preferred', data.preferred,
+        'Use ' + (data.preferred || 0) + ' base px as ' + axis,
+        data.min ? 'The widget does not report full content' : 'The widget does not draw at this cross size');
+    };
+    const cached = state.fitCache.get(key);
+    if (cached) {
+      apply(cached);
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ display: state.display, width: String(rect.w), height: String(rect.h), axis: axis });
+      for (const [name, value] of Object.entries(args)) params.set('arg.' + name, JSON.stringify(value));
+      const res = await fetch('/api/widget/' + encodeURIComponent(plugin) + '/' + encodeURIComponent(widget) +
+        '/fit?' + params.toString(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      state.fitCache.set(key, data);
+      apply(data);
+    } catch (e) {
+      if (!minChip.isConnected) return;
+      minChip.querySelector('.size-value').textContent = axis + ' –';
+      prefChip.querySelector('.size-value').textContent = axis + ' –';
+      minChip.title = prefChip.title = 'Sizing probe failed: ' + e.message;
+    }
+  }
+
+  // widgetSizesNode builds the current cell and, for a split child, the two
+  // clickable base-pixel sizes along the parent axis (ADR 0280). It appends
+  // the nodes before starting the probe so a cached result can fill them.
+  function widgetSizesNode(leaf, rect) {
+    if (!rect) return null;
     const sizes = document.createElement('div');
     sizes.className = 'widget-sizes';
-    const chip = (name, value, title, onclick, disabled, extra) => {
-      const node = document.createElement(onclick ? 'button' : 'span');
-      node.className = 'size-chip' + (extra ? ' ' + extra : '');
-      if (title) node.title = title;
-      node.dataset.sizeHint = name;
-      if (onclick) {
-        node.type = 'button';
-        node.disabled = !!disabled;
-        node.addEventListener('click', onclick);
-      }
-      const label = document.createElement('span');
-      label.className = 'size-label';
-      label.textContent = name;
-      const number = document.createElement('span');
-      number.className = 'size-value';
-      number.textContent = value;
-      node.append(label, number);
-      return node;
-    };
-    if (rect) sizes.appendChild(chip('cell', rect.w + ' × ' + rect.h + ' px', '', null, false, 'cell'));
-    for (const [name, key] of [['min', 'min'], ['preferred', 'preferred']]) {
-      if (!info) continue;
-      const width = Number(info[key + '_width']) || 0;
-      const height = Number(info[key + '_height']) || 0;
-      if (!width && !height) continue;
-      const stateOf = widgetHintState(width, height);
-      const onclick = stateOf.disabled ? null : () => applyWidgetHint(leaf, width, height);
-      sizes.appendChild(chip(name, Math.round(width) + ' × ' + Math.round(height) + ' base px',
-        stateOf.title, onclick, stateOf.disabled));
+    sizes.appendChild(sizeChip('cell', rect.w + ' × ' + rect.h + ' px', false));
+    const parent = state.selectedPath && state.selectedPath.length
+      ? nodeAt(state.selectedPath.slice(0, -1)) : null;
+    const axis = parent && parent.split === 'row' ? 'width' : parent && parent.split === 'column' ? 'height' : '';
+    if (axis) {
+      const minChip = sizeChip('min', axis + ' …', true);
+      const prefChip = sizeChip('preferred', axis + ' …', true);
+      minChip.disabled = prefChip.disabled = true;
+      minChip.title = prefChip.title = 'Measuring…';
+      sizes.append(minChip, prefChip);
+      queueMicrotask(() => probeWidgetSizes(state.selectedPath.slice(), leaf, rect, axis, minChip, prefChip));
     }
-    if (sizes.childNodes.length) box.appendChild(sizes);
+    return sizes;
+  }
+
+  // renderWidgetSizes shows the measured sizes under the widget name.
+  function renderWidgetSizes(box, leaf, rect) {
+    const sizes = widgetSizesNode(leaf, rect);
+    if (sizes) box.appendChild(sizes);
+  }
+
+  // refreshWidgetSizes replaces only the chips after an argument change, so
+  // the argument field keeps focus and the probe follows the new arguments.
+  function refreshWidgetSizes() {
+    const box = el('inspector');
+    const old = box && box.querySelector('.widget-sizes');
+    const leaf = selectedLeafNode();
+    if (!old || !leaf) return;
+    const next = widgetSizesNode(leaf, leafPixelRect(state.selectedPath));
+    if (next) old.replaceWith(next);
   }
 
   // renderLeafInspector edits the widget arguments of one cell.
@@ -2997,7 +2991,7 @@
     where.className = 'widget-leaf';
     where.textContent = leaf.widget;
     box.appendChild(where);
-    renderWidgetSizes(box, leaf, info, rect);
+    renderWidgetSizes(box, leaf, rect);
     renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
   }
 

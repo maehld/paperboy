@@ -280,34 +280,53 @@ func (p *departures) fitNextCaption(caption string, width int, detail float64) s
 // renderNext draws the next widget: optional header, then the hero or the
 // localized empty state.
 func (p *departures) renderNext(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {
+	_, err := p.drawNext(req, w, img)
+	return err
+}
+
+func (p *departures) drawNext(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) (bool, error) {
 	slide, err := p.makeNextSlide(w, req.Now)
 	if err != nil {
-		return err
+		return false, err
 	}
 	inner := img.Rect.Inset(w.Layout.PaddingPx)
 	if inner.Empty() {
-		return plugin.TooSmall(w)
+		return false, plugin.TooSmall(w)
 	}
 	scale := design.NewScale(req.TextPx(w), inner.Dy())
 	rule := max(w.Layout.RulePx, 1)
 	top := design.RowHeader(img, inner, slide.header, scale, rule)
 	if top >= inner.Max.Y {
-		return plugin.TooSmall(w)
+		return false, plugin.TooSmall(w)
 	}
 	area := image.Rect(inner.Min.X, top, inner.Max.X, inner.Max.Y)
 	if area.Empty() {
-		return plugin.TooSmall(w)
+		return false, plugin.TooSmall(w)
 	}
 	if !slide.found {
 		if !design.Notice(img, area, p.t("Keine Abfahrten", "No departures"), scale) {
-			return plugin.TooSmall(w)
+			return false, plugin.TooSmall(w)
 		}
-		return nil
+		return true, nil
 	}
 	slide.hero.Rule = rule
 	slide.hero.Caption = p.fitNextCaption(slide.hero.Caption, area.Dx(), scale.Detail)
-	if !design.DrawHero(img, area, slide.hero, scale) {
-		return plugin.TooSmall(w)
+	drawn, complete := design.DrawHeroFit(img, area, slide.hero, scale)
+	if !drawn {
+		return false, plugin.TooSmall(w)
 	}
-	return nil
+	return complete, nil
+}
+
+// RenderFit reports whether next drew every hero line at this cell size
+// (ADR 0280).
+func (p *departures) RenderFit(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) (bool, bool, error) {
+	if w.Widget != "next" {
+		return false, false, p.Render(req, w, img)
+	}
+	complete, err := p.drawNext(req, w, img)
+	if err != nil {
+		return false, false, err
+	}
+	return complete, true, nil
 }

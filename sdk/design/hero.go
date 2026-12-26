@@ -62,24 +62,37 @@ type heroPlan struct {
 // DrawHero draws a hero element into r. It returns false when r has no room
 // for the value and its label.
 func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
+	drawn, _ := DrawHeroFit(dst, r, h, s)
+	return drawn
+}
+
+// DrawHeroFit is DrawHero and also reports whether it drew all content: every
+// detail, the caption, the note, the meter and a present icon. It returns
+// drawn false when r has no room for the value and its label.
+func DrawHeroFit(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) (drawn, complete bool) {
 	if r.Empty() {
-		return false
+		return false, false
 	}
 	textR := r
+	iconOK := h.Icon == nil
 	if h.Icon != nil {
 		iconW := min(r.Dy(), r.Dx()/3)
 		if iconW >= render.MinSize {
 			h.Icon.Draw(dst, image.Rect(r.Min.X, r.Min.Y, r.Min.X+iconW, r.Max.Y),
 				int(math.Round(float64(iconW)*0.85)), render.Center)
 			textR.Min.X += iconW + gap(s.Body)
+			iconOK = true
 		}
 	}
 	if textR.Empty() {
-		return false
+		return false, false
+	}
+	draw := func(p heroPlan) (bool, bool) {
+		return drawHero(dst, textR, h, p), iconOK && heroComplete(h, p, textR.Dx())
 	}
 	for n := len(h.Details); n >= 0; n-- {
 		if p, ok := planHero(h, textR, s, n, h.Caption != "", h.Note != ""); ok {
-			return drawHero(dst, textR, h, p)
+			return draw(p)
 		}
 	}
 	// A hero that keeps its caption holds the caption and the note. When
@@ -87,21 +100,35 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 	// keep each present line. It never drops a kept line to draw the value.
 	if h.KeepCaption && (h.Caption != "" || h.Note != "") {
 		if p, ok := planHeroFloor(h, textR, s, 0, h.Caption != "", h.Note != "", 0); ok {
-			return drawHero(dst, textR, h, p)
+			return draw(p)
 		}
-		return false
+		return false, false
 	}
 	if h.Caption != "" {
 		if p, ok := planHero(h, textR, s, 0, false, h.Note != ""); ok {
-			return drawHero(dst, textR, h, p)
+			return draw(p)
 		}
 	}
 	if h.Note != "" {
 		if p, ok := planHero(h, textR, s, 0, false, false); ok {
-			return drawHero(dst, textR, h, p)
+			return draw(p)
 		}
 	}
-	return false
+	return false, false
+}
+
+// heroComplete reports whether p draws every optional line the Hero carries.
+func heroComplete(h Hero, p heroPlan, width int) bool {
+	if p.details != len(h.Details) {
+		return false
+	}
+	if h.Caption != "" && !p.showCap {
+		return false
+	}
+	if h.Note != "" && !p.showNote {
+		return false
+	}
+	return h.Meter == nil || (p.meterH > 0 && width >= 4)
 }
 
 // planHero resolves a hero with the given number of details.

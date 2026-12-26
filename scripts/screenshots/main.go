@@ -586,7 +586,7 @@ func render(out, root, base, only string) error {
 		}
 		dir := filepath.Join(out, p.Name)
 		for _, w := range p.Description.Widgets {
-			width, height := widgetShotSize(w.MinWidth, w.MinHeight)
+			width, height := widgetShotSize()
 			q := url.Values{"display": {"e1001"}, "width": {width}, "height": {height}, "device": {"wohnzimmer"}}
 			for k, v := range widgetArgs[p.Name+"/"+w.Widget] {
 				q.Set("arg."+k, v)
@@ -634,23 +634,13 @@ type pluginInfo struct {
 }
 
 type widgetInfo struct {
-	Widget    string `json:"widget"`
-	MinWidth  int    `json:"min_width"`
-	MinHeight int    `json:"min_height"`
+	Widget string `json:"widget"`
 }
 
 // widgetShotSize picks a cell for the docs screenshot: a wide default of 400 ×
-// 240 on the e1001, grown to the widget's pixel minimum and capped to the panel.
-func widgetShotSize(minWidth, minHeight int) (string, string) {
-	width, height := 400, 240
-	if minWidth > width {
-		width = minWidth
-	}
-	if minHeight > height {
-		height = minHeight
-	}
-	width, height = min(width, 800), min(height, 480)
-	return strconv.Itoa(width), strconv.Itoa(height)
+// 240 on the e1001, capped to the panel.
+func widgetShotSize() (string, string) {
+	return strconv.Itoa(400), strconv.Itoa(240)
 }
 
 // describe reads GET /api/plugins, which also starts every plugin once.

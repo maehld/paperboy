@@ -187,7 +187,7 @@ func (p *departures) Describe() plugin.Description {
 			{Name: "arrival-in", Title: "Arrival in", Type: plugin.ValueDuration, Args: nextArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage}, MinWidth: 200, MinHeight: 60,
+			{Widget: "departures", Title: "Real-time departures", Kinds: []string{plugin.KindImage},
 				Args: map[string]plugin.Arg{
 					"stop":      stopArg,
 					"header":    {Type: "bool", Default: false, Description: "show the stop name above the departures"},
@@ -199,7 +199,7 @@ func (p *departures) Describe() plugin.Description {
 					"to":        toArg,
 					"via":       viaArg,
 				}},
-			{Widget: "next", Title: "Next departure", Kinds: []string{plugin.KindImage}, MinWidth: 160, MinHeight: 80, PreferredWidth: 360, PreferredHeight: 180,
+			{Widget: "next", Title: "Next departure", Kinds: []string{plugin.KindImage},
 				Args: map[string]plugin.Arg{
 					"stop":      nextStopArg,
 					"header":    {Type: "bool", Default: false, Description: "show the stop name above the departure"},

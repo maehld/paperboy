@@ -122,7 +122,6 @@ func (p *timetable) Describe() plugin.Description {
 		Widgets: []plugin.WidgetInfo{
 			{
 				Widget: "week", Title: "Week grid", Kinds: image,
-				MinWidth: 320, MinHeight: 160,
 				Args: week,
 			},
 		},

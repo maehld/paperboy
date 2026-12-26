@@ -322,6 +322,25 @@ func TestHeroKeepsCaptionWithoutANote(t *testing.T) {
 	}
 }
 
+// DrawHeroFit reports whether every optional hero line was drawn.
+func TestHeroFitReportsComplete(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"über Oesterholz, Schule 15:13"},
+	}
+	s := NewScale(20, 200)
+	img := render.NewCanvas(400, 200, 4)
+	if drawn, complete := DrawHeroFit(img, img.Rect, h, s); !drawn || !complete {
+		t.Fatalf("large hero: drawn=%v complete=%v", drawn, complete)
+	}
+	img = render.NewCanvas(200, 40, 4)
+	if drawn, complete := DrawHeroFit(img, img.Rect, h, s); !drawn || complete {
+		t.Fatalf("short hero: drawn=%v complete=%v", drawn, complete)
+	}
+}
+
 // A taller cell must not drop a detail that fits at a shorter height. The
 // width stays 200 px; the shorter cell shrinks the type enough to fit the
 // detail, while the taller cell would draw it only if the type shrinks for it.

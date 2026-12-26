@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -110,6 +111,109 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 		levels = 2
 	}
 	writePNG(w, encodePNG(page.WidgetImage(res, wq.req.Layout.Cell.Width, wq.req.Layout.Cell.Height, levels, label)))
+}
+
+// widgetFit is the answer of the editor sizing probe (ADR 0280). Values are
+// base pixels at text scale 100 % along the requested axis.
+type widgetFit struct {
+	Min       *int `json:"min,omitempty"`
+	Preferred *int `json:"preferred,omitempty"`
+}
+
+// handleWidgetFit finds the smallest base-pixel size along the requested axis
+// where the widget draws, and the smallest where it reports all content drawn.
+// It probes the plugin without caching the trial renders.
+func (s *Server) handleWidgetFit(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	q := r.URL.Query()
+	axis := q.Get("axis")
+	if axis != "height" && axis != "width" {
+		http.Error(w, "axis must be width or height", http.StatusBadRequest)
+		return
+	}
+	wq, err := s.parseWidgetQuery(cfg, r.PathValue("plugin"), r.PathValue("widget"), q)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	scale := wq.p.TextScale
+	if scale <= 0 {
+		scale = 1
+	}
+	axisMax := wq.p.Height
+	if axis == "width" {
+		axisMax = wq.p.Width
+	}
+	maxBase := max(1, int(float64(axisMax)/scale))
+	for maxBase > 1 && int(math.Round(float64(maxBase)*scale)) > axisMax {
+		maxBase--
+	}
+	for int(math.Round(float64(maxBase+1)*scale)) <= axisMax {
+		maxBase++
+	}
+	d := s.display(cfg, wq.profile, wq.p)
+	levels := d.Levels
+	if levels < 2 {
+		levels = 2
+	}
+	probed := map[int]page.Result{}
+	probe := func(base int) page.Result {
+		if res, ok := probed[base]; ok {
+			return res
+		}
+		actual := max(1, int(math.Round(float64(base)*scale)))
+		width, height := wq.req.Layout.Cell.Width, wq.req.Layout.Cell.Height
+		if axis == "height" {
+			height = actual
+		} else {
+			width = actual
+		}
+		cell := page.WidgetRequest{Plugin: wq.req.Plugin, Widget: wq.req.Widget, Args: wq.req.Args,
+			Layout: page.LayoutFor(d, width, height)}
+		b := page.Batch{Levels: levels, Charset: d.Charset, Widgets: []page.WidgetRequest{cell},
+			Page:         plugin.PageInfo{Title: wq.req.Plugin + "/" + wq.req.Widget, Number: 1, Count: 1, Width: d.Width, Height: d.Height},
+			ServerStatus: s.statusSnapshot(cfg, wq.profile, "", selectedDeviceIDsFor(cell.Plugin, cell.Widget, cell.Args), s.now())}
+		out := s.widgets.Probe(r.Context(), b)
+		var res page.Result
+		if len(out) == 1 {
+			res = out[0]
+		} else {
+			res = page.Result{Err: errors.New("no result")}
+		}
+		probed[base] = res
+		return res
+	}
+	out := widgetFit{}
+	if upper := probe(maxBase); upper.Err == nil {
+		lo, hi := 1, maxBase
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if probe(mid).Err == nil {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		minBase := lo
+		out.Min = &minBase
+		if upper.Complete != nil && *upper.Complete {
+			lo, hi = minBase, maxBase
+			for lo < hi {
+				mid := (lo + hi) / 2
+				res := probe(mid)
+				if res.Err == nil && res.Complete != nil && *res.Complete {
+					hi = mid
+				} else {
+					lo = mid + 1
+				}
+			}
+			pref := lo
+			out.Preferred = &pref
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // ---- widgets page ----
