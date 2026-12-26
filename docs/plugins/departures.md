@@ -144,12 +144,18 @@ The image widget `next` shows one departure prominently with `DrawHero`.
 It is left-aligned. The line number is white bold text in a filled rounded
 badge before the large destination value
 ([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)). The caption reads
-`in 5 min · 14:35`. The caption stays on a short cell: the hero shrinks below
-its usual floor to keep the departure time and the cancellation note
+`in 5 min · 14:35`. A clock-only caption reads `Abfahrt 11:17` (`Departs 11:17`
+in English): with `auto` from one hour on, with `time: clock` and for a
+cancelled departure ([ADR 0272](../adr/0272-a-clock-only-caption-names-the-departure.md)).
+The caption stays on a short cell: the hero shrinks below its usual floor to
+keep the departure time and the cancellation note
 ([ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)). The hero
 never drops the departure time or the cancellation note; a cell too small for
-them answers `ErrTooSmall`. Muted details show the delay and the direction
-label of the departure's platform group when present.
+them answers `ErrTooSmall`. Muted details show the route detail, the delay and
+the direction label of the departure's platform group when present. The route
+detail names the passed via stops with their arrival times and ends with the
+arrival at the route end: `über ... · an 14:52` or `direkt · an 14:52`. The
+hero drops details that do not fit the cell.
 The direction uses the same label as the `direction` argument choices and
 follows `locality`. With `platform: auto` (default) the detail is hidden when
 `direction` already selects one platform group. Without a derived direction
@@ -163,18 +169,18 @@ The arguments:
 |---|---|
 | `stop` | Optional origin stop by name. Empty picks the earliest next departure across all configured stops |
 | `header` | Show the stop name above the hero |
-| `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and the clock time from one hour on; `minutes` shows relative minutes only; `clock` shows the clock time only. A cancelled departure shows its clock time |
+| `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and `Abfahrt 11:17` from one hour on; `minutes` shows relative minutes only; `clock` shows `Abfahrt 11:17`. A cancelled departure shows `Abfahrt` and its clock time |
 | `locality` | Format the destination, via stops and header like the list |
 | `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
 | `to` | Optional destination stop by name; keeps departures whose route reaches it |
-| `via` | Configured via stops named in the details when the chosen departure passes them |
+| `via` | Configured via stops named in the route detail when the chosen departure passes them |
 | `platform` | `auto` (default) hides the platform/direction detail when `direction` selects one platform group; `always` shows it; `never` hides it |
 
 With `stop`, the `direction` filter applies to that stop. Without `stop` there
 are no direction choices, and a direction is an error. The `to` filter keeps
 only departures whose route reaches that configured stop. It combines with
 `stop` and `direction`. Without `stop`, the widget searches all configured
-stops. Passed via stops follow the destination. The departure delay and the
+stops. The route detail follows the destination. The departure delay and the
 platform/direction detail follow. A cancelled departure keeps the `Ausfall` note.
 
 ## Values

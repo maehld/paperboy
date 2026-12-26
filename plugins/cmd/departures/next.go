@@ -149,8 +149,8 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	var details []string
 	hero.Value = v.destination(d, locMode)
 	hero.Caption = p.nextCaption(d, now, mode)
-	if viaText, _ := p.viaLabel(v, d, locMode); viaText != "" {
-		details = append(details, viaText)
+	if meta := p.routeMeta(v, d, locMode); meta != "" {
+		details = append(details, meta)
 	}
 	if d.Cancelled {
 		hero.Note = p.t("Ausfall", "cancelled")
@@ -239,21 +239,23 @@ func (p *departures) relativeIn(t, now time.Time) string {
 	return fmt.Sprintf(p.t("in %d min", "in %d min"), mins)
 }
 
-// nextCaption is the hero caption without a destination. A cancelled departure
-// shows its clock time and the note carries the cancellation.
+// nextCaption is the hero caption without a destination. A clock-only caption
+// names the departure so it cannot be read as an arrival. A cancelled
+// departure shows its clock time and the note carries the cancellation.
 func (p *departures) nextCaption(d departure, now time.Time, mode string) string {
 	clock := d.when().In(p.location).Format("15:04")
+	depClock := p.t("Abfahrt", "Departs") + " " + clock
 	if d.Cancelled {
-		return clock
+		return depClock
 	}
 	switch mode {
 	case "clock":
-		return clock
+		return depClock
 	case "minutes":
 		return p.relativeIn(d.when(), now)
 	default:
 		if d.when().Sub(now) >= time.Hour {
-			return clock
+			return depClock
 		}
 		return p.relativeIn(d.when(), now) + " · " + clock
 	}
