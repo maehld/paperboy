@@ -2098,6 +2098,10 @@ zwei</pre></button>
   check(urlInputs.length === 2 && urlInputs[1].value === "https://b", "the object fields did not show the stored entry");
 
   const addEntry = feeds.root.querySelector(".cv-editor > .cv-list > .add-btn");
+  check(addEntry.textContent === "+" && addEntry.title === "Add entry", "the add button is not a + with a tooltip");
+  const removeEntry = feedCards()[0].querySelector('button[title="Remove entry"]');
+  check(removeEntry && removeEntry.textContent === "" && removeEntry.querySelector("use").getAttribute("href") === "#i-trash",
+    "the remove button is not the trash icon");
   addEntry.click();
   check(feedCards().length === 3, "Add entry did not append an entry");
   const newInput = feedCards()[2].querySelector('input[type="text"]');

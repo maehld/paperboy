@@ -73,6 +73,21 @@
     return b;
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // trashButton uses the shared trash pictogram of the project (editor-page).
+  function trashButton(label) {
+    const b = button('', 'icon-btn remove', label);
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#i-trash');
+    svg.appendChild(use);
+    b.appendChild(svg);
+    return b;
+  }
+
   function hint(text) {
     const p = document.createElement('p');
     p.className = 'cv-hint';
@@ -304,7 +319,7 @@
           emit();
           drawList();
         });
-        const remove = button('Remove', 'icon-btn remove', 'Remove entry');
+        const remove = trashButton('Remove entry');
         remove.addEventListener('click', () => {
           items.splice(i, 1);
           emit();
@@ -316,7 +331,7 @@
         list.appendChild(card);
       });
       box.appendChild(list);
-      const add = button('+ Add entry', 'add-btn', 'Add entry');
+      const add = button('+', 'icon-btn add-btn', 'Add entry');
       add.addEventListener('click', () => {
         items.push(defaultFor(itemSchema));
         emit();
@@ -394,7 +409,7 @@
           emit();
           drawMap();
         });
-        const remove = button('Remove', 'icon-btn remove', 'Remove entry');
+        const remove = trashButton('Remove entry');
         remove.addEventListener('click', () => {
           entries.splice(i, 1);
           emit();
@@ -406,7 +421,7 @@
         list.appendChild(card);
       });
       box.appendChild(list);
-      const add = button('+ Add entry', 'add-btn', 'Add entry');
+      const add = button('+', 'icon-btn add-btn', 'Add entry');
       add.addEventListener('click', () => {
         entries.push({ key: '', value: defaultFor(valueSchema) });
         drawMap();

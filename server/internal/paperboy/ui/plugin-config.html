@@ -32,7 +32,8 @@ textarea.block.tall { min-height: 16rem; }
 .value-index { font: .72rem var(--pb-font-mono); color: var(--pb-ink-faint); min-width: 1.2rem; flex: none; }
 .cv-kind { font-size: var(--pb-text-xs); padding: .08rem .3rem; max-width: 12rem; flex: none; }
 .row-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; flex: none; }
-.icon-btn { padding: .05rem .4rem; line-height: 1.3; font-size: .85rem; min-width: 1.75rem; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: .05rem .4rem; line-height: 1.3; font-size: .85rem; min-width: 1.75rem; }
+.icon-btn svg { display: block; flex: none; width: 16px; height: 16px; }
 .icon-btn.remove { color: var(--pb-error); border-color: var(--pb-error-border); }
 .cv-control, .cv-key { width: 100%; font-size: var(--pb-text-sm); padding: .28rem .4rem; }
 .cv-map-row > .cv-key { flex: 0 1 9rem; width: auto; }
@@ -50,7 +51,7 @@ textarea.block.tall { min-height: 16rem; }
 .cv-label .req { color: var(--pb-error); }
 .cv-field-control { min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
 .cv-hint { margin: 0; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); }
-.add-btn { align-self: flex-start; font-size: var(--pb-text-sm); }
+.add-btn { align-self: flex-start; }
 .choices { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: var(--pb-text-sm); }
 .choice { display: inline-flex; align-items: center; gap: .25rem; }
 .undeclared { margin-bottom: .6rem; font-size: var(--pb-text-sm); }
@@ -62,6 +63,13 @@ dt { color: var(--pb-ink-muted); }
 </head>
 <body>
 {{template "chrome" .}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/>
+    </g>
+  </symbol>
+</svg>
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{range .FormErrors}}<p class="error">{{.}}</p>{{end}}

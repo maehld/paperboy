@@ -536,6 +536,7 @@ func TestPluginConfigStructuredEditor(t *testing.T) {
 	body := page.Body.String()
 	for _, want := range []string{
 		`<script src="/ui/config-value.js" defer></script>`,
+		`<symbol id="i-trash"`,
 		`data-schema=`,
 		`data-value=`,
 		`name="config.entries"`,
