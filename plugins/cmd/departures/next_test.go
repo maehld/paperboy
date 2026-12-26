@@ -673,6 +673,18 @@ func TestNextRender(t *testing.T) {
 			t.Errorf("%v: empty widget", args)
 		}
 	}
+	// The preferred cell holds the hero at text scale 100 %, with and without
+	// a header.
+	for _, args := range []map[string]any{nil, {"header": true}} {
+		img := render.NewCanvas(360, 180, 4)
+		w := plugin.WidgetRequest{Widget: "next", Args: args, Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 360, Height: 180}, PaddingPx: 4, RulePx: 1, BodyPx: 16, RowPx: 16}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Errorf("preferred cell %v: %v", args, err)
+		} else if !hasInk(img) {
+			t.Errorf("preferred cell %v: empty widget", args)
+		}
+	}
 	// A cell too small for the hero answers ErrTooSmall, also with a header.
 	for _, header := range []bool{false, true} {
 		img := render.NewCanvas(100, 20, 2)

@@ -46,9 +46,6 @@ dropping optional lines at text scale 100 %.
   and device would also need the same measurement.
 - **Add `max_width` and `max_height` to cap cells.** Rejected: widgets such as
   lists and charts use more space well. A cap would state a false limit.
-- **Use one preference for every argument set.** Accepted as a limit of the
-  first version: the fields are static. A widget whose arguments change its
-  content keeps one conservative preference.
 - **Show a preference as a fit warning or fade.** Rejected: larger cells stay
   valid and often useful.
 
@@ -59,5 +56,7 @@ dropping optional lines at text scale 100 %.
 - The plugin protocol rises to 19. Every shipped plugin carries a new version.
 - `weather/current` and `departures/next` show the first preferred sizes. The
   values scale with the display type's `text_scale`.
+- One preference covers every argument set. A widget whose arguments change
+  its content keeps one conservative preference.
 - A plugin that ignores the fields keeps working, and older Paperboy versions
   ignore the fields.
