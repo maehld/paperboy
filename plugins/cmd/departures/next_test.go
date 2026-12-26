@@ -322,7 +322,7 @@ func TestNextSelection(t *testing.T) {
 	if slide.hero.Badge != "M1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("hero = %+v", slide.hero)
 	}
-	if slide.hero.Caption != "in 2 min · 12:32" {
+	if slide.hero.Caption != "Abfahrt in 2 min · 12:32" {
 		t.Errorf("caption = %q", slide.hero.Caption)
 	}
 	if !slide.hero.KeepCaption {
@@ -372,8 +372,8 @@ func TestNextSelection(t *testing.T) {
 	}
 }
 
-// A clock-only caption names the departure so it is not read as an arrival.
-func TestNextCaptionNamesClockOnlyDeparture(t *testing.T) {
+// The caption names the departure in every time mode when it fits.
+func TestNextCaptionNamesDeparture(t *testing.T) {
 	p, req, _ := configuredNext(t, nil, nil, map[string]string{"de:00000:1001": "dm_next.json"})
 	if err := p.Prepare(req); err != nil {
 		t.Fatal(err)
@@ -393,11 +393,20 @@ func TestNextCaptionNamesClockOnlyDeparture(t *testing.T) {
 		t.Errorf("cancelled caption = %q, want %q", got, want)
 	}
 	near := departure{Planned: req.Now.Add(30 * time.Minute)}
-	if got, want := p.nextCaption(near, req.Now, "auto"), "in 30 min · "+clock(30*time.Minute); got != want {
+	if got, want := p.nextCaption(near, req.Now, "auto"), "Abfahrt in 30 min · "+clock(30*time.Minute); got != want {
 		t.Errorf("near auto caption = %q, want %q", got, want)
 	}
-	if got := p.nextCaption(near, req.Now, "minutes"); got != "in 30 min" {
+	if got := p.nextCaption(near, req.Now, "minutes"); got != "Abfahrt in 30 min" {
 		t.Errorf("near minutes caption = %q", got)
+	}
+	if got := p.nextCaption(departure{Planned: req.Now.Add(-time.Minute)}, req.Now, "minutes"); got != "Abfahrt jetzt" {
+		t.Errorf("now minutes caption = %q", got)
+	}
+	if got := p.fitNextCaption("Abfahrt in 30 min · "+clock(30*time.Minute), 200, 25); got != "in 30 min · "+clock(30*time.Minute) {
+		t.Errorf("narrow caption = %q", got)
+	}
+	if got := p.fitNextCaption("Abfahrt in 30 min · "+clock(30*time.Minute), 600, 25); got != "Abfahrt in 30 min · "+clock(30*time.Minute) {
+		t.Errorf("wide caption = %q", got)
 	}
 }
 
@@ -612,7 +621,7 @@ func TestNextStopFilter(t *testing.T) {
 	if !slide.found || slide.hero.Badge != "1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Depot" {
 		t.Errorf("Hbf next = %+v", slide.hero)
 	}
-	if slide.hero.Caption != "in 4 min · 12:34" {
+	if slide.hero.Caption != "Abfahrt in 4 min · 12:34" {
 		t.Errorf("Hbf caption = %q", slide.hero.Caption)
 	}
 	if slide.header != "Beispielstadt, Hauptbahnhof" {

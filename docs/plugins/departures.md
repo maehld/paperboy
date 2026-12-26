@@ -144,11 +144,14 @@ The image widget `next` shows one departure prominently with `DrawHero`.
 It is left-aligned. The line number is white bold text in a filled rounded
 badge before the large destination value
 ([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)). The caption reads
-`in 5 min · 14:35`. A clock-only caption reads `Abfahrt 11:17` (`Departs 11:17`
-in English): with `auto` from one hour on, with `time: clock` and for a
-cancelled departure ([ADR 0272](../adr/0272-a-clock-only-caption-names-the-departure.md)).
-The caption stays on a short cell: the hero shrinks below its usual floor to
-keep the departure time and the cancellation note
+`in 5 min · 14:35`. The caption starts with `Abfahrt` (`Departs` in English)
+when it fits: `Abfahrt in 5 min · 14:35`, `Abfahrt 11:17` from one hour on and
+`Abfahrt 12:40` for a cancelled departure
+([ADR 0272](../adr/0272-a-clock-only-caption-names-the-departure.md),
+[ADR 0273](../adr/0273-the-next-caption-always-names-the-departure.md)). When
+the caption with the label is wider than the cell, the label drops first and
+the time stays. The caption stays on a short cell: the hero shrinks below its
+usual floor to keep the departure time and the cancellation note
 ([ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)). The hero
 never drops the departure time or the cancellation note; a cell too small for
 them answers `ErrTooSmall`. Muted details show the route detail, the delay and
@@ -169,7 +172,7 @@ The arguments:
 |---|---|
 | `stop` | Optional origin stop by name. Empty picks the earliest next departure across all configured stops |
 | `header` | Show the stop name above the hero |
-| `time` | `auto` (default) shows `in 5 min · 14:35` below one hour and `Abfahrt 11:17` from one hour on; `minutes` shows relative minutes only; `clock` shows `Abfahrt 11:17`. A cancelled departure shows `Abfahrt` and its clock time |
+| `time` | `auto` (default) shows `Abfahrt in 5 min · 14:35` below one hour and `Abfahrt 11:17` from one hour on; `minutes` shows `Abfahrt in 5 min` or `Abfahrt jetzt`; `clock` shows `Abfahrt 11:17`. A cancelled departure shows `Abfahrt` and its clock time. The label drops when the caption with it is wider than the cell |
 | `locality` | Format the destination, via stops and header like the list |
 | `direction` | Optional multi-select list of direction labels of the selected stop; needs a `stop` |
 | `to` | Optional destination stop by name; keeps departures whose route reaches it |
