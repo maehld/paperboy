@@ -297,6 +297,31 @@ func TestHeroKeepsConditionAndNoteOnTheStickyOverview(t *testing.T) {
 	}
 }
 
+// The e1001 Familie page gives departures/next a short cell. At a body of
+// 29.6 px its caption (the departure time) fits only below the usual floor.
+// KeepCaption holds the caption without a note and shrinks the value.
+func TestHeroKeepsCaptionWithoutANote(t *testing.T) {
+	h := Hero{
+		Label:       "Linie R50",
+		Value:       "Paderborn Hbf",
+		Caption:     "in 12 min · 14:35",
+		KeepCaption: true,
+	}
+	s := NewScale(29.6, 70)
+	r := image.Rect(0, 0, 460, 70)
+	if _, ok := planHero(h, r, s, 0, true, false); ok {
+		t.Fatal("the hero fit its caption at the usual floor")
+	}
+	p, ok := planHeroFloor(h, r, s, 0, true, false, 0)
+	if !ok || !p.showCap || p.s.Hero >= s.Hero*heroFitFloor {
+		t.Fatalf("short caption hero: %+v ok=%v, want the caption below the floor", p, ok)
+	}
+	img := render.NewCanvas(460, 70, 4)
+	if !DrawHero(img, img.Rect, h, s) || ink(img) == 0 {
+		t.Fatal("the short caption hero did not draw")
+	}
+}
+
 func TestValueSizesStayWithinTheScale(t *testing.T) {
 	s := NewScale(20, 400)
 	p, ok := planTile(Tile{Label: "PV", Value: "9,7", Unit: "kW"}, image.Rect(0, 0, 300, 300), s)

@@ -325,6 +325,9 @@ func TestNextSelection(t *testing.T) {
 	if slide.hero.Caption != "in 2 min · 12:32" {
 		t.Errorf("caption = %q", slide.hero.Caption)
 	}
+	if !slide.hero.KeepCaption {
+		t.Error("the next hero does not keep its departure time on a short cell")
+	}
 	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf || slide.hero.Note != "" {
 		t.Errorf("details = %v note %q", slide.hero.Details, slide.hero.Note)
 	}

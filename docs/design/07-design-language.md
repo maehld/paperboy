@@ -219,9 +219,10 @@ has the highest priority. It shrinks the type to fit the value, the label, the
 caption and the note. A detail that still does not fit the width drops with the
 lower ranks instead of getting an ellipsis. While an optional detail remains, a
 hero never shrinks below 65 % of its roles. A hero with `KeepCaption` holds
-its condition and note: when only they and the value remain, it may shrink
-further to keep both
-([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md)).
+its caption and its note. When only they and the value remain, it may shrink
+further to keep the present lines
+([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md),
+amended by [ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)).
 A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 

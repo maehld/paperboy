@@ -142,8 +142,12 @@ it is the town. A name without a comma keeps EFA's text.
 
 The image widget `next` shows one departure prominently with `DrawHero`.
 It is left-aligned. The line is the label (`Linie 4`), the destination the
-large value, and the caption reads `in 5 min · 14:35`. Muted details show the
-delay and the direction label of the departure's platform group when present.
+large value, and the caption reads `in 5 min · 14:35`. The caption stays on a
+short cell: the hero shrinks below its usual floor to keep the departure time
+and the cancellation note
+([ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)). Muted
+details show the delay and the direction label of the departure's platform
+group when present.
 The direction uses the same label as the `direction` argument choices and
 follows `locality`. With `platform: auto` (default) the detail is hidden when
 `direction` already selects one platform group. Without a derived direction

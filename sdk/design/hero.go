@@ -20,7 +20,7 @@ type Hero struct {
 	// next event.
 	Note string
 	// KeepCaption keeps the caption and the note on a short cell. The hero
-	// shrinks below its usual floor instead of dropping either.
+	// shrinks below its usual floor to keep each line that is present.
 	KeepCaption bool
 	Icon        *render.Mask
 	Meter       *Meter
@@ -76,11 +76,11 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 			return drawHero(dst, textR, h, p)
 		}
 	}
-	// A hero that keeps its caption holds the condition and the note. When
+	// A hero that keeps its caption holds the caption and the note. When
 	// only they and the value remain, it shrinks below its usual floor
 	// instead of dropping a line.
-	if h.KeepCaption && h.Caption != "" && h.Note != "" {
-		if p, ok := planHeroFloor(h, textR, s, 0, true, true, 0); ok {
+	if h.KeepCaption && (h.Caption != "" || h.Note != "") {
+		if p, ok := planHeroFloor(h, textR, s, 0, h.Caption != "", h.Note != "", 0); ok {
 			return drawHero(dst, textR, h, p)
 		}
 	}
