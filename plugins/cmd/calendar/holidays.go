@@ -217,6 +217,7 @@ func holidayOccurrences(regions []string, from, to time.Time, loc *time.Location
 			Title:    title,
 			Calendar: name,
 			UID:      "holiday-" + e.day.Format("2006-01-02"),
+			Holiday:  true,
 		})
 	}
 	sortOccurrences(out)

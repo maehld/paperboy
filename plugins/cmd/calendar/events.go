@@ -22,6 +22,9 @@ type occurrence struct {
 	// Birthday marks a yearly birthday, whether it came from a configured
 	// birthday calendar or from the CardDAV contacts.
 	Birthday bool
+	// Holiday marks a computed public holiday or an event of a calendar named
+	// like the computed holiday calendar.
+	Holiday bool
 }
 
 // master is a VEVENT as read from the data, before recurrence expansion.
@@ -150,6 +153,23 @@ func markBirthdays(list []occurrence, calendars []string) {
 		for _, name := range calendars {
 			if strings.EqualFold(strings.TrimSpace(name), list[i].Calendar) {
 				list[i].Birthday = true
+				break
+			}
+		}
+	}
+}
+
+// markHolidays tags the occurrences of calendars named like the computed
+// holiday calendar, so an iCalendar holiday feed gets the holiday icon too.
+func markHolidays(list []occurrence, language string) {
+	names := []string{holidayCalendarName(language), holidayCalendarName("de"), holidayCalendarName("en")}
+	for i := range list {
+		if list[i].Holiday {
+			continue
+		}
+		for _, name := range names {
+			if strings.EqualFold(strings.TrimSpace(name), list[i].Calendar) {
+				list[i].Holiday = true
 				break
 			}
 		}

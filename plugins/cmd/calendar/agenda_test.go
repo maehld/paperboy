@@ -277,6 +277,99 @@ func TestBirthdayAge(t *testing.T) {
 	}
 }
 
+func TestAgendaIconsForBirthdaysAndHolidays(t *testing.T) {
+	p := agendaPlugin(t, ics(
+		vevent("UID:a", "SUMMARY:Anna", "DTSTART;VALUE=DATE:19851104", "RRULE:FREQ=YEARLY"),
+		vevent("UID:b", "SUMMARY:Neujahr", "DTSTART;VALUE=DATE:20261105"),
+		vevent("UID:c", "SUMMARY:Urlaub", "DTSTART;VALUE=DATE:20261106"),
+	))
+	p.opts.birthdays = []string{"Geburtstage"}
+	for i := range p.events {
+		switch p.events[i].Title {
+		case "Anna":
+			p.events[i].Calendar = "Geburtstage"
+		case "Neujahr":
+			p.events[i].Calendar = "Feiertage"
+			p.events[i].Holiday = true
+		default:
+			p.events[i].Calendar = "Privat"
+		}
+	}
+
+	lines, _ := p.agendaLines(10, p.agendaArgs(map[string]any{"days": 4, "empty": false}, true))
+	byTitle := map[string]agendaLine{}
+	for _, l := range lines {
+		if l.event {
+			byTitle[l.text] = l
+		}
+	}
+	anna, holiday, regular := byTitle["Anna"], byTitle["Neujahr"], byTitle["Urlaub"]
+	if anna.icon != birthdayIcon || p.lead(anna) != birthdayIcon || anna.when != "ganztägig" {
+		t.Errorf("birthday line = %+v, lead %q", anna, p.lead(anna))
+	}
+	if holiday.icon != holidayIcon || p.lead(holiday) != holidayIcon || holiday.when != "ganztägig" {
+		t.Errorf("holiday line = %+v, lead %q", holiday, p.lead(holiday))
+	}
+	if regular.icon != "" || p.lead(regular) != "ganztägig" {
+		t.Errorf("regular all-day line = %+v, lead %q", regular, p.lead(regular))
+	}
+	// Text pages keep the short all-day marker.
+	got := agendaText(t, p, map[string]any{"days": 4, "empty": false}, 10)
+	want := []string{"Morgen:", "* Anna", "Do, 5.11.:", "* Neujahr", "Fr, 6.11.:", "* Urlaub"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("value = %q, want %q", got, want)
+	}
+	// Without day headings the weekday stays before the icon.
+	lines, _ = p.agendaLines(10, p.agendaArgs(map[string]any{"days": 4, "empty": false, "headings": false}, false))
+	byTitle = map[string]agendaLine{}
+	for _, l := range lines {
+		if l.event {
+			byTitle[l.text] = l
+		}
+	}
+	if lead := p.lead(byTitle["Anna"]); lead != "Mi "+birthdayIcon {
+		t.Errorf("birthday lead without headings = %q", lead)
+	}
+	if lead := p.lead(byTitle["Neujahr"]); lead != "Do "+holidayIcon {
+		t.Errorf("holiday lead without headings = %q", lead)
+	}
+	if lead := p.lead(byTitle["Urlaub"]); lead != "Fr ganztägig" {
+		t.Errorf("regular lead without headings = %q", lead)
+	}
+	// The birthdays widget shows the cake in its lead column as well.
+	lines, _ = p.agendaLines(10, p.birthdayArgs(map[string]any{"days": 4}, true))
+	var birthday agendaLine
+	for _, l := range lines {
+		if l.event {
+			birthday = l
+		}
+	}
+	if birthday.text != "Anna" || p.lead(birthday) != birthdayIcon || birthday.when != "" {
+		t.Errorf("birthdays widget line = %+v, lead %q", birthday, p.lead(birthday))
+	}
+	// English uses the same icons and replaces "all day".
+	p.lang = "en"
+	lines, _ = p.agendaLines(10, p.agendaArgs(map[string]any{"days": 4, "empty": false}, true))
+	for _, l := range lines {
+		if l.text == "Neujahr" && (l.when != "all day" || p.lead(l) != holidayIcon) {
+			t.Errorf("english holiday line = %+v, lead %q", l, p.lead(l))
+		}
+	}
+}
+
+func TestMarkHolidaysByName(t *testing.T) {
+	list := []occurrence{
+		{Calendar: "Feiertage"},
+		{Calendar: "holidays"},
+		{Calendar: "Urlaub"},
+		{Calendar: "Privat", Holiday: true},
+	}
+	markHolidays(list, "de")
+	if !list[0].Holiday || !list[1].Holiday || list[2].Holiday || !list[3].Holiday {
+		t.Errorf("holiday flags = %+v", list)
+	}
+}
+
 func TestBirthdaysWidget(t *testing.T) {
 	p := agendaPlugin(t, ics(
 		vevent("UID:a", "SUMMARY:Anna", "DTSTART;VALUE=DATE:19851105", "RRULE:FREQ=YEARLY"),

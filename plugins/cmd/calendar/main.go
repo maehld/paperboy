@@ -270,6 +270,7 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 			}
 			occ, warn := occurrences(roots, cal.Name, z, from, to)
 			markBirthdays(occ, o.birthdays)
+			markHolidays(occ, o.language)
 			all = append(all, occ...)
 			warnings = append(warnings, prefix(cal.Name, warn)...)
 		}
@@ -313,6 +314,7 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		names = append(names, name)
 		occ, warn := occurrences(roots, name, z, from, to)
 		markBirthdays(occ, o.birthdays)
+		markHolidays(occ, o.language)
 		all = append(all, occ...)
 		warnings = append(warnings, prefix(name, warn)...)
 	}
@@ -332,6 +334,7 @@ func collect(ctx context.Context, o options, c *client, now time.Time) (branch, 
 		names = append(names, name)
 		occ, warn := occurrences(roots, name, z, from, to)
 		markBirthdays(occ, o.birthdays)
+		markHolidays(occ, o.language)
 		all = append(all, occ...)
 		warnings = append(warnings, prefix(name, warn)...)
 	}
@@ -444,6 +447,7 @@ type event struct {
 	Location string `json:"location,omitempty"`
 	Calendar string `json:"calendar"`
 	Birthday bool   `json:"birthday,omitempty"`
+	Holiday  bool   `json:"holiday,omitempty"`
 }
 
 type day struct {
@@ -501,6 +505,7 @@ func toEvent(o occurrence, loc *time.Location, language string) event {
 		Location: o.Location,
 		Calendar: o.Calendar,
 		Birthday: o.Birthday,
+		Holiday:  o.Holiday,
 	}
 	if o.AllDay {
 		// All-day events are dates, not instants: they start at local
