@@ -4,6 +4,7 @@
 <head>
 {{template "head" .}}
 <script src="/ui/dialog.js" defer></script>
+<script src="/ui/config-value.js" defer></script>
 <title>{{.State.Name}} · Plugins · Paperboy</title>
 <style>
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -14,6 +15,33 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 textarea.block { width: 100%; min-height: 8rem; font: .8rem/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
 textarea.block.tall { min-height: 16rem; }
 .field > .error { grid-column: 2; margin: .15rem 0 0; }
+.field.wide, .value-field { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .2rem .6rem; align-items: start; font-size: var(--pb-text-sm); margin-bottom: .35rem; }
+.value-field > .field-name { color: var(--pb-ink-muted); padding-top: .28rem; }
+.value-field > .hint, .value-field > .error { grid-column: 2; margin: 0; }
+.value-editor { min-width: 0; }
+.value-editor > textarea.config-yaml { min-height: 5rem; }
+.cv-node { min-width: 0; }
+.value-list { display: flex; flex-direction: column; gap: .45rem; }
+.value-card { border: 1px solid var(--pb-hairline); border-radius: 8px; background: var(--pb-surface-sunken); padding: .5rem .6rem .6rem; }
+.value-card-head { display: flex; align-items: center; gap: .45rem; margin-bottom: .45rem; min-height: 1.65rem; }
+.value-index { font: .72rem var(--pb-font-mono); color: var(--pb-ink-faint); min-width: 1.2rem; }
+.cv-kind { font-size: var(--pb-text-xs); padding: .08rem .3rem; max-width: 12rem; }
+.row-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
+.icon-btn { padding: .05rem .4rem; line-height: 1.3; font-size: .85rem; min-width: 1.75rem; }
+.icon-btn.remove { color: var(--pb-error); border-color: var(--pb-error-border); }
+.cv-control, .cv-key { width: 100%; font-size: var(--pb-text-sm); padding: .28rem .4rem; }
+.cv-key { flex: 1; min-width: 0; }
+.cv-any { display: flex; flex-direction: column; gap: .3rem; }
+.cv-any-head { display: flex; align-items: center; gap: .4rem; }
+.cv-any-body { min-width: 0; }
+.cv-fields { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .35rem .5rem; align-items: start; }
+.cv-field { display: contents; }
+.cv-label { font-size: var(--pb-text-xs); color: var(--pb-ink-muted); padding-top: .35rem; }
+.cv-label.req { color: var(--pb-ink); }
+.cv-label .req { color: var(--pb-error); }
+.cv-field-control { min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.cv-hint { margin: 0; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); }
+.add-btn { align-self: flex-start; font-size: var(--pb-text-sm); }
 .choices { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: var(--pb-text-sm); }
 .choice { display: inline-flex; align-items: center; gap: .25rem; }
 .undeclared { margin-bottom: .6rem; font-size: var(--pb-text-sm); }
@@ -58,6 +86,16 @@ dt { color: var(--pb-ink-muted); }
       <input type="hidden" name="structured" value="1">
       {{range .Fields}}
       {{$key := .Key}}
+      {{if eq .Kind "structured"}}
+      <div class="field wide value-field">
+        <span class="field-name">{{.Key}}{{if .Required}} *{{end}}</span>
+        <div class="value-editor" data-schema="{{.SchemaJSON}}" data-value="{{.ValueJSON}}">
+          <textarea class="block config-yaml" name="config.{{$key}}" spellcheck="false" placeholder="{{.Placeholder}}">{{.Value}}</textarea>
+        </div>
+        {{if .Description}}<span class="hint">{{.Description}}</span>{{end}}
+        {{range .Errors}}<p class="error">{{.}}</p>{{end}}
+      </div>
+      {{else}}
       <label class="field wide">
         <span>{{.Key}}{{if .Required}} *{{end}}</span>
         {{if eq .Kind "select"}}
@@ -74,6 +112,7 @@ dt { color: var(--pb-ink-muted); }
         {{if .Description}}<span class="hint">{{.Description}}</span>{{end}}
         {{range .Errors}}<p class="error">{{.}}</p>{{end}}
       </label>
+      {{end}}
       {{end}}
       {{if .Undeclared}}
       <h4>Undeclared keys</h4>

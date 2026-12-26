@@ -296,6 +296,23 @@ var testPluginConfig = map[string]plugin.Arg{
 	"mode":       {Type: "string", Default: "auto", Enum: []any{"auto", "cards"}, EnumLabels: map[string]string{"auto": "Automatic"}, Description: "mode"},
 	"modes":      {Type: "list", Enum: []any{"a", "b"}, Description: "enabled modes"},
 	"cards":      {Type: "list", Description: "YAML entries"},
+	"entries": {
+		Type: "list", Description: "entries as URL or {name, url}",
+		Items: &plugin.Arg{Type: "one_of", OneOf: []plugin.Arg{
+			{Type: "string", Title: "URL", Description: "plain URL"},
+			{Type: "object", Title: "Named entry", Fields: map[string]plugin.Arg{
+				"name": {Type: "string", Description: "entry name"},
+				"url":  {Type: "string", Required: true, Description: "entry URL"},
+			}},
+		}},
+	},
+	"groups": {
+		Type: "map", Description: "groups by name",
+		Values: &plugin.Arg{Type: "object", Fields: map[string]plugin.Arg{
+			"items":   {Type: "list", Description: "group items", Items: &plugin.Arg{Type: "string"}},
+			"enabled": {Type: "bool", Default: true, Description: "whether the group is enabled"},
+		}},
+	},
 }
 
 func (p *testPlugin) Configure(cfg plugin.Values, _ *plugin.Request) error {

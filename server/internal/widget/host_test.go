@@ -66,6 +66,8 @@ func fakePlugin(mode string) {
 		version = plugin.Version + 1
 	case "prevversion":
 		version = plugin.Version - 1
+	case "novalidate":
+		version = 16 // before validate_config (ADR 0267)
 	}
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
@@ -511,7 +513,7 @@ func TestHostValidateConfigUsesAFreshProcess(t *testing.T) {
 		t.Fatalf("validation sent %d widget requests", n)
 	}
 
-	old := f.spec("prevversion")["fake"]
+	old := f.spec("novalidate")["fake"]
 	old.Env = maps.Clone(old.Env)
 	old.Env["FAKE_CALLS"] = filepath.Join(dir, "old-calls")
 	errs, supported, err = h.ValidateConfig(context.Background(), old, map[string]any{"ok": false})
