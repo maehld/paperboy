@@ -244,8 +244,27 @@ func (dependentEnumHandler) Describe() Description {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 18 {
+	if Version != 19 {
 		t.Fatalf("protocol version = %d", Version)
+	}
+}
+
+func TestWidgetInfoPreferredSize(t *testing.T) {
+	b, err := json.Marshal(WidgetInfo{Widget: "w", PreferredWidth: 320, PreferredHeight: 160})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"preferred_width":320`, `"preferred_height":160`} {
+		if !strings.Contains(string(b), field) {
+			t.Errorf("widget JSON %s misses %s", b, field)
+		}
+	}
+	b, err = json.Marshal(WidgetInfo{Widget: "w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "preferred") {
+		t.Errorf("widget without a preference carries preferred fields: %s", b)
 	}
 }
 

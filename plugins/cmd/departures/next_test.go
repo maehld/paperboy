@@ -183,6 +183,9 @@ func TestNextDescribe(t *testing.T) {
 	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage {
 		t.Errorf("next declaration = %+v", next)
 	}
+	if next.MinWidth != 160 || next.MinHeight != 80 || next.PreferredWidth != 360 || next.PreferredHeight != 180 {
+		t.Errorf("next size hints = min %dx%d, preferred %dx%d", next.MinWidth, next.MinHeight, next.PreferredWidth, next.PreferredHeight)
+	}
 	for _, name := range []string{"stop", "header", "time", "locality", "direction", "to", "via"} {
 		if _, ok := next.Args[name]; !ok {
 			t.Errorf("next misses arg %q", name)
@@ -668,6 +671,18 @@ func TestNextRender(t *testing.T) {
 		}
 		if !hasInk(img) {
 			t.Errorf("%v: empty widget", args)
+		}
+	}
+	// The preferred cell holds the hero at text scale 100 %, with and without
+	// a header.
+	for _, args := range []map[string]any{nil, {"header": true}} {
+		img := render.NewCanvas(360, 180, 4)
+		w := plugin.WidgetRequest{Widget: "next", Args: args, Layout: plugin.Layout{
+			Cell: plugin.CellSize{Width: 360, Height: 180}, PaddingPx: 4, RulePx: 1, BodyPx: 16, RowPx: 16}}
+		if err := p.Render(req, w, img); err != nil {
+			t.Errorf("preferred cell %v: %v", args, err)
+		} else if !hasInk(img) {
+			t.Errorf("preferred cell %v: empty widget", args)
 		}
 	}
 	// A cell too small for the hero answers ErrTooSmall, also with a header.

@@ -237,7 +237,7 @@ try {
       description: {
         title: "Demo",
         widgets: [
-          { widget: "clock", title: "Clock", min_width: 80, min_height: 40 },
+          { widget: "clock", title: "Clock", min_width: 80, min_height: 40, preferred_width: 120, preferred_height: 60 },
           { widget: "chart", title: "Chart", min_width: 300, min_height: 200 },
         ],
       },
@@ -385,11 +385,27 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "the Playground size fields did not update the link: " + window.location.search);
     check(window.document.getElementById("preview-where").textContent.includes("200×100 px"),
       "the Playground size fields did not resize the preview");
+    const cellChip = () => window.document.querySelector('#inspector [data-size-hint="cell"]');
+    check(!!cellChip() && cellChip().textContent.includes("200 × 100 px"),
+      "the Playground inspector cell chip did not follow the size fields: " + (cellChip() && cellChip().textContent));
+    const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+    check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled,
+      "the Playground does not offer the preferred size as a button");
+    check(!!preferred && preferred.title === "Resize the preview to 240 × 120 px",
+      "the Playground preferred tooltip did not scale: " + (preferred && preferred.title));
+    if (preferred) preferred.click();
+    await sleep(30);
+    const hinted = new URLSearchParams(window.location.search);
+    check(hinted.get("width") === "240" && hinted.get("height") === "120",
+      "the Playground preferred hint did not resize the preview: " + window.location.search);
+    check(!!cellChip() && cellChip().textContent.includes("240 × 120 px"),
+      "the Playground inspector cell chip did not follow the preferred hint: " + (cellChip() && cellChip().textContent));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
 
-  // The palette minimums follow the display's text scale (ADR 0263).
+  // The palette fit check scales the minimums; the Widget inspector shows the
+  // base-pixel hints (ADR 0263, ADR 0274).
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
     const scaled = {
@@ -400,13 +416,77 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       { ...scaled, page_exists: true, page_hash: "h" }, { page });
     const clock = entry(window, "clock");
     const chart = entry(window, "chart");
-    const minNote = Array.from(clock.querySelectorAll(".note")).find((n) => n.textContent.startsWith("min "));
-    check(!!minNote && minNote.textContent === "min 160×80 px",
-      "the palette minimum did not follow the text scale: " + (minNote && minNote.textContent));
+    const notes = Array.from(clock.querySelectorAll(".note")).map((n) => n.textContent);
+    check(!notes.some((text) => text.startsWith("min ") || text.startsWith("preferred ")),
+      "the palette still carries the size hints: " + notes.join(", "));
     check(!clock.classList.contains("nofit") && chart.classList.contains("nofit"),
       "the palette fit check did not scale the minimums with the text scale");
+    const inspector = window.document.getElementById("inspector");
+    const chip = (name) => inspector.querySelector('[data-size-hint="' + name + '"]');
+    check(!!chip("cell") && chip("cell").textContent.includes("cell") && chip("cell").textContent.includes("px"),
+      "the Widget inspector does not show the current cell size");
+    check(!!chip("min") && chip("min").textContent.includes("80 × 40 base px"),
+      "the Widget inspector does not show the minimum in base pixels");
+    check(!!chip("preferred") && chip("preferred").textContent.includes("120 × 60 base px"),
+      "the Widget inspector does not show the preferred size in base pixels");
+    check(!!chip("preferred") && chip("preferred").title === "Split the cell to set a base-pixel size",
+      "the root widget hint is not disabled: " + (chip("preferred") && chip("preferred").title));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
+  }
+
+  // A min or preferred hint in the Widget inspector sets the fixed base-pixel
+  // size along the parent split axis (ADR 0274).
+  {
+    const openSplit = async (split) => {
+      const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
+        split: split, children: [{ widget: "demo/clock", args: {}, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
+      } } };
+      return await open("http://localhost/ui/pages/demo?display=e1001", editor,
+        { ...start, page_exists: true, page_hash: "h" }, { page });
+    };
+    {
+      const { editorDom, window, failures } = await openSplit("row");
+      mockBoard(window);
+      const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
+      check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled && preferred.title.includes("width"),
+        "the row split does not offer the preferred width: " + (preferred && preferred.title));
+      if (preferred) preferred.click();
+      const getSave = captureSave(window);
+      window.document.getElementById("save").click();
+      await sleep(20);
+      const saved = getSave();
+      const child = saved && saved.template.layout.children[0];
+      check(!!child && child.size === 120 && !("aspect" in child),
+        "the row preferred hint did not set the fixed width: " + JSON.stringify(child));
+      window.document.getElementById("undo").click();
+      await sleep(10);
+      window.document.getElementById("save").click();
+      await sleep(20);
+      const undone = getSave();
+      const undoneChild = undone && undone.template.layout.children[0];
+      check(!!undoneChild && undoneChild.aspect === 1.5 && !("size" in undoneChild),
+        "undo did not restore the fixed aspect: " + JSON.stringify(undoneChild));
+      for (const failure of failures) problems.push(failure);
+      editorDom.window.close();
+    }
+    {
+      const { editorDom, window, failures } = await openSplit("column");
+      mockBoard(window);
+      const minimum = window.document.querySelector('#inspector [data-size-hint="min"]');
+      check(!!minimum && minimum.tagName === "BUTTON" && !minimum.disabled && minimum.title.includes("height"),
+        "the column split does not offer the minimum height: " + (minimum && minimum.title));
+      if (minimum) minimum.click();
+      const getSave = captureSave(window);
+      window.document.getElementById("save").click();
+      await sleep(20);
+      const saved = getSave();
+      const child = saved && saved.template.layout.children[0];
+      check(!!child && child.size === 40 && !("aspect" in child),
+        "the column minimum hint did not set the fixed height: " + JSON.stringify(child));
+      for (const failure of failures) problems.push(failure);
+      editorDom.window.close();
+    }
   }
 
   // Image page: one leaf, palette replace, split buttons, divider and fields.

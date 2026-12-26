@@ -1570,6 +1570,50 @@ func countInk(img *image.Paletted) int {
 	return n
 }
 
+// The current widget declares the cell where it shows all hero lines at text
+// scale 100 %.
+func TestCurrentPreferredSize(t *testing.T) {
+	w := &weather{language: "de"}
+	for _, widget := range w.Describe().Widgets {
+		if widget.Widget == "current" {
+			if widget.MinWidth != 160 || widget.MinHeight != 80 ||
+				widget.PreferredWidth != 320 || widget.PreferredHeight != 160 {
+				t.Fatalf("current size hints = min %dx%d, preferred %dx%d",
+					widget.MinWidth, widget.MinHeight, widget.PreferredWidth, widget.PreferredHeight)
+			}
+			return
+		}
+	}
+	t.Fatal("no current widget declared")
+}
+
+// The current widget draws all hero lines in its preferred cell at text scale
+// 100 %.
+func TestCurrentFitsPreferredCell(t *testing.T) {
+	base := serve(t, testPayload(t), http.StatusOK)
+	f, err := fetch(context.Background(), http.DefaultClient, base, 52.52, 13.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := branchOf(f, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &plugin.Request{Language: "de", Timezone: "Europe/Berlin",
+		Now:  time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC),
+		Page: plugin.PageInfo{Width: 320, Height: 160}}
+	p := &weather{cur: &b, req: req, loc: req.Location(), lang: "de"}
+	layout := plugin.Layout{Cell: plugin.CellSize{Width: 320, Height: 160},
+		BodyPx: 16, PaddingPx: 4, RulePx: 1, RowPx: 16}
+	img := render.NewCanvas(320, 160, 2)
+	if err := p.Render(req, plugin.WidgetRequest{Widget: "current", Layout: layout}, img); err != nil {
+		t.Fatalf("current at preferred cell: %v", err)
+	}
+	if countInk(img) == 0 {
+		t.Fatal("current at preferred cell drew no ink")
+	}
+}
+
 // The condition-key is an enum for plan conditions, while condition keeps the
 // localized text of a text page. The values arg names its keys in the
 // configured language.
