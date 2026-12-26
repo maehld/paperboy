@@ -256,7 +256,7 @@ func TestCollectHolidays(t *testing.T) {
 	}
 	if newYear == nil || newYear.Date != "2026-01-01" || newYear.EndDate != "2026-01-01" ||
 		newYear.Start != "2025-12-31T23:00:00Z" || newYear.End != "2026-01-01T23:00:00Z" ||
-		!newYear.AllDay || newYear.Calendar != "Feiertage" {
+		!newYear.AllDay || newYear.Calendar != "Feiertage" || !newYear.Holiday {
 		t.Fatalf("Neujahr = %+v", newYear)
 	}
 	if christmasEve == nil || christmasEve.Date != "2026-12-24" {

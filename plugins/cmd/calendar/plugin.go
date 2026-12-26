@@ -530,6 +530,12 @@ func (p *calendarPlugin) text(de, en string) string {
 
 // ---- agenda ----
 
+// The time column of an all-day birthday or holiday on image displays.
+const (
+	birthdayIcon = "🎂"
+	holidayIcon  = "🗓"
+)
+
 type agendaLine struct {
 	heading  bool
 	event    bool
@@ -537,10 +543,30 @@ type agendaLine struct {
 	running  bool // a timed event that has started and not ended yet
 	summary  bool // the "+N more" line, without a time column
 	when     string
+	icon     string // image time column: a glyph instead of the all-day text
 	text     string // title, or the heading or the "no events" text
 	note     string // heading only: the past events the cell hides
 	location string // appended to the title when the cell asks for it
 	age      int    // birthday age in years, 0 when unknown
+}
+
+// lead is the time column of a line on an image display. A birthday or holiday
+// shows its icon instead of the all-day text; a weekday prefix stays.
+func (p *calendarPlugin) lead(l agendaLine) string {
+	if l.icon == "" {
+		return l.when
+	}
+	if l.when == "" {
+		return l.icon
+	}
+	allDay := p.text("ganztägig", "all day")
+	if prefix, ok := strings.CutSuffix(l.when, allDay); ok {
+		if prefix = strings.TrimSpace(prefix); prefix != "" {
+			return prefix + " " + l.icon
+		}
+		return l.icon
+	}
+	return l.when
 }
 
 // lineText returns what a cell shows for an event line; text displays put the
@@ -593,6 +619,7 @@ type parsedEvent struct {
 	location   string
 	calendar   string
 	birthday   bool
+	holiday    bool
 }
 
 func (p *calendarPlugin) parsed(events []event) []parsedEvent {
@@ -610,7 +637,7 @@ func (p *calendarPlugin) parsed(events []event) []parsedEvent {
 		if err != nil {
 			first = s
 		}
-		out = append(out, parsedEvent{start: s, end: en, first: first, allDay: e.AllDay, title: e.Title, location: e.Location, calendar: e.Calendar, birthday: e.Birthday})
+		out = append(out, parsedEvent{start: s, end: en, first: first, allDay: e.AllDay, title: e.Title, location: e.Location, calendar: e.Calendar, birthday: e.Birthday, holiday: e.Holiday})
 	}
 	return out
 }
@@ -689,7 +716,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 	// chose.
 	styleRows := make([]design.Row, len(all))
 	for i, l := range all {
-		styleRows[i] = design.Row{Heading: l.heading, Lead: l.when, LeadBold: l.running}
+		styleRows[i] = design.Row{Heading: l.heading, Lead: p.lead(l), LeadBold: l.running}
 	}
 	st, ok := design.MeasureRows(area, styleRows, scale, design.RowOptions{Role: size, Rule: rule, Fixed: true})
 	if !ok {
@@ -720,7 +747,7 @@ func (p *calendarPlugin) agenda(req *plugin.Request, w plugin.WidgetRequest, img
 			}
 			text, _ := p.agendaTextFor(l, size, l.running, width)
 			design.DrawRow(img, box, design.Row{
-				Lead: l.when, Title: text, LeadBold: l.running, TitleBold: l.running,
+				Lead: p.lead(l), Title: text, LeadBold: l.running, TitleBold: l.running,
 				Muted: l.past, Note: lineNote,
 			}, st, false)
 		}
@@ -735,8 +762,8 @@ func (p *calendarPlugin) agendaLayout(lines int, o agendaOpts, area image.Rectan
 	gap := int(size * 0.6)
 	columns := func(all []agendaLine) (whenW, textX int) {
 		for _, l := range all {
-			if !l.heading && l.when != "" {
-				whenW = max(whenW, render.Measure(l.when, size, l.running))
+			if lead := p.lead(l); !l.heading && lead != "" {
+				whenW = max(whenW, render.Measure(lead, size, l.running))
 			}
 		}
 		whenW = min(whenW, area.Dx()/2)
@@ -1013,6 +1040,14 @@ func (p *calendarPlugin) agendaList(maxLines int, o agendaOpts) agendaFit {
 		}
 		running := !d.allDay && !d.past && !d.start.After(now)
 		line := agendaLine{event: true, past: d.past, running: running, when: p.when(d.parsedEvent, d.day, today, headings), text: strings.TrimSpace(d.title)}
+		if d.allDay {
+			switch {
+			case p.birthday(d.parsedEvent):
+				line.icon = birthdayIcon
+			case d.holiday:
+				line.icon = holidayIcon
+			}
+		}
 		if o.birthdays && headings {
 			// The day heading already names the date; a birthday is all-day.
 			line.when = ""
