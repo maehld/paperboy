@@ -72,6 +72,9 @@ seconds. A printer that misses two requests in a row shows *Printer offline* in
 every widget, about 30 seconds after the first failure. A printer that never
 answered is offline at once
 ([ADR 0159](../adr/0159-show-an-offline-printer-in-the-prusalink-widgets.md)).
+The first request waits at most two seconds for that answer. A slow answer then
+redraws the offline notice
+([ADR 0269](../adr/0269-the-prusalink-does-not-block-on-an-offline-printer.md)).
 
 The plugin only reads. It cannot start, pause or stop a print.
 

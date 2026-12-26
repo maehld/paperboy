@@ -31,6 +31,7 @@ const (
 	defaultRefresh = time.Minute
 	minRefresh     = 30 * time.Second
 	requestTimeout = 15 * time.Second
+	initialWait    = 2 * time.Second
 	retryOnErrors  = 30 * time.Second
 	// digestUser is the only user the PrusaLink API knows (ADR 0149).
 	digestUser = "maker"
@@ -51,8 +52,9 @@ func main() {
 
 func newPlugin() *prusalink {
 	return &prusalink{
-		client: &http.Client{Timeout: requestTimeout},
-		auth:   &digestAuth{},
+		client:    &http.Client{Timeout: requestTimeout},
+		auth:      &digestAuth{},
+		firstWait: initialWait,
 	}
 }
 
@@ -60,16 +62,18 @@ func newPlugin() *prusalink {
 type prusalink struct {
 	plugin.Demand
 
-	client  *http.Client
-	base    string
-	apiKey  string
-	refresh time.Duration
-	auth    *digestAuth
+	client    *http.Client
+	base      string
+	apiKey    string
+	refresh   time.Duration
+	auth      *digestAuth
+	firstWait time.Duration
 
-	mu    sync.Mutex
-	cur   snapshot
-	ready chan struct{}
-	snap  snapshot
+	mu        sync.Mutex
+	cur       snapshot
+	ready     chan struct{}
+	snap      snapshot
+	firstLate bool // Prepare served the offline snapshot before the first answer
 }
 
 var configKeys = map[string]plugin.Arg{
@@ -159,8 +163,15 @@ func (p *prusalink) Start(ctx context.Context, notify func(widgets ...string)) {
 				}
 			}
 			changed, failed := p.reload(ctx)
-			if changed && !first {
-				notify()
+			if changed {
+				// A page that got the offline notice before the first answer
+				// has to redraw now.
+				p.mu.Lock()
+				late := p.firstLate
+				p.mu.Unlock()
+				if !first || late {
+					notify()
+				}
 			}
 			if first {
 				close(ready)
@@ -233,20 +244,33 @@ func (p *prusalink) reload(ctx context.Context) (changed, failed bool) {
 	return changed, failed
 }
 
-// Prepare waits for the first answer and takes the snapshot the widgets draw.
-// A printer that does not answer is no error: the widgets show it as offline.
+// Prepare waits a short moment for the first answer and takes the snapshot
+// the widgets draw. A printer that does not answer is no error: the widgets
+// show it as offline at once, and the background fetch redraws them when it
+// answers.
 func (p *prusalink) Prepare(*plugin.Request) error {
 	p.mu.Lock()
 	ready := p.ready
+	wait := p.firstWait
 	p.mu.Unlock()
+	if wait <= 0 {
+		wait = initialWait
+	}
+	late := false
 	if ready != nil {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ready:
-		case <-time.After(requestTimeout):
+			timer.Stop()
+		case <-timer.C:
+			late = true
 		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if late {
+		p.firstLate = true
+	}
 	p.snap = p.cur
 	return nil
 }

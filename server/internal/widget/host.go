@@ -277,9 +277,15 @@ func (h *Host) Stop() {
 }
 
 // Configure applies a new configuration: plugins that are gone or changed
-// stop and start again on the next request.
+// stop and start again on the next request. The configuration watcher polls
+// the same configuration every two seconds; an unchanged configuration leaves
+// the generation and the in-flight requests alone.
 func (h *Host) Configure(specs map[string]Spec, env Env) {
 	h.mu.Lock()
+	if h.specs != nil && h.env == env && sameSpecs(h.specs, specs) {
+		h.mu.Unlock()
+		return
+	}
 	h.configGen++
 	old := h.specs
 	h.specs, h.env = specs, env

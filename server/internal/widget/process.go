@@ -71,6 +71,27 @@ func (h *Host) stopAll() {
 
 func sameSpec(a, b Spec) bool { return reflect.DeepEqual(a, b) }
 
+// sameSpecs reports whether two plugin sections are identical, so an
+// unchanged configuration does not invalidate in-flight plugin requests.
+func sameSpecs(a, b map[string]Spec) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for name, spec := range a {
+		other, ok := b[name]
+		if !ok || !sameSpec(spec, other) {
+			return false
+		}
+	}
+	return true
+}
+
+// ignoredError reports whether an error does not mean that the plugin failed:
+// a canceled caller or a result invalidated by a changed configuration.
+func ignoredError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errConfigChanged)
+}
+
 // call sends one request to the plugin, starting it if needed, and waits for
 // the answer. A timeout kills the process, because a plugin that does not
 // answer would block every later request. The answer time and the outcome are
