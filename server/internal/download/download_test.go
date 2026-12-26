@@ -474,7 +474,7 @@ func TestFetchUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 			}
 			select {
 			case <-r.Context().Done():
-			case <-time.After(300 * time.Millisecond):
+			case <-time.After(time.Second):
 			}
 		})
 		dir := t.TempDir()
@@ -487,7 +487,9 @@ func TestFetchUsesIdleTimeoutInsteadOfTotalTimeout(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "stalled") {
 			t.Fatalf("a stalled response must fail at the idle timeout: %v", err)
 		}
-		if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+		// Leave headroom for a busy race-detector runner. The handler still
+		// holds the response open, so a broken idle timer fails this bound.
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 			t.Fatalf("fetch waited %s for a stalled response", elapsed)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "v2.1.0-"+FirmwareAsset)); !os.IsNotExist(err) {
