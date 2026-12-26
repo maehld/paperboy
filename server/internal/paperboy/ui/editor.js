@@ -1327,6 +1327,17 @@
     ];
   }
 
+  // widgetPreferred returns the palette preferred size in panel pixels. The
+  // plugin declares base pixels at text scale 100 %, so the display's text
+  // scale multiplies them like the minimums (ADR 0274).
+  function widgetPreferred(widget) {
+    const scale = textScale();
+    return [
+      (Number(widget && widget.preferred_width) || 0) * scale,
+      (Number(widget && widget.preferred_height) || 0) * scale,
+    ];
+  }
+
   // fitsSelectedCell says whether a widget fits the selected cell: 0 fits, 1
   // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
   // Playground pick replaces its widget, so no widget is a misfit there.
@@ -1412,6 +1423,13 @@
       note.className = 'note';
       const [minW, minH] = widgetMinimum(widget);
       note.textContent = 'min ' + Math.round(minW) + '×' + Math.round(minH) + ' px';
+      label.appendChild(note);
+    }
+    if (widget.preferred_width || widget.preferred_height) {
+      const note = document.createElement('span');
+      note.className = 'note';
+      const [prefW, prefH] = widgetPreferred(widget);
+      note.textContent = 'preferred ' + Math.round(prefW) + '×' + Math.round(prefH) + ' px';
       label.appendChild(note);
     }
     b.appendChild(label);

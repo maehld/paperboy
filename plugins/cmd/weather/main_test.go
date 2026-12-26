@@ -1570,6 +1570,23 @@ func countInk(img *image.Paletted) int {
 	return n
 }
 
+// The current widget declares the cell where it shows all hero lines at text
+// scale 100 %.
+func TestCurrentPreferredSize(t *testing.T) {
+	w := &weather{language: "de"}
+	for _, widget := range w.Describe().Widgets {
+		if widget.Widget == "current" {
+			if widget.MinWidth != 160 || widget.MinHeight != 80 ||
+				widget.PreferredWidth != 320 || widget.PreferredHeight != 160 {
+				t.Fatalf("current size hints = min %dx%d, preferred %dx%d",
+					widget.MinWidth, widget.MinHeight, widget.PreferredWidth, widget.PreferredHeight)
+			}
+			return
+		}
+	}
+	t.Fatal("no current widget declared")
+}
+
 // The condition-key is an enum for plan conditions, while condition keeps the
 // localized text of a text page. The values arg names its keys in the
 // configured language.

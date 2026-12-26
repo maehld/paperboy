@@ -47,7 +47,8 @@
 // version 16 adds the optional next_change hint on a widget result and a value
 // (ADR 0265). Version 17 adds validate_config, config_errors, ConfigValidator
 // and Arg.secret (ADR 0267). Version 18 adds the recursive element schema of
-// Arg: items, values, fields, one_of and title (ADR 0269).
+// Arg: items, values, fields, one_of and title (ADR 0269). Version 19 adds
+// preferred_width and preferred_height as editor hints (ADR 0274).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -107,10 +108,11 @@ import (
 // optional validate_config request, Message.config_errors, the ConfigValidator
 // interface and Arg.secret for config keys the editor must not echo. Version
 // 18 (ADR 0269) adds the recursive Arg schema for list items, map values,
-// object fields and one-of choices.
+// object fields and one-of choices. Version 19 (ADR 0274) adds the optional
+// preferred_width and preferred_height hints to a widget description.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 18
+const Version = 19
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -353,9 +355,15 @@ type WidgetInfo struct {
 	// MinWidth and MinHeight are the smallest cell in pixels the widget can
 	// draw in; zero means no minimum. The widget answers ErrTooSmall below
 	// them.
-	MinWidth  int            `json:"min_width,omitempty"`  // pixels
-	MinHeight int            `json:"min_height,omitempty"` // pixels
-	Args      map[string]Arg `json:"args,omitempty"`
+	MinWidth  int `json:"min_width,omitempty"`  // pixels
+	MinHeight int `json:"min_height,omitempty"` // pixels
+	// PreferredWidth and PreferredHeight are the cell in pixels in which the
+	// widget shows its content without dropping optional parts. They are
+	// editor hints in base pixels at text scale 100 %, like the minimums.
+	// Zero means no preference. The widget still draws from its actual cell.
+	PreferredWidth  int            `json:"preferred_width,omitempty"`  // pixels
+	PreferredHeight int            `json:"preferred_height,omitempty"` // pixels
+	Args            map[string]Arg `json:"args,omitempty"`
 }
 
 // Kinds of values (ADR 0111). The type is what Paperboy formats for a text

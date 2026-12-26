@@ -183,6 +183,9 @@ func TestNextDescribe(t *testing.T) {
 	if len(next.Kinds) != 1 || next.Kinds[0] != plugin.KindImage {
 		t.Errorf("next declaration = %+v", next)
 	}
+	if next.MinWidth != 160 || next.MinHeight != 80 || next.PreferredWidth != 360 || next.PreferredHeight != 180 {
+		t.Errorf("next size hints = min %dx%d, preferred %dx%d", next.MinWidth, next.MinHeight, next.PreferredWidth, next.PreferredHeight)
+	}
 	for _, name := range []string{"stop", "header", "time", "locality", "direction", "to", "via"} {
 		if _, ok := next.Args[name]; !ok {
 			t.Errorf("next misses arg %q", name)

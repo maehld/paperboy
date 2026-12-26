@@ -237,7 +237,7 @@ try {
       description: {
         title: "Demo",
         widgets: [
-          { widget: "clock", title: "Clock", min_width: 80, min_height: 40 },
+          { widget: "clock", title: "Clock", min_width: 80, min_height: 40, preferred_width: 120, preferred_height: 60 },
           { widget: "chart", title: "Chart", min_width: 300, min_height: 200 },
         ],
       },
@@ -403,6 +403,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const minNote = Array.from(clock.querySelectorAll(".note")).find((n) => n.textContent.startsWith("min "));
     check(!!minNote && minNote.textContent === "min 160×80 px",
       "the palette minimum did not follow the text scale: " + (minNote && minNote.textContent));
+    const preferredNote = Array.from(clock.querySelectorAll(".note")).find((n) => n.textContent.startsWith("preferred "));
+    check(!!preferredNote && preferredNote.textContent === "preferred 240×120 px",
+      "the palette preferred size did not follow the text scale: " + (preferredNote && preferredNote.textContent));
     check(!clock.classList.contains("nofit") && chart.classList.contains("nofit"),
       "the palette fit check did not scale the minimums with the text scale");
     for (const failure of failures) problems.push(failure);

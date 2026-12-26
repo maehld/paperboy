@@ -334,7 +334,7 @@ func (w *weather) Describe() plugin.Description {
 			{Name: "forecast", Title: "Daily forecast", Type: plugin.ValueText, Args: forecastArgs},
 		},
 		Widgets: []plugin.WidgetInfo{
-			{Widget: "current", Title: "Current weather", Kinds: image, MinWidth: 160, MinHeight: 80},
+			{Widget: "current", Title: "Current weather", Kinds: image, MinWidth: 160, MinHeight: 80, PreferredWidth: 320, PreferredHeight: 160},
 			{Widget: "days", Title: "Daily forecast", Kinds: image, MinWidth: 200, MinHeight: 80,
 				Args: forecastArgs},
 			{Widget: "hours", Title: "Temperature today", Kinds: image, MinWidth: 200, MinHeight: 80,
