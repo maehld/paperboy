@@ -2089,6 +2089,8 @@ zwei</pre></button>
   const feeds = addRoot("feeds", feedSchema, ["https://a", { name: "b", url: "https://b" }], "- https://a\n");
   check(feeds.ta.hidden, "the YAML fallback textarea is still visible");
   check(feeds.root.querySelectorAll(".cv-editor > .cv-list > .value-list > .value-card").length === 2, "the list did not render its two entries");
+  check(feeds.root.querySelector(".cv-editor > .cv-list > .value-list > .value-card > .value-card-row").lastElementChild.classList.contains("row-tools"),
+    "the entry buttons are not after the value");
   const feedCards = () => feeds.root.querySelectorAll(".cv-editor > .cv-list > .value-list > .value-card");
   check(feedCards()[0].querySelector("select.cv-kind").value === "0" && feedCards()[1].querySelector("select.cv-kind").value === "1",
     "the one_of choice did not follow the stored value");

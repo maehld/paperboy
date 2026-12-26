@@ -99,6 +99,7 @@
       box.className = 'cv-node cv-oneof';
       function drawOneOf() {
         box.innerHTML = '';
+        box.classList.toggle('cv-inline', ['string', 'duration', 'int', 'float', 'bool'].includes(schema.one_of[chosen].type));
         if (schema.one_of.length > 1) {
           const select = document.createElement('select');
           select.className = 'cv-kind';
@@ -277,12 +278,16 @@
       items.forEach((item, i) => {
         const card = document.createElement('div');
         card.className = 'value-card';
-        const head = document.createElement('div');
-        head.className = 'value-card-head';
+        const row = document.createElement('div');
+        row.className = 'value-card-row';
         const index = document.createElement('span');
         index.className = 'value-index';
         index.textContent = String(i + 1);
-        head.appendChild(index);
+        row.appendChild(index);
+        row.appendChild(renderSchema(itemSchema, item, {
+          optional: false,
+          onChange: (v) => { items[i] = v; emit(); },
+        }));
         const tools = document.createElement('div');
         tools.className = 'row-tools';
         const up = button('↑', 'icon-btn', 'Move entry up');
@@ -306,12 +311,8 @@
           drawList();
         });
         tools.append(up, down, remove);
-        head.appendChild(tools);
-        card.appendChild(head);
-        card.appendChild(renderSchema(itemSchema, item, {
-          optional: false,
-          onChange: (v) => { items[i] = v; emit(); },
-        }));
+        row.appendChild(tools);
+        card.appendChild(row);
         list.appendChild(card);
       });
       box.appendChild(list);
@@ -358,8 +359,8 @@
       entries.forEach((entry, i) => {
         const card = document.createElement('div');
         card.className = 'value-card';
-        const head = document.createElement('div');
-        head.className = 'value-card-head';
+        const row = document.createElement('div');
+        row.className = 'value-card-row cv-map-row';
         const key = document.createElement('input');
         key.className = 'cv-key';
         key.type = 'text';
@@ -372,7 +373,11 @@
           entry.key = key.value;
           emit();
         });
-        head.appendChild(key);
+        row.appendChild(key);
+        row.appendChild(renderSchema(valueSchema, entry.value, {
+          optional: false,
+          onChange: (v) => { entry.value = v; emit(); },
+        }));
         const tools = document.createElement('div');
         tools.className = 'row-tools';
         const up = button('↑', 'icon-btn', 'Move entry up');
@@ -396,12 +401,8 @@
           drawMap();
         });
         tools.append(up, down, remove);
-        head.appendChild(tools);
-        card.appendChild(head);
-        card.appendChild(renderSchema(valueSchema, entry.value, {
-          optional: false,
-          onChange: (v) => { entry.value = v; emit(); },
-        }));
+        row.appendChild(tools);
+        card.appendChild(row);
         list.appendChild(card);
       });
       box.appendChild(list);
@@ -488,6 +489,7 @@
 
     function drawAny() {
       body.innerHTML = '';
+      box.classList.toggle('cv-inline', ['string', 'number', 'bool'].includes(kind));
       if (kind === 'string') {
         const input = document.createElement('input');
         input.type = 'text';

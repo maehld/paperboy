@@ -22,19 +22,28 @@ textarea.block.tall { min-height: 16rem; }
 .value-editor > textarea.config-yaml { min-height: 5rem; }
 .cv-node { min-width: 0; }
 .value-list { display: flex; flex-direction: column; gap: .45rem; }
-.value-card { border: 1px solid var(--pb-hairline); border-radius: 8px; background: var(--pb-surface-sunken); padding: .5rem .6rem .6rem; }
-.value-card-head { display: flex; align-items: center; gap: .45rem; margin-bottom: .45rem; min-height: 1.65rem; }
-.value-index { font: .72rem var(--pb-font-mono); color: var(--pb-ink-faint); min-width: 1.2rem; }
-.cv-kind { font-size: var(--pb-text-xs); padding: .08rem .3rem; max-width: 12rem; }
-.row-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
+.value-card { border: 1px solid var(--pb-hairline); border-radius: 8px; background: var(--pb-surface-sunken); padding: .45rem .55rem; }
+.value-card-row { display: flex; align-items: center; gap: .45rem; min-width: 0; flex-wrap: wrap; }
+.value-card-row > input, .value-card-row > select, .value-card-row > .cv-node { flex: 1 1 7rem; min-width: 0; }
+.value-card-row > .cv-control { width: auto; }
+.value-card-row > .cv-fields { flex: 1 1 16rem; }
+.value-card-row > .cv-oneof, .value-card-row > .cv-any, .value-card-row > .cv-list, .value-card-row > .cv-map { flex: 1 1 8rem; }
+.value-card-row > .cv-map-row > .cv-key { flex: 0 1 9rem; }
+.value-index { font: .72rem var(--pb-font-mono); color: var(--pb-ink-faint); min-width: 1.2rem; flex: none; }
+.cv-kind { font-size: var(--pb-text-xs); padding: .08rem .3rem; max-width: 12rem; flex: none; }
+.row-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; flex: none; }
 .icon-btn { padding: .05rem .4rem; line-height: 1.3; font-size: .85rem; min-width: 1.75rem; }
 .icon-btn.remove { color: var(--pb-error); border-color: var(--pb-error-border); }
 .cv-control, .cv-key { width: 100%; font-size: var(--pb-text-sm); padding: .28rem .4rem; }
-.cv-key { flex: 1; min-width: 0; }
-.cv-any { display: flex; flex-direction: column; gap: .3rem; }
-.cv-any-head { display: flex; align-items: center; gap: .4rem; }
-.cv-any-body { min-width: 0; }
-.cv-fields { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .35rem .5rem; align-items: start; }
+.cv-map-row > .cv-key { flex: 0 1 9rem; width: auto; }
+.cv-map-row > .cv-node, .cv-map-row > input:not(.cv-key), .cv-map-row > select { flex: 1 1 10rem; min-width: 0; }
+.cv-any { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.cv-any.cv-inline { flex-direction: row; align-items: center; gap: .4rem; }
+.cv-any-head { display: flex; align-items: center; gap: .4rem; flex: none; }
+.cv-any-body { min-width: 0; flex: 1; }
+.cv-oneof.cv-inline { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.cv-oneof.cv-inline > :not(select) { flex: 1; min-width: 0; }
+.cv-fields { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .35rem .5rem; align-items: start; min-width: 0; }
 .cv-field { display: contents; }
 .cv-label { font-size: var(--pb-text-xs); color: var(--pb-ink-muted); padding-top: .35rem; }
 .cv-label.req { color: var(--pb-ink); }
