@@ -322,6 +322,33 @@ func TestHeroKeepsCaptionWithoutANote(t *testing.T) {
 	}
 }
 
+// A taller cell must not drop a detail that fits at a shorter height. The
+// width stays 200 px; the shorter cell shrinks the type enough to fit the
+// detail, while the taller cell would draw it only if the type shrinks for it.
+func TestHeroKeepsDetailWhenTheCellGrowsTaller(t *testing.T) {
+	h := Hero{
+		Value:   "12,4",
+		Unit:    "°C",
+		Caption: "Teilweise bewölkt",
+		Details: []string{"über Oesterholz, Schule 15:13"},
+	}
+	s := NewScale(20, 200)
+	short := image.Rect(0, 0, 200, 90)
+	tall := image.Rect(0, 0, 200, 150)
+	ps, ok := planHero(h, short, s, 1, true, false)
+	if !ok || ps.details != 1 {
+		t.Fatalf("short cell dropped detail: %+v ok=%v", ps, ok)
+	}
+	pt, ok := planHero(h, tall, s, 1, true, false)
+	if !ok || pt.details != 1 {
+		t.Fatalf("tall cell dropped detail: %+v ok=%v", pt, ok)
+	}
+	img := render.NewCanvas(200, 150, 4)
+	if !DrawHero(img, img.Rect, h, s) || ink(img) == 0 {
+		t.Fatal("tall hero did not draw")
+	}
+}
+
 // The e1001 Familie page gives departures/next a 460 x 72 px inner cell. The
 // line number is a filled badge before the destination, so the caption fits
 // near the full role size and the badge shares the value row.
