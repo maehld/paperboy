@@ -47,7 +47,7 @@ A widget result and a value may carry the optional RFC 3339 `next_change` hint (
 
 `describe` is how the editors learn what a plugin offers:
 
-- **Widgets** with their arguments and pixel hints for the palette: minimum `min_width`/`min_height` and optional preferred `preferred_width`/`preferred_height` in base pixels. The editor scales them with the display's `text_scale` ([ADR 0263](../adr/0263-scale-the-palette-minimums-with-the-text-scale.md), [0274](../adr/0274-preferred-widget-sizes-are-editor-hints.md)). There are no declared grid sizes.
+- **Widgets** with their arguments and size hints in base pixels: minimum `min_width`/`min_height` and optional preferred `preferred_width`/`preferred_height`. The editor scales the minimums for the palette fit check and shows the hints in the Widget inspector ([ADR 0263](../adr/0263-scale-the-palette-minimums-with-the-text-scale.md), [0274](../adr/0274-preferred-widget-sizes-are-editor-hints.md)). There are no declared grid sizes.
 - **Values** with name, title, type, unit, precision, progression, kind, enum keys and args. A text cell and a plan condition read them ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md), [0122](../adr/0122-hide-and-progress-a-unit.md), [0127](../adr/0127-plan-conditions-are-values.md)). The unit is the base unit the plugin answers in; the progression names the larger steps Paperboy may use. An `enum` value declares its allowed keys. Paperboy rejects an answer outside them. The declaration carries no labels; a text cell labels the keys it shows.
 - **Config keys**, the **blob names** that Paperboy stores for it, and its own **version**.
 

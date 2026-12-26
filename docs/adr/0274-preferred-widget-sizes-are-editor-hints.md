@@ -3,6 +3,7 @@
 - Status: Accepted, implemented
 - Date: 2026-12-26
 - Builds on: [ADR 0208](0208-the-layout-uses-logical-pixels-and-a-display-scale.md) (logical pixels and the display scale), [ADR 0261](0261-a-split-layout-for-image-pages.md) (split layout and pixel minimums), [ADR 0263](0263-scale-the-palette-minimums-with-the-text-scale.md) (scaled palette minimums), [ADR 0075](0075-plugin-versions.md) (plugin versions), [ADR 0107](0107-plugin-builds-reach-installations.md) (shared SDK changes raise every plugin version)
+- Amends: decision 2 of [ADR 0263](0263-scale-the-palette-minimums-with-the-text-scale.md), where the minimum note lived in the palette
 - Answers: issue #983
 
 ## Context
@@ -25,18 +26,22 @@ dropping optional lines at text scale 100 %.
 2. **A preferred size is an editor hint, not a layout constraint.** The layout
    solver ignores it. The widget still draws from the actual cell and still
    answers `ErrTooSmall` below its minimums.
-3. **The palette scales and shows the preference.** The editor multiplies both
-   fields by the display type's `text_scale`, as it does for the minimums
-   ([ADR 0263](0263-scale-the-palette-minimums-with-the-text-scale.md)). It
-   shows `preferred <width>×<height> px` below the minimum note. The fit check
-   and the fade of a misfit use only the minimums.
-4. **`weather/current` and `departures/next` declare their preferred cells.**
+3. **The Widget inspector shows the cell and the hints.** It shows the selected
+   widget name, the current cell size in pixels, and the declared minimum and
+   preferred sizes in base pixels. The palette keeps only the scaled fit check
+   and the fade below the minimum. The palette shows no size notes.
+4. **A click applies a hint to the layout.** In the page editor, a click on min
+   or preferred sets the leaf's fixed `size` in base pixels along its parent
+   split axis: width in a row, height in a column. A fixed aspect clears. The
+   root leaf has no split axis, so its hints stay disabled. In the Playground,
+   a click scales the hint and resizes the preview.
+5. **`weather/current` and `departures/next` declare their preferred cells.**
    `current` declares 320 × 160 px, where its icon, value, condition, details
    and precipitation note fit at 100 %. `next` declares 360 × 180 px, where
    its badge, destination, caption, route detail, delay and direction fit, with
    room for an optional header. Other widgets declare no preference until they
    define one.
-5. **Every plugin raises its version.** `sdk/plugin` changes with the new
+6. **Every plugin raises its version.** `sdk/plugin` changes with the new
    fields, so every plugin program changes ([ADR 0107](0107-plugin-builds-reach-installations.md)).
 
 ## Alternatives
@@ -48,11 +53,14 @@ dropping optional lines at text scale 100 %.
   lists and charts use more space well. A cap would state a false limit.
 - **Show a preference as a fit warning or fade.** Rejected: larger cells stay
   valid and often useful.
+- **Show scaled panel pixels in the Widget inspector.** Rejected: the layout
+  stores base pixels, so a click would have to divide the hint again.
 
 ## Consequences
 
-- The palette shows a size hint from the widget minimum to the preferred cell.
-  A cell above the preference stays valid.
+- The Widget inspector shows the current cell and both base-pixel hints. A
+  click on min or preferred sets the fixed size along the split axis.
+- The palette fades a widget below its scaled minimum and shows no size notes.
 - The plugin protocol rises to 19. Every shipped plugin carries a new version.
 - `weather/current` and `departures/next` show the first preferred sizes. The
   values scale with the display type's `text_scale`.

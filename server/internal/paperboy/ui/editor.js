@@ -1327,17 +1327,6 @@
     ];
   }
 
-  // widgetPreferred returns the palette preferred size in panel pixels. The
-  // plugin declares base pixels at text scale 100 %, so the display's text
-  // scale multiplies them like the minimums (ADR 0274).
-  function widgetPreferred(widget) {
-    const scale = textScale();
-    return [
-      (Number(widget && widget.preferred_width) || 0) * scale,
-      (Number(widget && widget.preferred_height) || 0) * scale,
-    ];
-  }
-
   // fitsSelectedCell says whether a widget fits the selected cell: 0 fits, 1
   // unknown, 2 does not fit. Only the pixel minimums of the widget decide; a
   // Playground pick replaces its widget, so no widget is a misfit there.
@@ -1416,20 +1405,6 @@
       const note = document.createElement('span');
       note.className = 'note';
       note.textContent = widget.title;
-      label.appendChild(note);
-    }
-    if (widget.min_width || widget.min_height) {
-      const note = document.createElement('span');
-      note.className = 'note';
-      const [minW, minH] = widgetMinimum(widget);
-      note.textContent = 'min ' + Math.round(minW) + '×' + Math.round(minH) + ' px';
-      label.appendChild(note);
-    }
-    if (widget.preferred_width || widget.preferred_height) {
-      const note = document.createElement('span');
-      note.className = 'note';
-      const [prefW, prefH] = widgetPreferred(widget);
-      note.textContent = 'preferred ' + Math.round(prefW) + '×' + Math.round(prefH) + ' px';
       label.appendChild(note);
     }
     b.appendChild(label);
@@ -2918,14 +2893,105 @@
     return 'nested ' + (node.split === 'column' ? 'column' : 'row') + ' split';
   }
 
+  // applyWidgetHint applies a declared min or preferred size. In the page
+  // editor it sets the fixed base-pixel size along the parent split axis, so a
+  // row takes the width and a column the height. In the Playground it resizes
+  // the preview canvas. The root leaf has no split axis, so it stays disabled.
+  function applyWidgetHint(leaf, width, height) {
+    if (!width && !height) return;
+    if (state.widgetsPage) {
+      const scale = textScale();
+      const current = previewSize();
+      let w = width ? Math.round(width * scale) : current[0];
+      let h = height ? Math.round(height * scale) : current[1];
+      w = Math.min(Math.max(w, 1), Math.max(1, state.width));
+      h = Math.min(Math.max(h, 1), Math.max(1, state.height));
+      state.size = [w, h];
+      renderPreviewSizeInputs();
+      updateWhere();
+      updateURL();
+      schedulePreview();
+      return;
+    }
+    const parent = state.selectedPath && state.selectedPath.length
+      ? nodeAt(state.selectedPath.slice(0, -1)) : null;
+    if (!parent || !parent.split) return;
+    const base = parent.split === 'row' ? width : height;
+    if (!base) return;
+    if (leaf.size === base && typeof leaf.aspect !== 'number') return;
+    pushUndo();
+    leaf.size = base;
+    leaf.aspect = null;
+    changed();
+  }
+
+  // widgetHintState says whether a size hint can be applied and names the
+  // action in its tooltip.
+  function widgetHintState(width, height) {
+    if (!width && !height) return { disabled: true, title: '' };
+    if (state.widgetsPage) {
+      return { disabled: false, title: 'Resize the preview to ' + Math.round(width) + ' × ' + Math.round(height) + ' px' };
+    }
+    const parent = state.selectedPath && state.selectedPath.length
+      ? nodeAt(state.selectedPath.slice(0, -1)) : null;
+    if (!parent || !parent.split) {
+      return { disabled: true, title: 'Split the cell to set a base-pixel size' };
+    }
+    const row = parent.split === 'row';
+    const base = row ? width : height;
+    if (!base) {
+      return { disabled: true, title: 'No ' + (row ? 'width' : 'height') + ' hint declared' };
+    }
+    return { disabled: false, title: 'Use ' + base + ' base px as ' + (row ? 'width' : 'height') };
+  }
+
+  // renderWidgetSizes shows the current cell and the declared base-pixel
+  // hints under the widget name (ADR 0274).
+  function renderWidgetSizes(box, leaf, info, rect) {
+    const sizes = document.createElement('div');
+    sizes.className = 'widget-sizes';
+    const chip = (name, value, title, onclick, disabled, extra) => {
+      const node = document.createElement(onclick ? 'button' : 'span');
+      node.className = 'size-chip' + (extra ? ' ' + extra : '');
+      if (title) node.title = title;
+      node.dataset.sizeHint = name;
+      if (onclick) {
+        node.type = 'button';
+        node.disabled = !!disabled;
+        node.addEventListener('click', onclick);
+      }
+      const label = document.createElement('span');
+      label.className = 'size-label';
+      label.textContent = name;
+      const number = document.createElement('span');
+      number.className = 'size-value';
+      number.textContent = value;
+      node.append(label, number);
+      return node;
+    };
+    if (rect) sizes.appendChild(chip('cell', rect.w + ' × ' + rect.h + ' px', '', null, false, 'cell'));
+    for (const [name, key] of [['min', 'min'], ['preferred', 'preferred']]) {
+      if (!info) continue;
+      const width = Number(info[key + '_width']) || 0;
+      const height = Number(info[key + '_height']) || 0;
+      if (!width && !height) continue;
+      const stateOf = widgetHintState(width, height);
+      const onclick = stateOf.disabled ? null : () => applyWidgetHint(leaf, width, height);
+      sizes.appendChild(chip(name, Math.round(width) + ' × ' + Math.round(height) + ' base px',
+        stateOf.title, onclick, stateOf.disabled));
+    }
+    if (sizes.childNodes.length) box.appendChild(sizes);
+  }
+
   // renderLeafInspector edits the widget arguments of one cell.
   function renderLeafInspector(box, leaf) {
     const rect = leafPixelRect(state.selectedPath);
-    const where = document.createElement('p');
-    where.className = 'muted';
-    where.textContent = leaf.widget + (rect ? ' · ' + rect.w + ' × ' + rect.h + ' px' : '');
-    box.appendChild(where);
     const info = widgetInfo(leaf.widget.split('/')[0], leaf.widget.split('/')[1]);
+    const where = document.createElement('p');
+    where.className = 'widget-leaf';
+    where.textContent = leaf.widget;
+    box.appendChild(where);
+    renderWidgetSizes(box, leaf, info, rect);
     renderArgFields(box, leaf, (info && info.args) || {}, { known: !!info });
   }
 
