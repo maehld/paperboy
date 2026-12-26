@@ -244,7 +244,7 @@ func (dependentEnumHandler) Describe() Description {
 }
 
 func TestVersion(t *testing.T) {
-	if Version != 17 {
+	if Version != 18 {
 		t.Fatalf("protocol version = %d", Version)
 	}
 }
@@ -721,5 +721,67 @@ func TestCheckConfig(t *testing.T) {
 	errs = CheckConfig(Values{"secret": "leak"}, map[string]Arg{"secret": {Type: "string", Secret: true, Enum: []any{"ok"}}})
 	if len(errs) != 1 || errs[0].Key != "secret" || strings.Contains(errs[0].Message, "leak") {
 		t.Fatalf("secret enum error = %+v", errs)
+	}
+}
+
+// TestCheckConfigSchema checks the recursive element schema of protocol 18
+// (ADR 0269): list items, map values, object fields and one-of choices.
+func TestCheckConfigSchema(t *testing.T) {
+	entry := Arg{
+		Type: "one_of",
+		OneOf: []Arg{
+			{Type: "string", Title: "URL"},
+			{Type: "object", Title: "Named entry", Fields: map[string]Arg{
+				"name": {Type: "string"},
+				"url":  {Type: "string", Required: true},
+			}},
+		},
+	}
+	known := map[string]Arg{
+		"feeds": {Type: "list", Items: &entry},
+		"children": {Type: "map", Values: &Arg{Type: "object", Fields: map[string]Arg{
+			"periods":  {Type: "list", Required: true, Items: &Arg{Type: "string", Enum: []any{"08:00", "08:45"}}},
+			"duration": {Type: "duration", Default: "45m"},
+		}}},
+	}
+	valid := Values{
+		"feeds": []any{
+			"https://example.com/feed",
+			map[string]any{"name": "local", "url": "https://example.com/rss"},
+		},
+		"children": map[string]any{
+			"anna": map[string]any{
+				"periods":  []any{"08:00", "08:45"},
+				"duration": "45m",
+			},
+		},
+	}
+	if errs := CheckConfig(valid, known); len(errs) != 0 {
+		t.Fatalf("valid schema config: %+v", errs)
+	}
+	// The legacy list type accepts one plain string as its single item.
+	if errs := CheckConfig(Values{"feeds": "https://example.com/feed"}, known); len(errs) != 0 {
+		t.Fatalf("single string list: %+v", errs)
+	}
+	for _, test := range []struct {
+		name string
+		cfg  Values
+		key  string
+		want string
+	}{
+		{"list item type", Values{"feeds": []any{1}}, "feeds", "entry 1: expected one of"},
+		{"object required field", Values{"feeds": []any{map[string]any{"name": "x"}}}, "feeds", "url: is required"},
+		{"object unknown field", Values{"feeds": []any{map[string]any{"url": "u", "extra": true}}}, "feeds", `unknown key "extra"`},
+		{"map value type", Values{"children": map[string]any{"anna": "x"}}, "children", `entry "anna": expected an object`},
+		{"nested list item", Values{"children": map[string]any{"anna": map[string]any{"periods": []any{true}}}}, "children", "periods: entry 1: expected a string"},
+		{"nested list enum", Values{"children": map[string]any{"anna": map[string]any{"periods": []any{"09:00"}}}}, "children", "periods: entry 1: is not one of"},
+		{"wrong container", Values{"children": []any{}}, "children", "expected a map"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			errs := CheckConfig(test.cfg, known)
+			if len(errs) != 1 || errs[0].Key != test.key || !strings.Contains(errs[0].Message, test.want) {
+				t.Fatalf("errors = %+v, want key %q with %q", errs, test.key, test.want)
+			}
+		})
 	}
 }

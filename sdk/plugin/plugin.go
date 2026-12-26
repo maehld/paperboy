@@ -46,7 +46,8 @@
 // argument; version 15 removes widget sizes and the Span type (ADR 0261);
 // version 16 adds the optional next_change hint on a widget result and a value
 // (ADR 0265). Version 17 adds validate_config, config_errors, ConfigValidator
-// and Arg.secret (ADR 0267).
+// and Arg.secret (ADR 0267). Version 18 adds the recursive element schema of
+// Arg: items, values, fields, one_of and title (ADR 0269).
 // Otherwise it grows additively. Paperboy accepts every plugin
 // that speaks at least MinVersion,
 // ignores fields it does not know, and a new version may add fields and
@@ -104,10 +105,12 @@ import (
 // optional next_change hint to a widget result and a value, and the optional
 // NextChanger interface for rendered widgets. Version 17 (ADR 0267) adds the
 // optional validate_config request, Message.config_errors, the ConfigValidator
-// interface and Arg.secret for config keys the editor must not echo.
+// interface and Arg.secret for config keys the editor must not echo. Version
+// 18 (ADR 0269) adds the recursive Arg schema for list items, map values,
+// object fields and one-of choices.
 // Plugins report the version in every answer (Message.Version); Paperboy
 // refuses a plugin that speaks less than MinVersion (ADR 0081).
-const Version = 17
+const Version = 18
 
 // MinVersion is the oldest protocol Paperboy accepts. Version 13 removes
 // plugin actions: the requests and the interfaces are gone. Rebuild every
@@ -519,13 +522,27 @@ var ErrUnknownValue = errors.New("unknown value")
 
 // Arg describes one argument or configuration key.
 type Arg struct {
-	Type     string `json:"type"` // string, int, float, bool, duration, list
-	Default  any    `json:"default,omitempty"`
-	Required bool   `json:"required,omitempty"`
+	// Type is string, int, float, bool, duration, list, map, object or one_of
+	// (ADR 0269). The list, map and object types carry their element schema;
+	// one_of lists alternatives in OneOf.
+	Type    string `json:"type"`
+	Title   string `json:"title,omitempty"` // label of one choice or nested field
+	Default any    `json:"default,omitempty"`
+	// Required marks a fixed key or object field that must be set.
+	Required bool `json:"required,omitempty"`
 	// Secret marks a string config key whose literal value the editor must not
 	// show (ADR 0267). A pure ${VAR} reference is not a secret.
 	Secret      bool   `json:"secret,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Items describes each element of a list (ADR 0269). Without it a list
+	// keeps the legacy acceptance of a single string, map or unchecked list.
+	Items *Arg `json:"items,omitempty"`
+	// Values describes each value of a map with arbitrary string keys.
+	Values *Arg `json:"values,omitempty"`
+	// Fields describes the fixed keys of an object.
+	Fields map[string]Arg `json:"fields,omitempty"`
+	// OneOf lists the alternatives of a one_of argument.
+	OneOf []Arg `json:"one_of,omitempty"`
 	// Enum lists the allowed values, if there is a fixed set (ADR 0055);
 	// for a list, the allowed elements. A plugin may compute them from its
 	// current data on every describe, as the calendar plugin does for its
@@ -741,6 +758,107 @@ func configValueTypeError(a Arg, v any) string {
 		default:
 			return "expected a list"
 		}
+	case "map":
+		if _, ok := v.(map[string]any); !ok {
+			return "expected a map"
+		}
+	case "object":
+		if _, ok := v.(map[string]any); !ok {
+			return "expected an object"
+		}
+	case "one_of":
+		if len(a.OneOf) == 0 {
+			return "expected one of the declared forms"
+		}
+	}
+	return ""
+}
+
+// configArgError checks one value against a declaration and its nested schema.
+// checkEnum is false for top-level keys, whose enum_by choices need the
+// sibling values and are checked by CheckConfig.
+func configArgError(a Arg, v any, checkEnum bool) string {
+	if len(a.OneOf) > 0 {
+		seen := map[string]bool{}
+		var msgs []string
+		for _, alt := range a.OneOf {
+			msg := configArgError(alt, v, true)
+			if msg == "" {
+				return ""
+			}
+			if !seen[msg] {
+				seen[msg] = true
+				msgs = append(msgs, msg)
+			}
+		}
+		if len(msgs) == 1 {
+			return msgs[0]
+		}
+		return "expected one of: " + strings.Join(msgs, " or ")
+	}
+	if msg := configValueTypeError(a, v); msg != "" {
+		return msg
+	}
+	switch a.Type {
+	case "list":
+		if a.Items != nil {
+			items := []any{v}
+			if list, ok := v.([]any); ok {
+				items = list
+			}
+			for i, item := range items {
+				if msg := configArgError(*a.Items, item, true); msg != "" {
+					return fmt.Sprintf("entry %d: %s", i+1, msg)
+				}
+			}
+		}
+	case "map":
+		if a.Values != nil {
+			m := v.(map[string]any)
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if msg := configArgError(*a.Values, m[k], true); msg != "" {
+					return fmt.Sprintf("entry %q: %s", k, msg)
+				}
+			}
+		}
+	case "object":
+		m := v.(map[string]any)
+		unknown := make([]string, 0)
+		for k := range m {
+			if _, ok := a.Fields[k]; !ok {
+				unknown = append(unknown, k)
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			return fmt.Sprintf("unknown key %q", unknown[0])
+		}
+		names := make([]string, 0, len(a.Fields))
+		for k := range a.Fields {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, k := range names {
+			field := a.Fields[k]
+			value, ok := m[k]
+			if !ok {
+				if field.Required {
+					return fmt.Sprintf("%s: is required", k)
+				}
+				continue
+			}
+			if msg := configArgError(field, value, true); msg != "" {
+				return fmt.Sprintf("%s: %s", k, msg)
+			}
+		}
+	}
+	if checkEnum && len(a.Enum) > 0 && !allowsChoices(a.Enum, v) {
+		return "is not one of " + choicesText(a.Enum)
 	}
 	return ""
 }
@@ -778,7 +896,7 @@ func CheckConfig(cfg Values, known map[string]Arg) ConfigErrors {
 		if !ok {
 			continue
 		}
-		if msg := configValueTypeError(a, v); msg != "" {
+		if msg := configArgError(a, v, false); msg != "" {
 			errs = append(errs, ConfigError{Key: k, Message: msg})
 			continue
 		}
