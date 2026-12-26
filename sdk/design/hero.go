@@ -199,14 +199,39 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 		return p, p.total
 	}
 	fitWidth := func(s Scale) int {
-		w := heroWidth(h, s, caption, note)
-		for i := 0; i < details; i++ {
-			w = max(w, render.Measure(h.Details[i], s.Detail, false))
+		return max(heroRowWidth(h, s), heroLinesWidth(h, s, caption, note, details))
+	}
+	cur := s
+	// Shrink only the hero row to the available width while the body, detail
+	// and caption roles stay at the floor. This keeps content when a taller
+	// cell raises the height-capped Hero role.
+	tryHeroRow := func() (Scale, bool) {
+		cand := cur.Scaled(floor)
+		if heroLinesWidth(h, cand, caption, note, details) > r.Dx() {
+			return Scale{}, false
 		}
-		return w
+		for i := 0; i < 8 && heroRowWidth(h, cand) > r.Dx(); i++ {
+			rowW := heroRowWidth(h, cand)
+			factor := float64(r.Dx()) / float64(rowW)
+			if factor >= 1 {
+				break
+			}
+			cand.Hero *= factor
+			if cand.Hero <= cand.Title {
+				cand.Hero = cand.Title
+				break
+			}
+		}
+		if fitWidth(cand) > r.Dx() {
+			return Scale{}, false
+		}
+		p2, total2 := layout(cand)
+		if total2 > r.Dy() || p2.s.Hero < render.MinSize {
+			return Scale{}, false
+		}
+		return cand, true
 	}
 	p, total := layout(s)
-	cur := s
 	for i := 0; i < 8; i++ {
 		f := 1.0
 		if total > r.Dy() {
@@ -222,8 +247,16 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 			break
 		}
 		// Drop content before the type falls below the floor. A shorter
-		// hero reads better than a page of tiny details.
+		// hero reads better than a page of tiny details. A width limit may
+		// shrink only the hero row instead, keeping the other roles readable.
 		if f < floor && (details > 0 || caption || note) {
+			if details > 0 {
+				if cand, ok := tryHeroRow(); ok {
+					cur = cand
+					p, total = layout(cur)
+					break
+				}
+			}
 			return heroPlan{}, false
 		}
 		cur = cur.Scaled(f)
@@ -243,25 +276,39 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 // label, the value with its badge and unit, the caption and the note. The
 // caller adds the candidate details.
 func heroWidth(h Hero, s Scale, caption, note bool) int {
+	return max(heroRowWidth(h, s), heroLinesWidth(h, s, caption, note, len(h.Details)))
+}
+
+// heroRowWidth is the width of the value row with its badge and unit.
+func heroRowWidth(h Hero, s Scale) int {
+	if h.Badge != "" {
+		w, _ := badgeBox(h.Badge, s)
+		if h.Value != "" {
+			w += gap(s.Hero) + valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
+		}
+		return w
+	}
+	if h.Value != "" {
+		return valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
+	}
+	return 0
+}
+
+// heroLinesWidth is the width of the label, caption, note and given detail
+// lines, without the hero value row.
+func heroLinesWidth(h Hero, s Scale, caption, note bool, details int) int {
 	w := 0
 	if h.Label != "" {
 		w = max(w, render.Measure(h.Label, s.Detail, true))
 	}
-	rowW := 0
-	if h.Badge != "" {
-		rowW, _ = badgeBox(h.Badge, s)
-		if h.Value != "" {
-			rowW += gap(s.Hero) + valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
-		}
-	} else if h.Value != "" {
-		rowW = valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
-	}
-	w = max(w, rowW)
 	if caption && h.Caption != "" {
 		w = max(w, render.Measure(h.Caption, s.Detail, false))
 	}
 	if note && h.Note != "" {
 		w = max(w, render.Measure(h.Note, s.Detail, true))
+	}
+	for i := 0; i < min(details, len(h.Details)); i++ {
+		w = max(w, render.Measure(h.Details[i], s.Detail, false))
 	}
 	return w
 }

@@ -341,6 +341,24 @@ func TestHeroFitReportsComplete(t *testing.T) {
 	}
 }
 
+// A taller cell must keep hero details when the height-capped Hero role grows.
+func TestHeroKeepsDetailsWhenTheScaleCapGrows(t *testing.T) {
+	h := Hero{
+		Badge:       "355",
+		Value:       "Schlangen, Wagenhalle",
+		Caption:     "in 50 min · ab 21:09",
+		Details:     []string{"über Oesterholz, Schule 21:18 · an 21:27 +5", "+5 min"},
+		KeepCaption: true,
+	}
+	for _, height := range []int{132, 169, 479} {
+		s := NewScale(29.6, height)
+		p, ok := planHero(h, image.Rect(0, 0, 460, height), s, 2, true, false)
+		if !ok || p.details != 2 {
+			t.Fatalf("height %d dropped detail: %+v ok=%v", height, p, ok)
+		}
+	}
+}
+
 // A taller cell must not drop a detail that fits at a shorter height. The
 // width stays 200 px; the shorter cell shrinks the type enough to fit the
 // detail, while the taller cell would draw it only if the type shrinks for it.
