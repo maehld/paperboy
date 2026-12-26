@@ -1,5 +1,9 @@
 name: Release
 
+# The run title in the Actions list names the tag, or the selected train and
+# version of a manual start.
+run-name: Release ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.train, inputs.version || 'today (UTC)') || github.ref_name }}
+
 # Builds the artifacts for a release and attaches them to one GitHub release
 # (ADR 0147). A tag starts a release:
 #

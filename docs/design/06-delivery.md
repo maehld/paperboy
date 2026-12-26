@@ -24,7 +24,7 @@ Several tags may point to the same commit. A second release of a train on the sa
 
 ## Starting a release
 
-A release starts from a tag or from the Actions UI ([ADR 0150](../adr/0150-start-a-release-from-the-actions-ui.md)). In the UI choose *Release* → *Run workflow*, the train, the version and the branch. An empty version is today in UTC for plugins and firmware. The workflow creates the tag with the release, so a failed build leaves no tag. A tag push behaves as before.
+A release starts from a tag or from the Actions UI ([ADR 0150](../adr/0150-start-a-release-from-the-actions-ui.md)). In the UI choose *Release* → *Run workflow*, the train, the version and the branch. An empty version is today in UTC for plugins and firmware. The workflow creates the tag with the release, so a failed build leaves no tag. A tag push behaves as before. The Actions list shows the tag as the run title of a tag push. A manual run shows its train and version, or `today (UTC)` for an empty version.
 
 ## Workflows
 
