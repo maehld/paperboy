@@ -8,10 +8,14 @@ import (
 )
 
 // Hero is one large value with its context: a label above, a caption and
-// details below, an optional icon and an optional meter. Details fall from the
-// bottom when the cell is short; the value stays.
+// details below, an optional badge before the value, an optional icon and an
+// optional meter. Details fall from the bottom when the cell is short; the
+// value stays.
 type Hero struct {
-	Label   string
+	Label string
+	// Badge is a short label before the value. It draws as bold white text in a
+	// filled rounded box at the Body role.
+	Badge   string
 	Value   string
 	Unit    string
 	Caption string
@@ -40,6 +44,8 @@ type heroPlan struct {
 	showNote  bool
 	labelH    int
 	valueH    int
+	badgeW    int
+	badgeH    int
 	capH      int
 	detailH   int
 	noteH     int
@@ -77,12 +83,13 @@ func DrawHero(dst *image.Paletted, r image.Rectangle, h Hero, s Scale) bool {
 		}
 	}
 	// A hero that keeps its caption holds the caption and the note. When
-	// only they and the value remain, it shrinks below its usual floor
-	// instead of dropping a line.
+	// only they and the value remain, it shrinks below its usual floor to
+	// keep each present line. It never drops a kept line to draw the value.
 	if h.KeepCaption && (h.Caption != "" || h.Note != "") {
 		if p, ok := planHeroFloor(h, textR, s, 0, h.Caption != "", h.Note != "", 0); ok {
 			return drawHero(dst, textR, h, p)
 		}
+		return false
 	}
 	if h.Caption != "" {
 		if p, ok := planHero(h, textR, s, 0, false, h.Note != ""); ok {
@@ -122,9 +129,13 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 		if h.Label != "" {
 			p.labelH = lineHeight(s.Detail)
 		}
+		if h.Badge != "" {
+			p.badgeW, p.badgeH = badgeBox(h.Badge, s)
+		}
 		if h.Value != "" {
 			p.valueH = int(math.Round(s.Hero * 1.05))
 		}
+		p.valueH = max(p.valueH, p.badgeH)
 		if caption {
 			p.capH = lineHeight(s.Detail)
 		}
@@ -200,16 +211,23 @@ func planHeroFloor(h Hero, r image.Rectangle, s Scale, details int, caption, not
 }
 
 // heroWidth is the width of the longest line a hero must draw: the label, the
-// value with its unit, the caption and the note. The details are optional and
-// do not shrink the type.
+// value with its badge and unit, the caption and the note. The details are
+// optional and do not shrink the type.
 func heroWidth(h Hero, s Scale, caption, note bool) int {
 	w := 0
 	if h.Label != "" {
 		w = max(w, render.Measure(h.Label, s.Detail, true))
 	}
-	if h.Value != "" {
-		w = max(w, valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0))
+	rowW := 0
+	if h.Badge != "" {
+		rowW, _ = badgeBox(h.Badge, s)
+		if h.Value != "" {
+			rowW += gap(s.Hero) + valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
+		}
+	} else if h.Value != "" {
+		rowW = valueWidth(h.Value, h.Unit, s.Hero, s.Detail, true, 0, 0)
 	}
+	w = max(w, rowW)
 	if caption && h.Caption != "" {
 		w = max(w, render.Measure(h.Caption, s.Detail, false))
 	}
@@ -230,8 +248,30 @@ func drawHero(dst *image.Paletted, r image.Rectangle, h Hero, p heroPlan) bool {
 		if p.labelH > 0 {
 			y += p.gapLabel
 		}
-		drawValue(dst, r, y, p.valueH, h.Value, h.Unit, p.s.Hero, p.s.Detail,
-			true, render.Black, h.Align, 0)
+		if p.badgeW > 0 {
+			rowW := p.badgeW
+			if h.Value != "" {
+				rowW += p.gapValue + valueWidth(h.Value, h.Unit, p.s.Hero, p.s.Detail, true, 0, 0)
+			}
+			x := r.Min.X
+			switch h.Align {
+			case render.Center:
+				x = r.Min.X + (r.Dx()-rowW)/2
+			case render.Right:
+				x = r.Max.X - rowW
+			}
+			top := y + (p.valueH-p.badgeH)/2
+			drawBadge(dst, image.Rect(x, top, x+p.badgeW, top+p.badgeH), h.Badge, p.s)
+			if h.Value != "" {
+				x += p.badgeW + p.gapValue
+				drawValue(dst, image.Rect(x, y, x+rowW-p.badgeW-p.gapValue, y+p.valueH),
+					y, p.valueH, h.Value, h.Unit, p.s.Hero, p.s.Detail,
+					true, render.Black, render.Left, 0)
+			}
+		} else {
+			drawValue(dst, r, y, p.valueH, h.Value, h.Unit, p.s.Hero, p.s.Detail,
+				true, render.Black, h.Align, 0)
+		}
 		y += p.valueH
 	}
 	if p.showCap {

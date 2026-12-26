@@ -156,6 +156,7 @@ absolute values of the audit and their class.
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
 | `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
 | `heroShare` (0.42) | panel-relative | The cap of a grown prominent value by the cell height. |
+| Hero badge (0.28 × `Body` padding, `Body` line height, radius at least 2 px) | scale-relative | The badge text uses the `Body` role; its padding, height and radius follow that role. The radius floor keeps the corner round at a tiny size. |
 | Hero meter minimum (4 px), detail gap (0.12 × `Detail`, at least 1 px) | deliberate token | A shorter meter would disappear under the hero text. The detail gap floor keeps one pixel. |
 | `trendTitleShare`, `trendAxisShare`, `trendAxisOverhang` | relative factors | Shares of the cell height and the role size. |
 | Trend title minimum (2.5 × `Body`, 40 px) | scale-relative | 40 px at a body of 16 px and 80 px at 32 px. The label keeps a readable column beside a value or a legend. |
@@ -220,9 +221,14 @@ caption and the note. A detail that still does not fit the width drops with the
 lower ranks instead of getting an ellipsis. While an optional detail remains, a
 hero never shrinks below 65 % of its roles. A hero with `KeepCaption` holds
 its caption and its note. When only they and the value remain, it may shrink
-further to keep the present lines
+further to keep the present lines. It returns false instead of drawing the
+value without them
 ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md),
 amended by [ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)).
+An optional `Badge` sits on the value row before the value. It is bold white
+text at the `Body` role in a filled rounded box. Its width and height join the
+value row and shrink with the hero scale
+([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)).
 A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
@@ -239,7 +245,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 | `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile shrinks the label to Micro or Tiny, and to nothing only when no readable value fits below it |
 | `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
 | `Rows` | A list of rows with an optional header, a fixed hierarchy, a lead and two right columns, and dividers between rows, above group headings or nowhere |
-| `DrawHero` | Label, large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
+| `DrawHero` | Label, optional badge before the large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |
 | `DrawMeter` | An outlined fraction bar with an optional target tick; a missing reading gets a slash |

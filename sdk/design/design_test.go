@@ -322,6 +322,50 @@ func TestHeroKeepsCaptionWithoutANote(t *testing.T) {
 	}
 }
 
+// The e1001 Familie page gives departures/next a 460 x 71 px inner cell. The
+// line number is a filled badge before the destination, so the caption fits
+// near the full role size and the badge shares the value row.
+func TestHeroBadgeBeforeTheValue(t *testing.T) {
+	h := Hero{
+		Badge:       "R50",
+		Value:       "Paderborn Hbf",
+		Caption:     "in 12 min · 14:35",
+		KeepCaption: true,
+	}
+	s := NewScale(29.6, 71)
+	r := image.Rect(0, 0, 460, 71)
+	p, ok := planHeroFloor(h, r, s, 0, true, false, 0)
+	if !ok || !p.showCap || p.badgeW <= 0 || p.badgeH <= 0 || p.s.Hero >= s.Hero {
+		t.Fatalf("badge hero: %+v ok=%v", p, ok)
+	}
+	if p.badgeH < lineHeight(p.s.Body) || p.valueH < p.badgeH {
+		t.Fatalf("badge box %d x %d does not fit the %d px row", p.badgeH, p.badgeW, p.valueH)
+	}
+	img := render.NewCanvas(460, 71, 4)
+	if !DrawHero(img, r, h, s) || ink(img) == 0 {
+		t.Fatal("the badge hero did not draw")
+	}
+	if DrawHero(render.NewCanvas(460, 11, 4), image.Rect(0, 0, 460, 11), h, NewScale(29.6, 11)) {
+		t.Fatal("a hero that keeps its caption drew without the caption")
+	}
+	top := r.Min.Y + (r.Dy()-p.total)/2 + (p.valueH-p.badgeH)/2
+	box := image.Rect(r.Min.X, top, r.Min.X+p.badgeW, top+p.badgeH)
+	black, white := 0, 0
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			switch img.ColorIndexAt(x, y) {
+			case 0:
+				black++
+			case uint8(len(img.Palette) - 1):
+				white++
+			}
+		}
+	}
+	if black == 0 || white == 0 {
+		t.Fatalf("badge box has %d black and %d white pixels, want a filled box with white text", black, white)
+	}
+}
+
 func TestValueSizesStayWithinTheScale(t *testing.T) {
 	s := NewScale(20, 400)
 	p, ok := planTile(Tile{Label: "PV", Value: "9,7", Unit: "kW"}, image.Rect(0, 0, 300, 300), s)

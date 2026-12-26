@@ -20,11 +20,13 @@ is the only case with a note. A normal departure has a caption alone, so
 ## Decision
 
 1. A hero with `KeepCaption` holds each present line of its caption and note.
-   It shrinks the roles below 65 % until the value, label, caption and note fit.
+   It shrinks the roles below 65 % until the value, label, badge, caption and
+   note fit. If even the smallest type cannot keep those lines, it returns
+   false instead of drawing the value without them.
 2. It drops details before it shrinks below the floor. It still drops a line
    wider than the cell instead of adding an ellipsis.
 3. `departures/next` sets `KeepCaption`. The departure time stays on a short
-   cell, and the destination and label shrink with it.
+   cell even when the widget gives the time less room.
 
 ## Alternatives
 
@@ -39,7 +41,8 @@ is the only case with a note. A normal departure has a caption alone, so
 ## Consequences
 
 - The next widget keeps the departure time on an e1001 cell of 476 × 86 px.
-  The destination is smaller than without the time.
+- A cell too small to keep the caption or note draws no hero and makes the
+  widget answer `ErrTooSmall`.
 - `weather/current` keeps the condition and the next rain event as before.
 - A kept caption or note shrinks below the floor when it is the only optional
   line.

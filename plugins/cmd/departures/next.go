@@ -144,7 +144,7 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	v := sel.view
 	hero := design.Hero{Align: render.Left, KeepCaption: true}
 	if d.Line != "" {
-		hero.Label = p.t("Linie ", "Line ") + d.Line
+		hero.Badge = d.Line
 	}
 	var details []string
 	hero.Value = v.destination(d, locMode)
