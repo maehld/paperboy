@@ -322,7 +322,7 @@ func TestHeroKeepsCaptionWithoutANote(t *testing.T) {
 	}
 }
 
-// The e1001 Familie page gives departures/next a 460 x 71 px inner cell. The
+// The e1001 Familie page gives departures/next a 460 x 72 px inner cell. The
 // line number is a filled badge before the destination, so the caption fits
 // near the full role size and the badge shares the value row.
 func TestHeroBadgeBeforeTheValue(t *testing.T) {
@@ -332,8 +332,8 @@ func TestHeroBadgeBeforeTheValue(t *testing.T) {
 		Caption:     "in 12 min · 14:35",
 		KeepCaption: true,
 	}
-	s := NewScale(29.6, 71)
-	r := image.Rect(0, 0, 460, 71)
+	s := NewScale(29.6, 72)
+	r := image.Rect(0, 0, 460, 72)
 	p, ok := planHeroFloor(h, r, s, 0, true, false, 0)
 	if !ok || !p.showCap || p.badgeW <= 0 || p.badgeH <= 0 || p.s.Hero >= s.Hero {
 		t.Fatalf("badge hero: %+v ok=%v", p, ok)
@@ -341,7 +341,7 @@ func TestHeroBadgeBeforeTheValue(t *testing.T) {
 	if p.badgeH < lineHeight(p.s.Body) || p.valueH < p.badgeH {
 		t.Fatalf("badge box %d x %d does not fit the %d px row", p.badgeH, p.badgeW, p.valueH)
 	}
-	img := render.NewCanvas(460, 71, 4)
+	img := render.NewCanvas(460, 72, 4)
 	if !DrawHero(img, r, h, s) || ink(img) == 0 {
 		t.Fatal("the badge hero did not draw")
 	}
@@ -350,9 +350,10 @@ func TestHeroBadgeBeforeTheValue(t *testing.T) {
 	}
 	top := r.Min.Y + (r.Dy()-p.total)/2 + (p.valueH-p.badgeH)/2
 	box := image.Rect(r.Min.X, top, r.Min.X+p.badgeW, top+p.badgeH)
+	inner := box.Inset(max(2, p.badgeH/3))
 	black, white := 0, 0
-	for y := box.Min.Y; y < box.Max.Y; y++ {
-		for x := box.Min.X; x < box.Max.X; x++ {
+	for y := inner.Min.Y; y < inner.Max.Y; y++ {
+		for x := inner.Min.X; x < inner.Max.X; x++ {
 			switch img.ColorIndexAt(x, y) {
 			case 0:
 				black++
@@ -362,7 +363,7 @@ func TestHeroBadgeBeforeTheValue(t *testing.T) {
 		}
 	}
 	if black == 0 || white == 0 {
-		t.Fatalf("badge box has %d black and %d white pixels, want a filled box with white text", black, white)
+		t.Fatalf("badge inner box has %d black and %d white pixels, want a filled box with white text", black, white)
 	}
 }
 

@@ -7,7 +7,7 @@
 
 ## Context
 
-On the e1001 the Familie page gives `departures/next` a 476 × 86 px cell at
+On the e1001 the Familie page gives `departures/next` a 476 × 88 px cell at
 `text_scale: 1.85`. With a 29.6 px body text, the hero fits label, destination
 and time only below 65 % of its roles. ADR 0204 dropped the caption instead.
 The widget then showed only line and destination at a large size without the
@@ -40,7 +40,7 @@ is the only case with a note. A normal departure has a caption alone, so
 
 ## Consequences
 
-- The next widget keeps the departure time on an e1001 cell of 476 × 86 px.
+- The next widget keeps the departure time on an e1001 cell of 476 × 88 px.
 - A cell too small to keep the caption or note draws no hero and makes the
   widget answer `ErrTooSmall`.
 - `weather/current` keeps the condition and the next rain event as before.

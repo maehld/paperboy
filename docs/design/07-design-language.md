@@ -156,7 +156,7 @@ absolute values of the audit and their class.
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
 | `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
 | `heroShare` (0.42) | panel-relative | The cap of a grown prominent value by the cell height. |
-| Hero badge (0.28 × `Body` padding, `Body` line height, radius at least 2 px) | scale-relative | The badge text uses the `Body` role; its padding, height and radius follow that role. The radius floor keeps the corner round at a tiny size. |
+| Hero badge (0.28 × `Body` horizontal padding, `Body` line height, radius = height / 3 at least 2 px) | scale-relative | The badge text uses the `Body` role; its padding, height and radius follow that role. The radius floor keeps the corner round at a tiny size. |
 | Hero meter minimum (4 px), detail gap (0.12 × `Detail`, at least 1 px) | deliberate token | A shorter meter would disappear under the hero text. The detail gap floor keeps one pixel. |
 | `trendTitleShare`, `trendAxisShare`, `trendAxisOverhang` | relative factors | Shares of the cell height and the role size. |
 | Trend title minimum (2.5 × `Body`, 40 px) | scale-relative | 40 px at a body of 16 px and 80 px at 32 px. The label keeps a readable column beside a value or a legend. |
