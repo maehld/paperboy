@@ -75,12 +75,12 @@ func TestDestinationNext(t *testing.T) {
 
 	slide := slideOf(map[string]any{"stop": "Markt", "to": "Hauptbahnhof"})
 	if !slide.found || slide.hero.Badge != "4" || slide.hero.Label != "" ||
-		slide.hero.Value != "Beispielstadt, Hauptbahnhof" || slide.hero.Caption != "in 7 min · 12:37" {
+		slide.hero.Value != "Beispielstadt, Hauptbahnhof" || slide.hero.Caption != "Abfahrt in 7 min · 12:37" {
 		t.Errorf("next to Hauptbahnhof = %+v", slide)
 	}
 	slide = slideOf(map[string]any{"stop": "Markt", "to": "Ziel"})
 	if !slide.found || slide.hero.Badge != "N 2" || slide.hero.Label != "" ||
-		slide.hero.Value != "Nachbarstadt, Bahnhof" || slide.hero.Caption != "in 15 min · 12:45" {
+		slide.hero.Value != "Nachbarstadt, Bahnhof" || slide.hero.Caption != "Abfahrt in 15 min · 12:45" {
 		t.Errorf("next to Ziel = %+v", slide)
 	}
 	// Without a stop the destination filter searches across all stops.
@@ -96,7 +96,7 @@ func TestDestinationNext(t *testing.T) {
 	// Via stops still attribute the route and never filter.
 	slide = slideOf(map[string]any{"stop": "Markt", "to": "Hauptbahnhof", "via": []any{"Zwischen"}})
 	if !slide.found || len(slide.hero.Details) == 0 ||
-		slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44" {
+		slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44 · an 12:50 +3" {
 		t.Errorf("to with via = %+v", slide.hero)
 	}
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next",

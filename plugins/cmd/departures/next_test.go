@@ -322,13 +322,14 @@ func TestNextSelection(t *testing.T) {
 	if slide.hero.Badge != "M1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Rathaus" {
 		t.Errorf("hero = %+v", slide.hero)
 	}
-	if slide.hero.Caption != "in 2 min · 12:32" {
+	if slide.hero.Caption != "Abfahrt in 2 min · 12:32" {
 		t.Errorf("caption = %q", slide.hero.Caption)
 	}
 	if !slide.hero.KeepCaption {
 		t.Error("the next hero does not keep its departure time on a short cell")
 	}
-	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf || slide.hero.Note != "" {
+	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "direkt · an 12:36" ||
+		slide.hero.Details[1] != dirHbf || slide.hero.Note != "" {
 		t.Errorf("details = %v note %q", slide.hero.Details, slide.hero.Note)
 	}
 	slide, err = p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
@@ -336,7 +337,7 @@ func TestNextSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(slide.hero.Details) != 0 {
+	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "direkt · an 12:36" {
 		t.Errorf("platform never details = %v", slide.hero.Details)
 	}
 	slide, err = p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
@@ -344,7 +345,8 @@ func TestNextSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(slide.hero.Details) != 1 || slide.hero.Details[0] != "Hauptbahnhof" {
+	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "direkt · an 12:36" ||
+		slide.hero.Details[1] != "Hauptbahnhof" {
 		t.Errorf("platform always details = %v", slide.hero.Details)
 	}
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
@@ -367,6 +369,44 @@ func TestNextSelection(t *testing.T) {
 	if _, err := p.makeNextSlide(plugin.WidgetRequest{Widget: "next", Args: map[string]any{
 		"via": []any{"Nope"}}}, req.Now); err == nil {
 		t.Error("an unknown via stop was accepted")
+	}
+}
+
+// The caption names the departure in every time mode when it fits.
+func TestNextCaptionNamesDeparture(t *testing.T) {
+	p, req, _ := configuredNext(t, nil, nil, map[string]string{"de:00000:1001": "dm_next.json"})
+	if err := p.Prepare(req); err != nil {
+		t.Fatal(err)
+	}
+	clock := func(d time.Duration) string {
+		return req.Now.Add(d).In(p.location).Format("15:04")
+	}
+	later := departure{Planned: req.Now.Add(2 * time.Hour)}
+	if got, want := p.nextCaption(later, req.Now, "auto"), "Abfahrt "+clock(2*time.Hour); got != want {
+		t.Errorf("far auto caption = %q, want %q", got, want)
+	}
+	if got, want := p.nextCaption(later, req.Now, "clock"), "Abfahrt "+clock(2*time.Hour); got != want {
+		t.Errorf("far clock caption = %q, want %q", got, want)
+	}
+	cancelled := departure{Planned: later.Planned, Cancelled: true}
+	if got, want := p.nextCaption(cancelled, req.Now, "auto"), "Abfahrt "+clock(2*time.Hour); got != want {
+		t.Errorf("cancelled caption = %q, want %q", got, want)
+	}
+	near := departure{Planned: req.Now.Add(30 * time.Minute)}
+	if got, want := p.nextCaption(near, req.Now, "auto"), "Abfahrt in 30 min · "+clock(30*time.Minute); got != want {
+		t.Errorf("near auto caption = %q, want %q", got, want)
+	}
+	if got := p.nextCaption(near, req.Now, "minutes"); got != "Abfahrt in 30 min" {
+		t.Errorf("near minutes caption = %q", got)
+	}
+	if got := p.nextCaption(departure{Planned: req.Now.Add(-time.Minute)}, req.Now, "minutes"); got != "Abfahrt jetzt" {
+		t.Errorf("now minutes caption = %q", got)
+	}
+	if got := p.fitNextCaption("Abfahrt in 30 min · "+clock(30*time.Minute), 200, 25); got != "in 30 min · "+clock(30*time.Minute) {
+		t.Errorf("narrow caption = %q", got)
+	}
+	if got := p.fitNextCaption("Abfahrt in 30 min · "+clock(30*time.Minute), 600, 25); got != "Abfahrt in 30 min · "+clock(30*time.Minute) {
+		t.Errorf("wide caption = %q", got)
 	}
 }
 
@@ -432,12 +472,13 @@ func TestNextDirection(t *testing.T) {
 		t.Error("a direction without a stop was accepted")
 	}
 	slide := slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirHbf, dirNachbar}})
-	if !slide.found || len(slide.hero.Details) != 1 || slide.hero.Details[0] != dirHbf {
+	if !slide.found || len(slide.hero.Details) != 2 || slide.hero.Details[0] != "direkt · an 12:36" ||
+		slide.hero.Details[1] != dirHbf {
 		t.Errorf("two directions details = %v", slide.hero.Details)
 	}
 	slide = slideOf(t, p, req, map[string]any{"stop": "Markt", "direction": []any{dirNachbar}, "time": "clock"})
 	if !slide.found || slide.hero.Badge != "S 5" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Zentralstation" ||
-		slide.hero.Note != "Ausfall" || slide.hero.Caption != "12:40" {
+		slide.hero.Note != "Ausfall" || slide.hero.Caption != "Abfahrt 12:40" {
 		t.Errorf("cancelled direction hero = %+v", slide.hero)
 	}
 
@@ -459,10 +500,10 @@ func TestNextDirection(t *testing.T) {
 	if !slide.found || slide.hero.Badge != "4" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Hauptbahnhof" {
 		t.Errorf("direction hero = %+v", slide.hero)
 	}
-	if slide.hero.Caption != "12:37" {
+	if slide.hero.Caption != "Abfahrt 12:37" {
 		t.Errorf("direction caption = %q", slide.hero.Caption)
 	}
-	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44" ||
+	if len(slide.hero.Details) != 2 || slide.hero.Details[0] != "über Beispielstadt, Zwischen 12:44 · an 12:50 +3" ||
 		slide.hero.Details[1] != "+2 min" {
 		t.Errorf("direction details = %v", slide.hero.Details)
 	}
@@ -488,7 +529,7 @@ func TestNextDirection(t *testing.T) {
 	if slide.hero.Value != "Hauptbahnhof, Beispielstadt" {
 		t.Errorf("stop_city hero = %+v", slide.hero)
 	}
-	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen, Beispielstadt 12:44" {
+	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen, Beispielstadt 12:44 · an 12:50 +3" {
 		t.Errorf("stop_city details = %v", slide.hero.Details)
 	}
 	slide = slideOf(t, viaP, viaReq, map[string]any{
@@ -500,7 +541,7 @@ func TestNextDirection(t *testing.T) {
 	if slide.hero.Value != "Hauptbahnhof" {
 		t.Errorf("stop hero = %+v", slide.hero)
 	}
-	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen 12:44" {
+	if len(slide.hero.Details) == 0 || slide.hero.Details[0] != "über Zwischen 12:44 · an 12:50 +3" {
 		t.Errorf("stop details = %v", slide.hero.Details)
 	}
 }
@@ -515,7 +556,7 @@ func TestNextCancelledAndEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slide.found || slide.hero.Caption != "12:40" || slide.hero.Note != "Ausfall" {
+	if !slide.found || slide.hero.Caption != "Abfahrt 12:40" || slide.hero.Note != "Ausfall" {
 		t.Errorf("cancelled slide = %+v", slide)
 	}
 	if slide.hero.Badge != "S 5" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Zentralstation" {
@@ -580,7 +621,7 @@ func TestNextStopFilter(t *testing.T) {
 	if !slide.found || slide.hero.Badge != "1" || slide.hero.Label != "" || slide.hero.Value != "Beispielstadt, Depot" {
 		t.Errorf("Hbf next = %+v", slide.hero)
 	}
-	if slide.hero.Caption != "in 4 min · 12:34" {
+	if slide.hero.Caption != "Abfahrt in 4 min · 12:34" {
 		t.Errorf("Hbf caption = %q", slide.hero.Caption)
 	}
 	if slide.header != "Beispielstadt, Hauptbahnhof" {

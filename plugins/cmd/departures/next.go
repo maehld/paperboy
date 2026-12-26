@@ -149,8 +149,8 @@ func (p *departures) makeNextSlide(w plugin.WidgetRequest, now time.Time) (nextS
 	var details []string
 	hero.Value = v.destination(d, locMode)
 	hero.Caption = p.nextCaption(d, now, mode)
-	if viaText, _ := p.viaLabel(v, d, locMode); viaText != "" {
-		details = append(details, viaText)
+	if meta := p.routeMeta(v, d, locMode); meta != "" {
+		details = append(details, meta)
 	}
 	if d.Cancelled {
 		hero.Note = p.t("Ausfall", "cancelled")
@@ -239,24 +239,39 @@ func (p *departures) relativeIn(t, now time.Time) string {
 	return fmt.Sprintf(p.t("in %d min", "in %d min"), mins)
 }
 
-// nextCaption is the hero caption without a destination. A cancelled departure
-// shows its clock time and the note carries the cancellation.
+// nextCaption is the hero caption without a destination. It starts with the
+// departure label so a clock time cannot be read as an arrival. A cancelled
+// departure shows its clock time and the note carries the cancellation.
 func (p *departures) nextCaption(d departure, now time.Time, mode string) string {
 	clock := d.when().In(p.location).Format("15:04")
+	label := p.t("Abfahrt", "Departs") + " "
 	if d.Cancelled {
-		return clock
+		return label + clock
 	}
 	switch mode {
 	case "clock":
-		return clock
+		return label + clock
 	case "minutes":
-		return p.relativeIn(d.when(), now)
+		return label + p.relativeIn(d.when(), now)
 	default:
 		if d.when().Sub(now) >= time.Hour {
-			return clock
+			return label + clock
 		}
-		return p.relativeIn(d.when(), now) + " · " + clock
+		return label + p.relativeIn(d.when(), now) + " · " + clock
 	}
+}
+
+// fitNextCaption drops the departure label when the caption with it is wider
+// than the cell at the detail role. The time stays without the label.
+func (p *departures) fitNextCaption(caption string, width int, detail float64) string {
+	label := p.t("Abfahrt", "Departs") + " "
+	if !strings.HasPrefix(caption, label) {
+		return caption
+	}
+	if render.Measure(caption, detail, false) > width {
+		return strings.TrimPrefix(caption, label)
+	}
+	return caption
 }
 
 // renderNext draws the next widget: optional header, then the hero or the
@@ -287,6 +302,7 @@ func (p *departures) renderNext(req *plugin.Request, w plugin.WidgetRequest, img
 		return nil
 	}
 	slide.hero.Rule = rule
+	slide.hero.Caption = p.fitNextCaption(slide.hero.Caption, area.Dx(), scale.Detail)
 	if !design.DrawHero(img, area, slide.hero, scale) {
 		return plugin.TooSmall(w)
 	}
