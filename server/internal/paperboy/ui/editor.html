@@ -51,7 +51,7 @@ a.page-card:hover { background: var(--pb-surface-hover); border-color: var(--pb-
 .page-thumb { display: block; width: 100%; height: 6.5rem; object-fit: contain; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); background: var(--pb-surface); image-rendering: pixelated; }
 .page-thumb.empty { display: flex; align-items: center; justify-content: center; color: var(--pb-ink-faint); font-size: var(--pb-text-xs); background: var(--pb-surface-sunken); }
 .page-lcd { margin: 0; padding: .35rem .45rem; height: 6.5rem; overflow: hidden; background: var(--pb-lcd-panel); color: var(--pb-lcd-pixel); font: .65rem/1.2 ui-monospace, Consolas, monospace; white-space: pre; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); }
-.page-card .page-name { margin-top: .15rem; padding: 0 .15rem; font-size: .9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-card .page-name { padding: 0 .15rem; font-size: 1.05rem; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-card .page-meta, .page-card .page-title { padding: 0 .15rem; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-card-wrap .error, .page-card-wrap .hint { margin: .4rem .15rem 0; font-size: var(--pb-text-xs); }
 </style>
@@ -67,10 +67,10 @@ a.page-card:hover { background: var(--pb-surface-hover); border-color: var(--pb-
     {{range .Groups}}
     <article class="page-card-wrap">
       {{if .PageURL}}<a class="page-card" href="{{.PageURL}}">{{else}}<div class="page-card">{{end}}
+        <span class="page-name">{{.Name}}</span>
         {{if .PreviewURL}}<img class="page-thumb" src="{{.PreviewURL}}" alt="" loading="lazy">{{else if .TextPage}}{{if .Text}}<pre class="page-lcd">{{range $i, $l := .Text}}{{if $i}}
 {{end}}{{$l}}{{end}}</pre>{{else}}<span class="page-thumb empty">No preview yet</span>{{end}}{{else}}<span class="page-thumb empty">No preview</span>{{end}}
-        <span class="page-name">{{.Name}}</span>
-        <span class="page-meta">{{.Kind}}{{if .Layout}} · {{.Layout}}{{end}}</span>
+        {{if .Layout}}<span class="page-meta">{{.Layout}}</span>{{end}}
         {{if .Title}}<span class="page-title">{{.Title}}</span>{{end}}
       {{if .PageURL}}</a>{{else}}</div>{{end}}
       {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}

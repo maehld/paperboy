@@ -30,7 +30,7 @@ func TestEditorOverview(t *testing.T) {
 		`<a class="page-card" href="/ui/pages/solar?display=small">`,
 		`<img class="page-thumb" src="/ui/previews/small/solar" alt="" loading="lazy">`,
 		`<span class="page-name">solar</span>`,
-		`<span class="page-meta">image · 2 cells</span>`,
+		`<span class="page-meta">2 cells</span>`,
 		`<span class="page-title">Solar</span>`,
 		"New page",
 		`data-dialog="new-page"`, `id="new-page"`, `action="/ui/pages/new"`,
@@ -102,7 +102,7 @@ func TestEditorTextRows(t *testing.T) {
 	}
 	s.warmExposePreviews(context.Background())
 	list := request(t, s, http.MethodGet, "/ui/pages", nil, nil).Body.String()
-	if !strings.Contains(list, `<span class="page-meta">text · 4 rows</span>`) || !strings.Contains(list, `<pre class="page-lcd">`) {
+	if !strings.Contains(list, `<span class="page-meta">4 rows</span>`) || !strings.Contains(list, `<pre class="page-lcd">`) {
 		t.Fatalf("the pages list does not count the rows or show the saved text preview:\n%s", list)
 	}
 	for _, want := range []string{"renderTextInspector", "textCellFields", "renderValuePalette",
@@ -167,7 +167,7 @@ func TestEditorPageRows(t *testing.T) {
 	for _, want := range []string{
 		`<a class="page-card" href="/ui/pages/solar?display=small">`,
 		`<a class="page-card" href="/ui/pages/clock?display=lcd">`,
-		`<span class="page-meta">text · 2 rows</span>`,
+		`<span class="page-meta">2 rows</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("pages tab lacks %q:\n%s", want, body)
