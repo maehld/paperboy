@@ -1224,6 +1224,46 @@ func gateSpecs(t *testing.T, mode string) (map[string]Spec, string, string) {
 	return specs, ready, release
 }
 
+// TestHostUnchangedConfigureKeepsRequests checks that the configuration
+// watcher polling the same specification does not invalidate in-flight
+// requests or their cached result.
+func TestHostUnchangedConfigureKeepsRequests(t *testing.T) {
+	specs, ready, release := gateSpecs(t, "gate")
+	h := newHost(t, specs)
+	h.mu.Lock()
+	gen := h.configGen
+	h.mu.Unlock()
+	done := make(chan []page.Result, 1)
+	go func() { done <- h.Fetch(context.Background(), batch(w("fake", "a", 4, 4))) }()
+	waitFor(t, func() bool { _, err := os.Stat(ready); return err == nil }, "the render request to reach the plugin")
+	for range 3 {
+		h.Configure(specs, Env{Language: "de", Timezone: "UTC"})
+	}
+	h.mu.Lock()
+	after := h.configGen
+	h.mu.Unlock()
+	if after != gen {
+		t.Fatalf("an unchanged configuration advanced the generation from %d to %d", gen, after)
+	}
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		if out[0].Err != nil || out[0].Image == nil {
+			t.Fatalf("in-flight fetch failed: %+v", out[0])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the in-flight fetch did not finish")
+	}
+	h.mu.Lock()
+	entries := len(h.cache)
+	h.mu.Unlock()
+	if entries != 1 {
+		t.Fatalf("the in-flight result entered %d cache entries, want 1", entries)
+	}
+}
+
 // TestHostConfigChangeDropsInFlightResult checks that an in-flight result of
 // an older configuration never enters the cache (issue #851).
 func TestHostConfigChangeDropsInFlightResult(t *testing.T) {

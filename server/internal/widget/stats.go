@@ -284,8 +284,10 @@ func (h *Host) registry() *stats.Registry {
 	return h.reg
 }
 
-// note counts one request of a plugin and remembers its error for the runtime
-// page.
+// note counts one request of a plugin and remembers its last error for the
+// runtime page. A successful request clears the error; a caller cancellation or
+// a configuration change that invalidated the request does not count as a
+// failure.
 func (h *Host) note(name string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -294,6 +296,10 @@ func (h *Host) note(name string, err error) {
 	}
 	h.requests[name]++
 	if err == nil {
+		delete(h.lastErr, name)
+		return
+	}
+	if ignoredError(err) {
 		return
 	}
 	h.failures[name]++

@@ -109,6 +109,34 @@ func TestEntryBytes(t *testing.T) {
 	}
 }
 
+// TestStatsNoteClearsAndIgnoresTransientErrors checks that a successful
+// request clears the last error while a caller cancellation or a stale
+// configuration is not counted as a plugin failure.
+func TestStatsNoteClearsAndIgnoresTransientErrors(t *testing.T) {
+	h := &Host{Builtin: map[string]plugin.Handler{"fake": nil}}
+	h.note("fake", context.Canceled)
+	h.note("fake", errConfigChanged)
+	rows, _ := h.Stats(time.Now())
+	if len(rows) != 1 || rows[0].Errors != 0 || rows[0].LastError != "" {
+		t.Fatalf("ignored errors: %+v", rows)
+	}
+	h.note("fake", errors.New("boom"))
+	rows, _ = h.Stats(time.Now())
+	if rows[0].Errors != 1 || rows[0].LastError != "boom" {
+		t.Fatalf("real error: %+v", rows[0])
+	}
+	h.note("fake", context.Canceled)
+	rows, _ = h.Stats(time.Now())
+	if rows[0].LastError != "boom" {
+		t.Fatalf("a cancel cleared the real error: %+v", rows[0])
+	}
+	h.note("fake", nil)
+	rows, _ = h.Stats(time.Now())
+	if rows[0].Errors != 1 || rows[0].LastError != "" {
+		t.Fatalf("success did not clear the error: %+v", rows[0])
+	}
+}
+
 // TestStatsConcurrentWithNote checks that the runtime view snapshots the
 // request counters before releasing the host lock, while completing requests
 // update them (issue #837). Run with -race.

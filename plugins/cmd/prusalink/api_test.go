@@ -30,6 +30,7 @@ type printerFixture struct {
 	digestOnly bool
 	fail       bool
 	noJob      bool
+	gate       chan struct{}
 	state      string
 }
 
@@ -44,9 +45,16 @@ func newPrinterServer(t *testing.T) (*httptest.Server, *printerFixture) {
 func (f *printerFixture) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
-	digestOnly, fail, noJob, state := f.digestOnly, f.fail, f.noJob, f.state
+	digestOnly, fail, noJob, gate, state := f.digestOnly, f.fail, f.noJob, f.gate, f.state
 	f.mu.Unlock()
 
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if !f.authorized(r, digestOnly) {
 		w.Header().Set("WWW-Authenticate",
 			fmt.Sprintf(`Digest realm="PrusaLink", qop="auth", nonce="%s", opaque="opaque", algorithm=MD5`, testNonce))
@@ -355,6 +363,60 @@ func TestValuesWithoutData(t *testing.T) {
 	}
 	if v := got["progress"].Text; v == nil || *v != "–" {
 		t.Errorf("progress = %v, want a dash", got["progress"])
+	}
+}
+
+func TestPrepareAnswersBeforeFirstFetch(t *testing.T) {
+	srv, f := newPrinterServer(t)
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.gate = gate
+	f.mu.Unlock()
+	p := configured(t, srv.URL)
+	p.firstWait = 50 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	notified := make(chan struct{}, 1)
+	p.Start(ctx, func(...string) { notified <- struct{}{} })
+
+	start := time.Now()
+	if err := p.Prepare(&plugin.Request{}); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("prepare waited %s for an offline printer", elapsed)
+	}
+	p.mu.Lock()
+	offline := p.snap.offline()
+	p.mu.Unlock()
+	if !offline {
+		t.Fatal("an unanswered printer must be offline at once")
+	}
+	got, err := p.Values(&plugin.Request{Values: []string{"state"}})
+	if err != nil {
+		t.Fatalf("values: %v", err)
+	}
+	if v := got["state"].Enum; v == nil || *v != "offline" {
+		t.Fatalf("state = %v, want offline", v)
+	}
+
+	f.mu.Lock()
+	f.gate = nil
+	f.mu.Unlock()
+	close(gate)
+	select {
+	case <-notified:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the first answer did not notify after the offline notice")
+	}
+	if err := p.Prepare(&plugin.Request{}); err != nil {
+		t.Fatalf("second prepare: %v", err)
+	}
+	p.mu.Lock()
+	offline, state := p.snap.offline(), p.snap.state()
+	p.mu.Unlock()
+	if offline || state != "PRINTING" {
+		t.Fatalf("after the first answer: offline=%v state=%q", offline, state)
 	}
 }
 
