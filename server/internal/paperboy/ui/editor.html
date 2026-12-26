@@ -1,4 +1,7 @@
-{{define "title-actions"}}{{if eq .Tab "pages"}}{{if .Kinds}}<button class="new" type="button" data-dialog="new-page">New page</button>{{end}}{{else if eq .Tab "plans"}}<button class="new" type="button" data-dialog="new-plan">New plan</button>{{else if eq .Tab "devices"}}<button class="new" type="button" data-dialog="new-device">New device</button>{{else if eq .Tab "displays"}}<button class="new" type="button" data-dialog="new-display">New display type</button>{{end}}{{end}}
+{{define "title-actions"}}{{if eq .Tab "pages"}}{{if .Groups}}<div class="view-switch" role="group" aria-label="Pages view">
+  <a href="/ui/pages?view=cards" data-page-view="cards" title="Cards" aria-label="Cards"{{if .Cards}} class="active" aria-current="true"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></g></svg></a>
+  <a href="/ui/pages?view=list" data-page-view="list" title="List" aria-label="List"{{if not .Cards}} class="active" aria-current="true"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.5" cy="6.5" r=".9" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="4.5" cy="17.5" r=".9" fill="currentColor" stroke="none"/></g></svg></a>
+</div>{{end}}{{if .Kinds}}<button class="new" type="button" data-dialog="new-page">New page</button>{{end}}{{else if eq .Tab "plans"}}<button class="new" type="button" data-dialog="new-plan">New plan</button>{{else if eq .Tab "devices"}}<button class="new" type="button" data-dialog="new-device">New device</button>{{else if eq .Tab "displays"}}<button class="new" type="button" data-dialog="new-display">New display type</button>{{end}}{{end}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -35,42 +38,40 @@ dialog .hint { margin: .2rem 0 0; }
 dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .9rem; }
 .hint { margin: .6rem 0 0; font-size: .85rem; color: var(--pb-ink-muted); }
 .empty { margin: 0; padding: 2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); }
-.view-switch { display: flex; justify-content: flex-end; gap: .3rem; margin-bottom: .5rem; }
-.view-switch a { font-size: var(--pb-text-xs); text-decoration: none; color: var(--pb-ink-muted); padding: .15rem .5rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); }
-.view-switch a.active { color: var(--pb-accent); border-color: var(--pb-accent); background: var(--pb-accent-bg); }
-.page-cards { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); }
-.page-card { display: flex; flex-direction: column; gap: .3rem; padding: .4rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); background: var(--pb-surface); color: var(--pb-ink); text-decoration: none; min-width: 0; }
+.view-switch { display: flex; align-items: center; gap: .25rem; }
+.topbar .title-actions .view-switch a { display: inline-flex; align-items: center; justify-content: center; width: 1.85rem; height: 1.85rem; padding: 0; border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-md); background: var(--pb-surface); color: var(--pb-ink-muted); text-decoration: none; }
+.topbar .title-actions .view-switch a:hover { background: var(--pb-surface-hover); color: var(--pb-ink); }
+.topbar .title-actions .view-switch a[aria-current="true"] { border-color: var(--pb-accent); background: var(--pb-accent-bg); color: var(--pb-accent); }
+.view-switch a svg { display: block; flex: none; width: 16px; height: 16px; }
+.page-cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+.page-card-wrap { display: flex; flex-direction: column; min-width: 0; }
+.page-card { display: flex; flex: 1; flex-direction: column; gap: .3rem; padding: .55rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-lg); background: var(--pb-surface); color: var(--pb-ink); text-decoration: none; min-width: 0; }
+a.page-card { transition: background var(--pb-motion), border-color var(--pb-motion); }
 a.page-card:hover { background: var(--pb-surface-hover); border-color: var(--pb-hairline-strong); }
-.page-thumb { display: block; width: 100%; height: 4.5rem; object-fit: contain; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); image-rendering: pixelated; }
-.page-thumb.empty { display: flex; align-items: center; justify-content: center; color: var(--pb-ink-faint); font-size: var(--pb-text-xs); }
-.page-lcd { margin: 0; padding: .25rem .35rem; height: 4.5rem; overflow: hidden; background: var(--pb-lcd-panel); color: var(--pb-lcd-pixel); font: .55rem/1.15 ui-monospace, Consolas, monospace; white-space: pre; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); }
-.page-card .page-name { font-size: .8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.page-card .page-meta, .page-card .page-title { font-size: .7rem; color: var(--pb-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.page-card .page-title { color: var(--pb-ink); }
-.page-card-wrap .error, .page-card-wrap .hint { margin: .25rem 0 0; font-size: .7rem; }
+.page-thumb { display: block; width: 100%; height: 6.5rem; object-fit: contain; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); background: var(--pb-surface); image-rendering: pixelated; }
+.page-thumb.empty { display: flex; align-items: center; justify-content: center; color: var(--pb-ink-faint); font-size: var(--pb-text-xs); background: var(--pb-surface-sunken); }
+.page-lcd { margin: 0; padding: .35rem .45rem; height: 6.5rem; overflow: hidden; background: var(--pb-lcd-panel); color: var(--pb-lcd-pixel); font: .65rem/1.2 ui-monospace, Consolas, monospace; white-space: pre; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); }
+.page-card .page-name { padding: 0 .15rem; font-size: 1.05rem; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-card .page-meta, .page-card .page-title { padding: 0 .15rem; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-card-wrap .error, .page-card-wrap .hint { margin: .4rem .15rem 0; font-size: var(--pb-text-xs); }
 </style>
 </head>
 <body>
 {{template "chrome" .}}
 {{if eq .Tab "pages"}}
-<section class="card">
+<section class="{{if and .Cards .Groups}}page-cards-view{{else}}card{{end}}">
   {{if not .Kinds}}<p class="empty">No display types configured.</p>{{end}}
   {{if .Groups}}
-  <div class="view-switch">
-    <a href="/ui/pages?view=cards" data-page-view="cards"{{if .Cards}} class="active" aria-current="true"{{end}}>Cards</a>
-    <a href="/ui/pages?view=list" data-page-view="list"{{if not .Cards}} class="active" aria-current="true"{{end}}>List</a>
-  </div>
   {{if .Cards}}
   <div class="page-cards" id="page-cards">
     {{range .Groups}}
     <article class="page-card-wrap">
       {{if .PageURL}}<a class="page-card" href="{{.PageURL}}">{{else}}<div class="page-card">{{end}}
+        <span class="page-name">{{.Name}}</span>
         {{if .PreviewURL}}<img class="page-thumb" src="{{.PreviewURL}}" alt="" loading="lazy">{{else if .TextPage}}{{if .Text}}<pre class="page-lcd">{{range $i, $l := .Text}}{{if $i}}
 {{end}}{{$l}}{{end}}</pre>{{else}}<span class="page-thumb empty">No preview yet</span>{{end}}{{else}}<span class="page-thumb empty">No preview</span>{{end}}
-        <span class="page-name">{{.Name}}</span>
-        <span class="page-meta">Kind {{.Kind}}</span>
+        {{if .Title}}<span class="page-title">{{.Title}}</span>{{end}}
         {{if .Layout}}<span class="page-meta">{{.Layout}}</span>{{end}}
-        <span class="page-title">{{.Title}}</span>
       {{if .PageURL}}</a>{{else}}</div>{{end}}
       {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
       {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

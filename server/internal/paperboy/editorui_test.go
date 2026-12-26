@@ -23,14 +23,15 @@ func TestEditorOverview(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
+		`<div class="view-switch" role="group" aria-label="Pages view">`,
+		`href="/ui/pages?view=cards" data-page-view="cards" title="Cards" aria-label="Cards" class="active" aria-current="true"`,
+		`href="/ui/pages?view=list" data-page-view="list" title="List" aria-label="List"`,
 		`<div class="page-cards" id="page-cards">`,
 		`<a class="page-card" href="/ui/pages/solar?display=small">`,
 		`<img class="page-thumb" src="/ui/previews/small/solar" alt="" loading="lazy">`,
 		`<span class="page-name">solar</span>`,
-		`<span class="page-meta">Kind image</span>`,
 		`<span class="page-meta">2 cells</span>`,
 		`<span class="page-title">Solar</span>`,
-		`href="/ui/pages?view=list"`, `href="/ui/pages?view=cards"`,
 		"New page",
 		`data-dialog="new-page"`, `id="new-page"`, `action="/ui/pages/new"`,
 		`<select name="kind" id="new-kind">`, `<option value="text">text</option>`,

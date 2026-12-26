@@ -1990,6 +1990,7 @@ zwei</pre></button>
   const script = await readFile(join(root, "server/internal/paperboy/ui/titlebar.js"), "utf8");
   const html = `<!doctype html><html><body>
 <div class="topbar-end"><div class="title-actions">
+<div id="view-switch" class="view-switch" role="group" aria-label="Pages view"><a href="/ui/pages?view=list" aria-label="List"></a><a href="/ui/pages?view=cards" aria-label="Cards"></a></div>
 <button id="copy" type="button">Copy page…</button>
 <button id="rename" type="button" hidden>Rename</button>
 <button id="delete" type="button" class="danger">Delete</button>
@@ -2018,6 +2019,7 @@ zwei</pre></button>
 
   check(!more.hidden, "the narrow title bar has no overflow button");
   check(actions.contains(byId("save")), "the primary action left the title bar");
+  check(actions.contains(byId("view-switch")), "the icon view switch left the title bar");
   check(menu.contains(byId("rename")) && menu.contains(byId("delete")) && menu.contains(byId("reload")), "the secondary actions are not in the menu");
   check(menu.contains(byId("copy")), "Copy page… did not move into the overflow menu");
   check(!actions.contains(byId("reload")), "a secondary action stayed in the title bar");
@@ -2030,7 +2032,8 @@ zwei</pre></button>
   media.matches = false;
   for (const fn of listeners) fn();
   check(more.hidden, "the wide title bar still shows the overflow button");
-  check(["copy", "rename", "delete", "reload", "save"].every((id) => actions.contains(byId(id))), "the wide title bar lost an action");
+  check(["view-switch", "copy", "rename", "delete", "reload", "save"].every((id) => actions.contains(byId(id))), "the wide title bar lost an action");
+  check(byId("view-switch").nextElementSibling === byId("copy"), "the wide title bar moved the view switch");
   check(byId("copy").nextElementSibling === byId("rename"), "the wide title bar moved Copy page… behind Rename");
   check(byId("save").nextElementSibling === null, "the wide title bar changed the action order");
 

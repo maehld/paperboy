@@ -1,6 +1,6 @@
-// On a narrow screen the title bar keeps one primary action and moves the rest
-// into one menu. Moving a node keeps its listeners and its hidden state, so the
-// editors need no second action set.
+// On a narrow screen the title bar keeps one primary action and an icon view
+// switch and moves the rest into one menu. Moving a node keeps its listeners
+// and its hidden state, so the editors need no second action set.
 (() => {
   "use strict";
 
@@ -26,7 +26,7 @@
     if (narrow.matches) {
       if (!original) original = Array.from(actions.children);
       menu.replaceChildren();
-      const keep = new Set(original.filter((node) => node.matches(".primary, .new")));
+      const keep = new Set(original.filter((node) => node.matches(".primary, .new, .view-switch")));
       if (keep.size === 0 && original.length) keep.add(original[original.length - 1]);
       for (const node of original) {
         if (keep.has(node)) continue;
