@@ -385,14 +385,21 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       "the Playground size fields did not update the link: " + window.location.search);
     check(window.document.getElementById("preview-where").textContent.includes("200×100 px"),
       "the Playground size fields did not resize the preview");
+    const cellChip = () => window.document.querySelector('#inspector [data-size-hint="cell"]');
+    check(!!cellChip() && cellChip().textContent.includes("200 × 100 px"),
+      "the Playground inspector cell chip did not follow the size fields: " + (cellChip() && cellChip().textContent));
     const preferred = window.document.querySelector('#inspector [data-size-hint="preferred"]');
     check(!!preferred && preferred.tagName === "BUTTON" && !preferred.disabled,
       "the Playground does not offer the preferred size as a button");
+    check(!!preferred && preferred.title === "Resize the preview to 240 × 120 px",
+      "the Playground preferred tooltip did not scale: " + (preferred && preferred.title));
     if (preferred) preferred.click();
     await sleep(30);
     const hinted = new URLSearchParams(window.location.search);
     check(hinted.get("width") === "240" && hinted.get("height") === "120",
       "the Playground preferred hint did not resize the preview: " + window.location.search);
+    check(!!cellChip() && cellChip().textContent.includes("240 × 120 px"),
+      "the Playground inspector cell chip did not follow the preferred hint: " + (cellChip() && cellChip().textContent));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }
@@ -433,7 +440,7 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
   {
     const openSplit = async (split) => {
       const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: {
-        split: split, children: [{ widget: "demo/clock", args: {} }, { widget: "demo/chart", args: {} }],
+        split: split, children: [{ widget: "demo/clock", args: {}, aspect: 1.5 }, { widget: "demo/chart", args: {} }],
       } } };
       return await open("http://localhost/ui/pages/demo?display=e1001", editor,
         { ...start, page_exists: true, page_hash: "h" }, { page });
@@ -452,6 +459,14 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
       const child = saved && saved.template.layout.children[0];
       check(!!child && child.size === 120 && !("aspect" in child),
         "the row preferred hint did not set the fixed width: " + JSON.stringify(child));
+      window.document.getElementById("undo").click();
+      await sleep(10);
+      window.document.getElementById("save").click();
+      await sleep(20);
+      const undone = getSave();
+      const undoneChild = undone && undone.template.layout.children[0];
+      check(!!undoneChild && undoneChild.aspect === 1.5 && !("size" in undoneChild),
+        "undo did not restore the fixed aspect: " + JSON.stringify(undoneChild));
       for (const failure of failures) problems.push(failure);
       editorDom.window.close();
     }

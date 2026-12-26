@@ -2897,17 +2897,22 @@
   // editor it sets the fixed base-pixel size along the parent split axis, so a
   // row takes the width and a column the height. In the Playground it resizes
   // the preview canvas. The root leaf has no split axis, so it stays disabled.
+  function widgetPreviewSize(width, height) {
+    const scale = textScale();
+    const current = previewSize();
+    let w = width ? Math.round(width * scale) : current[0];
+    let h = height ? Math.round(height * scale) : current[1];
+    w = Math.min(Math.max(w, 1), Math.max(1, state.width));
+    h = Math.min(Math.max(h, 1), Math.max(1, state.height));
+    return [w, h];
+  }
+
   function applyWidgetHint(leaf, width, height) {
     if (!width && !height) return;
     if (state.widgetsPage) {
-      const scale = textScale();
-      const current = previewSize();
-      let w = width ? Math.round(width * scale) : current[0];
-      let h = height ? Math.round(height * scale) : current[1];
-      w = Math.min(Math.max(w, 1), Math.max(1, state.width));
-      h = Math.min(Math.max(h, 1), Math.max(1, state.height));
-      state.size = [w, h];
+      state.size = widgetPreviewSize(width, height);
       renderPreviewSizeInputs();
+      renderWidgetInspector();
       updateWhere();
       updateURL();
       schedulePreview();
@@ -2930,7 +2935,8 @@
   function widgetHintState(width, height) {
     if (!width && !height) return { disabled: true, title: '' };
     if (state.widgetsPage) {
-      return { disabled: false, title: 'Resize the preview to ' + Math.round(width) + ' × ' + Math.round(height) + ' px' };
+      const [w, h] = widgetPreviewSize(width, height);
+      return { disabled: false, title: 'Resize the preview to ' + w + ' × ' + h + ' px' };
     }
     const parent = state.selectedPath && state.selectedPath.length
       ? nodeAt(state.selectedPath.slice(0, -1)) : null;
@@ -4413,6 +4419,7 @@
     w = Number.isFinite(w) && w >= 1 ? Math.min(w, Math.max(1, state.width)) : Math.max(1, state.width);
     h = Number.isFinite(h) && h >= 1 ? Math.min(h, Math.max(1, state.height)) : Math.max(1, state.height);
     state.size = [w, h];
+    renderWidgetInspector();
     updateWhere();
     updateURL();
     schedulePreview();
