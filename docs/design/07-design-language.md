@@ -86,8 +86,10 @@ row uses the role of its display type, not the height of its cell.
 fitting, the columns, the dividers and the truncation. The hierarchy is fixed.
 A group heading uses `Detail`, capped at the row role, and is bold. The primary
 line uses the row role. The meta, summary, note and right detail use `Tiny`.
-The lead and the right column use the row role. A title ends with an ellipsis at
-the row role. A list that does not set `Fixed` shrinks the title to `Micro`
+The lead and the right column use the row role. With `LeadBadge`, the lead
+draws as the shared filled rounded badge at the row role. A title ends with an
+ellipsis at the row role. A list that does not set `Fixed` shrinks the title to
+`Micro`
 first; the detail and the note drop before the title is shortened. `RowOptions`
 carries the header, the rule, the row role, a row limit and the rule mode.
 The plugin passes `layout.row_px` as the role, so a cell cannot choose its own.
@@ -156,7 +158,7 @@ absolute values of the audit and their class.
 | `valuesTileLimit` (8) | count limit | A number of facts, not a pixel value. |
 | `heroFitFloor` (0.65) | relative factor | A share of the hero roles, so it follows the type scale. |
 | `heroShare` (0.42) | panel-relative | The cap of a grown prominent value by the cell height. |
-| Hero badge (0.28 × `Body` horizontal padding, `Body` line height, radius = height / 3 at least 2 px) | scale-relative | The badge text uses the `Body` role; its padding, height and radius follow that role. The radius floor keeps the corner round at a tiny size. |
+| Badge (0.28 × role horizontal padding, role line height, radius = height / 3 at least 2 px) | scale-relative | The badge text uses its role (`max(Body, 0.55 × Hero)` in a hero, the row role in a list); its padding, height and radius follow that role. The radius floor keeps the corner round at a tiny size. |
 | Hero meter minimum (4 px), detail gap (0.12 × `Detail`, at least 1 px) | deliberate token | A shorter meter would disappear under the hero text. The detail gap floor keeps one pixel. |
 | `trendTitleShare`, `trendAxisShare`, `trendAxisOverhang` | relative factors | Shares of the cell height and the role size. |
 | Trend title minimum (2.5 × `Body`, 40 px) | scale-relative | 40 px at a body of 16 px and 80 px at 32 px. The label keeps a readable column beside a value or a legend. |
@@ -226,9 +228,10 @@ value without them
 ([ADR 0204](../adr/0204-the-hero-and-the-chart-yield-optional-chrome.md),
 amended by [ADR 0270](../adr/0270-the-hero-keeps-a-caption-without-a-note.md)).
 An optional `Badge` sits on the value row before the value. It is bold white
-text at the `Body` role in a filled rounded box. Its width and height join the
-value row and shrink with the hero scale
-([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md)).
+text in a filled rounded box at `max(Body, 0.55 × Hero)`. It follows the value
+size and shrinks with the hero scale
+([ADR 0271](../adr/0271-a-hero-badge-before-the-value.md), amended by
+[ADR 0276](../adr/0276-the-hero-badge-scales-with-the-value.md)).
 A component that cannot draw a value returns false, and the plugin answers
 `plugin.ErrTooSmall`.
 
@@ -244,7 +247,7 @@ at least two pixels. A widget takes its padding and rule from the layout block:
 |---|---|
 | `Tiles` | A grid of label, value, unit, detail and optional trend arrow, with thin dividers; a short tile shrinks the label to Micro or Tiny, and to nothing only when no readable value fits below it |
 | `Values` | An ordered list or tile grid of label and formatted value, with an optional heading |
-| `Rows` | A list of rows with an optional header, a fixed hierarchy, a lead and two right columns, and dividers between rows, above group headings or nowhere |
+| `Rows` | A list of rows with an optional header, a fixed hierarchy, a lead (plain or as a badge) and two right columns, and dividers between rows, above group headings or nowhere |
 | `DrawHero` | Label, optional badge before the large value with a smaller unit, caption, details, an emphasized note, an optional icon and an optional meter |
 | `DrawTrend` | Line, area, step and bar series over time; axis, ticks, "now" mark, labelled extrema, title, current value and legend |
 | `Sparkline` | A trend without axes, for a tile or a hero; one value draws a dot for line and area, a bar for bars |

@@ -40,6 +40,7 @@ type Row struct {
 	RightDetail string // a right column at Tiny, e.g. the delay of a departure
 	TitleBold   bool   // the primary line is bold
 	LeadBold    bool   // the lead column is bold
+	LeadBadge   bool   // the lead column draws as the shared badge
 	RightBold   bool   // the right column is bold
 	Alarm       bool   // the right detail is bold, e.g. a failure
 	Muted       bool   // the secondary ink; a one-bit panel strikes the title
@@ -199,8 +200,13 @@ func DrawRow(dst *image.Paletted, box image.Rectangle, row Row, st RowStyle, div
 	baseline := top + titleH
 
 	if row.Lead != "" && st.Lead > 0 {
-		render.Text(dst, row.Lead, box.Min.X, baseline,
-			render.Style{Size: st.Role, Bold: row.LeadBold, Shrink: true}, st.Lead, ink, render.Left)
+		if row.LeadBadge {
+			drawBadgeAt(dst, image.Rect(box.Min.X, top, box.Min.X+st.Lead, top+lineHeight(st.Role)),
+				row.Lead, st.Role)
+		} else {
+			render.Text(dst, row.Lead, box.Min.X, baseline,
+				render.Style{Size: st.Role, Bold: row.LeadBold, Shrink: true}, st.Lead, ink, render.Left)
+		}
 	}
 	if row.RightDetail != "" && st.RightDetail > 0 {
 		x := box.Max.X
@@ -337,7 +343,12 @@ func rowColumns(rows []Row, width int, st RowStyle) (lead, right, rightDetail in
 		if row.Heading {
 			continue
 		}
-		lead = max(lead, render.Measure(row.Lead, st.Role, row.LeadBold))
+		if row.LeadBadge {
+			w, _ := badgeBoxAt(row.Lead, st.Role)
+			lead = max(lead, w)
+		} else {
+			lead = max(lead, render.Measure(row.Lead, st.Role, row.LeadBold))
+		}
 		right = max(right, render.Measure(row.Right, st.Role, row.RightBold))
 		rightDetail = max(rightDetail, render.Measure(row.RightDetail, min(st.Meta, st.Role), row.Alarm))
 	}

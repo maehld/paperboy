@@ -75,12 +75,12 @@ func TestDestinationNext(t *testing.T) {
 
 	slide := slideOf(map[string]any{"stop": "Markt", "to": "Hauptbahnhof"})
 	if !slide.found || slide.hero.Badge != "4" || slide.hero.Label != "" ||
-		slide.hero.Value != "Beispielstadt, Hauptbahnhof" || slide.hero.Caption != "Abfahrt in 7 min · 12:37" {
+		slide.hero.Value != "Beispielstadt, Hauptbahnhof" || slide.hero.Caption != "in 7 min · ab 12:37" {
 		t.Errorf("next to Hauptbahnhof = %+v", slide)
 	}
 	slide = slideOf(map[string]any{"stop": "Markt", "to": "Ziel"})
 	if !slide.found || slide.hero.Badge != "N 2" || slide.hero.Label != "" ||
-		slide.hero.Value != "Nachbarstadt, Bahnhof" || slide.hero.Caption != "Abfahrt in 15 min · 12:45" {
+		slide.hero.Value != "Nachbarstadt, Bahnhof" || slide.hero.Caption != "in 15 min · ab 12:45" {
 		t.Errorf("next to Ziel = %+v", slide)
 	}
 	// Without a stop the destination filter searches across all stops.

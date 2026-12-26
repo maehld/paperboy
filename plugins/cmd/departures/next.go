@@ -239,37 +239,40 @@ func (p *departures) relativeIn(t, now time.Time) string {
 	return fmt.Sprintf(p.t("in %d min", "in %d min"), mins)
 }
 
-// nextCaption is the hero caption without a destination. It starts with the
-// departure label so a clock time cannot be read as an arrival. A cancelled
-// departure shows its clock time and the note carries the cancellation.
+// nextCaption is the hero caption without a destination. A clock time uses the
+// same "ab" label as the list so it cannot be read as an arrival. A relative
+// caption already names the future and needs no label. A cancelled departure
+// shows its clock time and the note carries the cancellation.
 func (p *departures) nextCaption(d departure, now time.Time, mode string) string {
-	clock := d.when().In(p.location).Format("15:04")
-	label := p.t("Abfahrt", "Departs") + " "
+	clock := p.departureClock(d.when())
 	if d.Cancelled {
-		return label + clock
+		return clock
 	}
 	switch mode {
 	case "clock":
-		return label + clock
+		return clock
 	case "minutes":
-		return label + p.relativeIn(d.when(), now)
+		return p.relativeIn(d.when(), now)
 	default:
 		if d.when().Sub(now) >= time.Hour {
-			return label + clock
+			return clock
 		}
-		return label + p.relativeIn(d.when(), now) + " · " + clock
+		return p.relativeIn(d.when(), now) + " · " + clock
 	}
 }
 
 // fitNextCaption drops the departure label when the caption with it is wider
 // than the cell at the detail role. The time stays without the label.
 func (p *departures) fitNextCaption(caption string, width int, detail float64) string {
-	label := p.t("Abfahrt", "Departs") + " "
-	if !strings.HasPrefix(caption, label) {
+	if render.Measure(caption, detail, false) <= width {
 		return caption
 	}
-	if render.Measure(caption, detail, false) > width {
+	label := p.t("ab ", "from ")
+	if strings.HasPrefix(caption, label) {
 		return strings.TrimPrefix(caption, label)
+	}
+	if marker := " · " + label; strings.Contains(caption, marker) {
+		return strings.Replace(caption, marker, " · ", 1)
 	}
 	return caption
 }

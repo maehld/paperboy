@@ -357,7 +357,7 @@ func TestCancelledUsesPlannedArrival(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slide.found || slide.hero.Note != "Ausfall" || slide.hero.Caption != "Abfahrt 12:40" ||
+	if !slide.found || slide.hero.Note != "Ausfall" || slide.hero.Caption != "ab 12:40" ||
 		slide.hero.Value != "Beispielstadt, Zentralstation" {
 		t.Errorf("cancelled hero = %+v", slide.hero)
 	}
