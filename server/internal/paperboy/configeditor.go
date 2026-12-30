@@ -118,7 +118,7 @@ func secretReference(raw string) (reference string, set bool) {
 
 // manifestForm is the editable part of the manifest. An empty string removes a
 // key, so the runtime default applies. A nil secret keeps the stored value; an
-// empty string still keeps it. Clear names a secret to remove (ADR 0284).
+// empty string still keeps it. Clear names a secret to remove (ADR 0285).
 type manifestForm struct {
 	Language       string        `json:"language"`
 	Timezone       string        `json:"timezone"`

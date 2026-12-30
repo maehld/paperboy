@@ -737,7 +737,7 @@ func removeConfigField(root *yaml.Node, key string) bool {
 
 // applyConfigFields writes the declared fields into the config mapping. A
 // secret keeps the stored value when the submitted value is empty; clear
-// removes it (ADR 0284). Undeclared keys stay untouched.
+// removes it (ADR 0285). Undeclared keys stay untouched.
 func applyConfigFields(root *yaml.Node, want map[string]any, clear map[string]bool, args map[string]plugin.Arg) (plugin.ConfigErrors, bool) {
 	var errs plugin.ConfigErrors
 	changed := false

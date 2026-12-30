@@ -1,4 +1,4 @@
-# 0284: Choose Unset, Env or Plain for a config secret
+# 0285: Choose Unset, Env or Plain for a config secret
 
 - Status: Accepted, implemented
 - Date: 2026-12-30

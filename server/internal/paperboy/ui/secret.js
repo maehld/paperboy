@@ -1,5 +1,5 @@
 // Secret fields switch between Unset, an Env reference and a plain literal
-// value (ADR 0284). Without JavaScript the server reads the same controls.
+// value (ADR 0285). Without JavaScript the server reads the same controls.
 (() => {
   'use strict';
 
