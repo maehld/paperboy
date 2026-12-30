@@ -2,7 +2,6 @@ package paperboy
 
 import (
 	"bytes"
-	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -137,7 +136,7 @@ func TestSyncLogMarksNoticePages(t *testing.T) {
 }
 
 // TestDeviceLogHiddenAtInfo checks that firmware log entries stay silent in
-// the journal at info level and are still stored in the device state.
+// the journal at info level and are still stored in the daily log store.
 func TestDeviceLogHiddenAtInfo(t *testing.T) {
 	logs := captureLog(t)
 	s, now := planServer(t, testPlan)
@@ -149,9 +148,13 @@ func TestDeviceLogHiddenAtInfo(t *testing.T) {
 	if lines := logLines(logs(), "display log"); len(lines) != 0 {
 		t.Fatalf("device log lines must stay silent at info: %q", lines)
 	}
-	st := s.state[s.config().Devices[0].stateKey()]
-	if st == nil || len(st.Log) != 1 {
-		t.Fatalf("the sync must still store the line: %+v", st)
+	key := s.config().Devices[0].stateKey()
+	if rows := s.readDeviceLog(key, deviceLogLimit); len(rows) != 1 {
+		t.Fatalf("the sync must still store the line: %+v", rows)
+	}
+	st := s.state[key]
+	if st == nil || len(st.Log) != 0 {
+		t.Fatalf("the legacy state ring must stay empty: %+v", st)
 	}
 }
 
@@ -193,35 +196,8 @@ func TestDeviceLogFromSync(t *testing.T) {
 	}
 }
 
-// TestDeviceLogKeepsTheNewest checks the bound of the stored log and that a
-// repeated delivery does not grow it (ADR 0171).
-func TestDeviceLogKeepsTheNewest(t *testing.T) {
-	st := &deviceState{}
-	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	for i := 0; i < deviceLogLimit+5; i++ {
-		st.addDeviceLog([]deviceLogEntry{{ID: i + 1, Time: int64(i + 1), Level: "info",
-			Message: fmt.Sprintf("line %d", i)}}, now)
-	}
-	if len(st.Log) != deviceLogLimit {
-		t.Fatalf("the log must hold %d lines, got %d", deviceLogLimit, len(st.Log))
-	}
-	if st.Log[0].Message != "line 5" || st.Log[len(st.Log)-1].Message != "line 104" {
-		t.Fatalf("the log must hold the newest lines: %q ... %q", st.Log[0].Message, st.Log[len(st.Log)-1].Message)
-	}
-	// A retried sync sends the same entry again.
-	st.addDeviceLog([]deviceLogEntry{{ID: 105, Time: 105, Level: "info", Message: "line 104"}}, now)
-	if len(st.Log) != deviceLogLimit {
-		t.Fatalf("a repeated delivery must not add a line: %d", len(st.Log))
-	}
-	// An entry without ID and time cannot be told apart, like in the journal.
-	st.addDeviceLog([]deviceLogEntry{{Level: "warn", Message: "anonymous"}}, now)
-	if len(st.Log) != deviceLogLimit || st.Log[len(st.Log)-1].Message != "anonymous" {
-		t.Fatalf("an anonymous entry must be appended: %d %q", len(st.Log), st.Log[len(st.Log)-1].Message)
-	}
-}
-
-// TestDeviceLogStoredFromSync checks that the lines of a sync reach the state
-// that the device editor renders (ADR 0171).
+// TestDeviceLogStoredFromSync checks that the lines of a sync reach the daily
+// log store that the device editor renders (ADR 0288).
 func TestDeviceLogStoredFromSync(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	dev := planDevice(t, s)
@@ -230,17 +206,23 @@ func TestDeviceLogStoredFromSync(t *testing.T) {
 		{Time: now.Unix(), ID: 8, Level: "warn", Message: "image download failed", Source: "firmware"},
 	}
 	displayPage(t, s, dev)
-	st := s.state[s.config().Devices[0].stateKey()]
-	if st == nil || len(st.Log) != 2 {
-		t.Fatalf("the sync must store both lines: %+v", st)
+	key := s.config().Devices[0].stateKey()
+	rows := s.readDeviceLog(key, 0)
+	if len(rows) != 2 {
+		t.Fatalf("the sync must store both lines: %+v", rows)
 	}
-	if st.Log[0].ID != 7 || st.Log[0].Level != "info" || st.Log[1].Message != "image download failed" {
-		t.Fatalf("stored lines: %+v", st.Log)
+	if rows[0].ID != 7 || rows[0].Level != "info" || rows[1].Message != "image download failed" ||
+		!rows[0].At.Equal(*now) || rows[0].Source != "firmware" || rows[0].Time != now.Unix() {
+		t.Fatalf("stored rows: %+v", rows)
+	}
+	st := s.state[key]
+	if st == nil || len(st.Log) != 0 {
+		t.Fatalf("the legacy state ring must stay empty: %+v", st)
 	}
 	// The same sync repeated after a lost answer stores nothing twice.
 	displayPage(t, s, dev)
-	if len(st.Log) != 2 {
-		t.Fatalf("a repeated sync must not duplicate the lines: %+v", st.Log)
+	if rows := s.readDeviceLog(key, 0); len(rows) != 2 {
+		t.Fatalf("a repeated sync must not duplicate the lines: %+v", rows)
 	}
 }
 

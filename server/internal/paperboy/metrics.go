@@ -47,8 +47,17 @@ type metricStore struct {
 }
 
 func newMetricStore(stateDir string) *metricStore {
+	return newDailyStore(filepath.Join(stateDir, stateMetricsDirName))
+}
+
+// newDeviceLogStore opens the device log store under state/logs (ADR 0288).
+func newDeviceLogStore(stateDir string) *metricStore {
+	return newDailyStore(filepath.Join(stateDir, stateLogsDirName))
+}
+
+func newDailyStore(root string) *metricStore {
 	return &metricStore{
-		root:    filepath.Join(stateDir, stateMetricsDirName),
+		root:    root,
 		streams: map[string]*sync.Mutex{},
 		logged:  map[string]bool{},
 	}
@@ -85,7 +94,15 @@ func (m *metricStore) append(relDir string, retentionDays int, at time.Time, val
 	if err != nil {
 		return err
 	}
-	line = append(line, '\n')
+	return m.appendLines(relDir, retentionDays, at, [][]byte{append(line, '\n')})
+}
+
+// appendLines writes complete JSON lines to the UTC day file of relDir in one
+// append handle. Each line already ends with a newline.
+func (m *metricStore) appendLines(relDir string, retentionDays int, at time.Time, lines [][]byte) error {
+	if len(lines) == 0 {
+		return nil
+	}
 	lock := m.streamLock(relDir)
 	lock.Lock()
 	defer lock.Unlock()
@@ -115,7 +132,12 @@ func (m *metricStore) append(relDir string, retentionDays int, at time.Time, val
 			return err
 		}
 	}
-	_, writeErr := f.Write(line)
+	var writeErr error
+	for _, line := range lines {
+		if _, writeErr = f.Write(line); writeErr != nil {
+			break
+		}
+	}
 	closeErr := f.Close()
 	if writeErr != nil {
 		return writeErr
@@ -322,6 +344,23 @@ func (s *Server) readWakeEvents(key string) []wakeEvent {
 // rows, replaces the device directory and leaves the state file untouched.
 // The caller clears and saves the state after this succeeds.
 func (m *metricStore) seedWakeEvents(key string, events []wakeEvent) error {
+	files := map[string][]byte{}
+	for _, event := range events {
+		event.At = event.At.UTC()
+		day := event.At.Format(metricDayLayout)
+		line, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		files[day] = append(files[day], append(line, '\n')...)
+	}
+	return m.replaceDeviceFiles(key, metricWakeStream, files)
+}
+
+// replaceDeviceFiles builds a temporary device directory with the given day
+// files under stream (empty for the device log root), then replaces the
+// device directory atomically. A partial earlier seed is replaced.
+func (m *metricStore) replaceDeviceFiles(key, stream string, files map[string][]byte) error {
 	parent := filepath.Join(m.root, metricDeviceDir)
 	if err := os.MkdirAll(parent, metricDirMode); err != nil {
 		return err
@@ -336,23 +375,20 @@ func (m *metricStore) seedWakeEvents(key string, events []wakeEvent) error {
 			_ = os.RemoveAll(tmp)
 		}
 	}()
-	streamDir := filepath.Join(tmp, metricWakeStream)
-	if err := os.MkdirAll(streamDir, metricDirMode); err != nil {
-		return err
+	dir := tmp
+	if stream != "" {
+		dir = filepath.Join(tmp, stream)
+		if err := os.MkdirAll(dir, metricDirMode); err != nil {
+			return err
+		}
 	}
-	byDay := map[string][]wakeEvent{}
-	for _, event := range events {
-		event.At = event.At.UTC()
-		day := event.At.Format(metricDayLayout)
-		byDay[day] = append(byDay[day], event)
-	}
-	days := make([]string, 0, len(byDay))
-	for day := range byDay {
+	days := make([]string, 0, len(files))
+	for day := range files {
 		days = append(days, day)
 	}
 	sort.Strings(days)
 	for _, day := range days {
-		path := filepath.Join(streamDir, day+metricFileSuffix)
+		path := filepath.Join(dir, day+metricFileSuffix)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, metricFileMode)
 		if err != nil {
 			return err
@@ -363,16 +399,9 @@ func (m *metricStore) seedWakeEvents(key string, events []wakeEvent) error {
 				return err
 			}
 		}
-		for _, event := range byDay[day] {
-			line, err := json.Marshal(event)
-			if err != nil {
-				f.Close()
-				return err
-			}
-			if _, err := f.Write(append(line, '\n')); err != nil {
-				f.Close()
-				return err
-			}
+		if _, err := f.Write(files[day]); err != nil {
+			f.Close()
+			return err
 		}
 		if err := f.Close(); err != nil {
 			return err
