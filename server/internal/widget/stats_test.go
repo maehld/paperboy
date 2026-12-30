@@ -61,6 +61,30 @@ func TestStatsReportsRequestsAndCache(t *testing.T) {
 	}
 }
 
+// TestCacheStatsMatchesStats checks the cache-only snapshot of the Cache page
+// (issue #1002): it counts the same entries, hits and ages as Stats.
+func TestCacheStatsMatchesStats(t *testing.T) {
+	f := newFake(t)
+	h := newHost(t, f.spec("ok"))
+	ctx := context.Background()
+	if res := h.Fetch(ctx, batch(w("fake", "a", 10, 10))); len(res) != 1 || res[0].Err != nil {
+		t.Fatalf("first fetch: %+v", res)
+	}
+	if res := h.Fetch(ctx, batch(w("fake", "a", 10, 10))); len(res) != 1 || res[0].Err != nil {
+		t.Fatalf("cached fetch: %+v", res)
+	}
+	now := time.Now()
+	_, full := h.Stats(now)
+	only := h.CacheStats(now)
+	if only.Entries != full.Entries || only.Bytes != full.Bytes || only.Images != full.Images ||
+		only.Hits != full.Hits || only.Misses != full.Misses || len(only.Ages) != len(full.Ages) {
+		t.Fatalf("cache only = %+v, stats = %+v", only, full)
+	}
+	if only.Entries != 1 {
+		t.Fatalf("entries = %d", only.Entries)
+	}
+}
+
 // TestStatsCountsFailures checks that a plugin which cannot be started shows
 // its error and that the host reports the plugin as failing.
 func TestStatsCountsFailures(t *testing.T) {

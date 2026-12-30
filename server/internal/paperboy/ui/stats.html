@@ -3,34 +3,9 @@
 <head>
 {{template "head" .}}
 <meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
-<title>Paperboy · Stats</title>
+<title>Server · Stats · Paperboy</title>
 <script src="/ui/htmx.js" defer></script>
-<style>
-.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
-.card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
-.card h2 .muted { font-weight: 400; }
-dl { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-content: start; gap: .15rem .7rem; margin: 0; font-size: .9rem; }
-dt { color: var(--pb-ink-muted); }
-dd { margin: 0; min-width: 0; word-break: break-word; font-variant-numeric: tabular-nums; }
-table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-th, td { text-align: left; padding: .3rem .8rem .3rem 0; border-top: 1px solid var(--pb-surface-hover); vertical-align: baseline; white-space: nowrap; }
-tr:first-child th { border-top: 0; }
-th { font-weight: 600; color: var(--pb-ink-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-td.name { font-weight: 600; }
-td.program { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; white-space: normal; word-break: break-all; }
-tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: .82rem; white-space: normal; word-break: break-word; }
-.empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
-.hint { margin: .6rem 0 0; font-size: .8rem; color: var(--pb-ink-muted); }
-.obs { border-top: 1px solid var(--pb-surface-hover); padding-top: .55rem; margin-top: .55rem; }
-.obs:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
-.obs h3 { font-size: .9rem; margin: 0 0 .35rem; display: flex; gap: .5rem; align-items: baseline; }
-.obs h3 .muted { font-weight: 400; font-size: .8rem; }
-.obs ul { margin: 0; padding: 0; list-style: none; }
-.obs li { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: normal; word-break: break-all; }
-.obs .label { margin: .45rem 0 .15rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); }
-.obs pre { margin: 0; padding: .45rem .5rem; background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; font: .76rem/1.35 ui-monospace, Consolas, monospace; max-height: 10rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-</style>
+{{template "stats-style"}}
 </head>
 <body>
 {{template "chrome" .}}
@@ -41,11 +16,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
      hx-select="#live > *"
      hx-swap="innerMorph"
      hx-trigger="every 10s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
-
-<section class="card">
-  <h2>Wake timeline</h2>
-  <p>When every display woke, what woke it and how long it slept before. <a href="/ui/system/stats/wake">Open the last 24 hours</a></p>
-</section>
 
 <section class="card">
   <h2>Paperboy <span class="muted">{{.Platform}}</span></h2>
@@ -64,80 +34,6 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
     </select>
     <button type="submit">Apply</button>
   </form>
-</section>
-
-<section class="card">
-  <h2>Plugins <span class="muted">{{len .Plugins}}</span></h2>
-  {{if .Plugins}}
-  <div class="scroll">
-  <table>
-    <tr>
-      <th>Plugin</th><th>State</th><th>Program</th><th class="num">PID</th>
-      <th class="num">Memory</th><th class="num">CPU</th><th class="num">Requests</th>
-      <th class="num">Answer</th><th class="num">Wait</th><th class="num">Cache</th>
-    </tr>
-    {{range .Plugins}}
-    <tr>
-      <td class="name">{{if .Builtin}}{{.Name}}{{else}}<a href="/ui/system/stats/plugins/{{.Name}}">{{.Name}}</a>{{end}}</td>
-      <td>{{.State}}</td>
-      <td class="program">{{.Program}}</td>
-      <td class="num">{{if .PID}}{{.PID}}{{else}}<span class="muted">–</span>{{end}}</td>
-      <td class="num">{{.Memory}}</td>
-      <td class="num">{{.CPU}}</td>
-      <td class="num">{{.Requests}}</td>
-      <td class="num">{{.Answer}}</td>
-      <td class="num">{{.Wait}}</td>
-      <td class="num">{{.Cache}}</td>
-    </tr>
-    {{if .LastError}}<tr class="error"><td></td><td colspan="9">{{.LastError}}</td></tr>{{end}}
-    {{end}}
-  </table>
-  </div>
-  {{else}}
-  <p class="empty">No plugins configured.</p>
-  {{end}}
-</section>
-
-<section class="card">
-  <h2>What the plugins open <span class="muted">{{len .Observed}}</span></h2>
-  {{if .Observed}}
-  {{range .Observed}}
-  <div class="obs">
-    <h3>{{.Name}} <span class="muted">{{.State}}</span></h3>
-    <dl>
-      <dt>Disk</dt><dd>{{.Disk}}</dd>
-      <dt>Last exit</dt><dd>{{.LastExit}}</dd>
-      {{if .Files}}<dt>Open files</dt><dd><ul>{{range .Files}}<li>{{.}}</li>{{end}}{{if .FilesMore}}<li class="muted">+ {{.FilesMore}} more</li>{{end}}</ul></dd>{{end}}
-      {{if .Conns}}<dt>Connections</dt><dd><ul>{{range .Conns}}<li>{{.}}</li>{{end}}{{if .ConnsMore}}<li class="muted">+ {{.ConnsMore}} more</li>{{end}}</ul></dd>{{end}}
-    </dl>
-    {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
-    {{if .Stderr}}<p class="label">stderr</p><pre>{{range .Stderr}}{{.}}
-{{end}}</pre>{{end}}
-  </div>
-  {{end}}
-  {{else}}
-  <p class="empty">No plugin is configured.</p>
-  {{end}}
-</section>
-
-<section class="card">
-  <h2>Widget cache</h2>
-  <dl>
-    {{range .Cache}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}
-  </dl>
-  <div class="scroll">
-  <table style="margin-top:.7rem">
-    <tr><th>Age</th><th class="num">Entries</th><th class="num">Images</th><th class="num">Bytes</th></tr>
-    {{range .Ages}}<tr><td>{{.Range}}</td><td class="num">{{.Entries}}</td><td class="num">{{.Images}}</td><td class="num">{{.Bytes}}</td></tr>{{end}}
-  </table>
-  </div>
-</section>
-
-<section class="card">
-  <h2>Paperboy caches</h2>
-  <dl>
-    {{range .PageCache}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}
-  </dl>
 </section>
 
 <section class="card">

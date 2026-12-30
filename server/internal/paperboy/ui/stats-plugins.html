@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
+<title>Plugins · Stats · Paperboy</title>
+<script src="/ui/htmx.js" defer></script>
+{{template "stats-style"}}
+</head>
+<body>
+{{template "chrome" .}}
+{{/* The page polls itself every ten seconds and morphs only the region below,
+     so the tables keep their scroll position and nothing flashes (ADR 0106). */}}
+<div id="live"
+     hx-get="/ui/system/stats/plugins"
+     hx-select="#live > *"
+     hx-swap="innerMorph"
+     hx-trigger="every 10s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
+
+<section class="card">
+  <h2>Plugins <span class="muted">{{len .Plugins}}</span></h2>
+  {{if .Plugins}}
+  <div class="scroll">
+  <table>
+    <tr>
+      <th>Plugin</th><th>State</th><th>Program</th><th class="num">PID</th>
+      <th class="num">Memory</th><th class="num">CPU</th><th class="num">Requests</th>
+      <th class="num">Answer</th><th class="num">Wait</th><th class="num">Cache</th>
+    </tr>
+    {{range .Plugins}}
+    <tr>
+      <td class="name">{{if .Builtin}}{{.Name}}{{else}}<a href="/ui/system/stats/plugins/{{.Name}}">{{.Name}}</a>{{end}}</td>
+      <td>{{.State}}</td>
+      <td class="program">{{.Program}}</td>
+      <td class="num">{{if .PID}}{{.PID}}{{else}}<span class="muted">–</span>{{end}}</td>
+      <td class="num">{{.Memory}}</td>
+      <td class="num">{{.CPU}}</td>
+      <td class="num">{{.Requests}}</td>
+      <td class="num">{{.Answer}}</td>
+      <td class="num">{{.Wait}}</td>
+      <td class="num">{{.Cache}}</td>
+    </tr>
+    {{if .LastError}}<tr class="error"><td></td><td colspan="9">{{.LastError}}</td></tr>{{end}}
+    {{end}}
+  </table>
+  </div>
+  {{else}}
+  <p class="empty">No plugins configured.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>What the plugins open <span class="muted">{{len .Observed}}</span></h2>
+  {{if .Observed}}
+  {{range .Observed}}
+  <div class="obs">
+    <h3>{{.Name}} <span class="muted">{{.State}}</span></h3>
+    <dl>
+      <dt>Disk</dt><dd>{{.Disk}}</dd>
+      <dt>Last exit</dt><dd>{{.LastExit}}</dd>
+      {{if .Files}}<dt>Open files</dt><dd><ul>{{range .Files}}<li>{{.}}</li>{{end}}{{if .FilesMore}}<li class="muted">+ {{.FilesMore}} more</li>{{end}}</ul></dd>{{end}}
+      {{if .Conns}}<dt>Connections</dt><dd><ul>{{range .Conns}}<li>{{.}}</li>{{end}}{{if .ConnsMore}}<li class="muted">+ {{.ConnsMore}} more</li>{{end}}</ul></dd>{{end}}
+    </dl>
+    {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
+    {{if .Stderr}}<p class="label">stderr</p><pre>{{range .Stderr}}{{.}}
+{{end}}</pre>{{end}}
+  </div>
+  {{end}}
+  {{else}}
+  <p class="empty">No plugin is configured.</p>
+  {{end}}
+</section>
+</div>
+{{template "chrome-end"}}</body>
+</html>

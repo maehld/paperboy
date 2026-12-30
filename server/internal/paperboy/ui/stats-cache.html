@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta name="htmx-config" content='{"morphIgnore":["data-htmx-powered","open"]}'>
+<title>Cache · Stats · Paperboy</title>
+<script src="/ui/htmx.js" defer></script>
+{{template "stats-style"}}
+</head>
+<body>
+{{template "chrome" .}}
+{{/* The page polls itself every ten seconds and morphs only the region below,
+     so the tables keep their scroll position and nothing flashes (ADR 0106). */}}
+<div id="live"
+     hx-get="/ui/system/stats/cache"
+     hx-select="#live > *"
+     hx-swap="innerMorph"
+     hx-trigger="every 10s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
+
+<section class="card">
+  <h2>Widget cache</h2>
+  <dl>
+    {{range .Cache}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}
+  </dl>
+  <div class="scroll">
+  <table style="margin-top:.7rem">
+    <tr><th>Age</th><th class="num">Entries</th><th class="num">Images</th><th class="num">Bytes</th></tr>
+    {{range .Ages}}<tr><td>{{.Range}}</td><td class="num">{{.Entries}}</td><td class="num">{{.Images}}</td><td class="num">{{.Bytes}}</td></tr>{{end}}
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Paperboy caches</h2>
+  <dl>
+    {{range .PageCache}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}
+  </dl>
+</section>
+</div>
+{{template "chrome-end"}}</body>
+</html>

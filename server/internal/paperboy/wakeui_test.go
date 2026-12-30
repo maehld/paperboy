@@ -176,16 +176,17 @@ func TestWakeTimelinePageRenders(t *testing.T) {
 	st.WakeEvents = wakeTestEvents(*now)
 
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/system/stats/wake", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/system/stats/devices", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("page: %d %s", rec.Code, rec.Body)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		`id="wake-chart"`, "Wake timeline", "Last 24 hours",
+		`id="wake-chart"`, "Last 24 hours",
 		"What woke the display", "Latest notable wakes",
 		`href="#w-button"`, `href="#w-expose"`, "test", "small",
 		"Slept", "Median sleep",
+		`action="/ui/system/stats/devices"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page misses %q", want)
@@ -198,7 +199,7 @@ func TestWakeTimelinePageEmpty(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	planDevice(t, s)
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/system/stats/wake", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/system/stats/devices", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("page: %d", rec.Code)
 	}

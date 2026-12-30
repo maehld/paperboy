@@ -123,8 +123,8 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 ### Rail and title bar
 
-- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).
-- Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere.
+- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugin binaries, Firmware, Maintenance and About, and *Stats* holds Server, Cache, Plugins and Devices. The Stats entries carry their own icons: rack, database, gauge and pulse. They do not reuse the plug and display icons of Configuration, so the operator tells them apart at a glance.
+- Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere. An entry marks its page by key, so the two Plugins entries and the two Devices entries never light up together.
 - The Everything else cards on the overview carry the same type icons ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.
 - The title line carries the breadcrumb, the object and the page actions ([ADR 0156](../adr/0156-a-title-line-for-the-operator-shell.md)).

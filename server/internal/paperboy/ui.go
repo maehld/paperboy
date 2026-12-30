@@ -169,8 +169,15 @@ func navFor(section string) []navItem {
 		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
 		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
 		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
-		{Key: "Stats", Label: "Stats", URL: "/ui/system/stats", Icon: "stats"},
 		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
+		// Stats is a group of four pages since issue #1002. The keys carry the
+		// group name, so Plugins and Devices do not mark the Configuration
+		// entries of the same name (ADR 0152).
+		{Key: "Stats", Label: "Stats", Head: true},
+		{Key: "Stats server", Label: "Server", URL: "/ui/system/stats", Icon: "server"},
+		{Key: "Stats cache", Label: "Cache", URL: "/ui/system/stats/cache", Icon: "cache"},
+		{Key: "Stats plugins", Label: "Plugins", URL: "/ui/system/stats/plugins", Icon: "runtime"},
+		{Key: "Stats devices", Label: "Devices", URL: "/ui/system/stats/devices", Icon: "wake"},
 	}
 	for i := range items {
 		items[i].Active = items[i].Key == section

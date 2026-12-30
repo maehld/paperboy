@@ -45,7 +45,7 @@ func TestPluginRuntimeShowsStateAndBlobs(t *testing.T) {
 		}
 	}
 
-	stats := htmlRequest(t, s, "/ui/system/stats").Body.String()
+	stats := htmlRequest(t, s, "/ui/system/stats/plugins").Body.String()
 	if !strings.Contains(stats, `href="/ui/system/stats/plugins/weather"`) {
 		t.Fatal("the stats table does not link the runtime view")
 	}
