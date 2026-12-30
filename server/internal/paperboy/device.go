@@ -144,6 +144,11 @@ type syncRequest struct {
 	// both, so Paperboy sends the full overlay.
 	Partial bool `json:"partial"`
 	Buffer  bool `json:"buffer"`
+	// AwakeMS is how long the display was awake in the phase that ended with
+	// the last sleep, measured by the own firmware (issue #995). ESPHome and
+	// older firmware omit it. Paperboy discards an implausible value instead of
+	// failing the sync, so a clock fault cannot cost the display its page.
+	AwakeMS int64 `json:"awake_ms"`
 }
 
 // syncReading is one measured value of this wake. The name is the key of the

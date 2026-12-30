@@ -73,12 +73,17 @@ struct PbRtcState {
   uint8_t setup_slow;
 
   uint8_t sync_failures;
+
+  // last_awake_ms is the time from boot to the deep sleep of the phase that
+  // just ended. The next sync sends it as awake_ms, so Paperboy can show how
+  // long the display was awake (issue #995).
+  uint32_t last_awake_ms;
 };
 
 // The pending OTA version lives in NVS, not RTC memory: a bootloader rollback
-// resets the RTC block. "IDF6" bumps the RTC layout for the failed-sync
-// backoff counter.
-constexpr uint32_t PB_RTC_MAGIC = 0x49444636;  // "IDF6"
+// resets the RTC block. "IDF7" bumps the RTC layout for the awake time
+// (issue #995).
+constexpr uint32_t PB_RTC_MAGIC = 0x49444637;  // "IDF7"
 
 RTC_NOINIT_ATTR static PbRtcState pb_rtc;
 RTC_NOINIT_ATTR static uint32_t pb_rtc_magic;
@@ -488,6 +493,12 @@ void pb_time_part(const char *step, uint32_t start_ms) {
   pb_log("info", msg);
 }
 
+void pb_note_awake_end() {
+  PbLock lock;
+  pb_rtc.last_awake_ms = pb_millis();
+  ESP_LOGI(TAG, "awake %lu ms", static_cast<unsigned long>(pb_rtc.last_awake_ms));
+}
+
 std::vector<PbLogEntry> pb_log_entries() {
   PbLock lock;
   std::vector<PbLogEntry> out;
@@ -686,6 +697,12 @@ std::string pb_sync_body(const std::string &firmware, const std::string &hardwar
                   ",\"family\":" + pb_json_string(PB_FIRMWARE_FAMILY) + ",\"reason\":" + pb_json_string(reason) +
                   ",\"shown\":" + pb_json_string(pb_rtc.shown_hash) +
                   ",\"session\":" + std::to_string(pb_rtc.session);
+  // The wake that follows a deep sleep reports how long the previous phase
+  // was awake (issue #995). Paperboy writes it to the wake that started that
+  // phase, so a resync does not split it.
+  if (pb_rtc.last_awake_ms > 0) {
+    b += ",\"awake_ms\":" + std::to_string(pb_rtc.last_awake_ms);
+  }
 
   b += ",\"events\":[";
   std::string swipes;

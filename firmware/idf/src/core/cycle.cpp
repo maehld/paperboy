@@ -1152,6 +1152,7 @@ WaitOutcome sleep_device(uint32_t seconds, bool wait_idle = true) {
     touch_set_enabled(false);
     captive_stop();
     display_sleep();
+    pb_note_awake_end();
     board_enter_deep_sleep(seconds);
   }
 }
@@ -1613,6 +1614,7 @@ void app_run() {
     pb_clear_wake();
     const uint32_t sleep_s = std::max<uint32_t>(pb_sleep_seconds(), 60U);
     display_sleep();
+    pb_note_awake_end();
     board_enter_deep_sleep(sleep_s);
   }
 

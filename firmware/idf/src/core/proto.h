@@ -112,6 +112,9 @@ void pb_log(const std::string &level, const std::string &message);
 void pb_note_for_next_wake(const std::string &message);
 void pb_time(const char *step);
 void pb_time_part(const char *step, uint32_t start_ms);
+// pb_note_awake_end records the awake time of the phase that ends with the
+// next deep sleep. The next sync sends it as awake_ms (issue #995).
+void pb_note_awake_end();
 std::vector<PbLogEntry> pb_log_entries();  // newest first
 
 // Input events.
