@@ -176,8 +176,8 @@ func (s *Server) readBatteryCharges(key string) []batteryChargeRow {
 	return rows
 }
 
-// readBatteryDays returns the completed daily rows plus the current local day
-// computed from the hourly rows.
+// readBatteryDays returns the stored daily rows plus any day covered by the
+// hourly rows that has no stored row yet, including the current local day.
 func (s *Server) readBatteryDays(key string, loc *time.Location, now time.Time) []batteryDay {
 	if loc == nil {
 		loc = time.UTC
