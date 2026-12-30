@@ -100,6 +100,11 @@ func (m *metricStore) append(relDir string, retentionDays int, at time.Time, val
 	if statErr != nil && !newFile {
 		return statErr
 	}
+	if !newFile {
+		if err := repairMetricTail(path); err != nil {
+			return err
+		}
+	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, metricFileMode)
 	if err != nil {
 		return err
@@ -109,10 +114,6 @@ func (m *metricStore) append(relDir string, retentionDays int, at time.Time, val
 			f.Close()
 			return err
 		}
-	}
-	if err := repairMetricTail(f); err != nil {
-		f.Close()
-		return err
 	}
 	_, writeErr := f.Write(line)
 	closeErr := f.Close()
@@ -129,8 +130,14 @@ func (m *metricStore) append(relDir string, retentionDays int, at time.Time, val
 }
 
 // repairMetricTail drops an incomplete trailing line of a crashed write, so
-// the next append starts on a clean line.
-func repairMetricTail(f *os.File) error {
+// the next append starts on a clean line. It opens the file without O_APPEND,
+// because Windows does not allow SetEndOfFile on an append-only handle.
+func repairMetricTail(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR, metricFileMode)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
 		return err
