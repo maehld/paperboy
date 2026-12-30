@@ -56,7 +56,8 @@ not fit a device with its own web UI.
 
 ## Consequences
 
-- Own firmware 0.6.0 reports `esp32-lcd2004`. The release bundle carries the
+- The own firmware reports `esp32-lcd2004`. The version stays 0.5.15, because
+  the own LCD2004 image was never installed. The release bundle carries the
   legacy `lcd2004-esphome-v<version>.bin` and `esp32-lcd2004-idf-v<version>.bin`.
 - The first USB factory flash of an ESPHome LCD2004 changes its hardware name
   from `lcd2004` to `esp32-lcd2004`. It needs a new pairing as before.
