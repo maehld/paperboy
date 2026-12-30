@@ -8,14 +8,26 @@ import "time"
 // listen window or for the first event. AwakeMS is the awake time the firmware
 // measured for the phase that started with this event; older firmware sends none.
 type wakeEvent struct {
-	At      time.Time `json:"at"`
-	Reason  string    `json:"reason,omitempty"`
-	SleepMS int64     `json:"sleep_ms,omitempty"`
-	AwakeMS int64     `json:"awake_ms,omitempty"`
-	Page    string    `json:"page,omitempty"`
-	Kind    string    `json:"kind,omitempty"` // page, notice, battery or expose
-	Redraw  bool      `json:"redraw,omitempty"`
+	At          time.Time `json:"at"`
+	Reason      string    `json:"reason,omitempty"`
+	SleepMS     int64     `json:"sleep_ms,omitempty"`
+	AwakeMS     int64     `json:"awake_ms,omitempty"`
+	Page        string    `json:"page,omitempty"`
+	Kind        string    `json:"kind,omitempty"` // page, notice, battery or expose
+	Redraw      bool      `json:"redraw,omitempty"`
+	RefreshS    int       `json:"refresh_s,omitempty"`    // refresh_s sent in this sync
+	TimerSource string    `json:"timer_source,omitempty"` // floor, ceiling, plan_edge, plugin_hint or notice
 }
+
+// Timer sources of a sync answer. The refresh value is the smallest of the
+// plan ceiling, a plan edge and a plugin hint, but never below the floor.
+const (
+	timerSourceFloor   = "floor"
+	timerSourceCeiling = "ceiling"
+	timerSourceEdge    = "plan_edge"
+	timerSourceHint    = "plugin_hint"
+	timerSourceNotice  = "notice"
+)
 
 const (
 	// wakeEventLimit bounds the ring per device (issue #995). 600 events hold

@@ -178,7 +178,8 @@ A plugin's `next_change` hint also caps the sleep ([ADR 0265](../adr/0265-plugin
 - the last battery reading, the last charging episode and the hourly battery samples of the last 30 days
 - the daily battery averages of the last year
 - the daily wake counters of the last 30 days and the monthly counters of the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md))
-- the wake event ring: the newest 600 syncs with their time, reason, sleep, awake time, served page and redraw ([ADR 0282](../adr/0282-a-bounded-wake-event-ring.md))
+- the wake event ring: the newest 600 syncs with time, reason, sleep, awake time, served page and redraw ([ADR 0282](../adr/0282-a-bounded-wake-event-ring.md))
+- the timer of each ring event: the sent `refresh_s` and its source ([ADR 0287](../adr/0287-a-zoomable-wake-timeline.md))
 - the last value of every reading, with the time it was taken
 - a manual alert that waits for the next sync, with its expiry ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md))
 - a queued page that waits for the next sync, with its expiry ([ADR 0214](../adr/0214-a-queued-page-waits-for-the-next-sync.md))

@@ -631,6 +631,7 @@ type planChoice struct {
 	err         error         // reason for the notice, shown as the device's last error
 	refresh     time.Duration // sleep time to report, after the plan boundary and timeout caps
 	interval    time.Duration // the regular interval before those caps, for the alignment (ADR 0129)
+	timerSource string        // floor, ceiling or edge before render adds a hint or notice
 	message     string        // status bar message, e.g. the low battery warning
 	messageKind string
 	alert       bool // let the device alert with this answer (ADR 0131)
@@ -946,7 +947,11 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 	if interval == 0 {
 		interval = d.refresh()
 	}
-	interval = max(interval, floor)
+	timerSource := timerSourceCeiling
+	if interval < floor {
+		interval = floor
+		timerSource = timerSourceFloor
+	}
 	refresh := interval
 	// Wake up at the next edge instead of sleeping through it. A visibility
 	// edge only counts when the page the device shows leaves the rotation
@@ -962,10 +967,18 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		}
 	}
 	if until := p.UntilNextChange(now, st.PageName, first); until > 0 && until < refresh {
-		refresh = max(floor, until)
+		capped := max(floor, until)
+		if capped < refresh {
+			refresh = capped
+			if capped <= floor {
+				timerSource = timerSourceFloor
+			} else {
+				timerSource = timerSourceEdge
+			}
+		}
 	}
 	c := planChoice{page: servedIndex, pages: len(pages), name: served, refresh: refresh, interval: interval,
-		alert: alert}
+		timerSource: timerSource, alert: alert}
 	if st.BatteryLevel == batteryWarn {
 		rest := ""
 		if e := estimateBattery(*st); e.Runtime > 0 {

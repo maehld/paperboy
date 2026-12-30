@@ -454,16 +454,23 @@ func seedState(instance, base string) error {
 func wakeEvents(now time.Time, interval time.Duration, page string, text bool) []map[string]any {
 	var out []map[string]any
 	start := now.Add(-24 * time.Hour)
+	total := int((24*time.Hour + interval - 1) / interval)
+	refresh := int(interval / time.Second)
 	for i, at := 0, start; at.Before(now); i, at = i+1, at.Add(interval) {
 		reason, awake := "timer", 8000
-		switch i {
-		case 3, 4, 5:
-			reason, awake = "button", 10000
-		case 20:
+		timerSource := "ceiling"
+		switch {
+		case i == total-3:
+			reason, awake, timerSource = "button", 10000, "plugin_hint"
+		case i == total-2:
 			reason, awake = "motion", 9000
-		case 60:
+		case i == 3 || i == 4 || i == 5:
+			reason, awake = "button", 10000
+		case i == 20:
+			reason, awake = "motion", 9000
+		case i == 60:
 			reason, awake = "expose", 12000
-		case 100:
+		case i == 100:
 			reason, awake = "powercycle", 20000
 		}
 		sleep := int64(interval / time.Millisecond)
@@ -473,6 +480,7 @@ func wakeEvents(now time.Time, interval time.Duration, page string, text bool) [
 		out = append(out, map[string]any{
 			"at": at, "reason": reason, "sleep_ms": sleep, "awake_ms": awake,
 			"page": page, "kind": "page", "redraw": !text && i%2 == 0,
+			"refresh_s": refresh, "timer_source": timerSource,
 		})
 	}
 	return out

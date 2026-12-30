@@ -51,6 +51,7 @@ type syncSession struct {
 
 	served               servedPage
 	refresh              time.Duration
+	timerSource          string
 	shownKind, shownPage string
 	errText              string
 	textPart             *syncText
@@ -464,8 +465,10 @@ func (x *syncSession) persist() {
 // template never blocks another device.
 func (x *syncSession) render() {
 	s, cfg, d, now := x.s, x.cfg, x.d, x.now
+	timerSource := timerSourceCeiling
 	switch {
 	case x.critical:
+		// The battery warning uses the device refresh as its ceiling.
 		if p := cfg.Profiles[d.Profile]; p.text() {
 			title, text := cfg.texts().criticalBattery()
 			x.served = s.hint(cfg, d.Profile, title, text)
@@ -478,20 +481,31 @@ func (x *syncSession) render() {
 		x.served.name = ""
 		x.served.page, x.served.pages = x.choice.page, x.choice.pages
 		x.served.refresh, x.served.interval = x.choice.refresh, x.choice.interval
+		timerSource = x.choice.timerSource
 	case d.Plan != "":
 		purpose := "sync"
 		if x.opt.virtual {
 			purpose = "virtual"
 		}
 		x.served = s.renderPlan(cfg, d, x.choice, now, false, purpose, x.opt.trace)
+		timerSource = x.choice.timerSource
+		if x.served.name == "" {
+			timerSource = timerSourceNotice
+		}
 	default:
 		x.served = s.hint(cfg, d.Profile, x.choice.title, x.choice.text)
+		timerSource = timerSourceNotice
 	}
 	if x.served.interval == 0 {
 		x.served.interval = x.served.refresh
 	}
-	x.served.refresh = max(x.served.refresh, x.floor)
-	x.served.interval = max(x.served.interval, x.floor)
+	if x.served.refresh < x.floor {
+		x.served.refresh = x.floor
+		timerSource = timerSourceFloor
+	}
+	if x.served.interval < x.floor {
+		x.served.interval = x.floor
+	}
 	// A plugin hint wakes the device when the shown page or a trigger
 	// condition value may change. It only shortens the sleep and never goes
 	// below the floor (ADR 0265). Text displays keep polling.
@@ -499,9 +513,15 @@ func (x *syncSession) render() {
 		if until, ok := nextChangeUntil(now, x.opt.valuesHint, x.served.nextChange); ok {
 			if cap := max(x.floor, until); cap < x.served.refresh {
 				x.served.refresh = cap
+				if cap <= x.floor {
+					timerSource = timerSourceFloor
+				} else {
+					timerSource = timerSourceHint
+				}
 			}
 		}
 	}
+	x.timerSource = timerSource
 	x.refresh = x.served.refresh
 	// A timer sync lands on the grid of its interval, so a page that shows a
 	// clock, a departure or a schedule is composed at that time (ADR 0129).
@@ -587,7 +607,8 @@ func (x *syncSession) finish() syncResponse {
 			redraw := !x.textDisplay && x.req.Shown != x.served.hash
 			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
 			event := wakeEvent{At: now, Reason: normalizeWakeReason(x.req.Reason), Page: x.shownPage,
-				Kind: x.shownKind, Redraw: redraw}
+				Kind: x.shownKind, Redraw: redraw,
+				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource}
 			if !x.prevSeen.IsZero() {
 				event.SleepMS = now.Sub(x.prevSeen).Milliseconds()
 			}
