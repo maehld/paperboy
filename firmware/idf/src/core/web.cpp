@@ -20,6 +20,7 @@
 #include "proto.h"
 #include "provision.h"
 #include "sensors.h"
+#include "text_panel_settings.h"
 #include "touch.h"
 #include "touch_wake.h"
 #include "version.h"
@@ -137,6 +138,45 @@ std::string trim_copy(const std::string &s) {
   }
   return s.substr(a, b - a);
 }
+
+#if BOARD_TEXT_DISPLAY
+bool parse_gpio_field(const std::string &text, uint8_t &out) {
+  if (text.empty() || text.size() > 3) {
+    return false;
+  }
+  unsigned value = 0;
+  for (char c : text) {
+    if (c < '0' || c > '9') {
+      return false;
+    }
+    value = value * 10U + static_cast<unsigned>(c - '0');
+    if (value > 255U) {
+      return false;
+    }
+  }
+  out = static_cast<uint8_t>(value);
+  return true;
+}
+
+bool parse_i2c_address_field(const std::string &text, uint8_t &out) {
+  if (text.size() < 3 || text.size() > 4 || text[0] != '0' || (text[1] != 'x' && text[1] != 'X')) {
+    return false;
+  }
+  unsigned value = 0;
+  for (size_t i = 2; i < text.size(); i++) {
+    const int digit = hex_value(text[i]);
+    if (digit < 0) {
+      return false;
+    }
+    value = value * 16U + static_cast<unsigned>(digit);
+  }
+  if (value > 0x7FU) {
+    return false;
+  }
+  out = static_cast<uint8_t>(value);
+  return true;
+}
+#endif
 
 bool get_request_header(httpd_req_t *req, const char *name, std::string &out) {
   out.clear();
@@ -447,6 +487,30 @@ std::string panel_form_html() {
          "</form></section>";
 }
 
+std::string text_panel_form_html() {
+#if BOARD_TEXT_DISPLAY
+  const TextPanelSettings settings = text_panel_settings_load();
+  char address[8];
+  std::snprintf(address, sizeof(address), "0x%02X", static_cast<unsigned>(settings.address));
+  return "<section class=\"card\"><h2>Display settings</h2>"
+         "<form method=\"post\" action=\"/display\">" +
+         csrf_field_html() +
+         "<label class=\"field\"><span class=\"field-label\">I2C SDA GPIO</span>"
+         "<input type=\"number\" name=\"sda\" min=\"0\" max=\"33\" value=\"" +
+         std::to_string(static_cast<unsigned>(settings.sda)) + "\"></label>"
+         "<label class=\"field\"><span class=\"field-label\">I2C SCL GPIO</span>"
+         "<input type=\"number\" name=\"scl\" min=\"0\" max=\"33\" value=\"" +
+         std::to_string(static_cast<unsigned>(settings.scl)) + "\"></label>"
+         "<label class=\"field\"><span class=\"field-label\">I2C address</span>"
+         "<input class=\"mono\" name=\"address\" type=\"text\" maxlength=\"4\" value=\"" +
+         std::string(address) + "\"></label>"
+         "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Apply display settings</button></div>"
+         "</form></section>";
+#else
+  return std::string();
+#endif
+}
+
 std::string wake_form_html() {
   const bool touch = touch_supported();
   const bool motion = board_motion_wake_supported();
@@ -585,6 +649,14 @@ std::string diagnostics_html() {
   row("Trusted OTA keys", trusted_keys.empty() ? "(none)" : trusted_keys);
   row("Hardware", std::string(PAPERBOY_HARDWARE) + " (" + std::to_string(BOARD_WIDTH) + " x " +
                       std::to_string(BOARD_HEIGHT) + (BOARD_TEXT_DISPLAY ? " chars)" : ")"));
+#if BOARD_TEXT_DISPLAY
+  const TextPanelSettings lcd = text_panel_settings_load();
+  char lcd_address[8];
+  std::snprintf(lcd_address, sizeof(lcd_address), "0x%02X", static_cast<unsigned>(lcd.address));
+  row("Display I2C", "SDA GPIO" + std::to_string(static_cast<unsigned>(lcd.sda)) + ", SCL GPIO" +
+                         std::to_string(static_cast<unsigned>(lcd.scl)) + ", address " + lcd_address);
+  row("Display", display_ready() ? "ready" : "not responding");
+#endif
   row("MAC", pb_mac_pretty());
   row("IP", ip);
   row("Wi-Fi SSID", prov.wifi_ssid.empty() ? "(not configured)" : prov.wifi_ssid);
@@ -638,6 +710,7 @@ std::string device_page() {
       "<p class=\"sub\">MAC <code>" + html_escape(pb_mac_pretty()) + "</code></p>");
   html += url_form_html(prov.url);
   html += panel_form_html();
+  html += text_panel_form_html();
   html += wake_form_html();
   html += "<section class=\"card\"><h2>Device Actions</h2>"
           "<form method=\"post\" action=\"/sleep\">" +
@@ -785,6 +858,49 @@ esp_err_t save_panel_handler(httpd_req_t *req) {
   ESP_LOGI(TAG, "device web UI saved display settings invert=%d gray4=%s mono=%s",
            settings.invert_colors ? 1 : 0, gray4_lut.c_str(), mono_lut.c_str());
   return err;
+}
+
+esp_err_t save_text_panel_handler(httpd_req_t *req) {
+  note_http_activity();
+  if (!same_origin_request(req)) {
+    return send_forbidden(req);
+  }
+  std::string body;
+  const BodyResult body_result = read_form_body(req, body);
+  if (body_result != BodyResult::Ok) {
+    return send_body_error(req, body_result);
+  }
+  if (!admin_auth_ok(req)) {
+    return send_unauthorized(req);
+  }
+  if (!csrf_token_ok(req, body)) {
+    return send_forbidden(req);
+  }
+#if BOARD_TEXT_DISPLAY
+  std::string sda_text;
+  std::string scl_text;
+  std::string address_text;
+  TextPanelSettings settings = text_panel_settings_defaults();
+  if (!form_field(body, "sda", sda_text) || !form_field(body, "scl", scl_text) ||
+      !form_field(body, "address", address_text) || !parse_gpio_field(sda_text, settings.sda) ||
+      !parse_gpio_field(scl_text, settings.scl) ||
+      !parse_i2c_address_field(address_text, settings.address) || !text_panel_settings_valid(settings)) {
+    return send_html_page(
+        req, "400 Bad Request", "Invalid display settings", "Invalid display settings",
+        "<p>Use output GPIOs 4, 5, 13, 14 and 16 to 33, two different pins, and a 7-bit I2C address such as 0x27.</p>");
+  }
+  if (!display_save_text_panel_settings(settings)) {
+    return send_save_failure(req, "Could not save display settings to NVS.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/");
+  const esp_err_t err = httpd_resp_send(req, nullptr, 0);
+  ESP_LOGI(TAG, "device web UI saved display I2C settings sda=GPIO%u scl=GPIO%u address=0x%02X",
+           static_cast<unsigned>(settings.sda), static_cast<unsigned>(settings.scl), settings.address);
+  return err;
+#else
+  return send_html_page(req, "404 Not Found", "Not found", "Not found", "<p>Not found</p>");
+#endif
 }
 
 esp_err_t save_wake_handler(httpd_req_t *req) {
@@ -988,6 +1104,7 @@ void web_start() {
   const httpd_uri_t portal_save_uri = {"/save", HTTP_POST, save_wifi_handler, nullptr};
   const httpd_uri_t url_save_uri = {"/url", HTTP_POST, save_url_handler, nullptr};
   const httpd_uri_t panel_save_uri = {"/panel", HTTP_POST, save_panel_handler, nullptr};
+  const httpd_uri_t display_save_uri = {"/display", HTTP_POST, save_text_panel_handler, nullptr};
   const httpd_uri_t wake_save_uri = {"/wake", HTTP_POST, save_wake_handler, nullptr};
   const httpd_uri_t sleep_uri = {"/sleep", HTTP_POST, sleep_now_handler, nullptr};
   const httpd_uri_t signal_uri = {"/signal", HTTP_POST, signal_handler, nullptr};
@@ -999,6 +1116,7 @@ void web_start() {
   httpd_register_uri_handler(g_server, &portal_save_uri);
   httpd_register_uri_handler(g_server, &url_save_uri);
   httpd_register_uri_handler(g_server, &panel_save_uri);
+  httpd_register_uri_handler(g_server, &display_save_uri);
   httpd_register_uri_handler(g_server, &wake_save_uri);
   httpd_register_uri_handler(g_server, &sleep_uri);
   httpd_register_uri_handler(g_server, &signal_uri);

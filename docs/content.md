@@ -116,7 +116,7 @@ A trigger brings a page to the front while its conditions hold. Triggers are tri
 
 - The page must be in `pages`. A page outside its windows and a `never` page are fine: the trigger lifts the page while it holds and hides it again afterwards.
 - `show` says when the trigger brings its page to the front. `always` (the default) brings it on every sync without a button role. `once` brings it only on the sync that starts it. A `show: once` trigger stops forcing its page on the next sync without a button role, and a button ends the one-shot. The page stays in the extended list while the trigger holds. It is visible for one sync interval, not for a fixed duration ([ADR 0200](adr/0200-a-trigger-shows-its-page-once-or-always.md)).
-- `alert` lets the device signal. `once` signals when the trigger starts. `refresh` signals at the start and on every timed sync while it holds. Absent stays quiet ([ADR 0131](adr/0131-a-plan-rule-alerts-the-device.md)). The device decides what an alert is: the Sticky beeps, the E1001 and E1003 beep and blink, the LCD2004 blinks. `show` and `alert` are independent.
+- `alert` lets the device signal. `once` signals when the trigger starts. `refresh` signals at the start and on every timed sync while it holds. Absent stays quiet ([ADR 0131](adr/0131-a-plan-rule-alerts-the-device.md)). The device decides what an alert is: the Sticky beeps, the E1001 and E1003 beep and blink, the esp32-lcd2004 and the legacy LCD2004 blink. `show` and `alert` are independent.
 - Every condition must match (AND). The keys within `is` are alternatives (OR). A missing value, a failing plugin and an unknown key do not match, so missing data never shows a warning page.
 
 A condition tests one value:

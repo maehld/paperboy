@@ -1,7 +1,7 @@
 # Paperboy firmware on ESPHome
 
 Firmware for the Seeed reTerminal **Sticky**, **E1001** and **E1003**
-([ADR 0041](../../docs/adr/0041-esphome-firmware.md)) and for HD44780 **text displays** (`lcd2004`, [ADR 0044](../../docs/adr/0044-text-displays-on-the-device-api.md)). It speaks
+([ADR 0041](../../docs/adr/0041-esphome-firmware.md)) and for the legacy HD44780 **text display** image `lcd2004` ([ADR 0044](../../docs/adr/0044-text-displays-on-the-device-api.md), [ADR 0283](../../docs/adr/0283-name-the-diy-text-board-and-configure-its-i2c-bus.md)). It speaks
 Paperboy's device API ([ADR 0042](../../docs/adr/0042-device-protocol.md)); one image per hardware type serves every
 installation, nothing installation-specific is compiled in.
 
@@ -13,7 +13,7 @@ installation, nothing installation-specific is compiled in.
 | `e1001.yaml` | reTerminal E1001: pins, four-level UC8179 panel via `uc8179_gray4`, ADC battery, SHT4x on GPIO19/20, buzzer, green LED, beep and blink scripts |
 | `e1003.yaml` | reTerminal E1003: pins, 16-level IT8951 panel, GT911 touch, ADC battery, SHT4x, deep-sleep pin holds, buzzer, green LED, beep and blink scripts |
 | `text-common.yaml` | Shared cycle of text displays: register, sync, text poll at the plan's `refresh_s`, no sleep; scrolling boxes move on the `step_ms` of the sync answer, horizontally, vertically or both ([ADR 0118](../../docs/adr/0118-text-boxes-and-overflow.md)); the hardware file supplies the beep and blink scripts |
-| `lcd2004.yaml` | ESP32 dev board with a 20×4 HD44780 LCD behind a PCF8574 (I²C 0x27, SDA GPIO21, SCL GPIO22); prints every row through `pb_row`, so every scrolling box shows its window; a blink flashes the backlight |
+| `lcd2004.yaml` | Legacy ESPHome image of the DIY ESP32 board with a 20×4 HD44780 LCD behind a PCF8574 (I²C 0x27, SDA GPIO21, SCL GPIO22); prints every row through `pb_row`, so every scrolling box shows its window; a blink flashes the backlight; the own ESP-IDF image is `esp32-lcd2004` ([ADR 0283](../../docs/adr/0283-name-the-diy-text-board-and-configure-its-i2c-bus.md)) |
 | `fonts/` | Go Mono Bold as a subset, the face of the logo's wordmark and the firmware version ([ADR 0098](../../docs/adr/0098-the-device-shows-the-lockup-and-its-version.md)), with its licence |
 | `build.ps1` | Builds one hardware type with the pinned ESPHome version, optionally publishes it to an instance |
 
@@ -176,7 +176,7 @@ unchanged page must still repaint over the lockup.
 
 ## Text displays
 
-`lcd2004` runs on mains power and never sleeps. After registering it syncs at
+`lcd2004` is the legacy hardware name of the DIY board; the own ESP-IDF image reports `esp32-lcd2004` ([ADR 0283](../../docs/adr/0283-name-the-diy-text-board-and-configure-its-i2c-bus.md)). It runs on mains power and never sleeps. After registering it syncs at
 boot and every `refresh_s`, at most once a minute (paging, log, firmware
 offers), and polls `GET /api/device/text?shown=<hash>` every `refresh_s`, which
 the plan decides ([ADR 0045](../../docs/adr/0045-text-poll-interval-from-the-plan.md); one minute until the first sync, registration is

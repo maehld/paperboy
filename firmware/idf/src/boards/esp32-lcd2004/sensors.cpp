@@ -1,5 +1,5 @@
 // The LCD2004 board has no battery, charger or room sensor.
-#if defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004
+#if defined(PAPERBOY_BOARD_ESP32_LCD2004) && PAPERBOY_BOARD_ESP32_LCD2004
 #include "sensors.h"
 
 #include <cmath>
@@ -25,4 +25,4 @@ bool sensors_read_charger(bool &mains, int &charging) {
 }
 
 i2c_master_bus_handle_t sensors_i2c_bus() { return nullptr; }
-#endif  // PAPERBOY_BOARD_LCD2004
+#endif  // PAPERBOY_BOARD_ESP32_LCD2004

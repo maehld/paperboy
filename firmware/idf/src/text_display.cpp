@@ -1,9 +1,10 @@
-// Text-display implementation of display.h for the LCD2004 board. The shared
-// text model lives in core/text.cpp; this file maps rows to HD44780 bytes and
-// draws them through the board text panel.
+// Text-display implementation of display.h for the esp32-lcd2004 board. The
+// shared text model lives in core/text.cpp; this file maps rows to HD44780
+// bytes and draws them through the board text panel.
 #include "display.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "proto.h"
 #include "text.h"
 #include "text_panel.h"
+#include "text_panel_settings.h"
 #include "version.h"
 
 namespace {
@@ -25,6 +27,7 @@ constexpr const char *TAG = "display";
 bool g_ready = false;
 bool g_last_valid = false;
 uint8_t g_last_rows[BOARD_TEXT_ROWS][BOARD_TEXT_COLUMNS];
+std::atomic<bool> g_panel_settings_pending {false};
 
 void paint_rows(const uint8_t rows[BOARD_TEXT_ROWS][BOARD_TEXT_COLUMNS]) {
   if (!g_ready || !text_panel_ready()) {
@@ -101,6 +104,26 @@ bool display_text_draw() {
   return true;
 }
 
+bool display_save_text_panel_settings(const TextPanelSettings &settings) {
+  if (!text_panel_settings_save(settings)) {
+    return false;
+  }
+  g_panel_settings_pending.store(true);
+  return true;
+}
+
+bool display_pending_text_panel_settings() { return g_panel_settings_pending.load(); }
+
+bool display_apply_text_panel_settings() {
+  g_panel_settings_pending.store(false);
+  g_last_valid = false;
+  g_ready = text_panel_reload();
+  if (!g_ready) {
+    return false;
+  }
+  return display_text_draw();
+}
+
 bool display_show_splash() {
   if (!display_ready()) {
     return false;
@@ -174,7 +197,7 @@ bool display_run_selftest() {
       "✓ ABCDEFGHIJKLMNOPQR",
   };
   draw_rows(rows);
-  ESP_LOGI(TAG, "selftest lcd2004: 20x4 rows and CGRAM glyphs");
+  ESP_LOGI(TAG, "selftest esp32-lcd2004: 20x4 rows and CGRAM glyphs");
   pb_clear_shown();
   text_panel_set_backlight(false);
   vTaskDelay(pdMS_TO_TICKS(300));
@@ -182,8 +205,8 @@ bool display_run_selftest() {
   return true;
 }
 
-// The LCD2004 has no image panel, panel settings or overlay path. The shared
-// image code is not called on this board; these stubs satisfy display.h.
+// The esp32-lcd2004 has no image panel, panel settings or overlay path. The
+// shared image code is not called on this board; these stubs satisfy display.h.
 bool display_panel_settings_supported() { return false; }
 PanelSettings display_panel_settings() { return PanelSettings{}; }
 bool display_save_panel_settings(const PanelSettings &settings) {

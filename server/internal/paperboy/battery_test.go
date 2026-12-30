@@ -55,14 +55,16 @@ func TestBatteryProfiles(t *testing.T) {
 	}
 	// Mains hardware never warns, and unknown hardware uses volts even when a
 	// percentage arrives.
-	if got := nextBatteryLevel("lcd2004", batteryOK, "3.00", percent(1)); got != batteryOK {
-		t.Fatalf("mains: %q", got)
+	for _, hardware := range []string{"esp32-lcd2004", "lcd2004"} {
+		if got := nextBatteryLevel(hardware, batteryOK, "3.00", percent(1)); got != batteryOK {
+			t.Fatalf("%s mains: %q", hardware, got)
+		}
+		if !batteryAllowsUpdate(hardware, 0, false, nil) {
+			t.Fatalf("%s mains always allows an update", hardware)
+		}
 	}
 	if got := nextBatteryLevel("unbekannt", batteryOK, "4.00", percent(1)); got != batteryOK {
 		t.Fatalf("unknown hardware must use volts: %q", got)
-	}
-	if !batteryAllowsUpdate("lcd2004", 0, false, nil) {
-		t.Fatal("mains always allows an update")
 	}
 	if batteryAllowsUpdate("sticky", 4.0, true, percent(29)) {
 		t.Fatal("the update gate must block below 30 %")

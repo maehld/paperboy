@@ -7,6 +7,7 @@
 #include <string>
 
 #include "panel.h"
+#include "text_panel_settings.h"
 
 enum class DecodeResult {
   Ok = 0,
@@ -83,8 +84,13 @@ bool display_show_setup_pairing(const std::string &code, const std::string &web_
                                 const std::string &mac, bool slow);
 bool display_show_update(const std::string &version);
 
-// Text panel boards (LCD2004): draw the current shared text model to the panel.
+// Text panel boards (esp32-lcd2004): draw the current shared text model to the
+// panel. The I2C pins and address are stored in NVS and applied by the main
+// task without a reboot.
 bool display_text_draw();
+bool display_save_text_panel_settings(const TextPanelSettings &settings);
+bool display_pending_text_panel_settings();
+bool display_apply_text_panel_settings();
 
 // Bring-up selftest: Sticky and E1001 paint color bars and a four-level
 // ramp/ghost pattern; E1003 paints a 16-level ramp, ghost pattern and partial

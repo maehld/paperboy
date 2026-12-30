@@ -212,6 +212,15 @@ void poll_web_actions() {
     g_manual_sleep = true;
     ESP_LOGI(TAG, "deep sleep requested from device web UI");
   }
+#if BOARD_TEXT_DISPLAY
+  if (display_pending_text_panel_settings()) {
+    if (display_apply_text_panel_settings()) {
+      ESP_LOGI(TAG, "display I2C settings applied and panel redrawn");
+    } else {
+      ESP_LOGW(TAG, "display did not answer on the new I2C settings");
+    }
+  }
+#endif
 }
 
 bool poll_provision() {
