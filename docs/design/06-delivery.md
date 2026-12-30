@@ -18,7 +18,7 @@ Several tags may point to the same commit. A second release of a train on the sa
 |---|---|
 | `paperboy-<os>-<arch>[.exe]` | The binary for Linux and Windows, amd64 and arm64 |
 | `paperboy-plugins-<os>-<arch>.zip` | `plugins/<plugin>-v<version>` for the platform, installed as `bin/plugins/<plugin>-v<version>`, plus the licences of the weather pictograms, the Shopicons and Noto Emoji |
-| `paperboy-firmware.zip` | One flat bundle with the `lcd2004` ESPHome image and the own-family image of every IDF board, installs as `bin/firmware/` ([ADR 0059](../adr/0059-firmware-bundle.md), [0060](../adr/0060-download-from-releases.md), [0063](../adr/0063-constant-firmware-bundle-name.md)); own-family images carry a signed `<image>.manifest` next to them ([ADR 0234](../adr/0234-signed-ota-manifests.md)) |
+| `paperboy-firmware.zip` | One flat bundle with the legacy `lcd2004` ESPHome image and the own-family image of every IDF board, installs as `bin/firmware/` ([ADR 0059](../adr/0059-firmware-bundle.md), [0060](../adr/0060-download-from-releases.md), [0063](../adr/0063-constant-firmware-bundle-name.md)); own-family images carry a signed `<image>.manifest` next to them ([ADR 0234](../adr/0234-signed-ota-manifests.md)) |
 | `paperboy-factory-firmware.zip` | One flat zip with the merged factory image `<hardware>-idf-v<version>-factory.bin` of every own IDF board for USB or browser flashing at `0x0`; it stays outside the OTA bundle and has no manifest ([ADR 0237](../adr/0237-factory-images-from-the-firmware-build.md)) |
 | `SHA256SUMS` | The checksums that an instance verifies before it installs anything |
 
@@ -42,7 +42,7 @@ Every action pins a full commit SHA, with its version tag as a comment. The *Rel
 
 The *setup-go* steps key the Go module cache on `server/go.mod`, `plugins/go.mod` and `sdk/go.mod`. The repository root has no `go.mod`; `go.work` binds the three modules (ADR 0146).
 
-ESPHome compiles only `lcd2004` in CI. The builds for `sticky`, `e1001` and `e1003` are disabled while ESPHome is phased out. Their configurations remain in the repository. A change to `lcd2004.yaml`, `text-common.yaml` or `paperboy.h` builds `lcd2004`. A change under `firmware/idf/` builds the affected IDF boards; a shared file builds all boards. The own-family board list is the set of `[env:<board>]` sections in `firmware/idf/platformio.ini` without the `-selftest` suffix. The list currently holds `sticky`, `e1001`, `e1003` and `lcd2004`. A change to `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` or the workflow builds all IDF boards.
+ESPHome compiles only the legacy `lcd2004` in CI. The builds for `sticky`, `e1001` and `e1003` are disabled while ESPHome is phased out. Their configurations remain in the repository. A change to `lcd2004.yaml`, `text-common.yaml` or `paperboy.h` builds `lcd2004`. A change under `firmware/idf/` builds the affected IDF boards; a shared file builds all boards. The own-family board list is the set of `[env:<board>]` sections in `firmware/idf/platformio.ini` without the `-selftest` suffix. The list currently holds `sticky`, `e1001`, `e1003` and `esp32-lcd2004`. A change to `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`, `scripts/patch-platformio-idf.py` or the workflow builds all IDF boards.
 
 Rules for the version stamping:
 

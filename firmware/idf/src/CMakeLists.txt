@@ -24,21 +24,27 @@ elseif(PAPERBOY_BOARD STREQUAL "sticky")
         "boards/sticky/sensors.cpp"
         "boards/sticky/touch.cpp"
     )
-elseif(PAPERBOY_BOARD STREQUAL "lcd2004")
+elseif(PAPERBOY_BOARD STREQUAL "esp32-lcd2004")
     set(BOARD_SOURCES
-        "boards/lcd2004/board.cpp"
-        "boards/lcd2004/panel.cpp"
-        "boards/lcd2004/sensors.cpp"
-        "boards/lcd2004/touch.cpp"
+        "boards/esp32-lcd2004/board.cpp"
+        "boards/esp32-lcd2004/panel.cpp"
+        "boards/esp32-lcd2004/sensors.cpp"
+        "boards/esp32-lcd2004/touch.cpp"
     )
 else()
     message(FATAL_ERROR "unknown PAPERBOY_BOARD '$ENV{PAPERBOY_BOARD}'")
 endif()
 
-if(PAPERBOY_BOARD STREQUAL "lcd2004")
+if(PAPERBOY_BOARD STREQUAL "esp32-lcd2004")
     set(DISPLAY_SOURCES "text_display.cpp")
 else()
     set(DISPLAY_SOURCES "display.cpp")
+endif()
+
+if(PAPERBOY_BOARD STREQUAL "esp32-lcd2004")
+    set(TEXT_PANEL_SOURCES "core/text_panel_settings.cpp")
+else()
+    set(TEXT_PANEL_SOURCES "")
 endif()
 
 idf_component_register(
@@ -70,6 +76,7 @@ idf_component_register(
         "core/web.cpp"
         "core/web_auth.cpp"
         "core/wifi_credentials.cpp"
+        ${TEXT_PANEL_SOURCES}
         ${BOARD_SOURCES}
     INCLUDE_DIRS
         "."

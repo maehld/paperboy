@@ -426,7 +426,7 @@ func seedState(instance, base string) error {
 		"AABBCCDDEE01": {"hardware": "e1001", "firmware": "v1.4.2", "battery_voltage": "3.89",
 			"battery_percent": 76.0, "battery_mah": 3050.0, "battery_ma": -38.0, "rssi": "-67",
 			"readings": readings},
-		"AABBCCDDEE02": {"hardware": "lcd2004", "firmware": "v1.4.2", "rssi": "-54",
+		"AABBCCDDEE02": {"hardware": "esp32-lcd2004", "firmware": "v1.4.2", "rssi": "-54",
 			"reported_power": "mains"},
 	} {
 		st := map[string]any{

@@ -135,6 +135,7 @@ Registration, sync, state and what a device receives. See [`03-devices.md`](../d
 | [0214](0214-a-queued-page-waits-for-the-next-sync.md) | A queued page waits for the next sync | Accepted, implemented; adds `pending_page` to the device state, serves the page once in place of the cursor page, lets a trigger or a page-changing button discard the request, and adds the `Next page…` command and its picker to the device card |
 | [0238](0238-pairing-resets-a-reused-session.md) | A pairing resets a reused session | Accepted, implemented; amends point 4 of [ADR-0211](0211-a-device-session-identifies-a-restarted-event-counter.md): an authorized pairing resets the event high-water mark, and an equal or higher session starts the run in place |
 | [0282](0282-a-bounded-wake-event-ring.md) | A bounded wake event ring per device | Accepted, implemented; keeps the newest 600 syncs in the device state with their time, reason, sleep, awake time, page and redraw, and adds `awake_ms` to the sync body from firmware 0.5.15 |
+| [0283](0283-name-the-diy-text-board-and-configure-its-i2c-bus.md) | Name the DIY text board and configure its I2C bus | Accepted, implemented; renames the own-family hardware type to `esp32-lcd2004`, keeps the ESPHome `lcd2004` image as legacy, adds SDA, SCL and address NVS settings and the device web UI *Display settings* form, and amends the pin map of [ADR-0243](0243-port-lcd2004-to-the-own-idf-firmware.md) |
 
 ## Displays, panels and firmware
 

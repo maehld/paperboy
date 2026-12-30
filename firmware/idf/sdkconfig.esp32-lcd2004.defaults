@@ -1,4 +1,4 @@
-# Paperboy ESP-IDF defaults for the classic ESP32 LCD2004 dev board.
+# Paperboy ESP-IDF defaults for the classic ESP32 esp32-lcd2004 dev board.
 CONFIG_IDF_TARGET="esp32"
 CONFIG_IDF_TARGET_ESP32=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
@@ -7,7 +7,7 @@ CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
 
 # A/B OTA with rollback when a new app does not confirm itself.
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_lcd2004.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_esp32-lcd2004.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
 

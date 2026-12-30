@@ -224,29 +224,31 @@ func TestTextDeviceFirmwareOffer(t *testing.T) {
 	}
 }
 
-// The LCD2004 own firmware gets only lcd2004-idf images, while an ESPHome
-// LCD2004 keeps its lcd2004-esphome image (ADR 0232, 0243).
+// The own esp32-lcd2004 firmware gets only esp32-lcd2004-idf images, while an
+// installed ESPHome LCD2004 keeps its legacy lcd2004-esphome image (ADR 0232,
+// 0243, 0283).
 func TestTextDeviceOwnFirmwareOffer(t *testing.T) {
 	s, _ := textServer(t, textPlan)
 	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
 	dir := s.config().FirmwareDir
-	writeSignedIDFImage(t, dir, "lcd2004", "0.6.0", "own lcd image", testOTAKey(t))
+	writeSignedIDFImage(t, dir, "esp32-lcd2004", "0.6.0", "own lcd image", testOTAKey(t))
 	writePageFile(t, filepath.Join(dir, "lcd2004-esphome-v0.6.1.bin"), "esphome lcd image")
 	dev := planDevice(t, s)
-	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "lcd2004", "0.5.8", firmwareFamilyIDF
+	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "esp32-lcd2004", "0.5.14", firmwareFamilyIDF
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["path"] != "/firmware/lcd2004-idf-v0.6.0.bin" ||
+	if offer == nil || offer["path"] != "/firmware/esp32-lcd2004-idf-v0.6.0.bin" ||
 		offer["family"] != firmwareFamilyIDF {
-		t.Fatalf("lcd2004 idf offer: %v", offer)
+		t.Fatalf("esp32-lcd2004 idf offer: %v", offer)
 	}
 	if _, ok := offer["manifest"].(map[string]any); !ok {
-		t.Fatalf("lcd2004 idf offer lacks manifest: %v", offer)
+		t.Fatalf("esp32-lcd2004 idf offer lacks manifest: %v", offer)
 	}
+	dev.req.Hardware = "lcd2004"
 	dev.req.Family = firmwareFamilyESPHome
 	offer = offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["path"] != "/firmware/lcd2004-esphome-v0.6.1.bin" ||
 		offer["family"] != firmwareFamilyESPHome {
-		t.Fatalf("lcd2004 esphome offer: %v", offer)
+		t.Fatalf("legacy lcd2004 esphome offer: %v", offer)
 	}
 }
 

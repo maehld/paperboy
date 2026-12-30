@@ -1,6 +1,6 @@
 // Classic ESP32 LCD2004 board backend: mains powered, no buttons, no deep
 // sleep, no buzzer, no battery and no sensors. The backlight blinks for alerts.
-#if defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004
+#if defined(PAPERBOY_BOARD_ESP32_LCD2004) && PAPERBOY_BOARD_ESP32_LCD2004
 #include "board.h"
 
 #include <esp_log.h>
@@ -64,4 +64,4 @@ bool board_usb_power() {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
-#endif  // PAPERBOY_BOARD_LCD2004
+#endif  // PAPERBOY_BOARD_ESP32_LCD2004

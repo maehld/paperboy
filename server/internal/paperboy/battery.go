@@ -61,10 +61,11 @@ type batteryProfile struct {
 // A different battery pack needs a firmware or profile change, not an instance
 // config value.
 var batteryProfiles = map[string]batteryProfile{
-	"sticky":  {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
-	"e1001":   {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
-	"e1003":   {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
-	"lcd2004": {Mains: true},
+	"sticky":        {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"e1001":         {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"e1003":         {Percent: true, Warn: 20, Critical: 10, Gate: 30, Hyst: 2, WarnVolts: 3.45, CriticalVolts: 3.3, GateVolts: 3.6, HystVolts: 0.1},
+	"esp32-lcd2004": {Mains: true},
+	"lcd2004":       {Mains: true}, // legacy ESPHome image of the same build (ADR 0283)
 }
 
 // unknownBatteryProfile is the safe fallback for a hardware type without a

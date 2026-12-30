@@ -1,8 +1,9 @@
-// HD44780 20 x 4 text display behind a PCF8574 I2C expander (address 0x27,
-// SDA GPIO21 / SCL GPIO22). The expander bits are P0 RS, P1 RW, P2 EN,
-// P3 backlight and P4..P7 D4..D7. The driver writes 4-bit commands and data,
-// uploads the ADR 0155 CGRAM glyphs and draws rows of controller bytes.
-#if defined(PAPERBOY_BOARD_LCD2004) && PAPERBOY_BOARD_LCD2004
+// HD44780 20 x 4 text display behind a PCF8574 I2C expander (default address
+// 0x27, SDA GPIO21 / SCL GPIO22; the device web UI can change them in NVS).
+// The expander bits are P0 RS, P1 RW, P2 EN, P3 backlight and P4..P7 D4..D7.
+// The driver writes 4-bit commands and data, uploads the ADR 0155 CGRAM glyphs
+// and draws rows of controller bytes.
+#if defined(PAPERBOY_BOARD_ESP32_LCD2004) && PAPERBOY_BOARD_ESP32_LCD2004
 #include "text_panel.h"
 
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <freertos/task.h>
 
 #include "board.h"
+#include "text_panel_settings.h"
 
 namespace {
 
@@ -102,17 +104,20 @@ bool text_panel_init() {
   if (g_ready) {
     return true;
   }
+  const TextPanelSettings settings = text_panel_settings_load();
   if (g_bus == nullptr) {
     i2c_master_bus_config_t bus_cfg = {};
     bus_cfg.i2c_port = static_cast<i2c_port_num_t>(LCD_I2C_PORT);
-    bus_cfg.sda_io_num = static_cast<gpio_num_t>(PIN_LCD_SDA);
-    bus_cfg.scl_io_num = static_cast<gpio_num_t>(PIN_LCD_SCL);
+    bus_cfg.sda_io_num = static_cast<gpio_num_t>(settings.sda);
+    bus_cfg.scl_io_num = static_cast<gpio_num_t>(settings.scl);
     bus_cfg.clk_source = I2C_CLK_SRC_DEFAULT;
     bus_cfg.glitch_ignore_cnt = 7;
     bus_cfg.flags.enable_internal_pullup = 1;
     const esp_err_t err = i2c_new_master_bus(&bus_cfg, &g_bus);
     if (err != ESP_OK) {
-      ESP_LOGE(TAG, "LCD I2C bus init failed: %s", esp_err_to_name(err));
+      ESP_LOGE(TAG, "LCD I2C bus init failed on SDA GPIO%u / SCL GPIO%u: %s",
+               static_cast<unsigned>(settings.sda), static_cast<unsigned>(settings.scl),
+               esp_err_to_name(err));
       g_bus = nullptr;
       return false;
     }
@@ -120,11 +125,12 @@ bool text_panel_init() {
   if (g_dev == nullptr) {
     i2c_device_config_t dev_cfg = {};
     dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    dev_cfg.device_address = LCD_I2C_ADDRESS;
+    dev_cfg.device_address = settings.address;
     dev_cfg.scl_speed_hz = LCD_I2C_HZ;
     const esp_err_t err = i2c_master_bus_add_device(g_bus, &dev_cfg, &g_dev);
     if (err != ESP_OK) {
-      ESP_LOGE(TAG, "LCD I2C device init failed: %s", esp_err_to_name(err));
+      ESP_LOGE(TAG, "LCD I2C device init failed at 0x%02X: %s", settings.address,
+               esp_err_to_name(err));
       g_dev = nullptr;
       return false;
     }
@@ -149,12 +155,35 @@ bool text_panel_init() {
   command(0x01);
   command(0x02);
   if (!upload_glyphs() || g_write_failed) {
-    ESP_LOGW(TAG, "LCD2004 init failed; check address 0x%02X and wiring", LCD_I2C_ADDRESS);
+    ESP_LOGW(TAG, "LCD2004 init failed; check SDA GPIO%u, SCL GPIO%u and address 0x%02X",
+             static_cast<unsigned>(settings.sda), static_cast<unsigned>(settings.scl),
+             settings.address);
     return false;
   }
   g_ready = true;
-  ESP_LOGI(TAG, "HD44780 20x4 ready at 0x%02X", LCD_I2C_ADDRESS);
+  ESP_LOGI(TAG, "HD44780 20x4 ready at 0x%02X (SDA GPIO%u, SCL GPIO%u)", settings.address,
+           static_cast<unsigned>(settings.sda), static_cast<unsigned>(settings.scl));
   return true;
+}
+
+bool text_panel_reload() {
+  if (g_dev != nullptr) {
+    const esp_err_t err = i2c_master_bus_rm_device(g_dev);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "LCD I2C device remove failed: %s", esp_err_to_name(err));
+    }
+    g_dev = nullptr;
+  }
+  if (g_bus != nullptr) {
+    const esp_err_t err = i2c_del_master_bus(g_bus);
+    if (err != ESP_OK) {
+      ESP_LOGW(TAG, "LCD I2C bus delete failed: %s", esp_err_to_name(err));
+    }
+    g_bus = nullptr;
+  }
+  g_ready = false;
+  g_write_failed = false;
+  return text_panel_init();
 }
 
 bool text_panel_ready() { return g_ready; }
@@ -197,4 +226,4 @@ void text_panel_set_backlight(bool on) {
     write_byte(0);
   }
 }
-#endif  // PAPERBOY_BOARD_LCD2004
+#endif  // PAPERBOY_BOARD_ESP32_LCD2004
