@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,6 +167,10 @@ triggers:
 	writeDisplayFile(t, dir, "e1001", reloadDisplay)
 	writeDeviceFile(t, dir, "flur", planDeviceFile)
 	s := configServer(t, dir)
+	base := time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)
+	var clock atomic.Int64
+	clock.Store(base.UnixNano())
+	s.now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s.Start(ctx)
@@ -177,8 +182,7 @@ triggers:
 	// The plugin loses its data. The cache still holds the last key, but it is
 	// older than max_age, so the host serves it as stale.
 	writePageFile(t, stateFile, "gone")
-	base := time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return base.Add(2 * time.Second) }
+	clock.Store(base.Add(2 * time.Second).UnixNano())
 	if got := pagePath(displayPage(t, s, dev)); !strings.Contains(got, "/eins/") {
 		t.Fatalf("a stale answer kept the trigger page: %q", got)
 	}
