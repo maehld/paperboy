@@ -110,7 +110,9 @@ func TestPluginConfigFormFromDeclaration(t *testing.T) {
 	for _, want := range []string{
 		`name="structured" value="1"`,
 		`name="config.email" value="user@example.com"`,
-		`name="config.secret" value="" placeholder="${PAPERBOY_TEST_SECRET}"`,
+		`name="secret.secret.kind"`,
+		`name="secret.secret.env"`,
+		`value="PAPERBOY_TEST_SECRET" selected`,
 		`name="config.mode"`,
 		"Automatic",
 		`type="checkbox" name="config.modes" value="a" checked`,
@@ -124,6 +126,58 @@ func TestPluginConfigFormFromDeclaration(t *testing.T) {
 	}
 	if strings.Contains(body, "s3cret") {
 		t.Fatal("the page shows the resolved secret")
+	}
+}
+
+// TestPluginConfigSecretSourceAndClear checks the Unset-or-Env-or-Plain
+// controls: an Env selection writes ${VAR}, a clear or Unset removes the key,
+// and Plain keeps a stored literal.
+func TestPluginConfigSecretSourceAndClear(t *testing.T) {
+	t.Setenv("PAPERBOY_TEST_SECRET", "s3cret")
+	t.Setenv("PAPERBOY_TEST_SECRET2", "other")
+	yaml := strings.Replace(testPluginYAML, "email: user@example.com\n", "email: user@example.com\n  password: literal-pass\n", 1)
+	s, cfg := pluginConfigServer(t, yaml)
+
+	var state pluginState
+	request(t, s, http.MethodGet, "/api/config/plugins/test", nil, &state)
+	form := pluginSaveForm(state.Form)
+	form.Fields["email"] = ""
+	form.Clear = map[string]bool{"password": true}
+	var cleared pluginState
+	rec := request(t, s, http.MethodPut, "/api/config/plugins/test",
+		pluginSave{Hash: state.Hash, Form: form}, &cleared)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear: %d %s", rec.Code, rec.Body)
+	}
+	written := mustReadFile(t, cfg.PluginConfigPath("test"))
+	if strings.Contains(written, "password:") || strings.Contains(written, "email:") {
+		t.Fatalf("cleared secret stayed in the file:\n%s", written)
+	}
+	if cleared.Form.SecretSet["password"] {
+		t.Fatalf("secret_set still names the cleared password: %+v", cleared.Form)
+	}
+
+	// The HTML controls can replace the reference and clear a literal.
+	page := htmlRequest(t, s, "/ui/config/plugins/test")
+	hash := hashFromPage(t, page.Body.String())
+	rec = formRequest(t, s, http.MethodPost, "/ui/config/plugins/test", url.Values{
+		"hash":                  {hash},
+		"structured":            {"1"},
+		"timeout":               {"20s"},
+		"env":                   {"PAPERBOY_TEST_PLUGIN=1\n"},
+		"config.email":          {""},
+		"secret.secret.kind":    {"env"},
+		"secret.secret.env":     {"PAPERBOY_TEST_SECRET2"},
+		"secret.secret.value":   {""},
+		"secret.password.kind":  {"unset"},
+		"secret.password.value": {""},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("html save: %d %s", rec.Code, rec.Body)
+	}
+	written = mustReadFile(t, cfg.PluginConfigPath("test"))
+	if !strings.Contains(written, "secret: ${PAPERBOY_TEST_SECRET2}") || strings.Contains(written, "password:") {
+		t.Fatalf("html secret controls wrote wrong values:\n%s", written)
 	}
 }
 
@@ -176,8 +230,9 @@ func TestPluginConfigFormSavesDeclaredFields(t *testing.T) {
 	}
 	page := htmlRequest(t, s, "/ui/config/plugins/test")
 	body := page.Body.String()
-	if !strings.Contains(body, `placeholder="stored — leave empty to keep"`) || strings.Contains(body, `value="pw"`) {
-		t.Fatalf("the literal password is shown or the stored hint is missing:\n%s", body)
+	if !strings.Contains(body, `placeholder="stored — leave empty to keep"`) || strings.Contains(body, `value="pw"`) ||
+		strings.Contains(body, `secret.password.clear`) || !strings.Contains(body, `>Unset</option>`) {
+		t.Fatalf("the literal password is shown or the stored hint/Unset choice is missing:\n%s", body)
 	}
 	// An unchanged save keeps the literal secret from the file.
 	var current pluginState

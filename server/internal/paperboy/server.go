@@ -273,6 +273,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/dialog.js", s.handleUIDialogJS},
 		{"GET /ui/args.js", s.handleUIArgsJS},
 		{"GET /ui/config-value.js", s.handleUIConfigValueJS},
+		{"GET /ui/secret.js", s.handleUISecretJS},
 		{"GET /ui/titlebar.js", s.handleUITitlebarJS},
 		{"GET /ui/zoom.js", s.handleUIZoomJS},
 		{"GET /ui/command.js", s.handleUICommandJS},

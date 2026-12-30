@@ -35,15 +35,17 @@ var configPluginsTmpl = pageTemplate("config-plugins", configPluginsTemplate, ni
 
 // configEditorView is the manifest page.
 type configEditorView struct {
-	Version    string
-	GoVersion  string
-	Nav        []navItem
-	Breadcrumb []crumb
-	FileHint   string
-	State      manifestState
-	Notice     string
-	Error      string
-	Unparsed   bool // the file did not parse; the form is blank
+	Version        string
+	GoVersion      string
+	Nav            []navItem
+	Breadcrumb     []crumb
+	FileHint       string
+	State          manifestState
+	TokenSecret    secretFieldView
+	PasswordSecret secretFieldView
+	Notice         string
+	Error          string
+	Unparsed       bool // the file did not parse; the form is blank
 }
 
 // configPluginsView lists the plugin configuration files.
@@ -154,6 +156,7 @@ func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 	v.Unparsed = state.Form == nil
 	v.State = state
 	blankManifestForm(&v.State)
+	fillManifestSecrets(&v)
 	if r.URL.Query().Get("saved") != "" {
 		v.Notice = "Saved."
 	}
@@ -193,8 +196,26 @@ func (s *Server) renderManifestError(w http.ResponseWriter, cfg *Config, status 
 	}
 	v.State = state
 	blankManifestForm(&v.State)
+	fillManifestSecrets(&v)
 	v.Error = errText
 	renderConfigEditor(w, v, status)
+}
+
+// fillManifestSecrets builds the ENV-or-password controls of the manifest.
+func fillManifestSecrets(v *configEditorView) {
+	draftFor := func(key string) secretDraft {
+		d := secretDraft{}
+		if form := v.State.Form; form != nil {
+			d.mode = form.draftModes[key]
+			if env, ok := form.draftEnvs[key]; ok {
+				d.env = env
+				d.hasEnv = true
+			}
+		}
+		return d
+	}
+	v.PasswordSecret = newSecretFieldView("ui_password", v.State.PasswordRef, v.State.PasswordSet, draftFor("ui_password"))
+	v.TokenSecret = newSecretFieldView("download_token", v.State.TokenRef, v.State.TokenSet, draftFor("download_token"))
 }
 
 // manifestFormFromPost reads the manifest form of the HTML page.
@@ -223,6 +244,49 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 			f.Download.Token = &v
 		}
 	}
+	secrets := submittedSecrets(r)
+	if s, ok := secrets["ui_password"]; ok && s.kind != "" {
+		if f.SecretModes == nil {
+			f.SecretModes = map[string]string{}
+			f.SecretEnvs = map[string]string{}
+		}
+		f.SecretModes["ui_password"] = s.kind
+		f.SecretEnvs["ui_password"] = s.env
+		fields := map[string]any{}
+		clear := map[string]bool{}
+		s.apply("ui_password", fields, clear)
+		if v, ok := fields["ui_password"].(string); ok {
+			f.UI.Password = &v
+		}
+		if clear["ui_password"] {
+			if f.Clear == nil {
+				f.Clear = map[string]bool{}
+			}
+			f.Clear["ui.password"] = true
+		}
+	}
+	if s, ok := secrets["download_token"]; ok && s.kind != "" {
+		if f.SecretModes == nil {
+			f.SecretModes = map[string]string{}
+			f.SecretEnvs = map[string]string{}
+		}
+		f.SecretModes["download_token"] = s.kind
+		f.SecretEnvs["download_token"] = s.env
+		if f.Download != nil {
+			fields := map[string]any{}
+			clear := map[string]bool{}
+			s.apply("download_token", fields, clear)
+			if v, ok := fields["download_token"].(string); ok {
+				f.Download.Token = &v
+			}
+			if clear["download_token"] {
+				if f.Clear == nil {
+					f.Clear = map[string]bool{}
+				}
+				f.Clear["download.token"] = true
+			}
+		}
+	}
 	return f
 }
 
@@ -230,8 +294,32 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 // operator keeps the draft and the field the error names (ADR 0184). A typed
 // secret stays out of the answer.
 func applyManifestDraft(state *manifestState, body manifestSave) {
-	if body.Form != nil {
-		state.Form = manifestFormStateFrom(body.Form)
+	if body.Form == nil {
+		return
+	}
+	state.Form = manifestFormStateFrom(body.Form)
+	if len(body.Form.SecretModes) > 0 {
+		state.Form.draftModes = map[string]string{}
+		for k, v := range body.Form.SecretModes {
+			state.Form.draftModes[k] = v
+		}
+	}
+	if len(body.Form.SecretEnvs) > 0 {
+		state.Form.draftEnvs = map[string]string{}
+		for k, v := range body.Form.SecretEnvs {
+			state.Form.draftEnvs[k] = v
+		}
+	}
+	if len(body.Form.Clear) > 0 {
+		if state.Form.draftModes == nil {
+			state.Form.draftModes = map[string]string{}
+		}
+		if body.Form.Clear["ui.password"] && state.Form.draftModes["ui_password"] == "" {
+			state.Form.draftModes["ui_password"] = "unset"
+		}
+		if body.Form.Clear["download.token"] && state.Form.draftModes["download_token"] == "" {
+			state.Form.draftModes["download_token"] = "unset"
+		}
 	}
 }
 
@@ -258,6 +346,24 @@ func applyPluginDraft(state *pluginState, body pluginSave, desc *plugin.Descript
 	fields := map[string]any{}
 	for key, arg := range desc.Config {
 		if arg.Secret && arg.Type == "string" {
+			if mode := body.Form.SecretModes[key]; mode != "" {
+				if state.Form.draftModes == nil {
+					state.Form.draftModes = map[string]string{}
+				}
+				state.Form.draftModes[key] = mode
+			}
+			if env, ok := body.Form.SecretEnvs[key]; ok {
+				if state.Form.draftEnvs == nil {
+					state.Form.draftEnvs = map[string]string{}
+				}
+				state.Form.draftEnvs[key] = env
+			}
+			if body.Form.Clear[key] {
+				if state.Form.draftModes == nil {
+					state.Form.draftModes = map[string]string{}
+				}
+				state.Form.draftModes[key] = "unset"
+			}
 			continue
 		}
 		if v, ok := body.Form.Fields[key]; ok {
@@ -542,6 +648,31 @@ func pluginFormFromPost(r *http.Request) *pluginForm {
 	if form.Structured {
 		form.Fields = fields
 		form.Config = ""
+	}
+	if secrets := submittedSecrets(r); len(secrets) > 0 {
+		if form.Fields == nil {
+			form.Fields = map[string]any{}
+		}
+		form.Structured = true
+		form.Config = ""
+		for key, s := range secrets {
+			if s.kind == "" {
+				continue
+			}
+			if form.SecretModes == nil {
+				form.SecretModes = map[string]string{}
+				form.SecretEnvs = map[string]string{}
+			}
+			form.SecretModes[key] = s.kind
+			form.SecretEnvs[key] = s.env
+			if form.Clear == nil {
+				form.Clear = map[string]bool{}
+			}
+			s.apply(key, form.Fields, form.Clear)
+		}
+		if len(form.Clear) == 0 {
+			form.Clear = nil
+		}
 	}
 	return form
 }

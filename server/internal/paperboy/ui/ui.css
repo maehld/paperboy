@@ -122,6 +122,17 @@ input[type=checkbox], input[type=radio] { width: auto; padding: 0; }
 label.field { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .2rem .6rem; align-items: center; font-size: var(--pb-text-sm); margin-bottom: .35rem; }
 label.field > span:first-child { color: var(--pb-ink-muted); }
 label.field > .hint { grid-column: 2; }
+/* The Unset, Env or Plain input of the config and manifest forms. */
+.secret-field { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
+.secret-field[data-mode="env"] .secret-password,
+.secret-field[data-mode="unset"] .secret-password,
+.secret-field[data-mode="unset"] .secret-env,
+.secret-field[data-mode="plain"] .secret-env { display: none; }
+.secret-source { flex: none; }
+.secret-env { flex: 1 1 12rem; min-width: 0; }
+.secret-env select { width: 100%; }
+.secret-password { display: flex; align-items: center; gap: .35rem; flex: 1 1 14rem; min-width: 0; }
+.secret-password > input { flex: 1 1 auto; min-width: 0; width: 100%; }
 
 /* A state line, a notice and an empty list look the same on every page. */
 .error { margin: .5rem 0; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: var(--pb-text-sm); word-break: break-word; }
