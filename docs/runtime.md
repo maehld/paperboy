@@ -32,6 +32,10 @@ The widget cache follows: entries, images, bytes, stale entries, entries past th
 
 *Timings* lists named operations with count, last, average, p50, p95 and maximum. A sync is measured from request ingress through decoding, configuration, device lock, firmware lookup, preflight, values, resolution, state lock, persistence and finish. The page render is split into waiting for plugins and PNG encoding. Every page render, state write and the text poll have their own row. Percentiles come from the last 256 samples of an operation. *Syncs and polls* finally has one row per device: its syncs with last, average, p95 and maximum duration, and the text polls separately, because a text display asks every second and would otherwise dominate the numbers.
 
+### Wake timeline
+
+`/ui/system/stats/wake` shows the last 24 hours of wakes ([ADR 0282](adr/0282-a-bounded-wake-event-ring.md)). A filter row ticks the displays to show; *All* and *None* set the selection. One lane per display shares one axis. The plan timer is a short, plain line. A button, motion, touch, expose deadline or power cycle carries an icon. The local night is shaded. The longest sleep of a display carries its duration. Five tiles count wakes, redraws, median and longest sleep and the awake time. Two panels show the sleep lengths and the reasons per display. A table lists the newest notable wakes. The expose deadline is the one-shot wake that closes an open expose view. The button that opened the view is a button wake.
+
 ### About
 
 `/ui/system/about` names what the installation runs: the build with its commit and Go toolchain, the MIT licence, every configured plugin with its version and its data source, and the third-party code of the interface. The link of a data source leads to its provider; the page of each plugin under `docs/plugins` names the terms. The page reads the configuration only and contacts no service.

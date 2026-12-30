@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>Wake timeline · Paperboy</title>
+<style>
+  /* The wake timeline of issue #998. The page keeps only what is unique: the
+     lanes, the reason icons, the sleep ramp and the summary tiles. The shell,
+     the panels, the table and the empty state come from ui.css. */
+  .wake-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0 0 1rem; }
+  .wake-filter .label { margin-right: .2rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); }
+  .wake-filter .opt { display: inline-flex; align-items: center; gap: .3rem; padding: .18rem .45rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); color: var(--pb-ink); font-size: .8rem; cursor: pointer; }
+  .wake-filter .opt:hover { background: var(--pb-surface-hover); }
+  .wake-filter input[type=checkbox] { margin: 0; accent-color: var(--pb-accent); }
+  .wake-filter button { padding: .18rem .6rem; font-size: .8rem; }
+  .wake-filter .quick { display: inline-flex; gap: .35rem; margin-left: auto; }
+  .wake-filter .quick a { padding: .18rem .45rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); color: var(--pb-ink-muted); font-size: .8rem; text-decoration: none; }
+  .wake-filter .quick a:hover { background: var(--pb-surface-hover); color: var(--pb-ink); }
+  .wake-range { margin-left: auto; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .wake-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+  .wake-kpi { min-width: 0; padding: .7rem .9rem .75rem; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-lg); }
+  .wake-kpi .label { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); }
+  .wake-kpi .value { margin-top: .15rem; font-size: 1.55rem; font-weight: 650; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .wake-kpi .note { margin-top: .1rem; font-size: .76rem; color: var(--pb-ink-muted); }
+
+  .wake-timeline .panel-head { flex-wrap: wrap; }
+  .wake-legend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; margin: .1rem 0 .2rem; }
+  .key { display: inline-flex; align-items: center; gap: .35rem; font-size: .76rem; color: var(--pb-ink-muted); }
+  .key svg { width: 13px; height: 13px; flex: none; color: var(--pb-ink); }
+  .tick { display: inline-block; width: 2px; height: 11px; border-radius: 1px; background: var(--pb-ink-muted); vertical-align: -1px; }
+  .tick.short { height: 7px; }
+  .row-icon { width: 12px; height: 12px; margin-right: .4rem; color: var(--pb-ink-muted); vertical-align: -2px; }
+
+  /* The chart keeps its labels readable on a phone: the card scrolls sideways
+     instead of shrinking the 1080-unit drawing until the type is gone. */
+  .wake-scroll { overflow-x: auto; }
+  #wake-chart { display: block; width: 100%; min-width: 720px; height: auto; margin-top: .35rem; }
+  #wake-chart .night { fill: var(--pb-surface-sunken); }
+  #wake-chart .grid { stroke: var(--pb-hairline); stroke-width: 1; }
+  #wake-chart .axis, #wake-chart .base { stroke: var(--pb-hairline-strong); stroke-width: 1; }
+  #wake-chart .axis-label { font: 10px var(--pb-font-mono); fill: var(--pb-ink-muted); }
+  #wake-chart .lane-name { font: 600 12.5px var(--pb-font-body); fill: var(--pb-ink); }
+  #wake-chart .lane-meta { font: 10.5px var(--pb-font-mono); fill: var(--pb-ink-muted); }
+  #wake-chart .wake { stroke: var(--pb-ink-muted); stroke-width: 1.2; opacity: .55; stroke-linecap: round; }
+  #wake-chart .wake.notable { stroke: var(--pb-ink); stroke-width: 1.6; opacity: .9; }
+  #wake-chart .wake-icon { color: var(--pb-ink); }
+  #wake-chart .gap line { stroke: var(--pb-hairline-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+  #wake-chart .gap text { font: 10px var(--pb-font-body); fill: var(--pb-ink-muted); }
+
+  .wake-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
+  .wake-rows { display: flex; flex-direction: column; gap: .55rem; margin-top: .7rem; }
+  .bar-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) 4.2rem; align-items: center; gap: .6rem; }
+  .reason-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); align-items: center; gap: .6rem; }
+  .bar-row .who, .reason-row .who { font-size: .8rem; line-height: 1.25; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .bar-row .who span, .reason-row .who span { display: block; font: .7rem var(--pb-font-mono); color: var(--pb-ink-muted); }
+  .median { font: .74rem var(--pb-font-mono); color: var(--pb-ink-muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .stack { display: flex; height: 1.45rem; min-width: 0; border: 1px solid var(--pb-hairline); border-radius: 3px; overflow: hidden; background: var(--pb-surface-sunken); }
+  .stack span { display: flex; align-items: center; justify-content: center; min-width: 2px; overflow: hidden; white-space: nowrap; font: 600 .68rem var(--pb-font-body); color: var(--pb-ink); font-variant-numeric: tabular-nums; }
+  .stack .q0 { background: color-mix(in srgb, var(--pb-accent) 22%, transparent); }
+  .stack .q1 { background: color-mix(in srgb, var(--pb-accent) 40%, transparent); }
+  .stack .q2 { background: color-mix(in srgb, var(--pb-accent) 58%, transparent); }
+  .stack .q3 { background: color-mix(in srgb, var(--pb-accent) 78%, transparent); }
+  .stack .q4 { background: var(--pb-accent); }
+  .buckets { display: flex; flex-wrap: wrap; gap: .15rem .8rem; margin-top: .6rem; font-size: .76rem; color: var(--pb-ink-muted); }
+  .buckets i { display: inline-block; width: .55rem; height: .55rem; border-radius: 1px; }
+  .buckets i.q0 { background: color-mix(in srgb, var(--pb-accent) 22%, transparent); }
+  .buckets i.q1 { background: color-mix(in srgb, var(--pb-accent) 40%, transparent); }
+  .buckets i.q2 { background: color-mix(in srgb, var(--pb-accent) 58%, transparent); }
+  .buckets i.q3 { background: color-mix(in srgb, var(--pb-accent) 78%, transparent); }
+  .buckets i.q4 { background: var(--pb-accent); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: .3rem .4rem; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: .3rem; padding: .16rem .42rem .16rem .32rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); font: .72rem var(--pb-font-mono); color: var(--pb-ink-muted); }
+  .chip svg { width: 12px; height: 12px; flex: none; color: var(--pb-ink-muted); }
+  .chip b { color: var(--pb-ink); font-weight: 600; }
+
+  .wake-recent { margin-top: 1rem; }
+  .wake-recent table { width: 100%; border-collapse: collapse; margin-top: .35rem; font-size: .82rem; }
+  .wake-recent th { padding: .3rem .7rem .3rem 0; border-bottom: 1px solid var(--pb-hairline); text-align: left; font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); white-space: nowrap; }
+  .wake-recent td { padding: .34rem .7rem .34rem 0; border-bottom: 1px solid var(--pb-hairline); white-space: nowrap; }
+  .wake-recent tr:last-child td { border-bottom: 0; }
+  .wake-recent .num { text-align: right; font-family: var(--pb-font-mono); font-variant-numeric: tabular-nums; }
+  .wake-recent .time, .wake-recent .page { font-family: var(--pb-font-mono); }
+  .wake-recent .muted { font-size: inherit; }
+  .wake-recent .tick { margin-right: .4rem; }
+
+  @media (max-width: 64rem) {
+    .wake-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wake-split { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 40rem) {
+    .wake-kpis { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+{{template "chrome" .}}
+{{/* The reason icons of the wake timeline. The plan timer stays a plain line,
+     so the sprite holds only the reasons that carry an icon. */}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="w-button" viewBox="0 0 24 24"><rect x="4" y="6.5" width="16" height="11" rx="3.5" fill="currentColor"/></symbol>
+  <symbol id="w-motion" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="4.5" cy="18" r="1.7"/><circle cx="9" cy="14" r="1.7"/><circle cx="13.5" cy="10" r="1.7"/><circle cx="18" cy="6" r="1.7"/></g></symbol>
+  <symbol id="w-touch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 9.5a9 9 0 0 1 11 0"/><path d="M9 13a5 5 0 0 1 6 0"/><circle cx="12" cy="17.5" r="2.2" fill="currentColor" stroke="none"/></g></symbol>
+  <symbol id="w-expose" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/></g></symbol>
+  <symbol id="w-powercycle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v7"/><path d="M7 6.6a7.5 7.5 0 1 0 10 0"/></g></symbol>
+</svg>
+
+{{if .Filters}}
+<form class="wake-filter" method="get" action="/ui/system/stats/wake">
+  <input type="hidden" name="filter" value="1">
+  <span class="label">Displays</span>
+  {{range .Filters}}<label class="opt"><input type="checkbox" name="device" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
+  <button type="submit">Apply</button>
+  <span class="quick"><a href="/ui/system/stats/wake" title="Select all displays">All</a><a href="/ui/system/stats/wake?filter=1" title="Select no display">None</a></span>
+</form>
+{{end}}
+
+{{if .HasData}}
+<div class="wake-kpis">
+  {{range .Facts}}<div class="wake-kpi"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>{{end}}
+</div>
+
+<section class="panel wake-timeline">
+  <div class="panel-head"><h3>Last 24 hours</h3><span class="wake-range">{{.Start}} → {{.End}}</span></div>
+  <div class="wake-legend">
+    <span class="key"><span class="tick"></span>timer</span>
+    <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-button"/></svg>button</span>
+    <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-motion"/></svg>motion</span>
+    <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-touch"/></svg>touch</span>
+    <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-expose"/></svg>expose deadline</span>
+    <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-powercycle"/></svg>power cycle</span>
+  </div>
+  <div class="wake-scroll">
+    <svg id="wake-chart" viewBox="0 0 {{f1 .Chart.Width}} {{f1 .Chart.Height}}" role="img" aria-label="Wake timeline of every display over the last 24 hours">
+      {{range .Chart.Nights}}<rect class="night" x="{{f1 .X}}" y="{{f1 $.Chart.NightY}}" width="{{f1 .Width}}" height="{{f1 $.Chart.NightHeight}}"></rect>{{end}}
+      {{range .Chart.Hours}}<line class="grid" x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 $.Chart.NightY}}" y2="{{f1 $.Chart.AxisY}}"></line><text class="axis-label" x="{{f1 .X}}" y="{{f1 $.Chart.LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}
+      <line class="axis" x1="{{f1 .Chart.Left}}" x2="{{f1 .Chart.Right}}" y1="{{f1 .Chart.AxisY}}" y2="{{f1 .Chart.AxisY}}"></line>
+      {{range .Chart.Lanes}}
+      <text class="lane-name" x="12" y="{{f1 .NameY}}">{{.Name}}</text>
+      <text class="lane-meta" x="12" y="{{f1 .MetaY}}">{{.Meta}}</text>
+      <line class="base" x1="{{f1 $.Chart.Left}}" x2="{{f1 $.Chart.Right}}" y1="{{f1 .Base}}" y2="{{f1 .Base}}"></line>
+      {{if .Gap}}<g class="gap"><line x1="{{f1 .Gap.X1}}" x2="{{f1 .Gap.X2}}" y1="{{f1 .Gap.Y}}" y2="{{f1 .Gap.Y}}"></line><text x="{{f1 .Gap.Mid}}" y="{{f1 .Gap.TextY}}" text-anchor="middle">{{.Gap.Label}}</text></g>{{end}}
+      {{range .Marks}}<line class="wake{{if .Notable}} notable{{end}}" x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 .Bottom}}" y2="{{f1 .Top}}"></line>{{if .Icon}}<use class="wake-icon" href="#w-{{.Icon}}" x="{{f1 .IconX}}" y="{{f1 .IconY}}" width="11" height="11"></use>{{end}}{{end}}
+      {{end}}
+    </svg>
+  </div>
+</section>
+
+<div class="wake-split">
+  <section class="panel">
+    <div class="panel-head"><h3>Sleep before each wake</h3></div>
+    <div class="wake-rows">
+      {{range .Sleeps}}
+      <div class="bar-row">
+        <div class="who">{{.Name}}<span>{{.Type}}</span></div>
+        <div class="stack"{{if not .Segments}} title="no sleeps in the window"{{end}}>{{range .Segments}}<span class="{{.Class}}" style="width:{{f1 .Width}}%" title="{{.Title}}">{{.Count}}</span>{{end}}</div>
+        <div class="median">{{.Median}}</div>
+      </div>
+      {{end}}
+    </div>
+    <div class="buckets">
+      <span><i class="q0"></i> &lt; 6 min</span>
+      <span><i class="q1"></i> 6–20 min</span>
+      <span><i class="q2"></i> 20–60 min</span>
+      <span><i class="q3"></i> 1–4 h</span>
+      <span><i class="q4"></i> &gt; 4 h</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h3>What woke the display</h3></div>
+    <div class="wake-rows">
+      {{range .Reasons}}
+      <div class="reason-row">
+        <div class="who">{{.Name}}<span>{{.Type}}</span></div>
+        <div class="chips">{{range .Chips}}<span class="chip" title="{{.Label}}">{{if .Icon}}<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-{{.Icon}}"/></svg>{{else}}<span class="tick"></span>{{end}}<b>{{.Count}}</b></span>{{end}}</div>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<section class="panel wake-recent">
+  <div class="panel-head"><h3>Latest notable wakes</h3></div>
+  {{if .Recent}}
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Time</th><th>Display</th><th>Reason</th><th class="num">Slept</th><th class="num">Awake</th><th>Page</th><th>Redraw</th></tr></thead>
+      <tbody>{{range .Recent}}<tr>
+        <td class="time">{{.Time}}</td>
+        <td>{{.Device}} <span class="muted">· {{.Type}}</span></td>
+        <td>{{if .Icon}}<svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#w-{{.Icon}}"/></svg>{{else}}<span class="tick"></span>{{end}}{{.Reason}}</td>
+        <td class="num">{{.Slept}}</td>
+        <td class="num">{{.Awake}}</td>
+        <td class="page">{{.Page}}</td>
+        <td>{{if eq .Redraw "yes"}}yes{{else}}<span class="muted">no</span>{{end}}</td>
+      </tr>{{end}}</tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">{{.RecentNote}}</p>
+  {{end}}
+</section>
+{{else}}
+<section class="panel">
+  <p class="empty">{{.EmptyNote}}</p>
+</section>
+{{end}}
+{{template "chrome-end"}}</body>
+</html>

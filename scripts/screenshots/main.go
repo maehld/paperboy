@@ -425,9 +425,9 @@ func seedState(instance, base string) error {
 	for mac, extra := range map[string]map[string]any{
 		"AABBCCDDEE01": {"hardware": "e1001", "firmware": "v1.4.2", "battery_voltage": "3.89",
 			"battery_percent": 76.0, "battery_mah": 3050.0, "battery_ma": -38.0, "rssi": "-67",
-			"readings": readings},
+			"readings": readings, "wake_events": wakeEvents(now, 10*time.Minute, "uebersicht", false)},
 		"AABBCCDDEE02": {"hardware": "esp32-lcd2004", "firmware": "v1.4.2", "rssi": "-54",
-			"reported_power": "mains"},
+			"reported_power": "mains", "wake_events": wakeEvents(now, 5*time.Minute, "hinweise", true)},
 	} {
 		st := map[string]any{
 			"api_key": "demo", "first_seen": now.AddDate(0, -2, 0),
@@ -446,6 +446,36 @@ func seedState(instance, base string) error {
 		}
 	}
 	return nil
+}
+
+// wakeEvents builds a day of wake events for the documentation pictures. A
+// few entries carry a reason besides the plan timer, so the wake timeline
+// shows its icons; the text display never paints a redraw.
+func wakeEvents(now time.Time, interval time.Duration, page string, text bool) []map[string]any {
+	var out []map[string]any
+	start := now.Add(-24 * time.Hour)
+	for i, at := 0, start; at.Before(now); i, at = i+1, at.Add(interval) {
+		reason, awake := "timer", 8000
+		switch i {
+		case 3, 4, 5:
+			reason, awake = "button", 10000
+		case 20:
+			reason, awake = "motion", 9000
+		case 60:
+			reason, awake = "expose", 12000
+		case 100:
+			reason, awake = "powercycle", 20000
+		}
+		sleep := int64(interval / time.Millisecond)
+		if i == 0 {
+			sleep = 0
+		}
+		out = append(out, map[string]any{
+			"at": at, "reason": reason, "sleep_ms": sleep, "awake_ms": awake,
+			"page": page, "kind": "page", "redraw": !text && i%2 == 0,
+		})
+	}
+	return out
 }
 
 // seedDexcom writes thirteen days of readings with a gap of four days, so the
