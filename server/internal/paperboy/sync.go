@@ -432,9 +432,6 @@ func (x *syncSession) apply() {
 	x.logged = st.clone()
 	x.powerChanged = x.prevPower != x.logged.ReportedPower || x.prevCharger != chargerState(x.logged)
 	if !opt.virtual {
-		// The lines of this sync join the device's recent log before the
-		// snapshot, so the state file carries them (ADR 0171).
-		st.addDeviceLog(req.Log, now)
 		x.stateData = s.stateSnapshotLocked(st)
 	}
 }
@@ -446,6 +443,11 @@ func (x *syncSession) persist() {
 	writeDone := s.phaseTimer(x.opt.trace, "sync.state_write", "state_write")
 	s.saveState(d.stateKey(), x.stateData)
 	writeDone()
+	if !x.opt.virtual {
+		// The device log store is append-only and takes no state lock
+		// (ADR 0288). The per-device lock keeps the order of one device.
+		s.appendDeviceLog(d.stateKey(), req.Log, x.now)
+	}
 	s.logDevice(d.ID, req.Log)
 	for _, e := range x.events {
 		switch e.Type {

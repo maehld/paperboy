@@ -37,6 +37,7 @@ type Server struct {
 	stateDir   string        // state/ root
 	devicesDir string        // state/devices/ with one file per MAC (ADR 0080)
 	metrics    *metricStore  // state/metrics/ daily files (ADR 0288)
+	deviceLogs *metricStore  // state/logs/devices/ daily log files (ADR 0288)
 	now        func() time.Time
 	ctx        context.Context // lifecycle context for background checks (ADR 0062)
 
@@ -76,6 +77,8 @@ type Server struct {
 	exposeThumbs     map[exposeThumbKey]exposeThumb // scaled previews for the expose view
 	hints            map[string]hintPage            // content hash → notice page (ADR 0097 keeps its display type)
 	logs             *logSeen                       // delivered device log entries (own lock)
+	deviceLogMu      sync.Mutex                     // guards deviceLogRecent
+	deviceLogRecent  map[string][]string            // device key → recent delivery keys for dedup
 	firmware         *firmwareStore                 // OTA images (ADR 0043; own lock)
 	fwNotes          map[string]string              // device ID → last logged reason for withholding an update
 	pages            *pageLoader                    // pages by file, reloaded on change (own lock)
@@ -148,7 +151,8 @@ func New(cfg *Config) (*Server, error) {
 	s := &Server{cfg: newConfigLoader(cfg), ctx: context.Background(),
 		widgets:  &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
 		stateDir: cfg.StateDir, devicesDir: devicesDir, metrics: newMetricStore(cfg.StateDir),
-		now: time.Now, state: state, virtual: map[string]*deviceState{},
+		deviceLogs: newDeviceLogStore(cfg.StateDir),
+		now:        time.Now, state: state, virtual: map[string]*deviceState{},
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},
 		renderedHash: map[string]*renderedPage{}, previews: map[string]exposePreview{},
 		previewsDir: cfg.PreviewsDir, hints: map[string]hintPage{},
@@ -177,6 +181,7 @@ func New(cfg *Config) (*Server, error) {
 	s.widgets.PageDemand = s.warmPageDemand
 	s.widgets.PageCells = s.warmPageCells
 	s.migrateWakeEvents()
+	s.migrateDeviceLogs()
 	s.configurePlugins(cfg)
 	return s, nil
 }

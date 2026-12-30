@@ -137,8 +137,8 @@ type deviceState struct {
 	FirmwarePending     bool      `json:"firmware_pending,omitempty"`
 	FirmwareFailures    int       `json:"firmware_failures,omitempty"`
 
-	// Log is the recent log of the device, newest last, bounded by
-	// deviceLogLimit (ADR 0171).
+	// Log is the legacy log ring of an older state file. Startup moves it to
+	// state/logs/devices/ and clears it (ADR 0288). New syncs do not write it.
 	Log []deviceLogLine `json:"log,omitempty"`
 }
 
@@ -439,6 +439,7 @@ func (s *Server) forgetDeviceState(key string) error {
 	if err := s.metrics.removeDevice(key); err != nil {
 		return err
 	}
+	s.forgetDeviceLogSeen(key)
 	stateDir := s.stateDir
 	if stateDir == "" {
 		stateDir = filepath.Dir(s.devicesDir)

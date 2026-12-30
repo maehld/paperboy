@@ -1,8 +1,11 @@
 package paperboy
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,47 +22,215 @@ type deviceLogEntry struct {
 	Source  string `json:"source"` // firmware component or file
 }
 
-// deviceLogLine is one firmware log line kept in the device state (ADR 0171).
+// deviceLogLine is one firmware log row in state/logs/devices/<MAC>/ (ADR 0288).
 // Time comes from the device clock and stays 0 while the clock is unset; At is
 // when Paperboy received the line, so the editor can always show a time.
 type deviceLogLine struct {
-	Time    int64     `json:"time,omitempty"`
 	At      time.Time `json:"at"`
-	Level   string    `json:"level,omitempty"`
+	Time    int64     `json:"time"`
+	Level   string    `json:"level"`
 	Message string    `json:"message"`
-	Source  string    `json:"source,omitempty"`
-	ID      int       `json:"id,omitempty"`
+	Source  string    `json:"source"`
+	ID      int       `json:"id"`
 }
 
-// deviceLogLimit bounds the lines kept per device. The firmware sends the
-// newest lines first, and an old entry must not grow the state file without
-// end (ADR 0171).
+// deviceLogLimit is the number of newest lines the device editor shows and the
+// bound of the in-memory delivery deduplication.
 const deviceLogLimit = 100
 
-// addDeviceLog appends the lines of one sync and keeps the newest
-// deviceLogLimit. A repeated delivery is dropped when the line carries an ID or
-// a time; entries without both cannot be told apart, like in the journal.
-func (st *deviceState) addDeviceLog(entries []deviceLogEntry, now time.Time) {
+// deviceLogStorageDays is the retention of the device log stream (ADR 0288).
+const deviceLogStorageDays = 28
+
+// deviceLogRelDir is the daily file directory of one device under state/logs.
+func deviceLogRelDir(key string) string {
+	return filepath.Join(metricDeviceDir, strings.ToUpper(key))
+}
+
+// deviceLogLineKey identifies a row across repeated deliveries, like the old
+// state ring did. Entries without a time and an ID cannot be told apart.
+func deviceLogLineKey(line deviceLogLine) string {
+	if line.Time <= 0 && line.ID <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d|%d|%s", line.ID, line.Time, line.Message)
+}
+
+// deviceLogEntryKey identifies a delivered entry before it becomes a row.
+func deviceLogEntryKey(e deviceLogEntry) string {
+	return deviceLogLineKey(deviceLogLine{Time: e.Time, ID: e.ID, Message: e.Message})
+}
+
+// appendDeviceLog appends the delivered lines of one sync to the daily device
+// log store (ADR 0288). It runs outside the global state lock; the per-device
+// state lock keeps the order. A repeated delivery of an entry with an ID or a
+// time is dropped.
+func (s *Server) appendDeviceLog(key string, entries []deviceLogEntry, now time.Time) {
+	if s.deviceLogs == nil || key == "" || len(entries) == 0 {
+		return
+	}
+	now = now.UTC()
+	relDir := deviceLogRelDir(key)
+	s.deviceLogMu.Lock()
+	defer s.deviceLogMu.Unlock()
+	if s.deviceLogRecent == nil {
+		s.deviceLogRecent = map[string][]string{}
+	}
+	recent, ok := s.deviceLogRecent[key]
+	if !ok {
+		recent = s.loadRecentDeviceLogKeys(relDir)
+	}
+	contains := func(list []string, want string) bool {
+		for _, have := range list {
+			if have == want {
+				return true
+			}
+		}
+		return false
+	}
+	var lines [][]byte
+	var added []string // one key (or empty for an anonymous row) per appended row
 	for _, e := range entries {
-		if (e.ID > 0 || e.Time > 0) && st.hasDeviceLog(e) {
+		entryKey := deviceLogEntryKey(e)
+		if entryKey != "" && (contains(recent, entryKey) || contains(added, entryKey)) {
 			continue
 		}
-		st.Log = append(st.Log, deviceLogLine{Time: e.Time, At: now, Level: e.Level, Message: e.Message,
-			Source: e.Source, ID: e.ID})
+		line := deviceLogLine{At: now, Time: e.Time, Level: e.Level, Message: e.Message,
+			Source: e.Source, ID: e.ID}
+		data, err := json.Marshal(line)
+		if err != nil {
+			continue
+		}
+		lines = append(lines, append(data, '\n'))
+		added = append(added, entryKey)
 	}
-	if len(st.Log) > deviceLogLimit {
-		st.Log = append([]deviceLogLine(nil), st.Log[len(st.Log)-deviceLogLimit:]...)
+	if len(added) == 0 {
+		s.deviceLogRecent[key] = recent
+		return
+	}
+	if err := s.deviceLogs.appendLines(relDir, deviceLogStorageDays, now, lines); err != nil {
+		slog.Error("failed to store device log", "device", key, "error", err)
+		return
+	}
+	recent = append(recent, added...)
+	if len(recent) > deviceLogLimit {
+		recent = append([]string(nil), recent[len(recent)-deviceLogLimit:]...)
+	}
+	s.deviceLogRecent[key] = recent
+}
+
+// loadRecentDeviceLogKeys hydrates the delivery deduplication from the newest
+// rows of the store, so a retry after a restart is still dropped.
+func (s *Server) loadRecentDeviceLogKeys(relDir string) []string {
+	var keys []string
+	s.deviceLogs.readAll(relDir, func(raw []byte) {
+		var line deviceLogLine
+		if err := json.Unmarshal(raw, &line); err != nil {
+			return
+		}
+		keys = append(keys, deviceLogLineKey(line))
+	})
+	if len(keys) > deviceLogLimit {
+		keys = append([]string(nil), keys[len(keys)-deviceLogLimit:]...)
+	}
+	return keys
+}
+
+// readDeviceLog returns up to the newest limit rows of one device in time
+// order (oldest first). It reads the daily files without the state lock; a
+// missing or broken store reads as empty.
+func (s *Server) readDeviceLog(key string, limit int) []deviceLogLine {
+	if s.deviceLogs == nil || key == "" {
+		return nil
+	}
+	var lines []deviceLogLine
+	s.deviceLogs.readAll(deviceLogRelDir(key), func(raw []byte) {
+		var line deviceLogLine
+		if err := json.Unmarshal(raw, &line); err != nil {
+			return
+		}
+		if limit <= 0 || len(lines) < limit {
+			lines = append(lines, line)
+			return
+		}
+		copy(lines, lines[1:])
+		lines[len(lines)-1] = line
+	})
+	return lines
+}
+
+// seedDeviceLogs writes the migrated state rows as daily files, replacing a
+// partial earlier seed (ADR 0288).
+func (m *metricStore) seedDeviceLogs(key string, lines []deviceLogLine) error {
+	files := map[string][]byte{}
+	for _, line := range lines {
+		line.At = line.At.UTC()
+		day := line.At.Format(metricDayLayout)
+		data, err := json.Marshal(line)
+		if err != nil {
+			return err
+		}
+		files[day] = append(files[day], append(data, '\n')...)
+	}
+	return m.replaceDeviceFiles(key, "", files)
+}
+
+// migrateDeviceLogs seeds the device log store from the legacy state ring and
+// removes the ring after a successful seed (ADR 0288). The server runs this
+// before it serves requests.
+func (s *Server) migrateDeviceLogs() {
+	if s.deviceLogs == nil {
+		return
+	}
+	var keys []string
+	s.mu.Lock()
+	for key, st := range s.state {
+		if st != nil && len(st.Log) > 0 {
+			keys = append(keys, key)
+		}
+	}
+	s.mu.Unlock()
+	sort.Strings(keys)
+	for _, key := range keys {
+		s.mu.Lock()
+		st := s.state[key]
+		var lines []deviceLogLine
+		if st != nil {
+			lines = append([]deviceLogLine(nil), st.Log...)
+		}
+		s.mu.Unlock()
+		if len(lines) == 0 {
+			continue
+		}
+		sort.SliceStable(lines, func(i, j int) bool { return lines[i].At.Before(lines[j].At) })
+		if err := s.deviceLogs.seedDeviceLogs(key, lines); err != nil {
+			slog.Error("failed to seed device logs from state", "device", key, "error", err)
+			continue
+		}
+		s.mu.Lock()
+		st = s.state[key]
+		var data []byte
+		if st != nil {
+			st.Log = nil
+			data = s.stateSnapshotLocked(st)
+		}
+		s.mu.Unlock()
+		if len(data) > 0 {
+			if err := writeStateFile(deviceStateFile(s.devicesDir, key), data); err != nil {
+				slog.Error("failed to save state after device log seed", "device", key, "error", err)
+			}
+		}
+		s.deviceLogMu.Lock()
+		delete(s.deviceLogRecent, key)
+		s.deviceLogMu.Unlock()
 	}
 }
 
-// hasDeviceLog reports whether the state already holds this entry.
-func (st *deviceState) hasDeviceLog(e deviceLogEntry) bool {
-	for _, line := range st.Log {
-		if line.ID == e.ID && line.Time == e.Time && line.Message == e.Message {
-			return true
-		}
-	}
-	return false
+// forgetDeviceLogSeen drops the in-memory deduplication of one device after
+// its store is removed.
+func (s *Server) forgetDeviceLogSeen(key string) {
+	s.deviceLogMu.Lock()
+	delete(s.deviceLogRecent, key)
+	s.deviceLogMu.Unlock()
 }
 
 // key identifies an entry across repeated deliveries. Entries without a time

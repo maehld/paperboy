@@ -88,16 +88,19 @@ func TestDeviceEditorPage(t *testing.T) {
 	}
 }
 
-// TestDeviceEditorRecentLog shows the stored log lines, newest first (ADR 0171).
+// TestDeviceEditorRecentLog shows the stored log lines, newest first (ADR 0288).
 func TestDeviceEditorRecentLog(t *testing.T) {
 	s := editorServer(t)
 	writeDeviceFile(t, s.config().Dir, "test", "display_type: small\nmac: \"aa:bb:cc:dd:ee:01\"\n")
 	s.config().Timezone = time.UTC
 	key := s.config().Devices[0].stateKey()
-	s.state[key] = &deviceState{Log: []deviceLogLine{
-		{ID: 1, At: time.Date(2026, 11, 26, 20, 0, 0, 0, time.UTC), Level: "info", Message: "timing boot: 412 ms"},
+	at := time.Date(2026, 11, 26, 20, 0, 0, 0, time.UTC)
+	s.appendDeviceLog(key, []deviceLogEntry{
+		{ID: 1, Level: "info", Message: "timing boot: 412 ms"},
+	}, at)
+	s.appendDeviceLog(key, []deviceLogEntry{
 		{ID: 2, Time: time.Date(2026, 11, 26, 21, 14, 5, 0, time.UTC).Unix(), Level: "warn", Message: "image download failed"},
-	}}
+	}, at.Add(time.Hour))
 	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
 	for _, want := range []string{
 		"<h3>Recent log</h3>", "image download failed", "timing boot: 412 ms",

@@ -1,6 +1,6 @@
 # 0171: A ring buffer of device log lines
 
-- Status: Accepted, implemented
+- Status: Accepted, implemented; decision 5 (the state log ring) superseded by [ADR-0288](0288-a-daily-jsonl-metric-store.md), the RTC ring stays
 - Date: 2026-11-26
 - Answers: issue #475
 - Builds on: the `log` field of [ADR 0042](0042-device-protocol.md)

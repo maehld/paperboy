@@ -264,10 +264,11 @@ func (s *Server) queuePickerOf(ctx context.Context, cfg *Config, id string) *que
 	return p
 }
 
-// deviceLogRows renders the stored log of one device, newest first, for the
-// device editor. The device clock supplies the time; a line the device reported
-// before its first sync falls back to the moment Paperboy received it
-// (ADR 0171).
+// deviceLogRows renders the newest stored log lines of one device, newest
+// first, for the device editor. It reads state/logs/devices/<MAC>/ without the
+// state lock; a missing or broken file reads as empty (ADR 0288). The device
+// clock supplies the time; a line the device reported before its first sync
+// falls back to the moment Paperboy received it.
 func (s *Server) deviceLogRows(cfg *Config, id string) []deviceLogRow {
 	var dev *Device
 	for i := range cfg.Devices {
@@ -279,12 +280,7 @@ func (s *Server) deviceLogRows(cfg *Config, id string) []deviceLogRow {
 	if dev == nil {
 		return nil
 	}
-	s.mu.Lock()
-	var lines []deviceLogLine
-	if st := s.state[dev.stateKey()]; st != nil {
-		lines = append(lines, st.Log...)
-	}
-	s.mu.Unlock()
+	lines := s.readDeviceLog(dev.stateKey(), deviceLogLimit)
 	loc := cfg.Timezone
 	if loc == nil {
 		loc = time.UTC
