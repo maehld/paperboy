@@ -126,12 +126,13 @@ type Host struct {
 
 	// What the runtime page reports (ADR 0104): the request timings per plugin
 	// and how its requests went.
-	reg      *stats.Registry
-	requests map[string]int64
-	failures map[string]int64
-	lastErr  map[string]string
-	starts   map[string]int
-	counts   cacheCounts
+	reg          *stats.Registry
+	requests     map[string]int64
+	failures     map[string]int64
+	lastErr      map[string]string
+	starts       map[string]int
+	counts       cacheCounts
+	pluginCounts map[string]*pluginCacheCounts
 }
 
 // descEntry is a cached describe answer. It carries the value declarations a
@@ -567,6 +568,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 					h.counts.Dropped++
 					h.counts.Misses++
 					h.counts.MissDeclaration++
+					h.countPluginMissLocked(j.plugin, "declaration")
 					countCacheMiss(counts, "declaration")
 					if logDebug {
 						debugCache(&events, "widget cache dropped", append(entryCacheAttrs(e, now), "reason", "declaration")...)
@@ -579,6 +581,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 					}
 					e.uses++
 					h.counts.Hits++
+					h.countPluginHitLocked(j.plugin)
 					countCacheHit(counts)
 					out[i] = e.result(false)
 					if logDebug {
@@ -601,6 +604,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 						h.counts.MissChanged++
 					}
 					h.counts.Misses++
+					h.countPluginMissLocked(j.plugin, reason)
 					countCacheMiss(counts, reason)
 					if logDebug {
 						debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", reason, "uses", e.uses, "age", now.Sub(e.created))...)
@@ -609,6 +613,7 @@ func (h *Host) fetchPlugin(ctx context.Context, spec Spec, env Env, configGen in
 			} else {
 				h.counts.Misses++
 				h.counts.MissMissing++
+				h.countPluginMissLocked(j.plugin, "missing")
 				countCacheMiss(counts, "missing")
 				if logDebug {
 					debugCache(&events, "widget cache miss", append(cacheJobAttrs(j), "reason", "missing")...)

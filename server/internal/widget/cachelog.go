@@ -28,6 +28,55 @@ type cacheCounts struct {
 	Dropped           int64
 }
 
+// pluginCacheCounts are the cache events of one plugin since the process
+// started. They survive a plugin process restart, like the request counters.
+type pluginCacheCounts struct {
+	Hits            int64
+	Misses          int64
+	MissMissing     int64
+	MissExpired     int64
+	MissChanged     int64
+	MissDeclaration int64
+}
+
+// countPluginHitLocked counts one fresh cache hit of one plugin. Callers hold
+// h.mu.
+func (h *Host) countPluginHitLocked(name string) {
+	if h.pluginCounts == nil {
+		h.pluginCounts = map[string]*pluginCacheCounts{}
+	}
+	c := h.pluginCounts[name]
+	if c == nil {
+		c = &pluginCacheCounts{}
+		h.pluginCounts[name] = c
+	}
+	c.Hits++
+}
+
+// countPluginMissLocked counts one cache miss of one plugin and its reason.
+// Callers hold h.mu.
+func (h *Host) countPluginMissLocked(name, reason string) {
+	if h.pluginCounts == nil {
+		h.pluginCounts = map[string]*pluginCacheCounts{}
+	}
+	c := h.pluginCounts[name]
+	if c == nil {
+		c = &pluginCacheCounts{}
+		h.pluginCounts[name] = c
+	}
+	c.Misses++
+	switch reason {
+	case "missing":
+		c.MissMissing++
+	case "expired":
+		c.MissExpired++
+	case "changed":
+		c.MissChanged++
+	case "declaration":
+		c.MissDeclaration++
+	}
+}
+
 // cacheLog is one cache event collected under h.mu and logged after the lock
 // is released, so a slow log sink never blocks the plugin host.
 type cacheLog struct {

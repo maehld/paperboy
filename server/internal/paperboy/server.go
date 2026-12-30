@@ -33,11 +33,12 @@ import (
 // configuration through config, and the plugins are reconfigured on the same
 // reload.
 type Server struct {
-	cfg        *configLoader // current configuration, reloaded on change (ADR 0047)
-	stateDir   string        // state/ root
-	devicesDir string        // state/devices/ with one file per MAC (ADR 0080)
-	metrics    *metricStore  // state/metrics/ daily files (ADR 0288)
-	deviceLogs *metricStore  // state/logs/devices/ daily log files (ADR 0288)
+	cfg        *configLoader  // current configuration, reloaded on change (ADR 0047)
+	stateDir   string         // state/ root
+	devicesDir string         // state/devices/ with one file per MAC (ADR 0080)
+	metrics    *metricStore   // state/metrics/ daily files (ADR 0288)
+	deviceLogs *metricStore   // state/logs/devices/ daily log files (ADR 0288)
+	sampler    *serverSampler // state/metrics/server/ tier sampler (ADR 0288)
 	now        func() time.Time
 	ctx        context.Context // lifecycle context for background checks (ADR 0062)
 
@@ -100,6 +101,7 @@ type Server struct {
 	pluginCPU map[int]*stats.Gauge
 	pageMu    sync.Mutex
 	pageStats pageRenderCounts
+	events    serverEventCounters
 
 	// Per-page demand and warm state (issue #711).
 	warmMu    sync.Mutex
@@ -164,6 +166,8 @@ func New(cfg *Config) (*Server, error) {
 	// the sync, so a fixed test clock reaches them too.
 	s.widgets.Now = func() time.Time { return s.now() }
 	s.download = newDownloadStatus()
+	s.sampler = newServerSampler(s)
+	s.cfg.onReload = func() { s.events.configReloads.Add(1) }
 	// A plan named in the configuration is reported when it is missing or broken
 	// (ADR 0026); the device gets a notice page instead of an error, so a
 	// reloaded configuration never aborts the server.
@@ -197,6 +201,10 @@ func (s *Server) Start(ctx context.Context) {
 	go s.downloadLoop(ctx)
 	go s.warmLoop(ctx)
 	go s.warmExposePreviews(ctx)
+	if s.sampler == nil {
+		s.sampler = newServerSampler(s)
+	}
+	go s.sampler.run(ctx)
 }
 
 // route is one entry of a handler table: the method and path pattern of an

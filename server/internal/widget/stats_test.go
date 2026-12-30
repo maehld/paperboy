@@ -43,8 +43,11 @@ func TestStatsReportsRequestsAndCache(t *testing.T) {
 	if row.Answer.Count != 1 || row.Answer.Total < row.Answer.Last {
 		t.Fatalf("answer timing = %+v", row.Answer)
 	}
-	if row.CacheEntries != 1 || row.CacheBytes == 0 {
+	if row.CacheEntries != 1 || row.CacheBytes == 0 || row.Generation != 1 {
 		t.Fatalf("cache row = %+v", row)
+	}
+	if row.CacheHits != 1 || row.CacheMisses != 1 || row.CacheMissMissing != 1 {
+		t.Fatalf("per-plugin cache counters = %+v", row)
 	}
 	if cache.Entries != 1 || cache.Images != 1 || cache.Bytes == 0 {
 		t.Fatalf("cache = %+v", cache)

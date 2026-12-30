@@ -28,26 +28,33 @@ type AgeBucket struct {
 // PluginStat is one row of the runtime page: what a configured plugin costs,
 // how its requests went and what it keeps in the cache (ADR 0104).
 type PluginStat struct {
-	Name         string
-	Version      string // downloaded version from the program name, empty for a hand-built one
-	Program      string // file name of the resolved program, empty for a built-in plugin
-	Builtin      bool   // runs in the Paperboy process, no PID, not cached
-	PID          int
-	Running      bool
-	Started      time.Time
-	Starts       int // how often the host started the program
-	Failing      bool
-	RetryAt      time.Time
-	Requests     int64
-	Errors       int64
-	LastError    string
-	CacheEntries int
-	CacheBytes   int64
-	CacheStale   int
-	LastUsed     time.Time
-	Proc         stats.Proc // what the operating system reports, zero where it cannot
-	Wait         stats.Timing
-	Answer       stats.Timing
+	Name                 string
+	Version              string // downloaded version from the program name, empty for a hand-built one
+	Program              string // file name of the resolved program, empty for a built-in plugin
+	Builtin              bool   // runs in the Paperboy process, no PID, not cached
+	PID                  int
+	Running              bool
+	Started              time.Time
+	Failing              bool
+	RetryAt              time.Time
+	Requests             int64
+	Errors               int64
+	LastError            string
+	Generation           int // number of process starts; a restart changes it
+	Starts               int // how often the host started the program
+	CacheEntries         int
+	CacheBytes           int64
+	CacheStale           int
+	CacheHits            int64
+	CacheMisses          int64
+	CacheMissMissing     int64
+	CacheMissExpired     int64
+	CacheMissChanged     int64
+	CacheMissDeclaration int64
+	LastUsed             time.Time
+	Proc                 stats.Proc // what the operating system reports, zero where it cannot
+	Wait                 stats.Timing
+	Answer               stats.Timing
 
 	// Stage 0 of issue #306: what the plugin opened and where it talks to.
 	// Stderr is the tail of the running process, or of the last one that ended.
@@ -121,6 +128,12 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 	failures := maps.Clone(h.failures)
 	lastErr := maps.Clone(h.lastErr)
 	starts := maps.Clone(h.starts)
+	pluginCounts := make(map[string]pluginCacheCounts, len(h.pluginCounts))
+	for name, c := range h.pluginCounts {
+		if c != nil {
+			pluginCounts[name] = *c
+		}
+	}
 	failing := make(map[string]time.Time, len(h.failing))
 	for name, at := range h.failing {
 		failing[name] = at
@@ -138,6 +151,15 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 		}
 		row.Requests, row.Errors, row.LastError = requests[name], failures[name], lastErr[name]
 		row.Starts = starts[name]
+		row.Generation = row.Starts
+		if c, ok := pluginCounts[name]; ok {
+			row.CacheHits = c.Hits
+			row.CacheMisses = c.Misses
+			row.CacheMissMissing = c.MissMissing
+			row.CacheMissExpired = c.MissExpired
+			row.CacheMissChanged = c.MissChanged
+			row.CacheMissDeclaration = c.MissDeclaration
+		}
 		if p := procs[name]; p != nil && p.cmd.Process != nil {
 			row.PID = p.cmd.Process.Pid
 			row.Running = !p.exited()
