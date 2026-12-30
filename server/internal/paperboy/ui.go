@@ -169,6 +169,7 @@ func navFor(section string) []navItem {
 		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
 		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
 		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
+		{Key: "Logs", Label: "Logs", URL: "/ui/system/logs", Icon: "logs"},
 		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
 		// Stats is a group of four pages since issue #1002. The keys carry the
 		// group name, so Plugins and Devices do not mark the Configuration

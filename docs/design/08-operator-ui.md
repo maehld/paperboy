@@ -95,6 +95,12 @@ Colour means state or data series and nothing else. A green border means ok, nev
 - A value note names a value the control needs. It is not an error.
 - An empty state says what to do next, for example which file to create.
 
+### Server log
+
+- The log page shows lines in the monospace stack on a recessed surface inside one card.
+- Long lines wrap inside the card, and the log area scrolls on its own.
+- The page does not poll, and an empty log shows an empty state.
+
 ### Dialogs
 
 - Every prompt and confirmation is one native `<dialog>` from `ui/dialog.js`.
@@ -125,7 +131,7 @@ Colour means state or data series and nothing else. A green border means ok, nev
 
 ### Rail and title bar
 
-- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). *Configuration* holds Manifest, Plugins, Devices and Display types, *System* holds Playground, Plugin binaries, Firmware, Maintenance and About, and *Stats* holds Server, Cache, Plugins and Devices. The Stats entries carry their own icons: rack, database, gauge and pulse. They do not reuse the plug and display icons of Configuration, so the operator tells them apart at a glance.
+- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). *Configuration* holds Manifest, Plugins, Devices and Display types. *System* holds Playground, Plugin binaries, Firmware, Maintenance, Logs and About. *Stats* holds Server, Cache, Plugins and Devices. The Stats entries carry their own icons: rack, database, gauge and pulse. They do not reuse the plug and display icons of Configuration, so the operator tells them apart at a glance.
 - Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere. An entry marks its page by key, so the two Plugins entries and the two Devices entries never light up together.
 - The Everything else cards on the overview carry the same type icons ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.

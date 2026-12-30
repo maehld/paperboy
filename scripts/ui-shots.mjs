@@ -48,6 +48,7 @@ const pages = [
   { name: "plugin-runtime", path: "/ui/system/stats/plugins/weather" },
   { name: "firmware-system", path: "/ui/system/firmware" },
   { name: "maintenance", path: "/ui/system/maintenance" },
+  { name: "logs", path: "/ui/system/logs" },
   { name: "stats-server", path: "/ui/system/stats" },
   { name: "stats-cache", path: "/ui/system/stats/cache" },
   { name: "stats-plugins", path: "/ui/system/stats/plugins" },

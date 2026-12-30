@@ -53,34 +53,42 @@ func TestLogLevelSwitchTakesEffectImmediately(t *testing.T) {
 	}
 }
 
-// TestLogLevelRouteChangesTheLevel checks the Stats page form endpoint.
+// TestLogLevelRouteChangesTheLevel checks the Stats page form endpoint and
+// that it persists the two levels in the manifest log block (ADR 0288).
 func TestLogLevelRouteChangesTheLevel(t *testing.T) {
-	old := currentLogLevel.Level()
-	t.Cleanup(func() { currentLogLevel.Set(old) })
-	if err := setLogLevel("info"); err != nil {
-		t.Fatal(err)
-	}
-	s, _ := planServer(t, testPlan)
-	post := func(level string) *httptest.ResponseRecorder {
-		form := url.Values{"level": {level}}.Encode()
+	oldConsole, oldFile := consoleLogLevel.Level(), fileLogLevel.Level()
+	t.Cleanup(func() {
+		consoleLogLevel.Set(oldConsole)
+		fileLogLevel.Set(oldFile)
+	})
+	s := configEditorServer(t, baseManifest, nil)
+	post := func(console, file string) *httptest.ResponseRecorder {
+		form := url.Values{"console": {console}, "file": {file}}.Encode()
 		req := httptest.NewRequest(http.MethodPost, "/ui/system/log-level", strings.NewReader(form))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, req)
 		return rec
 	}
-	rec := post("debug")
+	rec := post("debug", "info")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/stats" {
 		t.Fatalf("log level post: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if logLevelName() != "debug" {
-		t.Fatalf("log level after post = %q", logLevelName())
+	if consoleLogLevelName() != "debug" || fileLogLevelName() != "info" {
+		t.Fatalf("log levels after post = console %q, file %q", consoleLogLevelName(), fileLogLevelName())
 	}
-	if rec := post("verbose"); rec.Code != http.StatusBadRequest {
+	written := mustReadFile(t, s.config().ManifestPath())
+	for _, want := range []string{"log:", "console: debug", "file: info", "# the instance manifest"} {
+		if !strings.Contains(written, want) {
+			t.Fatalf("manifest misses %q:\n%s", want, written)
+		}
+	}
+	if rec := post("verbose", "info"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid log level: %d", rec.Code)
 	}
-	if rec := post("info"); rec.Code != http.StatusSeeOther || logLevelName() != "info" {
-		t.Fatalf("reset log level: %d %q", rec.Code, logLevelName())
+	if rec := post("info", "debug"); rec.Code != http.StatusSeeOther ||
+		consoleLogLevelName() != "info" || fileLogLevelName() != "debug" {
+		t.Fatalf("separate file level: %d console %q file %q", rec.Code, consoleLogLevelName(), fileLogLevelName())
 	}
 }
 

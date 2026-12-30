@@ -142,6 +142,7 @@ func (l *configLoader) reload() *Config {
 			ui.LoopbackOnly = !ok
 			updated := *cur.cfg
 			updated.UI = ui
+			applyConfiguredLogging(&updated)
 			next.cfg = &updated
 			result = &updated
 		}
@@ -154,6 +155,7 @@ func (l *configLoader) reload() *Config {
 		return result
 	}
 	l.lastErr = ""
+	applyConfiguredLogging(cfg)
 	l.warnDeprecatedPin(cfg)
 	slog.Info("configuration loaded", "display_types", len(cfg.Profiles),
 		"devices", len(cfg.Devices), "plugins", len(cfg.Plugins))

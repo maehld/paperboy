@@ -40,7 +40,7 @@ Background loops keep the service warm:
 
 Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices. Every change to one device state, including a queued page or a manual alert, holds that device's state lock from the snapshot through the write.
 
-Paperboy replaces every file below `state/` through a unique temporary file and a rename. The writer syncs the temporary file before the rename and the directory after it. A power loss leaves the old file or the new one, never empty or truncated. Two editors, a repeated sync or a plugin that saves at the same time therefore leave a complete file, never a mix.
+Paperboy replaces its state files through a unique temporary file and a rename. The writer syncs the temporary file before the rename and the directory after it. A power loss leaves the old file or the new one, never empty or truncated. Two editors, a repeated sync or a plugin that saves at the same time therefore leave a complete file, never a mix. The server log appends complete lines to its daily files instead ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)).
 
 Three memory caches hold composed pages ([ADR 0139](../adr/0139-bound-the-page-caches.md), [0230](../adr/0230-cache-expose-previews-on-disk.md)). The rendered pages hold at most 256 entries, and an entry older than 24 hours goes. A reused render refreshes its timestamp, so a page in use does not age out. The notice pages hold at most 500 entries and drop the least recently used. The saved image previews hold at most 32 entries and drop the least recently used; their files stay under `cache/previews/`. A dropped page is composed again on the next request, and a dropped preview is read from its file. Text preview lines are read from their files and have no memory entry. A device that asks for a dropped notice gets `404` and keeps its screen until the next sync. The notes that suppress repeated refusal logs keep at most 256 paths.
 
@@ -75,6 +75,7 @@ state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 008
 state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
 state/history/<kind>/<label>/               versions Paperboy wrote, with metadata
 state/history/config/<version>              the manifest versions, without a label (ADR 0183)
+state/logs/server/<YYYY-MM-DD>[.<part>].log server log: 7 days, at most 8 MiB per UTC day (ADR 0288)
 state/migrations/v3-<stamp>/               snapshot of a v3 migration
 state/migrations/v4-<stamp>/               snapshot of a format 4 migration
 state/migrations/v5-<stamp>/               snapshot of a format 5 migration
@@ -96,6 +97,16 @@ The migration snapshots `config/` under `state/migrations/` before it writes ([A
 
 Old instances from version 1 still carry `providers/` and `icons/`. Nothing reads them, and they can be deleted by hand.
 
+## Server log
+
+Paperboy writes its log to stderr and to `state/logs/server/` ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)). The command opens the file writer at startup, before the configuration loads. A failed open keeps stderr and logs the error once. The writer starts at `info`.
+
+The log uses the `slog` text format with time, level, message, source and attributes. Each line is plain text, so `device=living-room` stays searchable. The log files use mode `0600` and their directories `0700`. The writer appends complete lines to the current UTC day file. It rotates within a day into 1 MiB parts. The base file counts among at most eight files per UTC day. The writer drops the oldest part of that day first. The log keeps seven UTC days and stays within 56 MiB. Retention runs only when the writer opens a new UTC-day file, never at startup.
+
+The top-level `log` block of `config/paperboy.yaml` sets `console` (stderr) and `file`. Each value is `info` or `debug`; a missing block or key means `info`. The loaded levels apply after the configuration loads. The Stats page changes both levels and saves them through the manifest write rules.
+
+A redacting handler wraps both destinations and replaces registered secret literals with `***`. The configuration registers `ui.password`, `download.token` and expanded plugin secrets on every load. The device state registers device keys. Secret values therefore do not reach stderr or the log file. The operator UI shows the newest lines at `/ui/system/logs`.
+
 ## Configuration
 
 `config/paperboy.yaml` is the manifest. It is parsed strictly: an unknown key is an error with its line. The top level holds singletons only:
@@ -107,6 +118,7 @@ Old instances from version 1 still carry `providers/` and `icons/`. Nothing read
 | `download` | `source`, `token`, `interval`, `plugin_interval`, `firmware_interval`, `plugin_channel`, `firmware_channel` ([ADR 0060](../adr/0060-download-from-releases.md), [0062](../adr/0062-plugin-updates-and-download-control.md), [0089](../adr/0089-release-channels.md), [0190](../adr/0190-check-the-release-trains-separately.md)) |
 | `defaults` | `refresh` |
 | `preview_max_age` | Freshness limit of a saved page preview; default 24h, at least 1m ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)) |
+| `log` | `console` and `file` levels, `info` or `debug`; default `info` ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)) |
 | `firmware` | `update`; a pin belongs to the device file ([ADR 0188](../adr/0188-a-firmware-pin-per-device.md)) |
 | `ui` | `password` and `hosts` for the operator UI ([ADR 0096](../adr/0096-a-password-for-the-operator-ui.md), [0136](../adr/0136-harden-the-operator-ui.md)) |
 

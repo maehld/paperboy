@@ -99,6 +99,23 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
       </label>
     </section>
     <section class="panel">
+      <h3>Logging</h3>
+      <label class="field wide"><span>console</span>
+        <select name="log_console">
+          <option value=""{{if eq .State.Form.Log.Console ""}} selected{{end}}>info (default)</option>
+          <option value="info"{{if eq .State.Form.Log.Console "info"}} selected{{end}}>info</option>
+          <option value="debug"{{if eq .State.Form.Log.Console "debug"}} selected{{end}}>debug</option>
+        </select>
+      </label>
+      <label class="field wide"><span>file</span>
+        <select name="log_file">
+          <option value=""{{if eq .State.Form.Log.File ""}} selected{{end}}>info (default)</option>
+          <option value="info"{{if eq .State.Form.Log.File "info"}} selected{{end}}>info</option>
+          <option value="debug"{{if eq .State.Form.Log.File "debug"}} selected{{end}}>debug</option>
+        </select>
+      </label>
+    </section>
+    <section class="panel">
       <h3>Download</h3>
       <label class="field wide"><span>enabled</span><span><input type="checkbox" name="download_enabled" value="1"{{if .State.Form.Download}} checked{{end}}> check the releases</span></label>
       <label class="field wide"><span>source</span><input name="download_source" value="{{if .State.Form.Download}}{{.State.Form.Download.Source}}{{end}}" placeholder="the official repository" autocomplete="off" spellcheck="false"></label>

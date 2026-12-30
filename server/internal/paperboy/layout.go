@@ -22,6 +22,8 @@ const (
 	pluginsDirName  = "plugins"
 	stateDirName    = "state"
 	historyDirName  = "history"
+	logsDirName     = "logs"
+	serverLogsName  = "server"
 	migrationsName  = "migrations"
 	migratingMarker = "migrating"
 	binDirName      = "bin"
@@ -119,6 +121,11 @@ func clearTmpDir(dir string) error {
 
 // ManifestPath is the instance manifest, config/paperboy.yaml.
 func (l Layout) ManifestPath() string { return filepath.Join(l.Config, configFileName) }
+
+// ServerLogDir is the daily server log directory, state/logs/server (ADR 0288).
+func (l Layout) ServerLogDir() string {
+	return filepath.Join(l.StateDir, logsDirName, serverLogsName)
+}
 
 // PluginConfigPath is the configuration file of one plugin.
 func (l Layout) PluginConfigPath(name string) string {

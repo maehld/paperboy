@@ -22,6 +22,7 @@ Paperboy is configured with one instance directory, `-instance <dir>` (default `
     devices/         state of every MAC: <MAC>.json with API key, page cursor, battery and the address of the last contact (ADR 0080, 0083)
     plugins/         plugin state <id>/state.json and the declared blobs <id>/blobs/<name> (ADR 0081)
     history/         versions Paperboy wrote: <kind>/<label>/ with content and metadata (ADR 0183)
+    logs/server/     server log in daily UTC files, 7 days and at most 8 MiB per day (ADR 0288)
     migrations/      snapshot of a v3, format 4 or format 5 migration
   cache/             never back it up
     previews/        saved page previews: one PNG per display type and image page, one JSON of lines per text page (ADR 0230, 0266)
