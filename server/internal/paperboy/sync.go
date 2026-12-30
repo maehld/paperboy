@@ -55,6 +55,7 @@ type syncSession struct {
 	errText              string
 	textPart             *syncText
 	pageData             []byte
+	prevSeen             time.Time // last contact before this sync, for the wake ring
 }
 
 // serveSync applies one wake to the state of a device and answers what to show
@@ -269,6 +270,7 @@ func (x *syncSession) apply() {
 	// changes instead of repeating it on every sync (issue #200).
 	x.prevPower, x.prevCharger = st.ReportedPower, chargerState(*st)
 	firstContact := st.LastSeen.IsZero()
+	x.prevSeen = st.LastSeen
 	st.LastSeen = now
 	st.ClientIP = opt.clientIP
 	st.WakeReason = req.Reason
@@ -584,6 +586,12 @@ func (x *syncSession) finish() syncResponse {
 			// text display updates its lines; only an image page has a redraw.
 			redraw := !x.textDisplay && x.req.Shown != x.served.hash
 			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
+			event := wakeEvent{At: now, Reason: normalizeWakeReason(x.req.Reason), Page: x.shownPage,
+				Kind: x.shownKind, Redraw: redraw}
+			if !x.prevSeen.IsZero() {
+				event.SleepMS = now.Sub(x.prevSeen).Milliseconds()
+			}
+			recordWakeEvent(st, event, x.req.AwakeMS)
 			x.pageData = s.stateSnapshotLocked(st)
 		}
 	}

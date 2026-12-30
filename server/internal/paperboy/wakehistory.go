@@ -41,9 +41,7 @@ func recordWake(st *deviceState, reason string, redraw bool, now time.Time, loc 
 	if loc == nil {
 		loc = time.UTC
 	}
-	if !knownWakeReason(reason) || reason == "" {
-		reason = "other"
-	}
+	reason = normalizeWakeReason(reason)
 	day := now.In(loc).Format("2006-01-02")
 	index := -1
 	for i := range st.WakeDays {

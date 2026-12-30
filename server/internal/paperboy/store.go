@@ -72,6 +72,10 @@ type deviceState struct {
 	WakeDays   []wakeDay   `json:"wake_days,omitempty"`
 	WakeMonths []wakeMonth `json:"wake_months,omitempty"`
 
+	// WakeEvents is the bounded ring of the newest syncs with their reason,
+	// sleep and awake time (issue #995). The daily buckets stay the archive.
+	WakeEvents []wakeEvent `json:"wake_events,omitempty"`
+
 	ReportedPower string `json:"reported_power,omitempty"` // power source the hardware last reported (ADR 0051)
 	TouchReported bool   `json:"reported_touch,omitempty"` // the firmware reports a digitiser (ADR 0080)
 
@@ -166,6 +170,7 @@ func (st *deviceState) clone() deviceState {
 	if st.WakeMonths != nil {
 		out.WakeMonths = cloneWakeMonths(st.WakeMonths)
 	}
+	out.WakeEvents = append([]wakeEvent(nil), st.WakeEvents...)
 	out.LastText = slices.Clone(st.LastText)
 	out.PendingAlert = clonePendingAlert(st.PendingAlert)
 	out.PendingPage = cloneQueuedPage(st.PendingPage)

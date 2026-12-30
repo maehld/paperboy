@@ -404,6 +404,15 @@ func knownWakeReason(reason string) bool {
 	return false
 }
 
+// normalizeWakeReason maps an unknown or empty reason to "other", so the ring
+// and the daily buckets name the same reason.
+func normalizeWakeReason(reason string) string {
+	if !knownWakeReason(reason) || reason == "" {
+		return "other"
+	}
+	return reason
+}
+
 // reasonLabel prints a wake reason for the operator.
 func reasonLabel(reason string) string {
 	switch reason {
