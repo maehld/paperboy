@@ -136,27 +136,35 @@ func TestSyncLogMarksNoticePages(t *testing.T) {
 	}
 }
 
-// TestDeviceLogHiddenAtInfo checks that firmware log entries stay silent in
-// the journal at info level and are still stored in the device state.
-func TestDeviceLogHiddenAtInfo(t *testing.T) {
+// TestDeviceLogKeepsLevel checks that firmware log entries reach the journal
+// at their own level, so text poll timings are visible at info and warnings
+// and errors are not hidden behind debug.
+func TestDeviceLogKeepsLevel(t *testing.T) {
 	logs := captureLog(t)
 	s, now := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	dev.req.Log = []deviceLogEntry{
+		{Time: now.Unix(), ID: 6, Level: "info", Message: "timing poll: 412 ms (+12)", Source: "firmware"},
 		{Time: now.Unix(), ID: 7, Level: "error", Message: "image download failed", Source: "http"},
 	}
 	displayPage(t, s, dev)
-	if lines := logLines(logs(), "display log"); len(lines) != 0 {
-		t.Fatalf("device log lines must stay silent at info: %q", lines)
+	out := logs()
+	poll := logLines(out, "timing poll")
+	if len(poll) != 1 || !strings.Contains(poll[0], "level=INFO") {
+		t.Fatalf("poll timing must be logged at info: %q", poll)
+	}
+	failed := logLines(out, "image download failed")
+	if len(failed) != 1 || !strings.Contains(failed[0], "level=ERROR") {
+		t.Fatalf("firmware error must be logged at error: %q", failed)
 	}
 	st := s.state[s.config().Devices[0].stateKey()]
-	if st == nil || len(st.Log) != 1 {
-		t.Fatalf("the sync must still store the line: %+v", st)
+	if st == nil || len(st.Log) != 2 {
+		t.Fatalf("the sync must still store the lines: %+v", st)
 	}
 }
 
 // TestDeviceLogFromSync checks that firmware log entries in a sync become one
-// readable debug line per entry, with firmware level, source and age.
+// readable line per entry, with firmware level, source and age.
 func TestDeviceLogFromSync(t *testing.T) {
 	logs := captureLogLevel(t, slog.LevelDebug)
 	s, now := planServer(t, testPlan)
@@ -171,13 +179,12 @@ func TestDeviceLogFromSync(t *testing.T) {
 	if len(first) != 1 {
 		t.Fatalf("one line per entry: %q", out)
 	}
-	for _, want := range []string{"level=DEBUG", "firmware_level=error", "device=test", "source=http", "age=2h0m0s"} {
+	for _, want := range []string{"level=ERROR", "device=test", "source=http", "age=2h0m0s"} {
 		if !strings.Contains(first[0], want) {
 			t.Fatalf("%q missing in %q", want, first[0])
 		}
 	}
-	if second := logLines(out, "wifi weak"); len(second) != 1 ||
-		!strings.Contains(second[0], "level=DEBUG") || !strings.Contains(second[0], "firmware_level=warn") {
+	if second := logLines(out, "wifi weak"); len(second) != 1 || !strings.Contains(second[0], "level=WARN") {
 		t.Fatalf("second entry: %q", second)
 	}
 

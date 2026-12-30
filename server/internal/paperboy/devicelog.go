@@ -1,6 +1,7 @@
 package paperboy
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -71,24 +72,22 @@ func (e deviceLogEntry) key(device string) (string, bool) {
 	return fmt.Sprintf("%s|%d|%d|%s", device, e.ID, e.Time, e.Message), true
 }
 
-// firmwareLevel maps the firmware level names onto the shorter names used in
-// the journal attribute.
-func (e deviceLogEntry) firmwareLevel() string {
+// slogLevel maps the firmware level names onto the slog levels.
+func (e deviceLogEntry) slogLevel() slog.Level {
 	switch strings.ToLower(e.Level) {
 	case "debug", "verbose":
-		return "debug"
+		return slog.LevelDebug
 	case "warn", "warning":
-		return "warn"
+		return slog.LevelWarn
 	case "error", "critical":
-		return "error"
+		return slog.LevelError
 	default:
-		return "info"
+		return slog.LevelInfo
 	}
 }
 
-// logDevice writes one line per delivered entry at debug level. The lines are
-// stored per device and shown in the device editor, so the journal carries
-// them only when the operator asks for debug output.
+// logDevice writes one line per delivered entry, so firmware messages stay
+// readable and filterable by level and source.
 func (s *Server) logDevice(device string, entries []deviceLogEntry) {
 	now := s.now()
 	for _, entry := range entries {
@@ -96,7 +95,7 @@ func (s *Server) logDevice(device string, entries []deviceLogEntry) {
 		if key, ok := entry.key(device); ok && !s.logs.first(key, now) {
 			continue
 		}
-		attrs := []any{"device", device, "firmware_level", entry.firmwareLevel(), "message", entry.Message}
+		attrs := []any{"device", device, "message", entry.Message}
 		if entry.Source != "" {
 			attrs = append(attrs, "source", entry.Source)
 		}
@@ -110,7 +109,7 @@ func (s *Server) logDevice(device string, entries []deviceLogEntry) {
 				attrs = append(attrs, "skew", (-age).Round(time.Minute))
 			}
 		}
-		slog.Debug("display log", attrs...)
+		slog.Log(context.Background(), entry.slogLevel(), "display log", attrs...)
 	}
 }
 
