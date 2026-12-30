@@ -74,6 +74,9 @@ func parseManifestDocument(data []byte, dir string) (*fileConfig, *time.Location
 	if f.Firmware.MinBatteryVolts != nil || hasKey(data, "firmware", "min_battery_volts") {
 		return nil, nil, errors.New("firmware.min_battery_volts was removed: the update gate is a code profile per hardware type (ADR 0183); remove it")
 	}
+	if f.Log.Level != nil || hasKey(data, "log", "level") {
+		return nil, nil, errors.New("log.level was replaced by log.console and log.file: set each to info or debug (ADR 0288)")
+	}
 	return &f, tz, nil
 }
 
@@ -91,6 +94,7 @@ func checkManifestDocument(data []byte, dir string) error {
 		Timezone:      tz,
 		Refresh:       f.Defaults.Refresh,
 		PreviewMaxAge: f.PreviewMaxAge,
+		Log:           LogConfig{Console: f.Log.Console, File: f.Log.File},
 		Firmware:      FirmwareConfig{Update: f.Firmware.Update},
 		UI:            UIConfig{Hosts: append([]string(nil), f.UI.Hosts...)},
 	}

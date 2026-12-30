@@ -15,6 +15,12 @@ defaults:
 # Optional: how long a saved page preview stays fresh (ADR 0266).
 # preview_max_age: 24h    # default 24h, at least 1m
 
+# Optional: log levels for stderr (console) and state/logs/server/ (file)
+# (ADR 0288). Both default to info; the other value is debug.
+# log:
+#   console: info
+#   file: debug
+
 # Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-idf-v<version>.bin;
 # the highest version is offered in the sync.
 # firmware:

@@ -162,6 +162,7 @@ func TestRailEntriesCarryTheirTypeIcon(t *testing.T) {
 		{"/ui/system/plugins", "binaries"},
 		{"/ui/system/firmware", "firmware"},
 		{"/ui/system/maintenance", "maintenance"},
+		{"/ui/system/logs", "logs"},
 		{"/ui/system/about", "about"},
 		{"/ui/system/stats", "server"},
 		{"/ui/system/stats/cache", "cache"},

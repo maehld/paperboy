@@ -226,7 +226,11 @@ func manifestFormFromPost(r *http.Request) *manifestForm {
 		Refresh:        strings.TrimSpace(r.PostFormValue("refresh")),
 		PreviewMaxAge:  strings.TrimSpace(r.PostFormValue("preview_max_age")),
 		FirmwareUpdate: strings.TrimSpace(r.PostFormValue("firmware_update")),
-		UI:             uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
+		Log: logForm{
+			Console: strings.TrimSpace(r.PostFormValue("log_console")),
+			File:    strings.TrimSpace(r.PostFormValue("log_file")),
+		},
+		UI: uiForm{Hosts: splitHosts(r.PostFormValue("ui_hosts"))},
 	}
 	if v := r.PostFormValue("ui_password"); v != "" {
 		f.UI.Password = &v

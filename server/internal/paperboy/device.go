@@ -544,6 +544,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st.APIKey = newKey
+		registerDeviceSecret(newKey)
 	}
 	recordRegisterLocked(st, &req, family, clientIP(r), now)
 	if req.Touch != nil {

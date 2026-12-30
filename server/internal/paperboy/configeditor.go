@@ -125,12 +125,19 @@ type manifestForm struct {
 	Refresh        string        `json:"refresh"`
 	PreviewMaxAge  string        `json:"preview_max_age"`
 	FirmwareUpdate string        `json:"firmware_update"`
+	Log            logForm       `json:"log"`
 	Download       *downloadForm `json:"download"`
 	UI             uiForm        `json:"ui"`
 	// Clear names secret paths to remove, e.g. ui.password or download.token.
 	Clear       map[string]bool   `json:"clear,omitempty"`
 	SecretModes map[string]string `json:"-"`
 	SecretEnvs  map[string]string `json:"-"`
+}
+
+// logForm is the manifest log block: one level per destination (ADR 0288).
+type logForm struct {
+	Console string `json:"console"`
+	File    string `json:"file"`
 }
 
 type downloadForm struct {
@@ -156,6 +163,7 @@ type manifestFormState struct {
 	Refresh        string         `json:"refresh"`
 	PreviewMaxAge  string         `json:"preview_max_age"`
 	FirmwareUpdate string         `json:"firmware_update"`
+	Log            logForm        `json:"log"`
 	Download       *downloadState `json:"download,omitempty"`
 	UI             uiState        `json:"ui"`
 	// Draft controls survive a rejected form save only.
@@ -238,6 +246,7 @@ func manifestSaveForm(st *manifestFormState) *manifestForm {
 	f := &manifestForm{Language: st.Language, Timezone: st.Timezone, Refresh: st.Refresh,
 		PreviewMaxAge:  st.PreviewMaxAge,
 		FirmwareUpdate: st.FirmwareUpdate,
+		Log:            st.Log,
 		UI:             uiForm{Hosts: append([]string{}, st.UI.Hosts...)}}
 	if st.Download != nil {
 		f.Download = &downloadForm{Source: st.Download.Source, Interval: st.Download.Interval,
@@ -258,6 +267,7 @@ func manifestFormStateFrom(f *manifestForm) *manifestFormState {
 	st := &manifestFormState{Language: f.Language, Timezone: f.Timezone, Refresh: f.Refresh,
 		PreviewMaxAge:  f.PreviewMaxAge,
 		FirmwareUpdate: f.FirmwareUpdate,
+		Log:            f.Log,
 		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)}}
 	if f.Download != nil {
 		st.Download = &downloadState{Source: f.Download.Source, Interval: f.Download.Interval,
@@ -391,6 +401,7 @@ func manifestFormFrom(f *fileConfig, downloadEnabled bool) *manifestFormState {
 		Refresh:        compactDuration(time.Duration(f.Defaults.Refresh)),
 		PreviewMaxAge:  compactDuration(time.Duration(f.PreviewMaxAge)),
 		FirmwareUpdate: f.Firmware.Update,
+		Log:            logForm{Console: f.Log.Console, File: f.Log.File},
 		UI:             uiState{Hosts: append([]string{}, f.UI.Hosts...)},
 	}
 	if downloadEnabled {
@@ -645,6 +656,18 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 	if want.FirmwareUpdate != have.FirmwareUpdate {
 		setNestedScalar(root, "firmware", "update", want.FirmwareUpdate)
 		changed = true
+	}
+	if want.Log.Console != have.Log.Console || want.Log.File != have.Log.File {
+		l := ensureMapping(root, "log")
+		if want.Log.Console != have.Log.Console {
+			changed = setScalar(l, "console", want.Log.Console) || changed
+		}
+		if want.Log.File != have.Log.File {
+			changed = setScalar(l, "file", want.Log.File) || changed
+		}
+		if len(l.Content) == 0 {
+			changed = removeMappingKey(root, "log") || changed
+		}
 	}
 	switch {
 	case want.Download == nil && have.Download == nil:

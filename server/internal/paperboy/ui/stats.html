@@ -25,14 +25,20 @@
 </section>
 
 <section class="card">
-  <h2>Logging <span class="muted">{{.LogLevel}}</span></h2>
-  <form method="post" action="/ui/system/log-level" style="display:flex;gap:.5rem;align-items:center">
-    <label for="log-level">Server log level</label>
-    <select id="log-level" name="level">
-      <option value="info"{{if eq .LogLevel "info"}} selected{{end}}>info</option>
-      <option value="debug"{{if eq .LogLevel "debug"}} selected{{end}}>debug</option>
+  <h2>Logging <span class="muted">console {{.LogConsole}} · file {{.LogFile}}</span></h2>
+  <form method="post" action="/ui/system/log-level" style="display:flex;gap:.75rem;align-items:center;flex-wrap:wrap">
+    <label for="log-console">Console</label>
+    <select id="log-console" name="console">
+      <option value="info"{{if eq .LogConsole "info"}} selected{{end}}>info</option>
+      <option value="debug"{{if eq .LogConsole "debug"}} selected{{end}}>debug</option>
+    </select>
+    <label for="log-file">File</label>
+    <select id="log-file" name="file">
+      <option value="info"{{if eq .LogFile "info"}} selected{{end}}>info</option>
+      <option value="debug"{{if eq .LogFile "debug"}} selected{{end}}>debug</option>
     </select>
     <button type="submit">Apply</button>
+    <a href="/ui/system/logs">Open log</a>
   </form>
 </section>
 

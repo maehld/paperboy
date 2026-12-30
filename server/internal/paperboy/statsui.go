@@ -130,7 +130,8 @@ type statsServerView struct {
 	Paperboy   []statsFact
 	Timings    []statsTiming
 	Syncs      []statsSync
-	LogLevel   string
+	LogConsole string
+	LogFile    string
 }
 
 // statsCacheView is the Cache page: the widget cache with its age buckets and
@@ -190,18 +191,57 @@ var timingLabels = map[string]string{
 	"poll.total":       "Text poll, whole request",
 }
 
-// handleLogLevel changes the server log level while Paperboy runs (issue #717).
+// handleLogLevel changes the server log levels while Paperboy runs and saves
+// them in the manifest log block through the manifest write rules (ADR 0288).
 func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	name := r.PostFormValue("level")
-	if err := setLogLevel(name); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	console := strings.TrimSpace(r.PostFormValue("console"))
+	file := strings.TrimSpace(r.PostFormValue("file"))
+	if console == "" && file == "" {
+		// The older single switch submitted only "level".
+		if legacy := strings.TrimSpace(r.PostFormValue("level")); legacy != "" {
+			console, file = legacy, legacy
+		}
+	}
+	if console == "" {
+		console = consoleLogLevelName()
+	}
+	if file == "" {
+		file = fileLogLevelName()
+	}
+	normalizedConsole, err := normalizeLogLevel(console)
+	if err != nil {
+		http.Error(w, "log: console: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	slog.Info("log level changed", "level", logLevelName())
+	normalizedFile, err := normalizeLogLevel(file)
+	if err != nil {
+		http.Error(w, "log: file: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	cfg := s.config()
+	st, err := s.readManifestState(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if st.Form == nil {
+		http.Error(w, "the manifest is not usable; the log levels were not saved", http.StatusBadRequest)
+		return
+	}
+	form := manifestSaveForm(st.Form)
+	form.Log = logForm{Console: normalizedConsole, File: normalizedFile}
+	_, status, err := s.saveManifestState(cfg, manifestSave{Hash: st.Hash, Form: form})
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	_ = setConsoleLogLevel(normalizedConsole)
+	_ = setFileLogLevel(normalizedFile)
+	slog.Info("log level changed", "console", consoleLogLevelName(), "file", fileLogLevelName())
 	http.Redirect(w, r, "/ui/system/stats", http.StatusSeeOther)
 }
 
@@ -219,7 +259,8 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Server"}),
 		Platform:   runtime.GOOS + "/" + runtime.GOARCH,
 		Paperboy:   s.paperboyFacts(now, loc, pluginRSS),
-		LogLevel:   logLevelName(),
+		LogConsole: consoleLogLevelName(),
+		LogFile:    fileLogLevelName(),
 	}
 	view.Timings, view.Syncs = s.timingFacts()
 	renderStatsPage(w, statsServerTmpl, view)

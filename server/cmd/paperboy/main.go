@@ -138,10 +138,17 @@ func run() error {
 			return errors.New("-instance and -config name different directories")
 		}
 		dir = *config
-		slog.Warn("-config is deprecated: use -instance (ADR 0183)")
 	}
 	if dir == "" {
 		dir = "."
+	}
+	// Open the daily log before the configuration loads (ADR 0288). A failure
+	// keeps stderr and logs the fallback once.
+	if lw, err := paperboy.OpenServerLog(os.Stderr, dir); err == nil {
+		defer lw.Close()
+	}
+	if *config != "" {
+		slog.Warn("-config is deprecated: use -instance (ADR 0183)")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

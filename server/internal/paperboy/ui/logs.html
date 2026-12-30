@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>Logs · Paperboy</title>
+<style>
+.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; }
+.card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
+.card h2 .muted { font-weight: 400; font-size: .85rem; }
+.error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
+.empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
+.log { background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; padding: .45rem .55rem; font: .76rem/1.4 var(--pb-font-mono); max-height: 70vh; overflow: auto; }
+.log-line { white-space: pre-wrap; word-break: break-word; padding: .05rem 0; border-top: 1px solid var(--pb-surface-hover); }
+.log-line:first-child { border-top: 0; }
+</style>
+</head>
+<body>
+{{template "chrome" .}}
+<section class="card">
+  <h2>Server log <span class="muted">{{if .Lines}}{{len .Lines}} newest lines{{else}}state/logs/server{{end}}</span></h2>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Lines}}
+  <div class="log" role="log">
+    {{range .Lines}}<div class="log-line">{{.}}</div>{{end}}
+  </div>
+  {{else}}
+  <p class="empty">No server log lines yet.</p>
+  {{end}}
+</section>
+{{template "chrome-end"}}</body>
+</html>

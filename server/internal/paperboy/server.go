@@ -117,6 +117,7 @@ func New(cfg *Config) (*Server, error) {
 		return nil, errors.New("instance directory missing")
 	}
 	cfg.useDefaultLayout()
+	applyConfiguredLogging(cfg)
 	if err := os.MkdirAll(cfg.StateDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -131,6 +132,11 @@ func New(cfg *Config) (*Server, error) {
 	if _, err := os.Stat(filepath.Join(cfg.StateDir, legacyDevicesFileName)); err == nil {
 		slog.Warn("state/devices.json is no longer used; move its entries to state/devices/<MAC>.json (ADR 0080)",
 			"file", filepath.Join(cfg.StateDir, legacyDevicesFileName))
+	}
+	for _, st := range state {
+		if st != nil && st.APIKey != "" {
+			registerDeviceSecret(st.APIKey)
+		}
 	}
 	// The configuration is normalized here and then reloaded from
 	// config/paperboy.yaml whenever the file changes (ADR 0047). The given
@@ -246,6 +252,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/system/plugins", s.handlePluginsPage},
 		{"GET /ui/system/firmware", s.handleFirmwarePage},
 		{"GET /ui/system/maintenance", s.handleMaintenance},
+		{"GET /ui/system/logs", s.handleServerLogs},
 		{"GET /ui/system/maintenance/history", s.handleHistory},
 		{"GET /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryObject)},
 		{"POST /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryRestore)},

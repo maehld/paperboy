@@ -62,9 +62,70 @@ func loadPluginConfigs(dir string, expandSecrets bool) ([]Plugin, error) {
 			}
 			env[k], _ = expanded.(string)
 		}
-		plugins = append(plugins, Plugin{Name: name, Version: f.Version, Timeout: f.Timeout, Env: env, Config: cfg})
+		var secrets []string
+		if expandSecrets {
+			secrets = pluginSecretValues(f.Config, cfg, f.Env, env)
+		}
+		plugins = append(plugins, Plugin{Name: name, Version: f.Version, Timeout: f.Timeout, Env: env, Config: cfg, secrets: secrets})
 	}
 	return plugins, nil
+}
+
+// pluginSecretValues collects the expanded secret values of one plugin
+// configuration: values from ${VAR} references and values of secret-named keys
+// (ADR 0288). The log redactor replaces them with ***.
+func pluginSecretValues(rawConfig, expandedConfig map[string]any, rawEnv, expandedEnv map[string]string) []string {
+	var out []string
+	var walk func(raw, expanded any, key string)
+	walk = func(raw, expanded any, key string) {
+		switch r := raw.(type) {
+		case string:
+			e, ok := expanded.(string)
+			if !ok || e == "" {
+				return
+			}
+			if len(envReferences(r)) > 0 || secretKeyName(key) {
+				out = append(out, e)
+			}
+		case map[string]any:
+			em, ok := expanded.(map[string]any)
+			if !ok {
+				return
+			}
+			for k, rv := range r {
+				walk(rv, em[k], k)
+			}
+		case []any:
+			ea, ok := expanded.([]any)
+			if !ok {
+				return
+			}
+			for i, rv := range r {
+				if i >= len(ea) {
+					break
+				}
+				walk(rv, ea[i], key)
+			}
+		}
+	}
+	walk(rawConfig, expandedConfig, "")
+	for k, raw := range rawEnv {
+		if e := expandedEnv[k]; e != "" && (len(envReferences(raw)) > 0 || secretKeyName(k)) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// secretKeyName reports whether a configuration key usually holds a secret.
+func secretKeyName(key string) bool {
+	k := strings.ToLower(key)
+	for _, word := range []string{"secret", "password", "passwd", "token", "api_key", "apikey", "credential", "private_key"} {
+		if strings.Contains(k, word) {
+			return true
+		}
+	}
+	return strings.HasSuffix(k, "key")
 }
 
 // pluginConfigStamp changes when a plugin configuration file is added, removed

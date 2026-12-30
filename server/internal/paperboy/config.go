@@ -217,6 +217,13 @@ const (
 	dataFileName          = "data.json"
 )
 
+// LogConfig holds the two log levels of the server, one per destination
+// (ADR 0288). Both are "info" or "debug" and default to "info".
+type LogConfig struct {
+	Console string // stderr
+	File    string // state/logs/server
+}
+
 // Config is the validated runtime configuration. Its Layout names the paths of
 // the instance directory (ADR 0183).
 type Config struct {
@@ -226,6 +233,7 @@ type Config struct {
 	Refresh  Duration       // default interval of a device; a plan refresh window may override it
 	// PreviewMaxAge is how long a saved page preview stays fresh (ADR 0266).
 	PreviewMaxAge Duration
+	Log           LogConfig
 	Firmware      FirmwareConfig
 	// DeprecatedFirmwareVersion is the instance-wide pin a v4.1 manifest still
 	// carries. It has no effect; the manifest editor offers the move to the
@@ -262,6 +270,10 @@ type Plugin struct {
 	Timeout Duration
 	Env     map[string]string
 	Config  map[string]any
+
+	// secrets are the expanded secret values of this plugin, registered with
+	// the log redactor (ADR 0288).
+	secrets []string
 }
 
 // texts returns the built-in image texts for the configured language.
@@ -333,7 +345,12 @@ type fileConfig struct {
 	Server        any      `yaml:"server"`    // removed in v2; rejected with a hint
 	Old           any      `yaml:"providers"` // removed in v2; rejected with a hint
 	PreviewMaxAge Duration `yaml:"preview_max_age"`
-	Defaults      struct {
+	Log           struct {
+		Console string `yaml:"console"`
+		File    string `yaml:"file"`
+		Level   any    `yaml:"level"` // removed before ADR 0288; rejected with a hint
+	} `yaml:"log"`
+	Defaults struct {
 		Refresh     Duration `yaml:"refresh"`
 		PageTimeout any      `yaml:"page_timeout"`       // removed by ADR 0130; rejected with a hint
 		MenuShow    any      `yaml:"menu_show_duration"` // removed by ADR 0161; rejected with a hint

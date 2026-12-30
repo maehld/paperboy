@@ -109,6 +109,7 @@ func loadConfigInstance(dir string, expandSecrets bool) (*Config, error) {
 		Timezone:      tz,
 		Refresh:       f.Defaults.Refresh,
 		PreviewMaxAge: f.PreviewMaxAge,
+		Log:           LogConfig{Console: f.Log.Console, File: f.Log.File},
 		Firmware:      FirmwareConfig{Update: f.Firmware.Update},
 	}
 	c.DeprecatedFirmwareVersion = strings.TrimSpace(f.Firmware.Version)
@@ -247,6 +248,11 @@ func (c *Config) validateManifest() error {
 	if c.Language != "de" && c.Language != "en" {
 		return fmt.Errorf("language %q: expected de or en", c.Language)
 	}
+	levels, err := normalizeConfiguredLevels(c.Log)
+	if err != nil {
+		return fmt.Errorf("log: %w", err)
+	}
+	c.Log = levels
 	if c.Refresh == 0 {
 		c.Refresh = Duration(defaultRefresh)
 	}
