@@ -196,8 +196,17 @@ func (s *Server) readBatteryDays(key string, loc *time.Location, now time.Time) 
 	today := now.In(loc).Format(metricDayLayout)
 	delete(byDay, today)
 	samples := s.readBatterySamples(key)
-	if row, ok := batteryDayFromSamples(today, samples, loc); ok {
-		byDay[today] = row
+	covered := map[string]bool{today: true}
+	for _, sample := range samples {
+		covered[sample.Time.In(loc).Format(metricDayLayout)] = true
+	}
+	for day := range covered {
+		if _, ok := byDay[day]; ok {
+			continue
+		}
+		if row, ok := batteryDayFromSamples(day, samples, loc); ok {
+			byDay[day] = row
+		}
 	}
 	out := make([]batteryDay, 0, len(byDay))
 	for _, day := range byDay {

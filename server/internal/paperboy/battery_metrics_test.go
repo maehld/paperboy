@@ -348,6 +348,11 @@ func TestBatteryReadsFromStoreForRuntimeHistoryAndAPI(t *testing.T) {
 	if days := s.readBatteryDays("AABBCCDDEE99", time.UTC, *now); len(days) != 0 {
 		t.Fatalf("missing battery days returned %+v", days)
 	}
+	// Days covered by hourly rows are computed on read, including yesterday.
+	days := s.readBatteryDays(key, time.UTC, *now)
+	if len(days) < 2 || days[0].Day != "2026-10-20" || days[len(days)-1].Day != "2026-10-21" {
+		t.Fatalf("days computed from hourly rows: %+v", days)
+	}
 }
 
 // TestBatteryStreamRetention checks old day files go only when a new day opens.

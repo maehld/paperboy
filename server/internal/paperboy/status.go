@@ -56,7 +56,7 @@ func (s *Server) statusSnapshot(cfg *Config, display, self string, selected []st
 		d := &cfg.Devices[i]
 		var state deviceState
 		if st := s.state[d.stateKey()]; st != nil {
-			state = *st
+			state = st.clone()
 		}
 		entries = append(entries, entry{d: d, st: state})
 	}
