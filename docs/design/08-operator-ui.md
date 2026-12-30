@@ -111,6 +111,16 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 - A weak battery carries a badge in the header ([ADR 0202](../adr/0202-the-weak-battery-carries-a-badge.md)). `battery critical` also gives the card an error-coloured left border.
 - A click on the preview opens the zoom dialog. The dialog sits outside the polled region.
 
+### Wake timeline
+
+- One lane per display on a shared time axis. A filter row above the summary ticks the displays; *All* and *None* set the selection.
+- A wake is a vertical line. The plan timer is short and muted and carries no icon.
+- A button, motion, touch, expose deadline or power cycle is a taller ink line with an icon. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
+- Reason colours do not exist. The line and the icon carry the kind.
+- The local night is a recessed band. The longest sleep of a lane is a dashed bracket with its duration.
+- The sleep lengths use one accent ramp in five steps. The reason chips and the table repeat the icons.
+- Below 64 rem the chart scrolls sideways instead of shrinking its type.
+
 ### Rail and title bar
 
 - The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)).

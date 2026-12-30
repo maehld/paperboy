@@ -249,6 +249,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryObject)},
 		{"POST /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryRestore)},
 		{"GET /ui/system/stats", s.handleStats},
+		{"GET /ui/system/stats/wake", s.handleWakeTimeline},
 		{"POST /ui/system/log-level", s.handleLogLevel},
 		{"GET /ui/system/about", s.handleAbout},
 		{"GET /ui/playground", s.handleWidgetsPage},

@@ -43,6 +43,11 @@ tr.error td { border-top: 0; padding-top: 0; color: var(--pb-error); font-size: 
      hx-trigger="every 10s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
 
 <section class="card">
+  <h2>Wake timeline</h2>
+  <p>When every display woke, what woke it and how long it slept before. <a href="/ui/system/stats/wake">Open the last 24 hours</a></p>
+</section>
+
+<section class="card">
   <h2>Paperboy <span class="muted">{{.Platform}}</span></h2>
   <dl>
     {{range .Paperboy}}<dt>{{.Label}}</dt><dd>{{.Value}}</dd>{{end}}

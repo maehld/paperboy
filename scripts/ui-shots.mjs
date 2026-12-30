@@ -49,6 +49,7 @@ const pages = [
   { name: "firmware-system", path: "/ui/system/firmware" },
   { name: "maintenance", path: "/ui/system/maintenance" },
   { name: "stats", path: "/ui/system/stats" },
+  { name: "wake-timeline", path: "/ui/system/stats/wake" },
   { name: "about", path: "/ui/system/about" },
 ];
 
