@@ -267,6 +267,12 @@ std::string csrf_field_html() {
   return std::string("<input type=\"hidden\" name=\"csrf\" value=\"") + g_csrf_token + "\">";
 }
 
+std::string web_code_field_html() {
+  return "<label class=\"field\"><span class=\"field-label\">Device web code</span>"
+         "<input class=\"mono\" name=\"web_code\" type=\"text\" maxlength=\"8\" "
+         "autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" required></label>";
+}
+
 bool csrf_token_ok(httpd_req_t *req, const std::string &body) {
   if (g_csrf_token[0] == 0) {
     return false;
@@ -289,6 +295,18 @@ bool admin_auth_ok(httpd_req_t *req) {
   }
   const Provision prov = provision_get();
   return pb_web_admin_code_matches(prov.web_code.c_str(), password);
+}
+
+bool admin_or_form_code_ok(httpd_req_t *req, const std::string &body) {
+  if (admin_auth_ok(req)) {
+    return true;
+  }
+  std::string code;
+  if (!form_field(body, "web_code", code)) {
+    return false;
+  }
+  const Provision prov = provision_get();
+  return pb_web_admin_code_matches(prov.web_code.c_str(), code.c_str());
 }
 
 bool valid_paperboy_url(const std::string &raw, std::string &out) {
@@ -457,6 +475,11 @@ esp_err_t send_unauthorized(httpd_req_t *req) {
                         "<p>Enter the device web code.</p>");
 }
 
+esp_err_t send_portal_code_error(httpd_req_t *req) {
+  return send_html_page(req, "403 Forbidden", "Device web code", "Device web code",
+                        "<p>The device web code is missing or wrong. Enter the code shown on the device.</p>");
+}
+
 std::string panel_form_html() {
   if (!display_panel_settings_supported()) {
     return std::string();
@@ -537,12 +560,13 @@ std::string wake_form_html() {
   return html;
 }
 
-std::string url_form_html(const std::string &current_url, bool primary = true) {
+std::string url_form_html(const std::string &current_url, bool primary = true,
+                          bool include_web_code = false) {
   const std::string button = primary ? "<button class=\"btn primary\" type=\"submit\">Save Paperboy URL</button>"
                                      : "<button class=\"btn\" type=\"submit\">Save Paperboy URL</button>";
   return "<section class=\"card\"><h2>Paperboy URL</h2>"
          "<form method=\"post\" action=\"/url\">" +
-         csrf_field_html() +
+         csrf_field_html() + (include_web_code ? web_code_field_html() : std::string()) +
          "<label class=\"field\"><span class=\"field-label\">Paperboy base URL</span>"
          "<input class=\"mono\" name=\"url\" type=\"text\" maxlength=\"200\" value=\"" +
          html_escape(current_url) + "\"></label>"
@@ -574,10 +598,11 @@ std::string portal_page() {
     html += "</datalist>";
   }
   html += "<label class=\"field\"><span class=\"field-label\">Password</span>"
-          "<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
+          "<input type=\"password\" name=\"password\" maxlength=\"64\"></label>" +
+          web_code_field_html() +
           "<div class=\"actions\"><button class=\"btn primary\" type=\"submit\">Save and connect</button></div>"
           "</form></section>";
-  html += url_form_html(prov.url, false);
+  html += url_form_html(prov.url, false, true);
   if (!prov.url.empty()) {
     html += "<p class=\"sub\">Current URL: <code>" + html_escape(prov.url) + "</code></p>";
   }
@@ -754,8 +779,8 @@ esp_err_t save_wifi_handler(httpd_req_t *req) {
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
   }
-  if (!admin_auth_ok(req)) {
-    return send_unauthorized(req);
+  if (!admin_or_form_code_ok(req, body)) {
+    return captive_active() ? send_portal_code_error(req) : send_unauthorized(req);
   }
   if (!csrf_token_ok(req, body)) {
     return send_forbidden(req);
@@ -791,8 +816,8 @@ esp_err_t save_url_handler(httpd_req_t *req) {
   if (body_result != BodyResult::Ok) {
     return send_body_error(req, body_result);
   }
-  if (!admin_auth_ok(req)) {
-    return send_unauthorized(req);
+  if (!admin_or_form_code_ok(req, body)) {
+    return captive_active() ? send_portal_code_error(req) : send_unauthorized(req);
   }
   if (!csrf_token_ok(req, body)) {
     return send_forbidden(req);
