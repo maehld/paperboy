@@ -31,10 +31,11 @@ type chargeReading struct {
 // the first one that saw neither. A running episode has no End yet; the last
 // finished one stays in the state.
 type chargeEpisode struct {
-	Start time.Time      `json:"start"`
-	From  *chargeReading `json:"from,omitempty"`
-	End   time.Time      `json:"end,omitzero"`
-	To    *chargeReading `json:"to,omitempty"`
+	Start  time.Time      `json:"start"`
+	From   *chargeReading `json:"from,omitempty"`
+	End    time.Time      `json:"end,omitzero"`
+	To     *chargeReading `json:"to,omitempty"`
+	Source string         `json:"source,omitempty"` // charger, gauge or series
 }
 
 // chargeSource is one charge the card names: the episode the hardware reported
@@ -50,10 +51,14 @@ type chargeSource struct {
 // charge only as a rise of the hourly battery series, so its newest rise stands
 // in without the ends.
 func lastChargeOf(st deviceState) (chargeSource, bool) {
+	return lastChargeOfFrom(st, st.BatteryHistory)
+}
+
+func lastChargeOfFrom(st deviceState, samples []batterySample) (chargeSource, bool) {
 	if st.LastCharge != nil && !st.LastCharge.End.IsZero() {
 		return chargeSource{End: st.LastCharge.End, From: st.LastCharge.From, To: st.LastCharge.To}, true
 	}
-	if rise, ok := lastRise(st.BatteryHistory); ok {
+	if rise, ok := lastRise(samples); ok {
 		return chargeSource{End: rise.End, Inferred: true}, true
 	}
 	return chargeSource{}, false
@@ -78,29 +83,46 @@ func charging(b *syncBattery) bool {
 // episode when charging starts and closes it with the next reading below the
 // threshold, keeping the charge and voltage of both ends. An episode that ends
 // while Paperboy is down closes at the next sync, so its age is approximate.
-func trackCharge(st *deviceState, b *syncBattery, now time.Time) {
+func trackCharge(st *deviceState, b *syncBattery, now time.Time) *batteryChargeRow {
 	if b == nil {
-		return
+		return nil
 	}
 	reading := chargeReading{Percent: copyFloat(b.Percent), Volts: strconv.FormatFloat(b.Volts, 'f', 2, 64)}
 	switch {
 	case charging(b) && st.Charge == nil:
-		st.Charge = &chargeEpisode{Start: now, From: &reading}
+		st.Charge = &chargeEpisode{Start: now, From: &reading, Source: chargeSourceName(b)}
 	case !charging(b) && st.Charge != nil:
 		episode := *st.Charge
 		episode.End, episode.To = now, &reading
+		if episode.Source == "" {
+			episode.Source = chargeSourceName(b)
+		}
 		st.LastCharge, st.Charge = &episode, nil
+		return &batteryChargeRow{At: episode.End.UTC(), Start: episode.Start.UTC(), End: episode.End.UTC(),
+			From: cloneChargeReading(episode.From), To: cloneChargeReading(episode.To), Source: episode.Source}
 	}
+	return nil
+}
+
+func chargeSourceName(b *syncBattery) string {
+	if b != nil && b.Charging != nil {
+		return "charger"
+	}
+	if b != nil && b.MA != nil {
+		return "gauge"
+	}
+	return "series"
 }
 
 // trackBattery folds one sync's battery reading into the state: the charging
 // episode (issue #205), the hourly samples and the daily archive (issue #207,
 // #236, #558). A charge stays in the series, so the curve shows it. The runtime
 // estimate follows only the samples after the last charge (estimateBattery).
-func trackBattery(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) {
+func trackBattery(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) batteryPending {
 	if b == nil {
-		return
+		return batteryPending{}
 	}
-	trackCharge(st, b, now)
-	addSample(st, b, now, loc)
+	pending := batteryPending{charge: trackCharge(st, b, now)}
+	pending.sample, pending.closeDay = addSample(st, b, now, loc)
+	return pending
 }

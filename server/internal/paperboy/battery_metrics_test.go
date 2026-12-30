@@ -1,0 +1,378 @@
+package paperboy
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func readJSONLFile(t *testing.T, path string, fn func([]byte)) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		fn([]byte(line))
+		count++
+	}
+	return count
+}
+
+// TestBatterySyncStoresHourlySamples checks the hourly stream, the state
+// continuity fields and that the legacy state history stays empty.
+func TestBatterySyncStoresHourlySamples(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	percent, mah, ma := 60.0, 1800.0, -10.0
+	charging := false
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &percent, MAH: &mah, MA: &ma, Charging: &charging}
+	displayPage(t, s, dev)
+
+	// A second sync within the same hour adds no sample.
+	*now = now.Add(30 * time.Minute)
+	percent = 59
+	displayPage(t, s, dev)
+	key := "AABBCCDDEE01"
+	if samples := s.readBatterySamples(key); len(samples) != 1 {
+		t.Fatalf("%d samples after 30 minutes, want 1", len(samples))
+	}
+	s.mu.Lock()
+	st := *s.state[key]
+	s.mu.Unlock()
+	if st.BatteryHistory != nil || st.BatteryDays != nil {
+		t.Fatalf("legacy battery history stayed in the state: %+v %+v", st.BatteryHistory, st.BatteryDays)
+	}
+	if !st.BatterySampleAt.Equal(time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)) {
+		t.Fatalf("sample time = %s", st.BatterySampleAt)
+	}
+
+	// A sync one hour after the first adds the second sample.
+	*now = now.Add(30 * time.Minute)
+	percent = 58
+	mah = 1790
+	displayPage(t, s, dev)
+	samples := s.readBatterySamples(key)
+	if len(samples) != 2 {
+		t.Fatalf("%d samples after one hour, want 2", len(samples))
+	}
+	if samples[1].Percent == nil || *samples[1].Percent != 58 || samples[1].MAH == nil || *samples[1].MAH != 1790 {
+		t.Fatalf("second sample: %+v", samples[1])
+	}
+	path := filepath.Join(s.config().StateDir, stateMetricsDirName, metricDeviceDir, key, "battery", batteryHoursStream, "2026-10-21.jsonl")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{`"at":"2026-10-21T08:00:00Z"`, `"percent":60`, `"mah":1800`, `"ma":-10`, `"charging":false`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("hour file misses %q: %s", want, text)
+		}
+	}
+	requireFileMode(t, path, 0o600)
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(filepath.Dir(path)); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("hour dir mode: %v %v", fi, err)
+		}
+	}
+}
+
+// TestBatteryDayClosesOnceAfterLocalMidnight checks the daily average row and
+// that the current day comes from the hourly rows.
+func TestBatteryDayClosesOnceAfterLocalMidnight(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	ma := 0.0
+	percent := 60.0
+	dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}
+	displayPage(t, s, dev)
+
+	*now = time.Date(2026, time.October, 22, 9, 0, 0, 0, time.UTC)
+	percent = 50
+	displayPage(t, s, dev)
+	*now = time.Date(2026, time.October, 22, 10, 0, 0, 0, time.UTC)
+	percent = 48
+	displayPage(t, s, dev)
+
+	key := "AABBCCDDEE01"
+	dir := filepath.Join(s.config().StateDir, stateMetricsDirName, metricDeviceDir, key, "battery", batteryDaysStream)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "2026-10-21.jsonl" {
+		t.Fatalf("day files: %+v", entries)
+	}
+	rows := 0
+	readJSONLFile(t, filepath.Join(dir, "2026-10-21.jsonl"), func(line []byte) {
+		rows++
+		var row batteryDayRow
+		if err := json.Unmarshal(line, &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Day != "2026-10-21" || !row.At.Equal(time.Date(2026, time.October, 21, 0, 0, 0, 0, time.UTC)) ||
+			row.Percent == nil || *row.Percent != 60 {
+			t.Fatalf("day row: %+v", row)
+		}
+	})
+	if rows != 1 {
+		t.Fatalf("day rows = %d, want 1", rows)
+	}
+	days := s.readBatteryDays(key, time.UTC, *now)
+	if len(days) != 2 || days[0].Day != "2026-10-21" || days[0].Percent == nil || *days[0].Percent != 60 ||
+		days[1].Day != "2026-10-22" || days[1].Percent == nil || *days[1].Percent != 49 {
+		t.Fatalf("days: %+v", days)
+	}
+	s.mu.Lock()
+	closed := s.state[key].BatteryClosedDay
+	s.mu.Unlock()
+	if closed != "2026-10-21" {
+		t.Fatalf("closed day marker = %q", closed)
+	}
+}
+
+// TestBatteryChargeRows checks that a finished charging episode appends one
+// row with its source.
+func TestBatteryChargeRows(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	yes, no := true, false
+	percent := 41.0
+	dev.req.Battery = &syncBattery{Volts: 3.72, Percent: &percent, Charging: &yes}
+	displayPage(t, s, dev)
+	start := *now
+	*now = now.Add(2 * time.Hour)
+	percent = 50
+	dev.req.Battery = &syncBattery{Volts: 4.02, Percent: &percent, Charging: &no}
+	displayPage(t, s, dev)
+	key := "AABBCCDDEE01"
+	rows := s.readBatteryCharges(key)
+	if len(rows) != 1 {
+		t.Fatalf("charge rows: %+v", rows)
+	}
+	row := rows[0]
+	if !row.Start.Equal(start) || !row.End.Equal(*now) || !row.At.Equal(*now) || row.Source != "charger" {
+		t.Fatalf("charge row: %+v", row)
+	}
+	if row.From == nil || row.From.Percent == nil || *row.From.Percent != 41 ||
+		row.To == nil || row.To.Percent == nil || *row.To.Percent != 50 {
+		t.Fatalf("charge ends: %+v %+v", row.From, row.To)
+	}
+	path := filepath.Join(s.config().StateDir, stateMetricsDirName, metricDeviceDir, key, "battery", batteryChargesStream, "2026-10-21.jsonl")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := chargeSourceName(&syncBattery{MA: new(float64)}); got != "gauge" {
+		t.Fatalf("gauge source = %q", got)
+	}
+}
+
+// TestBatteryMigrationSeedsStoreAndClearsState checks the startup seed, skipped
+// today's row, kept continuity and no secret in the store.
+func TestBatteryMigrationSeedsStoreAndClearsState(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, stateDirName, devicesStateDirName)
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	today := now.Format(metricDayLayout)
+	yesterday := now.AddDate(0, 0, -1).Format(metricDayLayout)
+	older := now.AddDate(0, 0, -10).Format(metricDayLayout)
+	p1, p2 := 60.0, 50.0
+	old := &deviceState{
+		APIKey: "battery-secret-key",
+		BatteryHistory: []batterySample{
+			{Time: now.Add(-2 * time.Hour), Percent: &p1, Volts: "3.90"},
+			{Time: now.Add(-1 * time.Hour), Percent: &p2, Volts: "3.80"},
+		},
+		BatteryDays: []batteryDay{
+			{Day: today, Percent: &p1},
+			{Day: yesterday, Percent: &p2, Volts: "3.85"},
+			{Day: older, Percent: &p1, Volts: "3.95"},
+		},
+		LastCharge: &chargeEpisode{Start: now.Add(-48 * time.Hour), End: now.Add(-24 * time.Hour),
+			Source: "gauge"},
+		WakeDays: []wakeDay{{Day: yesterday, Wakes: 4}},
+	}
+	data, err := json.MarshalIndent(old, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath := deviceStateFile(stateDir, "AABBCCDDEE01")
+	if err := os.WriteFile(statePath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Wake rows and a partial battery seed must survive or be replaced
+	// separately.
+	deviceMetrics := filepath.Join(dir, stateDirName, stateMetricsDirName, metricDeviceDir, "AABBCCDDEE01")
+	wakePath := filepath.Join(deviceMetrics, "wake", "2026-12-30.jsonl")
+	if err := os.MkdirAll(filepath.Dir(wakePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wakePath, []byte(`{"at":"2026-12-30T12:00:00Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	partial := filepath.Join(deviceMetrics, "battery", "hours", "2026-12-30.jsonl")
+	if err := os.MkdirAll(filepath.Dir(partial), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(partial, []byte("partial\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &Config{Dir: dir, Timezone: time.UTC,
+		Profiles: map[string]Profile{"small": {Width: 40, Height: 20, PPI: 125}},
+		Devices:  []Device{{ID: "test", MAC: planDeviceMAC, Profile: "small"}}}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if samples := s.readBatterySamples("AABBCCDDEE01"); len(samples) != 2 {
+		t.Fatalf("seeded hours: %+v", samples)
+	}
+	if _, err := os.Stat(wakePath); err != nil {
+		t.Fatalf("battery seed removed wake rows: %v", err)
+	}
+	if data, err := os.ReadFile(partial); err == nil && strings.Contains(string(data), "partial") {
+		t.Fatalf("partial battery seed stayed: %s", data)
+	}
+	var dayRows []batteryDayRow
+	s.metrics.readAll(batteryRelDir("AABBCCDDEE01", batteryDaysStream), func(line []byte) {
+		var row batteryDayRow
+		if err := json.Unmarshal(line, &row); err != nil {
+			t.Fatal(err)
+		}
+		dayRows = append(dayRows, row)
+	})
+	if len(dayRows) != 2 {
+		t.Fatalf("seeded days = %+v", dayRows)
+	}
+	for _, row := range dayRows {
+		if row.Day == today || (row.Day != yesterday && row.Day != older) {
+			t.Fatalf("unexpected seeded day %q", row.Day)
+		}
+	}
+	saved, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(saved)
+	if strings.Contains(text, "battery_history") || strings.Contains(text, "battery_days") {
+		t.Fatalf("state still carries battery history: %s", text)
+	}
+	if !strings.Contains(text, "battery_sample_at") || !strings.Contains(text, "battery_closed_day") ||
+		!strings.Contains(text, "battery-secret-key") || !strings.Contains(text, "last_charge") {
+		t.Fatalf("state lost continuity: %s", text)
+	}
+	err = filepath.WalkDir(filepath.Join(deviceMetrics, "battery"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), "battery-secret-key") {
+			t.Fatalf("secret reached the metric file %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second start is idempotent.
+	reopened, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if samples := reopened.readBatterySamples("AABBCCDDEE01"); len(samples) != 2 {
+		t.Fatalf("second start duplicated hours: %+v", samples)
+	}
+}
+
+// TestBatteryReadsFromStoreForRuntimeHistoryAndAPI checks that the runtime,
+// editor and API read the store outside the state lock.
+func TestBatteryReadsFromStoreForRuntimeHistoryAndAPI(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	planDevice(t, s)
+	key := "AABBCCDDEE01"
+	var hours []batteryMetricRow
+	for i := 11; i >= 0; i-- {
+		percent := 50.0 + float64(i)*0.5
+		hours = append(hours, batteryMetricRow{At: now.Add(-time.Duration(i) * time.Hour), Percent: &percent, Volts: "3.90"})
+	}
+	if err := s.metrics.seedBatteryStreams(key, hours, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	st := s.state[key]
+	if st == nil {
+		st = &deviceState{}
+		s.state[key] = st
+	}
+	st.BatteryVoltage = "3.90"
+	s.mu.Unlock()
+
+	samples := s.readBatterySamples(key)
+	if len(samples) != len(hours) {
+		t.Fatalf("%d samples from store, want %d", len(samples), len(hours))
+	}
+	if e := estimateBatteryFrom(deviceState{BatteryVoltage: "3.90"}, samples); e.Runtime == 0 {
+		t.Fatalf("runtime estimate from store: %+v", e)
+	}
+	history := s.deviceHistoryOf(s.config(), "test", *now)
+	if history.Battery == nil {
+		t.Fatalf("device editor misses stored battery chart: %s", history.BatteryNote)
+	}
+	infos := s.deviceInfos()
+	if len(infos) != 1 || len(infos[0].api().BatteryHistory) != len(hours) {
+		t.Fatalf("API battery history: %+v", infos)
+	}
+	if got := s.readBatterySamples("AABBCCDDEE99"); len(got) != 0 {
+		t.Fatalf("missing battery file returned %+v", got)
+	}
+	if days := s.readBatteryDays("AABBCCDDEE99", time.UTC, *now); len(days) != 0 {
+		t.Fatalf("missing battery days returned %+v", days)
+	}
+}
+
+// TestBatteryStreamRetention checks old day files go only when a new day opens.
+func TestBatteryStreamRetention(t *testing.T) {
+	store := metricTestStore(t)
+	s := &Server{metrics: store}
+	dir := filepath.Join(store.root, batteryRelDir("AABBCCDDEE01", batteryHoursStream))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(dir, "2026-10-01.jsonl")
+	if err := os.WriteFile(old, []byte(`{"at":"2026-10-01T12:00:00Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+	today := filepath.Join(dir, day.Format(metricDayLayout)+metricFileSuffix)
+	if err := os.WriteFile(today, []byte(`{"at":"2026-12-30T11:00:00Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.appendBatterySample("AABBCCDDEE01", batteryMetricRow{At: day, Volts: "3.9"})
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("same-day battery append pruned old file: %v", err)
+	}
+	s.appendBatterySample("AABBCCDDEE01", batteryMetricRow{At: day.AddDate(0, 0, 1), Volts: "3.9"})
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("new-day battery append kept old file: %v", err)
+	}
+}

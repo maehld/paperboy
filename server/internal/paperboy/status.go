@@ -46,6 +46,11 @@ func previewDeviceStatus(display string, now time.Time) plugin.DeviceStatus {
 func (s *Server) statusSnapshot(cfg *Config, display, self string, selected []string, now time.Time) *plugin.ServerStatus {
 	out := &plugin.ServerStatus{}
 	byID := map[string]plugin.DeviceStatus{}
+	type entry struct {
+		d  *Device
+		st deviceState
+	}
+	entries := make([]entry, 0, len(cfg.Devices))
 	s.mu.Lock()
 	for i := range cfg.Devices {
 		d := &cfg.Devices[i]
@@ -53,9 +58,13 @@ func (s *Server) statusSnapshot(cfg *Config, display, self string, selected []st
 		if st := s.state[d.stateKey()]; st != nil {
 			state = *st
 		}
-		byID[d.ID] = statusOfDevice(cfg, d, state, now)
+		entries = append(entries, entry{d: d, st: state})
 	}
 	s.mu.Unlock()
+	for _, e := range entries {
+		samples := s.batterySamplesFor(e.d.stateKey(), e.st)
+		byID[e.d.ID] = statusOfDeviceFrom(cfg, e.d, e.st, samples, now)
+	}
 	if sd, ok := byID[self]; ok {
 		out.CurrentDeviceStatus = &sd
 	} else if self == "" {
@@ -80,6 +89,10 @@ func (s *Server) statusSnapshot(cfg *Config, display, self string, selected []st
 
 // statusOfDevice turns one device and its state into the status a widget sees.
 func statusOfDevice(cfg *Config, d *Device, st deviceState, now time.Time) plugin.DeviceStatus {
+	return statusOfDeviceFrom(cfg, d, st, st.BatteryHistory, now)
+}
+
+func statusOfDeviceFrom(cfg *Config, d *Device, st deviceState, samples []batterySample, now time.Time) plugin.DeviceStatus {
 	sd := plugin.DeviceStatus{
 		ID:       d.ID,
 		Display:  d.Profile,
@@ -119,7 +132,7 @@ func statusOfDevice(cfg *Config, d *Device, st deviceState, now time.Time) plugi
 		sd.Battery = b
 	}
 	if sd.Power != powerMains && sd.Battery != nil {
-		e := estimateBattery(st)
+		e := estimateBatteryFrom(st, samples)
 		if e.Runtime > 0 {
 			sd.RuntimeS = int64(e.Runtime / time.Second)
 			sd.RuntimeSpanS = int64(e.Span / time.Second)

@@ -60,11 +60,17 @@ type deviceState struct {
 	Charge     *chargeEpisode `json:"charge,omitempty"`
 	LastCharge *chargeEpisode `json:"last_charge,omitempty"`
 
-	// Battery history (issue #207, #236, #558): one sample per hour for 30 days,
-	// then one daily average for a year. A charge starts a new hourly series but
-	// keeps the daily averages.
+	// BatteryHistory and BatteryDays are the legacy hourly and daily archives
+	// of an older state file. Startup moves them to state/metrics/ and clears
+	// them (ADR 0288). New syncs do not write them.
 	BatteryHistory []batterySample `json:"battery_history,omitempty"`
 	BatteryDays    []batteryDay    `json:"battery_days,omitempty"`
+
+	// BatterySampleAt is the time of the last hourly sample appended to the
+	// store, so the one-hour spacing survives restarts. BatteryClosedDay is
+	// the last completed local day written to the daily stream.
+	BatterySampleAt  time.Time `json:"battery_sample_at,omitzero"`
+	BatteryClosedDay string    `json:"battery_closed_day,omitempty"`
 
 	// Wake activity (issue #558): one bucket per local day for 30 days, then one
 	// bucket per month for the older year. A redraw is a sync whose served page

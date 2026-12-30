@@ -92,7 +92,7 @@ func TestBatteryWarningNamesTheRuntime(t *testing.T) {
 	st.BatteryHistory = history(time.Hour, 100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90)
 	res := s.resolvePlan(cfg, &d, *now, plan.Values{})
 	s.mu.Lock()
-	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, true)
+	choice := s.choosePlanPage(res, cfg, &d, st, *now, false, false, nil, false, false, true, st.BatteryHistory)
 	s.mu.Unlock()
 	if choice.messageKind != "battery" ||
 		!(strings.Contains(choice.message, "about 4 d") || strings.Contains(choice.message, "ca. 4 Tage")) {

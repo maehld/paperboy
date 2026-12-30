@@ -117,15 +117,25 @@ func (s *Server) deviceHistoryOf(cfg *Config, id string, now time.Time) *deviceH
 	var days []batteryDay
 	var wakes []wakeDay
 	var months []wakeMonth
+	var legacyBattery []batterySample
+	var legacyDays []batteryDay
 	if key != "" {
 		s.mu.Lock()
 		if st := s.state[key]; st != nil {
-			battery = cloneBatterySamples(st.BatteryHistory)
-			days = cloneBatteryDays(st.BatteryDays)
+			legacyBattery = cloneBatterySamples(st.BatteryHistory)
+			legacyDays = cloneBatteryDays(st.BatteryDays)
 			wakes = cloneWakeDays(st.WakeDays)
 			months = cloneWakeMonths(st.WakeMonths)
 		}
 		s.mu.Unlock()
+		battery = s.readBatterySamples(key)
+		if len(battery) == 0 {
+			battery = legacyBattery
+		}
+		days = s.readBatteryDays(key, loc, now)
+		if len(days) == 0 {
+			days = legacyDays
+		}
 	}
 	h := buildDeviceHistory(battery, days, wakes, months, loc, now)
 	h.TimelineURL = wakeTimelineURL(id)

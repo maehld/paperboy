@@ -17,15 +17,17 @@ import (
 // and finish stores what the device shows and builds the answer. A field that
 // crosses a phase boundary sits here.
 type syncSession struct {
-	s          *Server
-	cfg        *Config
-	d          *Device
-	st         *deviceState
-	req        *syncRequest
-	now        time.Time
-	opt        syncOptions
-	plan       planResolution
-	generation uint64
+	s              *Server
+	cfg            *Config
+	d              *Device
+	st             *deviceState
+	req            *syncRequest
+	now            time.Time
+	opt            syncOptions
+	plan           planResolution
+	generation     uint64
+	batterySamples []batterySample
+	batteryPending batteryPending
 
 	prevPower, prevCharger, prevLevel string
 	logged                            deviceState
@@ -75,6 +77,9 @@ func (s *Server) serveSync(cfg *Config, d *Device, st *deviceState, req *syncReq
 		trace.device = d.ID
 	}
 	x := &syncSession{s: s, cfg: cfg, d: d, st: st, req: req, now: now, opt: opt, generation: opt.generation}
+	if !opt.virtual {
+		x.batterySamples = s.readBatterySamples(d.stateKey())
+	}
 	// The plan, its rule and the pages that fit are read before the state lock
 	// (ADR 0138): a slow page file must not block the other devices.
 	resolveDone := s.phaseTimer(trace, "sync.resolve", "resolve")
@@ -295,7 +300,15 @@ func (x *syncSession) apply() {
 		st.BatteryVoltage = strconv.FormatFloat(b.Volts, 'f', 2, 64)
 		st.BatteryPercent, st.BatteryMAH, st.BatteryMA = b.Percent, b.MAH, b.MA
 		st.BatteryCharging = b.Charging
-		trackBattery(st, b, now, cfg.Timezone)
+		if opt.virtual {
+			trackCharge(st, b, now)
+		} else {
+			x.batteryPending = trackBattery(st, b, now, cfg.Timezone)
+			if x.batteryPending.sample != nil {
+				x.batterySamples = append(x.batterySamples,
+					batterySampleFromRow(*x.batteryPending.sample))
+			}
+		}
 	}
 	// Readings are the measured values of this wake, e.g. the room's
 	// temperature and humidity. A name the catalog does not know, a missing
@@ -398,7 +411,7 @@ func (x *syncSession) apply() {
 				planState = st
 			}
 		}
-		x.choice = s.choosePlanPage(x.plan, cfg, d, planState, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false, !expose.open)
+		x.choice = s.choosePlanPage(x.plan, cfg, d, planState, now, firstContact, req.Reason == "timer", pageButtons, buttonInput, false, !expose.open, x.batterySamples)
 		planDone()
 	default:
 		x.choice.title, x.choice.text = cfg.texts().noPlan()
@@ -447,6 +460,7 @@ func (x *syncSession) persist() {
 		// The device log store is append-only and takes no state lock
 		// (ADR 0288). The per-device lock keeps the order of one device.
 		s.appendDeviceLog(d.stateKey(), req.Log, x.now)
+		s.persistBattery(d.stateKey(), x.batteryPending, x.cfg.Timezone)
 	}
 	s.logDevice(d.ID, req.Log)
 	for _, e := range x.events {

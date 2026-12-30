@@ -793,7 +793,7 @@ func (s *Server) announceSkippedLocked(d *Device, r planResolution) {
 // keeps the trigger decision; next and previous page the extended list, a long
 // press jumps to its first or last page (ADR 0158, 0170). takeQueue is false
 // while the expose view is open, so a queued page waits for the next sync.
-func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, quiet, takeQueue bool) planChoice {
+func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *deviceState, now time.Time, firstContact, timed bool, buttons []string, buttonInput, quiet, takeQueue bool, batterySamples []batterySample) planChoice {
 	p, err := res.plan, res.err
 	if p == nil {
 		if !quiet {
@@ -981,7 +981,7 @@ func (s *Server) choosePlanPage(res planResolution, cfg *Config, d *Device, st *
 		timerSource: timerSource, alert: alert}
 	if st.BatteryLevel == batteryWarn {
 		rest := ""
-		if e := estimateBattery(*st); e.Runtime > 0 {
+		if e := estimateBatteryFrom(*st, batterySamples); e.Runtime > 0 {
 			rest = runtimeText(e.Runtime, cfg.Language)
 		}
 		c.message, c.messageKind = cfg.texts().lowBattery(rest), "battery"

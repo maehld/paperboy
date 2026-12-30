@@ -186,6 +186,7 @@ func New(cfg *Config) (*Server, error) {
 	s.widgets.PageCells = s.warmPageCells
 	s.migrateWakeEvents()
 	s.migrateDeviceLogs()
+	s.migrateBatteryHistory()
 	s.configurePlugins(cfg)
 	return s, nil
 }
@@ -452,13 +453,14 @@ type deviceInfo struct {
 	// The state stays in memory for the dashboard; the API answer is the
 	// explicit deviceAPIInfo below, so a new state field cannot leak (ADR 0140).
 	deviceState       `json:"-"`
-	Registered        bool   `json:"registered"`
-	Status            string `json:"status"`                       // ok, late, never or unregistered
-	LastPageURL       string `json:"last_page_url,omitempty"`      // UI route for the last served image (ADR 0097)
-	FirmwareAvailable string `json:"firmware_available,omitempty"` // newest image for the hardware (ADR 0043)
-	FirmwareStatus    string `json:"firmware_status"`              // current, offered, available, failed, held or none
-	Power             string `json:"power"`                        // effective power source: battery or mains (ADR 0051)
-	Problem           string `json:"problem,omitempty"`            // why the device cannot sync, e.g. a missing display type (ADR 0079)
+	batterySamples    []batterySample // state/metrics hours, loaded outside the state lock
+	Registered        bool            `json:"registered"`
+	Status            string          `json:"status"`                       // ok, late, never or unregistered
+	LastPageURL       string          `json:"last_page_url,omitempty"`      // UI route for the last served image (ADR 0097)
+	FirmwareAvailable string          `json:"firmware_available,omitempty"` // newest image for the hardware (ADR 0043)
+	FirmwareStatus    string          `json:"firmware_status"`              // current, offered, available, failed, held or none
+	Power             string          `json:"power"`                        // effective power source: battery or mains (ADR 0051)
+	Problem           string          `json:"problem,omitempty"`            // why the device cannot sync, e.g. a missing display type (ADR 0079)
 }
 
 // apiHistoryWindow is the part of the battery history that GET /api/devices
@@ -522,7 +524,11 @@ type deviceAPIInfo struct {
 // api returns the fields that the devices API exposes.
 func (d deviceInfo) api() deviceAPIInfo {
 	st := d.deviceState
-	// The state keeps a month for the editor, but the list keeps the last week
+	samples := d.batterySamples
+	if len(samples) == 0 {
+		samples = legacyBatterySamples(st)
+	}
+	// The store keeps a month for the editor, but the list keeps the last week
 	// that it carried before the history grew (ADR 0198).
 	return deviceAPIInfo{
 		ID: d.ID, Type: d.Type, MAC: d.MAC, Profile: d.Profile, Plan: d.Plan,
@@ -534,7 +540,7 @@ func (d deviceInfo) api() deviceAPIInfo {
 		BatteryMAH: st.BatteryMAH, BatteryMA: st.BatteryMA, BatteryCharging: st.BatteryCharging,
 		RSSI: st.RSSI, Firmware: st.Firmware, Hardware: st.Hardware, WakeReason: st.WakeReason,
 		BatteryLevel: st.BatteryLevel, Trigger: st.Trigger, Charge: st.Charge, LastCharge: st.LastCharge,
-		BatteryHistory: recentHistory(st.BatteryHistory, apiHistoryWindow), ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
+		BatteryHistory: recentHistory(samples, apiHistoryWindow), ReportedPower: st.ReportedPower, TouchReported: st.TouchReported,
 		PairedAt: st.PairedAt, LastPage: st.LastPage, LastPageKind: st.LastPageKind,
 		LastPageHash: st.LastPageHash, LastPages: st.LastPages, ScrollHash: st.ScrollHash,
 		LastPageTime: st.LastPageTime, LastRefresh: st.LastRefresh, LastInterval: st.LastInterval,
@@ -657,6 +663,10 @@ func (s *Server) deviceInfos() []deviceInfo {
 		devices = append(devices, d)
 	}
 	s.mu.Unlock()
+	for i := range list {
+		key := devices[i].stateKey()
+		list[i].batterySamples = s.batterySamplesFor(key, list[i].deviceState)
+	}
 	images := map[string]*firmwareImage{}
 	for i := range list {
 		hw := list[i].Hardware
