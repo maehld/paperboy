@@ -11,7 +11,7 @@
     const value = root.querySelector('input[type=password]');
     const clear = root.querySelector('.secret-clear input');
     const syncMode = () => {
-      root.dataset.mode = kind && kind.value === 'password' ? 'password' : 'env';
+      root.dataset.mode = kind ? kind.value : 'unset';
     };
     if (kind) {
       kind.addEventListener('change', syncMode);

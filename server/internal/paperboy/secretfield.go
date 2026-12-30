@@ -15,11 +15,11 @@ type secretEnvOption struct {
 }
 
 // secretFieldView is one secret input in the manifest and plugin forms. A
-// secret comes from an ENV reference or a literal value. An empty ENV
-// selection unsets the key; a stored literal has a Clear control.
+// secret comes from an ENV reference, a literal value or is unset. A stored
+// literal has a Clear control.
 type secretFieldView struct {
 	Key         string // control key after "secret.", e.g. api_key or ui_password
-	Mode        string // "env" or "password"
+	Mode        string // "unset", "env" or "password"
 	Env         string // selected environment variable name, without ${}
 	StoredSet   bool   // a literal secret is stored
 	Clear       bool   // a draft asks to remove the stored key
@@ -82,20 +82,17 @@ func newSecretFieldView(key, ref string, set bool, draft secretDraft) secretFiel
 		case set:
 			v.Mode = "password"
 		default:
-			v.Mode = "env"
+			v.Mode = "unset"
 		}
 	}
 	env := refVar
 	if draft.hasEnv {
 		env = draft.env
 	}
-	if v.Mode == "env" && draft.clear && !draft.hasEnv {
-		env = ""
-	}
 	v.Env = env
-	v.Clear = draft.clear
+	v.Clear = draft.clear && v.Mode == "password"
 	switch {
-	case draft.clear:
+	case v.Clear:
 		v.Placeholder = "will be removed on save"
 	case set:
 		v.Placeholder = "stored — leave empty to keep"
@@ -151,14 +148,14 @@ func submittedSecrets(r *http.Request) map[string]submittedSecret {
 // apply writes the posted secret into the fields and clear sets of a form.
 func (s submittedSecret) apply(key string, fields map[string]any, clear map[string]bool) {
 	switch s.kind {
-	case "env":
-		if s.env == "" {
-			if clear != nil {
-				clear[key] = true
-			}
-			return
+	case "unset":
+		if clear != nil {
+			clear[key] = true
 		}
-		fields[key] = "${" + s.env + "}"
+	case "env":
+		if s.env != "" {
+			fields[key] = "${" + s.env + "}"
+		}
 	case "password":
 		if s.clear {
 			if clear != nil {

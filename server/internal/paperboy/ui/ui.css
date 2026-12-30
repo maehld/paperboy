@@ -124,7 +124,9 @@ label.field > span:first-child { color: var(--pb-ink-muted); }
 label.field > .hint { grid-column: 2; }
 /* The ENV-or-password input of the config and manifest forms. */
 .secret-field { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
-.secret-field[data-mode="env"] .secret-password { display: none; }
+.secret-field[data-mode="env"] .secret-password,
+.secret-field[data-mode="unset"] .secret-password,
+.secret-field[data-mode="unset"] .secret-env,
 .secret-field[data-mode="password"] .secret-env { display: none; }
 .secret-source { flex: none; }
 .secret-env { flex: 1 1 12rem; min-width: 0; }
