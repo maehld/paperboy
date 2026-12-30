@@ -605,6 +605,7 @@ func (s *Server) makeOfferLocked(d *Device, st *deviceState, img *firmwareImage,
 	st.FirmwareOffered, st.FirmwareOfferedMD5, st.FirmwareOfferedTime = img.Version, img.MD5, now
 	st.FirmwarePending = true
 	s.fwNotes[d.ID] = ""
+	s.events.firmwareOffers.Add(1)
 	slog.Info("firmware offered", "device", d.ID, "running", st.Firmware, "offered", img.Version)
 	return &firmwareOffer{Version: img.Version, Path: img.URLPath(), MD5: img.MD5, Family: img.Family, Manifest: img.Manifest}
 }

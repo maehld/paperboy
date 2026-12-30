@@ -595,7 +595,12 @@ func (s *Server) deviceFirmwarePin(cfg *Config, r *http.Request) (string, bool) 
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	trace := newSyncTrace()
 	outcome := "error"
-	defer func() { trace.log(outcome) }()
+	defer func() {
+		trace.log(outcome)
+		if outcome != "ok" && outcome != "stale" {
+			s.events.failedSyncs.Add(1)
+		}
+	}()
 	defer s.stats.Start("sync.total")()
 	now := s.now()
 	var req syncRequest

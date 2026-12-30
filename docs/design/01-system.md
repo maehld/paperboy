@@ -37,6 +37,7 @@ Background loops keep the service warm:
 - The warm pass starts shortly before a contact and seeds the plugin cache for the pages the next sync can select ([ADR 0225](../adr/0225-per-page-demand-and-warm-pages.md)).
 - At startup, one background pass loads saved page previews and renders only missing, changed, invalid or expired targets ([ADR 0230](../adr/0230-cache-expose-previews-on-disk.md), [0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - Each release train checks at startup and then once per its own interval ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)).
+- The metrics sampler records one server and plugin sample per minute and rolls it up into five-minute and hourly rows ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)).
 
 Concurrency rule: a device request takes the configuration before it locks the state. It resolves the plan, its rule and the pages that fit before the lock ([ADR 0138](../adr/0138-resolve-plans-outside-the-state-lock.md)) and applies the page cursor under it. It renders, draws and writes without the lock. The values of a plan condition are read before the lock too ([ADR 0127](../adr/0127-plan-conditions-are-values.md)). A plugin request therefore never runs while the state lock is held, and a slow plugin cannot block the other devices. Every change to one device state, including a queued page or a manual alert, holds that device's state lock from the snapshot through the write.
 
@@ -72,6 +73,9 @@ bin/firmware/<hardware>-idf-v<version>.bin firmware images (ADR 0232)
 bin/firmware/<image>.manifest              signed OTA manifest of an image (ADR 0234)
 state/devices/<MAC>.json                   device state
 state/metrics/devices/<MAC>/wake/<YYYY-MM-DD>.jsonl  wake events, 28 days (ADR 0288)
+state/metrics/server/minutes/<YYYY-MM-DD>.jsonl      server samples, 7 days (ADR 0288)
+state/metrics/server/five-minutes/<YYYY-MM-DD>.jsonl five-minute rollups, 28 days (ADR 0288)
+state/metrics/server/hours/<YYYY-MM-DD>.jsonl        hourly rollups, 366 days (ADR 0288)
 state/logs/devices/<MAC>/<YYYY-MM-DD>.jsonl device log lines, 28 days (ADR 0288)
 state/plugins/<plugin>/state.json          plugin state Paperboy writes (ADR 0081)
 state/plugins/<plugin>/blobs/<name>        files a plugin hands to Paperboy
@@ -108,6 +112,14 @@ The log uses the `slog` text format with time, level, message, source and attrib
 The top-level `log` block of `config/paperboy.yaml` sets `console` (stderr) and `file`. Each value is `info` or `debug`; a missing block or key means `info`. The loaded levels apply after the configuration loads. The Stats page changes both levels and saves them through the manifest write rules.
 
 A redacting handler wraps both destinations and replaces registered secret literals with `***`. The configuration registers `ui.password`, `download.token` and expanded plugin secrets on every load. The device state registers device keys. Secret values therefore do not reach stderr or the log file. The operator UI shows the newest lines at `/ui/system/logs`.
+
+## Server metrics
+
+The server sampler starts with `Server.Start` and stops when its context ends. It samples once per minute into a small buffer and appends one minute row to `state/metrics/server/minutes/` ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)). A five-minute row and an hourly row carry the same fields with `at` at the start of their interval. The sampler closes them from its buffered minute rows when the interval ends. A gap in the samples writes no fake row. A crash loses the last interval, not the file.
+
+A row carries process numbers, cache and storage sizes, work counters and event counters. The `process` block holds RSS, heap, goroutines, GC cycles and pauses, CPU seconds and percentage and `GOMAXPROCS`. The `storage` block holds widget and page cache entries and bytes, the download cache size and the size of `state/`. The `work` block holds syncs, renders, plugin calls, failed syncs and online devices. The `events` block holds the server start time and counts of plugin starts and restarts, configuration reloads, firmware offers and cache evictions. The `plugins` object maps each plugin to its cumulative counters and cache hits and misses. Each plugin row carries its generation, `started_at`, starts and restarts and last exit with a bounded stderr tail. It also carries latency p50 and p95, memory, CPU and the cache miss reasons.
+
+The sampler reads a snapshot of the caches and the plugin host, then writes outside the state lock and the host lock. A sampling error logs once and never stops the server. The minute tier keeps 7 days, the five-minute tier 28 days and the hourly tier 366 days. Retention deletes whole day files when a new UTC day file opens. The reader opens the covering day files and skips malformed or torn lines; a missing tier reads as empty.
 
 ## Configuration
 

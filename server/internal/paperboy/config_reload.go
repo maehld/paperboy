@@ -36,9 +36,10 @@ type configLoader struct {
 	layout  Layout
 	current atomic.Pointer[configSnapshot]
 
-	mu      sync.Mutex // serializes reloads and swaps of current
-	lastErr string     // message of the last load failure; the same failure logs once
-	pinNote string     // the last deprecated firmware.version that was logged
+	mu       sync.Mutex // serializes reloads and swaps of current
+	lastErr  string     // message of the last load failure; the same failure logs once
+	pinNote  string     // the last deprecated firmware.version that was logged
+	onReload func()     // counts a successful reload for the server metrics sampler
 }
 
 // configSnapshot is one immutable configuration view: the parsed configuration
@@ -161,6 +162,9 @@ func (l *configLoader) reload() *Config {
 		"devices", len(cfg.Devices), "plugins", len(cfg.Plugins))
 	next.cfg = cfg
 	l.current.Store(&next)
+	if l.onReload != nil {
+		l.onReload()
+	}
 	return cfg
 }
 
