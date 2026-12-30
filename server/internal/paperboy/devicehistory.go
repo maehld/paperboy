@@ -3,6 +3,7 @@ package paperboy
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"sort"
 	"strconv"
 	"time"
@@ -30,6 +31,9 @@ type deviceHistory struct {
 	Days         []activityRow
 	Months       []activityRow
 	ActivityNote string
+	// TimelineURL links the Stats Devices page with this display preselected
+	// (issue #1002).
+	TimelineURL string
 }
 
 // batteryChart is one curve with its axes and its summary values.
@@ -123,7 +127,15 @@ func (s *Server) deviceHistoryOf(cfg *Config, id string, now time.Time) *deviceH
 		}
 		s.mu.Unlock()
 	}
-	return buildDeviceHistory(battery, days, wakes, months, loc, now)
+	h := buildDeviceHistory(battery, days, wakes, months, loc, now)
+	h.TimelineURL = wakeTimelineURL(id)
+	return h
+}
+
+// wakeTimelineURL is the Stats Devices page with one display preselected
+// (issue #1002).
+func wakeTimelineURL(id string) string {
+	return "/ui/system/stats/devices?filter=1&device=" + url.QueryEscape(id)
 }
 
 // buildDeviceHistory turns the stored series into the view of the panel.

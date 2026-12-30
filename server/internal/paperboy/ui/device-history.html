@@ -24,7 +24,7 @@
     <div class="axis"><span>{{.Year.Start}}</span><span>{{.Year.End}}</span></div>
   </details>
   {{end}}
-  <h4>Activity, last 30 days</h4>
+  <h4>Activity, last 30 days{{if .TimelineURL}} <a class="timeline-link" href="{{.TimelineURL}}">Devices</a>{{end}}</h4>
   {{if or .Days .Months}}
   <dl class="facts">
     <dt>Wakes</dt><dd>{{.Summary.Wakes}}</dd>

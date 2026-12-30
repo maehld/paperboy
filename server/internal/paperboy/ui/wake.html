@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 {{template "head" .}}
-<title>Wake timeline · Paperboy</title>
+<title>Devices · Stats · Paperboy</title>
 <style>
   /* The wake timeline of issue #998. The page keeps only what is unique: the
      lanes, the reason icons, the sleep ramp and the summary tiles. The shell,
@@ -107,12 +107,12 @@
 </svg>
 
 {{if .Filters}}
-<form class="wake-filter" method="get" action="/ui/system/stats/wake">
+<form class="wake-filter" method="get" action="/ui/system/stats/devices">
   <input type="hidden" name="filter" value="1">
   <span class="label">Displays</span>
   {{range .Filters}}<label class="opt"><input type="checkbox" name="device" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
   <button type="submit">Apply</button>
-  <span class="quick"><a href="/ui/system/stats/wake" title="Select all displays">All</a><a href="/ui/system/stats/wake?filter=1" title="Select no display">None</a></span>
+  <span class="quick"><a href="/ui/system/stats/devices" title="Select all displays">All</a><a href="/ui/system/stats/devices?filter=1" title="Select no display">None</a></span>
 </form>
 {{end}}
 

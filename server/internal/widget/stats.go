@@ -129,66 +129,7 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 	for name, info := range h.lastExit {
 		exits[name] = info
 	}
-	cache := CacheStat{
-		Hits:              h.counts.Hits,
-		Misses:            h.counts.Misses,
-		MissMissing:       h.counts.MissMissing,
-		MissExpired:       h.counts.MissExpired,
-		MissChanged:       h.counts.MissChanged,
-		MissDeclaration:   h.counts.MissDeclaration,
-		Created:           h.counts.Created,
-		CreatedRequest:    h.counts.CreatedRequest,
-		CreatedBackground: h.counts.CreatedBackground,
-		Expiries:          h.counts.Expiries,
-		IdleEvicted:       h.counts.IdleEvicted,
-		CapacityEvicted:   h.counts.CapacityEvicted,
-		Dropped:           h.counts.Dropped,
-		Ages:              make([]AgeBucket, len(ageBounds)+1),
-	}
-	for i, within := range ageBounds {
-		cache.Ages[i].Within = within
-	}
-	for _, e := range h.cache {
-		size := entryBytes(e)
-		row := rows[e.job.plugin]
-		if row != nil {
-			row.CacheEntries++
-			row.CacheBytes += size
-			if e.stale {
-				row.CacheStale++
-			}
-			if e.lastUsed.After(row.LastUsed) {
-				row.LastUsed = e.lastUsed
-			}
-		}
-		cache.Entries++
-		cache.Bytes += size
-		if e.img != nil {
-			cache.Images++
-		}
-		if e.stale {
-			cache.Stale++
-		}
-		if !e.expires.IsZero() && e.expires.Before(now) {
-			cache.Expired++
-		}
-		created := e.created
-		if created.IsZero() {
-			created = e.lastUsed
-		}
-		if cache.Oldest.IsZero() || created.Before(cache.Oldest) {
-			cache.Oldest = created
-		}
-		if created.After(cache.Newest) {
-			cache.Newest = created
-		}
-		b := ageBucketIndex(now.Sub(created))
-		cache.Ages[b].Entries++
-		cache.Ages[b].Bytes += size
-		if e.img != nil {
-			cache.Ages[b].Images++
-		}
-	}
+	cache := h.countCacheLocked(now, rows)
 	h.mu.Unlock()
 
 	for name, row := range rows {
@@ -224,6 +165,82 @@ func (h *Host) Stats(now time.Time) ([]PluginStat, CacheStat) {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list, cache
+}
+
+// CacheStats snapshots only the widget cache, without the plugin processes.
+// A page that shows only the cache does not read /proc for every plugin
+// (issue #1002).
+func (h *Host) CacheStats(now time.Time) CacheStat {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.countCacheLocked(now, nil)
+}
+
+// countCacheLocked counts the cache and, when rows is not nil, fills the cache
+// columns of every plugin row. Callers hold h.mu.
+func (h *Host) countCacheLocked(now time.Time, rows map[string]*PluginStat) CacheStat {
+	cache := CacheStat{
+		Hits:              h.counts.Hits,
+		Misses:            h.counts.Misses,
+		MissMissing:       h.counts.MissMissing,
+		MissExpired:       h.counts.MissExpired,
+		MissChanged:       h.counts.MissChanged,
+		MissDeclaration:   h.counts.MissDeclaration,
+		Created:           h.counts.Created,
+		CreatedRequest:    h.counts.CreatedRequest,
+		CreatedBackground: h.counts.CreatedBackground,
+		Expiries:          h.counts.Expiries,
+		IdleEvicted:       h.counts.IdleEvicted,
+		CapacityEvicted:   h.counts.CapacityEvicted,
+		Dropped:           h.counts.Dropped,
+		Ages:              make([]AgeBucket, len(ageBounds)+1),
+	}
+	for i, within := range ageBounds {
+		cache.Ages[i].Within = within
+	}
+	for _, e := range h.cache {
+		size := entryBytes(e)
+		if rows != nil {
+			if row := rows[e.job.plugin]; row != nil {
+				row.CacheEntries++
+				row.CacheBytes += size
+				if e.stale {
+					row.CacheStale++
+				}
+				if e.lastUsed.After(row.LastUsed) {
+					row.LastUsed = e.lastUsed
+				}
+			}
+		}
+		cache.Entries++
+		cache.Bytes += size
+		if e.img != nil {
+			cache.Images++
+		}
+		if e.stale {
+			cache.Stale++
+		}
+		if !e.expires.IsZero() && e.expires.Before(now) {
+			cache.Expired++
+		}
+		created := e.created
+		if created.IsZero() {
+			created = e.lastUsed
+		}
+		if cache.Oldest.IsZero() || created.Before(cache.Oldest) {
+			cache.Oldest = created
+		}
+		if created.After(cache.Newest) {
+			cache.Newest = created
+		}
+		b := ageBucketIndex(now.Sub(created))
+		cache.Ages[b].Entries++
+		cache.Ages[b].Bytes += size
+		if e.img != nil {
+			cache.Ages[b].Images++
+		}
+	}
+	return cache
 }
 
 // ageBucketIndex picks the bucket of one age; the last bucket takes everything

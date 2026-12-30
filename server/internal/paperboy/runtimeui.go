@@ -124,8 +124,8 @@ func (s *Server) handlePluginRuntime(w http.ResponseWriter, r *http.Request) {
 	v := pluginRuntimeView{
 		Version: version, GoVersion: goVersion, Name: name,
 		Self:       r.URL.RequestURI(),
-		Nav:        navFor("Stats"),
-		Breadcrumb: crumbPath(crumb{Label: "Stats", URL: "/ui/system/stats"}, crumb{Label: name}),
+		Nav:        navFor("Stats plugins"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Plugins", URL: "/ui/system/stats/plugins"}, crumb{Label: name}),
 		FileHint:   relativePath(cfg, cfg.PluginConfigPath(name)),
 	}
 	if len(spec.Command) > 0 {

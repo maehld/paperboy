@@ -150,7 +150,7 @@ The repository has three Go modules ([ADR 0146](../adr/0146-server-plugins-and-f
 | `server/internal/otamanifest/` | Signed OTA manifest format and Ed25519 helpers (ADR 0234) |
 | `server/internal/reading/` | Catalog of the readings a device may report |
 | `server/internal/semver/` | Version grammar of programs and images |
-| `server/internal/stats/` | Timers, gauges and process numbers for the stats page |
+| `server/internal/stats/` | Timers, gauges and process numbers for the Stats pages |
 | `server/internal/strictyaml/` | One YAML document with known fields only |
 | `plugins/cmd/<plugin>/` | The shipped plugin programs, one program per plugin |
 | `plugins/internal/imagelimit/` | Pixel budget for an image from an untrusted source |

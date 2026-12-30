@@ -3,6 +3,7 @@ package paperboy
 import (
 	_ "embed"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,14 +17,29 @@ import (
 	"github.com/maehld/paperboy/server/internal/widget"
 )
 
-// The runtime page answers what Paperboy costs and where a sync spends its
-// time (ADR 0104). It reads live numbers only: no history is written, so the
-// page shows what happened since the process started.
+// Stats has three pages since issue #1002: Server, Cache and Plugins. Each
+// builds only the numbers it shows, so the cache page never reads /proc of
+// the plugin processes. They answer what Paperboy costs and where a sync
+// spends its time (ADR 0104). They read live numbers only: no history is
+// written, so they show what happened since the process started.
+
+//go:embed ui/stats-common.html
+var statsCommonTemplate string
 
 //go:embed ui/stats.html
-var statsTemplate string
+var statsServerTemplate string
 
-var statsTmpl = pageTemplate("stats", statsTemplate, nil)
+//go:embed ui/stats-cache.html
+var statsCacheTemplate string
+
+//go:embed ui/stats-plugins.html
+var statsPluginsTemplate string
+
+var (
+	statsServerTmpl  = pageTemplate("stats-server", statsCommonTemplate+statsServerTemplate, nil)
+	statsCacheTmpl   = pageTemplate("stats-cache", statsCommonTemplate+statsCacheTemplate, nil)
+	statsPluginsTmpl = pageTemplate("stats-plugins", statsCommonTemplate+statsPluginsTemplate, nil)
+)
 
 // statsFact is one row of the description lists: what is measured and its
 // display-ready value.
@@ -102,8 +118,9 @@ const (
 	obsConns = 6
 )
 
-// statsView is the whole page.
-type statsView struct {
+// statsServerView is the Server page: Paperboy itself, the log level switch,
+// the named timings and the syncs per device.
+type statsServerView struct {
 	Version    string
 	GoVersion  string
 	Nav        []navItem // the rail, with the active section (ADR 0152)
@@ -111,14 +128,34 @@ type statsView struct {
 	FileHint   string
 	Platform   string
 	Paperboy   []statsFact
-	Plugins    []statsPlugin
-	Observed   []statsPluginObs
-	Cache      []statsFact
-	Ages       []statsAge
-	PageCache  []statsFact
 	Timings    []statsTiming
 	Syncs      []statsSync
 	LogLevel   string
+}
+
+// statsCacheView is the Cache page: the widget cache with its age buckets and
+// the in-memory page caches of Paperboy.
+type statsCacheView struct {
+	Version    string
+	GoVersion  string
+	Nav        []navItem
+	Breadcrumb []crumb
+	FileHint   string
+	Cache      []statsFact
+	Ages       []statsAge
+	PageCache  []statsFact
+}
+
+// statsPluginsView is the Plugins page: the plugin table and what the plugin
+// processes open.
+type statsPluginsView struct {
+	Version    string
+	GoVersion  string
+	Nav        []navItem
+	Breadcrumb []crumb
+	FileHint   string
+	Plugins    []statsPlugin
+	Observed   []statsPluginObs
 }
 
 // timingOrder lists the operations in the order a sync runs them; everything
@@ -168,38 +205,65 @@ func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/ui/system/stats", http.StatusSeeOther)
 }
 
-// handleStats shows the runtime numbers of Paperboy, its plugins and its
-// caches (ADR 0104).
+// handleStats shows the Server page of Stats: Paperboy itself, the log level
+// switch, the timings and the syncs per device (ADR 0104, issue #1002).
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
-	cfg := s.config()
-	loc := cfg.Timezone
-	if loc == nil {
-		loc = time.UTC
-	}
+	loc := timezoneOf(s.config())
 	now := s.now()
-	view := s.statsView(now, loc)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := statsTmpl.Execute(w, view); err != nil {
-		slog.Error("runtime page rendering failed", "error", err)
-	}
-}
-
-func (s *Server) statsView(now time.Time, loc *time.Location) statsView {
-	view := statsView{
+	// The plugin processes add their resident memory to the Paperboy total.
+	_, _, pluginRSS := s.pluginFacts(now, loc)
+	view := statsServerView{
 		Version:    versionText(build, loc),
 		GoVersion:  build.Go,
-		Nav:        navFor("Stats"),
-		Breadcrumb: crumbPath(crumb{Label: "Stats"}),
+		Nav:        navFor("Stats server"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Server"}),
 		Platform:   runtime.GOOS + "/" + runtime.GOARCH,
+		Paperboy:   s.paperboyFacts(now, loc, pluginRSS),
+		LogLevel:   logLevelName(),
 	}
-	plugins, observed, cache, ages, pluginRSS := s.pluginFacts(now, loc)
-	view.Paperboy = s.paperboyFacts(now, loc, pluginRSS)
-	view.Plugins, view.Observed, view.Cache, view.Ages = plugins, observed, cache, ages
-	view.PageCache = s.pageCacheFacts(now)
 	view.Timings, view.Syncs = s.timingFacts()
-	view.LogLevel = logLevelName()
-	return view
+	renderStatsPage(w, statsServerTmpl, view)
+}
+
+// handleStatsCache shows the Cache page of Stats: the widget cache and the
+// in-memory page caches (issue #1002).
+func (s *Server) handleStatsCache(w http.ResponseWriter, r *http.Request) {
+	loc := timezoneOf(s.config())
+	now := s.now()
+	view := statsCacheView{
+		Version:    versionText(build, loc),
+		GoVersion:  build.Go,
+		Nav:        navFor("Stats cache"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Cache"}),
+		PageCache:  s.pageCacheFacts(now),
+	}
+	view.Cache, view.Ages = s.cacheFacts(now)
+	renderStatsPage(w, statsCacheTmpl, view)
+}
+
+// handleStatsPlugins shows the Plugins page of Stats: the plugin table and
+// what the plugin processes open (issue #1002).
+func (s *Server) handleStatsPlugins(w http.ResponseWriter, r *http.Request) {
+	loc := timezoneOf(s.config())
+	now := s.now()
+	view := statsPluginsView{
+		Version:    versionText(build, loc),
+		GoVersion:  build.Go,
+		Nav:        navFor("Stats plugins"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Plugins"}),
+	}
+	view.Plugins, view.Observed, _ = s.pluginFacts(now, loc)
+	renderStatsPage(w, statsPluginsTmpl, view)
+}
+
+// renderStatsPage writes one Stats page. None of them is cached: the numbers
+// are live.
+func renderStatsPage(w http.ResponseWriter, tmpl *template.Template, view any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := tmpl.Execute(w, view); err != nil {
+		slog.Error("runtime page rendering failed", "error", err)
+	}
 }
 
 // paperboyFacts is what the process itself reports: version, uptime, memory
@@ -280,11 +344,11 @@ func (s *Server) pluginCPUPercent(pid int, cpu float64, now time.Time) (float64,
 	return g.Observe(cpu, now)
 }
 
-// pluginFacts builds the plugin table, the cache totals and the age buckets.
-// It also sums the resident memory of the running plugin processes for the
-// total on the Paperboy card.
-func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, []statsPluginObs, []statsFact, []statsAge, int64) {
-	rows, cache := s.widgets.Stats(now)
+// pluginFacts builds the plugin table and the observation rows. It also sums
+// the resident memory of the running plugin processes for the total on the
+// Paperboy card.
+func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, []statsPluginObs, int64) {
+	rows, _ := s.widgets.Stats(now)
 	plugins := make([]statsPlugin, 0, len(rows))
 	observed := make([]statsPluginObs, 0, len(rows))
 	live := map[int]bool{}
@@ -348,6 +412,13 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 	}
 	s.cpuMu.Unlock()
 
+	return plugins, observed, pluginRSS
+}
+
+// cacheFacts builds the widget cache totals and the age buckets. It reads
+// only the cache, not the plugin processes (issue #1002).
+func (s *Server) cacheFacts(now time.Time) ([]statsFact, []statsAge) {
+	cache := s.widgets.CacheStats(now)
 	facts := []statsFact{
 		{Label: "Widgets", Value: fmt.Sprintf("%d entries · %d with an image · %s", cache.Entries, cache.Images, bytesText(cache.Bytes))},
 		{Label: "Stale", Value: strconv.Itoa(cache.Stale)},
@@ -371,7 +442,7 @@ func (s *Server) pluginFacts(now time.Time, loc *time.Location) ([]statsPlugin, 
 			Bytes:   bytesText(b.Bytes),
 		})
 	}
-	return plugins, observed, facts, ages, pluginRSS
+	return facts, ages
 }
 
 // pluginObservation turns the numbers of one plugin into the observation rows

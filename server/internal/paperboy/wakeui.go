@@ -181,8 +181,8 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	loc := timezoneOf(cfg)
 	start := now.Add(-wakeTimelineWindow)
 	v := &wakeView{
-		Nav:        navFor("Stats"),
-		Breadcrumb: crumbPath(crumb{Label: "Stats", URL: "/ui/system/stats"}, crumb{Label: "Wake timeline"}),
+		Nav:        navFor("Stats devices"),
+		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Devices"}),
 		Start:      start.In(loc).Format("Mon 02 Jan 15:04"),
 		End:        now.In(loc).Format("Mon 02 Jan 15:04"),
 	}

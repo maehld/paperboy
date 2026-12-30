@@ -9,56 +9,48 @@ import (
 	"github.com/maehld/paperboy/server/internal/widget"
 )
 
-// TestStatsPage checks the runtime page (ADR 0104): Paperboy's own numbers, the
-// plugin table with the built-in plugin, the caches and the timings of the
-// sync the test just ran.
-func TestStatsPage(t *testing.T) {
+// TestStatsPages checks the three Stats pages (ADR 0104, issue #1002): Server
+// has Paperboy's own numbers, the log switch, the timings and the syncs of the
+// sync the test just ran. Each page carries only its own cards and marks its
+// own rail entry.
+func TestStatsPages(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	dev := planDevice(t, s)
 	displayPage(t, s, dev)
 
 	rec := htmlRequest(t, s, "/ui/system/stats")
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
-		t.Fatalf("stats page: %d %v", rec.Code, rec.Header())
+		t.Fatalf("stats server page: %d %v", rec.Code, rec.Header())
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
 		"Paperboy <span",
 		"Resident memory",
-		"Plugins",
-		`<td class="name">paperboy</td>`,
-		"built-in",
-		"What the plugins open",
-		"Last exit",
-		"Disk",
-		"runs in the Paperboy process",
-		"Widget cache",
-		"Hits",
-		"Misses",
-		"Created",
-		"Expiries",
-		"Evicted",
-		"Dropped",
-		"Age",
-		"Paperboy caches",
-		"Page renders",
 		"Logging",
 		`id="log-level"`,
 		`action="/ui/system/log-level"`,
-		"Rendered pages",
-		"Page files",
+		"Timings",
 		"Sync, whole request",
 		"Syncs and polls",
 		`<td class="name">test</td>`,
+		`hx-get="/ui/system/stats"`,
 		`hx-trigger="every 10s`,
 		`id="live"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("stats page misses %q:\n%s", want, body)
+			t.Fatalf("stats server page misses %q:\n%s", want, body)
 		}
 	}
-	if label, active := railEntry(body, "/ui/system/stats"); !active || label != "Stats" {
-		t.Fatalf("the rail does not mark Stats:\n%s", body)
+	for _, unwanted := range []string{"Widget cache", "What the plugins open", `<h2>Plugins`} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("stats server page carries %q:\n%s", unwanted, body)
+		}
+	}
+	if label, active := railEntry(body, "/ui/system/stats"); !active || label != "Server" {
+		t.Fatalf("the rail does not mark Server:\n%s", body)
+	}
+	if !strings.Contains(body, `<h1>Server</h1>`) {
+		t.Fatalf("the title line does not name the page:\n%s", body)
 	}
 
 	// The sync was measured as a whole and per device.
@@ -70,6 +62,68 @@ func TestStatsPage(t *testing.T) {
 	}
 	if got := s.stats.Timing("render.page"); got.Count == 0 {
 		t.Fatalf("render.page was not measured: %+v", got)
+	}
+
+	// Cache has the widget cache, its age buckets and the Paperboy caches.
+	rec = htmlRequest(t, s, "/ui/system/stats/cache")
+	if rec.Code != 200 {
+		t.Fatalf("stats cache page: %d %v", rec.Code, rec.Header())
+	}
+	body = rec.Body.String()
+	for _, want := range []string{
+		"Widget cache", "Hits", "Misses", "Created", "Expiries", "Evicted",
+		"Dropped", "Age", "Paperboy caches", "Page renders", "Rendered pages",
+		"Page files", `hx-get="/ui/system/stats/cache"`, `id="live"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("stats cache page misses %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"Paperboy <span", "What the plugins open", "Syncs and polls", "Logging"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("stats cache page carries %q:\n%s", unwanted, body)
+		}
+	}
+	if label, active := railEntry(body, "/ui/system/stats/cache"); !active || label != "Cache" {
+		t.Fatalf("the rail does not mark Cache:\n%s", body)
+	}
+	if !strings.Contains(body, `<h1>Cache</h1>`) {
+		t.Fatalf("the title line does not name the page:\n%s", body)
+	}
+
+	// Plugins has the plugin table with the built-in plugin and what the
+	// plugin processes open.
+	rec = htmlRequest(t, s, "/ui/system/stats/plugins")
+	if rec.Code != 200 {
+		t.Fatalf("stats plugins page: %d %v", rec.Code, rec.Header())
+	}
+	body = rec.Body.String()
+	for _, want := range []string{
+		`<td class="name">paperboy</td>`,
+		"built-in",
+		"What the plugins open",
+		"Last exit",
+		"Disk",
+		"runs in the Paperboy process",
+		`hx-get="/ui/system/stats/plugins"`, `id="live"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("stats plugins page misses %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"Widget cache", "Syncs and polls", "Logging", "Resident memory"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("stats plugins page carries %q:\n%s", unwanted, body)
+		}
+	}
+	if label, active := railEntry(body, "/ui/system/stats/plugins"); !active || label != "Plugins" {
+		t.Fatalf("the rail does not mark the Stats Plugins entry:\n%s", body)
+	}
+	if label, active := railEntry(body, "/ui/config/plugins"); active || label != "Plugins" {
+		t.Fatalf("the rail marks the Configuration Plugins entry too:\n%s", body)
+	}
+	if !strings.Contains(body, `<h1>Plugins</h1>`) {
+		t.Fatalf("the title line does not name the page:\n%s", body)
 	}
 }
 
@@ -127,8 +181,13 @@ func TestStatsPageEmptyInstance(t *testing.T) {
 	if !strings.Contains(body, "No device has synced") || !strings.Contains(body, "Nothing measured yet") {
 		t.Fatalf("empty instance page:\n%s", body)
 	}
-	if !strings.Contains(body, `<td class="name">paperboy</td>`) {
+	plugins := htmlRequest(t, s, "/ui/system/stats/plugins").Body.String()
+	if !strings.Contains(plugins, `<td class="name">paperboy</td>`) {
 		t.Fatal("the built-in plugin must be listed")
+	}
+	cache := htmlRequest(t, s, "/ui/system/stats/cache").Body.String()
+	if !strings.Contains(cache, "Widget cache") || !strings.Contains(cache, "Paperboy caches") {
+		t.Fatalf("empty instance cache page:\n%s", cache)
 	}
 }
 

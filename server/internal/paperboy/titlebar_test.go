@@ -80,8 +80,11 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		{"/ui/system/plugins", "/ui/system/plugins", "Plugin binaries"},
 		{"/ui/system/firmware", "/ui/system/firmware", "Firmware"},
 		{"/ui/system/maintenance", "/ui/system/maintenance", "Maintenance"},
-		{"/ui/system/stats", "/ui/system/stats", "Stats"},
 		{"/ui/system/about", "/ui/system/about", "About"},
+		{"/ui/system/stats", "/ui/system/stats", "Server"},
+		{"/ui/system/stats/cache", "/ui/system/stats/cache", "Cache"},
+		{"/ui/system/stats/plugins", "/ui/system/stats/plugins", "Plugins"},
+		{"/ui/system/stats/devices", "/ui/system/stats/devices", "Devices"},
 	} {
 		rec := htmlRequest(t, s, page.path)
 		if rec.Code != http.StatusOK {
@@ -159,8 +162,11 @@ func TestRailEntriesCarryTheirTypeIcon(t *testing.T) {
 		{"/ui/system/plugins", "binaries"},
 		{"/ui/system/firmware", "firmware"},
 		{"/ui/system/maintenance", "maintenance"},
-		{"/ui/system/stats", "stats"},
 		{"/ui/system/about", "about"},
+		{"/ui/system/stats", "server"},
+		{"/ui/system/stats/cache", "cache"},
+		{"/ui/system/stats/plugins", "runtime"},
+		{"/ui/system/stats/devices", "wake"},
 	}
 	for _, entry := range want {
 		if !strings.Contains(string(layout), `<symbol id="i-`+entry.icon+`"`) {
@@ -181,7 +187,7 @@ func TestRailEntriesCarryTheirTypeIcon(t *testing.T) {
 		t.Fatalf("the rail carries %d icons for %d links", n, len(want))
 	}
 	// The heads are labels without an entry and without an icon.
-	for _, head := range []string{"Configuration", "System"} {
+	for _, head := range []string{"Configuration", "System", "Stats"} {
 		if !strings.Contains(rail, `<span class="rail-head">`+head+`</span>`) {
 			t.Fatalf("the rail misses the group head %s: %s", head, rail)
 		}
@@ -216,8 +222,11 @@ func TestListsNameThemselvesInTheBreadcrumb(t *testing.T) {
 		{"/ui/system/plugins", `<h1>Plugin binaries</h1>`},
 		{"/ui/system/firmware", `<h1>Firmware</h1>`},
 		{"/ui/system/maintenance", `<h1>Maintenance</h1>`},
-		{"/ui/system/stats", `<h1>Stats</h1>`},
 		{"/ui/system/about", `<h1>About</h1>`},
+		{"/ui/system/stats", `<h1>Server</h1>`},
+		{"/ui/system/stats/cache", `<h1>Cache</h1>`},
+		{"/ui/system/stats/plugins", `<h1>Plugins</h1>`},
+		{"/ui/system/stats/devices", `<h1>Devices</h1>`},
 	} {
 		body := htmlRequest(t, s, page.path).Body.String()
 		if !strings.Contains(body, `<nav class="titleline"`) {

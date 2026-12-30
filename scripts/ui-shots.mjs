@@ -48,8 +48,10 @@ const pages = [
   { name: "plugin-runtime", path: "/ui/system/stats/plugins/weather" },
   { name: "firmware-system", path: "/ui/system/firmware" },
   { name: "maintenance", path: "/ui/system/maintenance" },
-  { name: "stats", path: "/ui/system/stats" },
-  { name: "wake-timeline", path: "/ui/system/stats/wake" },
+  { name: "stats-server", path: "/ui/system/stats" },
+  { name: "stats-cache", path: "/ui/system/stats/cache" },
+  { name: "stats-plugins", path: "/ui/system/stats/plugins" },
+  { name: "stats-devices", path: "/ui/system/stats/devices" },
   { name: "about", path: "/ui/system/about" },
 ];
 

@@ -233,6 +233,7 @@ func (s *Server) uiRoutes() []route {
 		{"POST /ui/config/plugins/{name}", s.handlePluginConfigForm},
 		// The plugin detail of the Stats page: state, blobs, request counters and
 		// the optional payload capture (ADR 0220).
+		{"GET /ui/system/stats/plugins", s.handleStatsPlugins},
 		{"GET /ui/system/stats/plugins/{name}", s.handlePluginRuntime},
 		{"POST /ui/system/stats/plugins/{name}/trace", s.handlePluginTrace},
 		{"GET /ui/system/stats/plugins/{name}/blobs/{blob}", s.handlePluginBlob},
@@ -248,8 +249,11 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/system/maintenance/history", s.handleHistory},
 		{"GET /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryObject)},
 		{"POST /ui/system/maintenance/history/{kind}/{label}", historyRoute(s.handleHistoryRestore)},
+		// Stats is a group of pages since issue #1002: Server, Cache, Plugins
+		// and Devices (the wake timeline).
 		{"GET /ui/system/stats", s.handleStats},
-		{"GET /ui/system/stats/wake", s.handleWakeTimeline},
+		{"GET /ui/system/stats/cache", s.handleStatsCache},
+		{"GET /ui/system/stats/devices", s.handleWakeTimeline},
 		{"POST /ui/system/log-level", s.handleLogLevel},
 		{"GET /ui/system/about", s.handleAbout},
 		{"GET /ui/playground", s.handleWidgetsPage},
