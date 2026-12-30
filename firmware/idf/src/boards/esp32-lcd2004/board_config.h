@@ -27,8 +27,8 @@ constexpr int BOARD_PARTIAL_LIMIT = 0;
 constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 0;
 
 // Default HD44780 20 x 4 behind a PCF8574 backpack on the classic ESP32 I2C
-// pins (same as firmware/esphome/lcd2004.yaml). The device web UI can change
-// SDA, SCL and the address; see core/text_panel_settings.*.
+// pins. The device web UI can change SDA, SCL and the address; see
+// core/text_panel_settings.*.
 constexpr int PIN_LCD_SDA = 21;
 constexpr int PIN_LCD_SCL = 22;
 constexpr int LCD_I2C_PORT = 0;

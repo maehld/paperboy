@@ -90,10 +90,10 @@ func TestDeviceFlow(t *testing.T) {
 		t.Fatalf("missing key: %d", rec.Code)
 	}
 	for _, body := range []string{
-		`{"reason":"sleepy"}`,
-		`{"reason":"button","events":[{"type":"button","button":"up"}]}`,
-		`{"reason":"button","events":[{"type":"swipe"}]}`,
-		`{"reason":"timer","battery":{"percent":50}}`,
+		`{"reason":"sleepy","family":"idf"}`,
+		`{"reason":"button","family":"idf","events":[{"type":"button","button":"up"}]}`,
+		`{"reason":"button","family":"idf","events":[{"type":"swipe"}]}`,
+		`{"reason":"timer","family":"idf","battery":{"percent":50}}`,
 	} {
 		if rec := syncRaw(t, s, reg.Key, body); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d", body, rec.Code)
@@ -101,7 +101,7 @@ func TestDeviceFlow(t *testing.T) {
 	}
 
 	// Without a plan the device gets a notice page.
-	rec = syncRaw(t, s, reg.Key, `{"firmware":"0.4.1","hardware":"sticky","reason":"powercycle",
+	rec = syncRaw(t, s, reg.Key, `{"firmware":"0.4.1","hardware":"sticky","family":"idf","reason":"powercycle",
 		"battery":{"volts":3.912,"percent":61,"mah":449,"ma":-68,"charging":true},"rssi":-63}`)
 	var out struct {
 		Image    struct{ Path, Hash string }
@@ -180,7 +180,7 @@ func TestDeviceStateLivesInOwnFile(t *testing.T) {
 	if rec := register(t, s, `{"mac":"AA:BB:CC:DD:EE:01","hardware":"sticky"}`); !strings.Contains(rec.Body.String(), "existing-key-1234") {
 		t.Fatalf("register: %s", rec.Body)
 	}
-	if rec := syncRaw(t, s, "existing-key-1234", `{"reason":"timer"}`); rec.Code != http.StatusOK {
+	if rec := syncRaw(t, s, "existing-key-1234", `{"reason":"timer","family":"idf"}`); rec.Code != http.StatusOK {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
 	}
 	if fi, err := os.Stat(statePath); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {

@@ -85,12 +85,37 @@ type testDevice struct {
 	req syncRequest
 }
 
-// register posts a registration body and returns the recorder.
-func register(t *testing.T, s *Server, body string) *httptest.ResponseRecorder {
+// registerRaw posts a registration body unchanged.
+func registerRaw(t *testing.T, s *Server, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/device/register", strings.NewReader(body)))
 	return rec
+}
+
+// addFirmwareFamily completes a valid registration body without a family
+// marker with family idf, like the own firmware sends. Tests that exercise the
+// marker use registerRaw instead.
+func addFirmwareFamily(body string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(body), &fields) != nil {
+		return body
+	}
+	if _, ok := fields["family"]; ok {
+		return body
+	}
+	fields["family"] = json.RawMessage(`"` + firmwareFamilyIDF + `"`)
+	patched, err := json.Marshal(fields)
+	if err != nil {
+		return body
+	}
+	return string(patched)
+}
+
+// register posts a registration body and returns the recorder.
+func register(t *testing.T, s *Server, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return registerRaw(t, s, addFirmwareFamily(body))
 }
 
 func planDevice(t *testing.T, s *Server) *testDevice {
@@ -101,7 +126,7 @@ func planDevice(t *testing.T, s *Server) *testDevice {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil || out.Key == "" {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body)
 	}
-	return &testDevice{key: out.Key, req: syncRequest{Firmware: "0.4.0", Hardware: "sticky", Reason: "timer"}}
+	return &testDevice{key: out.Key, req: syncRequest{Firmware: "0.4.0", Hardware: "sticky", Family: firmwareFamilyIDF, Reason: "timer"}}
 }
 
 // syncRaw posts a sync body with the given key.

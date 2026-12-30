@@ -55,7 +55,7 @@ func TestBatteryProfiles(t *testing.T) {
 	}
 	// Mains hardware never warns, and unknown hardware uses volts even when a
 	// percentage arrives.
-	for _, hardware := range []string{"esp32-lcd2004", "lcd2004"} {
+	for _, hardware := range []string{"esp32-lcd2004"} {
 		if got := nextBatteryLevel(hardware, batteryOK, "3.00", percent(1)); got != batteryOK {
 			t.Fatalf("%s mains: %q", hardware, got)
 		}

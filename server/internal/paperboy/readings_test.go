@@ -179,7 +179,7 @@ func TestConcurrentSyncAndDashboardReadings(t *testing.T) {
 	}()
 
 	for i := 0; i < 60; i++ {
-		body := fmt.Sprintf(`{"hardware":"sticky","firmware":"0.4.0","reason":"timer","readings":[`+
+		body := fmt.Sprintf(`{"hardware":"sticky","firmware":"0.4.0","family":"idf","reason":"timer","readings":[`+
 			`{"name":"temperature","value":%d},{"name":"humidity","value":%d}]}`, 20+i, 40+i)
 		req := httptest.NewRequest(http.MethodPost, "/api/device/sync", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+dev.key)

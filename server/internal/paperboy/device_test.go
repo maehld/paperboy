@@ -28,7 +28,7 @@ func TestClientIP(t *testing.T) {
 // registerFrom registers a device from a given address.
 func registerFrom(t *testing.T, s *Server, remote, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/api/device/register", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/api/device/register", strings.NewReader(addFirmwareFamily(body)))
 	req.RemoteAddr = remote
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -60,7 +60,7 @@ func TestDeviceAddressIsShown(t *testing.T) {
 	}
 
 	// A sync from another address moves the address with the last contact.
-	req := httptest.NewRequest(http.MethodPost, "/api/device/sync", strings.NewReader(`{"reason":"timer"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/device/sync", strings.NewReader(`{"reason":"timer","family":"idf"}`))
 	req.RemoteAddr = "10.0.0.7:4321"
 	req.Header.Set("Authorization", "Bearer "+dev.key)
 	rec := httptest.NewRecorder()

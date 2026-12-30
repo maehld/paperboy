@@ -43,7 +43,7 @@ cells:
 `)
 	writePageFile(t, filepath.Join(dir, plansDirName, "zimmer.yaml"), "pages: [eins]\n")
 	writePageFile(t, filepath.Join(dir, pluginsDirName, "weather-v1.2.3"), "program")
-	writePageFile(t, filepath.Join(dir, firmwareDirName, "e1001-v1.0.0.bin"), "image")
+	writePageFile(t, filepath.Join(dir, firmwareDirName, "e1001-idf-v1.0.0.bin"), "image")
 	writePageFile(t, filepath.Join(dir, stateDirName, "editor", "pages", "alt", "1.yaml"), "old")
 	writePageFile(t, filepath.Join(dir, stateDirName, "editor", "devices", "wohn", "2.yaml"),
 		"display_type: e1001\nmac: \"AA:BB:CC:DD:EE:01\"\nbattery: { warn_volts: 3.5 }\n")
@@ -75,7 +75,7 @@ func TestMigrateV3Instance(t *testing.T) {
 		filepath.Join(l.DevicesDir, "flur.yaml"),
 		filepath.Join(l.DisplaysDir, "e1001.yaml"),
 		filepath.Join(l.PluginsDir, "weather-v1.2.3"),
-		filepath.Join(l.FirmwareDir, "e1001-v1.0.0.bin"),
+		filepath.Join(l.FirmwareDir, "e1001-idf-v1.0.0.bin"),
 		filepath.Join(l.HistoryDir, "pages", "alt", "1.yaml"),
 		filepath.Join(l.ReleasesDir, "plugins", "cache.json"),
 	} {

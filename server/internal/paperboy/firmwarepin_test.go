@@ -42,8 +42,9 @@ func TestFirmwarePinHintMatchesHardware(t *testing.T) {
 		"devices/sticky.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:02\"\nfirmware: v0.5.11\n",
 	})
 	dir := s.config().FirmwareDir
-	for _, hw := range []string{"e1001", "e1003", "lcd2004", "sticky"} {
-		writePageFile(t, filepath.Join(dir, hw+"-esphome-v0.5.11.bin"), "image")
+	priv := testOTAKey(t)
+	for _, hw := range []string{"e1001", "e1003", "esp32-lcd2004", "sticky"} {
+		writeSignedIDFImage(t, dir, hw, "0.5.11", "image", priv)
 	}
 	for mac, hardware := range map[string]string{
 		"AA:BB:CC:DD:EE:01": "e1003",
@@ -53,7 +54,7 @@ func TestFirmwarePinHintMatchesHardware(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeDeviceState(t, s, key, &deviceState{Hardware: hardware})
+		writeDeviceState(t, s, key, &deviceState{Hardware: hardware, FirmwareFamily: firmwareFamilyIDF})
 	}
 	body := htmlRequest(t, s, "/ui/system/firmware").Body.String()
 	row := func(hardware string) string {
@@ -71,7 +72,7 @@ func TestFirmwarePinHintMatchesHardware(t *testing.T) {
 	if got := row("sticky"); !strings.Contains(got, "(pinned by sticky)") || strings.Contains(got, "e1003") {
 		t.Fatalf("sticky row: %s", got)
 	}
-	for _, hardware := range []string{"e1001", "lcd2004"} {
+	for _, hardware := range []string{"e1001", "esp32-lcd2004"} {
 		if got := row(hardware); strings.Contains(got, "pinned by") {
 			t.Fatalf("%s row must not be pinned: %s", hardware, got)
 		}
@@ -91,7 +92,7 @@ func TestDevicesPinningMatchesFamily(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid test version")
 	}
-	other := &firmwareImage{Hardware: "e1003", Family: firmwareFamilyESPHome, Version: "0.5.11", ver: ver}
+	other := &firmwareImage{Hardware: "e1003", Family: "esphome", Version: "0.5.11", ver: ver}
 	if ids := devicesPinning(cfg, states, other); len(ids) != 0 {
 		t.Fatalf("wrong family pinned: %v", ids)
 	}
@@ -200,13 +201,14 @@ func TestDeviceEditorListsFirmwareVersions(t *testing.T) {
 		"devices/a.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0A\"\n",
 	})
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky-esphome-v1.2.0.bin"), "image")
-	writePageFile(t, filepath.Join(dir, "e1001-v1.3.0.bin"), "image")
+	priv := testOTAKey(t)
+	writeSignedIDFImage(t, dir, "sticky", "1.2.0", "image", priv)
+	writeSignedIDFImage(t, dir, "e1001", "1.3.0", "image", priv)
 	key, err := deviceStateKey("AA:BB:CC:DD:EE:0A")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeDeviceState(t, s, key, &deviceState{Hardware: "sticky"})
+	writeDeviceState(t, s, key, &deviceState{Hardware: "sticky", FirmwareFamily: firmwareFamilyIDF})
 
 	var doc editorDevice
 	rec := request(t, s, http.MethodGet, "/api/devices/a", nil, &doc)

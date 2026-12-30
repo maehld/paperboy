@@ -91,7 +91,7 @@ func TestDashboardShowsDevices(t *testing.T) {
 	body = htmlRequest(t, s, "/ui/devices/test").Body.String()
 	for _, want := range []string{"every 5 min · next in 5 min", "3.74 V · 61 %", `small <span class="muted">(sticky)</span>`,
 		`<details class="more" id="details-test">`, "<summary>Details</summary>",
-		"<dt>Family</dt><dd>esphome</dd>",
+		"<dt>Family</dt><dd>idf</dd>",
 		`<a href="/ui/devices/test/plan">Plan preview</a>`, `action="/api/devices/test/alert"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("device card misses %q: %s", want, body)

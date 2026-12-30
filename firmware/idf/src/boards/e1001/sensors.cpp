@@ -88,7 +88,7 @@ float read_battery_adc_volts() {
   }
   gpio_set_level(static_cast<gpio_num_t>(PIN_BATTERY_ENABLE), 1);
   // Average eight samples: one sample carries ADC noise and Wi-Fi bursts sag
-  // the cell (firmware/esphome/e1001.yaml; ADR 0170).
+  // the cell (ADR 0170).
   float sum = 0.0f;
   int samples = 0;
   for (int i = 0; i < 8; i++) {

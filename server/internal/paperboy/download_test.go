@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/maehld/paperboy/server/internal/download"
+	"github.com/maehld/paperboy/server/internal/otamanifest"
 )
 
 // releaseFeed is a fake release API with assets, used by the download tests.
@@ -198,10 +199,20 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 		pluginEntry("2.1.0"):   "program",
 		"plugins/other-v0.1.0": "another plugin",
 	}))
+	priv := testOTAKey(t)
+	signed, err := otamanifest.Sign(otamanifest.Manifest{
+		Schema: otamanifest.Schema, Hardware: "e1001", Family: firmwareFamilyIDF,
+		Version: "1.0.0", SHA256: otamanifest.SHA256Hex([]byte("image")),
+	}, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{
-		"firmware/e1001-esphome-v1.0.0.bin": "image",
-		"firmware/sticky-v1.0.0.bin":        "not configured",
-		"firmware/sticky-idf-v0.8.0.bin":    "own image",
+		"firmware/e1001-idf-v1.0.0.bin":          "image",
+		"firmware/e1001-idf-v1.0.0.bin.manifest": string(otamanifest.Format(signed)),
+		"firmware/e1001-esphome-v9.9.9.bin":      "esphome image",
+		"firmware/sticky-v9.9.9.bin":             "legacy image",
+		"firmware/sticky-idf-v0.8.0.bin":         "own image",
 	}))
 
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
@@ -213,16 +224,18 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	if !strings.HasSuffix(program, "testplugin-v2.1.0"+exeSuffix()) || version != "v2.1.0" {
 		t.Fatalf("plugin program: %q %q", program, version)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-esphome-v1.0.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-idf-v1.0.0.bin")); err != nil {
 		t.Fatalf("firmware image missing: %v", err)
 	}
-	// Every image of the bundle is installed: a display type's name says
+	// Every idf image of the bundle is installed: a display type's name says
 	// nothing about the hardware a device reports (ADR 0061).
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-v1.0.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-idf-v0.8.0.bin")); err != nil {
 		t.Fatalf("image of an unconfigured hardware type missing: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "sticky-idf-v0.8.0.bin")); err != nil {
-		t.Fatalf("own firmware image missing: %v", err)
+	for _, ignored := range []string{"e1001-esphome-v9.9.9.bin", "sticky-v9.9.9.bin"} {
+		if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, ignored)); !os.IsNotExist(err) {
+			t.Fatalf("ignored image %s must not be installed: %v", ignored, err)
+		}
 	}
 	// The archives are staged in cache/tmp and leave nothing behind.
 	if entries, err := os.ReadDir(cfg.TmpDir); err != nil || len(entries) != 0 {
@@ -238,13 +251,13 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	dev.req.Hardware = "e1001"
 	dev.req.Battery = &syncBattery{Volts: 3.9}
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "1.0.0" ||
-		offer["path"] != "/firmware/e1001-esphome-v1.0.0.bin" {
+		offer["path"] != "/firmware/e1001-idf-v1.0.0.bin" || offer["family"] != firmwareFamilyIDF {
 		t.Fatalf("firmware offer: %v", offer)
 	}
 	// The page says when the program and the image arrived: the file times of
 	// what Paperboy installed.
 	arrived := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC)
-	for _, file := range []string{program, filepath.Join(cfg.FirmwareDir, "e1001-esphome-v1.0.0.bin")} {
+	for _, file := range []string{program, filepath.Join(cfg.FirmwareDir, "e1001-idf-v1.0.0.bin")} {
 		if err := os.Chtimes(file, arrived, arrived); err != nil {
 			t.Fatal(err)
 		}
@@ -257,11 +270,11 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 			t.Fatalf("plugins page lacks %q: %s", want, plugins)
 		}
 	}
-	if strings.Contains(plugins, "e1001-esphome-v1.0.0.bin") {
+	if strings.Contains(plugins, "e1001-idf-v1.0.0.bin") {
 		t.Fatalf("the plugins page lists the firmware images: %s", plugins)
 	}
 	firmware := htmlRequest(t, s, "/ui/system/firmware").Body.String()
-	for _, want := range []string{"Release check", "e1001", "e1001-esphome-v1.0.0.bin", "2026-03-04 05:06"} {
+	for _, want := range []string{"Release check", "e1001", "e1001-idf-v1.0.0.bin", "2026-03-04 05:06"} {
 		if !strings.Contains(firmware, want) {
 			t.Fatalf("firmware page lacks %q: %s", want, firmware)
 		}
@@ -308,14 +321,26 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 func TestDownloadHonoursPins(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-v2.4.0", "v2.3.0", "v2.1.0", "v2.0.0")
 	feed.add("plugins-v2.4.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.5.0"): "program newer"}))
+	priv := testOTAKey(t)
 	for _, rel := range []struct{ tag, plugin, image string }{
 		{"v2.3.0", "1.4.0", "1.1.0"},
 		{"v2.1.0", "1.3.0", "1.0.0"},
 		{"v2.0.0", "1.2.0", "0.9.0"},
 	} {
 		feed.add(rel.tag, download.PluginAsset(), zipOf(t, map[string]string{pluginEntry(rel.plugin): "program " + rel.tag}))
-		feed.add(rel.tag, download.FirmwareAsset,
-			zipOf(t, map[string]string{"firmware/e1001-v" + rel.image + ".bin": "image " + rel.tag}))
+		content := "image " + rel.tag
+		signed, err := otamanifest.Sign(otamanifest.Manifest{
+			Schema: otamanifest.Schema, Hardware: "e1001", Family: firmwareFamilyIDF,
+			Version: rel.image, SHA256: otamanifest.SHA256Hex([]byte(content)),
+		}, priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "firmware/e1001-idf-v" + rel.image + ".bin"
+		feed.add(rel.tag, download.FirmwareAsset, zipOf(t, map[string]string{
+			name:               content,
+			name + ".manifest": string(otamanifest.Format(signed)),
+		}))
 	}
 
 	// A pin names a plugin version, not a release tag (ADR 0075). The firmware
@@ -336,10 +361,10 @@ func TestDownloadHonoursPins(t *testing.T) {
 			t.Fatalf("a pinned plugin must not install %s", other)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v1.1.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-idf-v1.1.0.bin")); err != nil {
 		t.Fatalf("the newest bundle must install: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-v0.9.0.bin")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, "e1001-idf-v0.9.0.bin")); !os.IsNotExist(err) {
 		t.Fatal("an older bundle must not install")
 	}
 	dev := planDevice(t, s)
@@ -457,7 +482,7 @@ plugins:
 func TestDownloadSkipsHandPlacedProgram(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("2.1.0"): "program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	if err := os.MkdirAll(s.config().PluginsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -486,7 +511,7 @@ func TestDownloadSkipsHandPlacedProgram(t *testing.T) {
 func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-2026.11.21", "firmware-2026.11.21")
 	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "old program"}))
-	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
@@ -496,7 +521,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 	// plugin's own version decides (ADR 0075).
 	feed.tags = []string{"plugins-2026.11.22", "firmware-2026.11.22", "plugins-2026.11.21", "firmware-2026.11.21"}
 	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "same program"}))
-	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +535,7 @@ func TestDownloadUpdatesDownloadedPlugin(t *testing.T) {
 		"plugins-2026.11.21", "firmware-2026.11.21",
 	}
 	feed.add("plugins-2026.11.23", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0"): "new program"}))
-	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0.bin": "image"}))
+	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.1.0.bin": "image"}))
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +580,7 @@ func TestDownloadsShowsLastBundles(t *testing.T) {
 		pluginEntry("2.1.0"): "program",
 	}))
 	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{
-		"firmware/e1001-v1.0.0.bin": "image",
+		"firmware/e1001-idf-v1.0.0.bin": "image",
 	}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	if err := runAllTrains(context.Background(), s); err != nil {
@@ -581,7 +606,7 @@ func TestDownloadsShowsLastBundles(t *testing.T) {
 func TestDownloadInterval(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-2026.11.21", "firmware-2026.11.21")
 	feed.add("plugins-2026.11.21", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "old program"}))
-	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	source := srv.URL + "/repos/me/paperboy/releases"
 	config := downloadConfigInterval(t, source, "", "",
 		"  interval: 24h\n  plugin_interval: 2h\n  firmware_interval: 6h\n")
@@ -593,7 +618,7 @@ func TestDownloadInterval(t *testing.T) {
 
 	feed.tags = []string{"plugins-2026.11.22", "firmware-2026.11.22", "plugins-2026.11.21", "firmware-2026.11.21"}
 	feed.add("plugins-2026.11.22", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0"): "new program"}))
-	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0.bin": "new image"}))
+	feed.add("firmware-2026.11.22", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.1.0.bin": "new image"}))
 
 	// After three hours the plugin train is due, the firmware train is not.
 	now = now.Add(3 * time.Hour)
@@ -601,14 +626,14 @@ func TestDownloadInterval(t *testing.T) {
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.1.0" {
 		t.Fatalf("the plugin train must follow its own interval, got %q", version)
 	}
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.1.0.bin")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.1.0.bin")); !os.IsNotExist(err) {
 		t.Fatalf("the firmware train ran before its interval: %v", err)
 	}
 
 	// After six hours the firmware train is due too.
 	now = now.Add(3 * time.Hour)
 	checkAndWait(t, s)
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.1.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.1.0.bin")); err != nil {
 		t.Fatalf("the firmware train must follow its own interval: %v", err)
 	}
 
@@ -619,13 +644,13 @@ func TestDownloadInterval(t *testing.T) {
 	feed.tags = []string{"plugins-2026.11.23", "firmware-2026.11.23", "plugins-2026.11.22", "firmware-2026.11.22",
 		"plugins-2026.11.21", "firmware-2026.11.21"}
 	feed.add("plugins-2026.11.23", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.2.0"): "newest program"}))
-	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.2.0.bin": "newest image"}))
+	feed.add("firmware-2026.11.23", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.2.0.bin": "newest image"}))
 	now = now.Add(2 * time.Hour)
 	checkAndWait(t, s)
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.2.0" {
 		t.Fatalf("the shorter plugin interval from the reload must apply, got %q", version)
 	}
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.2.0.bin")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.2.0.bin")); !os.IsNotExist(err) {
 		t.Fatalf("the firmware train ignored its longer interval: %v", err)
 	}
 }
@@ -658,7 +683,7 @@ func TestDownloadIntervalValidation(t *testing.T) {
 func TestDownloadCheckEndpoint(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 
 	post := func(form string) *httptest.ResponseRecorder {
@@ -679,7 +704,7 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.0.0" {
 		t.Fatalf("the plugin button must install the plugin, got %q", version)
 	}
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.0.0.bin")); !os.IsNotExist(err) {
 		t.Fatalf("the plugin button installed firmware too: %v", err)
 	}
 
@@ -689,7 +714,7 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 		t.Fatalf("firmware button: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	waitTrain(t, s, trainFirmware)
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.0.0.bin")); err != nil {
 		t.Fatalf("the firmware button must install the image: %v", err)
 	}
 
@@ -712,7 +737,7 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 func TestDownloadTrainsFailIndependently(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "    version: v9.9.9\n", ""))
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
@@ -725,7 +750,7 @@ func TestDownloadTrainsFailIndependently(t *testing.T) {
 	if firmware.Error != "" || firmware.LastOK.IsZero() {
 		t.Fatalf("firmware train: %+v", firmware)
 	}
-	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-v1.0.0.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.config().FirmwareDir, "e1001-idf-v1.0.0.bin")); err != nil {
 		t.Fatalf("the firmware train must run although plugins failed: %v", err)
 	}
 	if body := htmlRequest(t, s, "/ui/system/firmware").Body.String(); strings.Contains(body, "no release carries v9.9.9") {
@@ -920,9 +945,9 @@ func prereleaseFeed(t *testing.T) (*releaseFeed, *httptest.Server) {
 	feed, srv := newReleaseFeed(t, "v2.2.0-rc.1", "v2.1.0")
 	feed.pre["v2.2.0-rc.1"] = true
 	feed.add("v2.2.0-rc.1", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0-rc.1"): "rc program"}))
-	feed.add("v2.2.0-rc.1", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0-rc.1.bin": "rc image"}))
+	feed.add("v2.2.0-rc.1", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.1.0-rc.1.bin": "rc image"}))
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "released program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "released image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "released image"}))
 	return feed, srv
 }
 
@@ -935,8 +960,8 @@ func TestDownloadChannels(t *testing.T) {
 		program string
 		image   string
 	}{
-		{"stable", "", "testplugin-v1.0.0", "e1001-v1.0.0.bin"},
-		{"latest", "  plugin_channel: latest\n  firmware_channel: latest\n", "testplugin-v1.1.0-rc.1", "e1001-v1.1.0-rc.1.bin"},
+		{"stable", "", "testplugin-v1.0.0", "e1001-idf-v1.0.0.bin"},
+		{"latest", "  plugin_channel: latest\n  firmware_channel: latest\n", "testplugin-v1.1.0-rc.1", "e1001-idf-v1.1.0-rc.1.bin"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, srv := prereleaseFeed(t)
@@ -954,9 +979,9 @@ func TestDownloadChannels(t *testing.T) {
 			}
 			// The other channel's image is not touched: a check installs one
 			// delivery, it does not mix them.
-			other := "e1001-v1.1.0-rc.1.bin"
+			other := "e1001-idf-v1.1.0-rc.1.bin"
 			if tc.name == "latest" {
-				other = "e1001-v1.0.0.bin"
+				other = "e1001-idf-v1.0.0.bin"
 			}
 			if _, err := os.Stat(filepath.Join(cfg.FirmwareDir, other)); !os.IsNotExist(err) {
 				t.Fatalf("channel %s installed %s", tc.name, other)
@@ -972,7 +997,7 @@ func TestDownloadPinBypassesChannel(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "plugins-2026.11.21-rc.1", "firmware-2026.11.21")
 	feed.pre["plugins-2026.11.21-rc.1"] = true
 	feed.add("plugins-2026.11.21-rc.1", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.5.0-rc.1"): "pinned rc"}))
-	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("firmware-2026.11.21", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "    version: v1.5.0-rc.1\n", ""))
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
@@ -988,7 +1013,7 @@ func TestDownloadPinBypassesChannel(t *testing.T) {
 func TestDownloadChannelSkipsPrereleaseInAStableRelease(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0-rc.1"): "rc program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0-rc.1.bin": "rc image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0-rc.1.bin": "rc image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
@@ -1028,7 +1053,7 @@ func TestDownloadChannelValidation(t *testing.T) {
 func TestDownloadCacheKeepsOneFilePerTrain(t *testing.T) {
 	feed, srv := newReleaseFeed(t, "v2.1.0")
 	feed.add("v2.1.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.0.0"): "program"}))
-	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.0.0.bin": "image"}))
+	feed.add("v2.1.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.0.0.bin": "image"}))
 	s := testDownloadServer(t, downloadConfig(t, srv.URL+"/repos/me/paperboy/releases", "", ""))
 	check := func() {
 		t.Helper()
@@ -1049,7 +1074,7 @@ func TestDownloadCacheKeepsOneFilePerTrain(t *testing.T) {
 	check()
 	feed.tags = []string{"v2.2.0", "v2.1.0"}
 	feed.add("v2.2.0", download.PluginAsset(), zipOf(t, map[string]string{pluginEntry("1.1.0"): "newer program"}))
-	feed.add("v2.2.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-v1.1.0.bin": "newer image"}))
+	feed.add("v2.2.0", download.FirmwareAsset, zipOf(t, map[string]string{"firmware/e1001-idf-v1.1.0.bin": "newer image"}))
 	check()
 	if _, version := pluginProgram(s.config().PluginsDir, "testplugin", ""); version != "v1.1.0" {
 		t.Fatalf("the second check must install the newer program, got %q", version)

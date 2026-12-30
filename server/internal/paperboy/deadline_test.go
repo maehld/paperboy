@@ -39,7 +39,7 @@ func TestFirmwareDownloadExtendsWriteDeadline(t *testing.T) {
 	s, _ := firmwareServer(t)
 	before := time.Now()
 	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	req := httptest.NewRequest(http.MethodGet, "/firmware/sticky-v0.10.0.bin", nil)
+	req := httptest.NewRequest(http.MethodGet, "/firmware/sticky-idf-v0.10.0.bin", nil)
 	s.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK || w.Body.String() != "new image" {
 		t.Fatalf("firmware download: %d %q", w.Code, w.Body.String())
@@ -57,7 +57,7 @@ func TestPluginRouteExtendsWriteDeadline(t *testing.T) {
 	before := time.Now()
 	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodPost, "/api/device/sync",
-		strings.NewReader(`{"firmware":"0.4.0","hardware":"sticky","reason":"timer"}`))
+		strings.NewReader(`{"firmware":"0.4.0","hardware":"sticky","family":"idf","reason":"timer"}`))
 	req.Header.Set("Authorization", "Bearer "+dev.key)
 	s.Handler().ServeHTTP(w, req)
 	if w.Code != http.StatusOK {

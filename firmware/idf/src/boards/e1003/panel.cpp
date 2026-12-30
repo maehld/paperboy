@@ -6,9 +6,8 @@
 // commit 4eb83bb90c9a8a04c6fd2b73f64cfe76aba1547f); see THIRD_PARTY.md.
 // E1003 hardware values - VCOM 1400 mV selector 0x0002, forced 16 C, mirror-X
 // orientation and the 32-pixel controller X alignment for partial updates -
-// come from firmware/esphome/e1003.yaml and the ESPHome it8951 component as
-// behaviour references only. This is an independent ESP-IDF implementation;
-// no GPL or AGPL code is copied.
+// follow docs/design/03-devices.md and ADR 0229 as behaviour references only.
+// This is an independent ESP-IDF implementation; no GPL or AGPL code is copied.
 #if defined(PAPERBOY_BOARD_E1003) && PAPERBOY_BOARD_E1003
 #include "panel.h"
 

@@ -179,7 +179,7 @@ func (s *Server) reportedFirmware() map[string][]string {
 		if st == nil || st.Hardware == "" {
 			continue
 		}
-		key := firmwareUnitKey(st.Hardware, deviceFirmwareFamily(*st))
+		key := firmwareUnitKey(st.Hardware, st.FirmwareFamily)
 		out[key] = append(out[key], st.Firmware, st.FirmwareOffered)
 	}
 	return out

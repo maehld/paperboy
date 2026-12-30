@@ -1,8 +1,8 @@
 #include "battery_curve.h"
 
 float battery_percent_e10xx(float volts) {
-  // Seeed's E10xx single-cell LiPo curve (firmware/esphome/e1001.yaml and
-  // e1003.yaml), linearly interpolated and clamped to 0..100.
+  // Seeed's E10xx single-cell LiPo curve, linearly interpolated and clamped
+  // to 0..100.
   static const float curve[][2] = {
       {3.27f, 0.f},   {3.30f, 5.f},   {3.41f, 10.f}, {3.49f, 20.f},
       {3.58f, 30.f},  {3.68f, 40.f},  {3.75f, 50.f}, {3.80f, 60.f},

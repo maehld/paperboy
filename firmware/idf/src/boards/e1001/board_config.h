@@ -8,8 +8,7 @@
 #define PAPERBOY_HARDWARE "e1001"
 #define PAPERBOY_KIND "e1001"
 
-// Panel geometry and the mounting used for the compiled screens. The E1001
-// ESPHome image compiles rotation 0 (firmware/esphome/e1001.yaml).
+// Panel geometry and the mounting used for the compiled screens; rotation 0.
 constexpr int BOARD_WIDTH = 800;
 constexpr int BOARD_HEIGHT = 480;
 // Status-screen geometry and fonts use the 800 x 480 reference sizes.

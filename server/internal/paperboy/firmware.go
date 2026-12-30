@@ -25,15 +25,14 @@ import (
 // firmwareImage is one OTA image in <instance>/firmware/ (ADR 0043, 0060).
 type firmwareImage struct {
 	Hardware string
-	Family   string // firmwareFamilyESPHome or firmwareFamilyIDF (ADR 0232)
+	Family   string // firmwareFamilyIDF (ADR 0232)
 	Version  string // without the leading v, e.g. 1.0.0 or 1.4.0-rc.1
-	File     string // <hardware>-esphome-v<version>.bin, <hardware>-idf-v<version>.bin or legacy <hardware>-v<version>.bin
+	File     string // <hardware>-idf-v<version>.bin
 	MD5      string
-	// Manifest is the validated signed manifest of an own-family image
-	// (ADR 0234); nil for ESPHome.
+	// Manifest is the validated signed manifest of the image (ADR 0234).
 	Manifest *otamanifest.Manifest
-	// ManifestError names why an own-family image has no usable manifest; it
-	// is shown in the firmware page diagnostics and never offered.
+	// ManifestError names why an image has no usable manifest; it is shown in
+	// the firmware page diagnostics and never offered.
 	ManifestError string
 	path          string
 	ver           semver.Version
@@ -56,14 +55,11 @@ type firmwareName struct {
 	Ver      semver.Version
 }
 
-const firmwareFileHint = "firmware file ignored: expected <hardware>-esphome-v<version>.bin, <hardware>-idf-v<version>.bin or legacy <hardware>-v<version>.bin"
+const firmwareFileHint = "firmware file ignored: expected <hardware>-idf-v<version>.bin"
 
-// parseFirmwareFileName parses <hardware>-esphome-v<version>.bin and
-// <hardware>-idf-v<version>.bin (ADR 0232, 0236). A legacy
-// <hardware>-v<version>.bin stays ESPHome so installed files and old releases
-// keep working. The v is optional so that hand-placed images of the old layout
-// keep working (ADR 0043, 0060); the version may carry a prerelease suffix
-// (ADR 0089).
+// parseFirmwareFileName parses <hardware>-idf-v<version>.bin (ADR 0232, 0236).
+// The v is optional so that hand-placed images of the old layout keep working
+// (ADR 0043, 0060); the version may carry a prerelease suffix (ADR 0089).
 func parseFirmwareFileName(name string) (firmwareName, bool) {
 	base, ok := strings.CutSuffix(name, ".bin")
 	if !ok {
@@ -77,20 +73,16 @@ func parseFirmwareFileName(name string) (firmwareName, bool) {
 		if !validName(hardware) {
 			continue
 		}
-		rest := base[i+1:]
-		family := firmwareFamilyESPHome
-		if text, ok := strings.CutPrefix(rest, firmwareFamilyIDF+"-"); ok {
-			family = firmwareFamilyIDF
-			rest = text
-		} else if text, ok := strings.CutPrefix(rest, firmwareFamilyESPHome+"-"); ok {
-			rest = text
+		rest, ok := strings.CutPrefix(base[i+1:], firmwareFamilyIDF+"-")
+		if !ok {
+			continue
 		}
 		text := strings.TrimPrefix(rest, "v")
 		ver, ok := semver.Parse(text)
 		if !ok {
 			continue
 		}
-		return firmwareName{Hardware: hardware, Family: family, Version: text, Ver: ver}, true
+		return firmwareName{Hardware: hardware, Family: firmwareFamilyIDF, Version: text, Ver: ver}, true
 	}
 	return firmwareName{}, false
 }
@@ -155,7 +147,7 @@ func devicesPinning(cfg *Config, states map[string]*deviceState, img *firmwareIm
 			continue
 		}
 		st := states[d.stateKey()]
-		if st == nil || st.Hardware != img.Hardware || deviceFirmwareFamily(*st) != img.Family {
+		if st == nil || st.Hardware != img.Hardware || st.FirmwareFamily != img.Family {
 			continue
 		}
 		ids = append(ids, d.ID)
@@ -177,12 +169,11 @@ type hashEntry struct {
 	sha256 string
 }
 
-// firmwareStore reads the firmware directory: <hardware>-esphome-v<version>.bin,
-// <hardware>-idf-v<version>.bin, legacy <hardware>-v<version>.bin files and,
-// for older instances, the images below <hardware>/. Own-family images carry a
-// signed <image>.manifest next to them (ADR 0234). Paperboy writes there too
-// when it downloads a release (ADR 0060, 0232, 0236); checksums are cached
-// until a file changes.
+// firmwareStore reads the firmware directory: <hardware>-idf-v<version>.bin
+// files and, for older instances, the images below <hardware>/. Every image
+// carries a signed <image>.manifest next to it (ADR 0234). Paperboy writes
+// there too when it downloads a release (ADR 0060, 0232, 0236); checksums are
+// cached until a file changes.
 type firmwareStore struct {
 	dir string
 
@@ -199,9 +190,9 @@ func firmwareUnitKey(hardware, family string) string { return hardware + "\x00" 
 
 // latest returns the highest valid image for a hardware type and firmware
 // family, or nil (ADR 0232). A pinned version (ADR 0060) limits the answer to
-// that image; higher files stay on disk unused. An own-family image needs a
-// valid signed manifest next to it (ADR 0234); a missing or invalid manifest
-// withholds the image and logs once. Invalid file names are logged once.
+// that image; higher files stay on disk unused. An image needs a valid signed
+// manifest next to it (ADR 0234); a missing or invalid manifest withholds the
+// image and logs once. Invalid file names are logged once.
 func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []string) {
 	if f == nil || !validName(hardware) {
 		return nil, nil
@@ -235,14 +226,10 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 			if pinned && semver.Compare(want, info.Ver) != 0 {
 				continue
 			}
-			var manifest *otamanifest.Manifest
-			if family == firmwareFamilyIDF {
-				validated, err := f.validateManifest(filepath.Join(dir, e.Name()), info)
-				if err != nil {
-					f.note(label+e.Name(), "firmware image withheld: "+err.Error())
-					continue
-				}
-				manifest = validated
+			manifest, err := f.validateManifest(filepath.Join(dir, e.Name()), info)
+			if err != nil {
+				f.note(label+e.Name(), "firmware image withheld: "+err.Error())
+				continue
 			}
 			if best == nil || semver.Compare(info.Ver, best.ver) > 0 {
 				best = &firmwareImage{Hardware: hardware, Family: family, Version: info.Version, File: e.Name(),
@@ -269,8 +256,8 @@ func (f *firmwareStore) latest(hardware, family, pin string) (*firmwareImage, []
 	return best, invalid
 }
 
-// validateManifest reads and validates the signed manifest next to an
-// own-family image (ADR 0234). It checks the canonical format, schema,
+// validateManifest reads and validates the signed manifest next to an image
+// (ADR 0234). It checks the canonical format, schema,
 // hardware, family, version and the SHA-256 of the image bytes. The signature
 // itself is verified by the device against its pinned public keys.
 func (f *firmwareStore) validateManifest(path string, info firmwareName) (*otamanifest.Manifest, error) {
@@ -320,13 +307,11 @@ func (f *firmwareStore) installed() []firmwareImage {
 	add := func(file, path string, info firmwareName) {
 		img := firmwareImage{Hardware: info.Hardware, Family: info.Family, Version: info.Version,
 			File: file, path: path, ver: info.Ver}
-		if info.Family == firmwareFamilyIDF {
-			manifest, err := f.validateManifest(path, info)
-			if err != nil {
-				img.ManifestError = err.Error()
-			} else {
-				img.Manifest = manifest
-			}
+		manifest, err := f.validateManifest(path, info)
+		if err != nil {
+			img.ManifestError = err.Error()
+		} else {
+			img.Manifest = manifest
 		}
 		out = append(out, img)
 	}
@@ -501,8 +486,8 @@ type firmwareOffer struct {
 	Version  string                `json:"version"`
 	Path     string                `json:"path"`
 	MD5      string                `json:"md5"`
-	Family   string                `json:"family"`             // esphome or idf (ADR 0232)
-	Manifest *otamanifest.Manifest `json:"manifest,omitempty"` // signed manifest of an idf image (ADR 0234)
+	Family   string                `json:"family"`             // idf (ADR 0232)
+	Manifest *otamanifest.Manifest `json:"manifest,omitempty"` // signed manifest of the image (ADR 0234)
 }
 
 // Firmware status values for the devices API and the dashboard.

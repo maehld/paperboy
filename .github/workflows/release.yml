@@ -343,16 +343,6 @@ jobs:
               {
                 echo "## Firmware"
                 echo
-                # The firmware build compiles only lcd2004 while ESPHome is
-                # phased out, so the notes list only that ESPHome image.
-                for file in firmware/esphome/lcd2004.yaml; do
-                  hardware=$(basename "$file" .yaml)
-                  version=$(grep -m1 -E '^[[:space:]]*fw_version:' "$file" |
-                    sed -E 's/.*fw_version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
-                  if [ -n "$version" ]; then
-                    echo "- \`$hardware-esphome-v$version.bin\`"
-                  fi
-                done
                 if [ -f firmware/idf/VERSION ]; then
                   version=$(tr -d '[:space:]' < firmware/idf/VERSION)
                   for board in $(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$'); do

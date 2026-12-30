@@ -35,7 +35,7 @@ void board_beep() {
 }
 
 void board_blink() {
-  // Flash the backlight like firmware/esphome/lcd2004.yaml.
+  // Flash the backlight with the 200/150/200 ms sequence.
   text_panel_set_backlight(false);
   vTaskDelay(pdMS_TO_TICKS(200));
   text_panel_set_backlight(true);

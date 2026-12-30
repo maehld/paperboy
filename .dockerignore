@@ -27,5 +27,4 @@ plugins/*
 !plugins/go.mod
 !plugins/go.sum
 firmware/*
-!firmware/esphome
 !firmware/idf

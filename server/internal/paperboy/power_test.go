@@ -125,7 +125,7 @@ func TestSyncPowerReport(t *testing.T) {
 func TestSyncRejectsUnknownPower(t *testing.T) {
 	s, _ := planServer(t, fastPlan)
 	dev := planDevice(t, s)
-	rec := syncRaw(t, s, dev.key, `{"reason":"timer","power":"auto"}`)
+	rec := syncRaw(t, s, dev.key, `{"reason":"timer","family":"idf","power":"auto"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("sync with power auto: %d", rec.Code)
 	}

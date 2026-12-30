@@ -15,7 +15,7 @@ defaults:
 # Optional: how long a saved page preview stays fresh (ADR 0266).
 # preview_max_age: 24h    # default 24h, at least 1m
 
-# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-esphome-v<version>.bin
+# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-idf-v<version>.bin
 # or <hardware>-idf-v<version>.bin; the highest version is offered in the sync.
 # firmware:
 #   update: auto            # auto or off; default off
@@ -125,7 +125,7 @@ defaults:
 # config/devices/wohnzimmer.yaml:
 #
 #   display_type: e1001
-#   protocol: paperboy   # Paperboy firmware (ADR 0041, 0042); the default
+#   protocol: paperboy   # Paperboy firmware (ADR 0042, 0286); the default
 #   mac: "AA:BB:CC:DD:EE:01"
 #   plan: standard       # config/plans/standard.yaml must exist; otherwise a notice page
 #   # refresh: 10m       # default: defaults.refresh

@@ -276,7 +276,7 @@ func TestDeviceWithMissingDisplayTypeAnswers503(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reg); rec.Code != http.StatusOK || err != nil || reg.Key == "" {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body)
 	}
-	if rec := syncRaw(t, s, reg.Key, `{"reason":"timer"}`); rec.Code != http.StatusServiceUnavailable {
+	if rec := syncRaw(t, s, reg.Key, `{"reason":"timer","family":"idf"}`); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
 	}
 	if rec := pollText(t, s, reg.Key, ""); rec.Code != http.StatusServiceUnavailable {

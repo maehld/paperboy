@@ -1,7 +1,6 @@
 // Pin map, geometry and hardware identity of the Seeed reTerminal E1003.
-// Hardware facts follow firmware/esphome/e1003.yaml, firmware/esphome/README.md
-// and docs/design/03-devices.md. Tesserae's board header was read as behaviour
-// reference only; its AGPL code is not used.
+// Hardware facts follow docs/design/03-devices.md. Tesserae's board header was
+// read as behaviour reference only; its AGPL code is not used.
 #pragma once
 
 #include <cstddef>

@@ -28,16 +28,13 @@ func TestFirmwareVersions(t *testing.T) {
 	if rc, _ := semver.Parse("0.10.0-rc.1"); semver.Compare(rc, a) >= 0 {
 		t.Fatal("0.10.0-rc.1 must be lower than 0.10.0")
 	}
-	for _, name := range []string{"sticky-0.4.0.ota.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old", "sticky-other-v1.0.0.bin", "sticky-idf-v.bin", "sticky-esphome-v.bin"} {
-		if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, name); ok {
+	for _, name := range []string{
+		"sticky-0.4.0.ota.bin", "sticky-1..2.bin", "sticky-1.0.bin.txt", "sticky-v1.0.bin.old",
+		"sticky-other-v1.0.0.bin", "sticky-idf-v.bin", "sticky-esphome-v.bin",
+		"sticky-esphome-v0.10.0.bin", "sticky-esphome-0.10.0.bin", "sticky-v0.10.0.bin", "sticky-0.10.0.bin",
+	} {
+		if _, _, ok := parseFirmwareName("sticky", firmwareFamilyIDF, name); ok {
 			t.Fatalf("%s must be rejected", name)
-		}
-	}
-	// The new family segment and the legacy name both read as ESPHome (ADR 0236).
-	for _, name := range []string{"sticky-esphome-v0.10.0.bin", "sticky-esphome-0.10.0.bin", "sticky-v0.10.0.bin", "sticky-0.10.0.bin"} {
-		info, ok := parseFirmwareFileName(name)
-		if !ok || info.Hardware != "sticky" || info.Family != firmwareFamilyESPHome || info.Version != "0.10.0" {
-			t.Fatalf("%s: %+v %v", name, info, ok)
 		}
 	}
 	// Own firmware images carry the family segment (ADR 0232).
@@ -50,8 +47,8 @@ func TestFirmwareVersions(t *testing.T) {
 	if v, _, ok := parseFirmwareName("sticky", firmwareFamilyIDF, "sticky-idf-v0.4.0.bin"); !ok || v != "0.4.0" {
 		t.Fatalf("family parse: %q %v", v, ok)
 	}
-	if _, _, ok := parseFirmwareName("sticky", firmwareFamilyESPHome, "sticky-idf-v0.4.0.bin"); ok {
-		t.Fatal("an idf image is no ESPHome image")
+	if _, _, ok := parseFirmwareName("sticky", "esphome", "sticky-idf-v0.4.0.bin"); ok {
+		t.Fatal("an idf image is no esphome image")
 	}
 	if _, _, ok := parseFirmwareName("sticky", firmwareFamilyIDF, "sticky-esphome-v0.10.0.bin"); ok {
 		t.Fatal("an esphome image is no IDF image")
@@ -76,18 +73,26 @@ func TestFirmwareVersions(t *testing.T) {
 	}
 }
 
+// firmwareBaseServer is a plan server with updates on and no firmware files.
+func firmwareBaseServer(t *testing.T) (*Server, *testDevice) {
+	t.Helper()
+	s, _ := planServer(t, testPlan)
+	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
+	dev := planDevice(t, s)
+	dev.req.Battery = &syncBattery{Volts: 3.9}
+	return s, dev
+}
+
 // firmwareServer is a plan server with updates on and three files in the flat
 // firmware directory: two images and one ignored name.
 func firmwareServer(t *testing.T) (*Server, *testDevice) {
 	t.Helper()
-	s, _ := planServer(t, testPlan)
-	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
+	s, dev := firmwareBaseServer(t)
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky-v0.9.2.bin"), "old image")
-	writePageFile(t, filepath.Join(dir, "sticky-v0.10.0.bin"), "new image")
+	priv := testOTAKey(t)
+	writeSignedIDFImage(t, dir, "sticky", "0.9.2", "old image", priv)
+	writeSignedIDFImage(t, dir, "sticky", "0.10.0", "new image", priv)
 	writePageFile(t, filepath.Join(dir, "notes.txt"), "not an image")
-	dev := planDevice(t, s)
-	dev.req.Battery = &syncBattery{Volts: 3.9}
 	return s, dev
 }
 
@@ -105,16 +110,19 @@ func TestFirmwareOfferAndDownload(t *testing.T) {
 	logs := captureLog(t)
 	s, dev := firmwareServer(t)
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-v0.10.0.bin" ||
-		offer["md5"] != md5Hex("new image") {
+	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-idf-v0.10.0.bin" ||
+		offer["md5"] != md5Hex("new image") || offer["family"] != firmwareFamilyIDF {
 		t.Fatalf("offer: %v", offer)
+	}
+	if _, ok := offer["manifest"].(map[string]any); !ok {
+		t.Fatalf("offer lacks manifest: %v", offer)
 	}
 	rec := fetchImage(t, s, offer["path"].(string))
 	if rec.Code != 200 || rec.Body.String() != "new image" {
 		t.Fatalf("download: %d %q", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/firmware/notes.txt", "/firmware/sticky-v9.9.bin",
-		"/firmware/Sticky-v0.10.0.bin", "/firmware/..%2fsticky-v0.10.0.bin"} {
+	for _, path := range []string{"/firmware/notes.txt", "/firmware/sticky-idf-v9.9.bin",
+		"/firmware/Sticky-idf-v0.10.0.bin", "/firmware/..%2fsticky-idf-v0.10.0.bin"} {
 		if rec := fetchImage(t, s, path); rec.Code != 404 {
 			t.Fatalf("%s: %d", path, rec.Code)
 		}
@@ -146,26 +154,30 @@ func TestFirmwareOfferAndDownload(t *testing.T) {
 	}
 }
 
-// TestFirmwareESPhomeFamilyName offers and downloads the esphome segment while
-// legacy filenames stay readable (ADR 0236).
-func TestFirmwareESPhomeFamilyName(t *testing.T) {
+// TestFirmwareIgnoresESPhomeAndLegacyNames keeps esphome and legacy names out
+// of offers, downloads and the image list.
+func TestFirmwareIgnoresESPhomeAndLegacyNames(t *testing.T) {
+	logs := captureLog(t)
 	s, dev := firmwareServer(t)
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky-esphome-v0.11.0.bin"), "family image")
+	writePageFile(t, filepath.Join(dir, "sticky-esphome-v0.11.0.bin"), "esphome image")
+	writePageFile(t, filepath.Join(dir, "sticky-v0.12.0.bin"), "legacy image")
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["version"] != "0.11.0" || offer["path"] != "/firmware/sticky-esphome-v0.11.0.bin" ||
-		offer["family"] != firmwareFamilyESPHome {
-		t.Fatalf("esphome family offer: %v", offer)
+	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-idf-v0.10.0.bin" ||
+		offer["family"] != firmwareFamilyIDF {
+		t.Fatalf("offer must ignore esphome and legacy files: %v", offer)
 	}
-	if rec := fetchImage(t, s, "/firmware/sticky-esphome-v0.11.0.bin"); rec.Code != 200 || rec.Body.String() != "family image" {
-		t.Fatalf("esphome family download: %d %q", rec.Code, rec.Body)
+	for _, path := range []string{"/firmware/sticky-esphome-v0.11.0.bin", "/firmware/sticky-v0.12.0.bin"} {
+		if rec := fetchImage(t, s, path); rec.Code != 404 {
+			t.Fatalf("%s: %d", path, rec.Code)
+		}
 	}
-	// A legacy name remains selectable as ESPHome, for example by a pin.
-	s.config().Devices[0].FirmwarePin = "v0.10.0"
-	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-v0.10.0.bin" ||
-		offer["family"] != firmwareFamilyESPHome {
-		t.Fatalf("legacy esphome offer: %v", offer)
+	body := htmlRequest(t, s, "/ui/system/firmware").Body.String()
+	if strings.Contains(body, "sticky-esphome-v0.11.0.bin</td>") || strings.Contains(body, "sticky-v0.12.0.bin</td>") {
+		t.Fatalf("ignored images must not be listed: %s", body)
+	}
+	if !strings.Contains(body, "sticky-esphome-v0.11.0.bin") || !strings.Contains(logs(), "firmware file ignored") {
+		t.Fatal("ignored files must be reported")
 	}
 }
 
@@ -174,16 +186,17 @@ func TestFirmwareESPhomeFamilyName(t *testing.T) {
 func TestFirmwareOldLayout(t *testing.T) {
 	s, dev := firmwareServer(t)
 	dir := s.config().FirmwareDir
-	writePageFile(t, filepath.Join(dir, "sticky", "sticky-v0.11.0.bin"), "nested image")
+	priv := testOTAKey(t)
+	writeSignedIDFImage(t, filepath.Join(dir, "sticky"), "sticky", "0.11.0", "nested image", priv)
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "0.11.0" ||
-		offer["path"] != "/firmware/sticky-v0.11.0.bin" {
+		offer["path"] != "/firmware/sticky-idf-v0.11.0.bin" {
 		t.Fatalf("nested image must be offered: %v", offer)
 	}
-	if rec := fetchImage(t, s, "/firmware/sticky-v0.11.0.bin"); rec.Code != 200 || rec.Body.String() != "nested image" {
+	if rec := fetchImage(t, s, "/firmware/sticky-idf-v0.11.0.bin"); rec.Code != 200 || rec.Body.String() != "nested image" {
 		t.Fatalf("nested download: %d %q", rec.Code, rec.Body)
 	}
 	// The same version flat wins.
-	writePageFile(t, filepath.Join(dir, "sticky-v0.11.0.bin"), "flat image")
+	writeSignedIDFImage(t, dir, "sticky", "0.11.0", "flat image", priv)
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["md5"] != md5Hex("flat image") {
 		t.Fatalf("flat file must win the tie: %v", offer)
 	}
@@ -216,14 +229,14 @@ func TestFirmwarePin(t *testing.T) {
 // follows the hardware a device reports, not the display type's label.
 func TestFirmwareImagesOfUnknownHardwareAreValid(t *testing.T) {
 	s, _ := firmwareServer(t)
-	writePageFile(t, filepath.Join(s.config().FirmwareDir, "lcd2004-v1.0.0.bin"), "image")
+	writeSignedIDFImage(t, s.config().FirmwareDir, "esp32-lcd2004", "1.0.0", "image", testOTAKey(t))
 	body := htmlRequest(t, s, "/ui/system/firmware").Body.String()
-	if !strings.Contains(body, "lcd2004-v1.0.0.bin") {
+	if !strings.Contains(body, "esp32-lcd2004-idf-v1.0.0.bin") {
 		t.Fatalf("a valid image is not listed: %s", body)
 	}
 	// Only the file that is no image is reported as ignored.
 	_, issues, ok := strings.Cut(body, "Ignored firmware files")
-	if !ok || !strings.Contains(issues, "notes.txt") || strings.Contains(issues, "lcd2004-v1.0.0.bin") {
+	if !ok || !strings.Contains(issues, "notes.txt") || strings.Contains(issues, "esp32-lcd2004-idf-v1.0.0.bin") {
 		t.Fatalf("ignored files: %s", body)
 	}
 }
@@ -248,8 +261,7 @@ func TestFirmwareStopsAfterFailures(t *testing.T) {
 		t.Fatalf("failures must be logged: %s", logs())
 	}
 	// A changed image is offered again.
-	path := filepath.Join(s.config().FirmwareDir, "sticky-v0.10.0.bin")
-	writePageFile(t, path, "fixed image")
+	path := writeSignedIDFImage(t, s.config().FirmwareDir, "sticky", "0.10.0", "fixed image", testOTAKey(t))
 	stamp := time.Now().Add(time.Minute)
 	if err := os.Chtimes(path, stamp, stamp); err != nil {
 		t.Fatal(err)
@@ -300,16 +312,20 @@ func TestFirmwareOfferConditions(t *testing.T) {
 	}
 
 	// A lower version is a deliberate rollback and offered as well.
-	if err := os.Remove(filepath.Join(s.config().FirmwareDir, "sticky-v0.10.0.bin")); err != nil {
-		t.Fatal(err)
+	for _, ext := range []string{"", ".manifest"} {
+		if err := os.Remove(filepath.Join(s.config().FirmwareDir, "sticky-idf-v0.10.0.bin"+ext)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dev.req.Firmware = "0.10.0"
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "0.9.2" {
 		t.Fatalf("rollback offer: %v", offer)
 	}
 	// Hardware without images offers nothing.
-	if err := os.RemoveAll(filepath.Join(s.config().FirmwareDir, "sticky-v0.9.2.bin")); err != nil {
-		t.Fatal(err)
+	for _, ext := range []string{"", ".manifest"} {
+		if err := os.Remove(filepath.Join(s.config().FirmwareDir, "sticky-idf-v0.9.2.bin"+ext)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if offerOf(displayPage(t, s, dev)) != nil {
 		t.Fatal("no offer without images")
@@ -345,7 +361,7 @@ func TestFirmwareGateUsesCurrentBatteryReading(t *testing.T) {
 func TestSyncInvalidKeyDoesNotReadFirmware(t *testing.T) {
 	logs := captureLog(t)
 	s, _ := firmwareServer(t)
-	rec := syncRaw(t, s, "bogus-key", `{"reason":"timer","hardware":"sticky","firmware":"0.4.0"}`)
+	rec := syncRaw(t, s, "bogus-key", `{"reason":"timer","hardware":"sticky","firmware":"0.4.0","family":"idf"}`)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("sync with unknown key: %d %s", rec.Code, rec.Body)
 	}
@@ -371,7 +387,7 @@ func TestFirmwarePinWithoutImage(t *testing.T) {
 		t.Fatalf("the log names the pin %d times:\n%s", n, logs())
 	}
 	// The note clears once the image exists, and the pin offers it.
-	writePageFile(t, filepath.Join(s.config().FirmwareDir, "sticky-v9.9.9.bin"), "pinned image")
+	writeSignedIDFImage(t, s.config().FirmwareDir, "sticky", "9.9.9", "pinned image", testOTAKey(t))
 	if offer := offerOf(displayPage(t, s, dev)); offer == nil || offer["version"] != "9.9.9" {
 		t.Fatalf("the pin must offer its image once it exists: %v", offer)
 	}
