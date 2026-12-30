@@ -449,8 +449,8 @@ func (f *firmwareStore) digests(path string) (md5sum, sha256sum string, err erro
 
 // handleFirmware serves an OTA image without a key: the firmware updates
 // itself before it has a device key, unlike page images (ADR 0043, 0060,
-// 0097). Only image names of a hardware type and a known family are served; an
-// image in an old <hardware>/ directory is still found.
+// 0097). Only idf image names of a hardware type are served; an image in an old
+// <hardware>/ directory is still found.
 func (s *Server) handleFirmware(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name != filepath.Base(name) || strings.HasPrefix(name, ".") {

@@ -120,8 +120,8 @@ The firmware signals its family and image mode as ADR 0232 defines:
   The own firmware reports `hardware: esp32-lcd2004`, `family: idf` and
   `power: mains`.
 
-Paperboy accepts these additive fields. It offers each device the images of
-its hardware: `<hardware>-idf-v<version>.bin` (ADR 0232, 0236, 0286). Paperboy
+Paperboy accepts these fields. It offers each device the images of its
+hardware: `<hardware>-idf-v<version>.bin` (ADR 0232, 0236, 0286). Paperboy
 ignores ESPHome and legacy image names. Every image carries a signed manifest
 (ADR 0234).
 

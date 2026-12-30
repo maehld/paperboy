@@ -66,6 +66,41 @@ func TestFamilyMarkerValidation(t *testing.T) {
 	}
 }
 
+// TestLegacyESPhomeStateGetsNoOffer keeps a saved ESPHome state harmless: the
+// device gets no offer and no image flag in the editor (ADR 0286).
+func TestLegacyESPhomeStateGetsNoOffer(t *testing.T) {
+	for _, tc := range []struct{ name, family string }{
+		{"esphome", "esphome"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := configEditorServer(t, baseManifest, map[string]string{
+				"devices/a.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0A\"\n",
+			})
+			s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
+			writeSignedIDFImage(t, s.config().FirmwareDir, "sticky", "0.10.0", "image", testOTAKey(t))
+			key, err := deviceStateKey("AA:BB:CC:DD:EE:0A")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeDeviceState(t, s, key, &deviceState{Hardware: "sticky", FirmwareFamily: tc.family, APIKey: "key"})
+			var doc editorDevice
+			rec := request(t, s, http.MethodGet, "/api/devices/a", nil, &doc)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("read: %d %s", rec.Code, rec.Body)
+			}
+			if len(doc.FirmwareVersions) != 1 || doc.FirmwareVersions[0].Version != "0.10.0" ||
+				doc.FirmwareVersions[0].Image {
+				t.Fatalf("versions: %+v", doc.FirmwareVersions)
+			}
+			info := s.deviceInfos()
+			if len(info) != 1 || info[0].FirmwareAvailable != "" || info[0].FirmwareStatus != fwNone {
+				t.Fatalf("device info: %+v", info)
+			}
+		})
+	}
+}
+
 // TestSyncImageMode checks the image mode of normal pages and the expose
 // overlay (ADR 0232).
 func TestSyncImageMode(t *testing.T) {

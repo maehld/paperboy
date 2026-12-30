@@ -38,13 +38,13 @@ on:
   workflow_call:
     inputs:
       release:
-        description: Sign own-family images and require their manifests
+        description: Sign images and require their manifests
         required: false
         type: boolean
         default: false
     secrets:
       OTA_SIGNING_KEY:
-        description: Ed25519 seed that signs the own-family OTA manifests
+        description: Ed25519 seed that signs the OTA manifests
         required: false
 
 permissions:
@@ -469,7 +469,7 @@ jobs:
               signed += 1
 
           if signed == 0:
-              fail("no own-family images found to sign")
+              fail("no images found to sign")
           PY
 
       - name: Upload signed images

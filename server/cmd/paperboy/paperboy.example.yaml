@@ -15,8 +15,8 @@ defaults:
 # Optional: how long a saved page preview stays fresh (ADR 0266).
 # preview_max_age: 24h    # default 24h, at least 1m
 
-# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-idf-v<version>.bin
-# or <hardware>-idf-v<version>.bin; the highest version is offered in the sync.
+# Optional firmware updates (ADR 0043) from bin/firmware/<hardware>-idf-v<version>.bin;
+# the highest version is offered in the sync.
 # firmware:
 #   update: auto            # auto or off; default off
 #   version: v1.0.0         # optional: exactly these images, also the rollback pin (ADR 0060)
