@@ -34,7 +34,9 @@ import (
 // reload.
 type Server struct {
 	cfg        *configLoader // current configuration, reloaded on change (ADR 0047)
+	stateDir   string        // state/ root
 	devicesDir string        // state/devices/ with one file per MAC (ADR 0080)
+	metrics    *metricStore  // state/metrics/ daily files (ADR 0288)
 	now        func() time.Time
 	ctx        context.Context // lifecycle context for background checks (ADR 0062)
 
@@ -144,8 +146,9 @@ func New(cfg *Config) (*Server, error) {
 	// configuration without display types or devices and applies the file as
 	// soon as it becomes valid.
 	s := &Server{cfg: newConfigLoader(cfg), ctx: context.Background(),
-		widgets:    &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
-		devicesDir: devicesDir, now: time.Now, state: state, virtual: map[string]*deviceState{},
+		widgets:  &widget.Host{Builtin: map[string]plugin.Handler{builtin.Name: builtin.Plugin{}}},
+		stateDir: cfg.StateDir, devicesDir: devicesDir, metrics: newMetricStore(cfg.StateDir),
+		now: time.Now, state: state, virtual: map[string]*deviceState{},
 		plans: newPlanLoader(), rendered: map[string]*renderedPage{},
 		renderedHash: map[string]*renderedPage{}, previews: map[string]exposePreview{},
 		previewsDir: cfg.PreviewsDir, hints: map[string]hintPage{},
@@ -173,6 +176,7 @@ func New(cfg *Config) (*Server, error) {
 	s.widgets.Demand = s.pluginDemand
 	s.widgets.PageDemand = s.warmPageDemand
 	s.widgets.PageCells = s.warmPageCells
+	s.migrateWakeEvents()
 	s.configurePlugins(cfg)
 	return s, nil
 }

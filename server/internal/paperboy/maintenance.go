@@ -156,6 +156,47 @@ func (s *Server) deviceSection(cfg *Config, now time.Time, loc *time.Location) d
 		section.Orphans = append(section.Orphans, staleDevice{Key: u.Key, MAC: u.MAC,
 			Hardware: u.Hardware, SeenText: agoText(seen, now)})
 	}
+	seen := map[string]bool{}
+	for _, u := range section.Orphans {
+		seen[u.Key] = true
+	}
+	s.mu.Lock()
+	live := make(map[string]bool, len(s.state)+len(cfg.Devices))
+	for key := range s.state {
+		live[key] = true
+	}
+	s.mu.Unlock()
+	for i := range cfg.Devices {
+		if key := cfg.Devices[i].stateKey(); key != "" {
+			live[key] = true
+		}
+	}
+	var storeKeys []string
+	for _, root := range []string{
+		filepath.Join(cfg.StateDir, stateMetricsDirName, metricDeviceDir),
+		filepath.Join(cfg.StateDir, stateLogsDirName, metricDeviceDir),
+	} {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			key := strings.ToUpper(entry.Name())
+			if !validStateKey(key) || live[key] || seen[key] {
+				continue
+			}
+			seen[key] = true
+			storeKeys = append(storeKeys, key)
+		}
+	}
+	sort.Strings(storeKeys)
+	for _, key := range storeKeys {
+		section.Orphans = append(section.Orphans, staleDevice{
+			Key: key, MAC: formatStateKey(key), Hardware: "store", SeenText: "–"})
+	}
 	entries := make([]string, len(section.Orphans))
 	for i, u := range section.Orphans {
 		entries[i] = u.Key

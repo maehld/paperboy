@@ -244,7 +244,8 @@ func wakeWindowQuery(q url.Values, now time.Time) wakeWindow {
 	return wakeWindow{Start: now.Add(-wakeTimelineDefault), End: now, Key: "1h"}
 }
 
-// wakeView copies the ring under the state lock and builds the page outside it.
+// wakeView reads the wake stream of the selected devices from the store and
+// builds the page without the state lock.
 func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, filtered bool, win wakeWindow) *wakeView {
 	loc := timezoneOf(cfg)
 	span := win.End.Sub(win.Start)
@@ -284,27 +285,23 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	}
 
 	lanes := make([]wakeLaneData, 0, len(cfg.Devices))
-	ringTotal := 0
-	s.mu.Lock()
+	historyTotal := 0
 	for i := range cfg.Devices {
 		d := &cfg.Devices[i]
 		if !selected[d.ID] {
 			continue
 		}
 		item := wakeLaneData{device: d}
-		if st := s.state[d.stateKey()]; st != nil {
-			item.events = append([]wakeEvent(nil), st.WakeEvents...)
-		}
+		item.events = s.readWakeEvents(d.stateKey())
 		lanes = append(lanes, item)
 	}
-	s.mu.Unlock()
 
 	inWindow := 0
 	for i := range lanes {
 		lane := &lanes[i]
 		sort.SliceStable(lane.events, func(a, b int) bool { return lane.events[a].At.Before(lane.events[b].At) })
 		lane.phases = wakePhases(lane.events)
-		ringTotal += len(lane.events)
+		historyTotal += len(lane.events)
 		for _, e := range lane.events {
 			if !e.At.Before(win.Start) && !e.At.After(win.End) {
 				inWindow++
@@ -313,10 +310,10 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	}
 	v.HasData = inWindow > 0
 	if !v.HasData {
-		if ringTotal > 0 {
+		if historyTotal > 0 {
 			v.EmptyNote = "No wakes in the selected range. Choose a longer range."
 		} else {
-			v.EmptyNote = "No wakes recorded yet. The ring fills with the next sync."
+			v.EmptyNote = "No wakes recorded yet."
 		}
 		return v
 	}

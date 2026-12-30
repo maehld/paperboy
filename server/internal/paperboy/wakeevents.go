@@ -2,21 +2,24 @@ package paperboy
 
 import "time"
 
-// wakeEvent is one sync in the bounded wake ring of a device (issue #995).
-// At is the moment Paperboy handled the sync, Reason the input that caused it.
-// SleepMS is the gap to the previous sync and stays 0 for a resync inside the
-// listen window or for the first event. AwakeMS is the awake time the firmware
-// measured for the phase that started with this event; older firmware sends none.
+// wakeEvent is one sync in the wake stream of a device (ADR 0288). At is the
+// moment Paperboy handled the sync, Reason the input that caused it. SleepMS
+// is the gap to the previous sync and stays 0 for a resync inside the listen
+// window or for the first event. AwakeMS is the awake time of the phase that
+// started with this event; ESPHome and older firmware send none.
 type wakeEvent struct {
-	At          time.Time `json:"at"`
-	Reason      string    `json:"reason,omitempty"`
-	SleepMS     int64     `json:"sleep_ms,omitempty"`
-	AwakeMS     int64     `json:"awake_ms,omitempty"`
-	Page        string    `json:"page,omitempty"`
-	Kind        string    `json:"kind,omitempty"` // page, notice, battery or expose
-	Redraw      bool      `json:"redraw,omitempty"`
-	RefreshS    int       `json:"refresh_s,omitempty"`    // refresh_s sent in this sync
-	TimerSource string    `json:"timer_source,omitempty"` // floor, ceiling, plan_edge, plugin_hint or notice
+	At      time.Time `json:"at"`
+	Reason  string    `json:"reason,omitempty"`
+	SleepMS int64     `json:"sleep_ms,omitempty"`
+	AwakeMS int64     `json:"awake_ms,omitempty"`
+	// PrevAwakeMS is the awake time a sync reports for the phase that ended
+	// before it. The reader attaches it to that phase's start event.
+	PrevAwakeMS int64  `json:"prev_awake_ms,omitempty"`
+	Page        string `json:"page,omitempty"`
+	Kind        string `json:"kind,omitempty"` // page, notice, battery or expose
+	Redraw      bool   `json:"redraw,omitempty"`
+	RefreshS    int    `json:"refresh_s,omitempty"`    // refresh_s sent in this sync
+	TimerSource string `json:"timer_source,omitempty"` // floor, ceiling, plan_edge, plugin_hint or notice
 }
 
 // Timer sources of a sync answer. The refresh value is the smallest of the
@@ -30,9 +33,6 @@ const (
 )
 
 const (
-	// wakeEventLimit bounds the ring per device (issue #995). 600 events hold
-	// about 50 hours at a five-minute plan and about 12 days at thirty minutes.
-	wakeEventLimit = 600
 	// wakeResyncGapMS is the gap below which a sync is a resync inside the
 	// listen window, not a wake from sleep. The awake time of a phase belongs
 	// to the wake that started it, so a resync must not take it.
@@ -42,24 +42,21 @@ const (
 	maxAwakeMS = 24 * 60 * 60 * 1000
 )
 
-// recordWakeEvent appends one sync to the ring and keeps the newest
-// wakeEventLimit. awakeMS comes from the firmware and describes the phase that
-// ended before this wake: it is written to the event that started that phase.
-func recordWakeEvent(st *deviceState, event wakeEvent, awakeMS int64) {
+// normalizeWakeEvent clamps the sleep and carries a valid awake time of the
+// previous phase into PrevAwakeMS. awakeMS comes from the firmware and
+// describes the phase that ended before this wake.
+func normalizeWakeEvent(event wakeEvent, awakeMS int64) wakeEvent {
 	if event.SleepMS < 0 {
 		event.SleepMS = 0
 	}
+	event.PrevAwakeMS = 0
 	if awakeMS < 0 || awakeMS > maxAwakeMS {
 		awakeMS = 0
 	}
 	if awakeMS > 0 && event.SleepMS >= wakeResyncGapMS {
-		attachAwake(st.WakeEvents, awakeMS)
+		event.PrevAwakeMS = awakeMS
 	}
-	st.WakeEvents = append(st.WakeEvents, event)
-	if over := len(st.WakeEvents) - wakeEventLimit; over > 0 {
-		copy(st.WakeEvents, st.WakeEvents[over:])
-		st.WakeEvents = st.WakeEvents[:wakeEventLimit]
-	}
+	return event
 }
 
 // attachAwake writes the measured awake time to the event that started the

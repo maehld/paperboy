@@ -40,8 +40,7 @@ func wakeWindowOf(now time.Time, key string) wakeWindow {
 func TestWakeViewBuildsTheWindow(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = wakeTestEvents(*now)
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", wakeTestEvents(*now))
 
 	v := s.wakeView(s.config(), *now, wakeAllSelected(t, s), false, wakeWindowOf(*now, "6h"))
 	if !v.HasData {
@@ -125,13 +124,12 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 func TestWakeViewDrawsDurationBars(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = []wakeEvent{
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", []wakeEvent{
 		{At: now.Add(-50 * time.Minute), Reason: "timer", AwakeMS: 60000, Page: "eins", Kind: "page",
 			RefreshS: 600, TimerSource: timerSourceFloor},
 		{At: now.Add(-40 * time.Minute), Reason: "timer", SleepMS: 600000, Page: "eins", Kind: "page",
 			RefreshS: 600, TimerSource: timerSourceFloor},
-	}
+	})
 	v := s.wakeView(s.config(), *now, wakeAllSelected(t, s), false, wakeWindowOf(*now, "1h"))
 	segments := v.Chart.Lanes[0].Segments
 	titles := map[string]string{}
@@ -156,12 +154,11 @@ func TestWakeViewDrawsDurationBars(t *testing.T) {
 func TestWakeViewKeepsOneIconPerBurst(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = []wakeEvent{
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", []wakeEvent{
 		{At: now.Add(-50 * time.Minute), Reason: "button", SleepMS: 300000},
 		{At: now.Add(-50*time.Minute + 10*time.Second), Reason: "button", SleepMS: 10000},
 		{At: now.Add(-50*time.Minute + 20*time.Second), Reason: "button", SleepMS: 10000},
-	}
+	})
 	v := s.wakeView(s.config(), *now, wakeAllSelected(t, s), false, wakeWindowOf(*now, "1h"))
 	icons := 0
 	for _, mark := range v.Chart.Lanes[0].Marks {
@@ -212,8 +209,7 @@ func TestWakeSelection(t *testing.T) {
 func TestWakeViewFiltersOneDisplay(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = wakeTestEvents(*now)
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", wakeTestEvents(*now))
 
 	selected, filtered := wakeSelection(s.config(), url.Values{"filter": {"1"}, "device": {"test"}})
 	v := s.wakeView(s.config(), *now, selected, filtered, wakeWindowOf(*now, "6h"))
@@ -329,8 +325,7 @@ func TestWakeViewRangeNavigation(t *testing.T) {
 func TestWakeViewNoData(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = []wakeEvent{{At: now.Add(-2 * time.Hour), Reason: "timer", AwakeMS: 8000}}
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", []wakeEvent{{At: now.Add(-2 * time.Hour), Reason: "timer", AwakeMS: 8000}})
 	v := s.wakeView(s.config(), *now, wakeAllSelected(t, s), false, wakeWindowOf(*now, "24h"))
 	if !v.HasData || v.Chart.Lanes[0].NoData == nil {
 		t.Fatalf("no-data band: %+v", v.Chart.Lanes[0])
@@ -352,8 +347,7 @@ func TestWakeViewNoData(t *testing.T) {
 func TestWakeTimelinePageRenders(t *testing.T) {
 	s, now := planServer(t, testPlan)
 	planDevice(t, s)
-	st := s.state["AABBCCDDEE01"]
-	st.WakeEvents = wakeTestEvents(*now)
+	seedTestWakeEvents(t, s, "AABBCCDDEE01", wakeTestEvents(*now))
 
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/system/stats/devices?range=6h", nil))
