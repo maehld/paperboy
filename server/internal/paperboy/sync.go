@@ -56,7 +56,8 @@ type syncSession struct {
 	errText              string
 	textPart             *syncText
 	pageData             []byte
-	prevSeen             time.Time // last contact before this sync, for the wake ring
+	wakeRow              *wakeEvent
+	prevSeen             time.Time // last contact before this sync, for the wake stream
 }
 
 // serveSync applies one wake to the state of a device and answers what to show
@@ -612,7 +613,8 @@ func (x *syncSession) finish() syncResponse {
 			if !x.prevSeen.IsZero() {
 				event.SleepMS = now.Sub(x.prevSeen).Milliseconds()
 			}
-			recordWakeEvent(st, event, x.req.AwakeMS)
+			event = normalizeWakeEvent(event, x.req.AwakeMS)
+			x.wakeRow = &event
 			x.pageData = s.stateSnapshotLocked(st)
 		}
 	}
@@ -620,6 +622,9 @@ func (x *syncSession) finish() syncResponse {
 	writeDone := s.phaseTimer(opt.trace, "sync.state_write", "state_write")
 	s.saveState(d.stateKey(), x.pageData)
 	writeDone()
+	if x.wakeRow != nil {
+		s.appendWakeEvent(d.stateKey(), *x.wakeRow)
+	}
 	x.logPower()
 	listen := time.Duration(0)
 	if x.input && !x.textDisplay && !opt.virtual {

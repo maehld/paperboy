@@ -62,7 +62,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 </section>
 <section class="card">
   <h2>Device state <span class="muted">{{.Devices.States}} files</span></h2>
-  <p>Unclaimed, not seen for {{.Devices.Age}}.</p>
+  <p>Unclaimed, not seen for {{.Devices.Age}}, or an orphan metric or device log directory.</p>
   {{if eq .Preview "devices"}}
     {{if .Devices.Orphans}}
     <table class="cards">

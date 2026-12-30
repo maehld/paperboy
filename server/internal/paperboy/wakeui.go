@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// The wake timeline shows the wake ring of every display over a selectable
+// The wake timeline shows the wake stream of every display over a selectable
 // range (issue #998, issue #1012). The server builds every coordinate and text,
 // so the template only places them.
 
@@ -37,7 +37,7 @@ const (
 	wakeUnknownHeight   = 8.0
 	wakeIconGap         = 15.0
 	wakeTimelineDefault = time.Hour
-	// wakeTimelineMax is the longest range the ring-based page offers. A
+	// wakeTimelineMax is the longest range the wake page offers as a preset. A
 	// custom window is capped at wakeCustomMax so a shared link stays bounded.
 	wakeTimelineMax = 24 * time.Hour
 	wakeCustomMax   = 31 * 24 * time.Hour
@@ -65,11 +65,12 @@ type wakeWindow struct {
 	Key        string
 }
 
-// wakeLaneData is one display with the whole ring and its derived phases.
+// wakeLaneData is one display with its stored stream and derived phases.
 type wakeLaneData struct {
 	device *Device
 	events []wakeEvent
 	phases []wakePhase
+	oldest time.Time // UTC start of the oldest stored day
 }
 
 // wakePhase is one wake from sleep with the resyncs inside its awake phase.
@@ -244,7 +245,8 @@ func wakeWindowQuery(q url.Values, now time.Time) wakeWindow {
 	return wakeWindow{Start: now.Add(-wakeTimelineDefault), End: now, Key: "1h"}
 }
 
-// wakeView copies the ring under the state lock and builds the page outside it.
+// wakeView reads the wake stream of the selected devices from the store and
+// builds the page without the state lock.
 func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, filtered bool, win wakeWindow) *wakeView {
 	loc := timezoneOf(cfg)
 	span := win.End.Sub(win.Start)
@@ -284,27 +286,23 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	}
 
 	lanes := make([]wakeLaneData, 0, len(cfg.Devices))
-	ringTotal := 0
-	s.mu.Lock()
+	historyTotal := 0
 	for i := range cfg.Devices {
 		d := &cfg.Devices[i]
 		if !selected[d.ID] {
 			continue
 		}
-		item := wakeLaneData{device: d}
-		if st := s.state[d.stateKey()]; st != nil {
-			item.events = append([]wakeEvent(nil), st.WakeEvents...)
-		}
+		item := wakeLaneData{device: d, oldest: s.oldestWakeDay(d.stateKey())}
+		item.events = s.readWakeEvents(d.stateKey())
 		lanes = append(lanes, item)
 	}
-	s.mu.Unlock()
 
 	inWindow := 0
 	for i := range lanes {
 		lane := &lanes[i]
 		sort.SliceStable(lane.events, func(a, b int) bool { return lane.events[a].At.Before(lane.events[b].At) })
 		lane.phases = wakePhases(lane.events)
-		ringTotal += len(lane.events)
+		historyTotal += len(lane.events)
 		for _, e := range lane.events {
 			if !e.At.Before(win.Start) && !e.At.After(win.End) {
 				inWindow++
@@ -313,10 +311,10 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	}
 	v.HasData = inWindow > 0
 	if !v.HasData {
-		if ringTotal > 0 {
+		if historyTotal > 0 {
 			v.EmptyNote = "No wakes in the selected range. Choose a longer range."
 		} else {
-			v.EmptyNote = "No wakes recorded yet. The ring fills with the next sync."
+			v.EmptyNote = "No wakes recorded yet."
 		}
 		return v
 	}
@@ -428,7 +426,7 @@ func wakeFilters(cfg *Config, selected map[string]bool) []wakeFilter {
 	return filters
 }
 
-// wakePhases groups the ring into awake phases and derives the sleep before
+// wakePhases groups the stream into awake phases and derives the sleep before
 // each phase from the previous phase's awake time.
 func wakePhases(events []wakeEvent) []wakePhase {
 	var phases []wakePhase
@@ -612,8 +610,11 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 		}
 		row := wakeChartLane{Name: lane.device.ID, Meta: meta, Top: top, Base: base,
 			NameY: top + 16, MetaY: top + 30}
-		if len(lane.events) > 0 && lane.events[0].At.After(start) {
-			oldest := lane.events[0].At
+		oldest := lane.oldest
+		if oldest.IsZero() && len(lane.events) > 0 {
+			oldest = lane.events[0].At
+		}
+		if !oldest.IsZero() && oldest.After(start) {
 			to := oldest
 			if to.After(end) {
 				to = end

@@ -60,8 +60,7 @@ func TestSyncNextChangeCapsSleep(t *testing.T) {
 			if got := displayPage(t, s, dev)["refresh_s"].(float64); got != tc.want {
 				t.Fatalf("refresh_s = %v, want %v", got, tc.want)
 			}
-			st := s.state["AABBCCDDEE01"]
-			event := st.WakeEvents[len(st.WakeEvents)-1]
+			event := latestWakeEvent(t, s)
 			if event.RefreshS != int(tc.want) || event.TimerSource != tc.source {
 				t.Fatalf("event timer = %d s %q, want %v %q", event.RefreshS, event.TimerSource, tc.want, tc.source)
 			}
@@ -78,8 +77,7 @@ func TestWakeEventTimerSources(t *testing.T) {
 	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 100 {
 		t.Fatalf("aligned ceiling refresh_s = %v, want 100", got)
 	}
-	st := s.state["AABBCCDDEE01"]
-	event := st.WakeEvents[len(st.WakeEvents)-1]
+	event := latestWakeEvent(t, s)
 	if event.RefreshS != 100 || event.TimerSource != timerSourceCeiling {
 		t.Fatalf("ceiling event timer = %d s %q, want 100 s ceiling", event.RefreshS, event.TimerSource)
 	}
@@ -89,7 +87,7 @@ func TestWakeEventTimerSources(t *testing.T) {
 	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 120 {
 		t.Fatalf("plan edge refresh_s = %v, want 120", got)
 	}
-	event = st.WakeEvents[len(st.WakeEvents)-1]
+	event = latestWakeEvent(t, s)
 	if event.RefreshS != 120 || event.TimerSource != timerSourceEdge {
 		t.Fatalf("edge event timer = %d s %q, want 120 s edge", event.RefreshS, event.TimerSource)
 	}
@@ -143,8 +141,7 @@ func TestWakeEventTimerSourceNotice(t *testing.T) {
 	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 900 {
 		t.Fatalf("notice refresh_s = %v, want 900", got)
 	}
-	st := s.state["AABBCCDDEE01"]
-	event := st.WakeEvents[len(st.WakeEvents)-1]
+	event := latestWakeEvent(t, s)
 	if event.RefreshS != 900 || event.TimerSource != timerSourceNotice {
 		t.Fatalf("notice event timer = %d s %q, want 900 s notice", event.RefreshS, event.TimerSource)
 	}

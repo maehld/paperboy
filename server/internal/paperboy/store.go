@@ -72,8 +72,8 @@ type deviceState struct {
 	WakeDays   []wakeDay   `json:"wake_days,omitempty"`
 	WakeMonths []wakeMonth `json:"wake_months,omitempty"`
 
-	// WakeEvents is the bounded ring of the newest syncs with their reason,
-	// sleep and awake time (issue #995). The daily buckets stay the archive.
+	// WakeEvents is the legacy wake ring of an older state file. Startup moves
+	// it to state/metrics/ and clears it (ADR 0288). New syncs do not write it.
 	WakeEvents []wakeEvent `json:"wake_events,omitempty"`
 
 	ReportedPower string `json:"reported_power,omitempty"` // power source the hardware last reported (ADR 0051)
@@ -434,6 +434,17 @@ func (s *Server) forgetDeviceState(key string) error {
 	s.mu.Unlock()
 	err := os.Remove(deviceStateFile(s.devicesDir, key))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := s.metrics.removeDevice(key); err != nil {
+		return err
+	}
+	stateDir := s.stateDir
+	if stateDir == "" {
+		stateDir = filepath.Dir(s.devicesDir)
+	}
+	logs := filepath.Join(stateDir, stateLogsDirName, metricDeviceDir, strings.ToUpper(key))
+	if err := os.RemoveAll(logs); err != nil {
 		return err
 	}
 	return nil
