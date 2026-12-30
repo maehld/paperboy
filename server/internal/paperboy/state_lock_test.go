@@ -89,7 +89,7 @@ func TestConcurrentSyncQueueAndAlertKeepStateFileCurrent(t *testing.T) {
 	cfg.Devices[0].AlertMethods = &[]string{alertBeep}
 	d := &cfg.Devices[0]
 	key := d.stateKey()
-	body := `{"firmware":"0.4.0","hardware":"sticky","reason":"timer"}`
+	body := `{"firmware":"0.4.0","hardware":"sticky","family":"idf","reason":"timer"}`
 
 	var wg sync.WaitGroup
 	for range 12 {

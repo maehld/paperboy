@@ -1,7 +1,7 @@
 // GT911 touch on I2C0 through the vendored Seeed component. The transform
-// matches firmware/esphome/sticky.yaml (swap_xy, mirror_x, mirror_y -> the
-// compiled orientation), followed by paperboy.h's rotation into page
-// coordinates. One tap or swipe event is queued at release (ADR 0227).
+// matches the Sticky transform (swap_xy, mirror_x, mirror_y -> the compiled
+// orientation), followed by rotation into page coordinates. One tap or swipe
+// event is queued at release (ADR 0227).
 #pragma once
 
 bool touch_supported();

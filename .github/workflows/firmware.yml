@@ -1,34 +1,26 @@
 name: Firmware
 
-# Compiles the Paperboy firmware for the hardware types whose files changed:
-# the ESPHome family with the pinned ESPHome version and the own ESP-IDF family
-# with the pinned PlatformIO platform. The bundle unpacks as
-# firmware/<hardware>-esphome-v<version>.bin for ESPHome and
-# firmware/<hardware>-idf-v<version>.bin for the own family, with a signed
-# <image>.manifest next to the own-family image in a release (ADR 0043, 0059,
-# 0060, 0232, 0234, 0235, 0236). Each own-family board also merges its single
-# compile into a factory image <hardware>-idf-v<version>-factory.bin, with no
-# OTA manifest; those images ship in the separate flat
-# paperboy-factory-firmware.zip outside the OTA bundle (ADR 0237). The job also
-# compiles the matching -selftest environment of each board, without packaging
-# it. The bundle name is always paperboy-firmware.zip; the tag carries the
-# version (ADR 0063).
-# The ESPHome builds for sticky, e1001 and e1003 are disabled while ESPHome is
-# phased out; the configurations stay in the tree and only lcd2004 is built.
-# A release build, a manual run and a release call build every enabled type.
-# Runs on firmware changes and as the builder for release.yml, which attaches
-# the bundle and factory zip to a release (ADR 0056). Only a release call runs
-# the separate signing job. It signs the own-family images with the
-# OTA_SIGNING_KEY secret in the protected firmware-signing environment, without
-# a checkout or repository build code (ADR 0234, 0255).
+# Compiles the Paperboy firmware for the boards whose files changed with the
+# pinned PlatformIO platform and ESP-IDF. The bundle unpacks as
+# firmware/<hardware>-idf-v<version>.bin, with a signed <image>.manifest next
+# to every image in a release (ADR 0043, 0059, 0060, 0232, 0234, 0235, 0236).
+# Each board also merges its single compile into a factory image
+# <hardware>-idf-v<version>-factory.bin, with no OTA manifest; those images ship
+# in the separate flat paperboy-factory-firmware.zip outside the OTA bundle
+# (ADR 0237). The job also compiles the matching -selftest environment of each
+# board, without packaging it. The bundle name is always paperboy-firmware.zip;
+# the tag carries the version (ADR 0063).
+# A release build, a manual run and a release call build every board. Runs on
+# firmware changes and as the builder for release.yml, which attaches the
+# bundle and factory zip to a release (ADR 0056). Only a release call runs the
+# separate signing job. It signs the images with the OTA_SIGNING_KEY secret in
+# the protected firmware-signing environment, without a checkout or repository
+# build code (ADR 0234, 0255).
 
 on:
   push:
     branches: [main]
     paths:
-      - firmware/esphome/lcd2004.yaml
-      - firmware/esphome/text-common.yaml
-      - firmware/esphome/*.h
       - firmware/idf/**
       - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
@@ -37,9 +29,6 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - firmware/esphome/lcd2004.yaml
-      - firmware/esphome/text-common.yaml
-      - firmware/esphome/*.h
       - firmware/idf/**
       - scripts/build-idf-factory.sh
       - scripts/sign-idf-firmware.sh
@@ -49,13 +38,13 @@ on:
   workflow_call:
     inputs:
       release:
-        description: Sign own-family images and require their manifests
+        description: Sign images and require their manifests
         required: false
         type: boolean
         default: false
     secrets:
       OTA_SIGNING_KEY:
-        description: Ed25519 seed that signs the own-family OTA manifests
+        description: Ed25519 seed that signs the OTA manifests
         required: false
 
 permissions:
@@ -68,8 +57,6 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 
 env:
-  # Keep in step with firmware/esphome/build.ps1.
-  ESPHOME_VERSION: "2026.11.1"
   # Keep in step with firmware/idf/platformio.ini.
   PLATFORMIO_VERSION: "6.2.0"
   ESPIDF_PLATFORM_VERSION: "6.13.0"
@@ -79,7 +66,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      hardware: ${{ steps.list.outputs.hardware }}
       idf: ${{ steps.list.outputs.idf }}
     steps:
       - name: Checkout
@@ -95,14 +81,10 @@ jobs:
         run: |
           set -eu
           # The board environments of firmware/idf/platformio.ini without the
-          # -selftest suffix define the own-family matrix.
+          # -selftest suffix define the matrix.
           idf_boards=$(sed -n 's/^\[env:\([^]]*\)\]$/\1/p' firmware/idf/platformio.ini | grep -v -- '-selftest$' || true)
-          # The ESPHome builds for sticky, e1001 and e1003 are disabled while
-          # ESPHome is phased out; its configurations stay in the tree.
-          esphome_boards="lcd2004"
-          # A release and a manual run build every enabled type.
+          # A release and a manual run build every board.
           if [ "${RELEASE:-false}" = true ] || [ "${{ github.ref_type }}" = tag ] || [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = workflow_call ]; then
-            echo 'hardware=["lcd2004"]' >> "$GITHUB_OUTPUT"
             idf=""
             for board in $idf_boards; do
               idf="$idf,\"$board\""
@@ -118,18 +100,13 @@ jobs:
           if [ -n "$base" ] && ! printf '%s' "$base" | grep -Eq '^0+$'; then
             files=$(git diff --name-only "$base" HEAD)
           else
-            files=$(git ls-files firmware/esphome firmware/idf scripts/build-idf-factory.sh scripts/sign-idf-firmware.sh scripts/patch-platformio-idf.py)
+            files=$(git ls-files firmware/idf scripts/build-idf-factory.sh scripts/sign-idf-firmware.sh scripts/patch-platformio-idf.py)
           fi
-          want_esphome=""
           want_idf=""
-          all_esphome=false
           all_idf=false
           for file in $files; do
             case "$file" in
-              firmware/esphome/lcd2004.yaml)     want_esphome="$want_esphome lcd2004" ;;
-              firmware/esphome/text-common.yaml) want_esphome="$want_esphome lcd2004" ;;
-              firmware/esphome/*.h)              all_esphome=true ;;
-              .github/workflows/firmware.yml)    all_esphome=true; all_idf=true ;;
+              .github/workflows/firmware.yml)    all_idf=true ;;
               scripts/build-idf-factory.sh|scripts/sign-idf-firmware.sh|scripts/patch-platformio-idf.py) all_idf=true ;;
               firmware/idf/src/boards/*)
                 board=${file#firmware/idf/src/boards/}
@@ -143,22 +120,16 @@ jobs:
               firmware/idf/*) all_idf=true ;;
             esac
           done
-          if [ "$all_esphome" = true ]; then want_esphome="$esphome_boards"; fi
           if [ "$all_idf" = true ]; then
             want_idf=""
             for board in $idf_boards; do
               want_idf="$want_idf $board"
             done
           fi
-          hardware=""
-          for name in $esphome_boards; do
-            case " $want_esphome " in *" $name "*) hardware="$hardware,\"$name\"" ;; esac
-          done
           idf=""
           for board in $idf_boards; do
             case " $want_idf " in *" $board "*) idf="$idf,\"$board\"" ;; esac
           done
-          echo "hardware=[${hardware#,}]" >> "$GITHUB_OUTPUT"
           echo "idf=[${idf#,}]" >> "$GITHUB_OUTPUT"
 
   host-tests:
@@ -222,91 +193,6 @@ jobs:
             firmware/idf/src/core/retry_policy.cpp firmware/idf/test/test_retry_policy.c \
             -o "$RUNNER_TEMP/test_retry_policy"
           "$RUNNER_TEMP/test_retry_policy"
-
-  build:
-    needs: changes
-    if: needs.changes.outputs.hardware != '[]'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        hardware: ${{ fromJSON(needs.changes.outputs.hardware) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      # The ESP32 platform and its toolchains dominate the build time and only
-      # change with the ESPHome pin above.
-      - name: Cache PlatformIO
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.platformio
-          key: platformio-esphome-${{ env.ESPHOME_VERSION }}
-
-      # ESPHome 2026.11.1 keeps the ESP-IDF framework, its toolchains and the
-      # Python environments under ~/.cache/esphome/idf; downloading them from
-      # GitHub is the most fragile step of the whole CI (issue 66). The key is
-      # the ESPHome pin, which fixes the ESP-IDF version (ADR 0056); without
-      # restore-keys an entry of another pin cannot shadow the pin.
-      - name: Cache ESP-IDF
-        id: cache-idf
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/esphome/idf
-          key: esphome-idf-${{ env.ESPHOME_VERSION }}
-
-      - name: Cache ESPHome packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/pip
-          key: pip-esphome-${{ env.ESPHOME_VERSION }}
-
-      - name: Install ESPHome
-        run: |
-          python3 -m venv "$RUNNER_TEMP/esphome-venv"
-          "$RUNNER_TEMP/esphome-venv/bin/pip" install "esphome==${ESPHOME_VERSION}"
-          echo "$RUNNER_TEMP/esphome-venv/bin" >> "$GITHUB_PATH"
-
-      - name: Compile
-        working-directory: firmware/esphome
-        env:
-          HARDWARE: ${{ matrix.hardware }}
-          IDF_CACHE_HIT: ${{ steps.cache-idf.outputs.cache-hit }}
-        run: |
-          log="$RUNNER_TEMP/compile-$HARDWARE.log"
-          esphome compile "$HARDWARE.yaml" 2>&1 | tee "$log"
-          # A warm cache holds the framework and its toolchains, so a download
-          # means the cached path or the key is wrong. Fail loudly instead of
-          # hiding it.
-          if [ "$IDF_CACHE_HIT" = "true" ] && grep -q "Downloading ESP-IDF" "$log"; then
-            echo "::error::ESP-IDF was downloaded despite a warm cache"
-            exit 1
-          fi
-
-      - name: Package
-        working-directory: firmware/esphome
-        env:
-          HARDWARE: ${{ matrix.hardware }}
-        run: |
-          version=$(grep -m1 -E '^[[:space:]]*fw_version:' "$HARDWARE.yaml" \
-            | sed -E 's/.*fw_version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
-          if [ -z "$version" ]; then
-            echo "no fw_version in $HARDWARE.yaml"
-            exit 1
-          fi
-          image=".esphome/build/$HARDWARE/build/firmware.ota.bin"
-          if [ ! -f "$image" ]; then
-            echo "no OTA image at $image"
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/dist"
-          cp "$image" "$RUNNER_TEMP/dist/$HARDWARE-esphome-v$version.bin"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: firmware-image-${{ matrix.hardware }}
-          path: ${{ runner.temp }}/dist/*.bin
 
   build-idf:
     needs: changes
@@ -583,7 +469,7 @@ jobs:
               signed += 1
 
           if signed == 0:
-              fail("no own-family images found to sign")
+              fail("no images found to sign")
           PY
 
       - name: Upload signed images
@@ -593,26 +479,16 @@ jobs:
           path: ${{ runner.temp }}/images/*
 
   bundle:
-    needs: [changes, build, build-idf, sign]
+    needs: [changes, build-idf, sign]
     if: >
       always() && !cancelled() &&
       needs.changes.result == 'success' &&
-      needs.build.result != 'failure' &&
       needs.build-idf.result != 'failure' &&
       needs.sign.result != 'failure' &&
-      (needs.build.result == 'success' || needs.build-idf.result == 'success') &&
+      needs.build-idf.result == 'success' &&
       (inputs.release != true || needs.sign.result == 'success')
     runs-on: ubuntu-latest
     steps:
-      - name: Download ESPHome images
-        if: needs.changes.outputs.hardware != '[]'
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          # The images of this workflow only; release.yml loads paperboy-*.
-          pattern: firmware-image-*
-          path: images
-          merge-multiple: true
-
       - name: Download unsigned IDF images
         if: inputs.release != true && needs.changes.outputs.idf != '[]'
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
@@ -650,17 +526,20 @@ jobs:
             case "$image" in
               *-idf-*.bin)
                 if [ "${RELEASE:-false}" = true ] && [ ! -f "$image.manifest" ]; then
-                  echo "::error::own-family image $(basename "$image") has no signed manifest"
+                  echo "::error::firmware image $(basename "$image") has no signed manifest"
                   exit 1
                 fi
+                ;;
+              *)
+                echo "::error::unexpected firmware image name: $(basename "$image")"
+                exit 1
                 ;;
             esac
           done
           stage="$RUNNER_TEMP/stage"
           # The flat layout Paperboy reads (ADR 0060, 0236):
-          # firmware/<hardware>-esphome-v<version>.bin or
           # firmware/<hardware>-idf-v<version>.bin, with the signed
-          # <image>.manifest next to an own-family image (ADR 0234).
+          # <image>.manifest next to the image (ADR 0234).
           mkdir -p "$stage/firmware"
           cp images/* "$stage/firmware/"
           mkdir -p "$RUNNER_TEMP/dist"

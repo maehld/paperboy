@@ -95,7 +95,7 @@ PbBattery sensors_read_battery() {
     b.has_ma = true;
   }
   if (bq27220_read_remaining_capacity_mah(g_bq, raw)) {
-    // Same factor as the current and as firmware/esphome/sticky.yaml.
+    // Same factor as the current.
     b.mah = static_cast<float>(raw) / 10.0f;
     b.has_mah = true;
   }

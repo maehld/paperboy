@@ -60,17 +60,6 @@ func TestSignedIDFOfferIncludesManifest(t *testing.T) {
 	dir := s.config().FirmwareDir
 	writeSignedIDFImage(t, dir, "sticky", "0.10.0", "own image", priv)
 
-	// ESPHome keeps its old offer without a manifest (ADR 0232, 0234).
-	esphome := offerOf(displayPage(t, s, dev))
-	if esphome == nil || esphome["family"] != firmwareFamilyESPHome ||
-		esphome["path"] != "/firmware/sticky-v0.10.0.bin" || esphome["md5"] != md5Hex("new image") {
-		t.Fatalf("esphome offer: %v", esphome)
-	}
-	if _, has := esphome["manifest"]; has {
-		t.Fatalf("esphome offer must carry no manifest: %v", esphome)
-	}
-
-	dev.req.Family = firmwareFamilyIDF
 	offer := offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-idf-v0.10.0.bin" ||
 		offer["family"] != firmwareFamilyIDF || offer["md5"] != md5Hex("own image") {
@@ -130,7 +119,7 @@ func TestIDFImageWithheldWithoutValidManifest(t *testing.T) {
 		}, "version"},
 		{"wrong family", func(t *testing.T, imagePath string, priv ed25519.PrivateKey) {
 			writeSignedFirmwareManifest(t, imagePath, priv, otamanifest.Manifest{
-				Schema: otamanifest.Schema, Hardware: "sticky", Family: firmwareFamilyESPHome,
+				Schema: otamanifest.Schema, Hardware: "sticky", Family: "esphome",
 				Version: "0.10.0", SHA256: otamanifest.SHA256Hex([]byte("own image")),
 			})
 		}, "family"},
@@ -164,13 +153,12 @@ func TestIDFImageWithheldWithoutValidManifest(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := captureLog(t)
-			s, dev := firmwareServer(t)
+			s, dev := firmwareBaseServer(t)
 			dir := s.config().FirmwareDir
 			priv := testOTAKey(t)
 			imagePath := filepath.Join(dir, "sticky-idf-v0.10.0.bin")
 			writePageFile(t, imagePath, "own image")
 			tc.manifest(t, imagePath, priv)
-			dev.req.Family = firmwareFamilyIDF
 			for i := 0; i < 2; i++ {
 				if offer := offerOf(displayPage(t, s, dev)); offer != nil {
 					t.Fatalf("invalid manifest must withhold the offer: %v", offer)
@@ -195,12 +183,11 @@ func TestIDFImageWithheldWithoutValidManifest(t *testing.T) {
 
 func TestIDFImageWithheldFallsBackToValidOlder(t *testing.T) {
 	logs := captureLog(t)
-	s, dev := firmwareServer(t)
+	s, dev := firmwareBaseServer(t)
 	dir := s.config().FirmwareDir
 	priv := testOTAKey(t)
 	writeSignedIDFImage(t, dir, "sticky", "0.9.0", "old valid image", priv)
 	writePageFile(t, filepath.Join(dir, "sticky-idf-v0.10.0.bin"), "new unsigned image")
-	dev.req.Family = firmwareFamilyIDF
 	offer := offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["version"] != "0.9.0" || offer["path"] != "/firmware/sticky-idf-v0.9.0.bin" {
 		t.Fatalf("valid older image must stay offered: %v", offer)

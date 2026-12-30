@@ -1,6 +1,7 @@
 // Seeed reTerminal E1003 board bring-up, buttons, buzzer, LED and deep sleep.
-// Pins and power behaviour follow firmware/esphome/e1003.yaml; Tesserae's
-// board header notes were read as a behaviour reference only.
+// Pins and power behaviour follow the hardware findings in
+// docs/design/03-devices.md; Tesserae's board header notes were read as a
+// behaviour reference only.
 #if defined(PAPERBOY_BOARD_E1003) && PAPERBOY_BOARD_E1003
 #include "board.h"
 

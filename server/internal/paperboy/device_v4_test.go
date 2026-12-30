@@ -13,7 +13,7 @@ import (
 func sendEvents(t *testing.T, s *Server, dev *testDevice, reason string, events ...syncEvent) map[string]any {
 	t.Helper()
 	body := syncRequest{Reason: reason, Shown: dev.req.Shown, Events: events, Session: dev.req.Session,
-		Firmware: dev.req.Firmware, Hardware: dev.req.Hardware}
+		Firmware: dev.req.Firmware, Hardware: dev.req.Hardware, Family: dev.req.Family}
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestSyncStaleGenerationLeavesTheStateAlone(t *testing.T) {
 	d := &cfg.Devices[0]
 	st := s.state["AABBCCDDEE01"]
 	st.Generation = 1
-	req := syncRequest{Reason: "button", Hardware: "sticky", Firmware: "0.4.0",
+	req := syncRequest{Reason: "button", Hardware: "sticky", Firmware: "0.4.0", Family: firmwareFamilyIDF,
 		Events: []syncEvent{{ID: 1, Type: "button", Button: buttonNext}}}
 	resp := s.serveSync(cfg, d, st, &req, *now, syncOptions{generation: 0, clientIP: "127.0.0.1"})
 	if resp.Image == nil || resp.Image.Hash != st.LastPageHash {
@@ -349,25 +349,25 @@ func TestLockDeviceSerializesOneState(t *testing.T) {
 
 func TestSyncAcceptsMenuAndResultReasons(t *testing.T) {
 	for _, reason := range []string{"menu", "result", "motion"} {
-		if err := (&syncRequest{Reason: reason}).validate(); err != nil {
+		if err := (&syncRequest{Reason: reason, Family: firmwareFamilyIDF}).validate(); err != nil {
 			t.Fatalf("%s: %v", reason, err)
 		}
 	}
-	if err := (&syncRequest{Reason: "wakeup"}).validate(); err == nil {
+	if err := (&syncRequest{Reason: "wakeup", Family: firmwareFamilyIDF}).validate(); err == nil {
 		t.Fatal("unknown reason accepted")
 	}
-	if err := (&syncRequest{Reason: "timer", Events: []syncEvent{{ID: -1, Type: "button", Button: buttonNext}}}).validate(); err == nil {
+	if err := (&syncRequest{Reason: "timer", Family: firmwareFamilyIDF, Events: []syncEvent{{ID: -1, Type: "button", Button: buttonNext}}}).validate(); err == nil {
 		t.Fatal("negative event id accepted")
 	}
 	for _, direction := range []string{swipeLeft, swipeRight} {
-		if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: 1, Direction: direction}}}).validate(); err != nil {
+		if err := (&syncRequest{Reason: "touch", Family: firmwareFamilyIDF, Swipes: []syncSwipe{{ID: 1, Direction: direction}}}).validate(); err != nil {
 			t.Fatalf("swipe %s: %v", direction, err)
 		}
 	}
-	if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: -1, Direction: swipeLeft}}}).validate(); err == nil {
+	if err := (&syncRequest{Reason: "touch", Family: firmwareFamilyIDF, Swipes: []syncSwipe{{ID: -1, Direction: swipeLeft}}}).validate(); err == nil {
 		t.Fatal("negative swipe id accepted")
 	}
-	if err := (&syncRequest{Reason: "touch", Swipes: []syncSwipe{{ID: 1, Direction: "up"}}}).validate(); err == nil {
+	if err := (&syncRequest{Reason: "touch", Family: firmwareFamilyIDF, Swipes: []syncSwipe{{ID: 1, Direction: "up"}}}).validate(); err == nil {
 		t.Fatal("unknown swipe direction accepted")
 	}
 }

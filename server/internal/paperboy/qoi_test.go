@@ -17,8 +17,7 @@ import (
 )
 
 // decodeQOI is a reference decoder for the tests: the firmware decodes QOI
-// with ESPHome's runtime_image decoder, so the encoder must follow the
-// specification exactly.
+// itself, so the encoder must follow the specification exactly.
 func decodeQOI(t *testing.T, data []byte) *image.NRGBA {
 	t.Helper()
 	if len(data) < 14 || string(data[:4]) != "qoif" {

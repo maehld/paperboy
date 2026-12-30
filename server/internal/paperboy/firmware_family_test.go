@@ -3,100 +3,101 @@ package paperboy
 import (
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestFirmwareOffersByFamily checks that hardware and family key the images
-// and that the offer names the image family (ADR 0232).
-func TestFirmwareOffersByFamily(t *testing.T) {
+// TestFirmwareOfferIsIDFWithManifest checks that the offer names the idf family
+// and carries the signed manifest (ADR 0232, 0234).
+func TestFirmwareOfferIsIDFWithManifest(t *testing.T) {
 	s, dev := firmwareServer(t)
-	dir := s.config().FirmwareDir
-	priv := testOTAKey(t)
-	writeSignedIDFImage(t, dir, "sticky", "0.10.0", "own image", priv)
-	writePageFile(t, filepath.Join(dir, "sticky-esphome-v0.10.0.bin"), "esphome image")
-
-	// An ESPHome device without the marker gets the esphome image.
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" ||
-		offer["family"] != firmwareFamilyESPHome || offer["md5"] != md5Hex("esphome image") {
-		t.Fatalf("esphome offer: %v", offer)
-	}
-	if _, has := offer["manifest"]; has {
-		t.Fatalf("esphome offer carries no manifest: %v", offer)
-	}
-
-	// Own firmware gets its own image, family and signed manifest.
-	dev.req.Family = firmwareFamilyIDF
-	offer = offerOf(displayPage(t, s, dev))
 	if offer == nil || offer["version"] != "0.10.0" || offer["path"] != "/firmware/sticky-idf-v0.10.0.bin" ||
-		offer["family"] != firmwareFamilyIDF || offer["md5"] != md5Hex("own image") {
+		offer["family"] != firmwareFamilyIDF || offer["md5"] != md5Hex("new image") {
 		t.Fatalf("idf offer: %v", offer)
 	}
 	if _, ok := offer["manifest"].(map[string]any); !ok {
 		t.Fatalf("idf offer lacks manifest: %v", offer)
 	}
-	if rec := fetchImage(t, s, offer["path"].(string)); rec.Code != http.StatusOK || rec.Body.String() != "own image" {
-		t.Fatalf("idf download: %d %q", rec.Code, rec.Body)
-	}
 	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyIDF {
 		t.Fatalf("family state: %q", st.FirmwareFamily)
 	}
-
-	// A device that returns to ESPHome sends its own family and loses the idf offer.
-	dev.req.Family = firmwareFamilyESPHome
-	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" {
-		t.Fatalf("back to esphome: %v", offer)
-	}
-	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyESPHome {
-		t.Fatalf("esphome family state: %q", st.FirmwareFamily)
-	}
-	// Older ESPHome firmware omits the field and still gets the same offer.
-	dev.req.Family = ""
-	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["family"] != firmwareFamilyESPHome || offer["path"] != "/firmware/sticky-esphome-v0.10.0.bin" {
-		t.Fatalf("omitted family: %v", offer)
-	}
 }
 
-// TestFamilyMarkerValidation checks the optional marker on register and sync.
+// TestFamilyMarkerValidation requires family idf on register and sync and
+// rejects a missing or esphome marker.
 func TestFamilyMarkerValidation(t *testing.T) {
 	s, _ := planServer(t, testPlan)
 	pair(t, s, planDeviceMAC)
-	rec := register(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","family":"idf","firmware":"0.4.0"}`)
+	rec := registerRaw(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","family":"idf","firmware":"0.4.0"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body)
 	}
 	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyIDF {
 		t.Fatalf("registered family: %+v", st)
 	}
-	pair(t, s, planDeviceMAC)
-	rec = register(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","family":"esphome","firmware":"0.4.0"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("register esphome: %d %s", rec.Code, rec.Body)
-	}
-	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyESPHome {
-		t.Fatalf("registered esphome family: %+v", st)
-	}
-	rec = register(t, s, `{"mac":"`+planDeviceMAC+`","hardware":"sticky","family":"other","firmware":"0.4.0"}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "family") {
-		t.Fatalf("unknown register family: %d %s", rec.Code, rec.Body)
+	for _, body := range []string{
+		`{"mac":"` + planDeviceMAC + `","hardware":"sticky","firmware":"0.4.0"}`,
+		`{"mac":"` + planDeviceMAC + `","hardware":"sticky","family":"esphome","firmware":"0.4.0"}`,
+		`{"mac":"` + planDeviceMAC + `","hardware":"sticky","family":"other","firmware":"0.4.0"}`,
+	} {
+		rec = registerRaw(t, s, body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "family") {
+			t.Fatalf("register %s: %d %s", body, rec.Code, rec.Body)
+		}
+		if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyIDF {
+			t.Fatalf("rejected register changed family: %+v", st)
+		}
 	}
 	dev := planDevice(t, s)
-	body, err := json.Marshal(syncRequest{Reason: "timer", Hardware: "sticky", Family: "other"})
-	if err != nil {
-		t.Fatal(err)
+	for _, family := range []string{"", "esphome", "other"} {
+		body, err := json.Marshal(syncRequest{Reason: "timer", Hardware: "sticky", Family: family})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec = syncRaw(t, s, dev.key, string(body))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "family") {
+			t.Fatalf("sync family %q: %d %s", family, rec.Code, rec.Body)
+		}
 	}
-	rec = syncRaw(t, s, dev.key, string(body))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "family") {
-		t.Fatalf("unknown sync family: %d %s", rec.Code, rec.Body)
-	}
-	dev.req.Family = firmwareFamilyIDF
 	displayPage(t, s, dev)
 	if st := s.state["AABBCCDDEE01"]; st.FirmwareFamily != firmwareFamilyIDF {
 		t.Fatalf("synced family: %+v", st)
+	}
+}
+
+// TestLegacyESPhomeStateGetsNoOffer keeps a saved ESPHome state harmless: the
+// device gets no offer and no image flag in the editor (ADR 0286).
+func TestLegacyESPhomeStateGetsNoOffer(t *testing.T) {
+	for _, tc := range []struct{ name, family string }{
+		{"esphome", "esphome"},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := configEditorServer(t, baseManifest, map[string]string{
+				"devices/a.yaml": "display_type: small\nmac: \"AA:BB:CC:DD:EE:0A\"\n",
+			})
+			s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
+			writeSignedIDFImage(t, s.config().FirmwareDir, "sticky", "0.10.0", "image", testOTAKey(t))
+			key, err := deviceStateKey("AA:BB:CC:DD:EE:0A")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeDeviceState(t, s, key, &deviceState{Hardware: "sticky", FirmwareFamily: tc.family, APIKey: "key"})
+			var doc editorDevice
+			rec := request(t, s, http.MethodGet, "/api/devices/a", nil, &doc)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("read: %d %s", rec.Code, rec.Body)
+			}
+			if len(doc.FirmwareVersions) != 1 || doc.FirmwareVersions[0].Version != "0.10.0" ||
+				doc.FirmwareVersions[0].Image {
+				t.Fatalf("versions: %+v", doc.FirmwareVersions)
+			}
+			info := s.deviceInfos()
+			if len(info) != 1 || info[0].FirmwareAvailable != "" || info[0].FirmwareStatus != fwNone {
+				t.Fatalf("device info: %+v", info)
+			}
+		})
 	}
 }
 

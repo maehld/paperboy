@@ -536,7 +536,7 @@ func TestDegradedStartAnswers503(t *testing.T) {
 	if rec := register(t, s, `{"mac":"aa:bb:cc:dd:ee:01"}`); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body)
 	}
-	if rec := syncRaw(t, s, "stale-key", `{"reason":"timer"}`); rec.Code != http.StatusServiceUnavailable {
+	if rec := syncRaw(t, s, "stale-key", `{"reason":"timer","family":"idf"}`); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("sync: %d %s", rec.Code, rec.Body)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/device/text", nil)

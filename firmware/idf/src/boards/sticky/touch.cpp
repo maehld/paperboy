@@ -40,8 +40,8 @@ uint16_t scale_coordinate(uint16_t value, uint16_t source_max, uint16_t target_m
 }
 
 // Borrowed from Seeed's sticky_touch.cpp (MIT): convert the GT911 points to
-// the compiled orientation 0..799 / 0..479 (same mapping as ESPHome's
-// swap_xy + mirror_x + mirror_y transform on the Sticky).
+// the compiled orientation 0..799 / 0..479 (the swapped and mirrored Sticky
+// transform).
 void transform_touch_coordinate(uint16_t touch_x, uint16_t touch_y, uint16_t &display_x, uint16_t &display_y) {
   const uint16_t portrait_x = scale_coordinate(touch_x, BOARD_WIDTH, BOARD_HEIGHT - 1U);
   const uint16_t mapped_y = std::min(touch_y, static_cast<uint16_t>(BOARD_HEIGHT));

@@ -29,14 +29,9 @@ const (
 	swipeRight = "right"
 )
 
-// Firmware families (ADR 0232, 0233, 0236). ESPHome images carry esphome and
-// the own family carries idf. Older ESPHome firmware omits the marker; legacy
-// <hardware>-v<version>.bin images stay ESPHome. Own firmware sends
-// <hardware>-idf-v<version>.bin.
-const (
-	firmwareFamilyESPHome = "esphome"
-	firmwareFamilyIDF     = "idf"
-)
+// The firmware family is idf (ADR 0232, 0233, 0236). The own firmware sends
+// family: idf and uses <hardware>-idf-v<version>.bin images.
+const firmwareFamilyIDF = "idf"
 
 // Image modes of the sync answer (ADR 0232). Missing means the panel's normal
 // mode; mono drives the mono overlay buffer of an open expose view.
@@ -46,27 +41,13 @@ const (
 	imageModeMono   = "mono"
 )
 
-// reportedFirmwareFamily turns the optional request marker into an image
-// family. An older ESPHome firmware omits the marker; new ESPHome firmware
-// sends esphome (ADR 0233).
+// reportedFirmwareFamily checks the required request marker. Only the own
+// firmware family idf exists (ADR 0232, 0233).
 func reportedFirmwareFamily(marker string) (string, error) {
-	switch marker {
-	case "", firmwareFamilyESPHome:
-		return firmwareFamilyESPHome, nil
-	case firmwareFamilyIDF:
-		return firmwareFamilyIDF, nil
-	default:
-		return "", fmt.Errorf("family %q: expected %s or %s", marker, firmwareFamilyESPHome, firmwareFamilyIDF)
+	if marker != firmwareFamilyIDF {
+		return "", fmt.Errorf("family %q: expected %s", marker, firmwareFamilyIDF)
 	}
-}
-
-// deviceFirmwareFamily returns the stored family of a device state, defaulting
-// to ESPHome for old state files without the field.
-func deviceFirmwareFamily(st deviceState) string {
-	if st.FirmwareFamily == firmwareFamilyIDF {
-		return firmwareFamilyIDF
-	}
-	return firmwareFamilyESPHome
+	return firmwareFamilyIDF, nil
 }
 
 // imageModeForProfile is the normal pixel mode of an image display type.
@@ -87,7 +68,7 @@ const maxSyncBytes = 64 << 10
 type registerRequest struct {
 	MAC      string `json:"mac"`
 	Hardware string `json:"hardware"`
-	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
+	Family   string `json:"family"` // idf (ADR 0232, 0233)
 	Firmware string `json:"firmware"`
 	Session  uint32 `json:"session"` // the run counter of the RTC block (ADR 0211)
 	Power    string `json:"power"`   // battery or mains, if the hardware knows (ADR 0051)
@@ -123,7 +104,7 @@ type syncBattery struct {
 type syncRequest struct {
 	Firmware string `json:"firmware"`
 	Hardware string `json:"hardware"`
-	Family   string `json:"family"` // esphome or idf; older ESPHome firmware omits it (ADR 0232, 0233)
+	Family   string `json:"family"` // idf (ADR 0232, 0233)
 	// Session names one run of the firmware's RTC block and changes with the
 	// event counter. An older firmware omits it (0) and the server falls back
 	// to the ID order (ADR 0211).
@@ -145,9 +126,9 @@ type syncRequest struct {
 	Partial bool `json:"partial"`
 	Buffer  bool `json:"buffer"`
 	// AwakeMS is how long the display was awake in the phase that ended with
-	// the last sleep, measured by the own firmware (issue #995). ESPHome and
-	// older firmware omit it. Paperboy discards an implausible value instead of
-	// failing the sync, so a clock fault cannot cost the display its page.
+	// the last sleep, measured by the firmware (issue #995). Older firmware
+	// omits it. Paperboy discards an implausible value instead of failing the
+	// sync, so a clock fault cannot cost the display its page.
 	AwakeMS int64 `json:"awake_ms"`
 }
 
@@ -651,11 +632,7 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	var img *firmwareImage
 	firmwareDone := s.phaseTimer(trace, "sync.firmware", "firmware")
 	if req.Hardware != "" {
-		family := firmwareFamilyESPHome
-		if req.Family == firmwareFamilyIDF {
-			family = firmwareFamilyIDF
-		}
-		img, _ = s.firmware.latest(req.Hardware, family, pin)
+		img, _ = s.firmware.latest(req.Hardware, firmwareFamilyIDF, pin)
 	}
 	firmwareDone()
 	preflightDone := s.phaseTimer(trace, "sync.preflight", "preflight")
@@ -878,8 +855,8 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	if textPart == nil { // the state vanished between rendering and the poll lock
 		textPart, _ = textResponse(served, cfg.Profiles[d.Profile], "")
 	}
-	// ESPHome logs every non-2xx answer as a failed request, so unchanged text
-	// is a 204 for the hash the device names in ?shown= (ADR 0045).
+	// Firmware logs every non-2xx answer as a failed request, so unchanged
+	// text is a 204 for the hash the device names in ?shown= (ADR 0045).
 	if shown := r.URL.Query().Get("shown"); shown != "" && shown == served.hash {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)

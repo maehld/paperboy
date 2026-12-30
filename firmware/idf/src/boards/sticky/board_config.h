@@ -31,8 +31,7 @@ constexpr size_t BOARD_DOWNLOAD_BUF_SIZE = 512 * 1024;
 static_assert(BOARD_MONO_BYTES == 48000, "Sticky mono buffer must be 48000 bytes");
 static_assert(BOARD_MONO_STRIDE == 100, "Sticky mono stride must be 100 bytes");
 
-// Power and charger (same pins as firmware/esphome/sticky.yaml and Seeed's
-// board/pin_config.h).
+// Power and charger (same pins as Seeed's board/pin_config.h).
 constexpr int PIN_POWER_HOLD = 45;
 constexpr int PIN_POWER_LOCK = 46;
 constexpr int PIN_CHARGE_ENABLE = 39;  // BQ25616 EN_BAT_CHGn, active low

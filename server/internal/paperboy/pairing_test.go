@@ -259,7 +259,7 @@ func TestPairedRegisterWithoutPairingKeepsIdentity(t *testing.T) {
 	const mac = "aa:bb:cc:dd:ee:01"
 	pair(t, s, mac)
 	rec := registerFrom(t, s, "192.0.2.10:1234",
-		`{"mac":"`+mac+`","hardware":"sticky","firmware":"0.4.0","family":"esphome","power":"battery"}`)
+		`{"mac":"`+mac+`","hardware":"sticky","firmware":"0.4.0","family":"idf","power":"battery"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("register after pairing: %d %s", rec.Code, rec.Body)
 	}
@@ -284,7 +284,7 @@ func TestPairedRegisterWithoutPairingKeepsIdentity(t *testing.T) {
 	after := *s.state["AABBCCDDEE01"]
 	s.mu.Unlock()
 	if after.APIKey != before.APIKey || after.Hardware != "sticky" || after.Firmware != "0.4.0" ||
-		after.FirmwareFamily != firmwareFamilyESPHome || after.ClientIP != "192.0.2.10" ||
+		after.FirmwareFamily != firmwareFamilyIDF || after.ClientIP != "192.0.2.10" ||
 		after.ReportedPower != powerBattery || after.TouchReported ||
 		!after.FirstSeen.Equal(before.FirstSeen) || !after.LastSeen.Equal(before.LastSeen) {
 		t.Fatalf("unpaired register changed the paired state: before %+v after %+v", before, after)

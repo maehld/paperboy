@@ -215,40 +215,24 @@ func anyStrings(v any) []string {
 func TestTextDeviceFirmwareOffer(t *testing.T) {
 	s, _ := textServer(t, textPlan)
 	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
-	writePageFile(t, filepath.Join(s.config().FirmwareDir, "lcd2004-v0.2.1.bin"), "image")
-	dev := planDevice(t, s)
-	dev.req.Hardware, dev.req.Firmware = "lcd2004", "0.2.0"
-	offer := offerOf(displayPage(t, s, dev))
-	if offer["version"] != "0.2.1" {
-		t.Fatalf("no offer for a text display: %v", offer)
-	}
-}
-
-// The own esp32-lcd2004 firmware gets only esp32-lcd2004-idf images, while an
-// installed ESPHome LCD2004 keeps its legacy lcd2004-esphome image (ADR 0232,
-// 0243, 0283).
-func TestTextDeviceOwnFirmwareOffer(t *testing.T) {
-	s, _ := textServer(t, textPlan)
-	s.config().Firmware = FirmwareConfig{Update: firmwareAuto}
 	dir := s.config().FirmwareDir
 	writeSignedIDFImage(t, dir, "esp32-lcd2004", "0.6.0", "own lcd image", testOTAKey(t))
 	writePageFile(t, filepath.Join(dir, "lcd2004-esphome-v0.6.1.bin"), "esphome lcd image")
 	dev := planDevice(t, s)
-	dev.req.Hardware, dev.req.Firmware, dev.req.Family = "esp32-lcd2004", "0.5.14", firmwareFamilyIDF
+	dev.req.Hardware, dev.req.Firmware = "esp32-lcd2004", "0.5.14"
 	offer := offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["path"] != "/firmware/esp32-lcd2004-idf-v0.6.0.bin" ||
+	if offer == nil || offer["version"] != "0.6.0" ||
+		offer["path"] != "/firmware/esp32-lcd2004-idf-v0.6.0.bin" ||
 		offer["family"] != firmwareFamilyIDF {
 		t.Fatalf("esp32-lcd2004 idf offer: %v", offer)
 	}
 	if _, ok := offer["manifest"].(map[string]any); !ok {
 		t.Fatalf("esp32-lcd2004 idf offer lacks manifest: %v", offer)
 	}
+	// The legacy ESPHome LCD2004 image is ignored.
 	dev.req.Hardware = "lcd2004"
-	dev.req.Family = firmwareFamilyESPHome
-	offer = offerOf(displayPage(t, s, dev))
-	if offer == nil || offer["path"] != "/firmware/lcd2004-esphome-v0.6.1.bin" ||
-		offer["family"] != firmwareFamilyESPHome {
-		t.Fatalf("legacy lcd2004 esphome offer: %v", offer)
+	if offer := offerOf(displayPage(t, s, dev)); offer != nil {
+		t.Fatalf("legacy esphome image must not be offered: %v", offer)
 	}
 }
 

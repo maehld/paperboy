@@ -7,8 +7,7 @@ with no ESPHome dependency ([ADR 0232](../../docs/adr/0232-own-idf-firmware-fami
 The Seeed reTerminal **Sticky**, **E1001** and **E1003** and the DIY
 **esp32-lcd2004** text board are the production boards. The shared core, the
 image-display and text-display layers and each board layer share one source
-tree. The ESPHome LCD2004 image keeps the legacy hardware name `lcd2004` and
-stays buildable until a display moves by USB factory flash.
+tree. The ESPHome firmware family is removed ([ADR 0286](../../docs/adr/0286-remove-the-esphome-firmware-family.md)).
 
 The build uses ESP-IDF through PlatformIO with the vendored MIT drivers from
 Seeed's reTerminal Sticky repository. The E1003 IT8951 driver is an own
@@ -95,12 +94,11 @@ reuses the shared protocol, provisioning, OTA and log ring (#811, #1003).
 The firmware signals its family and image mode as ADR 0232 defines:
 
 - Every register and sync request carries `family: "idf"`.
-- The sync answer's `firmware` object carries the image family and, for the own
-  family, the signed `manifest` object with `schema`, `hardware`, `family`,
-  `version`, `sha256`, `key_id` and `signature` (ADR 0234). The firmware
-  installs only an offer whose family is `idf`. It refuses an offer without
-  valid manifest fields. It verifies the manifest against its pinned public
-  keys.
+- The sync answer's `firmware` object carries `family: idf` and the signed
+  `manifest` object with `schema`, `hardware`, `family`, `version`, `sha256`,
+  `key_id` and `signature` (ADR 0234). The firmware installs only an offer whose
+  family is `idf`. It refuses an offer without valid manifest fields. It
+  verifies the manifest against its pinned public keys.
 - The sync answer's `image.mode` selects the pixel mode: `gray4` or empty for a
   normal Sticky or E1001 page, `gray16` for a normal 16-level E1003 page, and
   `mono` for the open or changed expose overlay. Sticky and E1001 paint the
@@ -120,13 +118,12 @@ The firmware signals its family and image mode as ADR 0232 defines:
   answer leaves the panel unchanged (ADR 0044, 0045, 0118, 0243). A text
   answer is limited to 12 KiB and fits the firmware's 16 KiB response buffer.
   The own firmware reports `hardware: esp32-lcd2004`, `family: idf` and
-  `power: mains`. The legacy ESPHome LCD2004 reports `hardware: lcd2004`.
+  `power: mains`.
 
-Paperboy accepts these additive fields. It offers each device the images of
-its hardware and family: `<hardware>-esphome-v<version>.bin` for ESPHome and
-`<hardware>-idf-v<version>.bin` for the own family (ADR 0232, 0236). ESPHome firmware
-sends `family: esphome`. Older ESPHome firmware omits it (ADR 0233).
-Legacy `<hardware>-v<version>.bin` images stay readable as ESPHome (ADR 0236).
+Paperboy accepts these fields. It offers each device the images of its
+hardware: `<hardware>-idf-v<version>.bin` (ADR 0232, 0236, 0286). Paperboy
+ignores ESPHome and legacy image names. Every image carries a signed manifest
+(ADR 0234).
 
 ## Build and flash
 
@@ -168,8 +165,9 @@ The built app image is `.pio/build/<env>/firmware.bin`. It is an ESP-IDF app
 image that `esp_ota_end` validates (magic and appended SHA-256) and that
 Paperboy serves as an OTA image. The release asset name is
 `<hardware>-idf-v<version>.bin`, for example
-`sticky-idf-v0.5.8.bin`. The first flash from ESPHome to the own
-partition table needs USB-C and loses the stored Wi-Fi settings and pairing.
+`sticky-idf-v0.5.8.bin`. A display on the removed ESPHome firmware needs a
+USB-C flash to the own partition table. That flash loses the stored Wi-Fi
+settings and pairing.
 
 The script `./scripts/build-idf-factory.sh [env]` merges one factory image for
 USB or browser flashing. It puts the bootloader at `0x0` on ESP32-S3 or
@@ -234,13 +232,12 @@ sync body and the status/log text use that define.
 
 The *Firmware* workflow triggers on `firmware/idf/**`,
 `scripts/build-idf-factory.sh`, `scripts/sign-idf-firmware.sh`,
-`scripts/patch-platformio-idf.py` and the workflow file. It detects ESPHome and
-IDF changes separately. The IDF matrix comes from the board environments in
-`platformio.ini` without the `-selftest` suffix; it holds `sticky`, `e1001`,
-`e1003` and `esp32-lcd2004` today. The job also compiles the matching `-selftest`
-environment of each board without packaging it. A release or manual build
-compiles every IDF board, merges each factory image into the factory zip and
-bundles the OTA image with the ESPHome images.
+`scripts/patch-platformio-idf.py` and the workflow file. The matrix comes from
+the board environments in `platformio.ini` without the `-selftest` suffix; it
+holds `sticky`, `e1001`, `e1003` and `esp32-lcd2004` today. The job also compiles
+the matching `-selftest` environment of each board without packaging it. A
+release or manual build compiles every board, merges each factory image into
+the factory zip and bundles the OTA images with their manifests.
 
 The CI pins PlatformIO Core 6.2.0, Python 3.12 and `espressif32` 6.13.0. It
 caches `~/.platformio/packages`, `~/.platformio/platforms` and
@@ -291,8 +288,7 @@ All pins and geometry live in `src/boards/sticky/board_config.h`:
   0x44, LSM6DS3TR-C at 0x6A and PCF8563 at 0x51. The LSM6DS3TR-C INT1 is on
   GPIO7. With motion wake enabled, GPIO7 joins the EXT1 wake mask.
 - Touch I²C (I²C0): GPIO2 SCL, GPIO3 SDA; GT911 INT GPIO21, RST GPIO41, power
-  GPIO42. The vendored Seeed GT911 component uses 100 kHz, like ESPHome's
-  Sticky configuration. With touch wake enabled, GPIO42 and GPIO41 stay high in
+  GPIO42. The vendored Seeed GT911 component uses 100 kHz. With touch wake enabled, GPIO42 and GPIO41 stay high in
   deep sleep and INT GPIO21 joins the EXT1 wake mask.
 - Panel (SPI2): CS GPIO15, DC GPIO16, RST GPIO17, BUSY GPIO18, EN GPIO47; CLK
   GPIO13, MOSI GPIO14, MISO GPIO12; 10 MHz, half-duplex 3-wire, `mirror_x =
@@ -365,8 +361,7 @@ All pins and geometry live in `src/boards/e1001/board_config.h`:
 ### E1003
 
 All pins and geometry live in `src/boards/e1003/board_config.h`. Hardware facts
-follow `firmware/esphome/e1003.yaml`, `firmware/esphome/README.md` and
-`docs/design/03-devices.md`:
+follow `docs/design/03-devices.md`:
 
 - Geometry: 1872 × 1404, 4 bpp packed (two pixels per byte), 16 gray levels
   (0 = black, 15 = white), hardware `e1003`, compiled rotation `0`;
@@ -441,8 +436,6 @@ device web UI can override the I2C pins and address in NVS (ADR 0283):
 - Partitions: `partitions_esp32-lcd2004.csv` has two 1.9 MB OTA slots at
   `0x20000` and `0x210000` in 4 MB flash. `sdkconfig.esp32-lcd2004.defaults`
   selects the classic ESP32 target with DIO flash, no PSRAM and OTA rollback.
-- Legacy ESPHome: `firmware/esphome/lcd2004.yaml` keeps the hardware name
-  `lcd2004` and the same default wiring until the USB factory flash.
 
 ## Provisioning
 
@@ -616,7 +609,7 @@ URL change.
    clock the certificate check needs. The sync answer also sets the clock. HTTP
    uses `esp_http_client` with the ESP-IDF CA bundle for `https://`.
 4. **Register** — `POST <url>/api/device/register` with `mac`, `hardware`
-   (`sticky`, `e1001`, `e1003` or `esp32-lcd2004`), `family: "idf"`, `firmware` and `session`. The legacy ESPHome image reports `lcd2004`.
+   (`sticky`, `e1001`, `e1003` or `esp32-lcd2004`), `family: "idf"`, `firmware` and `session`.
    HTTP 200 stores the key in NVS. HTTP 403 with `code` shows the pairing code
    and retries every 15 seconds; HTTP 403 without a code shows the
    unclaimed-screen message. Other failures retry three times with 2 s spacing.
@@ -693,7 +686,7 @@ URL change.
     after `refresh_s`. The next wake reports `timer`, `button`, `touch`,
     `motion`, `powercycle` or the stored one-shot reason.
 
-Timing lines have the ESPHome format:
+Timing lines have this format:
 
 ```text
 timing boot-start: 120 ms (+120)
@@ -934,9 +927,8 @@ still labels the expose overlay `image.mode: "mono"` for every image device
   overlay QOI. After 30 partial updates (`BOARD_PARTIAL_LIMIT`) the firmware
   runs a full GC16 refresh of the current overlay to clean ghosting.
 
-The E1003 paint path waits for the controller's LUT idle status instead of the
-ESPHome fixed 3 s wait; the refresh timing on real hardware still needs a
-measurement.
+The E1003 paint path waits for the controller's LUT idle status instead of a
+fixed 3 s wait; the refresh timing on real hardware still needs a measurement.
 
 ## Input, sensors and power
 
@@ -992,9 +984,9 @@ Other boards ignore the setting.
 ### Sticky
 
 - **Touch**: GT911 through the vendored `gt911` component on I2C0 GPIO2/3,
-  power GPIO42, INT GPIO21, RST GPIO41. The point transform is the
-  Seeed/ESPHome Sticky transform (`swap_xy`, `mirror_x`, `mirror_y` → compiled
-  coordinates 0..799/0..479).
+  power GPIO42, INT GPIO21, RST GPIO41. The point transform is the Seeed Sticky
+  transform (`swap_xy`, `mirror_x`, `mirror_y` → compiled coordinates
+  0..799/0..479).
 - **BQ27220**: 0x55 on GPIO0/1 at 400 kHz using the vendored `bq27220`
   component. Registers match `sticky.yaml`: 0x08 volts/1000, 0x2C percent
   (≤100), 0x0C current signed /10, 0x10 remaining capacity /10. `charging`
@@ -1031,8 +1023,8 @@ Other boards ignore the setting.
 
 - **Touch**: GT911 through the vendored `gt911` component on the shared I2C0
   bus, INT GPIO2, RST GPIO48, no touch power pin. No swap or mirror transform
-  is applied: measurements with ESPHome gave the correct top-left corner in the
-  unmirrored 1872 × 1404 logical space with the identity transform.
+  is applied: measurements gave the correct top-left corner in the unmirrored
+  1872 × 1404 logical space with the identity transform.
 - **Shared I²C0**: SDA GPIO19, SCL GPIO20. The SHT4x and GT911 keep a 100 kHz
   device clock; the SY6974B uses 400 kHz. Sensor reads use a recursive mutex;
   the ESP-IDF I2C master locks bus transactions.
@@ -1201,8 +1193,9 @@ or power-cycle to repeat. The esp32-lcd2004 selftest leaves its rows on the pane
 - The esp32-lcd2004 port builds (`esp32-lcd2004`, `esp32-lcd2004-selftest`) and the factory
   script merges its classic ESP32 image. Hardware verification of the PCF8574
   wiring, the 20 × 4 row addressing, the CGRAM glyphs, the backlight blink and
-  signed OTA on the installed `lcd1` remains open (#811). The first flash from
-  ESPHome needs USB and loses Wi-Fi settings and pairing.
+  signed OTA on the installed `lcd1` remains open (#811). A display on the
+  removed ESPHome firmware needs a USB flash, which loses Wi-Fi settings and
+  pairing.
 
 ### E1001 hardware bring-up checklist
 

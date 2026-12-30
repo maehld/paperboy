@@ -1,6 +1,6 @@
 // Paperboy device protocol helpers for the ESP-IDF firmware family (ADR 0042,
 // 0064, 0102, 0171, 0211, 0227, 0232). The plain C++ state and JSON helpers
-// follow firmware/esphome/paperboy.h without the ESPHome dependency.
+// follow the original paperboy.h helpers.
 #pragma once
 
 #include <cstdint>

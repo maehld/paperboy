@@ -6,7 +6,7 @@ import "time"
 // At is the moment Paperboy handled the sync, Reason the input that caused it.
 // SleepMS is the gap to the previous sync and stays 0 for a resync inside the
 // listen window or for the first event. AwakeMS is the awake time the firmware
-// measured for the phase that started with this event; ESPHome sends none.
+// measured for the phase that started with this event; older firmware sends none.
 type wakeEvent struct {
 	At      time.Time `json:"at"`
 	Reason  string    `json:"reason,omitempty"`

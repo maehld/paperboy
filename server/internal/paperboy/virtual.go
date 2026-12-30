@@ -218,6 +218,8 @@ func (s *Server) handleVirtualSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	// The virtual display acts as the own firmware, which sends family idf.
+	req.Family = firmwareFamilyIDF
 	if err := req.validate(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
