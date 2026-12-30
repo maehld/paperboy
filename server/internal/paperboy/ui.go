@@ -515,8 +515,12 @@ func (card *dashboardDevice) applyQueueQuery(q url.Values) {
 func (s *Server) dashboardCard(cfg *Config, d deviceInfo, now time.Time, devices map[string]*Device, loc *time.Location) dashboardDevice {
 	profile := cfg.Profiles[d.Profile]
 	image, waiting := imageText(d, profile.text())
-	runtimeValue, runtimeNote, runtimeHint := runtimeCard(d.Power, d.deviceState)
-	lastCharge, lastChargeHint := chargeText(d.deviceState, now)
+	samples := d.batterySamples
+	if len(samples) == 0 {
+		samples = legacyBatterySamples(d.deviceState)
+	}
+	runtimeValue, runtimeNote, runtimeHint := runtimeCardFrom(d.Power, d.deviceState, samples)
+	lastCharge, lastChargeHint := chargeTextFrom(d.deviceState, samples, now)
 	readingsValue, readingsKeys, readingsSince := readingsText(d.deviceState, now)
 	statusBar := ""
 	if dev := devices[d.ID]; dev != nil {
@@ -926,10 +930,14 @@ func readingsText(st deviceState, now time.Time) (text, keys, since string) {
 // row stays hidden on mains and on hardware without a battery reading, and it
 // says "still collecting" until the series shows a measurable discharge.
 func runtimeCard(power string, st deviceState) (value, note, hint string) {
+	return runtimeCardFrom(power, st, st.BatteryHistory)
+}
+
+func runtimeCardFrom(power string, st deviceState, samples []batterySample) (value, note, hint string) {
 	if power == powerMains || st.BatteryVoltage == "" {
 		return "", "", ""
 	}
-	e := estimateBattery(st)
+	e := estimateBatteryFrom(st, samples)
 	switch {
 	case e.Charging:
 		return "charging", "", "the runtime waits until the charge ends"
@@ -961,7 +969,11 @@ func runtimeCard(power string, st deviceState) (value, note, hint string) {
 // so a gauge without a percentage shows the voltage instead. A charge the series
 // estimated has no ends; its tooltip names the source.
 func chargeText(st deviceState, now time.Time) (text, hint string) {
-	charge, ok := lastChargeOf(st)
+	return chargeTextFrom(st, st.BatteryHistory, now)
+}
+
+func chargeTextFrom(st deviceState, samples []batterySample, now time.Time) (text, hint string) {
+	charge, ok := lastChargeOfFrom(st, samples)
 	if !ok {
 		return "", ""
 	}

@@ -178,8 +178,7 @@ A plugin's `next_change` hint also caps the sleep ([ADR 0265](../adr/0265-plugin
 
 - the page cursor: the index, the page name it holds ([ADR 0133](../adr/0133-the-page-cursor-holds-the-page.md)) and the active trigger
 - the flag of a `show: once` page that waits for its restore ([ADR 0200](../adr/0200-a-trigger-shows-its-page-once-or-always.md))
-- the last battery reading, the last charging episode and the hourly battery samples of the last 30 days
-- the daily battery averages of the last year
+- the last battery reading, the current charging episode, the last charging episode, the last hourly sample time and the last closed local day
 - the daily wake counters of the last 30 days and the monthly counters of the older year ([ADR 0198](../adr/0198-the-device-editor-shows-a-month-of-battery-history.md))
 - the last value of every reading, with the time it was taken
 - a manual alert that waits for the next sync, with its expiry ([ADR 0142](../adr/0142-a-manual-alert-waits-for-the-next-sync.md))
@@ -188,7 +187,7 @@ A plugin's `next_change` hint also caps the sleep ([ADR 0265](../adr/0265-plugin
 - the address of the last contact ([ADR 0083](../adr/0083-device-address.md))
 - `last_event_id`, the current `event_session` and its floor after a pairing, the reported power source and the key
 
-State belongs to the MAC, not to the file name. A renamed device keeps its cursor and its battery reading ([ADR 0079](../adr/0079-rename-config-items.md)). A lost `state/devices/` costs only that: the device registers again and starts at its first page. The wake history is not in the device state. It lives under `state/metrics/devices/<MAC>/wake/` for 28 days ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)). A new row carries the awake time of the previous phase as `prev_awake_ms`; the reader attaches it to that phase start ([ADR 0289](../adr/0289-awake-time-travels-with-the-next-wake-row.md)). The device log lives under `state/logs/devices/<MAC>/` for 28 days too. Startup seeds it from the legacy `log` ring and clears that state field.
+State belongs to the MAC, not to the file name. A renamed device keeps its cursor and its battery reading ([ADR 0079](../adr/0079-rename-config-items.md)). A lost `state/devices/` costs only that: the device registers again and starts at its first page. The wake history is not in the device state. It lives under `state/metrics/devices/<MAC>/wake/` for 28 days ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)). A new row carries the awake time of the previous phase as `prev_awake_ms`; the reader attaches it to that phase start ([ADR 0289](../adr/0289-awake-time-travels-with-the-next-wake-row.md)). Battery samples, daily averages and finished charge rows live under `state/metrics/devices/<MAC>/battery/` ([ADR 0288](../adr/0288-a-daily-jsonl-metric-store.md)). The current local day is computed from the hourly rows on read. The device log lives under `state/logs/devices/<MAC>/` for 28 days too. Startup seeds it from the legacy `log` ring and clears that state field.
 
 ## Power and battery
 

@@ -187,8 +187,12 @@ func (s *Server) warmCache(ctx context.Context) {
 
 		// The next timed sync selects this page from a copy of the state.
 		stCopy := st
+		samples := s.readBatterySamples(d.stateKey())
+		if len(samples) == 0 {
+			samples = legacyBatterySamples(stCopy)
+		}
 		s.mu.Lock()
-		choice := s.choosePlanPage(res, cfg, d, &stCopy, next, false, true, nil, false, true, false)
+		choice := s.choosePlanPage(res, cfg, d, &stCopy, next, false, true, nil, false, true, false, samples)
 		s.mu.Unlock()
 		if choice.name != "" {
 			addPage(choice.name, pagePosition{index: choice.page, count: choice.pages})

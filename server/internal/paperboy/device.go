@@ -793,9 +793,14 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 	// resolved again afterwards, because a sync may have written its state in
 	// between; the configuration snapshot stays the same.
 	planName, profile := d.Plan, d.Profile
+	legacySamples := cloneBatterySamples(st.BatteryHistory)
 	s.mu.Unlock()
 	values := s.planValues(r.Context(), cfg, planName, profile, d)
 	resolved := s.resolvePlan(cfg, d, now, values)
+	samples := s.readBatterySamples(d.stateKey())
+	if len(samples) == 0 {
+		samples = legacySamples
+	}
 	s.lock("poll.lock")
 	d, st = s.deviceByKeyLocked(r, cfg)
 	if d == nil {
@@ -815,7 +820,7 @@ func (s *Server) handleText(w http.ResponseWriter, r *http.Request) {
 		// stored by the next sync. The copy also keeps a queued manual alert,
 		// because only a sync consumes one (ADR 0142).
 		peek := *st
-		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, true, false)
+		choice = s.choosePlanPage(resolved, cfg, d, &peek, now, true, false, nil, false, true, false, samples)
 	default:
 		choice.title, choice.text = cfg.texts().noPlan()
 	}

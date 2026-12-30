@@ -68,23 +68,35 @@ type batterySample struct {
 	Volts   string    `json:"volts,omitempty"`   // cell voltage, for hardware without a gauge
 }
 
-// addSample keeps one reading per sampleInterval, folds the day into the daily
-// archive and drops what is older than the retained month. A sync within the
-// interval replaces nothing, because the spacing is what the slope measures.
-func addSample(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) {
-	if n := len(st.BatteryHistory); n > 0 && now.Sub(st.BatteryHistory[n-1].Time) < sampleInterval {
-		return
+// addSample keeps one reading per sampleInterval and names the local day that
+// just ended, if the new sample opens a new local day. The rows go to the store
+// after the state lock is released (ADR 0288).
+func addSample(st *deviceState, b *syncBattery, now time.Time, loc *time.Location) (*batteryMetricRow, string) {
+	if loc == nil {
+		loc = time.UTC
 	}
-	st.BatteryHistory = append(st.BatteryHistory, batterySample{
-		Time:    now,
-		MAH:     copyFloat(b.MAH),
-		Percent: copyFloat(b.Percent),
-		Volts:   strconv.FormatFloat(b.Volts, 'f', 2, 64),
-	})
-	condenseBatteryDays(st, now, loc)
-	for len(st.BatteryHistory) > 1 && now.Sub(st.BatteryHistory[0].Time) > retention {
-		st.BatteryHistory = st.BatteryHistory[1:]
+	if !st.BatterySampleAt.IsZero() && now.Sub(st.BatterySampleAt) < sampleInterval {
+		return nil, ""
 	}
+	closeDay := ""
+	if !st.BatterySampleAt.IsZero() {
+		prevDay := st.BatterySampleAt.In(loc).Format(metricDayLayout)
+		curDay := now.In(loc).Format(metricDayLayout)
+		if prevDay != curDay && prevDay != st.BatteryClosedDay {
+			closeDay = prevDay
+			st.BatteryClosedDay = prevDay
+		}
+	}
+	st.BatterySampleAt = now
+	row := batteryMetricRow{
+		At:       now.UTC(),
+		MAH:      copyFloat(b.MAH),
+		Percent:  copyFloat(b.Percent),
+		Volts:    strconv.FormatFloat(b.Volts, 'f', 2, 64),
+		MA:       copyFloat(b.MA),
+		Charging: copyBool(b.Charging),
+	}
+	return &row, closeDay
 }
 
 // recentHistory is the part of the series within window up to the newest
@@ -214,11 +226,14 @@ func (s sampleSeries) measurable() bool {
 // It answers no estimate while every series is flat or rising, and it marks a
 // projection beyond maxRuntime as over a year.
 func estimateBattery(st deviceState) batteryEstimate {
+	return estimateBatteryFrom(st, st.BatteryHistory)
+}
+
+func estimateBatteryFrom(st deviceState, samples []batterySample) batteryEstimate {
 	if st.Charge != nil || (st.BatteryCharging != nil && *st.BatteryCharging) {
-		return batteryEstimate{Samples: len(st.BatteryHistory), Charging: true}
+		return batteryEstimate{Samples: len(samples), Charging: true}
 	}
-	samples := st.BatteryHistory
-	if charge, ok := lastChargeOf(st); ok {
+	if charge, ok := lastChargeOfFrom(st, samples); ok {
 		first := 0
 		for first < len(samples) && samples[first].Time.Before(charge.End) {
 			first++

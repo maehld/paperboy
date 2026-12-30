@@ -229,28 +229,35 @@ func TestDataSpanText(t *testing.T) {
 }
 
 // TestBatteryHistorySamplesOncePerHour checks that only the first sync of an
-// hour adds a sample and that the series keeps a month, however rarely the
-// device syncs.
+// hour adds a sample and that a local day closes once after it ends.
 func TestBatteryHistorySamplesOncePerHour(t *testing.T) {
 	now := runtimeStart
 	st := &deviceState{}
 	ma, percent := 0.0, 60.0
+	var samples []batterySample
+	closed := 0
 	for i := 0; i < 40*24; i++ {
 		for _, at := range []time.Time{now, now.Add(30 * time.Minute)} {
-			trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, at, time.UTC)
+			pending := trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, at, time.UTC)
+			if pending.sample != nil {
+				samples = append(samples, batterySampleFromRow(*pending.sample))
+			}
+			if pending.closeDay != "" {
+				closed++
+			}
 		}
 		now = now.Add(time.Hour)
 		percent -= 0.01
 	}
-	if n := len(st.BatteryHistory); n > 721 {
-		t.Fatalf("%d samples, want at most a month of hours", n)
+	if len(samples) != 40*24 {
+		t.Fatalf("%d samples, want one per hour", len(samples))
 	}
-	first, last := st.BatteryHistory[0], st.BatteryHistory[len(st.BatteryHistory)-1]
-	if span := last.Time.Sub(first.Time); span != retention {
-		t.Fatalf("history spans %v, want %v", span, retention)
+	first, last := samples[0], samples[len(samples)-1]
+	if span := last.Time.Sub(first.Time); span != (40*24-1)*time.Hour {
+		t.Fatalf("sample span %v", span)
 	}
-	if n := len(st.BatteryDays); n < 40 || n > 41 {
-		t.Fatalf("%d daily averages, want one per day", n)
+	if closed != 40 {
+		t.Fatalf("%d closed days, want 40", closed)
 	}
 }
 
@@ -260,42 +267,49 @@ func TestBatteryEstimateAfterCharge(t *testing.T) {
 	now := runtimeStart
 	st := &deviceState{}
 	ma, percent := 0.0, 60.0
+	var samples []batterySample
+	track := func(at time.Time) {
+		pending := trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, at, time.UTC)
+		if pending.sample != nil {
+			samples = append(samples, batterySampleFromRow(*pending.sample))
+		}
+	}
 	for i := 0; i < 4; i++ {
-		trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, now, time.UTC)
+		track(now)
 		now = now.Add(time.Hour)
 		percent--
 	}
-	if estimateBattery(*st).Runtime == 0 {
+	if estimateBatteryFrom(*st, samples).Runtime == 0 {
 		t.Fatal("four hours of discharge must give an estimate")
 	}
 
-	before := len(st.BatteryHistory)
+	before := len(samples)
 	ma = 568
-	trackBattery(st, &syncBattery{Volts: 3.7, Percent: &percent, MA: &ma}, now, time.UTC)
-	if len(st.BatteryHistory) != before+1 {
-		t.Fatalf("a charge must stay in the history: %+v", st.BatteryHistory)
+	track(now)
+	if len(samples) != before+1 {
+		t.Fatalf("a charge must stay in the history: %+v", samples)
 	}
-	if got := estimateBattery(*st); !got.Charging || got.Runtime != 0 {
+	if got := estimateBatteryFrom(*st, samples); !got.Charging || got.Runtime != 0 {
 		t.Fatalf("a charging cell has no runtime: %+v", got)
 	}
 
 	ma = 0
 	percent = 70
 	now = now.Add(2 * time.Hour)
-	trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
+	track(now)
 	if st.LastCharge == nil {
 		t.Fatal("the charge did not close")
 	}
-	if got := estimateBattery(*st); got.Charging || got.Runtime != 0 || got.Samples != 1 {
+	if got := estimateBatteryFrom(*st, samples); got.Charging || got.Runtime != 0 || got.Samples != 1 {
 		t.Fatalf("one sample after a charge is no estimate: %+v", got)
 	}
 
 	for i := 0; i < 4; i++ {
 		now = now.Add(time.Hour)
 		percent -= 0.5
-		trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
+		track(now)
 	}
-	got := estimateBattery(*st)
+	got := estimateBatteryFrom(*st, samples)
 	if got.Charging || got.Runtime == 0 || got.Samples != 5 {
 		t.Fatalf("the estimate must follow the post-charge series: %+v", got)
 	}
@@ -373,15 +387,23 @@ func TestBatteryDayIncludesBothSidesOfCharge(t *testing.T) {
 	now := runtimeStart
 	st := &deviceState{}
 	ma, percent := 0.0, 60.0
-	trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, now, time.UTC)
+	var samples []batterySample
+	track := func(at time.Time) {
+		pending := trackBattery(st, &syncBattery{Volts: 3.9, Percent: &percent, MA: &ma}, at, time.UTC)
+		if pending.sample != nil {
+			samples = append(samples, batterySampleFromRow(*pending.sample))
+		}
+	}
+	track(now)
 	now = now.Add(2 * time.Hour)
 	ma, percent = 568, 50
-	trackBattery(st, &syncBattery{Volts: 3.8, Percent: &percent, MA: &ma}, now, time.UTC)
+	track(now)
 	now = now.Add(2 * time.Hour)
 	ma, percent = 0, 70
-	trackBattery(st, &syncBattery{Volts: 4.0, Percent: &percent, MA: &ma}, now, time.UTC)
-	if len(st.BatteryDays) != 1 || st.BatteryDays[0].Percent == nil || *st.BatteryDays[0].Percent != 60 {
-		t.Fatalf("daily average: %+v", st.BatteryDays)
+	track(now)
+	day, ok := batteryDayFromSamples(runtimeStart.Format(metricDayLayout), samples, time.UTC)
+	if !ok || day.Percent == nil || *day.Percent != 60 {
+		t.Fatalf("daily average: %+v %v", day, ok)
 	}
 }
 
