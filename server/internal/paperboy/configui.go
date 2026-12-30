@@ -211,7 +211,6 @@ func fillManifestSecrets(v *configEditorView) {
 				d.env = env
 				d.hasEnv = true
 			}
-			d.clear = form.draftClear[key]
 		}
 		return d
 	}
@@ -312,12 +311,14 @@ func applyManifestDraft(state *manifestState, body manifestSave) {
 		}
 	}
 	if len(body.Form.Clear) > 0 {
-		state.Form.draftClear = map[string]bool{}
-		if body.Form.Clear["ui.password"] {
-			state.Form.draftClear["ui_password"] = true
+		if state.Form.draftModes == nil {
+			state.Form.draftModes = map[string]string{}
 		}
-		if body.Form.Clear["download.token"] {
-			state.Form.draftClear["download_token"] = true
+		if body.Form.Clear["ui.password"] && state.Form.draftModes["ui_password"] == "" {
+			state.Form.draftModes["ui_password"] = "unset"
+		}
+		if body.Form.Clear["download.token"] && state.Form.draftModes["download_token"] == "" {
+			state.Form.draftModes["download_token"] = "unset"
 		}
 	}
 }
@@ -358,10 +359,10 @@ func applyPluginDraft(state *pluginState, body pluginSave, desc *plugin.Descript
 				state.Form.draftEnvs[key] = env
 			}
 			if body.Form.Clear[key] {
-				if state.Form.draftClear == nil {
-					state.Form.draftClear = map[string]bool{}
+				if state.Form.draftModes == nil {
+					state.Form.draftModes = map[string]string{}
 				}
-				state.Form.draftClear[key] = true
+				state.Form.draftModes[key] = "unset"
 			}
 			continue
 		}

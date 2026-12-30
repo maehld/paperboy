@@ -15,25 +15,22 @@ type secretEnvOption struct {
 }
 
 // secretFieldView is one secret input in the manifest and plugin forms. A
-// secret comes from an ENV reference, a literal value or is unset. A stored
-// literal has a Clear control.
+// secret comes from an Env reference, a plain literal value or is unset.
 type secretFieldView struct {
 	Key         string // control key after "secret.", e.g. api_key or ui_password
-	Mode        string // "unset", "env" or "password"
+	Mode        string // "unset", "env" or "plain"
 	Env         string // selected environment variable name, without ${}
 	StoredSet   bool   // a literal secret is stored
-	Clear       bool   // a draft asks to remove the stored key
 	Placeholder string
 	EnvOptions  []secretEnvOption
 }
 
 // secretDraft carries the controls of a failed form save, so the draft shows
-// the selected source and a pending clear again (ADR 0184).
+// the selected source again (ADR 0184).
 type secretDraft struct {
 	mode   string
 	env    string
 	hasEnv bool
-	clear  bool
 }
 
 // submittedSecret is the posted state of one secret field.
@@ -41,7 +38,6 @@ type submittedSecret struct {
 	kind  string
 	env   string
 	value string
-	clear bool
 }
 
 // secretEnvNames lists the environment variables a secret field can reference.
@@ -80,7 +76,7 @@ func newSecretFieldView(key, ref string, set bool, draft secretDraft) secretFiel
 		case refVar != "":
 			v.Mode = "env"
 		case set:
-			v.Mode = "password"
+			v.Mode = "plain"
 		default:
 			v.Mode = "unset"
 		}
@@ -90,13 +86,9 @@ func newSecretFieldView(key, ref string, set bool, draft secretDraft) secretFiel
 		env = draft.env
 	}
 	v.Env = env
-	v.Clear = draft.clear && v.Mode == "password"
-	switch {
-	case v.Clear:
-		v.Placeholder = "will be removed on save"
-	case set:
+	if set {
 		v.Placeholder = "stored — leave empty to keep"
-	default:
+	} else {
 		v.Placeholder = "enter a value"
 	}
 	names, present := secretEnvNames()
@@ -137,8 +129,6 @@ func submittedSecrets(r *http.Request) map[string]submittedSecret {
 			s.env = strings.TrimSpace(val)
 		case "value":
 			s.value = val
-		case "clear":
-			s.clear = val != ""
 		}
 		out[key] = s
 	}
@@ -156,13 +146,7 @@ func (s submittedSecret) apply(key string, fields map[string]any, clear map[stri
 		if s.env != "" {
 			fields[key] = "${" + s.env + "}"
 		}
-	case "password":
-		if s.clear {
-			if clear != nil {
-				clear[key] = true
-			}
-			return
-		}
+	case "plain":
 		if s.value != "" {
 			fields[key] = s.value
 		}

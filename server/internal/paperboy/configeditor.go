@@ -161,7 +161,6 @@ type manifestFormState struct {
 	// Draft controls survive a rejected form save only.
 	draftModes map[string]string
 	draftEnvs  map[string]string
-	draftClear map[string]bool
 }
 
 type downloadState struct {
@@ -326,7 +325,6 @@ type pluginFormState struct {
 	// Draft controls survive a rejected form save only.
 	draftModes map[string]string
 	draftEnvs  map[string]string
-	draftClear map[string]bool
 }
 
 type pluginUndeclaredField struct {

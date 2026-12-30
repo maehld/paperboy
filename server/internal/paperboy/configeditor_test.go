@@ -263,7 +263,7 @@ ui:
 func strPtr(s string) *string { return &s }
 
 // TestManifestSecretSourceAndClear checks the manifest token and password use
-// the ENV-or-password controls and can be cleared or switched to a reference.
+// the Unset-or-Env-or-Plain controls and can be cleared or switched to a reference.
 func TestManifestSecretSourceAndClear(t *testing.T) {
 	t.Setenv("PAPERBOY_TEST_PASSWORD", "pw-value")
 	t.Setenv("PAPERBOY_TEST_TOKEN", "token-value")
@@ -288,7 +288,6 @@ ui:
 		`name="secret.ui_password.env"`,
 		`value="PAPERBOY_TEST_PASSWORD" selected`,
 		`name="secret.download_token.value"`,
-		`name="secret.download_token.clear"`,
 		`stored — leave empty to keep`,
 	} {
 		if !strings.Contains(body, want) {
@@ -309,9 +308,7 @@ ui:
 		"firmware_update":            {"auto"},
 		"download_enabled":           {"1"},
 		"download_source":            {"https://example.com"},
-		"secret.ui_password.kind":    {"password"},
-		"secret.ui_password.value":   {""},
-		"secret.ui_password.clear":   {"1"},
+		"secret.ui_password.kind":    {"unset"},
 		"secret.download_token.kind": {"env"},
 		"secret.download_token.env":  {"PAPERBOY_TEST_TOKEN"},
 	}

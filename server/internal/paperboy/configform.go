@@ -227,7 +227,7 @@ func pluginFieldsView(desc *plugin.Description, st *pluginState) (fields []plugi
 			fv.Kind = "secret"
 			fv.SecretRef = form.SecretRefs[key]
 			fv.SecretSet = form.SecretSet[key]
-			draft := secretDraft{clear: form.draftClear[key]}
+			draft := secretDraft{}
 			if form.draftModes != nil {
 				draft.mode = form.draftModes[key]
 			}

@@ -1,6 +1,5 @@
-// Secret fields switch between an ENV reference and a literal password
-// (ADR 0267). An empty ENV selection unsets the key; Clear removes a stored
-// literal on save. Without JavaScript the server reads the same controls.
+// Secret fields switch between Unset, an Env reference and a plain literal
+// value (ADR 0284). Without JavaScript the server reads the same controls.
 (() => {
   'use strict';
 
@@ -8,30 +7,12 @@
     if (!root || root.dataset.secretWired === '1') return;
     root.dataset.secretWired = '1';
     const kind = root.querySelector('.secret-kind');
-    const value = root.querySelector('input[type=password]');
-    const clear = root.querySelector('.secret-clear input');
+    if (!kind) return;
     const syncMode = () => {
-      root.dataset.mode = kind ? kind.value : 'unset';
+      root.dataset.mode = kind.value;
     };
-    if (kind) {
-      kind.addEventListener('change', syncMode);
-      syncMode();
-    }
-    if (clear && value) {
-      const basePlaceholder = value.dataset.placeholder || value.placeholder;
-      const syncClear = () => {
-        value.disabled = clear.checked;
-        value.placeholder = clear.checked ? 'will be removed on save' : basePlaceholder;
-      };
-      clear.addEventListener('change', syncClear);
-      value.addEventListener('input', () => {
-        if (clear.checked && value.value !== '') {
-          clear.checked = false;
-          syncClear();
-        }
-      });
-      syncClear();
-    }
+    kind.addEventListener('change', syncMode);
+    syncMode();
   }
 
   function wireAll() {

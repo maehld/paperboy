@@ -122,22 +122,17 @@ input[type=checkbox], input[type=radio] { width: auto; padding: 0; }
 label.field { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .2rem .6rem; align-items: center; font-size: var(--pb-text-sm); margin-bottom: .35rem; }
 label.field > span:first-child { color: var(--pb-ink-muted); }
 label.field > .hint { grid-column: 2; }
-/* The ENV-or-password input of the config and manifest forms. */
+/* The Unset, Env or Plain input of the config and manifest forms. */
 .secret-field { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
 .secret-field[data-mode="env"] .secret-password,
 .secret-field[data-mode="unset"] .secret-password,
 .secret-field[data-mode="unset"] .secret-env,
-.secret-field[data-mode="password"] .secret-env { display: none; }
+.secret-field[data-mode="plain"] .secret-env { display: none; }
 .secret-source { flex: none; }
 .secret-env { flex: 1 1 12rem; min-width: 0; }
 .secret-env select { width: 100%; }
 .secret-password { display: flex; align-items: center; gap: .35rem; flex: 1 1 14rem; min-width: 0; }
 .secret-password > input { flex: 1 1 auto; min-width: 0; width: 100%; }
-.secret-clear { position: relative; display: inline-flex; align-items: center; flex: none; padding: .15rem .55rem; border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-md); background: var(--pb-surface); color: var(--pb-ink); font-size: var(--pb-text-sm); cursor: pointer; }
-.secret-clear:hover { background: var(--pb-surface-hover); }
-.secret-clear input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.secret-clear:has(input:checked) { border-color: var(--pb-error-border); background: var(--pb-error-bg); color: var(--pb-error); }
-.secret-clear:has(input:focus-visible) { outline: 2px solid var(--pb-accent); outline-offset: 2px; }
 
 /* A state line, a notice and an empty list look the same on every page. */
 .error { margin: .5rem 0; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: var(--pb-text-sm); word-break: break-word; }
