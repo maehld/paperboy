@@ -78,7 +78,8 @@ func (m *metricStore) noteOnce(key, message string, err error) {
 }
 
 // append writes one compact JSON line to the UTC day file of relDir. The
-// retention days delete old day files only when a new day file opens.
+// caller passes the at value of value in UTC. The retention days delete old
+// day files only when a new day file opens.
 func (m *metricStore) append(relDir string, retentionDays int, at time.Time, value any) error {
 	line, err := json.Marshal(value)
 	if err != nil {
@@ -190,7 +191,7 @@ func (m *metricStore) prune(dir string, now time.Time, retentionDays int) {
 	}
 }
 
-// readRange scans the UTC day files covering [from, to] and passes each valid
+// readRange scans the UTC day files covering [from, to) and passes each valid
 // line to fn. A missing directory reads as empty; a malformed or torn line is
 // skipped; an unreadable file logs once and reads as empty.
 func (m *metricStore) readRange(relDir string, from, to time.Time, fn func([]byte)) {
