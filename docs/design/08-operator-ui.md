@@ -34,9 +34,10 @@ This document describes the look. [`04-operator-ui.md`](04-operator-ui.md) descr
 | Ok | `--pb-ok`, `--pb-ok-bg` | A device or a save succeeded |
 | Warn | `--pb-warn`, `--pb-warn-bg` | A device is late or its battery is low |
 | Error | `--pb-error`, `--pb-error-bg` | A device or a file failed, or its battery is critical |
+| Chart series | `--pb-series-awake`, `--pb-series-sleep` | Awake and sleep bars of the wake timeline |
 | Text preview | `--pb-lcd-panel`, `--pb-lcd-pixel` | The LCD preview keeps its own palette ([ADR 0116](../adr/0116-a-pixel-font-for-text-previews.md)) |
 
-Colour means state and nothing else. A green border means ok, never decoration. `tokens.css` holds every value. A new page uses the roles, not a hex value.
+Colour means state or data series and nothing else. A green border means ok, never decoration. `tokens.css` holds every value. A new page uses the roles, not a hex value.
 
 ## Type
 
@@ -113,12 +114,13 @@ Colour means state and nothing else. A green border means ok, never decoration. 
 
 ### Wake timeline
 
-- One lane per display on a shared time axis. A filter row above the summary ticks the displays; *All* and *None* set the selection.
-- A wake is a vertical line. The plan timer is short and muted and carries no icon.
-- A button, motion, touch, expose deadline or power cycle is a taller ink line with an icon. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
-- Reason colours do not exist. The line and the icon carry the kind.
-- The local night is a recessed band. The longest sleep of a lane is a dashed bracket with its duration.
-- The sleep lengths use one accent ramp in five steps. The reason chips and the table repeat the icons.
+- One lane per display shares one time axis. A filter row ticks the displays; a change applies at once, and *All* and *None* set the selection.
+- The range row offers 5 minutes, 30 minutes, 1 hour, 6 hours and 24 hours. The default is the last hour. Earlier, later and *Now* move the window.
+- Drag on the chart zooms to a range; Shift-drag scrubs through time. The local night is a recessed band up to 24 hours.
+- Awake and sleep durations draw as bars: awake in `--pb-series-awake`, sleep in `--pb-series-sleep`. Unknown awake time is hatched.
+- A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
+- A lane draws a *no data before* band when the window starts earlier than its oldest event.
+- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column.
 - Below 64 rem the chart scrolls sideways instead of shrinking its type.
 
 ### Rail and title bar

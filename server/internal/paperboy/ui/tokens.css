@@ -39,6 +39,10 @@
   --pb-error-bg: light-dark(#fbedeb, #2b1817);
   --pb-error-border: light-dark(#c97066, #7a3a34);
 
+  /* Data series of charts, borrowed from the palette */
+  --pb-series-awake: var(--pb-warn);
+  --pb-series-sleep: var(--pb-accent);
+
   /* The text preview, which keeps its own palette (ADR 0116) */
   --pb-lcd-panel: #0d1c07;
   --pb-lcd-cell: #18310d;
