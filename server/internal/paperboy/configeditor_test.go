@@ -262,6 +262,76 @@ ui:
 
 func strPtr(s string) *string { return &s }
 
+// TestManifestSecretSourceAndClear checks the manifest token and password use
+// the ENV-or-password controls and can be cleared or switched to a reference.
+func TestManifestSecretSourceAndClear(t *testing.T) {
+	t.Setenv("PAPERBOY_TEST_PASSWORD", "pw-value")
+	t.Setenv("PAPERBOY_TEST_TOKEN", "token-value")
+	manifest := `format: 6
+language: de
+timezone: Europe/Berlin
+defaults:
+  refresh: 5m
+firmware:
+  update: auto
+download:
+  source: https://example.com
+  token: literal-token
+ui:
+  password: ${PAPERBOY_TEST_PASSWORD}
+`
+	s := configEditorServer(t, manifest, nil)
+	page := authRequest(t, s, "pw-value", http.MethodGet, "/ui/config", nil, nil)
+	body := page.Body.String()
+	for _, want := range []string{
+		`name="secret.ui_password.kind"`,
+		`name="secret.ui_password.env"`,
+		`value="PAPERBOY_TEST_PASSWORD" selected`,
+		`name="secret.download_token.value"`,
+		`name="secret.download_token.clear"`,
+		`stored — leave empty to keep`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the page lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "literal-token") {
+		t.Fatalf("the page shows the stored token:\n%s", body)
+	}
+	if strings.Contains(body, "pw-value") {
+		t.Fatalf("the page shows the stored password:\n%s", body)
+	}
+	values := url.Values{
+		"hash":                       {readHash(t, s)},
+		"language":                   {"de"},
+		"timezone":                   {"Europe/Berlin"},
+		"refresh":                    {"5m"},
+		"firmware_update":            {"auto"},
+		"download_enabled":           {"1"},
+		"download_source":            {"https://example.com"},
+		"secret.ui_password.kind":    {"password"},
+		"secret.ui_password.value":   {""},
+		"secret.ui_password.clear":   {"1"},
+		"secret.download_token.kind": {"env"},
+		"secret.download_token.env":  {"PAPERBOY_TEST_TOKEN"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/ui/config", strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth("paperboy", "pw-value")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("form save: %d %s", rec.Code, rec.Body)
+	}
+	written := mustReadFile(t, s.config().ManifestPath())
+	if strings.Contains(written, "password:") {
+		t.Fatalf("the cleared password stayed in the manifest:\n%s", written)
+	}
+	if !strings.Contains(written, "token: ${PAPERBOY_TEST_TOKEN}") {
+		t.Fatalf("the token reference was not written:\n%s", written)
+	}
+}
+
 // TestManifestEditorRemovesEmptyKeys checks that an empty form field removes
 // the key, so the runtime default applies, and that the section goes with its
 // last key.

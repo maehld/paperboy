@@ -55,6 +55,7 @@ type pluginFieldView struct {
 	Required    bool
 	SecretRef   string
 	SecretSet   bool
+	Secret      *secretFieldView
 	Options     []pluginFieldOption
 	Errors      []string
 }
@@ -226,14 +227,16 @@ func pluginFieldsView(desc *plugin.Description, st *pluginState) (fields []plugi
 			fv.Kind = "secret"
 			fv.SecretRef = form.SecretRefs[key]
 			fv.SecretSet = form.SecretSet[key]
-			switch {
-			case fv.SecretRef != "":
-				fv.Placeholder = fv.SecretRef
-			case fv.SecretSet:
-				fv.Placeholder = "stored — leave empty to keep"
-			default:
-				fv.Placeholder = "value or ${VAR}"
+			draft := secretDraft{clear: form.draftClear[key]}
+			if form.draftModes != nil {
+				draft.mode = form.draftModes[key]
 			}
+			if env, ok := form.draftEnvs[key]; ok {
+				draft.env = env
+				draft.hasEnv = true
+			}
+			sf := newSecretFieldView(key, fv.SecretRef, fv.SecretSet, draft)
+			fv.Secret = &sf
 		case len(arg.Enum) > 0 && arg.Type == "list":
 			fv.Kind = "checkboxes"
 			selected := stringSet(raw)
@@ -732,16 +735,22 @@ func removeConfigField(root *yaml.Node, key string) bool {
 	return changed
 }
 
-// applyConfigFields writes the declared fields into the config mapping. Secret
-// fields keep the stored value when the submitted value is empty. Undeclared
-// keys stay untouched.
-func applyConfigFields(root *yaml.Node, want map[string]any, args map[string]plugin.Arg) (plugin.ConfigErrors, bool) {
+// applyConfigFields writes the declared fields into the config mapping. A
+// secret keeps the stored value when the submitted value is empty; clear
+// removes it (ADR 0284). Undeclared keys stay untouched.
+func applyConfigFields(root *yaml.Node, want map[string]any, clear map[string]bool, args map[string]plugin.Arg) (plugin.ConfigErrors, bool) {
 	var errs plugin.ConfigErrors
 	changed := false
 	for _, key := range sortedArgKeys(args) {
 		arg := args[key]
 		raw, provided := want[key]
 		if arg.Secret && arg.Type == "string" {
+			if clear[key] {
+				if removeConfigField(root, key) {
+					changed = true
+				}
+				continue
+			}
 			if !provided || raw == nil {
 				continue
 			}

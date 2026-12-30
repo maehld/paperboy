@@ -3,6 +3,7 @@
 <html lang="en">
 <head>
 {{template "head" .}}
+<script src="/ui/secret.js" defer></script>
 <title>Manifest · Paperboy</title>
 <style>
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -101,7 +102,7 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
       <h3>Download</h3>
       <label class="field wide"><span>enabled</span><span><input type="checkbox" name="download_enabled" value="1"{{if .State.Form.Download}} checked{{end}}> check the releases</span></label>
       <label class="field wide"><span>source</span><input name="download_source" value="{{if .State.Form.Download}}{{.State.Form.Download.Source}}{{end}}" placeholder="the official repository" autocomplete="off" spellcheck="false"></label>
-      <label class="field wide"><span>token</span><input type="password" name="download_token" value="" placeholder="{{if .State.TokenRef}}{{.State.TokenRef}}{{else if .State.TokenSet}}stored — leave empty to keep{{else}}none{{end}}" autocomplete="new-password"></label>
+      <label class="field wide"><span>token</span>{{template "secret-field" .TokenSecret}}</label>
       <label class="field wide"><span>interval</span><input name="download_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.Interval}}{{end}}" placeholder="24h" autocomplete="off" spellcheck="false"></label>
       <label class="field wide"><span>plugin_interval</span><input name="plugin_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.PluginInterval}}{{end}}" placeholder="the interval" autocomplete="off" spellcheck="false"></label>
       <label class="field wide"><span>firmware_interval</span><input name="firmware_interval" value="{{if .State.Form.Download}}{{.State.Form.Download.FirmwareInterval}}{{end}}" placeholder="the interval" autocomplete="off" spellcheck="false"></label>
@@ -122,7 +123,7 @@ textarea.hosts { width: 100%; min-height: 4.5rem; font: .85rem/1.4 ui-monospace,
     </section>
     <section class="panel">
       <h3>Operator UI</h3>
-      <label class="field wide"><span>password</span><input type="password" name="ui_password" value="" placeholder="{{if .State.PasswordRef}}{{.State.PasswordRef}}{{else if .State.PasswordSet}}stored — leave empty to keep{{else}}open — no password{{end}}" autocomplete="new-password"></label>
+      <label class="field wide"><span>password</span>{{template "secret-field" .PasswordSecret}}</label>
       <label class="field wide"><span>hosts</span><textarea name="ui_hosts" class="hosts" placeholder="paperboy.local&#10;192.168.1.20">{{range .State.Form.UI.Hosts}}{{.}}
 {{end}}</textarea></label>
     </section>

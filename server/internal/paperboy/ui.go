@@ -120,7 +120,7 @@ func serveSVG(w http.ResponseWriter, data []byte) {
 // The page file is the root template, and layout.html adds the named templates
 // it calls: "head", "chrome" and "chrome-end".
 func pageTemplate(name, page string, funcs template.FuncMap) *template.Template {
-	return template.Must(template.New(name).Funcs(funcs).Parse(uiLayout + page))
+	return template.Must(template.New(name).Funcs(funcs).Parse(uiLayout + secretFieldTemplate + page))
 }
 
 // navItem is one entry of the rail. A head is a group label and links nowhere.
@@ -248,6 +248,12 @@ func uiCreate(collection, param string) http.HandlerFunc {
 //go:embed ui/layout.html
 var uiLayout string
 
+// secretFieldTemplate is the shared ENV-or-password input of the manifest and
+// plugin forms (ADR 0267).
+//
+//go:embed ui/secret-field.html
+var secretFieldTemplate string
+
 // uiThemeJS is the theme toggle of ADR 0152. It is a file instead of an inline
 // script, so the ten pages share one copy.
 //
@@ -329,6 +335,18 @@ func (s *Server) handleUIConfigValueJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(uiConfigValueJS)
+}
+
+// uiSecretJS switches a secret field between its ENV and password controls
+// (ADR 0267). The server reads the same controls without JavaScript.
+//
+//go:embed ui/secret.js
+var uiSecretJS []byte
+
+func (s *Server) handleUISecretJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(uiSecretJS)
 }
 
 // dashboardDevice is one card of the overview. It carries display-ready texts

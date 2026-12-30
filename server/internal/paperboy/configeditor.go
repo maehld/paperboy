@@ -118,8 +118,7 @@ func secretReference(raw string) (reference string, set bool) {
 
 // manifestForm is the editable part of the manifest. An empty string removes a
 // key, so the runtime default applies. A nil secret keeps the stored value; an
-// empty string still keeps it, because the form cannot tell "unchanged" from
-// "cleared". Clear a secret in the file.
+// empty string still keeps it. Clear names a secret to remove (ADR 0284).
 type manifestForm struct {
 	Language       string        `json:"language"`
 	Timezone       string        `json:"timezone"`
@@ -128,6 +127,10 @@ type manifestForm struct {
 	FirmwareUpdate string        `json:"firmware_update"`
 	Download       *downloadForm `json:"download"`
 	UI             uiForm        `json:"ui"`
+	// Clear names secret paths to remove, e.g. ui.password or download.token.
+	Clear       map[string]bool   `json:"clear,omitempty"`
+	SecretModes map[string]string `json:"-"`
+	SecretEnvs  map[string]string `json:"-"`
 }
 
 type downloadForm struct {
@@ -155,6 +158,10 @@ type manifestFormState struct {
 	FirmwareUpdate string         `json:"firmware_update"`
 	Download       *downloadState `json:"download,omitempty"`
 	UI             uiState        `json:"ui"`
+	// Draft controls survive a rejected form save only.
+	draftModes map[string]string
+	draftEnvs  map[string]string
+	draftClear map[string]bool
 }
 
 type downloadState struct {
@@ -216,6 +223,11 @@ type pluginForm struct {
 	Config     string         `json:"config,omitempty"`
 	Fields     map[string]any `json:"fields,omitempty"`
 	Structured bool           `json:"structured,omitempty"`
+	// Clear names secret keys to remove. SecretModes and SecretEnvs carry the
+	// HTML controls of the ENV-or-password input for a failed draft.
+	Clear       map[string]bool   `json:"clear,omitempty"`
+	SecretModes map[string]string `json:"-"`
+	SecretEnvs  map[string]string `json:"-"`
 }
 
 // manifestSaveForm turns a read state into the body of a form save: the
@@ -311,6 +323,10 @@ type pluginFormState struct {
 	SecretSet  map[string]bool         `json:"secret_set,omitempty"`
 	Undeclared []pluginUndeclaredField `json:"undeclared,omitempty"`
 	Structured bool                    `json:"structured,omitempty"`
+	// Draft controls survive a rejected form save only.
+	draftModes map[string]string
+	draftEnvs  map[string]string
+	draftClear map[string]bool
 }
 
 type pluginUndeclaredField struct {
@@ -642,7 +658,9 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 		if have.Download == nil || want.Download.Source != have.Download.Source {
 			changed = setScalar(d, "source", want.Download.Source) || changed
 		}
-		if want.Download.Token != nil {
+		if want.Clear["download.token"] {
+			changed = removeMappingKey(d, "token") || changed
+		} else if want.Download.Token != nil {
 			changed = setScalar(d, "token", *want.Download.Token) || changed
 		}
 		if have.Download == nil || want.Download.Interval != have.Download.Interval {
@@ -663,13 +681,18 @@ func applyManifestForm(root *yaml.Node, want *manifestForm, have *manifestFormSt
 	}
 	hosts := normalizeHosts(want.UI.Hosts)
 	ui := mappingValue(root, "ui")
-	if want.UI.Password != nil || len(hosts) > 0 || ui != nil {
+	if want.UI.Password != nil || want.Clear["ui.password"] || len(hosts) > 0 || ui != nil {
 		u := ensureMapping(root, "ui")
-		if want.UI.Password != nil {
+		if want.Clear["ui.password"] {
+			changed = removeMappingKey(u, "password") || changed
+		} else if want.UI.Password != nil {
 			changed = setScalar(u, "password", *want.UI.Password) || changed
 		}
 		if !sameStrings(mappingValue(u, "hosts"), hosts) {
 			changed = setSequence(u, "hosts", hosts) || changed
+		}
+		if len(u.Content) == 0 {
+			removeMappingKey(root, "ui")
 		}
 	}
 	return changed
@@ -893,7 +916,7 @@ func applyPluginForm(root *yaml.Node, want *pluginForm, have *pluginFormState, d
 	}
 	structured := want.Structured || want.Fields != nil
 	if desc != nil && len(desc.Config) > 0 && structured {
-		errs, fieldChanged := applyConfigFields(root, want.Fields, desc.Config)
+		errs, fieldChanged := applyConfigFields(root, want.Fields, want.Clear, desc.Config)
 		if len(errs) > 0 {
 			return errs, false, nil
 		}
