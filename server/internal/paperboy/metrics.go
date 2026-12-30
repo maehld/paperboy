@@ -251,7 +251,7 @@ func (m *metricStore) scanFile(path string, from, to time.Time, bounded bool, fn
 				}
 				if err := json.Unmarshal(line, &mark); err != nil || mark.At.IsZero() {
 					bad++
-				} else if !bounded || (!mark.At.Before(from) && !mark.At.After(to)) {
+				} else if !bounded || (!mark.At.Before(from) && mark.At.Before(to)) {
 					fn(line)
 				}
 			}
@@ -279,6 +279,7 @@ func (s *Server) appendWakeEvent(key string, event wakeEvent) {
 	if s.metrics == nil {
 		return
 	}
+	event.At = event.At.UTC()
 	if err := s.metrics.append(wakeRelDir(key), wakeStorageDays, event.At, event); err != nil {
 		slog.Error("failed to store wake event", "device", key, "error", err)
 	}
@@ -333,7 +334,8 @@ func (m *metricStore) seedWakeEvents(key string, events []wakeEvent) error {
 	}
 	byDay := map[string][]wakeEvent{}
 	for _, event := range events {
-		day := event.At.UTC().Format(metricDayLayout)
+		event.At = event.At.UTC()
+		day := event.At.Format(metricDayLayout)
 		byDay[day] = append(byDay[day], event)
 	}
 	days := make([]string, 0, len(byDay))
@@ -427,11 +429,72 @@ func (s *Server) migrateWakeEvents() {
 		s.mu.Unlock()
 		if err := writeStateFile(deviceStateFile(s.devicesDir, key), data); err != nil {
 			slog.Error("failed to save state after wake seed", "device", key, "error", err)
-			s.mu.Lock()
-			if st := s.state[key]; st != nil {
-				st.WakeEvents = events
-			}
-			s.mu.Unlock()
 		}
 	}
+}
+
+// oldestDay returns the UTC start of the oldest day file that has a valid
+// metric row. It feeds the no-data band of the wake timeline.
+func (m *metricStore) oldestDay(relDir string) (time.Time, bool) {
+	dir := filepath.Join(m.root, relDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			m.noteOnce("oldest:"+dir, "failed to read metric directory", err)
+		}
+		return time.Time{}, false
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), metricFileSuffix) {
+			continue
+		}
+		day := strings.TrimSuffix(entry.Name(), metricFileSuffix)
+		if _, err := time.Parse(metricDayLayout, day); err != nil {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		f, err := os.Open(path)
+		if err != nil {
+			m.noteOnce("open:"+path, "failed to open metric file", err)
+			continue
+		}
+		reader := bufio.NewReaderSize(f, 64*1024)
+		found := false
+		for {
+			line, readErr := reader.ReadBytes('\n')
+			if len(line) > 0 && line[len(line)-1] == '\n' {
+				line = line[:len(line)-1]
+				var mark struct {
+					At time.Time `json:"at"`
+				}
+				if len(line) > 0 && json.Unmarshal(line, &mark) == nil && !mark.At.IsZero() {
+					found = true
+					break
+				}
+			}
+			if readErr != nil {
+				if !errors.Is(readErr, io.EOF) {
+					m.noteOnce("read:"+path, "failed to read metric file", readErr)
+				}
+				break
+			}
+		}
+		f.Close()
+		if found {
+			at, err := time.Parse(metricDayLayout, day)
+			if err == nil {
+				return at.UTC(), true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+func (s *Server) oldestWakeDay(key string) time.Time {
+	if s.metrics == nil {
+		return time.Time{}
+	}
+	day, _ := s.metrics.oldestDay(wakeRelDir(key))
+	return day
 }

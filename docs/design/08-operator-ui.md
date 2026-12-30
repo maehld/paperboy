@@ -125,7 +125,7 @@ Colour means state or data series and nothing else. A green border means ok, nev
 - Drag on the chart zooms to a range; Shift-drag scrubs through time. The local night is a recessed band up to 24 hours.
 - Awake and sleep durations draw as bars: awake in `--pb-series-awake`, sleep in `--pb-series-sleep`. Unknown awake time is hatched.
 - A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
-- A lane draws a *no data before* band when the window starts earlier than its oldest event.
+- A lane draws a *no data before* band when the window starts earlier than its oldest stored day.
 - Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column.
 - Below 64 rem the chart scrolls sideways instead of shrinking its type.
 

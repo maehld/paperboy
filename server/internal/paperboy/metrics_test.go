@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -44,8 +45,10 @@ func TestMetricStoreAppendFormatAndPermissions(t *testing.T) {
 		t.Fatalf("row: %+v %v", row, err)
 	}
 	requireFileMode(t, path, 0o600)
-	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode: %v %v", fi, err)
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("dir mode: %v %v", fi, err)
+		}
 	}
 }
 
@@ -84,6 +87,15 @@ func TestMetricStoreReadRangeAndMissing(t *testing.T) {
 	})
 	if len(values) != 1 || values[0] != "two" {
 		t.Fatalf("range values: %v", values)
+	}
+	// The upper bound is exclusive: a range ending exactly at the row time
+	// returns nothing.
+	values = nil
+	store.readRange(rel, day2, day2, func(line []byte) {
+		values = append(values, string(line))
+	})
+	if len(values) != 0 {
+		t.Fatalf("half-open range returned %v", values)
 	}
 	var all []string
 	store.readAll(rel, func(line []byte) {
@@ -205,6 +217,38 @@ func TestMetricStoreReadWhileWriting(t *testing.T) {
 	})
 	if rows != count {
 		t.Fatalf("%d rows after writes, want %d", rows, count)
+	}
+}
+
+// TestWakeStoreWritesUTC checks that a local clock writes UTC at fields and
+// chooses the UTC day file (ADR 0288).
+func TestWakeStoreWritesUTC(t *testing.T) {
+	store := metricTestStore(t)
+	s := &Server{metrics: store}
+	loc := time.FixedZone("UTC+1", 3600)
+	at := time.Date(2027, time.January, 1, 0, 30, 0, 0, loc)
+	event := wakeEvent{At: at, Reason: "timer", Page: "eins", Kind: "page"}
+	s.appendWakeEvent("AABBCCDDEE01", event)
+	path := filepath.Join(store.root, wakeRelDir("AABBCCDDEE01"), "2026-12-31.jsonl")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"at":"2026-12-31T23:30:00Z"`) {
+		t.Fatalf("at is not UTC: %s", data)
+	}
+	// The seed normalizes its rows the same way.
+	seedStore := metricTestStore(t)
+	if err := seedStore.seedWakeEvents("AABBCCDDEE02", []wakeEvent{event}); err != nil {
+		t.Fatal(err)
+	}
+	seedPath := filepath.Join(seedStore.root, wakeRelDir("AABBCCDDEE02"), "2026-12-31.jsonl")
+	seeded, err := os.ReadFile(seedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(seeded), `"at":"2026-12-31T23:30:00Z"`) {
+		t.Fatalf("seed at is not UTC: %s", seeded)
 	}
 }
 

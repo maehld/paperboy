@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// The wake timeline shows the wake ring of every display over a selectable
+// The wake timeline shows the wake stream of every display over a selectable
 // range (issue #998, issue #1012). The server builds every coordinate and text,
 // so the template only places them.
 
@@ -37,7 +37,7 @@ const (
 	wakeUnknownHeight   = 8.0
 	wakeIconGap         = 15.0
 	wakeTimelineDefault = time.Hour
-	// wakeTimelineMax is the longest range the ring-based page offers. A
+	// wakeTimelineMax is the longest range the wake page offers as a preset. A
 	// custom window is capped at wakeCustomMax so a shared link stays bounded.
 	wakeTimelineMax = 24 * time.Hour
 	wakeCustomMax   = 31 * 24 * time.Hour
@@ -65,11 +65,12 @@ type wakeWindow struct {
 	Key        string
 }
 
-// wakeLaneData is one display with the whole ring and its derived phases.
+// wakeLaneData is one display with its stored stream and derived phases.
 type wakeLaneData struct {
 	device *Device
 	events []wakeEvent
 	phases []wakePhase
+	oldest time.Time // UTC start of the oldest stored day
 }
 
 // wakePhase is one wake from sleep with the resyncs inside its awake phase.
@@ -291,7 +292,7 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 		if !selected[d.ID] {
 			continue
 		}
-		item := wakeLaneData{device: d}
+		item := wakeLaneData{device: d, oldest: s.oldestWakeDay(d.stateKey())}
 		item.events = s.readWakeEvents(d.stateKey())
 		lanes = append(lanes, item)
 	}
@@ -425,7 +426,7 @@ func wakeFilters(cfg *Config, selected map[string]bool) []wakeFilter {
 	return filters
 }
 
-// wakePhases groups the ring into awake phases and derives the sleep before
+// wakePhases groups the stream into awake phases and derives the sleep before
 // each phase from the previous phase's awake time.
 func wakePhases(events []wakeEvent) []wakePhase {
 	var phases []wakePhase
@@ -609,8 +610,11 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 		}
 		row := wakeChartLane{Name: lane.device.ID, Meta: meta, Top: top, Base: base,
 			NameY: top + 16, MetaY: top + 30}
-		if len(lane.events) > 0 && lane.events[0].At.After(start) {
-			oldest := lane.events[0].At
+		oldest := lane.oldest
+		if oldest.IsZero() && len(lane.events) > 0 {
+			oldest = lane.events[0].At
+		}
+		if !oldest.IsZero() && oldest.After(start) {
 			to := oldest
 			if to.After(end) {
 				to = end
