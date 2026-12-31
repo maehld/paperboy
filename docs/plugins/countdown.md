@@ -7,8 +7,9 @@ own.
 
 ## Screenshots
 
-The example page `countdown` with two yearly dates, two fixed dates, tally
-marks, a progress ring and a progress bar:
+The example page `countdown` shows two yearly dates as tally marks and a ring.
+The lower row shows two fixed dates as seven-segment `digital` and `launch`
+digits, with a progress bar:
 
 ![The countdown page](../images/plugins/countdown/page-countdown.png)
 
@@ -39,7 +40,7 @@ plugins:
 | `date` | Required: the target as `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, or `MM-DD` for a date that repeats every year |
 | `label` | Text above the number, optional |
 | `since` | Reference date for the progress bar or ring: `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM` or `MM-DD` (the occurrence before `date`); without it the widget shows no bar and no ring |
-| `style` | `text` (default), `marks` for tally marks or `ring` for the passed share as a circle; `ring` needs `since` |
+| `style` | `text` (default), `marks` for tally marks, `ring` for the passed share as a circle, `digital` for seven-segment day or clock digits, or `launch` for a seven-segment console countdown with `T-`; `ring` needs `since` |
 
 ```yaml
 layout:
@@ -87,6 +88,28 @@ omitted, because the ring shows the same share. A ring needs a main area of at
 least 3.5 × `Body` wide and high (56 px at a body of 16 px). A smaller cell
 falls back to the number.
 
+With `style: digital` the middle holds seven-segment digits.
+It shows at least two day digits, such as `07` or `34`.
+A date-only target shows `00` on the target day.
+A target with a time counts `HH:MM` once less than 24 hours are left.
+After the target, the widget falls back to the passed text.
+
+With `style: launch` the digits look like a spaceship console.
+The `T-` or `T+` prefix uses the same segments as the digits.
+Both seven-segment styles draw with the embedded DSEG7 Classic Bold font
+(SIL Open Font License 1.1).
+A `T-` prefix precedes date-only day counts padded to four digits (`T-0034`).
+A date-only target shows `T-0000` on the target day.
+A target with a time counts `T-HH:MM` once less than 24 hours are left.
+After the target, the count continues with `T+`.
+It shows `T+HH:MM` for less than 24 hours.
+Full 24-hour days after that use four digits (`T+0001`).
+Date-only targets count calendar days after the target.
+Both styles use whole minutes as the smallest unit.
+The label, percentage, bar and target date stay around the digits.
+Digits need a main area at least 1.25 × `Body` high (20 px at a body of 16 px).
+A smaller cell falls back to the text value.
+
 ## Values
 
 A text page reads these values ([ADR 0111](../adr/0111-text-pages-from-plugin-values.md), [0120](../adr/0120-arguments-for-values.md)). They read the value arguments `date` (required) and, for `percent`, `since`. Without `date` the value fails, because a countdown has no target.
@@ -105,3 +128,6 @@ The `value` text follows the widget's wording, so a page that wants the number a
 The plugin asks Paperboy to keep its results until the next local midnight,
 when a day count changes. A target with a time of day that is less than a day
 away requests a new result after 30 seconds. Then the minutes stay current.
+A launch countdown keeps this 30-second refresh for 24 hours after its timed
+target. After that, it refreshes at the next full 24-hour day boundary.
+The digital and launch styles do not show seconds.

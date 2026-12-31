@@ -1,7 +1,8 @@
 // Command countdown is a Paperboy plugin (ADR 0049) that shows how many days
 // are left until a date and, when the widget names a reference date, a bar or
 // a ring for the part of the span that has passed. A target with a time of day
-// counts hours and minutes once less than a day is left.
+// counts hours and minutes once less than a day is left. A style draws the
+// value as tally marks, a ring, seven-segment digits or a launch countdown.
 //
 // Date, label and reference live in the widget's args, so one page may show
 // several countdowns:
@@ -33,9 +34,11 @@ type countdown struct{}
 var _ plugin.Handler = countdown{}
 
 const (
-	styleText  = "text"
-	styleMarks = "marks"
-	styleRing  = "ring"
+	styleText    = "text"
+	styleMarks   = "marks"
+	styleRing    = "ring"
+	styleDigital = "digital"
+	styleLaunch  = "launch"
 )
 
 var widgetArgs = map[string]plugin.Arg{
@@ -53,8 +56,8 @@ var widgetArgs = map[string]plugin.Arg{
 	},
 	"style": {
 		Type: "string", Default: styleText,
-		Description: "how the widget shows the countdown: text, marks as groups of five, or ring with the passed share; ring needs since",
-		Enum:        []any{styleText, styleMarks, styleRing},
+		Description: "how the widget shows the countdown: text, marks as groups of five, ring with the passed share, digital as seven-segment digits, or launch as seven-segment console digits with T- minus; ring needs since",
+		Enum:        []any{styleText, styleMarks, styleRing, styleDigital, styleLaunch},
 	},
 }
 
@@ -264,12 +267,13 @@ func (countdown) Values(req *plugin.Request) (map[string]plugin.Value, error) {
 	return out, nil
 }
 
-// MaxAge ends at the next local midnight, when the day count changes; a
-// countdown in its last day counts minutes and refreshes more often.
+// MaxAge ends at the next change of the shown value: the next local midnight,
+// the next 24-hour day boundary of a launch countdown, or 30 seconds while
+// minutes count down.
 func (countdown) MaxAge(req *plugin.Request) time.Duration {
 	loc := req.Location()
 	now := req.Now.In(loc)
-	d := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, loc).Sub(now)
+	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, loc).Sub(now)
 	var asks []plugin.WidgetRequest
 	for _, w := range req.Widgets {
 		if w.Widget == "countdown" {
@@ -279,16 +283,46 @@ func (countdown) MaxAge(req *plugin.Request) time.Duration {
 	if len(req.Values) > 0 {
 		asks = append(asks, plugin.WidgetRequest{Widget: "countdown", Args: req.ValueArgs})
 	}
+	d, found := time.Duration(0), false
 	for _, w := range asks {
 		a, err := parseArgs(req, w)
 		if err != nil {
 			continue
 		}
-		if a.evaluate().timed {
-			d = min(d, 30*time.Second)
+		st := a.evaluate()
+		next := midnight
+		switch {
+		case st.timed || a.launchCountsUp(st):
+			next = 30 * time.Second
+		case a.style == styleLaunch && st.passed && a.timed:
+			next = a.nextLaunchDayBoundary().Sub(now)
+		}
+		if next <= 0 {
+			continue
+		}
+		if !found || next < d {
+			d, found = next, true
 		}
 	}
+	if !found {
+		d = midnight
+	}
 	return max(d, time.Second)
+}
+
+// nextLaunchDayBoundary is when a launch countdown that counts full 24-hour
+// days after a timed target advances to the next day number.
+func (a *args) nextLaunchDayBoundary() time.Time {
+	elapsed := max(a.now.Sub(a.target), 0)
+	days := int(elapsed / (24 * time.Hour))
+	return a.target.Add(time.Duration(days+1) * 24 * time.Hour)
+}
+
+// launchCountsUp reports whether a launch style shows T+HH:MM after a timed
+// target. Those minutes stay current, so the widget refreshes like a timed
+// countdown.
+func (a *args) launchCountsUp(st state) bool {
+	return a.style == styleLaunch && st.passed && a.timed && a.now.Sub(a.target) < 24*time.Hour
 }
 
 func (countdown) Render(req *plugin.Request, w plugin.WidgetRequest, img *image.Paletted) error {

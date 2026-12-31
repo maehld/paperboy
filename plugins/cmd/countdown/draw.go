@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"time"
 
 	"github.com/maehld/paperboy/sdk/design"
 	"github.com/maehld/paperboy/sdk/plugin"
@@ -208,8 +209,56 @@ func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Reque
 		if marks := a.tallyMarks(st); marks > 0 && drawTally(img, r, marks, rule, s) {
 			return
 		}
+	case styleDigital, styleLaunch:
+		if text, ok := a.sevenSeg(st); ok && drawSevenSeg(img, r, text, s) {
+			return
+		}
 	}
 	drawValue(img, r, value, s, rule, gap, st.passed)
+}
+
+// sevenSeg returns the seven-segment text of a style. The digital style shows
+// at least two day digits and falls back to the passed text after the target.
+// The launch style pads days to four digits and keeps counting after the
+// target with T+.
+func (a *args) sevenSeg(st state) (string, bool) {
+	switch a.style {
+	case styleDigital:
+		switch {
+		case st.passed:
+			return "", false
+		case st.today:
+			return "00", true
+		case st.timed:
+			return minuteClock(max(st.remain, time.Minute)), true
+		}
+		return fmt.Sprintf("%02d", max(st.days, 0)), true
+	case styleLaunch:
+		if st.passed {
+			elapsed := a.now.Sub(a.target)
+			if a.timed {
+				if elapsed < 24*time.Hour {
+					return "T+" + minuteClock(elapsed), true
+				}
+				return fmt.Sprintf("T+%04d", max(int(elapsed/(24*time.Hour)), 1)), true
+			}
+			return fmt.Sprintf("T+%04d", max(daysBetween(a.target, a.now), 1)), true
+		}
+		switch {
+		case st.today:
+			return "T-0000", true
+		case st.timed:
+			return "T-" + minuteClock(max(st.remain, time.Minute)), true
+		}
+		return fmt.Sprintf("T-%04d", max(st.days, 0)), true
+	}
+	return "", false
+}
+
+// minuteClock formats a duration as HH:MM of whole minutes.
+func minuteClock(d time.Duration) string {
+	total := max(int(d/time.Minute), 0)
+	return fmt.Sprintf("%02d:%02d", total/60, total%60)
 }
 
 // drawValue centers the main text in r and puts a tick in front of it after the
