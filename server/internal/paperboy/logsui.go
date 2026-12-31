@@ -44,6 +44,7 @@ type logTableRow struct {
 
 type logField struct {
 	Key, Value string
+	Title      string
 }
 
 type logDeviceOption struct {
@@ -120,6 +121,8 @@ func parseSlogLine(line string, loc *time.Location) logTableRow {
 			row.Level = field.Value
 		case "msg":
 			row.Message = field.Value
+		case "source":
+			row.Fields = append(row.Fields, logField{Key: field.Key, Value: shortLogSource(field.Value), Title: field.Value})
 		default:
 			row.Fields = append(row.Fields, field)
 		}
@@ -142,6 +145,14 @@ func formatLogTime(value string, loc *time.Location) string {
 		return value
 	}
 	return t.In(loc).Format("2006-01-02 15:04:05")
+}
+
+// shortLogSource keeps the file and line of a slog source for the table.
+func shortLogSource(value string) string {
+	if i := strings.LastIndexByte(value, '/'); i >= 0 && i+1 < len(value) {
+		return value[i+1:]
+	}
+	return value
 }
 
 // parseLogFields reads ordered key=value pairs of slog's TextHandler. Quoted

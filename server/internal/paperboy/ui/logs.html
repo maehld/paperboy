@@ -24,8 +24,21 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
 .log-fields { display: flex; flex-wrap: wrap; gap: .1rem .55rem; }
 .log-field { white-space: nowrap; font-family: var(--pb-font-mono); }
 .log-field b { color: var(--pb-ink-muted); font-weight: 600; }
-.device-pick { display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; font-size: .85rem; }
-.device-pick select, .device-pick button { font: inherit; padding: .18rem .4rem; }
+.log-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0 0 .7rem; }
+.log-filter .label { margin-right: .2rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); }
+.log-filter .opt { display: inline-flex; align-items: center; gap: .3rem; padding: .18rem .45rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); color: var(--pb-ink); font-size: .8rem; cursor: pointer; }
+.log-filter .opt:hover { background: var(--pb-surface-hover); }
+.log-filter input[type=radio] { margin: 0; accent-color: var(--pb-accent); }
+.log-fields .log-field { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 48rem) {
+  .scroll { max-height: none; overflow: visible; border: 0; }
+  table.log-table, table.log-table thead, table.log-table tbody, table.log-table tr, table.log-table td { display: block; width: 100%; }
+  table.log-table thead { display: none; }
+  table.log-table tr { margin: 0 0 .6rem; padding: .45rem .55rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); }
+  table.log-table td { padding: .12rem 0; border: 0; }
+  table.log-table td::before { content: attr(data-label); display: block; font-size: .62rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); }
+  table.log-table .message { min-width: 0; }
+}
 </style>
 </head>
 <body>
@@ -39,10 +52,10 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
       <thead><tr><th>Time</th><th>Level</th><th>Message</th><th>Fields</th></tr></thead>
       <tbody>
       {{range .Lines}}<tr class="{{.Level}}">
-        <td class="time">{{.Time}}</td>
-        <td class="level">{{.Level}}</td>
-        <td class="message">{{.Message}}</td>
-        <td><div class="log-fields">{{range .Fields}}<span class="log-field"><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></td>
+        <td class="time" data-label="Time">{{.Time}}</td>
+        <td class="level" data-label="Level">{{.Level}}</td>
+        <td class="message" data-label="Message">{{.Message}}</td>
+        <td data-label="Fields"><div class="log-fields">{{range .Fields}}<span class="log-field"{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></td>
       </tr>{{end}}
       </tbody>
     </table>
@@ -55,12 +68,9 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
 <section class="card">
   <h2>Device logs <span class="muted">{{if .Device}}state/logs/devices/{{.Device}}{{else}}state/logs/devices{{end}}</span></h2>
   {{if .Devices}}
-  <form class="device-pick" method="get" action="/ui/system/logs">
-    <label for="log-device">Display</label>
-    <select id="log-device" name="device">
-      {{range .Devices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
-    </select>
-    <button type="submit">Show</button>
+  <form class="log-filter" method="get" action="/ui/system/logs">
+    <span class="label">Displays</span>
+    {{range .Devices}}<label class="opt"><input type="radio" name="device" value="{{.ID}}"{{if .Selected}} checked{{end}}> {{.ID}}</label>{{end}}
   </form>
   {{if .DeviceLog}}
   <div class="scroll">
@@ -68,10 +78,10 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
       <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead>
       <tbody>
       {{range .DeviceLog}}<tr class="{{.Level}}">
-        <td class="time">{{.When}}</td>
-        <td class="level">{{.Level}}</td>
-        <td class="source">{{.Source}}</td>
-        <td class="message">{{.Message}}</td>
+        <td class="time" data-label="Time">{{.When}}</td>
+        <td class="level" data-label="Level">{{.Level}}</td>
+        <td class="source" data-label="Source">{{.Source}}</td>
+        <td class="message" data-label="Message">{{.Message}}</td>
       </tr>{{end}}
       </tbody>
     </table>
@@ -83,5 +93,12 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
   <p class="empty">No devices configured.</p>
   {{end}}
 </section>
+<script>
+(() => {
+  for (const box of document.querySelectorAll(".log-filter input[type=radio]")) {
+    box.addEventListener("change", () => box.form.submit());
+  }
+})();
+</script>
 {{template "chrome-end"}}</body>
 </html>

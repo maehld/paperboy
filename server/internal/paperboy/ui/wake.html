@@ -102,10 +102,6 @@
 </head>
 <body>
 {{template "chrome" .}}
-<nav class="stats-views" aria-label="Device stats view">
-  <a class="active" href="{{.WakeURL}}" aria-current="page">Wake</a>
-  <a href="{{.BatteryURL}}">Battery</a>
-</nav>
 {{/* The reason icons of the wake timeline. The plan timer stays a plain line,
      so the sprite holds only the reasons that carry an icon. */}}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -140,6 +136,10 @@
   {{range .Facts}}<div class="wake-kpi"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>{{end}}
 </div>
 
+<nav class="stats-views" aria-label="Device stats view">
+  <a class="active" href="{{.WakeURL}}" aria-current="page">Wake</a>
+  <a href="{{.BatteryURL}}">Battery</a>
+</nav>
 <section class="panel wake-timeline">
   <div class="panel-head"><h3>{{.RangeTitle}}</h3><span class="wake-range">{{.Start}} → {{.End}}</span></div>
   <div class="wake-legend">
@@ -147,9 +147,9 @@
     <span class="key"><i class="sw sleep"></i>sleep</span>
     <span class="key"><i class="sw unknown"></i>awake unknown</span>
     <span class="key"><span class="tick"></span>timer</span>
-    <span class="key"><i class="sw sleep"></i>ceiling</span>
-    <span class="key"><i class="sw src-floor"></i>floor</span>
-    <span class="key"><i class="sw src-other"></i>other</span>
+    <span class="key"><i class="sw sleep"></i>plan interval</span>
+    <span class="key"><i class="sw src-floor"></i>minimum</span>
+    <span class="key"><i class="sw src-other"></i>shortened</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-button"/></svg>button</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-motion"/></svg>motion</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-touch"/></svg>touch</span>
@@ -201,6 +201,10 @@
   {{end}}
 </section>
 {{else}}
+<nav class="stats-views" aria-label="Device stats view">
+  <a class="active" href="{{.WakeURL}}" aria-current="page">Wake</a>
+  <a href="{{.BatteryURL}}">Battery</a>
+</nav>
 <section class="panel">
   <p class="empty">{{.EmptyNote}}</p>
 </section>

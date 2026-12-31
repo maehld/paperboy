@@ -65,10 +65,6 @@
 </head>
 <body>
 {{template "chrome" .}}
-<nav class="stats-views" aria-label="Device stats view">
-  <a href="{{.WakeURL}}">Wake</a>
-  <a class="active" href="{{.BatteryURL}}" aria-current="page">Battery</a>
-</nav>
 {{if .Filters}}
 <form class="wake-filter" method="get" action="/ui/system/stats/devices">
   <input type="hidden" name="view" value="battery">
@@ -93,6 +89,10 @@
   {{range .Facts}}<div class="wake-kpi"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>{{end}}
 </div>
 
+<nav class="stats-views" aria-label="Device stats view">
+  <a href="{{.WakeURL}}">Wake</a>
+  <a class="active" href="{{.BatteryURL}}" aria-current="page">Battery</a>
+</nav>
 <section class="panel wake-timeline">
   <div class="panel-head"><h3>{{.RangeTitle}}</h3><span class="wake-range">{{.Start}} → {{.End}}</span></div>
   <div class="wake-legend">
@@ -139,6 +139,10 @@
   {{end}}
 </section>
 {{else}}
+<nav class="stats-views" aria-label="Device stats view">
+  <a href="{{.WakeURL}}">Wake</a>
+  <a class="active" href="{{.BatteryURL}}" aria-current="page">Battery</a>
+</nav>
 <section class="panel">
   <p class="empty">{{.EmptyNote}}</p>
 </section>

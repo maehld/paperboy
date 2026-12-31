@@ -106,7 +106,7 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	}
 	floorTimer := false
 	for _, title := range sleepTitles {
-		if strings.Contains(title, "timer 1 min · floor") {
+		if strings.Contains(title, "timer 1 min · minimum") {
 			floorTimer = true
 		}
 	}
@@ -147,7 +147,7 @@ func TestWakeViewDrawsDurationBars(t *testing.T) {
 	if !strings.Contains(titles["awake"], "awake 1 min") {
 		t.Fatalf("awake title %q", titles["awake"])
 	}
-	if !strings.Contains(titles["sleep"], "sleep 9 min") || !strings.Contains(titles["sleep"], "timer 10 min · floor") {
+	if !strings.Contains(titles["sleep"], "sleep 9 min") || !strings.Contains(titles["sleep"], "timer 10 min · minimum") {
 		t.Fatalf("sleep title %q", titles["sleep"])
 	}
 	if !strings.Contains(titles["unknown"], "awake unknown") {
@@ -281,7 +281,7 @@ func TestWakeTimerText(t *testing.T) {
 		t.Fatalf("value only timer text = %q", got)
 	}
 	for source, want := range map[string]string{
-		timerSourceFloor: "floor", timerSourceCeiling: "ceiling",
+		timerSourceFloor: "minimum", timerSourceCeiling: "plan interval",
 		timerSourceEdge: "plan edge", timerSourceHint: "plugin hint", timerSourceNotice: "notice",
 	} {
 		if got := wakeTimerSourceText(source); got != want {

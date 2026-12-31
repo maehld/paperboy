@@ -898,8 +898,8 @@ func wakeRecentRows(lanes []wakeLaneData, win wakeWindow, loc *time.Location) ([
 	return rows, ""
 }
 
-// wakeTimerSourceClass groups the timer source for the chart styling:
-// ceiling, floor and everything else (plan edge, plugin hint, notice).
+// wakeTimerSourceClass groups the timer source for the chart styling: the
+// plan interval, the minimum and everything shorter (plan edge, hint, notice).
 func wakeTimerSourceClass(source string) string {
 	switch source {
 	case timerSourceCeiling:
@@ -960,9 +960,9 @@ func wakeTimerText(e wakeEvent) string {
 func wakeTimerSourceText(source string) string {
 	switch source {
 	case timerSourceFloor:
-		return "floor"
+		return "minimum"
 	case timerSourceCeiling:
-		return "ceiling"
+		return "plan interval"
 	case timerSourceEdge:
 		return "plan edge"
 	case timerSourceHint:

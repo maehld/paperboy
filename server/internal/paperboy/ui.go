@@ -165,11 +165,6 @@ func navFor(section string) []navItem {
 		{Key: "Plugin config", Label: "Plugins", URL: "/ui/config/plugins", Icon: "plugins"},
 		{Key: "Devices", Label: "Devices", URL: "/ui/devices", Icon: "devices"},
 		{Key: "Display types", Label: "Display types", URL: "/ui/display-types", Icon: "display-types"},
-		{Key: "System", Label: "System", Head: true},
-		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
-		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
-		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
-		{Key: "Logs", Label: "Logs", URL: "/ui/system/logs", Icon: "logs"},
 		// Stats is a group of four pages since issue #1002. The keys carry the
 		// group name, so Plugins and Devices do not mark the Configuration
 		// entries of the same name (ADR 0152).
@@ -178,6 +173,11 @@ func navFor(section string) []navItem {
 		{Key: "Stats cache", Label: "Cache", URL: "/ui/system/stats/cache", Icon: "cache"},
 		{Key: "Stats plugins", Label: "Plugins", URL: "/ui/system/stats/plugins", Icon: "runtime"},
 		{Key: "Stats devices", Label: "Devices", URL: "/ui/system/stats/devices", Icon: "wake"},
+		{Key: "System", Label: "System", Head: true},
+		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
+		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
+		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
+		{Key: "Logs", Label: "Logs", URL: "/ui/system/logs", Icon: "logs"},
 		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
 	}
 	for i := range items {
