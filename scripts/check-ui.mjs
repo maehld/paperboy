@@ -581,6 +581,9 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const buttons = Array.from(window.document.querySelectorAll("#board .cell.image .insert"));
     check(buttons.length === 4 && ["left", "right", "top", "bottom"].every((zone) => buttons.some((b) => b.dataset.zone === zone)),
       "a pending palette widget does not offer four edge insert buttons: " + buttons.map((b) => b.dataset.zone).join(","));
+    const replace = window.document.querySelector('#board .cell.image .replace[data-zone="center"]');
+    check(!!replace && replace.getAttribute("aria-label") === "Replace widget" && replace.title === "Replace widget" && replace.textContent === "Replace",
+      "the cell has no center Replace button");
     const left = window.document.querySelector('#board .cell.image .insert[data-zone="left"]');
     check(!!left && left.getAttribute("aria-label") === "Insert left" && left.title === "Insert left" && left.textContent === "+",
       "the left insert button lacks its label");
@@ -591,7 +594,8 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     let names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
     check(names.join(",") === "demo/chart,demo/clock", "the left insert button did not insert before the cell: " + names.join(","));
     check(!!window.document.querySelector("#board .divider.vertical"), "the left insert button did not make a row split");
-    check(!window.document.querySelector("#board .insert"), "the insert buttons stay after inserting");
+    check(!window.document.querySelector("#board .insert") && !window.document.querySelector("#board .replace"),
+      "the placing buttons stay after inserting");
     check(!entry(window, "chart").classList.contains("active"), "the palette keeps the widget armed after inserting");
     entry(window, "chart").click();
     const clockCell = Array.from(window.document.querySelectorAll("#board .cell.image"))
@@ -604,16 +608,27 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     mockBoard(window);
     names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
     check(names.join(",") === "demo/chart,demo/chart,demo/clock", "the top insert button did not insert above the cell: " + names.join(","));
+    entry(window, "clock").click();
+    const firstCell = window.document.querySelector("#board .cell.image");
+    const center = firstCell && firstCell.querySelector('.replace[data-zone="center"]');
+    check(!!center, "the nested cell has no center Replace button");
+    center.dispatchEvent(pointer(window, "pointerdown", 50, 50));
+    window.dispatchEvent(pointer(window, "pointerup", 50, 50));
+    center.click();
+    mockBoard(window);
+    names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/clock,demo/chart,demo/clock", "the Replace button did not replace the cell widget: " + names.join(","));
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
     const saved = getSave();
     const layout = saved && saved.template.layout;
     check(layout && layout.split === "row" && layout.children.length === 2 &&
+      layout.children[0].widget === "demo/clock" &&
       layout.children[1].split === "column" &&
       layout.children[1].children[0].widget === "demo/chart" &&
       layout.children[1].children[1].widget === "demo/clock",
-      "the insert buttons did not build the nested split tree: " + JSON.stringify(layout));
+      "the placing buttons did not build the nested split tree: " + JSON.stringify(layout));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

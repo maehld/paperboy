@@ -107,6 +107,12 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .cell.image .insert.right { right: 3px; top: 50%; transform: translateY(-50%); }
 .cell.image .insert.top { top: 3px; left: 50%; transform: translateX(-50%); }
 .cell.image .insert.bottom { bottom: 3px; left: 50%; transform: translateX(-50%); }
+.cell.image .replace { position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 24px; padding: 0 .4rem; border: 1px solid var(--pb-accent); border-radius: var(--pb-radius-sm);
+  background: var(--pb-surface); color: var(--pb-accent); font: 600 .68rem/1 var(--pb-font-body);
+  box-shadow: var(--pb-shadow-float); cursor: copy; touch-action: none; }
+.cell.image .replace:hover, .cell.image .replace:focus-visible { background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
 .cell.image.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }

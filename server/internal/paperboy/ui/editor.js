@@ -2397,19 +2397,20 @@
       pos.textContent = leaf.rect.w + '×' + leaf.rect.h + ' px';
       cell.append(name, pos);
       // While a palette widget waits for a cell, each edge carries a square
-      // insert button, so touch inserts without the drag (issue #1032).
+      // insert button and the center a Replace button (issue #1032).
       if (placing) {
-        for (const [zone, label] of [
-          ['left', 'Insert left'],
-          ['right', 'Insert right'],
-          ['top', 'Insert above'],
-          ['bottom', 'Insert below'],
+        for (const [zone, label, text] of [
+          ['left', 'Insert left', '+'],
+          ['right', 'Insert right', '+'],
+          ['top', 'Insert above', '+'],
+          ['bottom', 'Insert below', '+'],
+          ['center', 'Replace widget', 'Replace'],
         ]) {
           const b = document.createElement('button');
           b.type = 'button';
-          b.className = 'insert ' + zone;
+          b.className = (zone === 'center' ? 'replace' : 'insert ' + zone);
           b.dataset.zone = zone;
-          b.textContent = '+';
+          b.textContent = text;
           b.title = label;
           b.setAttribute('aria-label', label);
           b.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2471,7 +2472,7 @@
     if (statusBarPixels() > 0) {
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
-    if (placing) note += ' · tap + on an edge to insert';
+    if (placing) note += ' · tap + on an edge to insert or Replace to overwrite';
     if (cellsHidden()) note += ' · overlay hidden';
     updateSplitSelection();
     el('board-note').textContent = note;
