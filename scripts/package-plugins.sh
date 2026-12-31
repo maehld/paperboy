@@ -22,7 +22,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "$stage/plugins" "$out"
-for app in armory calendar weather fuel flight evcc pokedex xkcd magic departures myskoda vicare countdown rss dexcom github prusalink unifi timetable; do
+for app in armory calendar weather fuel flight evcc pokedex xkcd magic departures myskoda vicare countdown rss dexcom github prusalink unifi timetable qr; do
   version=$(tr -d '[:space:]' < "$root/plugins/cmd/$app/VERSION")
   if [ -z "$version" ]; then
     echo "no version in plugins/cmd/$app/VERSION" >&2
@@ -36,6 +36,7 @@ cp "$root/plugins/cmd/weather/icons/OFL.txt" "$stage/plugins/weather-icons-OFL.t
 cp "$root/plugins/cmd/flight/icons/NOTICE.txt" "$stage/plugins/flight-icons-ADS-B-Radar.txt"
 cp "$root/sdk/shopicons/icons/LICENSE" "$stage/plugins/shopicons-Apache-2.0.txt"
 cp "$root/sdk/render/notoemoji-OFL.txt" "$stage/plugins/notoemoji-OFL.txt"
+cp "$root/plugins/cmd/qr/LICENSE-rsc-io-qr.txt" "$stage/plugins/qr-rsc-io-qr-license.txt"
 
 out=$(cd "$out" && pwd)
 rm -f "$out/$name.zip"

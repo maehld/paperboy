@@ -159,6 +159,7 @@ Every plugin has its own version in `plugins/cmd/<plugin>/VERSION`, embedded in 
 | [`unifi`](../plugins/unifi.md) | UniFi controller integration API and the private `stat/health` | `status`, values `state`, `clients`, `devices`, `offline`, `worst`, `latency` |
 | [`xkcd`](../plugins/xkcd.md) | xkcd | `comic` |
 | [`countdown`](../plugins/countdown.md) | none, every date is an argument | `countdown` |
+| [`qr`](../plugins/qr.md) | none, every payload is a widget argument | `text`, `url`, `wifi`, `contact` |
 | [`timetable`](../plugins/timetable.md) | none, the subjects are in the plugin config | `week`, values `today`, `tomorrow` |
 | [`pokedex`](../plugins/pokedex.md) | PokéAPI | `card` |
 | [`magic`](../plugins/magic.md) | Scryfall | `card` (the printed scan), `panel` (drawn) |

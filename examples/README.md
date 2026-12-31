@@ -2,7 +2,7 @@
 
 The pages under `pages/` are split layouts of widgets from the shipped plugins
 ([ADR 0049](../docs/adr/0049-plugin-widgets.md), [ADR 0261](../docs/adr/0261-a-split-layout-for-image-pages.md)): `weather`, `calendar`, `evcc`, `departures`, `pokedex`, `xkcd`,
-`myskoda`, `vicare`, `countdown`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `flight`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
+`myskoda`, `vicare`, `countdown`, `qr`, `rss`, `github`, `dexcom`, `prusalink`, `unifi`, `flight`, `armory`, `timetable` and the built-in `paperboy` plugin. Copy the
 files you need into the `config/pages/` directory of your instance and adapt the
 cells, weights and the arguments. A text page's value cells read the same
 `args` as the widget, so a page picks its stop, loadpoint, calendar window or
@@ -86,6 +86,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `countdown.yaml` - countdowns to Christmas and New Year as tally marks and a
   ring, plus two fixed dates, the last with a time and a bar;
   `countdown-text.yaml` shows the countdown values with their dates on 20×4.
+- `qr.yaml` - four QR codes: a guest Wi-Fi network, a URL, a contact and a
+  short text, each with a caption.
 - `geburtstage.yaml` - the next birthdays with the age next to a short agenda
   limited to the private calendar; `geburtstage-text.yaml` scrolls through
   the birthday lines of the next 30 days on 20×4.

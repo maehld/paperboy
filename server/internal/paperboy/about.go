@@ -67,6 +67,7 @@ var pluginSources = map[string]aboutPlugin{
 	"paperboy":   {Source: "none, it runs in Paperboy"},
 	"pokedex":    {Source: "PokéAPI", URL: "https://pokeapi.co"},
 	"prusalink":  {Source: "the operator's Prusa printer"},
+	"qr":         {Source: "none, every payload is a widget argument"},
 	"rss":        {Source: "the feeds the operator names"},
 	"timetable":  {Source: "none, the subjects are in the plugin config"},
 	"unifi":      {Source: "the operator's UniFi controller"},
@@ -77,8 +78,8 @@ var pluginSources = map[string]aboutPlugin{
 
 // aboutCodeList is the third-party code the software carries: the two files of
 // the UI, the fonts of the weather plugin and the renderer, the icons of the
-// evcc and flight plugins and the two Go modules (ADR 0013, 0024, 0179, 0213,
-// 0223, 0263).
+// evcc and flight plugins and the three Go modules (ADR 0013, 0024, 0179,
+// 0213, 0223, 0263, 0290).
 var aboutCodeList = []aboutCode{
 	{Name: "htmx", License: "0BSD", URL: "https://htmx.org", Note: "in the operator UI"},
 	{Name: "DotGothic16", License: "SIL Open Font License 1.1", URL: "https://fonts.google.com/specimen/DotGothic16", Note: "the pixel font of the text previews"},
@@ -88,6 +89,7 @@ var aboutCodeList = []aboutCode{
 	{Name: "ADS-B Radar aircraft icons", License: "Free use with backlink", URL: "https://www.adsb-radar.com/help/icons.html", Note: "the aircraft family icons of the flight plugin"},
 	{Name: "golang.org/x/image", License: "BSD-3-Clause", URL: "https://pkg.go.dev/golang.org/x/image"},
 	{Name: "go.yaml.in/yaml/v3", License: "Apache-2.0 and MIT", URL: "https://pkg.go.dev/go.yaml.in/yaml/v3"},
+	{Name: "rsc.io/qr", License: "BSD-3-Clause", URL: "https://pkg.go.dev/rsc.io/qr"},
 }
 
 // handleAbout shows the About page.
