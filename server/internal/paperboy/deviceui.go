@@ -43,9 +43,7 @@ type deviceEditorView struct {
 	Error      string
 	Device     *dashboardDevice // the device card with its details and actions (ADR 0189)
 	Queue      *queuePicker     // the page picker of the card (ADR 0214)
-	History    *deviceHistory   // the battery curve and the wake activity (issue #558)
 	Data       template.JS
-	Log        []deviceLogRow // the device's recent log, newest first (ADR 0171)
 }
 
 // queuePicker is the page picker of the device editor (ADR 0214). It offers
@@ -65,13 +63,6 @@ type queuePicker struct {
 type queuePageOption struct {
 	Name    string
 	Preview string
-}
-
-// deviceLogRow is one line of the device editor's recent log.
-type deviceLogRow struct {
-	When    string
-	Level   string
-	Message string
 }
 
 // deviceEditorState is what the script needs beyond the device file: the display
@@ -138,13 +129,11 @@ func (s *Server) handleDeviceEditor(w http.ResponseWriter, r *http.Request) {
 	}
 	if !missing {
 		st.Rename = &renameAction{URL: "/api/devices/" + url.PathEscape(id) + "/rename"}
-		v.Log = s.deviceLogRows(cfg, id)
 		v.Queue = s.queuePickerOf(r.Context(), cfg, id)
 		v.Device = s.deviceCardOf(cfg, id, q)
 		if v.Device != nil {
 			v.Device.CanQueue = v.Queue != nil
 		}
-		v.History = s.deviceHistoryOf(cfg, id, s.now())
 	}
 	plans, err := planFiles(cfg.Plans, cfg.Timezone)
 	if err != nil {
@@ -264,11 +253,15 @@ func (s *Server) queuePickerOf(ctx context.Context, cfg *Config, id string) *que
 	return p
 }
 
+// deviceLogRow is one line of the device's recent log, newest first.
+type deviceLogRow struct {
+	When    string
+	Level   string
+	Message string
+}
+
 // deviceLogRows renders the newest stored log lines of one device, newest
-// first, for the device editor. It reads state/logs/devices/<MAC>/ without the
-// state lock; a missing or broken file reads as empty (ADR 0288). The device
-// clock supplies the time; a line the device reported before its first sync
-// falls back to the moment Paperboy received it.
+// first. It reads state/logs/devices/<MAC>/ without the state lock.
 func (s *Server) deviceLogRows(cfg *Config, id string) []deviceLogRow {
 	var dev *Device
 	for i := range cfg.Devices {

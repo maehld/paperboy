@@ -4,14 +4,28 @@
 {{template "head" .}}
 <title>Logs · Paperboy</title>
 <style>
-.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; }
+.card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
 .card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
 .card h2 .muted { font-weight: 400; font-size: .85rem; }
 .error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
 .empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
-.log { background: var(--pb-surface-sunken); border: 1px solid var(--pb-hairline); border-radius: 6px; padding: .45rem .55rem; font: .76rem/1.4 var(--pb-font-mono); max-height: 70vh; overflow: auto; }
-.log-line { white-space: pre-wrap; word-break: break-word; padding: .05rem 0; border-top: 1px solid var(--pb-surface-hover); }
-.log-line:first-child { border-top: 0; }
+.scroll { max-height: 70vh; overflow: auto; border: 1px solid var(--pb-hairline); border-radius: 6px; }
+table.log-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+table.log-table th { position: sticky; top: 0; z-index: 1; padding: .35rem .5rem; background: var(--pb-surface-sunken); border-bottom: 1px solid var(--pb-hairline); text-align: left; font-size: .67rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--pb-ink-muted); white-space: nowrap; }
+table.log-table td { padding: .3rem .5rem; border-top: 1px solid var(--pb-surface-hover); vertical-align: top; }
+table.log-table tr:first-child td { border-top: 0; }
+table.log-table .time { font-family: var(--pb-font-mono); white-space: nowrap; color: var(--pb-ink-muted); }
+table.log-table .level { font-family: var(--pb-font-mono); text-transform: uppercase; font-size: .7rem; letter-spacing: .03em; white-space: nowrap; }
+table.log-table tr.warn .level { color: var(--pb-warn); }
+table.log-table tr.error .level { color: var(--pb-error); }
+table.log-table tr.debug .level { color: var(--pb-ink-faint); }
+table.log-table .message { min-width: 12rem; word-break: break-word; }
+table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-faint); word-break: break-all; }
+.log-fields { display: flex; flex-wrap: wrap; gap: .1rem .55rem; }
+.log-field { white-space: nowrap; font-family: var(--pb-font-mono); }
+.log-field b { color: var(--pb-ink-muted); font-weight: 600; }
+.device-pick { display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; font-size: .85rem; }
+.device-pick select, .device-pick button { font: inherit; padding: .18rem .4rem; }
 </style>
 </head>
 <body>
@@ -20,11 +34,53 @@
   <h2>Server log <span class="muted">{{if .Lines}}{{len .Lines}} newest lines{{else}}state/logs/server{{end}}</span></h2>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Lines}}
-  <div class="log" role="log">
-    {{range .Lines}}<div class="log-line">{{.}}</div>{{end}}
+  <div class="scroll">
+    <table class="log-table">
+      <thead><tr><th>Time</th><th>Level</th><th>Message</th><th>Fields</th></tr></thead>
+      <tbody>
+      {{range .Lines}}<tr class="{{.Level}}">
+        <td class="time">{{.Time}}</td>
+        <td class="level">{{.Level}}</td>
+        <td class="message">{{.Message}}</td>
+        <td><div class="log-fields">{{range .Fields}}<span class="log-field"><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></td>
+      </tr>{{end}}
+      </tbody>
+    </table>
   </div>
   {{else}}
   <p class="empty">No server log lines yet.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Device logs <span class="muted">{{if .Device}}state/logs/devices/{{.Device}}{{else}}state/logs/devices{{end}}</span></h2>
+  {{if .Devices}}
+  <form class="device-pick" method="get" action="/ui/system/logs">
+    <label for="log-device">Display</label>
+    <select id="log-device" name="device">
+      {{range .Devices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+    <button type="submit">Show</button>
+  </form>
+  {{if .DeviceLog}}
+  <div class="scroll">
+    <table class="log-table">
+      <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead>
+      <tbody>
+      {{range .DeviceLog}}<tr class="{{.Level}}">
+        <td class="time">{{.When}}</td>
+        <td class="level">{{.Level}}</td>
+        <td class="source">{{.Source}}</td>
+        <td class="message">{{.Message}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">No device log lines yet.</p>
+  {{end}}
+  {{else}}
+  <p class="empty">No devices configured.</p>
   {{end}}
 </section>
 {{template "chrome-end"}}</body>

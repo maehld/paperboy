@@ -40,20 +40,8 @@ type trainPage struct {
 	FileHint   string
 	Self       string // this page's URI, so a poll keeps its query string (ADR 0106)
 
-	Kind  string // "plugins" or "firmware", for the ids of the page and its form
+	Kind  string // "plugins" or "firmware"
 	Title string
-
-	Configured bool   // paperboy.yaml has a download section
-	Source     string // release source
-	Interval   string // "every 24 h"
-	Channel    string // stable or latest (ADR 0089)
-	Bundle     string // release tag of the last bundle this train used
-	Running    bool   // this train's check is running right now
-	LastCheck  string // time of this train's last check, "never" before the first one
-	LastOK     string // time of this train's last successful check, empty when unknown
-	Error      string // this train's last error, empty when the check succeeded
-	Updates    string // what the hint says about Paperboy itself (ADR 0101)
-	UpdateURL  string // release page of that version, empty when unknown
 
 	Plugins   []downloadPluginRow
 	Firmware  []downloadFirmwareRow
@@ -95,7 +83,6 @@ func (s *Server) handlePluginsPage(w http.ResponseWriter, r *http.Request) {
 		Kind: "plugins", Title: "Plugin binaries",
 		Nav:        navFor("Plugin binaries"),
 		Breadcrumb: crumbPath(crumb{Label: "Plugin binaries"})}
-	s.fillCheck(&v, cfg, loc, trainPlugins)
 	specs := cfg.pluginSpecs()
 	for _, p := range cfg.Plugins {
 		row := downloadPluginRow{Name: p.Name, Program: "not found"}
@@ -132,7 +119,6 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		Nav:        navFor("Firmware"),
 		Breadcrumb: crumbPath(crumb{Label: "Firmware"}),
 		Issues:     s.firmware.invalidNames()}
-	s.fillCheck(&v, cfg, loc, trainFirmware)
 	for _, img := range s.firmware.installed() {
 		s.mu.Lock()
 		pinnedBy := devicesPinning(cfg, s.state, &img)
@@ -155,29 +141,6 @@ func (s *Server) handleFirmwarePage(w http.ResponseWriter, r *http.Request) {
 	files, bytes := inventorySize(cfg.FirmwareDir)
 	v.Inventory = inventoryText(files, bytes)
 	s.renderTrain(w, firmwarePageTmpl, v)
-}
-
-// fillCheck puts the state of one release train into its page. The page shows
-// only that train; the Paperboy hint stays a read-only row (ADR 0101, 0190).
-func (s *Server) fillCheck(v *trainPage, cfg *Config, loc *time.Location, t train) {
-	if cfg.Download == nil {
-		return
-	}
-	v.Configured = true
-	v.Source = cfg.Download.Source
-	v.Interval = downloadIntervalText(cfg.Download.interval(t))
-	if t == trainFirmware {
-		v.Channel = cfg.Download.FirmwareChannel
-	} else {
-		v.Channel = cfg.Download.PluginChannel
-	}
-	state := s.download.view(t)
-	v.Running = state.Running
-	v.LastCheck = downloadTime(state.LastCheck, s.now(), loc)
-	v.LastOK = downloadTime(state.LastOK, s.now(), loc)
-	v.Error = state.Error
-	v.Bundle = state.Bundle
-	v.Updates, v.UpdateURL = paperboyUpdateText(s.download.hint())
 }
 
 func (s *Server) renderTrain(w http.ResponseWriter, tmpl *template.Template, v trainPage) {

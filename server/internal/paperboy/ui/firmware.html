@@ -34,25 +34,6 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
      hx-select="#live > *"
      hx-swap="innerMorph"
      hx-trigger="every 5s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
-{{if .Configured}}
-<section class="card">
-  <h2>Release check</h2>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
-  <dl>
-    <dt>Source</dt><dd>{{.Source}}</dd>
-    <dt>Interval</dt><dd>{{.Interval}}</dd>
-    <dt>Channel</dt><dd>{{.Channel}}</dd>
-    <dt>Last bundle</dt><dd>{{if .Bundle}}{{.Bundle}}{{else}}<span class="muted">–</span>{{end}}</dd>
-    <dt>Paperboy</dt><dd>{{if .UpdateURL}}<a href="{{.UpdateURL}}">{{.Updates}}</a>{{else}}{{.Updates}}{{end}}</dd>
-    <dt>Last check</dt><dd>{{.LastCheck}}{{if .Running}} <span class="muted">· checking now</span>{{else if .LastOK}} <span class="muted">· last success {{.LastOK}}</span>{{end}}</dd>
-  </dl>
-  <div class="actions">
-    <form method="post" action="/ui/download"><input type="hidden" name="train" value="firmware"><button type="submit"{{if .Running}} disabled{{end}}>Check now</button></form>
-  </div>
-</section>
-{{else}}
-<p class="empty">No download section in <code>paperboy.yaml</code>.</p>
-{{end}}
 <section class="card">
   <h2>Firmware images{{if .Firmware}} <span class="muted">{{len .Firmware}}</span>{{end}}</h2>
   {{if .Firmware}}

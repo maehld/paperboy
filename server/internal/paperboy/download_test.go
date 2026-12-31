@@ -265,7 +265,7 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	// Each train has its own page (ADR 0154): the plugin program on one, the
 	// firmware image on the other, both with the time they arrived.
 	plugins := htmlRequest(t, s, "/ui/system/plugins").Body.String()
-	for _, want := range []string{"Release check", "testplugin", "v2.1.0", "Downloaded", "2026-03-04 05:06"} {
+	for _, want := range []string{"testplugin", "v2.1.0", "Downloaded", "2026-03-04 05:06"} {
 		if !strings.Contains(plugins, want) {
 			t.Fatalf("plugins page lacks %q: %s", want, plugins)
 		}
@@ -274,7 +274,7 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 		t.Fatalf("the plugins page lists the firmware images: %s", plugins)
 	}
 	firmware := htmlRequest(t, s, "/ui/system/firmware").Body.String()
-	for _, want := range []string{"Release check", "e1001", "e1001-idf-v1.0.0.bin", "2026-03-04 05:06"} {
+	for _, want := range []string{"e1001", "e1001-idf-v1.0.0.bin", "2026-03-04 05:06"} {
 		if !strings.Contains(firmware, want) {
 			t.Fatalf("firmware page lacks %q: %s", want, firmware)
 		}
@@ -285,6 +285,15 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 	for _, body := range []string{plugins, firmware} {
 		if strings.Contains(body, "/ui/devices/") {
 			t.Fatalf("a train page still lists the devices: %s", body)
+		}
+		if strings.Contains(body, "Release check") || strings.Contains(body, "Check now") || strings.Contains(body, "/ui/download") {
+			t.Fatalf("a train page still carries the release check: %s", body)
+		}
+	}
+	maintenance := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
+	for _, want := range []string{"Release checks", "Plugins", "Firmware", "Paperboy", "Run Now", `action="/ui/system/maintenance/check"`} {
+		if !strings.Contains(maintenance, want) {
+			t.Fatalf("maintenance lacks %q: %s", want, maintenance)
 		}
 	}
 	// The dashboard keeps a link, not the card: a running check must not
@@ -586,16 +595,16 @@ func TestDownloadsShowsLastBundles(t *testing.T) {
 	if err := runAllTrains(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	for _, page := range []struct{ path, want, absent string }{
-		{"/ui/system/plugins", "plugins-2026.11.21", "firmware-2026.11.21"},
-		{"/ui/system/firmware", "firmware-2026.11.21", "plugins-2026.11.21"},
-	} {
-		body := htmlRequest(t, s, page.path).Body.String()
-		if !strings.Contains(body, "Last bundle") || !strings.Contains(body, page.want) {
-			t.Fatalf("%s lacks its bundle %q: %s", page.path, page.want, body)
+	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
+	for _, want := range []string{"Last bundle", "plugins-2026.11.21", "firmware-2026.11.21"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("maintenance lacks %q: %s", want, body)
 		}
-		if strings.Contains(body, page.absent) {
-			t.Fatalf("%s names the other train's bundle: %s", page.path, body)
+	}
+	for _, path := range []string{"/ui/system/plugins", "/ui/system/firmware"} {
+		page := htmlRequest(t, s, path).Body.String()
+		if strings.Contains(page, "Last bundle") || strings.Contains(page, "Release check") {
+			t.Fatalf("%s still carries the release check: %s", path, page)
 		}
 	}
 }
@@ -688,16 +697,16 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 
 	post := func(form string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/ui/download", strings.NewReader(form))
+		req := httptest.NewRequest("POST", "/ui/system/maintenance/check", strings.NewReader(form))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		s.Handler().ServeHTTP(rec, req)
 		return rec
 	}
 
-	// The plugin page's button checks the plugin train and installs nothing of
+	// The plugin button checks the plugin train and installs nothing of
 	// the firmware train.
 	rec := post("train=plugins")
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/plugins" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/maintenance?check=plugins" {
 		t.Fatalf("plugins button: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	waitTrain(t, s, trainPlugins)
@@ -710,7 +719,7 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 
 	// The firmware page's button checks the firmware train only.
 	rec = post("train=firmware")
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/firmware" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/ui/system/maintenance?check=firmware" {
 		t.Fatalf("firmware button: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	waitTrain(t, s, trainFirmware)
@@ -723,10 +732,14 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 		t.Fatalf("missing train: %d", rec.Code)
 	}
 
+	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
+	if strings.Count(body, "Run Now") != 3 {
+		t.Fatalf("maintenance lacks a Run Now per train: %s", body)
+	}
 	for _, path := range []string{"/ui/system/plugins", "/ui/system/firmware"} {
-		body := htmlRequest(t, s, path).Body.String()
-		if !strings.Contains(body, "Check now") {
-			t.Fatalf("%s lacks the check button: %s", path, body)
+		page := htmlRequest(t, s, path).Body.String()
+		if strings.Contains(page, "Check now") || strings.Contains(page, "Run Now") {
+			t.Fatalf("%s still carries a check button: %s", path, page)
 		}
 	}
 }
@@ -791,13 +804,9 @@ func TestDownloadDashboardNamesEachFailedTrain(t *testing.T) {
 // of drawing an empty page, and the dashboard links the page.
 func TestDownloadsPageWithoutDownloadSection(t *testing.T) {
 	s, _ := testServer(t)
-	for _, path := range []string{"/ui/system/plugins", "/ui/system/firmware"} {
-		body := htmlRequest(t, s, path).Body.String()
-		for _, want := range []string{"No download section", "Devices"} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("%s lacks %q: %s", path, want, body)
-			}
-		}
+	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
+	if !strings.Contains(body, "Release checks") || !strings.Contains(body, "No download section") {
+		t.Fatalf("maintenance lacks the missing download note: %s", body)
 	}
 	if !strings.Contains(htmlRequest(t, s, "/ui").Body.String(), `href="/ui/system/plugins"`) {
 		t.Fatal("the dashboard does not link the downloads page")
@@ -855,7 +864,7 @@ func TestPaperboyReleaseHint(t *testing.T) {
 			if !update.Compared || !update.Found || update.Version != tc.want {
 				t.Fatalf("hint after %s: %+v, want version %q", tc.running, update, tc.want)
 			}
-			body := htmlRequest(t, s, "/ui/system/plugins").Body.String()
+			body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
 			if !strings.Contains(body, tc.page) {
 				t.Fatalf("downloads page lacks %q: %s", tc.page, body)
 			}
@@ -887,7 +896,7 @@ func TestPaperboyReleaseHintForDevBuild(t *testing.T) {
 	if !update.Checked || update.Compared || update.Found || update.Version != "" {
 		t.Fatalf("a dev build must not compare: %+v", update)
 	}
-	if body := htmlRequest(t, s, "/ui/system/plugins").Body.String(); !strings.Contains(body, "dev build, no comparison") {
+	if body := htmlRequest(t, s, "/ui/system/maintenance").Body.String(); !strings.Contains(body, "dev build, no comparison") {
 		t.Fatalf("downloads page lacks the dev build note: %s", body)
 	}
 	if dash := htmlRequest(t, s, "/ui").Body.String(); strings.Contains(dash, "is available") {
@@ -907,7 +916,7 @@ func TestPaperboyReleaseHintWithoutPaperboyTrain(t *testing.T) {
 	if !update.Compared || update.Found || update.Version != "" {
 		t.Fatalf("a source without Paperboy releases: %+v", update)
 	}
-	if body := htmlRequest(t, s, "/ui/system/plugins").Body.String(); !strings.Contains(body, "no release in the channel") {
+	if body := htmlRequest(t, s, "/ui/system/maintenance").Body.String(); !strings.Contains(body, "no release in the channel") {
 		t.Fatalf("downloads page lacks the note about the missing release: %s", body)
 	}
 }

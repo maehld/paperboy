@@ -122,16 +122,18 @@ Colour means state or data series and nothing else. A green border means ok, nev
 
 - One lane per display shares one time axis. A filter row ticks the displays; a change applies at once, and *All* and *None* set the selection.
 - The range row offers 5 minutes, 30 minutes, 1 hour, 6 hours and 24 hours. The default is the last hour. Earlier, later and *Now* move the window.
-- Drag on the chart zooms to a range; Shift-drag scrubs through time. The local night is a recessed band up to 24 hours.
-- Awake and sleep durations draw as bars: awake in `--pb-series-awake`, sleep in `--pb-series-sleep`. Unknown awake time is hatched.
+- Drag on the chart zooms to a range; Shift-drag pans through time and draws a translucent shifted window with a time-shift label. The local night is a recessed band up to 24 hours.
+- Two tabs switch between Wake and Battery. Both share the display filter; the Battery view uses 24 h, 7 d, 30 d and 1 y ranges.
+- Awake and sleep durations draw as bars: awake in `--pb-series-awake`, sleep in `--pb-series-sleep`. Unknown awake time is hatched. Sleep bars use the warm colour for `floor` and green for other timer sources; ceiling stays blue.
+- A sleep bar names the battery use of its phase when two wake rows carry readings. The Battery view draws one SoC curve per display with charge bands, start and end labels and a phase table.
 - A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
 - A lane draws a *no data before* band when the window starts earlier than its oldest stored day.
-- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column.
+- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column. The legend names ceiling, floor and other.
 - Below 64 rem the chart scrolls sideways instead of shrinking its type.
 
 ### Rail and title bar
 
-- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). *Configuration* holds Manifest, Plugins, Devices and Display types. *System* holds Playground, Plugin binaries, Firmware, Maintenance, Logs and About. *Stats* holds Server, Cache, Plugins and Devices. The Stats entries carry their own icons: rack, database, gauge and pulse. They do not reuse the plug and display icons of Configuration, so the operator tells them apart at a glance.
+- The rail groups the sections ([ADR 0153](../adr/0153-an-overview-page-and-a-grouped-rail.md)). Overview, Pages, Plans and Playground stand above *Configuration* (Server, Plugins, Devices, Display types), *System* (Plugin binaries, Firmware, Maintenance, Logs) and *Stats* (Server, Cache, Plugins, Devices). About sits at the bottom after Stats. The Stats entries carry their own icons: rack, database, gauge and pulse. They do not reuse the plug and display icons of Configuration, so the operator tells them apart at a glance.
 - Every rail entry carries a 16 px type icon. The group heads carry none, because they link nowhere. An entry marks its page by key, so the two Plugins entries and the two Devices entries never light up together.
 - The Everything else cards on the overview carry the same type icons ([ADR 0266](../adr/0266-pre-rendered-page-previews-across-the-operator-ui.md)).
 - The icon takes `--pb-ink-muted`, a hover `--pb-ink` and the active entry `--pb-accent`.

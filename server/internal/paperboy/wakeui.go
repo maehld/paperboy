@@ -86,26 +86,27 @@ type wakePhase struct {
 
 // wakeView is the page. The fields are display-ready strings.
 type wakeView struct {
-	Version, GoVersion string
-	FileHint           string
-	Nav                []navItem
-	Breadcrumb         []crumb
-	Filters            []wakeFilter
-	Ranges             []wakeRangeLink
-	RangeTitle         string
-	AllURL, NoneURL    string
-	WindowParams       []wakeParam
-	EarlierURL         string
-	LaterURL           string
-	NowURL             string
-	CanLater           bool
-	Start, End         string
-	HasData            bool
-	EmptyNote          string
-	Facts              []wakeFact
-	Chart              wakeChart
-	Recent             []wakeRecentRow
-	RecentNote         string
+	Version, GoVersion  string
+	FileHint            string
+	Nav                 []navItem
+	Breadcrumb          []crumb
+	WakeURL, BatteryURL string
+	Filters             []wakeFilter
+	Ranges              []wakeRangeLink
+	RangeTitle          string
+	AllURL, NoneURL     string
+	WindowParams        []wakeParam
+	EarlierURL          string
+	LaterURL            string
+	NowURL              string
+	CanLater            bool
+	Start, End          string
+	HasData             bool
+	EmptyNote           string
+	Facts               []wakeFact
+	Chart               wakeChart
+	Recent              []wakeRecentRow
+	RecentNote          string
 }
 
 // wakeFilter is one display checkbox of the filter row.
@@ -176,6 +177,7 @@ type wakeMark struct {
 	X, Top, Bottom float64
 	Notable        bool
 	Resync         bool
+	SourceClass    string
 	Icon           string
 	IconX, IconY   float64
 	Title          string
@@ -189,6 +191,10 @@ type wakeRecentRow struct {
 // handleWakeTimeline serves the wake history of every configured display, or
 // of the selection in the filter, over the selected range.
 func (s *Server) handleWakeTimeline(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("view") == "battery" {
+		s.handleBatteryTimeline(w, r)
+		return
+	}
 	cfg := s.config()
 	q := r.URL.Query()
 	selected, filtered := wakeSelection(cfg, q)
@@ -253,6 +259,8 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	v := &wakeView{
 		Nav:        navFor("Stats devices"),
 		Breadcrumb: crumbPath(crumb{Label: "Stats"}, crumb{Label: "Devices"}),
+		WakeURL:    "/ui/system/stats/devices",
+		BatteryURL: "/ui/system/stats/devices?view=battery",
 		RangeTitle: wakeRangeTitle(win.Key),
 		Start:      win.Start.In(loc).Format("Mon 02 Jan 15:04"),
 		End:        win.End.In(loc).Format("Mon 02 Jan 15:04"),
@@ -265,6 +273,8 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 	v.Ranges = wakeRangeLinks(cfg, selected, filtered, win)
 	v.AllURL = wakeLink(cfg, map[string]bool{}, false, win, "")
 	v.NoneURL = wakeLink(cfg, map[string]bool{}, true, win, "")
+	v.WakeURL = wakeLink(cfg, selected, filtered, win, win.Key)
+	v.BatteryURL = batteryTabURL(selected, filtered, win)
 	v.WindowParams = wakeWindowParams(win)
 	v.EarlierURL = wakeTimeLink(cfg, selected, filtered, win.Start.Add(-span), win.Start)
 	laterStart, laterEnd := win.End, win.End.Add(span)
@@ -646,6 +656,13 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 			if timer != "" {
 				timerNote = " · timer " + timer
 			}
+			sourceClass := wakeTimerSourceClass(timerEvent.TimerSource)
+			batteryNote := ""
+			if hasNext {
+				if delta := wakeBatteryDelta(p.start, lane.phases[pi+1].start); delta != "" {
+					batteryNote = " · " + delta
+				}
+			}
 			if !p.awakeEnd.IsZero() {
 				awakeTitle := fmt.Sprintf("%s %s · awake %s",
 					p.start.At.In(loc).Format("15:04:05"), wakeReasonText(p.start.Reason),
@@ -663,9 +680,12 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 					if timer != "" {
 						label = "timer " + timer
 					}
-					sleepTitle += timerNote
+					if batteryNote != "" {
+						label += batteryNote
+					}
+					sleepTitle += timerNote + batteryNote
 					row.Segments = appendWakeSegment(row.Segments, xAt, start, end, sleepFrom, sleepTo,
-						"sleep", wakeSleepHeight, base, sleepTitle, label)
+						"sleep "+sourceClass, wakeSleepHeight, base, sleepTitle, label)
 				}
 			} else {
 				unknownTo := nextAt
@@ -678,9 +698,12 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 				if timer != "" {
 					label = "timer " + timer
 				}
-				unknownTitle += timerNote
+				if batteryNote != "" {
+					label += batteryNote
+				}
+				unknownTitle += timerNote + batteryNote
 				row.Segments = appendWakeSegment(row.Segments, xAt, start, end, p.start.At, unknownTo,
-					"unknown", wakeUnknownHeight, base, unknownTitle, label)
+					"unknown "+sourceClass, wakeUnknownHeight, base, unknownTitle, label)
 			}
 		}
 		lastIconX := -1000.0
@@ -699,7 +722,7 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 				title += " · timer " + timer
 			}
 			mark := wakeMark{X: x, Top: base - 12, Bottom: base + 8, Notable: notable, Resync: resync,
-				Title: title}
+				SourceClass: wakeTimerSourceClass(e.TimerSource), Title: title}
 			if resync {
 				mark.Top, mark.Bottom = base-6, base+6
 			}
@@ -873,6 +896,52 @@ func wakeRecentRows(lanes []wakeLaneData, win wakeWindow, loc *time.Location) ([
 		rows = append(rows, row)
 	}
 	return rows, ""
+}
+
+// wakeTimerSourceClass groups the timer source for the chart styling:
+// ceiling, floor and everything else (plan edge, plugin hint, notice).
+func wakeTimerSourceClass(source string) string {
+	switch source {
+	case timerSourceCeiling:
+		return "src-ceiling"
+	case timerSourceFloor:
+		return "src-floor"
+	case timerSourceEdge, timerSourceHint, timerSourceNotice:
+		return "src-other"
+	}
+	return ""
+}
+
+// wakeBatteryDelta names the battery a phase from one wake to the next used.
+// It stays empty when either row lacks a reading, the device charges, or the
+// value did not fall.
+func wakeBatteryDelta(from, to wakeEvent) string {
+	if from.BatteryCharging != nil && *from.BatteryCharging {
+		return ""
+	}
+	if to.BatteryCharging != nil && *to.BatteryCharging {
+		return ""
+	}
+	if from.BatteryPercent != nil && to.BatteryPercent != nil {
+		delta := *to.BatteryPercent - *from.BatteryPercent
+		if delta >= 0 {
+			return ""
+		}
+		if delta > -1 {
+			return fmt.Sprintf("%.1f %%", delta)
+		}
+		return fmt.Sprintf("%.0f %%", delta)
+	}
+	fromV, okFrom := parseVoltage(from.BatteryVolts)
+	toV, okTo := parseVoltage(to.BatteryVolts)
+	if okFrom && okTo {
+		delta := toV - fromV
+		if delta >= 0 {
+			return ""
+		}
+		return fmt.Sprintf("%.2f V", delta)
+	}
+	return ""
 }
 
 // wakeTimerText names the timer value and its source of one sync.

@@ -47,6 +47,24 @@ type maintenanceView struct {
 	Inventory inventorySection
 	Devices   deviceSection
 	Backups   backupSection
+	Checks    []maintenanceCheck
+	CheckOn   bool // paperboy.yaml has a download section
+}
+
+// maintenanceCheck is one release train on the maintenance page. Each train
+// keeps its own state and runs alone (ADR 0190).
+type maintenanceCheck struct {
+	Key       string // plugins, firmware or paperboy
+	Label     string
+	Running   bool
+	LastCheck string
+	LastOK    string
+	Error     string
+	Interval  string
+	Channel   string
+	Bundle    string
+	Hint      string
+	HintURL   string
 }
 
 // inventorySection is the state of plugins/ and firmware/ and what a prune
@@ -104,8 +122,11 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 	v.Inventory = s.inventorySection(cfg)
 	v.Devices = s.deviceSection(cfg, s.now(), loc)
 	v.Backups = s.backupSection(cfg, s.now(), loc)
+	v.Checks, v.CheckOn = s.maintenanceChecks(cfg, s.now(), loc)
 	if done := r.URL.Query().Get("done"); done != "" {
 		v.Notice = maintenanceNotice(done, r.URL.Query().Get("removed"), r.URL.Query().Get("failed"))
+	} else if check := r.URL.Query().Get("check"); check != "" {
+		v.Notice = "Release check started: " + trainLabel(train(check))
 	}
 	v.Error = r.URL.Query().Get("error")
 	if cfg.degraded && v.Error == "" {
@@ -276,6 +297,57 @@ func (s *Server) backupSection(cfg *Config, now time.Time, loc *time.Location) b
 	}
 	section.Token = maintenanceToken("backups", entries)
 	return section
+}
+
+// maintenanceChecks builds the release-check rows for the three trains.
+func (s *Server) maintenanceChecks(cfg *Config, now time.Time, loc *time.Location) ([]maintenanceCheck, bool) {
+	if cfg.Download == nil {
+		return nil, false
+	}
+	var checks []maintenanceCheck
+	hint, hintURL := paperboyUpdateText(s.download.hint())
+	for _, t := range []train{trainPlugins, trainFirmware, trainPaperboy} {
+		state := s.download.view(t)
+		row := maintenanceCheck{
+			Key: string(t), Label: trainLabel(t), Running: state.Running,
+			LastCheck: downloadTime(state.LastCheck, now, loc),
+			LastOK:    downloadTime(state.LastOK, now, loc),
+			Error:     state.Error,
+			Interval:  downloadIntervalText(cfg.Download.interval(t)),
+			Bundle:    state.Bundle,
+		}
+		switch t {
+		case trainPlugins:
+			row.Channel = cfg.Download.PluginChannel
+		case trainFirmware:
+			row.Channel = cfg.Download.FirmwareChannel
+		case trainPaperboy:
+			row.Hint, row.HintURL = hint, hintURL
+		}
+		if row.LastOK == "never" {
+			row.LastOK = ""
+		}
+		checks = append(checks, row)
+	}
+	return checks, true
+}
+
+// handleMaintenanceCheck starts one release check from the maintenance page
+// and returns there. Each train keeps its own lock, so a second click while it
+// runs changes nothing.
+func (s *Server) handleMaintenanceCheck(w http.ResponseWriter, r *http.Request) {
+	t := train(r.FormValue("train"))
+	switch t {
+	case trainPlugins, trainFirmware, trainPaperboy:
+	default:
+		http.Error(w, "unknown release train", http.StatusBadRequest)
+		return
+	}
+	cfg := s.config()
+	if cfg.Download != nil && s.download.begin(t) {
+		go s.runTrain(s.ctx, cfg, t)
+	}
+	http.Redirect(w, r, "/ui/system/maintenance?check="+url.QueryEscape(string(t)), http.StatusSeeOther)
 }
 
 // maintenanceToken fingerprints one previewed list. The delete form carries it

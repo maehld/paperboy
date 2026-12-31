@@ -443,8 +443,8 @@ func TestManifestEditorNoJSPage(t *testing.T) {
 			t.Fatalf("the page lacks %q:\n%s", want, body)
 		}
 	}
-	if label, active := railEntry(body, "/ui/config"); !active || label != "Manifest" {
-		t.Fatalf("the rail does not mark Manifest:\n%s", body)
+	if label, active := railEntry(body, "/ui/config"); !active || label != "Server" {
+		t.Fatalf("the rail does not mark Server:\n%s", body)
 	}
 	for _, unwanted := range []string{`name="yaml"`, `name="mode"`, "<textarea class=\"code\""} {
 		if strings.Contains(body, unwanted) {

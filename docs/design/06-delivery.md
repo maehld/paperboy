@@ -73,7 +73,7 @@ download:
   firmware_channel: latest
 ```
 
-Each train checks at startup and then when its own interval has passed. `plugin_interval` and `firmware_interval` default to `interval`; every interval defaults to 24 hours and is at least 1 hour ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)). `POST /ui/download` with `train=plugins` or `train=firmware` starts one train's check at once.
+Each train checks at startup and then when its own interval has passed. `plugin_interval` and `firmware_interval` default to `interval`; every interval defaults to 24 hours and is at least 1 hour ([ADR 0190](../adr/0190-check-the-release-trains-separately.md)). `POST /ui/system/maintenance/check` with `train=plugins`, `train=firmware` or `train=paperboy` starts one train's check at once and returns to Maintenance ([ADR 0290](../adr/0290-battery-stats-and-operator-ui-follow-ups.md)).
 
 One check builds one client for its train and then:
 
