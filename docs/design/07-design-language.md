@@ -183,6 +183,7 @@ absolute values of the audit and their class.
 | Dexcom graph minimum (60 × 40 px) and plot (20 × 20 px) | deliberate token | The chart is a graphic and keeps the former absolute minimum at every text scale ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
 | Dexcom AGP minimum (200 × 110 px) and plot (60 × 40 px) | deliberate token | The profile is a graphic; the title and the labels shrink to `render.MinSize` before the plot loses its room ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
 | Dexcom ranges minimum (160 × 36 px) and bar room (12 px) | deliberate token | The bar is a graphic; the legend shrinks and then drops before the bar ([ADR 0206](../adr/0206-scale-a-diagram-with-a-graphic-scale.md)). |
+| QR module minimum (2 px) and quiet zone (4 modules) | deliberate token | The code keeps readable modules; the caption drops before the module falls below two pixels ([ADR 0290](../adr/0290-a-qr-code-plugin.md)). |
 
 ## The graphic scale
 
@@ -343,6 +344,7 @@ child-friendly smileys stay custom
 ([ADR 0176](../adr/0176-child-friendly-signs.md)).
 [`unifi`](../plugins/unifi.md) uses `Tiles` for its network status and
 `DrawHero` for the wide 6 × 1 shape.
+[`qr`](../plugins/qr.md) uses the type scale for its caption.
 
 The Pokédex card and xkcd keep their own drawing where the components do not
 fit.

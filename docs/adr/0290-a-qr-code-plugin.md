@@ -7,10 +7,10 @@
 
 ## Context
 
-Paperboy displays information on e-paper panels. An operator wants a QR code so
-that a phone can open a URL, join a guest Wi-Fi network, save a contact or read
-a short text. A QR code needs no data source: its content is an argument of the
-widget, like the date of the countdown.
+Paperboy displays information on e-paper panels. An operator wants a QR code
+for a URL, a guest Wi-Fi network, a contact or a short text. A phone scans it. A
+QR code needs no data source: its content is an argument of the widget, like
+the date of the countdown.
 
 The repository allows only a few Go dependencies. A QR encoder handles the
 Reed-Solomon error correction, block layout, mask and format bits of the QR
@@ -21,15 +21,13 @@ feature.
 
 1. **A separate, stateless plugin `qr`.** It needs no configuration, keeps no
    state and makes no network request. Its four widgets are for image
-   displays. It is a plugin binary, not part of the built-in `paperboy` plugin,
-   because every widget is a plugin and the built-in plugin owns Paperboy's own
-   data.
+   displays. It is a plugin binary, not part of the built-in `paperboy` plugin.
+   Every widget is a plugin, and the built-in plugin owns Paperboy's own data.
 
 2. **One widget per content type.** `text`, `url`, `wifi` and `contact` share
    only the optional arguments `label` and `ec`. Each widget declares only the
    arguments of its payload. A single widget with a `type` argument would show
-   every content field in the editor and accept keys that do not belong to the
-   selected type.
+   every content field. It would also accept keys from another type.
 
 3. **The encoder is `rsc.io/qr` v0.2.0.** The module is pure Go, has no
    transitive dependencies and is BSD-3-Clause licensed. `qr.Encode` returns the
