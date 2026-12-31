@@ -569,6 +569,55 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     editorDom.window.close();
   }
 
+  // An armed palette widget shows four square edge buttons on each cell. A tap
+  // on one inserts at that edge without starting the cell drag (issue #1032).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    check(!window.document.querySelector("#board .insert"), "insert buttons show without a pending palette widget");
+    entry(window, "chart").click();
+    const buttons = Array.from(window.document.querySelectorAll("#board .cell.image .insert"));
+    check(buttons.length === 4 && ["left", "right", "top", "bottom"].every((zone) => buttons.some((b) => b.dataset.zone === zone)),
+      "a pending palette widget does not offer four edge insert buttons: " + buttons.map((b) => b.dataset.zone).join(","));
+    const left = window.document.querySelector('#board .cell.image .insert[data-zone="left"]');
+    check(!!left && left.getAttribute("aria-label") === "Insert left" && left.title === "Insert left" && left.textContent === "+",
+      "the left insert button lacks its label");
+    left.dispatchEvent(pointer(window, "pointerdown", 20, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 240));
+    left.click();
+    mockBoard(window);
+    let names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/clock", "the left insert button did not insert before the cell: " + names.join(","));
+    check(!!window.document.querySelector("#board .divider.vertical"), "the left insert button did not make a row split");
+    check(!window.document.querySelector("#board .insert"), "the insert buttons stay after inserting");
+    check(!entry(window, "chart").classList.contains("active"), "the palette keeps the widget armed after inserting");
+    entry(window, "chart").click();
+    const clockCell = Array.from(window.document.querySelectorAll("#board .cell.image"))
+      .find((cell) => cell.querySelector(".w").textContent === "demo/clock");
+    const top = clockCell && clockCell.querySelector('.insert[data-zone="top"]');
+    check(!!top, "the cell has no top insert button");
+    top.dispatchEvent(pointer(window, "pointerdown", 600, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 600, 20));
+    top.click();
+    mockBoard(window);
+    names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/chart,demo/clock", "the top insert button did not insert above the cell: " + names.join(","));
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    const layout = saved && saved.template.layout;
+    check(layout && layout.split === "row" && layout.children.length === 2 &&
+      layout.children[1].split === "column" &&
+      layout.children[1].children[0].widget === "demo/chart" &&
+      layout.children[1].children[1].widget === "demo/clock",
+      "the insert buttons did not build the nested split tree: " + JSON.stringify(layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
   // A portrait display type fits the editor column's height without scrolling.
   {
     const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };

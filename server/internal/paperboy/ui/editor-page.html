@@ -98,6 +98,15 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .cell.image { position: absolute; cursor: grab; }
 .cell.image .w { pointer-events: none; }
 .cell.image .pos { pointer-events: none; }
+.cell.image .insert { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border: 1px solid var(--pb-accent); border-radius: var(--pb-radius-sm);
+  background: var(--pb-surface); color: var(--pb-accent); font: 600 1rem/1 var(--pb-font-body);
+  box-shadow: var(--pb-shadow-float); cursor: copy; touch-action: none; }
+.cell.image .insert:hover, .cell.image .insert:focus-visible { background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+.cell.image .insert.left { left: 3px; top: 50%; transform: translateY(-50%); }
+.cell.image .insert.right { right: 3px; top: 50%; transform: translateY(-50%); }
+.cell.image .insert.top { top: 3px; left: 50%; transform: translateX(-50%); }
+.cell.image .insert.bottom { bottom: 3px; left: 50%; transform: translateX(-50%); }
 .cell.image.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }

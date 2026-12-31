@@ -2376,6 +2376,7 @@
     const statusBarHeight = statusBarPixels();
     const geom = layoutGeometry();
     const area = geom.area;
+    const placing = !!(state.placing && state.placing.plugin && state.placing.widget);
     const grid = document.createElement('div');
     grid.id = 'board-grid';
     grid.style.top = (statusBarHeight / state.height * 100) + '%';
@@ -2395,6 +2396,31 @@
       pos.className = 'pos';
       pos.textContent = leaf.rect.w + '×' + leaf.rect.h + ' px';
       cell.append(name, pos);
+      // While a palette widget waits for a cell, each edge carries a square
+      // insert button, so touch inserts without the drag (issue #1032).
+      if (placing) {
+        for (const [zone, label] of [
+          ['left', 'Insert left'],
+          ['right', 'Insert right'],
+          ['top', 'Insert above'],
+          ['bottom', 'Insert below'],
+        ]) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'insert ' + zone;
+          b.dataset.zone = zone;
+          b.textContent = '+';
+          b.title = label;
+          b.setAttribute('aria-label', label);
+          b.addEventListener('pointerdown', (e) => e.stopPropagation());
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!state.placing) return;
+            insertWidgetAt({ path: leaf.path.slice(), zone: zone }, state.placing.plugin, state.placing.widget);
+          });
+          cell.appendChild(b);
+        }
+      }
       cell.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         startLeafDrag(e, leaf.path);
@@ -2445,6 +2471,7 @@
     if (statusBarPixels() > 0) {
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
+    if (placing) note += ' · tap + on an edge to insert';
     if (cellsHidden()) note += ' · overlay hidden';
     updateSplitSelection();
     el('board-note').textContent = note;
