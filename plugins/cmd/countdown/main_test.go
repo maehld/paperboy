@@ -480,24 +480,24 @@ func TestSevenSegText(t *testing.T) {
 	loc := berlin(t)
 	now := at(2026, 11, 20, 12, 30, loc)
 	cases := []struct {
-		name         string
-		style        string
-		date         string
-		prefix, text string
-		ok           bool
+		name  string
+		style string
+		date  string
+		text  string
+		ok    bool
 	}{
-		{"digital days", styleDigital, "2026-12-24", "", "34", true},
-		{"digital today", styleDigital, "2026-11-20", "", "00", true},
-		{"digital timed", styleDigital, "2026-11-20T18:05", "", "05:35", true},
-		{"digital passed", styleDigital, "2026-11-19", "", "", false},
-		{"launch days", styleLaunch, "2026-12-24", "T-", "0034", true},
-		{"launch today", styleLaunch, "2026-11-20", "T-", "0000", true},
-		{"launch timed", styleLaunch, "2026-11-20T18:05", "T-", "05:35", true},
-		{"launch passed days", styleLaunch, "2026-11-18", "T+", "0002", true},
-		{"launch passed timed", styleLaunch, "2026-11-20T12:10", "T+", "00:20", true},
-		{"launch passed timed day", styleLaunch, "2026-11-19T12:00", "T+", "0001", true},
-		{"launch passed 24 hours", styleLaunch, "2026-11-19T12:25", "T+", "0001", true},
-		{"launch passed 23h55", styleLaunch, "2026-11-19T12:35", "T+", "23:55", true},
+		{"digital days", styleDigital, "2026-12-24", "34", true},
+		{"digital today", styleDigital, "2026-11-20", "00", true},
+		{"digital timed", styleDigital, "2026-11-20T18:05", "05:35", true},
+		{"digital passed", styleDigital, "2026-11-19", "", false},
+		{"launch days", styleLaunch, "2026-12-24", "T-0034", true},
+		{"launch today", styleLaunch, "2026-11-20", "T-0000", true},
+		{"launch timed", styleLaunch, "2026-11-20T18:05", "T-05:35", true},
+		{"launch passed days", styleLaunch, "2026-11-18", "T+0002", true},
+		{"launch passed timed", styleLaunch, "2026-11-20T12:10", "T+00:20", true},
+		{"launch passed timed day", styleLaunch, "2026-11-19T12:00", "T+0001", true},
+		{"launch passed 24 hours", styleLaunch, "2026-11-19T12:25", "T+0001", true},
+		{"launch passed 23h55", styleLaunch, "2026-11-19T12:35", "T+23:55", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -506,9 +506,9 @@ func TestSevenSegText(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			prefix, text, ok := a.sevenSeg(a.evaluate())
-			if ok != c.ok || prefix != c.prefix || text != c.text {
-				t.Errorf("= %q %q %v, want %q %q %v", prefix, text, ok, c.prefix, c.text, c.ok)
+			text, ok := a.sevenSeg(a.evaluate())
+			if ok != c.ok || text != c.text {
+				t.Errorf("= %q %v, want %q %v", text, ok, c.text, c.ok)
 			}
 		})
 	}
@@ -518,7 +518,7 @@ func TestSevenSegText(t *testing.T) {
 		now:    at(2026, 11, 20, 12, 29, loc).Add(50 * time.Second),
 		target: at(2026, 11, 20, 12, 30, loc),
 	}
-	if _, text, _ := a.sevenSeg(a.evaluate()); text != "00:01" {
+	if text, _ := a.sevenSeg(a.evaluate()); text != "00:01" {
 		t.Errorf("ten seconds left = %q, want 00:01", text)
 	}
 }
@@ -580,17 +580,13 @@ func TestRenderSevenSeg(t *testing.T) {
 		t.Error("a cell too small for digits did not fall back to the text")
 	}
 	s := design.NewScale(16, 100)
-	for _, ch := range []rune("0123456789-:") {
-		text := string(ch)
-		if ch == '-' {
-			text = "-"
-		}
+	for _, ch := range []rune("0123456789-:T+") {
 		img := render.NewCanvas(80, 100, 2)
-		if !drawSevenSeg(img, img.Rect, "", text, s) || !rectHasInk(img, img.Rect) {
+		if !drawSevenSeg(img, img.Rect, string(ch), s) || !rectHasInk(img, img.Rect) {
 			t.Errorf("glyph %q did not draw", ch)
 		}
 	}
-	if drawSevenSeg(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), "", "00", design.NewScale(16, 10)) {
+	if drawSevenSeg(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), "00", design.NewScale(16, 10)) {
 		t.Error("digits fit a 20x10 cell")
 	}
 }

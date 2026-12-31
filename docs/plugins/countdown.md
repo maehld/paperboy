@@ -95,6 +95,9 @@ A target with a time counts `HH:MM` once less than 24 hours are left.
 After the target, the widget falls back to the passed text.
 
 With `style: launch` the digits look like a spaceship console.
+The `T-` or `T+` prefix uses the same segments as the digits.
+Both seven-segment styles draw with the embedded DSEG7 Classic Bold font
+(SIL Open Font License 1.1).
 A `T-` prefix precedes date-only day counts padded to four digits (`T-0034`).
 A date-only target shows `T-0000` on the target day.
 A target with a time counts `T-HH:MM` once less than 24 hours are left.
