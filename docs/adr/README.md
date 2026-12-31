@@ -331,6 +331,7 @@ How plugins are written, hosted and versioned. See [`05-plugins.md`](../design/0
 | [0260](0260-keep-the-meter-target-inside-the-bar.md) | Keep the meter target inside the bar | Accepted, implemented; supersedes decision 2 of [ADR-0259](0259-the-shared-meter-marks-a-target.md): the target tick spans the full bar height inside the outline with a 1 px white gap on each side of the fill, for evcc and myskoda |
 | [0265](0265-plugin-change-hints-bound-the-device-sleep.md) | Plugin change hints bound the device sleep | Accepted, implemented; adds optional `next_change` to widget results and values in protocol 16, caps `refresh_s` at the earliest hint over the shown image and plan condition values without undercutting the floor or extending the ceiling, and has `magic`, `timetable` and `pokedex` emit hints |
 | [0263](0263-a-flight-tracker-plugin.md) | A flight tracker plugin from adsb.fi | Accepted, implemented; adds `flight` with `overhead`, `radar` and values from the adsb.fi open data API |
+| [0290](0290-a-qr-code-plugin.md) | A QR code plugin | Accepted, implemented; adds the stateless `qr` plugin with `text`, `url`, `wifi` and `contact` widgets, uses `rsc.io/qr` v0.2.0 for the matrix, draws black on white with a minimum module size and reports completeness for the optional label |
 
 ## Delivery and releases
 

@@ -66,6 +66,7 @@ var pageShots = map[string][]string{
 	"unifi":      {"netzwerk", "netzwerk.lcd2004"},
 	"armory":     {"wow", "wow-ausruestung"},
 	"timetable":  {"stundenplan", "stundenplan-tag", "stundenplan.lcd2004"},
+	"qr":         {"qr"},
 }
 
 // widgetArgs overrides the arguments of a widget preview where the plugin
@@ -93,6 +94,10 @@ var widgetArgs = map[string]map[string]string{
 	"paperboy/banner":       {"emoji": "🎂", "title": "Happy Birthday", "subtitle": "Anna"},
 	"paperboy/header":       {"title": "Übersicht"},
 	"paperboy/title":        {"title": "Übersicht"},
+	"qr/contact":            {"name": "Anna Beispiel", "org": "Paperboy", "phone": "+49 170 1234567", "email": "anna@example.com", "label": "Kontakt"},
+	"qr/text":               {"text": "Hallo Paperboy!", "label": "Text"},
+	"qr/url":                {"url": "https://github.com/maehld/paperboy", "label": "paperboy"},
+	"qr/wifi":               {"ssid": "Gaeste", "password": "willkommen", "label": "WLAN"},
 	"timetable/week":        {"child": "anna"},
 	"weather/hours":         {"mark": "both"},
 	"weather/values":        {"title": "Wetter"},
@@ -103,7 +108,7 @@ var widgetArgs = map[string]map[string]string{
 var plugins = []string{
 	"calendar", "countdown", "departures", "dexcom", "evcc", "flight", "fuel",
 	"myskoda", "pokedex", "prusalink", "rss", "unifi", "vicare", "weather", "xkcd",
-	"armory", "timetable", "magic",
+	"armory", "timetable", "magic", "qr",
 }
 
 func main() {
@@ -298,6 +303,7 @@ defaults:
 		"xkcd":      fmt.Sprintf("config: {comic: 927, base: %q}\n", base),
 		"magic":     fmt.Sprintf("config: {mode: cards, cards: [Test Card], base: %q}\n", base+"/magic"),
 		"countdown": "config: {}\n",
+		"qr":        "config: {}\n",
 		"dexcom": fmt.Sprintf(`config:
   account_name: demo@example.com
   password: demo

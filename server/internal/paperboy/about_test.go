@@ -44,6 +44,7 @@ func TestAboutPage(t *testing.T) {
 		`<a href="https://www.adsb-radar.com/help/icons.html" rel="noreferrer">ADS-B Radar aircraft icons</a>`,
 		"the aircraft family icons of the flight plugin",
 		"golang.org/x/image",
+		"rsc.io/qr",
 		"docs/plugins",
 	} {
 		if !strings.Contains(body, want) {

@@ -1,0 +1,33 @@
+title: QR-Codes
+kind: image
+layout:
+  split: column
+  children:
+  - split: row
+    children:
+    - widget: qr/wifi
+      args:
+        ssid: Gaeste
+        password: willkommen
+        label: WLAN
+      weight: 0.5
+    - widget: qr/url
+      args:
+        url: https://github.com/maehld/paperboy
+        label: paperboy
+      weight: 0.5
+  - split: row
+    children:
+    - widget: qr/contact
+      args:
+        name: Anna Beispiel
+        org: Paperboy
+        phone: "+49 170 1234567"
+        email: anna@example.com
+        label: Kontakt
+      weight: 0.5
+    - widget: qr/text
+      args:
+        text: Hallo Paperboy!
+        label: Text
+      weight: 0.5

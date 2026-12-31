@@ -53,7 +53,7 @@ Each fact lives in exactly one place. Update the page that owns a behavior, not 
 
 The structure is in `docs/design/`; these are the rules that a change must not break.
 
-- **Go 1.27 or newer.** Dependencies: `golang.org/x/image` **v0.24.0** (ADR 0013) and `go.yaml.in/yaml/v3` **v3.0.5** (ADR 0024, 0026). Further dependencies only with their own ADR.
+- **Go 1.27 or newer.** Dependencies: `golang.org/x/image` **v0.24.0** (ADR 0013), `go.yaml.in/yaml/v3` **v3.0.5** (ADR 0024, 0026) and `rsc.io/qr` **v0.2.0** in the plugins module (ADR 0290). Further dependencies only with their own ADR.
 - **No data API and no token.** The operator UI has a password (`ui.password`, ADR 0096); the device API keeps its per-device key (ADR 0042). The two route tables `deviceRoutes` and `uiRoutes` in `Handler` keep them apart, and a test pins the prefix of the device routes.
 - **A plan is pages, refresh windows and triggers.** A trigger names a page of the plan and shows it on every sync without button input or, with `show: once`, only on the sync that starts it (ADR 0158, 0200). Button input pages the extended list. `weekday`, `time` and `date` are plan values, not plugin values. Windows are named at the top level, a page is in the rotation only inside its `visible` windows, and the parser requires a visible page at every moment (ADR 0192). An operator can queue one page for a device's next sync; it is a one-sync overlay and never the cursor (ADR 0214).
 - **A device never gets an error page.** Without a plan, with a missing or broken page or a broken plan it gets a notice page; a failing widget only marks its own cell. A broken configuration file keeps the last valid one.
