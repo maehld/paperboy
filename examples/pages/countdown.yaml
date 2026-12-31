@@ -25,10 +25,12 @@ layout:
       args:
         date: '2027-06-19'
         label: Sommerurlaub
-      weight: 0.25
+        style: digital
+      weight: 0.4
     - widget: countdown/countdown
       args:
         date: 2027-07-10T08:00
         label: Ferien
         since: 2026-12-21T08:00
-      weight: 0.75
+        style: launch
+      weight: 0.6

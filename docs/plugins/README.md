@@ -28,7 +28,7 @@ Paperboy ships the plugins below. One zip per platform (`paperboy-plugins-linux-
 - [`pokedex`](pokedex.md) – a Pokémon card from [PokéAPI](https://pokeapi.co).
 - [`magic`](magic.md) – a Magic: The Gathering card from [Scryfall](https://scryfall.com): the complete printed scan or a drawn panel with name, mana cost, type line, rules text and power/toughness.
 - [`xkcd`](xkcd.md) – [xkcd](https://xkcd.com) comics.
-- [`countdown`](countdown.md) – days to a date, as text, tally marks, a progress ring or a bar.
+- [`countdown`](countdown.md) – days to a date, as text, tally marks, a progress ring, seven-segment digits or a launch countdown.
 - [`qr`](qr.md) – QR codes from widget arguments: text, URL, Wi-Fi network or contact card.
 - [`timetable`](timetable.md) – a school timetable from static configuration: a week grid, with values for text pages.
 - [`rss`](rss.md) – RSS and Atom feeds as a list or as a single headline.

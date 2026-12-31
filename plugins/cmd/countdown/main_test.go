@@ -305,7 +305,7 @@ func TestRenderFails(t *testing.T) {
 func TestRenderSizes(t *testing.T) {
 	loc := berlin(t)
 	sizes := [][2]int{{800, 60}, {400, 120}, {400, 240}, {120, 40}, {20, 20}}
-	for _, style := range []string{styleText, styleMarks, styleRing} {
+	for _, style := range []string{styleText, styleMarks, styleRing, styleDigital, styleLaunch} {
 		for _, levels := range []int{2, 4, 16} {
 			for _, size := range sizes {
 				req, w := request(t, at(2026, 11, 20, 12, 0, loc), map[string]any{
@@ -474,6 +474,127 @@ func TestRenderRing(t *testing.T) {
 	}
 }
 
+// TestSevenSegText checks the digits and prefixes of the two seven-segment
+// styles at every state.
+func TestSevenSegText(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 11, 20, 12, 30, loc)
+	cases := []struct {
+		name         string
+		style        string
+		date         string
+		prefix, text string
+		ok           bool
+	}{
+		{"digital days", styleDigital, "2026-12-24", "", "34", true},
+		{"digital today", styleDigital, "2026-11-20", "", "00", true},
+		{"digital timed", styleDigital, "2026-11-20T18:05", "", "05:35", true},
+		{"digital passed", styleDigital, "2026-11-19", "", "", false},
+		{"launch days", styleLaunch, "2026-12-24", "T-", "0034", true},
+		{"launch today", styleLaunch, "2026-11-20", "T-", "0000", true},
+		{"launch timed", styleLaunch, "2026-11-20T18:05", "T-", "05:35", true},
+		{"launch passed days", styleLaunch, "2026-11-18", "T+", "0002", true},
+		{"launch passed timed", styleLaunch, "2026-11-20T12:10", "T+", "00:20", true},
+		{"launch passed timed day", styleLaunch, "2026-11-19T12:00", "T+", "0001", true},
+		{"launch passed 24 hours", styleLaunch, "2026-11-19T12:25", "T+", "0001", true},
+		{"launch passed 23h55", styleLaunch, "2026-11-19T12:35", "T+", "23:55", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req, w := request(t, now, map[string]any{"date": c.date, "style": c.style})
+			a, err := parseArgs(req, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix, text, ok := a.sevenSeg(a.evaluate())
+			if ok != c.ok || prefix != c.prefix || text != c.text {
+				t.Errorf("= %q %q %v, want %q %q %v", prefix, text, ok, c.prefix, c.text, c.ok)
+			}
+		})
+	}
+	// Less than a minute left still shows one minute rather than 00:00.
+	a := &args{
+		style: styleDigital, timed: true, loc: loc,
+		now:    at(2026, 11, 20, 12, 29, loc).Add(50 * time.Second),
+		target: at(2026, 11, 20, 12, 30, loc),
+	}
+	if _, text, _ := a.sevenSeg(a.evaluate()); text != "00:01" {
+		t.Errorf("ten seconds left = %q, want 00:01", text)
+	}
+}
+
+// TestMaxAgeLaunchCountsUp checks that a launch countdown requests the fast
+// refresh while it shows T+HH:MM, but not after the day digits start.
+func TestMaxAgeLaunchCountsUp(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 11, 20, 12, 30, loc)
+	midnight := at(2026, 11, 21, 0, 0, loc).Sub(now)
+	cases := []struct {
+		name string
+		args map[string]any
+		want time.Duration
+	}{
+		{"launch future timed", map[string]any{"date": "2026-11-20T18:00", "style": styleLaunch}, 30 * time.Second},
+		{"launch counts up 20 min", map[string]any{"date": "2026-11-20T12:10", "style": styleLaunch}, 30 * time.Second},
+		{"launch counts up 23h55", map[string]any{"date": "2026-11-19T12:35", "style": styleLaunch}, 30 * time.Second},
+		{"launch counts days", map[string]any{"date": "2026-11-19T12:25", "style": styleLaunch}, at(2026, 11, 21, 12, 25, loc).Sub(now)},
+		{"launch counts days before midnight", map[string]any{"date": "2026-11-19T01:00", "style": styleLaunch}, at(2026, 11, 21, 1, 0, loc).Sub(now)},
+		{"launch passed date", map[string]any{"date": "2026-11-19", "style": styleLaunch}, midnight},
+		{"digital passed timed", map[string]any{"date": "2026-11-20T12:10", "style": styleDigital}, midnight},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req, w := request(t, now, c.args)
+			req.Widgets = []plugin.WidgetRequest{w}
+			if got := (countdown{}).MaxAge(req); got != c.want {
+				t.Errorf("max_age %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestRenderSevenSeg checks that both styles draw their own segments, keep
+// the text fallback in a tiny cell and that every glyph produces ink.
+func TestRenderSevenSeg(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 11, 20, 12, 30, loc)
+	paint := func(style string, w, h int) *image.Paletted {
+		req, widget := request(t, now, map[string]any{
+			"label": "Weihnachten", "date": "2026-12-24", "style": style,
+		})
+		req.Levels, widget.Layout.Cell.Width, widget.Layout.Cell.Height = 2, w, h
+		img := render.NewCanvas(w, h, 2)
+		if err := (countdown{}).Render(req, widget, img); err != nil {
+			t.Fatalf("%s %dx%d: %v", style, w, h, err)
+		}
+		return img
+	}
+	text, digital, launch := paint(styleText, 400, 160), paint(styleDigital, 400, 160), paint(styleLaunch, 400, 160)
+	if bytes.Equal(digital.Pix, text.Pix) {
+		t.Error("the digital style drew the same as the text")
+	}
+	if bytes.Equal(launch.Pix, digital.Pix) {
+		t.Error("the launch style drew the same as the digital style")
+	}
+	if !bytes.Equal(paint(styleDigital, 40, 24).Pix, paint(styleText, 40, 24).Pix) {
+		t.Error("a cell too small for digits did not fall back to the text")
+	}
+	s := design.NewScale(16, 100)
+	for _, ch := range []rune("0123456789-:") {
+		text := string(ch)
+		if ch == '-' {
+			text = "-"
+		}
+		img := render.NewCanvas(80, 100, 2)
+		if !drawSevenSeg(img, img.Rect, "", text, s) || !rectHasInk(img, img.Rect) {
+			t.Errorf("glyph %q did not draw", ch)
+		}
+	}
+	if drawSevenSeg(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), "", "00", design.NewScale(16, 10)) {
+		t.Error("digits fit a 20x10 cell")
+	}
+}
+
 // TestRenderRingAtANonIntegerBody pins the shared ring minimum. The old
 // rounded reservation was 137 px while the ring needs 137.083 px, so the ring
 // was rejected after the date and header had made room for it. The cell here
@@ -520,6 +641,8 @@ func TestMinimumsFollowTheBody(t *testing.T) {
 		{"mark height at 200 %", minMarkHeight(large), 28},
 		{"ring at 100 %", design.MinRingDiameter(small), 56},
 		{"ring at 200 %", design.MinRingDiameter(large), 112},
+		{"seven-segment at 100 %", minDigitHeight(small), 20},
+		{"seven-segment at 200 %", minDigitHeight(large), 40},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %d px, want %d", c.name, c.got, c.want)
@@ -673,30 +796,38 @@ func TestRenderScalesWithTheBody(t *testing.T) {
 				}
 				return img
 			}
-			text, marks, ring := paint(styleText), paint(styleMarks), paint(styleRing)
+			text, marks, ring, digital, launch := paint(styleText), paint(styleMarks), paint(styleRing), paint(styleDigital), paint(styleLaunch)
 			if !rectHasInk(text, text.Rect) {
 				t.Fatal("the text style drew nothing")
 			}
-			// The ring and the marks keep their own drawing instead of the
-			// fallback to the number.
+			// The ring, the marks and the seven-segment styles keep their own
+			// drawing instead of the fallback to the number.
 			if bytes.Equal(marks.Pix, text.Pix) {
 				t.Error("the marks fell back to the number")
 			}
 			if bytes.Equal(ring.Pix, text.Pix) {
 				t.Error("the ring fell back to the number")
 			}
+			if bytes.Equal(digital.Pix, text.Pix) || bytes.Equal(launch.Pix, digital.Pix) {
+				t.Error("the seven-segment styles fell back to the number")
+			}
 			// The label sits at the top left and the target date at the bottom
-			// right of both cells.
-			if !rectHasInk(text, image.Rect(sc.pad, 0, sc.w/4, sc.h/8)) {
-				t.Error("the label is missing")
+			// right of every cell.
+			dateRect := image.Rect(sc.w*3/4, sc.h-sc.h/8, sc.w-sc.pad, sc.h)
+			for name, img := range map[string]*image.Paletted{
+				"text": text, "ring": ring, "digital": digital, "launch": launch,
+			} {
+				if !rectHasInk(img, image.Rect(sc.pad, 0, sc.w/4, sc.h/8)) {
+					t.Errorf("%s: the label is missing", name)
+				}
+				if !rectHasInk(img, dateRect) {
+					t.Errorf("%s: the target date is missing", name)
+				}
 			}
-			if !rectHasInk(ring, image.Rect(sc.w*3/4, sc.h-sc.h/8, sc.w-sc.pad, sc.h)) {
-				t.Error("the target date is missing")
-			}
-			// The bar spans the cell in the text and the marks style; the ring
-			// omits it.
+			// The bar spans the cell in the text, marks and seven-segment
+			// styles; the ring omits it.
 			inner := image.Rect(sc.pad, sc.pad, sc.w-sc.pad, sc.h-sc.pad)
-			if !meterInk(text, inner) || !meterInk(marks, inner) {
+			if !meterInk(text, inner) || !meterInk(marks, inner) || !meterInk(digital, inner) || !meterInk(launch, inner) {
 				t.Error("the bar is missing")
 			}
 			if meterInk(ring, inner) {

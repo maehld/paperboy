@@ -84,7 +84,8 @@ date ([ADR 0120](../docs/adr/0120-arguments-for-values.md)).
 - `wow-ausruestung.yaml` - the same character's equipped items with slot,
   rarity, origin and item level, in two columns.
 - `countdown.yaml` - countdowns to Christmas and New Year as tally marks and a
-  ring, plus two fixed dates, the last with a time and a bar;
+  ring. Two fixed dates use seven-segment digits, the last as a launch
+  countdown with a time and a bar.
   `countdown-text.yaml` shows the countdown values with their dates on 20×4.
 - `qr.yaml` - four QR codes: a guest Wi-Fi network, a URL, a contact and a
   short text, each with a caption.
