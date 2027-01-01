@@ -100,6 +100,70 @@ func TestChargeEpisodeFromChargerState(t *testing.T) {
 	}
 }
 
+// TestChargeSourceNameHasNoSeries checks that only a reported charger state or
+// gauge current names a stored charge source.
+func TestChargeSourceNameHasNoSeries(t *testing.T) {
+	yes, no := true, false
+	ma := 500.0
+	for _, c := range []struct {
+		name string
+		b    *syncBattery
+		want string
+	}{
+		{"charger on", &syncBattery{Charging: &yes}, "charger"},
+		{"charger off", &syncBattery{Charging: &no}, "charger"},
+		{"gauge", &syncBattery{MA: &ma}, "gauge"},
+		{"neither", &syncBattery{Volts: 3.9}, ""},
+		{"nil", nil, ""},
+	} {
+		if got := chargeSourceName(c.b); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestLegacyEpisodeCloseSources checks that closing an old episode never
+// stores a series source, keeps a reported close source, and omits an empty
+// source from the JSON (ADR 0293).
+func TestLegacyEpisodeCloseSources(t *testing.T) {
+	now := time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)
+	no := false
+	ma := 0.0
+	for _, c := range []struct {
+		name   string
+		source string
+		close  *syncBattery
+		want   string
+	}{
+		{"empty episode, plain close", "", &syncBattery{Volts: 3.9}, ""},
+		{"series episode, plain close", "series", &syncBattery{Volts: 3.9}, ""},
+		{"empty episode, charger close", "", &syncBattery{Volts: 3.9, Charging: &no}, "charger"},
+		{"empty episode, gauge close", "", &syncBattery{Volts: 3.9, MA: &ma}, "gauge"},
+	} {
+		st := &deviceState{Charge: &chargeEpisode{Start: now.Add(-time.Hour), Source: c.source}}
+		row := trackCharge(st, c.close, now)
+		if row == nil || row.Source != c.want {
+			t.Fatalf("%s: row = %+v, want source %q", c.name, row, c.want)
+		}
+		if st.LastCharge == nil || st.LastCharge.Source != c.want {
+			t.Fatalf("%s: state source = %+v, want %q", c.name, st.LastCharge, c.want)
+		}
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "series") {
+			t.Fatalf("%s: charge row stored a series source: %s", c.name, data)
+		}
+		if c.want == "" && strings.Contains(string(data), `"source"`) {
+			t.Fatalf("%s: empty source was not omitted: %s", c.name, data)
+		}
+		if c.want != "" && !strings.Contains(string(data), `"source":"`+c.want+`"`) {
+			t.Fatalf("%s: row misses source %q: %s", c.name, c.want, data)
+		}
+	}
+}
+
 // TestChargeText checks the details line: only what the hardware reported is
 // shown, so a gauge without a percentage falls back to the voltage.
 func TestChargeText(t *testing.T) {

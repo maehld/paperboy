@@ -1,6 +1,6 @@
 # 0288: A daily JSONL metric store outside the device state
 
-- Status: Accepted, decision only; implementation follows issues #1013, #1014, #1015, #1016 and #1017
+- Status: Accepted, decision only; implementation follows issues #1013, #1014, #1015, #1016 and #1017; the point 5 source list is amended by [ADR 0293](0293-charge-rows-carry-reported-sources-only.md)
 - Date: 2026-12-30
 - Supersedes: the `wake_events` ring and its timer fields in the device state of [ADR 0282](0282-a-bounded-wake-event-ring.md) and [ADR 0287](0287-a-zoomable-wake-timeline.md) (issue #1013). It also supersedes the `log` ring in the device state of [ADR 0171](0171-a-ring-buffer-of-device-log-lines.md) (issue #1015). The firmware RTC ring of ADR 0171 stays.
 - Related: [ADR 0080](0080-device-state-per-mac.md), [ADR 0171](0171-a-ring-buffer-of-device-log-lines.md), [ADR 0183](0183-a-role-based-instance-layout-and-the-v3-migration.md), [ADR 0198](0198-the-device-editor-shows-a-month-of-battery-history.md), [ADR 0282](0282-a-bounded-wake-event-ring.md) and [ADR 0287](0287-a-zoomable-wake-timeline.md).

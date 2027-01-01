@@ -40,14 +40,16 @@ type batteryDayRow struct {
 	Volts   string    `json:"volts,omitempty"`
 }
 
-// batteryChargeRow is one finished charging episode. At is the end time.
+// batteryChargeRow is one finished charging episode reported by a charger
+// state or gauge current. At is the end time. Inferred charges never append
+// a row (ADR 0293).
 type batteryChargeRow struct {
 	At     time.Time      `json:"at"`
 	Start  time.Time      `json:"start"`
 	End    time.Time      `json:"end"`
 	From   *chargeReading `json:"from,omitempty"`
 	To     *chargeReading `json:"to,omitempty"`
-	Source string         `json:"source"`
+	Source string         `json:"source,omitempty"` // charger or gauge; empty for an old episode without a source
 }
 
 // batteryPending carries the rows one sync wants to append after the state

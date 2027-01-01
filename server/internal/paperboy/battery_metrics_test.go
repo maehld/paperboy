@@ -172,8 +172,75 @@ func TestBatteryChargeRows(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if got := chargeSourceName(&syncBattery{MA: new(float64)}); got != "gauge" {
-		t.Fatalf("gauge source = %q", got)
+}
+
+// TestBatteryGaugeChargeRow checks the reported gauge path stores a gauge row.
+func TestBatteryGaugeChargeRow(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	percent := 41.0
+	ma := 568.0
+	dev.req.Battery = &syncBattery{Volts: 3.72, Percent: &percent, MA: &ma}
+	displayPage(t, s, dev)
+	*now = now.Add(2 * time.Hour)
+	percent, ma = 50, 0
+	dev.req.Battery = &syncBattery{Volts: 4.02, Percent: &percent, MA: &ma}
+	displayPage(t, s, dev)
+	rows := s.readBatteryCharges("AABBCCDDEE01")
+	if len(rows) != 1 || rows[0].Source != "gauge" {
+		t.Fatalf("gauge charge rows: %+v", rows)
+	}
+}
+
+// TestReadBatteryChargesKeepsLegacySeriesRow checks that old files stay
+// readable even when a stored row carries the former series source.
+func TestReadBatteryChargesKeepsLegacySeriesRow(t *testing.T) {
+	store := metricTestStore(t)
+	s := &Server{metrics: store}
+	key := "AABBCCDDEE01"
+	dir := filepath.Join(store.root, batteryRelDir(key, batteryChargesStream))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"at":"2026-12-20T13:00:00Z","start":"2026-12-20T12:00:00Z","end":"2026-12-20T13:00:00Z","source":"series"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "2026-12-20.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := s.readBatteryCharges(key)
+	if len(rows) != 1 || rows[0].Source != "series" {
+		t.Fatalf("legacy series row: %+v", rows)
+	}
+}
+
+// TestBatteryInferredChargeCreatesNoRow checks that a rise of the hourly
+// series stays derived on read and never appends to the charge stream (ADR
+// 0293).
+func TestBatteryInferredChargeCreatesNoRow(t *testing.T) {
+	s, now := planServer(t, testPlan)
+	dev := planDevice(t, s)
+	for i, percent := range []float64{40, 48, 56, 60, 60} {
+		if i > 0 {
+			*now = now.Add(time.Hour)
+		}
+		p := percent
+		dev.req.Battery = &syncBattery{Volts: 3.9, Percent: &p}
+		displayPage(t, s, dev)
+	}
+	key := "AABBCCDDEE01"
+	if rows := s.readBatteryCharges(key); len(rows) != 0 {
+		t.Fatalf("inferred charge appended rows: %+v", rows)
+	}
+	if samples := s.readBatterySamples(key); len(samples) != 5 {
+		t.Fatalf("hourly samples = %d, want 5", len(samples))
+	}
+	s.mu.Lock()
+	st := *s.state[key]
+	s.mu.Unlock()
+	if st.Charge != nil || st.LastCharge != nil {
+		t.Fatalf("inferred charge changed state episodes: %+v %+v", st.Charge, st.LastCharge)
+	}
+	if got, _ := chargeTextFrom(st, s.readBatterySamples(key), *now); got != "1 h ago" {
+		t.Fatalf("inferred charge text = %q", got)
 	}
 }
 
