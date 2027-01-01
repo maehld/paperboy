@@ -193,24 +193,6 @@ func TestWakeViewShadesPlanWindows(t *testing.T) {
 	}
 }
 
-// TestWakeViewShowsTriggerMarker checks the trigger marker and its condition
-// tooltip on a wake row.
-func TestWakeViewShowsTriggerMarker(t *testing.T) {
-	s, now := planServer(t, testPlan)
-	planDevice(t, s)
-	seedTestWakeEvents(t, s, "AABBCCDDEE01", []wakeEvent{
-		{At: now.Add(-30 * time.Minute), Reason: "timer", SleepMS: 300000, AwakeMS: 8000,
-			RefreshS: 600, TimerSource: timerSourceCeiling,
-			Trigger: "alarm", TriggerWhen: "time 07:00–22:00 + weekday · mon, tue"},
-	})
-	v := s.wakeView(s.config(), *now, wakeAllSelected(t, s), false, wakeWindowOf(*now, "1h"))
-	marks := v.Chart.Lanes[0].Marks
-	if len(marks) != 1 || !marks[0].Trigger || !strings.Contains(marks[0].TriggerTitle, "alarm") ||
-		!strings.Contains(marks[0].TriggerTitle, "07:00–22:00") {
-		t.Fatalf("trigger marker: %+v", marks)
-	}
-}
-
 // TestMaintenancePruneJobs checks the retention rows and their Run Now action.
 func TestMaintenancePruneJobs(t *testing.T) {
 	s, now := planServer(t, testPlan)

@@ -47,7 +47,6 @@
   .key .sw.src-floor { background: color-mix(in srgb, var(--pb-series-floor) 45%, var(--pb-surface)); border: 1px solid var(--pb-series-floor); }
   .key .sw.src-other { background: color-mix(in srgb, var(--pb-series-other) 35%, var(--pb-surface)); border: 1px solid var(--pb-series-other); }
   .key .sw.window { background: color-mix(in srgb, var(--pb-accent) 10%, var(--pb-surface)); border: 1px solid var(--pb-hairline-strong); }
-  .key .dot.trigger { display: inline-block; width: 8px; height: 8px; transform: rotate(45deg); border-radius: 1px; background: var(--pb-accent); }
   .tick { display: inline-block; width: 2px; height: 11px; border-radius: 1px; background: var(--pb-ink-muted); vertical-align: -1px; }
   .tick.short { height: 7px; }
   .row-icon { width: 12px; height: 12px; margin-right: .4rem; color: var(--pb-ink-muted); vertical-align: -2px; }
@@ -78,7 +77,6 @@
   #wake-chart .mark.src-floor line { stroke: var(--pb-series-floor); }
   #wake-chart .mark.src-other line { stroke: var(--pb-series-other); }
   #wake-chart .wake-icon { color: var(--pb-ink); pointer-events: none; }
-  #wake-chart .trigger-dot { fill: var(--pb-accent); stroke: var(--pb-surface); stroke-width: 1; pointer-events: none; }
   #wake-chart .zoom-select { fill: color-mix(in srgb, var(--pb-accent) 16%, transparent); stroke: var(--pb-accent); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
   #wake-chart .pan-window { fill: color-mix(in srgb, var(--pb-accent) 12%, transparent); stroke: var(--pb-accent); stroke-width: 1.2; stroke-dasharray: 5 3; pointer-events: none; }
   #wake-chart .pan-label { font: 600 11px var(--pb-font-mono); fill: var(--pb-accent); pointer-events: none; }
@@ -113,7 +111,6 @@
   <symbol id="w-touch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 9.5a9 9 0 0 1 11 0"/><path d="M9 13a5 5 0 0 1 6 0"/><circle cx="12" cy="17.5" r="2.2" fill="currentColor" stroke="none"/></g></symbol>
   <symbol id="w-expose" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/></g></symbol>
   <symbol id="w-powercycle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3.5v7"/><path d="M7 6.6a7.5 7.5 0 1 0 10 0"/></g></symbol>
-  <symbol id="w-trigger" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12Z" fill="currentColor"/></symbol>
 </svg>
 
 {{if .Filters}}
@@ -155,7 +152,6 @@
     <span class="key"><i class="sw src-floor"></i>sleep · floor</span>
     <span class="key"><i class="sw src-other"></i>sleep · other</span>
     <span class="key"><i class="sw window"></i>plan window</span>
-    <span class="key"><i class="dot trigger"></i>trigger</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-button"/></svg>button</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-motion"/></svg>motion</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-touch"/></svg>touch</span>
@@ -177,7 +173,7 @@
       <line class="base" x1="{{f1 $.Chart.Left}}" x2="{{f1 $.Chart.Right}}" y1="{{f1 .Base}}" y2="{{f1 .Base}}"></line>
       {{if .NoData}}<g class="nodata-mark"><rect class="nodata" x="{{f1 .NoData.X}}" y="{{f1 .NoData.Y}}" width="{{f1 .NoData.Width}}" height="{{f1 .NoData.Height}}"></rect><text class="nodata-label" x="{{f1 .NoData.LabelX}}" y="{{f1 .NoData.LabelY}}">{{.NoData.Label}}</text></g>{{end}}
       {{range .Segments}}<rect class="seg {{.Class}}" x="{{f1 .X}}" y="{{f1 .Y}}" width="{{f1 .Width}}" height="{{f1 .Height}}" rx="1"><title>{{.Title}}</title></rect>{{if .Label}}<text class="seg-label" x="{{f1 .LabelX}}" y="{{f1 .LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}{{end}}
-      {{range .Marks}}<g class="mark{{if .Notable}} notable{{end}}{{if .Resync}} resync{{end}}{{if .SourceClass}} {{.SourceClass}}{{end}}"><line x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 .Top}}" y2="{{f1 .Bottom}}"></line><title>{{.Title}}</title></g>{{if .Icon}}<use class="wake-icon" href="#w-{{.Icon}}" x="{{f1 .IconX}}" y="{{f1 .IconY}}" width="11" height="11"></use>{{end}}{{if .Trigger}}<circle class="trigger-dot" cx="{{f1 .X}}" cy="{{f1 .TriggerY}}" r="3"><title>{{.TriggerTitle}}</title></circle>{{end}}{{end}}
+      {{range .Marks}}<g class="mark{{if .Notable}} notable{{end}}{{if .Resync}} resync{{end}}{{if .SourceClass}} {{.SourceClass}}{{end}}"><line x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 .Top}}" y2="{{f1 .Bottom}}"></line><title>{{.Title}}</title></g>{{if .Icon}}<use class="wake-icon" href="#w-{{.Icon}}" x="{{f1 .IconX}}" y="{{f1 .IconY}}" width="11" height="11"></use>{{end}}{{end}}
       {{end}}
     </svg>
   </div>

@@ -461,9 +461,6 @@ func (s Span) contains(at time.Time) bool {
 	return s.containsMinute(at.Hour()*60+at.Minute(), WeekdayKey(at))
 }
 
-// Contains reports whether the local moment belongs to the span.
-func (s Span) Contains(at time.Time) bool { return s.contains(at) }
-
 // UnmarshalJSON rejects a key the span does not know, like the YAML parser.
 func (s *Span) UnmarshalJSON(b []byte) error {
 	var raw map[string]json.RawMessage

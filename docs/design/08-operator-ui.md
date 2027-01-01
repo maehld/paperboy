@@ -126,9 +126,9 @@ Colour means state or data series and nothing else. A green border means ok, nev
 - Two tabs right above the chart switch between Wake and Battery. Both share the display filter; the Battery view uses 24 h, 7 d, 30 d and 1 y ranges.
 - Awake and sleep durations draw as bars: awake in `--pb-series-awake`. Unknown awake time is hatched. Sleep bars show their reason: ceiling in `--pb-series-sleep`, floor in `--pb-series-floor`, other in `--pb-series-other`.
 - A sleep bar names the battery use of its phase when two wake rows carry readings. The Battery view draws one SoC curve per display with charge bands, start and end labels and a phase table.
-- A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle. A diamond marks an active trigger, with its page and conditions in the tooltip.
+- A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
 - A lane draws a *no data before* band when the window starts earlier than its oldest stored day.
-- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column. The legend names sleep · ceiling, sleep · floor, sleep · other, plan window and trigger.
+- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column. The legend names sleep · ceiling, sleep · floor, sleep · other and plan window.
 - Below 64 rem the chart scrolls sideways instead of shrinking its type.
 
 ### Rail and title bar

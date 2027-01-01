@@ -721,17 +721,8 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 			if timer := wakeTimerText(e); timer != "" {
 				title += " · timer " + timer
 			}
-			triggerTitle := ""
-			if e.Trigger != "" {
-				triggerTitle = "trigger " + e.Trigger
-				if e.TriggerWhen != "" {
-					triggerTitle += " · " + e.TriggerWhen
-				}
-				title += " · " + triggerTitle
-			}
 			mark := wakeMark{X: x, Top: base - 12, Bottom: base + 8, Notable: notable, Resync: resync,
-				SourceClass: wakeTimerSourceClass(e.TimerSource), Title: title,
-				Trigger: e.Trigger != "", TriggerY: base - 47, TriggerTitle: triggerTitle}
+				SourceClass: wakeTimerSourceClass(e.TimerSource), Title: title}
 			if resync {
 				mark.Top, mark.Bottom = base-6, base+6
 			}

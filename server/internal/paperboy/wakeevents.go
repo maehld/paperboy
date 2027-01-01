@@ -28,10 +28,6 @@ type wakeEvent struct {
 	BatteryMAH      *float64 `json:"battery_mah,omitempty"`
 	BatteryMA       *float64 `json:"battery_ma,omitempty"`
 	BatteryCharging *bool    `json:"battery_charging,omitempty"`
-
-	// The trigger page that decided this sync and its conditions (issue #1040).
-	Trigger     string `json:"trigger,omitempty"`
-	TriggerWhen string `json:"trigger_when,omitempty"`
 }
 
 // Timer sources of a sync answer. The refresh value is the smallest of the
