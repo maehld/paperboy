@@ -115,9 +115,10 @@ func measureSevenSeg(face font.Face, text string) (fixed.Rectangle26_6, bool) {
 }
 
 // drawSevenSeg draws a seven-segment text centered in r with the embedded
-// DSEG7 font. It returns false when the cell cannot hold readable digits or
-// the font cannot be opened, so the caller can fall back to text.
-func drawSevenSeg(img *image.Paletted, r image.Rectangle, text string, s design.Scale) bool {
+// DSEG7 font. The digits grow with the cell up to valueCap (ADR 0210). It
+// returns false when the cell cannot hold readable digits or the font cannot
+// be opened, so the caller can fall back to text.
+func drawSevenSeg(img *image.Paletted, r image.Rectangle, text string, s design.Scale, valueCap float64) bool {
 	if r.Empty() || text == "" {
 		return false
 	}
@@ -127,7 +128,7 @@ func drawSevenSeg(img *image.Paletted, r image.Rectangle, text string, s design.
 		}
 	}
 	minH := minDigitHeight(s)
-	maxH := min(r.Dy(), int(math.Round(s.Hero)))
+	maxH := min(r.Dy(), int(math.Round(max(s.Hero, valueCap))))
 	if maxH < minH {
 		return false
 	}

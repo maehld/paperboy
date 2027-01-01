@@ -582,12 +582,76 @@ func TestRenderSevenSeg(t *testing.T) {
 	s := design.NewScale(16, 100)
 	for _, ch := range []rune("0123456789-:T+") {
 		img := render.NewCanvas(80, 100, 2)
-		if !drawSevenSeg(img, img.Rect, string(ch), s) || !rectHasInk(img, img.Rect) {
+		if !drawSevenSeg(img, img.Rect, string(ch), s, s.Hero) || !rectHasInk(img, img.Rect) {
 			t.Errorf("glyph %q did not draw", ch)
 		}
 	}
-	if drawSevenSeg(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), "00", design.NewScale(16, 10)) {
+	if drawSevenSeg(render.NewCanvas(20, 10, 2), image.Rect(0, 0, 20, 10), "00", design.NewScale(16, 10), 0) {
 		t.Error("digits fit a 20x10 cell")
+	}
+}
+
+// TestCountdownValueGrowsInAFullScreenCell checks that the value grows with
+// the cell up to the hero's cell share (ADR 0210). The text, the seven-segment
+// digits and the ring value grow, while the label, bar and date stay outside
+// the measured band at their role sizes.
+func TestCountdownValueGrowsInAFullScreenCell(t *testing.T) {
+	loc := berlin(t)
+	now := at(2026, 11, 20, 12, 0, loc)
+	paint := func(style string) *image.Paletted {
+		req, w := request(t, now, map[string]any{
+			"label": "Ferien", "date": "2026-11-27", "since": "2026-11-01", "style": style,
+		})
+		req.Levels = 2
+		w.Layout = plugin.Layout{
+			Cell:      plugin.CellSize{Width: 800, Height: 480},
+			BodyPx:    16,
+			PaddingPx: 8,
+			RulePx:    1,
+		}
+		img := render.NewCanvas(800, 480, req.Levels)
+		if err := (countdown{}).Render(req, w, img); err != nil {
+			t.Fatalf("%s: %v", style, err)
+		}
+		return img
+	}
+	band := image.Rect(8, 50, 792, 400)
+	for _, style := range []string{styleText, styleDigital, styleLaunch} {
+		if bounds, ok := inkBounds(paint(style), band); !ok || bounds.Dy() < 80 {
+			t.Errorf("%s: value ink %v in %v, want a grown value", style, bounds, band)
+		}
+	}
+	// The central box stays inside the ring's opening, where only its value
+	// draws.
+	opening := image.Rect(300, 140, 500, 340)
+	if bounds, ok := inkBounds(paint(styleRing), opening); !ok || bounds.Dy() < 50 {
+		t.Errorf("ring: value ink %v in %v, want a grown value", bounds, opening)
+	}
+}
+
+// TestValueSizeGrowsToTheCellCap pins the growth cap and the width and tick
+// limits of the main text.
+func TestValueSizeGrowsToTheCellCap(t *testing.T) {
+	s := design.NewScale(16, 464)
+	cap := heroCap(480, 464)
+	if math.Abs(cap-480*heroCellShare) > 0.001 {
+		t.Fatalf("hero cap = %.2f, want %.2f", cap, 480*heroCellShare)
+	}
+	r := image.Rect(0, 0, 784, 423)
+	size := valueSize("7 Tage", r, s, cap, false, 4)
+	if size <= s.Hero || size > cap {
+		t.Errorf("full width value size = %.1f, want above hero %.1f and at most cap %.1f", size, s.Hero, cap)
+	}
+	narrow := valueSize("7 Tage", image.Rect(0, 0, 220, 423), s, cap, false, 4)
+	if narrow > s.Hero && render.Measure("7 Tage", narrow, true) > 220 {
+		t.Errorf("narrow value %.1f overflows 220 px with width %d", narrow, render.Measure("7 Tage", narrow, true))
+	}
+	if narrow >= size {
+		t.Errorf("narrow value %.1f did not stop below the full width value %.1f", narrow, size)
+	}
+	passed := valueSize("vorbei", image.Rect(0, 0, 220, 423), s, cap, true, 4)
+	if tw := render.Measure("vorbei", passed, true); passed > s.Hero && tw+int(passed*0.9)+4 > 220 {
+		t.Errorf("passed value %.1f drops its tick in 220 px: text %d + tick %d + gap 4", passed, tw, int(passed*0.9))
 	}
 }
 
@@ -840,7 +904,7 @@ func TestDrawMainRing(t *testing.T) {
 	a := &args{style: styleRing}
 	req := &plugin.Request{Language: "de"}
 	st := state{days: 34, bar: true, fraction: 0.5}
-	drawMain(img, img.Rect, a, req, st, "34 Tage", design.NewScale(28, 200), 1, 7)
+	drawMain(img, img.Rect, a, req, st, "34 Tage", design.NewScale(28, 200), 1, 7, 0)
 
 	dark := func(x, y int) bool {
 		r, g, b, _ := img.At(x, y).RGBA()
@@ -909,6 +973,27 @@ func rectHasInk(img *image.Paletted, r image.Rectangle) bool {
 		}
 	}
 	return false
+}
+
+// inkBounds returns the bounding box of the non-white pixels in r.
+func inkBounds(img *image.Paletted, r image.Rectangle) (image.Rectangle, bool) {
+	white := uint8(len(img.Palette) - 1)
+	var out image.Rectangle
+	found := false
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if img.ColorIndexAt(x, y) == white {
+				continue
+			}
+			p := image.Pt(x, y)
+			if !found {
+				out, found = image.Rectangle{Min: p, Max: p.Add(image.Pt(1, 1))}, true
+				continue
+			}
+			out = out.Union(image.Rectangle{Min: p, Max: p.Add(image.Pt(1, 1))})
+		}
+	}
+	return out, found
 }
 
 // The ring stays inside its cell at the example view distances. The gap
