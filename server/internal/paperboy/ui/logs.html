@@ -7,7 +7,7 @@
 .card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
 .card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
 .card h2 .muted { font-weight: 400; font-size: .85rem; }
-.error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
+.card > .error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
 .empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
 .scroll { max-height: 70vh; overflow: auto; border: 1px solid var(--pb-hairline); border-radius: 6px; }
 table.log-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
@@ -19,6 +19,8 @@ table.log-table .level { font-family: var(--pb-font-mono); text-transform: upper
 table.log-table tr.warn .level { color: var(--pb-warn); }
 table.log-table tr.error .level { color: var(--pb-error); }
 table.log-table tr.debug .level { color: var(--pb-ink-faint); }
+table.log-table tr.warn td { background: color-mix(in srgb, var(--pb-warn-bg) 70%, var(--pb-surface)); }
+table.log-table tr.error td { background: color-mix(in srgb, var(--pb-error-bg) 70%, var(--pb-surface)); }
 table.log-table .message { min-width: 12rem; word-break: break-word; }
 table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-faint); word-break: break-all; }
 .log-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0 0 .7rem; }
