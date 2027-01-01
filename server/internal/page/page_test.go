@@ -619,21 +619,30 @@ layout:
 	gray := func() image.Image { return image.NewGray(image.Rect(0, 0, 50, 50)) }
 	one := Result{Image: gray(), NextChange: late}
 	two := Result{Image: gray(), NextChange: early}
-	if got := render(one, two).NextChange; !got.Equal(early) {
-		t.Fatalf("earliest hint = %v, want %v", got, early)
+	got := render(one, two)
+	if !got.NextChange.Equal(early) {
+		t.Fatalf("earliest hint = %v, want %v", got.NextChange, early)
 	}
-	// A stale result contributes no hint.
+	if got.NextChangeSource != "a/two" {
+		t.Fatalf("hint source = %q, want a/two", got.NextChangeSource)
+	}
+	// A stale result contributes no hint, even with an earlier time.
+	one.NextChange = early.Add(-time.Minute)
+	two.NextChange = late
 	one.Stale = true
-	if got := render(one, two).NextChange; !got.Equal(early) {
-		t.Fatalf("stale result changed the hint: %v", got)
+	got = render(one, two)
+	if !got.NextChange.Equal(late) || got.NextChangeSource != "a/two" {
+		t.Fatalf("stale result changed the hint: %v %q", got.NextChange, got.NextChangeSource)
 	}
 	two.Stale = true
-	if got := render(one, two).NextChange; !got.IsZero() {
-		t.Fatalf("all stale results gave a hint: %v", got)
+	got = render(one, two)
+	if !got.NextChange.IsZero() || got.NextChangeSource != "" {
+		t.Fatalf("all stale results gave a hint: %v %q", got.NextChange, got.NextChangeSource)
 	}
 	// Results without a hint leave it zero.
-	if got := render(Result{Image: gray()}, Result{Image: gray()}).NextChange; !got.IsZero() {
-		t.Fatalf("no hint gave %v", got)
+	got = render(Result{Image: gray()}, Result{Image: gray()})
+	if !got.NextChange.IsZero() || got.NextChangeSource != "" {
+		t.Fatalf("no hint gave %v %q", got.NextChange, got.NextChangeSource)
 	}
 }
 

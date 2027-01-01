@@ -924,7 +924,8 @@ func wakeBatteryDelta(from, to wakeEvent) string {
 	return ""
 }
 
-// wakeTimerText names the timer value and its source of one sync.
+// wakeTimerText names the timer value, its source and, for a plugin hint, the
+// widget or value reference that gave it (ADR 0292).
 func wakeTimerText(e wakeEvent) string {
 	var parts []string
 	if e.RefreshS > 0 {
@@ -932,6 +933,9 @@ func wakeTimerText(e wakeEvent) string {
 	}
 	if source := wakeTimerSourceText(e.TimerSource); source != "" {
 		parts = append(parts, source)
+	}
+	if e.HintSource != "" {
+		parts = append(parts, e.HintSource)
 	}
 	return strings.Join(parts, " · ")
 }

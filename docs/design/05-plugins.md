@@ -81,7 +81,7 @@ The four pilot plugins `weather`, `evcc`, `vicare` and `dexcom` offer a `values`
 
 The values of a plan's conditions use the normal value cache. Paperboy reads them before it selects a page, outside the state lock. The warm pass reads them before the contact, so a condition plugin starts early. It omits a missing, stale or failing answer, so the condition does not match. A text display that polls every second and a condition that names the same value share that entry. Plugin demand names the plugins of candidate pages and of every trigger condition (ADR 0225).
 
-The server collects the earliest `next_change` hint of the shown image's non-stale widgets and of the plan's condition values. The shown page gets the earliest hint of its widget results; a reused pixel render takes the hint of the current composition. The sync caps `refresh_s` at the earliest hint after the floor (ADR 0265). The capped sleep is the expected next contact, so plugin demand, the schedule event and the warm pass follow it without a protocol request.
+The server collects the earliest `next_change` hint of the shown image's non-stale widgets and of the plan's condition values. The shown page gets the earliest hint of its widget results; a reused pixel render takes the hint of the current composition. The sync caps `refresh_s` at the earliest hint after the floor (ADR 0265). The wake event records the widget or value reference of the winning hint (ADR 0292). The capped sleep is the expected next contact, so plugin demand, the schedule event and the warm pass follow it without a protocol request.
 
 ## State and blobs
 

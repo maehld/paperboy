@@ -20,6 +20,7 @@ type wakeEvent struct {
 	Redraw      bool   `json:"redraw,omitempty"`
 	RefreshS    int    `json:"refresh_s,omitempty"`    // refresh_s sent in this sync
 	TimerSource string `json:"timer_source,omitempty"` // floor, ceiling, plan_edge, plugin_hint or notice
+	HintSource  string `json:"hint_source,omitempty"`  // plugin/widget or plugin/value of a winning plugin_hint (ADR 0292)
 
 	// The battery reading of this sync, so a phase's consumption is the
 	// difference between two wake rows (issue #1028). Old rows lack it.
