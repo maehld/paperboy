@@ -35,7 +35,7 @@ type chargeEpisode struct {
 	From   *chargeReading `json:"from,omitempty"`
 	End    time.Time      `json:"end,omitzero"`
 	To     *chargeReading `json:"to,omitempty"`
-	Source string         `json:"source,omitempty"` // charger, gauge or series
+	Source string         `json:"source,omitempty"` // charger or gauge
 }
 
 // chargeSource is one charge the card names: the episode the hardware reported
@@ -94,7 +94,7 @@ func trackCharge(st *deviceState, b *syncBattery, now time.Time) *batteryChargeR
 	case !charging(b) && st.Charge != nil:
 		episode := *st.Charge
 		episode.End, episode.To = now, &reading
-		if episode.Source == "" {
+		if episode.Source != "charger" && episode.Source != "gauge" {
 			episode.Source = chargeSourceName(b)
 		}
 		st.LastCharge, st.Charge = &episode, nil
@@ -104,6 +104,9 @@ func trackCharge(st *deviceState, b *syncBattery, now time.Time) *batteryChargeR
 	return nil
 }
 
+// chargeSourceName names the hardware report of a charge episode. A reading
+// with neither a charger state nor a gauge current has no reported source;
+// inferred series charges stay derived from the hourly samples (ADR 0293).
 func chargeSourceName(b *syncBattery) string {
 	if b != nil && b.Charging != nil {
 		return "charger"
@@ -111,7 +114,7 @@ func chargeSourceName(b *syncBattery) string {
 	if b != nil && b.MA != nil {
 		return "gauge"
 	}
-	return "series"
+	return ""
 }
 
 // trackBattery folds one sync's battery reading into the state: the charging

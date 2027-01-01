@@ -75,7 +75,7 @@ state/devices/<MAC>.json                   device state
 state/metrics/devices/<MAC>/wake/<YYYY-MM-DD>.jsonl  wake events, 28 days (ADR 0288)
 state/metrics/devices/<MAC>/battery/hours/<YYYY-MM-DD>.jsonl  hourly battery samples, 30 days (ADR 0288)
 state/metrics/devices/<MAC>/battery/days/<YYYY-MM-DD>.jsonl  daily battery averages, 366 days (ADR 0288)
-state/metrics/devices/<MAC>/battery/charges/<YYYY-MM-DD>.jsonl  finished charges, 366 days (ADR 0288)
+state/metrics/devices/<MAC>/battery/charges/<YYYY-MM-DD>.jsonl  finished reported charges, 366 days (ADR 0288, 0293)
 state/metrics/server/minutes/<YYYY-MM-DD>.jsonl      server samples, 7 days (ADR 0288)
 state/metrics/server/five-minutes/<YYYY-MM-DD>.jsonl five-minute rollups, 28 days (ADR 0288)
 state/metrics/server/hours/<YYYY-MM-DD>.jsonl        hourly rollups, 366 days (ADR 0288)
