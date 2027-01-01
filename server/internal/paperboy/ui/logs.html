@@ -87,7 +87,7 @@ table.log-table tr.log-row.selected td { background: var(--pb-accent-bg); }
 </section>
 
 <section class="card">
-  <h2>Device logs <span class="muted">{{if .Device}}state/logs/devices/{{.Device}}{{else}}state/logs/devices{{end}}</span></h2>
+  <h2>Device logs</h2>
   {{if .Devices}}
   <form class="log-filter" method="get" action="/ui/system/logs">
     <span class="label">Displays</span>
