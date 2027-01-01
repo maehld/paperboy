@@ -170,7 +170,7 @@ func TestLogTableParsesSlogFields(t *testing.T) {
 func TestMaintenanceChecksListTrains(t *testing.T) {
 	s, _ := testServer(t)
 	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	if !strings.Contains(body, "Release checks") || !strings.Contains(body, "No download section") {
+	if !strings.Contains(body, "Background jobs") || !strings.Contains(body, "No download section") {
 		t.Fatalf("maintenance lacks release checks without download: %s", body)
 	}
 }
@@ -239,7 +239,7 @@ func TestMaintenancePruneJobs(t *testing.T) {
 		}
 	}
 	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	for _, want := range []string{"Background jobs", "Retention and sampler", "Server logs", "Device logs", "Metrics", "Server metric sampler"} {
+	for _, want := range []string{"Background jobs", "Log prune · Server logs", "Log prune · Device logs", "Metric prune · Metrics", "Server metric sampler"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("maintenance lacks %q: %s", want, body)
 		}

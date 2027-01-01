@@ -291,7 +291,7 @@ func TestDownloadInstallsPluginsAndFirmware(t *testing.T) {
 		}
 	}
 	maintenance := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	for _, want := range []string{"Release checks", "Plugins", "Firmware", "Paperboy", "Run Now", `action="/ui/system/maintenance/check"`} {
+	for _, want := range []string{"Background jobs", "Release check · Plugins", "Release check · Firmware", "Release check · Paperboy", "Run Now", `action="/ui/system/maintenance/check"`} {
 		if !strings.Contains(maintenance, want) {
 			t.Fatalf("maintenance lacks %q: %s", want, maintenance)
 		}
@@ -805,7 +805,7 @@ func TestDownloadDashboardNamesEachFailedTrain(t *testing.T) {
 func TestDownloadsPageWithoutDownloadSection(t *testing.T) {
 	s, _ := testServer(t)
 	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	if !strings.Contains(body, "Release checks") || !strings.Contains(body, "No download section") {
+	if !strings.Contains(body, "Background jobs") || !strings.Contains(body, "No download section") {
 		t.Fatalf("maintenance lacks the missing download note: %s", body)
 	}
 	if !strings.Contains(htmlRequest(t, s, "/ui").Body.String(), `href="/ui/system/plugins"`) {

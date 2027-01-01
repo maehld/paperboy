@@ -55,7 +55,7 @@ type maintenanceView struct {
 
 // maintenancePrune is one retention job with a Run Now action.
 type maintenancePrune struct {
-	Kind, Label, Schedule string
+	Kind, Label, Detail, Schedule string
 }
 
 // maintenanceCheck is one release train on the maintenance page. Each train
@@ -72,6 +72,8 @@ type maintenanceCheck struct {
 	Bundle    string
 	Hint      string
 	HintURL   string
+	Detail    string
+	DetailURL string
 }
 
 // inventorySection is the state of plugins/ and firmware/ and what a prune
@@ -131,9 +133,9 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 	v.Backups = s.backupSection(cfg, s.now(), loc)
 	v.Checks, v.CheckOn = s.maintenanceChecks(cfg, s.now(), loc)
 	v.Prunes = []maintenancePrune{
-		{Kind: "server-logs", Label: "Server logs", Schedule: "on new day · keep 7 days"},
-		{Kind: "device-logs", Label: "Device logs", Schedule: "on new day · keep 28 days"},
-		{Kind: "metrics", Label: "Metrics", Schedule: "on new day · per stream"},
+		{Kind: "server-logs", Label: "Log prune · Server logs", Detail: "state/logs/server", Schedule: "on new day · keep 7 days"},
+		{Kind: "device-logs", Label: "Log prune · Device logs", Detail: "state/logs/devices", Schedule: "on new day · keep 28 days"},
+		{Kind: "metrics", Label: "Metric prune · Metrics", Detail: "state/metrics", Schedule: "on new day · per stream"},
 	}
 	if last := s.samplerLastRun(); !last.IsZero() {
 		v.Sampler = downloadTime(last, s.now(), loc)
@@ -342,6 +344,17 @@ func (s *Server) maintenanceChecks(cfg *Config, now time.Time, loc *time.Locatio
 			row.Channel = cfg.Download.FirmwareChannel
 		case trainPaperboy:
 			row.Hint, row.HintURL = hint, hintURL
+			row.Detail, row.DetailURL = hint, hintURL
+		}
+		if row.Detail == "" {
+			var parts []string
+			if row.Channel != "" {
+				parts = append(parts, "channel "+row.Channel)
+			}
+			if row.Bundle != "" {
+				parts = append(parts, "bundle "+row.Bundle)
+			}
+			row.Detail = strings.Join(parts, " · ")
 		}
 		if row.LastOK == "never" {
 			row.LastOK = ""

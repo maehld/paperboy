@@ -46,14 +46,14 @@ td.job-action button { width: 100%; min-width: 6.5rem; }
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <section class="card">
-  <h2>Background jobs <span class="muted">Release checks · Retention and sampler</span></h2>
+  <h2>Background jobs</h2>
   {{if not .CheckOn}}<p class="empty">No download section in <code>paperboy.yaml</code>.</p>{{end}}
   <table class="cards">
     <thead><tr><th>Job</th><th>Status</th><th>Schedule</th><th>Last run</th><th></th></tr></thead>
     <tbody>
     {{range .Checks}}
     <tr>
-      <td data-label="Job"><strong>Release check · {{.Label}}</strong><div class="job-detail muted">{{if .Channel}}channel {{.Channel}}{{end}}{{if .Bundle}} · bundle {{.Bundle}}{{end}}{{if .Hint}} · {{if .HintURL}}<a href="{{.HintURL}}">{{.Hint}}</a>{{else}}{{.Hint}}{{end}}{{end}}</div></td>
+      <td data-label="Job"><strong>Release check · {{.Label}}</strong>{{if .Detail}}<div class="job-detail muted">{{if .DetailURL}}<a href="{{.DetailURL}}">{{.Detail}}</a>{{else}}{{.Detail}}{{end}}</div>{{end}}</td>
       <td data-label="Status">{{if .Running}}running…{{else if .Error}}<span class="error-inline">{{.Error}}</span>{{else}}ok{{end}}</td>
       <td data-label="Schedule">{{.Interval}}</td>
       <td class="num" data-label="Last run">{{.LastCheck}}{{if .LastOK}} <span class="muted">· success {{.LastOK}}</span>{{end}}</td>
@@ -62,7 +62,7 @@ td.job-action button { width: 100%; min-width: 6.5rem; }
     {{end}}
     {{range .Prunes}}
     <tr>
-      <td data-label="Job">{{.Label}}</td>
+      <td data-label="Job"><strong>{{.Label}}</strong>{{if .Detail}}<div class="job-detail muted">{{.Detail}}</div>{{end}}</td>
       <td data-label="Status"><span class="muted">ready</span></td>
       <td data-label="Schedule">{{.Schedule}}</td>
       <td class="num" data-label="Last run"><span class="muted">–</span></td>
@@ -70,7 +70,7 @@ td.job-action button { width: 100%; min-width: 6.5rem; }
     </tr>
     {{end}}
     <tr>
-      <td data-label="Job">Server metric sampler</td>
+      <td data-label="Job"><strong>Server metric sampler</strong><div class="job-detail muted">state/metrics/server</div></td>
       <td data-label="Status">active</td>
       <td data-label="Schedule">every minute</td>
       <td class="num" data-label="Last run">{{.Sampler}}</td>
