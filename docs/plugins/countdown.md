@@ -68,11 +68,13 @@ normalized. `MM-DD` in `since` is the occurrence before `date`, so
 
 The label and the passed percentage share the first line, the main area fills
 the middle, the bar and the target date follow. Sizes come from the page's base
-text, so the widget scales with the cell. A cell too small for every row drops
-the target date first, then the label, then the bar. A one-row cell puts the
-label and the value side by side. The ring style
-has no inline layout. The target date shows no year when `date` repeats every
-year.
+text, so the widget scales with the cell. The main value starts at the hero
+role and grows with the cell up to 42 % of the cell height (ADR 0210). The
+label, bar and target date keep their role. The seven-segment digits and the
+ring value follow the same cap. A cell too small for every row drops the
+target date first, then the label, then the bar. A one-row cell puts the label
+and the value side by side. The ring style has no inline layout. The target
+date shows no year when `date` repeats every year.
 
 With `style: marks` the middle holds one stroke per remaining day. Five days
 form a group: four upright strokes and the fifth across them. A day removes

@@ -24,6 +24,9 @@ const (
 	labelRoomShare  = 6.0 / 16.0  // 6 px at a body of 16 px
 	minTextShare    = 6.0 / 16.0  // 6 px at a body of 16 px
 	markHeightShare = 14.0 / 16.0 // 14 px at a body of 16 px
+
+	// heroCellShare caps a grown value by the widget cell height (ADR 0210).
+	heroCellShare = 0.42
 )
 
 // bodyPx returns a minimum length as a share of the body text, rounded and at
@@ -45,6 +48,15 @@ func barHeight(body float64, rule int) int {
 	return max(bodyPx(body, barShare), rule*2)
 }
 
+// heroCap returns the largest size of a grown value: 0.42 times the widget
+// cell height. A missing cell height falls back to the inner height.
+func heroCap(cellHeight, innerHeight int) float64 {
+	if cellHeight <= 0 {
+		cellHeight = innerHeight
+	}
+	return float64(cellHeight) * heroCellShare
+}
+
 // draw paints one countdown into the widget's cell: the label and the
 // percentage on top, the value, the tally marks, the ring or the passed tick in
 // the middle, the bar and the target date below. Rows are dropped in that order
@@ -56,6 +68,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		return plugin.TooSmall(w)
 	}
 	s := design.NewScale(req.TextPx(w), inner.Dy())
+	valueCap := heroCap(w.Layout.Cell.Height, inner.Dy())
 	base := s.Body
 	rule := max(w.Layout.RulePx, 1)
 	gap := max(int(math.Round(base*0.25)), 2)
@@ -158,7 +171,7 @@ func draw(a *args, req *plugin.Request, w plugin.WidgetRequest, img *image.Palet
 		y = mainBottom
 	}
 	if mainSpace > 0 {
-		drawMain(img, image.Rect(inner.Min.X, y, inner.Max.X, mainBottom), a, req, st, value, s, rule, gap)
+		drawMain(img, image.Rect(inner.Min.X, y, inner.Max.X, mainBottom), a, req, st, value, s, rule, gap, valueCap)
 	}
 	if barOn {
 		design.DrawMeter(img, image.Rect(inner.Min.X, barTop, inner.Max.X, barTop+barH),
@@ -193,16 +206,19 @@ func drawInline(img *image.Paletted, r image.Rectangle, label, value string, s d
 
 // drawMain paints the middle row: the ring, the tally marks or the value. A
 // ring or a tally that does not fit falls back to the value, so the count
-// never disappears.
-func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Request, st state, value string, s design.Scale, rule, gap int) {
+// never disappears. The value grows with the cell up to valueCap, while the
+// ring, its label and the surrounding rows keep their role sizes (ADR 0210).
+func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Request, st state, value string, s design.Scale, rule, gap int, valueCap float64) {
 	switch a.style {
 	case styleRing:
 		ringValue, ringUnit := a.ringValue(req, st)
+		ringScale := s
+		ringScale.Hero = max(s.Hero, valueCap)
 		if design.DrawProgressRing(img, r, design.ProgressRing{
 			Fraction: st.fraction,
 			Value:    ringValue,
 			Unit:     ringUnit,
-		}, s) {
+		}, ringScale) {
 			return
 		}
 	case styleMarks:
@@ -210,11 +226,11 @@ func drawMain(img *image.Paletted, r image.Rectangle, a *args, req *plugin.Reque
 			return
 		}
 	case styleDigital, styleLaunch:
-		if text, ok := a.sevenSeg(st); ok && drawSevenSeg(img, r, text, s) {
+		if text, ok := a.sevenSeg(st); ok && drawSevenSeg(img, r, text, s, valueCap) {
 			return
 		}
 	}
-	drawValue(img, r, value, s, rule, gap, st.passed)
+	drawValue(img, r, value, s, rule, gap, st.passed, valueCap)
 }
 
 // sevenSeg returns the seven-segment text of a style. The digital style shows
@@ -263,8 +279,8 @@ func minuteClock(d time.Duration) string {
 
 // drawValue centers the main text in r and puts a tick in front of it after the
 // target when there is room.
-func drawValue(img *image.Paletted, r image.Rectangle, text string, s design.Scale, rule, gap int, passed bool) {
-	size := math.Min(float64(r.Dy())*0.95, s.Hero)
+func drawValue(img *image.Paletted, r image.Rectangle, text string, s design.Scale, rule, gap int, passed bool, valueCap float64) {
+	size := valueSize(text, r, s, valueCap, passed, gap)
 	if passed {
 		drawPassed(img, r, text, size, s, rule, gap)
 		return
@@ -272,6 +288,33 @@ func drawValue(img *image.Paletted, r image.Rectangle, text string, s design.Sca
 	baseline := (r.Min.Y+r.Max.Y)/2 + int(math.Round(size*0.36))
 	render.Text(img, text, r.Min.X+r.Dx()/2, baseline,
 		render.Style{Size: size, Bold: true, Shrink: true}, r.Dx(), color.Black, render.Center)
+}
+
+// valueSize starts the main text at the hero role and grows it into r until
+// it touches the width or valueCap. A passed text keeps room for its tick.
+func valueSize(text string, r image.Rectangle, s design.Scale, valueCap float64, passed bool, gap int) float64 {
+	size := math.Min(float64(r.Dy())*0.95, s.Hero)
+	limit := math.Floor(math.Min(float64(r.Dy())*0.95, max(valueCap, s.Hero)))
+	fits := func(candidate float64) bool {
+		tw := render.Measure(text, candidate, true)
+		if tw > r.Dx() {
+			return false
+		}
+		if passed && tw+int(candidate*0.9)+gap > r.Dx() {
+			return false
+		}
+		return true
+	}
+	if size >= limit || !fits(size) {
+		return size
+	}
+	for next := math.Floor(size) + 1; next <= limit; next++ {
+		if !fits(next) {
+			break
+		}
+		size = next
+	}
+	return size
 }
 
 // ringValue splits the main text into the value and unit inside the ring. A
