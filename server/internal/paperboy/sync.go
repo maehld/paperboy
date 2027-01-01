@@ -625,7 +625,10 @@ func (x *syncSession) finish() syncResponse {
 			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
 			event := wakeEvent{At: now, Reason: normalizeWakeReason(x.req.Reason), Page: x.shownPage,
 				Kind: x.shownKind, Redraw: redraw,
-				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource}
+				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource,
+				BatteryVolts: x.logged.BatteryVoltage, BatteryPercent: copyFloat(x.logged.BatteryPercent),
+				BatteryMAH: copyFloat(x.logged.BatteryMAH), BatteryMA: copyFloat(x.logged.BatteryMA),
+				BatteryCharging: copyBool(x.logged.BatteryCharging)}
 			if !x.prevSeen.IsZero() {
 				event.SleepMS = now.Sub(x.prevSeen).Milliseconds()
 			}

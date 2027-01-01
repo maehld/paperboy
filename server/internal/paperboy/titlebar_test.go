@@ -70,7 +70,7 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		{"/ui/devices/test/plan", "/ui/devices", "Devices"},
 		{"/ui/display-types", "/ui/display-types", "Display types"},
 		{"/ui/display-types/small", "/ui/display-types", "Display types"},
-		{"/ui/config", "/ui/config", "Manifest"},
+		{"/ui/config", "/ui/config", "Server"},
 		{"/ui/config/plugins", "/ui/config/plugins", "Plugins"},
 		{"/ui/pages", "/ui/pages", "Pages"},
 		{"/ui/pages/eins?display=small", "/ui/pages", "Pages"},
@@ -124,6 +124,14 @@ func TestOperatorPagesShareTheShell(t *testing.T) {
 		if !strings.Contains(rail, want) {
 			t.Fatalf("the rail misses %q: %s", want, rail)
 		}
+	}
+
+	// Playground sits above Configuration, and About closes the rail after Stats.
+	if pg, cfg := strings.Index(rail, `href="/ui/playground"`), strings.Index(rail, `<span class="rail-head">Configuration</span>`); pg < 0 || cfg < 0 || pg > cfg {
+		t.Fatalf("Playground does not sit above Configuration: %s", rail)
+	}
+	if stats, about := strings.LastIndex(rail, `<span class="rail-head">Stats</span>`), strings.Index(rail, `href="/ui/system/about"`); about < 0 || stats < 0 || about < stats {
+		t.Fatalf("About does not sit at the bottom after Stats: %s", rail)
 	}
 
 	body := htmlRequest(t, s, "/ui/devices/test/plan").Body.String()
@@ -217,7 +225,7 @@ func TestListsNameThemselvesInTheBreadcrumb(t *testing.T) {
 		{"/ui/plans", `<h1>Plans</h1>`},
 		{"/ui/devices", `<h1>Devices</h1>`},
 		{"/ui/display-types", `<h1>Display types</h1>`},
-		{"/ui/config", `<h1>Manifest</h1>`},
+		{"/ui/config", `<h1>Server</h1>`},
 		{"/ui/config/plugins", `<h1>Plugins</h1>`},
 		{"/ui/playground?display=small", `<h1>Playground</h1>`},
 		{"/ui/system/plugins", `<h1>Plugin binaries</h1>`},

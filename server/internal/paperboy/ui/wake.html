@@ -25,6 +25,11 @@
   .wake-ranges .hint { margin-left: auto; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); }
   .wake-range { margin-left: auto; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+  .stats-views { display: inline-flex; gap: .25rem; margin: 0 0 1rem; padding: .18rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-md); background: var(--pb-surface-sunken); }
+  .stats-views a { padding: .25rem .7rem; border-radius: var(--pb-radius-sm); color: var(--pb-ink-muted); font-size: .84rem; text-decoration: none; }
+  .stats-views a:hover { background: var(--pb-surface-hover); color: var(--pb-ink); }
+  .stats-views a.active { background: var(--pb-surface); color: var(--pb-ink); box-shadow: 0 1px 2px light-dark(rgba(0,0,0,.08), rgba(0,0,0,.4)); font-weight: 600; }
+
   .wake-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem; }
   .wake-kpi { min-width: 0; padding: .7rem .9rem .75rem; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-lg); }
   .wake-kpi .label { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); }
@@ -39,6 +44,9 @@
   .key .sw.awake { background: var(--pb-series-awake); }
   .key .sw.sleep { background: color-mix(in srgb, var(--pb-series-sleep) 38%, var(--pb-surface)); border: 1px solid color-mix(in srgb, var(--pb-series-sleep) 65%, transparent); }
   .key .sw.unknown { background: repeating-linear-gradient(90deg, var(--pb-hairline-strong) 0 3px, transparent 3px 6px); border: 1px solid var(--pb-hairline-strong); }
+  .key .sw.src-floor { background: color-mix(in srgb, var(--pb-series-floor) 45%, var(--pb-surface)); border: 1px solid var(--pb-series-floor); }
+  .key .sw.src-other { background: color-mix(in srgb, var(--pb-series-other) 35%, var(--pb-surface)); border: 1px solid var(--pb-series-other); }
+  .key .sw.window { background: color-mix(in srgb, var(--pb-accent) 10%, var(--pb-surface)); border: 1px solid var(--pb-hairline-strong); }
   .tick { display: inline-block; width: 2px; height: 11px; border-radius: 1px; background: var(--pb-ink-muted); vertical-align: -1px; }
   .tick.short { height: 7px; }
   .row-icon { width: 12px; height: 12px; margin-right: .4rem; color: var(--pb-ink-muted); vertical-align: -2px; }
@@ -47,7 +55,7 @@
      instead of shrinking the 1080-unit drawing until the type is gone. */
   .wake-scroll { overflow-x: auto; }
   #wake-chart { display: block; width: 100%; min-width: 720px; height: auto; margin-top: .35rem; cursor: crosshair; touch-action: pan-x pan-y; user-select: none; }
-  #wake-chart .night { fill: var(--pb-surface-sunken); }
+  #wake-chart .lane-window { fill: color-mix(in srgb, var(--pb-accent) 8%, transparent); }
   #wake-chart .grid { stroke: var(--pb-hairline); stroke-width: 1; }
   #wake-chart .axis, #wake-chart .base { stroke: var(--pb-hairline-strong); stroke-width: 1; }
   #wake-chart .axis-label { font: 10px var(--pb-font-mono); fill: var(--pb-ink-muted); }
@@ -58,12 +66,20 @@
   #wake-chart .seg.awake { fill: var(--pb-series-awake); }
   #wake-chart .seg.sleep { fill: color-mix(in srgb, var(--pb-series-sleep) 38%, var(--pb-surface)); stroke: color-mix(in srgb, var(--pb-series-sleep) 65%, transparent); stroke-width: .6; }
   #wake-chart .seg.unknown { fill: url(#wake-unknown); stroke: var(--pb-hairline-strong); stroke-width: .8; }
+  #wake-chart .seg.sleep.src-floor { fill: color-mix(in srgb, var(--pb-series-floor) 35%, var(--pb-surface)); stroke: var(--pb-series-floor); stroke-width: .9; }
+  #wake-chart .seg.sleep.src-other { fill: color-mix(in srgb, var(--pb-series-other) 25%, var(--pb-surface)); stroke: var(--pb-series-other); stroke-width: .9; }
+  #wake-chart .seg.unknown.src-floor { stroke: var(--pb-series-floor); stroke-width: 1.2; }
+  #wake-chart .seg.unknown.src-other { stroke: var(--pb-series-other); stroke-width: 1.2; }
   #wake-chart .seg-label { font: 9px var(--pb-font-mono); fill: var(--pb-ink-muted); pointer-events: none; }
   #wake-chart .mark line { stroke: var(--pb-ink-muted); stroke-width: 1.2; opacity: .55; stroke-linecap: round; }
   #wake-chart .mark.notable line { stroke: var(--pb-ink); stroke-width: 1.6; opacity: .9; }
   #wake-chart .mark.resync line { stroke: var(--pb-ink); stroke-width: 1; opacity: .8; }
+  #wake-chart .mark.src-floor line { stroke: var(--pb-series-floor); }
+  #wake-chart .mark.src-other line { stroke: var(--pb-series-other); }
   #wake-chart .wake-icon { color: var(--pb-ink); pointer-events: none; }
   #wake-chart .zoom-select { fill: color-mix(in srgb, var(--pb-accent) 16%, transparent); stroke: var(--pb-accent); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
+  #wake-chart .pan-window { fill: color-mix(in srgb, var(--pb-accent) 12%, transparent); stroke: var(--pb-accent); stroke-width: 1.2; stroke-dasharray: 5 3; pointer-events: none; }
+  #wake-chart .pan-label { font: 600 11px var(--pb-font-mono); fill: var(--pb-accent); pointer-events: none; }
   .wake-zoom-hint { margin: .35rem 0 0; font-size: var(--pb-text-xs); color: var(--pb-ink-muted); }
 
   .wake-recent { margin-top: 1rem; }
@@ -113,7 +129,6 @@
   <span class="label">Range</span>
   {{range .Ranges}}<a class="{{if .Active}}active{{end}}" href="{{.URL}}">{{.Label}}</a>{{end}}
   <span class="nav"><a href="{{.EarlierURL}}" title="Earlier window" aria-label="Earlier window">‹</a>{{if .CanLater}}<a href="{{.LaterURL}}" title="Later window" aria-label="Later window">›</a>{{else}}<span class="disabled" title="Already at now" aria-disabled="true">›</span>{{end}}<a href="{{.NowURL}}" title="Back to now">Now</a></span>
-  <span class="hint">Drag to zoom · Shift-drag to pan</span>
 </nav>
 {{end}}
 
@@ -122,6 +137,10 @@
   {{range .Facts}}<div class="wake-kpi"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>{{end}}
 </div>
 
+<nav class="stats-views" aria-label="Device stats view">
+  <a class="active" href="{{.WakeURL}}" aria-current="page">Wake</a>
+  <a href="{{.BatteryURL}}">Battery</a>
+</nav>
 <section class="panel wake-timeline">
   <div class="panel-head"><h3>{{.RangeTitle}}</h3><span class="wake-range">{{.Start}} → {{.End}}</span></div>
   <div class="wake-legend">
@@ -129,6 +148,10 @@
     <span class="key"><i class="sw sleep"></i>sleep</span>
     <span class="key"><i class="sw unknown"></i>awake unknown</span>
     <span class="key"><span class="tick"></span>timer</span>
+    <span class="key"><i class="sw sleep"></i>sleep · ceiling</span>
+    <span class="key"><i class="sw src-floor"></i>sleep · floor</span>
+    <span class="key"><i class="sw src-other"></i>sleep · other</span>
+    <span class="key"><i class="sw window"></i>plan window</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-button"/></svg>button</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-motion"/></svg>motion</span>
     <span class="key"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#w-touch"/></svg>touch</span>
@@ -141,20 +164,20 @@
          data-plot-left="{{f1 .Chart.Left}}" data-plot-right="{{f1 .Chart.Right}}"
          data-plot-top="{{f1 .Chart.NightY}}" data-plot-bottom="{{f1 .Chart.AxisY}}">
       <defs><pattern id="wake-unknown" width="6" height="6" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--pb-hairline-strong)" stroke-width="2"/></pattern></defs>
-      {{range .Chart.Nights}}<rect class="night" x="{{f1 .X}}" y="{{f1 $.Chart.NightY}}" width="{{f1 .Width}}" height="{{f1 $.Chart.NightHeight}}"></rect>{{end}}
       {{range .Chart.Ticks}}<line class="grid" x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 $.Chart.NightY}}" y2="{{f1 $.Chart.AxisY}}"></line><text class="axis-label" x="{{f1 .X}}" y="{{f1 $.Chart.LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}
       <line class="axis" x1="{{f1 .Chart.Left}}" x2="{{f1 .Chart.Right}}" y1="{{f1 .Chart.AxisY}}" y2="{{f1 .Chart.AxisY}}"></line>
       {{range .Chart.Lanes}}
       <text class="lane-name" x="12" y="{{f1 .NameY}}">{{.Name}}</text>
       <text class="lane-meta" x="12" y="{{f1 .MetaY}}">{{.Meta}}</text>
+      {{range .Windows}}<rect class="lane-window" x="{{f1 .X}}" y="{{f1 .Y}}" width="{{f1 .Width}}" height="{{f1 .Height}}"><title>{{.Title}}</title></rect>{{end}}
       <line class="base" x1="{{f1 $.Chart.Left}}" x2="{{f1 $.Chart.Right}}" y1="{{f1 .Base}}" y2="{{f1 .Base}}"></line>
       {{if .NoData}}<g class="nodata-mark"><rect class="nodata" x="{{f1 .NoData.X}}" y="{{f1 .NoData.Y}}" width="{{f1 .NoData.Width}}" height="{{f1 .NoData.Height}}"></rect><text class="nodata-label" x="{{f1 .NoData.LabelX}}" y="{{f1 .NoData.LabelY}}">{{.NoData.Label}}</text></g>{{end}}
       {{range .Segments}}<rect class="seg {{.Class}}" x="{{f1 .X}}" y="{{f1 .Y}}" width="{{f1 .Width}}" height="{{f1 .Height}}" rx="1"><title>{{.Title}}</title></rect>{{if .Label}}<text class="seg-label" x="{{f1 .LabelX}}" y="{{f1 .LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}{{end}}
-      {{range .Marks}}<g class="mark{{if .Notable}} notable{{end}}{{if .Resync}} resync{{end}}"><line x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 .Top}}" y2="{{f1 .Bottom}}"></line><title>{{.Title}}</title></g>{{if .Icon}}<use class="wake-icon" href="#w-{{.Icon}}" x="{{f1 .IconX}}" y="{{f1 .IconY}}" width="11" height="11"></use>{{end}}{{end}}
+      {{range .Marks}}<g class="mark{{if .Notable}} notable{{end}}{{if .Resync}} resync{{end}}{{if .SourceClass}} {{.SourceClass}}{{end}}"><line x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 .Top}}" y2="{{f1 .Bottom}}"></line><title>{{.Title}}</title></g>{{if .Icon}}<use class="wake-icon" href="#w-{{.Icon}}" x="{{f1 .IconX}}" y="{{f1 .IconY}}" width="11" height="11"></use>{{end}}{{end}}
       {{end}}
     </svg>
   </div>
-  <p class="wake-zoom-hint">Drag a range on the chart to zoom in. Shift-drag scrubs through time. The range buttons reset the window.</p>
+  <p class="wake-zoom-hint">Drag: zoom · Shift-drag: pan · Range: reset</p>
 </section>
 
 <section class="panel wake-recent">
@@ -180,6 +203,10 @@
   {{end}}
 </section>
 {{else}}
+<nav class="stats-views" aria-label="Device stats view">
+  <a class="active" href="{{.WakeURL}}" aria-current="page">Wake</a>
+  <a href="{{.BatteryURL}}">Battery</a>
+</nav>
 <section class="panel">
   <p class="empty">{{.EmptyNote}}</p>
 </section>
@@ -197,7 +224,7 @@
   const from = Number(svg.dataset.fromMs), to = Number(svg.dataset.toMs);
   const now = Number(svg.dataset.nowMs);
   if (!(right > left) || !(to > from)) return;
-  let start = null, rect = null, panStart = null;
+  let start = null, rect = null, panStart = null, panGhost = null, panLabel = null;
   const xAt = (event) => {
     const point = svg.createSVGPoint();
     point.x = event.clientX;
@@ -212,9 +239,29 @@
     params.set("to", String(Math.ceil(newTo / 1000)));
     location.assign(location.pathname + "?" + params.toString());
   };
+  const shiftText = (ms) => {
+    const abs = Math.abs(ms), sign = ms < 0 ? "−" : "+";
+    if (abs >= 3600000) return sign + (abs / 3600000).toFixed(abs % 3600000 ? 1 : 0) + " h";
+    if (abs >= 60000) return sign + Math.round(abs / 60000) + " min";
+    return sign + Math.round(abs / 1000) + " s";
+  };
+  const movePanGhost = (x) => {
+    if (!panGhost) return;
+    const dx = x - panStart;
+    panGhost.setAttribute("transform", "translate(" + dx + " 0)");
+    if (panLabel) {
+      const shift = -(dx / (right - left)) * (to - from);
+      panLabel.textContent = shiftText(shift);
+      panLabel.setAttribute("x", String(left + 8));
+      panLabel.setAttribute("y", String(top + 15));
+    }
+  };
   const cleanup = () => {
     if (rect) rect.remove();
+    if (panGhost) panGhost.remove();
     rect = null;
+    panGhost = null;
+    panLabel = null;
     start = null;
     panStart = null;
     svg.style.cursor = "";
@@ -224,6 +271,19 @@
     if (event.shiftKey) {
       panStart = xAt(event);
       svg.style.cursor = "grabbing";
+      panGhost = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      panGhost.setAttribute("class", "pan-ghost");
+      const win = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      win.setAttribute("class", "pan-window");
+      win.setAttribute("x", String(left));
+      win.setAttribute("y", String(top));
+      win.setAttribute("width", String(right - left));
+      win.setAttribute("height", String(bottom - top));
+      panLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      panLabel.setAttribute("class", "pan-label");
+      panGhost.append(win, panLabel);
+      svg.appendChild(panGhost);
+      movePanGhost(panStart);
       svg.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
@@ -238,8 +298,12 @@
     event.preventDefault();
   });
   svg.addEventListener("pointermove", (event) => {
-    if (panStart !== null || start === null || !rect) return;
     const x = xAt(event);
+    if (panStart !== null) {
+      movePanGhost(x);
+      return;
+    }
+    if (start === null || !rect) return;
     rect.setAttribute("x", String(Math.min(start, x)));
     rect.setAttribute("width", String(Math.abs(x - start)));
   });

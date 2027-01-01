@@ -20,6 +20,14 @@ type wakeEvent struct {
 	Redraw      bool   `json:"redraw,omitempty"`
 	RefreshS    int    `json:"refresh_s,omitempty"`    // refresh_s sent in this sync
 	TimerSource string `json:"timer_source,omitempty"` // floor, ceiling, plan_edge, plugin_hint or notice
+
+	// The battery reading of this sync, so a phase's consumption is the
+	// difference between two wake rows (issue #1028). Old rows lack it.
+	BatteryVolts    string   `json:"battery_volts,omitempty"`
+	BatteryPercent  *float64 `json:"battery_percent,omitempty"`
+	BatteryMAH      *float64 `json:"battery_mah,omitempty"`
+	BatteryMA       *float64 `json:"battery_ma,omitempty"`
+	BatteryCharging *bool    `json:"battery_charging,omitempty"`
 }
 
 // Timer sources of a sync answer. The refresh value is the smallest of the

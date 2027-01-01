@@ -146,21 +146,10 @@ dialog.queue .link:hover { background: none; color: var(--pb-accent-hover); }
          hx-swap="innerMorph"
          hx-trigger="every 30s [document.visibilityState == 'visible'], visibilitychange from:document [document.visibilityState == 'visible']">
       {{template "device-card" .Device}}
-      {{if .History}}{{template "device-history" .History}}{{end}}
     </div>
     {{else}}
     <p class="empty">The card shows after the first save.</p>
     {{end}}
-    <section class="panel">
-      <h3>Recent log</h3>
-      {{if .Log}}
-      <ul class="log">
-        {{range .Log}}<li class="{{.Level}}"><time>{{.When}}</time> <span class="level">{{.Level}}</span><br>{{.Message}}</li>{{end}}
-      </ul>
-      {{else}}
-      <p class="hint">No log lines yet.</p>
-      {{end}}
-    </section>
   </div>
 </div>
 {{/* The dialogs live outside #live, so the poll does not close them. */}}

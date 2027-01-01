@@ -7,7 +7,8 @@
 a { color: var(--pb-accent); }
 .card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
 .card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
-.card h2 .muted { font-weight: 400; }
+.card h2 .muted { font-weight: 400; font-size: .85rem; }
+.card h3 { font-size: .82rem; margin: 1rem 0 .45rem; color: var(--pb-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
 dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-content: start; gap: .15rem .7rem; margin: 0; font-size: .9rem; }
 dt { color: var(--pb-ink-muted); }
 dd { margin: 0; min-width: 0; word-break: break-word; }
@@ -17,12 +18,23 @@ tr:first-child th { border-top: 0; }
 th { font-weight: 600; color: var(--pb-ink-muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
 td.file, td.key { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; word-break: break-all; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td form { margin: 0; }
+td button { font: inherit; font-size: .85rem; padding: .2rem .6rem; border-radius: 6px; border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface-sunken); cursor: pointer; }
+td button:hover { background: var(--pb-surface-hover); }
+td button:disabled { color: var(--pb-ink-faint); cursor: default; }
+.job-detail { margin-top: .15rem; font-size: .78rem; font-weight: 400; }
+.job-detail a { color: var(--pb-accent); }
+td.job-action { width: 1%; white-space: nowrap; }
+td.job-action button { width: 100%; min-width: 6.5rem; }
+@media (max-width: 40rem) { td.job-action { width: 100%; } }
 .empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
 .error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
 .ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: .85rem; }
 .actions { margin-top: .8rem; display: flex; flex-wrap: wrap; gap: .5rem; }
 .actions button { font: inherit; font-size: .9rem; padding: .25rem .7rem; border-radius: 6px; border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface-sunken); cursor: pointer; }
 .actions button:hover { background: var(--pb-surface-hover); }
+.actions button:disabled { color: var(--pb-ink-faint); cursor: default; }
+.error-inline { color: var(--pb-error); }
 .actions button.danger { color: var(--pb-error); border-color: var(--pb-error-border); background: var(--pb-error-bg); }
 .actions a.button { display: inline-block; text-decoration: none; color: inherit; font-size: .9rem; padding: .25rem .7rem; border-radius: 6px; border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface-sunken); }
 .actions a.button:hover { background: var(--pb-surface-hover); }
@@ -33,6 +45,40 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 {{template "chrome" .}}
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<section class="card">
+  <h2>Background jobs</h2>
+  {{if not .CheckOn}}<p class="empty">No download section in <code>paperboy.yaml</code>.</p>{{end}}
+  <table class="cards">
+    <thead><tr><th>Job</th><th>Status</th><th>Schedule</th><th>Last run</th><th></th></tr></thead>
+    <tbody>
+    {{range .Checks}}
+    <tr>
+      <td data-label="Job"><strong>Release check · {{.Label}}</strong>{{if .Detail}}<div class="job-detail muted">{{if .DetailURL}}<a href="{{.DetailURL}}">{{.Detail}}</a>{{else}}{{.Detail}}{{end}}</div>{{end}}</td>
+      <td data-label="Status">{{if .Running}}running…{{else if .Error}}<span class="error-inline">{{.Error}}</span>{{else}}ok{{end}}</td>
+      <td data-label="Schedule">{{.Interval}}</td>
+      <td class="num" data-label="Last run">{{.LastCheck}}{{if .LastOK}} <span class="muted">· success {{.LastOK}}</span>{{end}}</td>
+      <td class="job-action"><form method="post" action="/ui/system/maintenance/check"><input type="hidden" name="train" value="{{.Key}}"><button type="submit"{{if .Running}} disabled{{end}}>Run Now</button></form></td>
+    </tr>
+    {{end}}
+    {{range .Prunes}}
+    <tr>
+      <td data-label="Job"><strong>{{.Label}}</strong>{{if .Detail}}<div class="job-detail muted">{{.Detail}}</div>{{end}}</td>
+      <td data-label="Status"><span class="muted">ready</span></td>
+      <td data-label="Schedule">{{.Schedule}}</td>
+      <td class="num" data-label="Last run"><span class="muted">–</span></td>
+      <td class="job-action"><form method="post" action="/ui/system/maintenance/job"><input type="hidden" name="kind" value="{{.Kind}}"><button type="submit">Run Now</button></form></td>
+    </tr>
+    {{end}}
+    <tr>
+      <td data-label="Job"><strong>Server metric sampler</strong><div class="job-detail muted">state/metrics/server</div></td>
+      <td data-label="Status">active</td>
+      <td data-label="Schedule">every minute</td>
+      <td class="num" data-label="Last run">{{.Sampler}}</td>
+      <td class="job-action"><span class="muted">–</span></td>
+    </tr>
+    </tbody>
+  </table>
+</section>
 <section class="card">
   <h2>Inventory <span class="muted">plugins/ and firmware/</span></h2>
   <dl>

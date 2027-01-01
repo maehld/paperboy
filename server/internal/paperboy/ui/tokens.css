@@ -42,6 +42,8 @@
   /* Data series of charts, borrowed from the palette */
   --pb-series-awake: var(--pb-warn);
   --pb-series-sleep: var(--pb-accent);
+  --pb-series-floor: light-dark(#7a3fa0, #c79be8);
+  --pb-series-other: var(--pb-ok);
 
   /* The text preview, which keeps its own palette (ADR 0116) */
   --pb-lcd-panel: #0d1c07;

@@ -26,10 +26,6 @@ func TestStatsPages(t *testing.T) {
 	for _, want := range []string{
 		"Paperboy <span",
 		"Resident memory",
-		"Logging",
-		`id="log-console"`,
-		`id="log-file"`,
-		`action="/ui/system/log-level"`,
 		"Timings",
 		"Sync, whole request",
 		"Syncs and polls",
@@ -42,7 +38,7 @@ func TestStatsPages(t *testing.T) {
 			t.Fatalf("stats server page misses %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{"Widget cache", "What the plugins open", `<h2>Plugins`} {
+	for _, unwanted := range []string{"Widget cache", "What the plugins open", `<h2>Plugins`, "Logging", `action="/ui/system/log-level"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("stats server page carries %q:\n%s", unwanted, body)
 		}

@@ -146,8 +146,8 @@ func (s *Server) handleManifestEditor(w http.ResponseWriter, r *http.Request) {
 	version, goVersion := editorVersion(cfg)
 	v := s.manifestView()
 	v.Version, v.GoVersion = version, goVersion
-	v.Nav = navFor("Manifest")
-	v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+	v.Nav = navFor("Server")
+	v.Breadcrumb = crumbPath(crumb{Label: "Server"})
 	// A missing manifest starts a create form; its "there is no" message is not
 	// an error of the form.
 	if state.Missing {
@@ -185,8 +185,8 @@ func (s *Server) renderManifestError(w http.ResponseWriter, cfg *Config, status 
 	version, goVersion := editorVersion(cfg)
 	v := s.manifestView()
 	v.Version, v.GoVersion = version, goVersion
-	v.Nav = navFor("Manifest")
-	v.Breadcrumb = crumbPath(crumb{Label: "Manifest"})
+	v.Nav = navFor("Server")
+	v.Breadcrumb = crumbPath(crumb{Label: "Server"})
 	if state.Missing {
 		state.Error = ""
 	}

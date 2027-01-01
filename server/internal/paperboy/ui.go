@@ -159,18 +159,12 @@ func navFor(section string) []navItem {
 		{Key: "Overview", Label: "Overview", URL: "/ui", Icon: "overview"},
 		{Key: "Pages", Label: "Pages", URL: "/ui/pages", Icon: "pages"},
 		{Key: "Plans", Label: "Plans", URL: "/ui/plans", Icon: "plans"},
+		{Key: "Playground", Label: "Playground", URL: "/ui/playground", Icon: "playground"},
 		{Key: "Configuration", Label: "Configuration", Head: true},
-		{Key: "Manifest", Label: "Manifest", URL: "/ui/config", Icon: "manifest"},
+		{Key: "Server", Label: "Server", URL: "/ui/config", Icon: "manifest"},
 		{Key: "Plugin config", Label: "Plugins", URL: "/ui/config/plugins", Icon: "plugins"},
 		{Key: "Devices", Label: "Devices", URL: "/ui/devices", Icon: "devices"},
 		{Key: "Display types", Label: "Display types", URL: "/ui/display-types", Icon: "display-types"},
-		{Key: "System", Label: "System", Head: true},
-		{Key: "Playground", Label: "Playground", URL: "/ui/playground", Icon: "playground"},
-		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
-		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
-		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
-		{Key: "Logs", Label: "Logs", URL: "/ui/system/logs", Icon: "logs"},
-		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
 		// Stats is a group of four pages since issue #1002. The keys carry the
 		// group name, so Plugins and Devices do not mark the Configuration
 		// entries of the same name (ADR 0152).
@@ -179,6 +173,12 @@ func navFor(section string) []navItem {
 		{Key: "Stats cache", Label: "Cache", URL: "/ui/system/stats/cache", Icon: "cache"},
 		{Key: "Stats plugins", Label: "Plugins", URL: "/ui/system/stats/plugins", Icon: "runtime"},
 		{Key: "Stats devices", Label: "Devices", URL: "/ui/system/stats/devices", Icon: "wake"},
+		{Key: "Logs", Label: "Logs", URL: "/ui/system/logs", Icon: "logs"},
+		{Key: "System", Label: "System", Head: true},
+		{Key: "Plugin binaries", Label: "Plugin binaries", URL: "/ui/system/plugins", Icon: "binaries"},
+		{Key: "Firmware", Label: "Firmware", URL: "/ui/system/firmware", Icon: "firmware"},
+		{Key: "Maintenance", Label: "Maintenance", URL: "/ui/system/maintenance", Icon: "maintenance"},
+		{Key: "About", Label: "About", URL: "/ui/system/about", Icon: "about"},
 	}
 	for i := range items {
 		items[i].Active = items[i].Key == section
@@ -591,25 +591,6 @@ func contentCards(cfg *Config) []dashboardLink {
 	cards = append(cards, dashboardLink{Label: "Display types", URL: "/ui/display-types", Icon: "display-types", Count: len(cfg.Profiles)})
 	cards = append(cards, dashboardLink{Label: "Plugins", URL: "/ui/config/plugins", Icon: "plugins", Count: len(cfg.Plugins)})
 	return cards
-}
-
-// handleDownloadCheck starts a check of the named train in the background and
-// returns to that train's page at once; a second request while the train runs
-// changes nothing (ADR 0062, 0190). It is a page's only action, so it needs no
-// form token.
-func (s *Server) handleDownloadCheck(w http.ResponseWriter, r *http.Request) {
-	t := train(r.FormValue("train"))
-	switch t {
-	case trainPlugins, trainFirmware:
-	default:
-		http.Error(w, "unknown release train", http.StatusBadRequest)
-		return
-	}
-	cfg := s.config()
-	if cfg.Download != nil && s.download.begin(t) {
-		go s.runTrain(s.ctx, cfg, t)
-	}
-	http.Redirect(w, r, "/ui/system/"+string(t), http.StatusSeeOther)
 }
 
 // downloadHint is the dashboard's line about the release checks; nil without a

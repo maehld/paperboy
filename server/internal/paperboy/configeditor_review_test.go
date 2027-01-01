@@ -255,7 +255,7 @@ func TestFailedManifestSaveKeepsTheSectionAndDraft(t *testing.T) {
 		t.Fatalf("bad form save: %d %s", rec.Code, rec.Body)
 	}
 	body := rec.Body.String()
-	if label, active := railEntry(body, "/ui/config"); !active || label != "Manifest" {
+	if label, active := railEntry(body, "/ui/config"); !active || label != "Server" {
 		t.Fatalf("the failed manifest save highlights another section:\n%s", body)
 	}
 	if strings.Contains(body, `<a href="/ui/config/plugins" class="active"`) {
@@ -565,7 +565,7 @@ func TestNavigationMarksOnePluginsEntry(t *testing.T) {
 func TestPluginBreadcrumbsStartAtPlugins(t *testing.T) {
 	s := configEditorServer(t, baseManifest, map[string]string{"plugins/weather.yaml": "timeout: 10s\n"})
 	list := titlelineOf(t, htmlRequest(t, s, "/ui/config/plugins").Body.String())
-	if !strings.Contains(list, `<h1>Plugins</h1>`) || strings.Contains(list, "Manifest") {
+	if !strings.Contains(list, `<h1>Plugins</h1>`) || strings.Contains(list, "Server") {
 		t.Fatalf("the list breadcrumb: %s", list)
 	}
 	editor := titlelineOf(t, htmlRequest(t, s, "/ui/config/plugins/weather").Body.String())
@@ -573,7 +573,7 @@ func TestPluginBreadcrumbsStartAtPlugins(t *testing.T) {
 		t.Fatalf("the editor breadcrumb: %s", editor)
 	}
 	manifest := titlelineOf(t, htmlRequest(t, s, "/ui/config").Body.String())
-	if !strings.Contains(manifest, `<h1>Manifest</h1>`) {
-		t.Fatalf("the manifest breadcrumb: %s", manifest)
+	if !strings.Contains(manifest, `<h1>Server</h1>`) {
+		t.Fatalf("the server breadcrumb: %s", manifest)
 	}
 }

@@ -235,8 +235,8 @@ func TestDeviceLogMissingAndBrokenStore(t *testing.T) {
 	if rows := s.readDeviceLog(key, 0); len(rows) != 0 {
 		t.Fatalf("missing store returned rows: %+v", rows)
 	}
-	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
-	if !strings.Contains(body, "No log lines yet.") {
+	body := request(t, s, http.MethodGet, "/ui/system/logs?device=test", nil, nil).Body.String()
+	if !strings.Contains(body, "No device log lines yet.") {
 		t.Fatalf("missing store must show the empty state:\n%s", body)
 	}
 	dir := filepath.Join(s.config().StateDir, stateLogsDirName, metricDeviceDir, key)
@@ -253,9 +253,9 @@ func TestDeviceLogMissingAndBrokenStore(t *testing.T) {
 	if len(rows) != 1 || rows[0].Message != "valid after broken" {
 		t.Fatalf("broken store rows: %+v", rows)
 	}
-	body = request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
+	body = request(t, s, http.MethodGet, "/ui/system/logs?device=test", nil, nil).Body.String()
 	if !strings.Contains(body, "valid after broken") || strings.Contains(body, "{broken") {
-		t.Fatalf("editor did not skip the broken lines:\n%s", body)
+		t.Fatalf("logs page did not skip the broken lines:\n%s", body)
 	}
 }
 
@@ -292,11 +292,11 @@ func TestDeviceEditorNewest100FromStore(t *testing.T) {
 		t.Fatalf("editor rows: %d %q ... %q", len(rows), rows[0].Message, rows[len(rows)-1].Message)
 	}
 
-	body := request(t, s, http.MethodGet, "/ui/devices/test", nil, nil).Body.String()
+	body := request(t, s, http.MethodGet, "/ui/system/logs?device=test", nil, nil).Body.String()
 	if !strings.Contains(body, "line 105") || !strings.Contains(body, "line 6") ||
 		strings.Contains(body, "line 5<") || strings.Contains(body, "line 5 ") ||
 		strings.Contains(body, "from legacy state") {
-		t.Fatalf("editor must show the newest 100 store lines:\n%s", body)
+		t.Fatalf("logs page must show the newest 100 store lines:\n%s", body)
 	}
 	if strings.Index(body, "line 105") > strings.Index(body, "line 6") {
 		t.Fatalf("the log must show the newest line first:\n%s", body)

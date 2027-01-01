@@ -49,15 +49,23 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	if len(v.Chart.Lanes) != 1 || len(v.Chart.Lanes[0].Marks) != 6 {
 		t.Fatalf("lanes: %+v", v.Chart.Lanes)
 	}
-	if len(v.Chart.Ticks) == 0 || len(v.Chart.Nights) == 0 {
-		t.Fatalf("axis: ticks %d nights %d", len(v.Chart.Ticks), len(v.Chart.Nights))
+	if len(v.Chart.Ticks) == 0 {
+		t.Fatalf("axis: ticks %d", len(v.Chart.Ticks))
 	}
 	classes := map[string]int{}
+	sources := map[string]int{}
 	for _, seg := range v.Chart.Lanes[0].Segments {
-		classes[seg.Class]++
+		fields := strings.Fields(seg.Class)
+		classes[fields[0]]++
+		for _, f := range fields[1:] {
+			sources[f]++
+		}
 	}
 	if classes["awake"] != 5 || classes["sleep"] != 5 {
 		t.Fatalf("segments: %+v", classes)
+	}
+	if sources["src-ceiling"] == 0 || sources["src-floor"] == 0 || sources["src-other"] == 0 {
+		t.Fatalf("timer source classes missing: %+v", sources)
 	}
 	facts := map[string]wakeFact{}
 	for _, f := range v.Facts {
@@ -92,7 +100,7 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	}
 	var sleepTitles []string
 	for _, seg := range v.Chart.Lanes[0].Segments {
-		if seg.Class == "sleep" {
+		if strings.HasPrefix(seg.Class, "sleep") {
 			sleepTitles = append(sleepTitles, seg.Title)
 		}
 	}
@@ -134,7 +142,7 @@ func TestWakeViewDrawsDurationBars(t *testing.T) {
 	segments := v.Chart.Lanes[0].Segments
 	titles := map[string]string{}
 	for _, seg := range segments {
-		titles[seg.Class] = seg.Title
+		titles[strings.Fields(seg.Class)[0]] = seg.Title
 	}
 	if !strings.Contains(titles["awake"], "awake 1 min") {
 		t.Fatalf("awake title %q", titles["awake"])
@@ -388,7 +396,7 @@ func TestWakeTimelinePageRenders(t *testing.T) {
 		`id="wake-chart"`, "Last 6 hours", "Latest notable wakes",
 		`href="#w-button"`, `href="#w-expose"`, "test", "small",
 		"Slept", "Median sleep", `action="/ui/system/stats/devices"`,
-		"5 min", "30 min", "6 h", "Now", "Earlier window", "Shift-drag to pan",
+		"5 min", "30 min", "6 h", "Now", "Earlier window", "Shift-drag: pan", "Range: reset",
 		`data-from-ms=`, `data-now-ms=`, "Next timer", "plugin hint", "4 min · plugin hint",
 	} {
 		if !strings.Contains(body, want) {
