@@ -405,23 +405,35 @@ func TestBatteryDayAndChargeStreamRetention(t *testing.T) {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			oldDay := time.Date(2025, time.December, 1, 12, 0, 0, 0, time.UTC)
-			old := filepath.Join(dir, oldDay.Format(metricDayLayout)+metricFileSuffix)
-			if err := os.WriteFile(old, []byte(`{"at":"2025-12-01T12:00:00Z"}`+"\n"), 0o600); err != nil {
+			day := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+			// The new-day append opens 2026-12-31, so its 366-day cutoff is
+			// 2025-12-31. That day stays, the day before is pruned.
+			keptDay := time.Date(2025, time.December, 31, 12, 0, 0, 0, time.UTC)
+			kept := filepath.Join(dir, keptDay.Format(metricDayLayout)+metricFileSuffix)
+			if err := os.WriteFile(kept, []byte(`{"at":"2025-12-31T12:00:00Z"}`+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			day := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+			oldDay := keptDay.AddDate(0, 0, -1)
+			old := filepath.Join(dir, oldDay.Format(metricDayLayout)+metricFileSuffix)
+			if err := os.WriteFile(old, []byte(`{"at":"2025-12-30T12:00:00Z"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			today := filepath.Join(dir, day.Format(metricDayLayout)+metricFileSuffix)
 			if err := os.WriteFile(today, []byte(`{"at":"2026-12-30T11:00:00Z"}`+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			tc.appendRow(s, day)
-			if _, err := os.Stat(old); err != nil {
-				t.Fatalf("same-day %s append pruned old file: %v", tc.stream, err)
+			for _, path := range []string{old, kept} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("same-day %s append pruned old file %s: %v", tc.stream, path, err)
+				}
 			}
 			tc.appendRow(s, day.AddDate(0, 0, 1))
 			if _, err := os.Stat(old); !os.IsNotExist(err) {
 				t.Fatalf("new-day %s append kept old file: %v", tc.stream, err)
+			}
+			if _, err := os.Stat(kept); err != nil {
+				t.Fatalf("new-day %s append pruned boundary file: %v", tc.stream, err)
 			}
 		})
 	}
@@ -461,6 +473,9 @@ func TestBatteryStreamsSkipMalformedAndRepairTornTail(t *testing.T) {
 		}
 		if strings.Contains(string(raw), torn) {
 			t.Fatalf("torn tail was kept in %s: %q", path, raw)
+		}
+		if got := strings.Count(string(raw), "\n"); got != 3 {
+			t.Fatalf("%s has %d complete lines after repair, want 3: %q", path, got, raw)
 		}
 	}
 
