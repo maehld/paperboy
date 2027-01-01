@@ -46,11 +46,12 @@ func TestSyncNextChangeCapsSleep(t *testing.T) {
 		at     func(now time.Time) time.Time
 		want   float64
 		source string
+		hint   string
 	}{
-		{"four minutes ahead", func(now time.Time) time.Time { return now.Add(4 * time.Minute) }, 240, timerSourceHint},
-		{"below the floor", func(now time.Time) time.Time { return now.Add(30 * time.Second) }, 60, timerSourceFloor},
-		{"at now", func(now time.Time) time.Time { return now }, 60, timerSourceFloor},
-		{"after the ceiling", func(now time.Time) time.Time { return now.Add(2 * time.Hour) }, 1800, timerSourceCeiling},
+		{"four minutes ahead", func(now time.Time) time.Time { return now.Add(4 * time.Minute) }, 240, timerSourceHint, "hint/area"},
+		{"below the floor", func(now time.Time) time.Time { return now.Add(30 * time.Second) }, 60, timerSourceFloor, ""},
+		{"at now", func(now time.Time) time.Time { return now }, 60, timerSourceFloor, ""},
+		{"after the ceiling", func(now time.Time) time.Time { return now.Add(2 * time.Hour) }, 1800, timerSourceCeiling, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,8 +62,9 @@ func TestSyncNextChangeCapsSleep(t *testing.T) {
 				t.Fatalf("refresh_s = %v, want %v", got, tc.want)
 			}
 			event := latestWakeEvent(t, s)
-			if event.RefreshS != int(tc.want) || event.TimerSource != tc.source {
-				t.Fatalf("event timer = %d s %q, want %v %q", event.RefreshS, event.TimerSource, tc.want, tc.source)
+			if event.RefreshS != int(tc.want) || event.TimerSource != tc.source || event.HintSource != tc.hint {
+				t.Fatalf("event timer = %d s %q hint %q, want %v %q hint %q",
+					event.RefreshS, event.TimerSource, event.HintSource, tc.want, tc.source, tc.hint)
 			}
 		})
 	}
@@ -110,6 +112,10 @@ triggers:
 	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 180 {
 		t.Fatalf("refresh_s = %v, want 180", got)
 	}
+	event := latestWakeEvent(t, s)
+	if event.TimerSource != timerSourceHint || event.HintSource != "fake/state" {
+		t.Fatalf("condition hint = %q %q, want plugin_hint fake/state", event.TimerSource, event.HintSource)
+	}
 	// After the hint the cached value is not reused. A failing plugin then
 	// contributes no hint, so the ceiling stays.
 	*now = now.Add(30 * time.Minute)
@@ -117,20 +123,38 @@ triggers:
 	if got := displayPage(t, s, dev)["refresh_s"].(float64); got != 1800 {
 		t.Fatalf("failing value refresh_s = %v, want 1800", got)
 	}
+	event = latestWakeEvent(t, s)
+	if event.TimerSource != timerSourceCeiling || event.HintSource != "" {
+		t.Fatalf("failing condition source = %q %q, want ceiling and none", event.TimerSource, event.HintSource)
+	}
 }
 
-// TestNextChangeUntil covers the hint merge: earliest, zero, and past hints.
+// TestNextChangeUntil covers the hint merge: earliest, source, zero, ties and
+// past hints.
 func TestNextChangeUntil(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	if _, ok := nextChangeUntil(now); ok {
+	if _, _, ok := nextHintUntil(now); ok {
 		t.Fatal("no hints reported ok")
 	}
 	early, late := now.Add(time.Minute), now.Add(5*time.Minute)
-	if d, ok := nextChangeUntil(now, late, time.Time{}, early); !ok || d != time.Minute {
-		t.Fatalf("earliest = %v, %v", d, ok)
+	hints := []changeHint{
+		{at: late, source: "late/one"},
+		{},
+		{at: early, source: "early/two"},
 	}
-	if d, ok := nextChangeUntil(now, now.Add(-time.Minute)); !ok || d != 0 {
-		t.Fatalf("past hint = %v, %v", d, ok)
+	if d, source, ok := nextHintUntil(now, hints...); !ok || d != time.Minute || source != "early/two" {
+		t.Fatalf("earliest = %v %q, %v", d, source, ok)
+	}
+	// On a tie the first hint wins.
+	tie := []changeHint{
+		{at: early, source: "first/one"},
+		{at: early, source: "second/two"},
+	}
+	if _, source, ok := nextHintUntil(now, tie...); !ok || source != "first/one" {
+		t.Fatalf("tie source = %q, %v", source, ok)
+	}
+	if d, source, ok := nextHintUntil(now, changeHint{at: now.Add(-time.Minute), source: "past/one"}); !ok || d != 0 || source != "past/one" {
+		t.Fatalf("past hint = %v %q, %v", d, source, ok)
 	}
 }
 

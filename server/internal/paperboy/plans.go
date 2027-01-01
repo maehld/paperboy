@@ -39,6 +39,7 @@ type servedPage struct {
 	statusBar  bool             // the image contains the status bar, also when the page hides it
 	stale      []string         // widgets that answered from an older result
 	nextChange time.Time        // earliest next_change hint of the shown widgets (ADR 0265)
+	nextSource string           // widget that gave nextChange as "plugin/widget" (ADR 0292)
 	err        error            // render error that turned the page into a notice
 	expose     bool             // the full-screen expose view (ADR 0226)
 	patches    []syncPatch      // changed rectangles of the expose overlay (ADR 0229)
@@ -58,6 +59,7 @@ type renderedPage struct {
 	statusBar  bool            // the image contains the status bar, also when the page hides it
 	stale      []string        // widgets that answered from an older result
 	nextChange time.Time       // earliest next_change hint of the shown widgets (ADR 0265)
+	nextSource string          // widget that gave nextChange as "plugin/widget" (ADR 0292)
 }
 
 func hashBytes(data []byte) string {
@@ -178,6 +180,7 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 		// this composition, not from the older one (ADR 0265).
 		prev.at = time.Now()
 		prev.nextChange = rendered.NextChange
+		prev.nextSource = rendered.NextChangeSource
 	}
 	s.mu.Unlock()
 	if reused {
@@ -204,7 +207,7 @@ func (s *Server) renderPage(cfg *Config, profile, name string, now time.Time, po
 	return &renderedPage{data: data, hash: hashBytes(data), profile: profile, page: name, device: scoped,
 		key: key, pix: rendered.Image.Pix, rect: rendered.Image.Rect,
 		at: time.Now(), statusBar: rendered.StatusBarShown, stale: rendered.Stale,
-		nextChange: rendered.NextChange}, nil
+		nextChange: rendered.NextChange, nextSource: rendered.NextChangeSource}, nil
 }
 
 // composePage renders one page outside the state lock. It is the shared path of
@@ -472,7 +475,7 @@ func (s *Server) storePage(profile, name string, rp *renderedPage) servedPage {
 	s.pruneRenderedLocked(time.Now())
 	s.mu.Unlock()
 	return servedPage{path: fmt.Sprintf("/pages/%s/%s/%s.png", profile, name, rp.hash), hash: rp.hash,
-		statusBar: rp.statusBar, stale: rp.stale, nextChange: rp.nextChange}
+		statusBar: rp.statusBar, stale: rp.stale, nextChange: rp.nextChange, nextSource: rp.nextSource}
 }
 
 // maxRendered and renderedTTL bound the rendered page cache (ADR 0139). The

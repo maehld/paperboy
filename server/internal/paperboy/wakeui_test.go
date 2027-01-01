@@ -18,7 +18,8 @@ func wakeTestEvents(now time.Time) []wakeEvent {
 		{At: now.Add(-5*time.Hour - 55*time.Minute), Reason: "timer", SleepMS: 300000, AwakeMS: 8000,
 			Page: "eins", Kind: "page", RefreshS: 300, TimerSource: timerSourceCeiling},
 		{At: now.Add(-3 * time.Hour), Reason: "button", SleepMS: 10500000, AwakeMS: 10000,
-			Page: "zwei", Kind: "page", Redraw: true, RefreshS: 240, TimerSource: timerSourceHint},
+			Page: "zwei", Kind: "page", Redraw: true, RefreshS: 240, TimerSource: timerSourceHint,
+			HintSource: "hint/area"},
 		// A resync inside the awake phase of the button wake.
 		{At: now.Add(-3*time.Hour + time.Second), Reason: "button", SleepMS: 1000,
 			Page: "zwei", Kind: "page", RefreshS: 60, TimerSource: timerSourceFloor},
@@ -95,7 +96,7 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	if got := v.Recent[2].Slept; got != "2 h 55 min" {
 		t.Fatalf("true sleep of the button wake = %q", got)
 	}
-	if got := v.Recent[2].Timer; got != "4 min · plugin hint" {
+	if got := v.Recent[2].Timer; got != "4 min · plugin hint · hint/area" {
 		t.Fatalf("next timer of the button wake = %q", got)
 	}
 	var sleepTitles []string
@@ -119,7 +120,7 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	}
 	foundHint := false
 	for title := range marks {
-		if strings.Contains(title, "timer 4 min · plugin hint") {
+		if strings.Contains(title, "timer 4 min · plugin hint · hint/area") {
 			foundHint = true
 		}
 	}
@@ -280,6 +281,14 @@ func TestWakeTimerText(t *testing.T) {
 	if got := wakeTimerText(wakeEvent{RefreshS: 300}); got != "5 min" {
 		t.Fatalf("value only timer text = %q", got)
 	}
+	if got := wakeTimerText(wakeEvent{RefreshS: 240, TimerSource: timerSourceHint,
+		HintSource: "hint/area"}); got != "4 min · plugin hint · hint/area" {
+		t.Fatalf("hint source timer text = %q", got)
+	}
+	// Old plugin hint rows without a source keep the short label.
+	if got := wakeTimerText(wakeEvent{RefreshS: 240, TimerSource: timerSourceHint}); got != "4 min · plugin hint" {
+		t.Fatalf("old hint timer text = %q", got)
+	}
 	for source, want := range map[string]string{
 		timerSourceFloor: "floor", timerSourceCeiling: "ceiling",
 		timerSourceEdge: "plan edge", timerSourceHint: "plugin hint", timerSourceNotice: "notice",
@@ -397,7 +406,7 @@ func TestWakeTimelinePageRenders(t *testing.T) {
 		`href="#w-button"`, `href="#w-expose"`, "test", "small",
 		"Slept", "Median sleep", `action="/ui/system/stats/devices"`,
 		"5 min", "30 min", "6 h", "Now", "Earlier window", "Shift-drag: pan", "Range: reset",
-		`data-from-ms=`, `data-now-ms=`, "Next timer", "plugin hint", "4 min · plugin hint",
+		`data-from-ms=`, `data-now-ms=`, "Next timer", "plugin hint", "4 min · plugin hint · hint/area",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page misses %q", want)

@@ -721,7 +721,7 @@ type syncOptions struct {
 	virtual    bool
 	clientIP   string // source address of the contact, empty for a virtual display
 	values     plan.Values
-	valuesHint time.Time  // earliest next_change of the condition values (ADR 0265)
+	valuesHint changeHint // earliest next_change of the condition values (ADR 0265)
 	generation uint64     // state generation the request started with (ADR 0211)
 	trace      *syncTrace // per-sync timings from request ingress, nil in direct calls
 }

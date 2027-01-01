@@ -54,6 +54,7 @@ type syncSession struct {
 	served               servedPage
 	refresh              time.Duration
 	timerSource          string
+	hintSource           string // plugin/widget or plugin/value of a winning hint (ADR 0292)
 	shownKind, shownPage string
 	errText              string
 	textPart             *syncText
@@ -526,19 +527,23 @@ func (x *syncSession) render() {
 	// A plugin hint wakes the device when the shown page or a trigger
 	// condition value may change. It only shortens the sleep and never goes
 	// below the floor (ADR 0265). Text displays keep polling.
+	hintSource := ""
 	if !x.critical && !x.textDisplay {
-		if until, ok := nextChangeUntil(now, x.opt.valuesHint, x.served.nextChange); ok {
+		shownHint := changeHint{at: x.served.nextChange, source: x.served.nextSource}
+		if until, source, ok := nextHintUntil(now, x.opt.valuesHint, shownHint); ok {
 			if cap := max(x.floor, until); cap < x.served.refresh {
 				x.served.refresh = cap
 				if cap <= x.floor {
 					timerSource = timerSourceFloor
 				} else {
 					timerSource = timerSourceHint
+					hintSource = source
 				}
 			}
 		}
 	}
 	x.timerSource = timerSource
+	x.hintSource = hintSource
 	x.refresh = x.served.refresh
 	// A timer sync lands on the grid of its interval, so a page that shows a
 	// clock, a departure or a schedule is composed at that time (ADR 0129).
@@ -569,26 +574,35 @@ func (x *syncSession) render() {
 	}
 }
 
-// nextChangeUntil returns the time until the earliest plugin change hint, or
-// ok false when no hint is set. A hint at or before now returns 0 and true, so
-// the floor bounds the sleep (ADR 0265).
-func nextChangeUntil(now time.Time, hints ...time.Time) (time.Duration, bool) {
-	var earliest time.Time
+// changeHint is one next_change hint and the reference that gave it. Source
+// is "plugin/widget" for a shown page and "plugin/value" for a trigger
+// condition value (ADR 0292).
+type changeHint struct {
+	at     time.Time
+	source string
+}
+
+// nextHintUntil returns the time until the earliest plugin change hint and
+// the source that gave it, or ok false when no hint is set. A hint at or
+// before now returns 0 and true, so the floor bounds the sleep (ADR 0265). On
+// a tie the first hint wins.
+func nextHintUntil(now time.Time, hints ...changeHint) (time.Duration, string, bool) {
+	var earliest changeHint
 	for _, h := range hints {
-		if h.IsZero() {
+		if h.at.IsZero() {
 			continue
 		}
-		if earliest.IsZero() || h.Before(earliest) {
+		if earliest.at.IsZero() || h.at.Before(earliest.at) {
 			earliest = h
 		}
 	}
-	if earliest.IsZero() {
-		return 0, false
+	if earliest.at.IsZero() {
+		return 0, "", false
 	}
-	if !earliest.After(now) {
-		return 0, true
+	if !earliest.at.After(now) {
+		return 0, earliest.source, true
 	}
-	return earliest.Sub(now), true
+	return earliest.at.Sub(now), earliest.source, true
 }
 
 // finish stores what the device now shows and builds the answer.
@@ -625,7 +639,7 @@ func (x *syncSession) finish() syncResponse {
 			recordWake(st, x.req.Reason, redraw, now, cfg.Timezone)
 			event := wakeEvent{At: now, Reason: normalizeWakeReason(x.req.Reason), Page: x.shownPage,
 				Kind: x.shownKind, Redraw: redraw,
-				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource,
+				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource, HintSource: x.hintSource,
 				BatteryVolts: x.logged.BatteryVoltage, BatteryPercent: copyFloat(x.logged.BatteryPercent),
 				BatteryMAH: copyFloat(x.logged.BatteryMAH), BatteryMA: copyFloat(x.logged.BatteryMA),
 				BatteryCharging: copyBool(x.logged.BatteryCharging)}
