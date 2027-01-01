@@ -681,7 +681,10 @@
       suppressPaletteClick = true;
       setTimeout(() => { suppressPaletteClick = false; }, 0);
       if (drop) insertWidgetAt(drop, plugin, widget);
-      else renderPalette();
+      else {
+        renderPalette();
+        renderBoard();
+      }
     };
     const up = (ev) => finish(ev, true);
     const cancel = (ev) => finish(ev, false);
@@ -990,6 +993,7 @@
     if (doc.display && doc.display !== state.display) setDisplayInfo(doc.display);
     state.template = state.variants[state.display] || state.base;
     state.selectedPath = Array.isArray(doc.selectedPath) ? doc.selectedPath : null;
+    state.placingTarget = null;
     if (typeof doc.selected === 'number') state.selected = doc.selected;
     if (state.selectedPath && !nodeAt(state.selectedPath)) {
       state.selectedPath = firstLeafPath(state.template.layout, []);
@@ -2307,11 +2311,16 @@
   }
 
   // cellIsSmall reports a cell too small for the five inline placing buttons.
-  // The board scales on small screens, so the CSS size decides, not base pixels.
+  // The board scales on small screens, so the CSS content box decides, not base
+  // pixels; the container queries in editor-page.html measure the same box.
   function cellIsSmall(cell) {
     const r = cell.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    return r.width < MIN_CELL_WIDTH || r.height < MIN_CELL_HEIGHT;
+    const style = window.getComputedStyle ? window.getComputedStyle(cell) : null;
+    const px = (name) => style ? parseFloat(style[name]) || 0 : 0;
+    const width = r.width - px('paddingLeft') - px('paddingRight') - px('borderLeftWidth') - px('borderRightWidth');
+    const height = r.height - px('paddingTop') - px('paddingBottom') - px('borderTopWidth') - px('borderBottomWidth');
+    return width < MIN_CELL_WIDTH || height < MIN_CELL_HEIGHT;
   }
 
   // placingAction builds one icon-only insert or replace action of a cell.
@@ -2341,7 +2350,7 @@
     bar.innerHTML = '';
     const placing = !!(state.placing && state.placing.plugin && state.placing.widget);
     const leaf = placing && state.placingTarget
-      ? layoutGeometry().leaves.find((l) => samePath(l.path, state.placingTarget))
+      ? layoutGeometry().leaves.find((l) => samePath(l.path, state.placingTarget) && samePath(l.path, state.selectedPath))
       : null;
     if (!leaf) {
       bar.hidden = true;
@@ -2475,7 +2484,7 @@
       }
       cell.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        if (state.placing && state.placing.plugin && state.placing.widget && cellIsSmall(cell)) {
+        if (e.button === 0 && state.placing && state.placing.plugin && state.placing.widget && cellIsSmall(cell)) {
           e.preventDefault();
           selectPath(leaf.path.slice());
           state.placingTarget = leaf.path.slice();
@@ -2530,8 +2539,10 @@
     if (statusBarPixels() > 0) {
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
+    const targetOpen = placing && state.placingTarget && samePath(state.placingTarget, state.selectedPath) &&
+      geom.leaves.some((l) => samePath(l.path, state.placingTarget));
     if (placing) {
-      note += state.placingTarget
+      note += targetOpen
         ? ' · pick an action for the selected cell'
         : ' · tap an edge icon to insert or the center icon to replace';
     }
@@ -3930,6 +3941,7 @@
       updateURL();
     } else {
       state.template = state.variants[name] || state.base;
+      state.placingTarget = null;
       if (rowsPage()) selectFirstCell(); else state.selectedPath = firstLeaf();
       updatePageURL();
     }

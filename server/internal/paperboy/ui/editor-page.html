@@ -120,13 +120,15 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
 .cell.image .insert.bottom { bottom: 3px; left: 50%; transform: translateX(-50%); }
 .cell.image .replace { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 /* Small cells use the action bar below the board instead of inline buttons.
-   Keep the limits in step with MIN_CELL_WIDTH and MIN_CELL_HEIGHT in editor.js. */
-@container cell (max-width: 95px) {
+   Container queries measure the content box, like cellIsSmall in editor.js.
+   Keep the limits in step with MIN_CELL_WIDTH and MIN_CELL_HEIGHT there. */
+@container cell (width < 96px) {
   .cell.image .insert, .cell.image .replace { display: none; }
 }
-@container cell (max-height: 87px) {
+@container cell (height < 88px) {
   .cell.image .insert, .cell.image .replace { display: none; }
 }
+#board.hide-cells .cell.image .insert, #board.hide-cells .cell.image .replace { display: none; }
 .cell.image.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
