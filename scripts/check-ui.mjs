@@ -1193,12 +1193,16 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     window.dispatchEvent(pointer(window, "pointermove", 300, 240));
     window.dispatchEvent(pointer(window, "pointerup", 300, 240));
     mockBoard(window);
+    const fillWeight = window.document.querySelector('#layout-card input[aria-label="Weight 2"]');
+    check(!!fillWeight && fillWeight.value === "1",
+      "dragging the fixed boundary changed the fill weight: " + (fillWeight && fillWeight.value));
     const getSave = captureSave(window);
     window.document.getElementById("save").click();
     await sleep(20);
     const saved = getSave();
     check(saved && saved.template.layout.children[0].size === 300 &&
-      saved.template.layout.children[1].size === undefined && saved.template.layout.children[1].aspect === undefined,
+      saved.template.layout.children[1].size === undefined && saved.template.layout.children[1].aspect === undefined &&
+      saved.template.layout.children[1].weight === undefined,
       "the fixed size or fill child was not saved: " + JSON.stringify(saved && saved.template.layout));
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
