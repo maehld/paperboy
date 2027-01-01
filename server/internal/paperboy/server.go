@@ -310,6 +310,7 @@ func (s *Server) uiRoutes() []route {
 		{"GET /ui/fonts/dotgothic16-latin.woff2", s.handleUIFont},
 		{"POST /ui/system/maintenance/delete", s.handleMaintenanceDelete},
 		{"POST /ui/system/maintenance/check", s.handleMaintenanceCheck},
+		{"POST /ui/system/maintenance/job", s.handleMaintenanceJob},
 		{"GET /api/profiles", s.handleProfiles},
 		{"GET /api/plugins", s.handlePlugins},
 		{"GET /api/devices", s.handleDevices},

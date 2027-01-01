@@ -733,8 +733,8 @@ func TestDownloadCheckEndpoint(t *testing.T) {
 	}
 
 	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	if strings.Count(body, "Run Now") != 3 {
-		t.Fatalf("maintenance lacks a Run Now per train: %s", body)
+	if strings.Count(body, "Run Now") != 6 {
+		t.Fatalf("maintenance lacks the Run Now buttons: %s", body)
 	}
 	for _, path := range []string{"/ui/system/plugins", "/ui/system/firmware"} {
 		page := htmlRequest(t, s, path).Body.String()

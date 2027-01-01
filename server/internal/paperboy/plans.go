@@ -641,14 +641,15 @@ type planChoice struct {
 // the trigger that matches the values and which pages fit the display type. A
 // slow page read therefore never blocks the other devices (ADR 0138).
 type planResolution struct {
-	plan    *plan.Plan
-	err     error
-	trigger string // page of the first matching trigger that fits; "" = none
-	show    plan.ShowMode
-	alert   plan.AlertMode
-	fit     map[string]string // declared page → reason it does not fit ("" = fits)
-	noted   map[string]string // pages worth a skip line: visible pages and trigger targets
-	skipped []string          // visible pages that do not fit, "page: reason"
+	plan        *plan.Plan
+	err         error
+	trigger     string // page of the first matching trigger that fits; "" = none
+	triggerWhen string // conditions of that trigger, for the wake timeline
+	show        plan.ShowMode
+	alert       plan.AlertMode
+	fit         map[string]string // declared page → reason it does not fit ("" = fits)
+	noted       map[string]string // pages worth a skip line: visible pages and trigger targets
+	skipped     []string          // visible pages that do not fit, "page: reason"
 }
 
 // resolvePlan loads the plan and checks every declared page against the
@@ -681,11 +682,34 @@ func (s *Server) resolvePlan(cfg *Config, d *Device, now time.Time, values plan.
 		if r.fit[tr.Page] != "" {
 			continue // the page does not fit; the next matching trigger may
 		}
-		r.trigger, r.show, r.alert = tr.Page, tr.Show, tr.Alert
+		r.trigger, r.triggerWhen, r.show, r.alert = tr.Page, conditionSummary(tr.When), tr.Show, tr.Alert
 		break
 	}
 	return r
 }
+
+// conditionSummary names the conditions of a trigger in a short form for the
+// wake timeline tooltip.
+func conditionSummary(when plan.Conditions) string {
+	parts := make([]string, 0, len(when))
+	for _, c := range when {
+		switch c.Kind() {
+		case plan.ConditionTime:
+			if c.From != nil && c.To != nil {
+				parts = append(parts, fmt.Sprintf("time %s–%s", planClockText(*c.From), planClockText(*c.To)))
+			}
+		case plan.ConditionDates:
+			if c.DateFrom != nil && c.DateTo != nil {
+				parts = append(parts, "date "+string(*c.DateFrom)+"–"+string(*c.DateTo))
+			}
+		default:
+			parts = append(parts, c.Value+" · "+strings.Join(c.Is, ", "))
+		}
+	}
+	return strings.Join(parts, " + ")
+}
+
+func planClockText(c plan.Clock) string { return fmt.Sprintf("%02d:%02d", int(c)/60, int(c)%60) }
 
 // effective returns the page order a device sees at the moment, without the
 // pages that do not fit its display type.

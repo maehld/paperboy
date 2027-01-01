@@ -12,6 +12,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/maehld/paperboy/server/internal/plan"
 )
 
 // The wake timeline shows the wake stream of every display over a selectable
@@ -68,6 +70,7 @@ type wakeWindow struct {
 // wakeLaneData is one display with its stored stream and derived phases.
 type wakeLaneData struct {
 	device *Device
+	plan   *plan.Plan
 	events []wakeEvent
 	phases []wakePhase
 	oldest time.Time // UTC start of the oldest stored day
@@ -137,7 +140,6 @@ type wakeChart struct {
 	NightY, NightHeight float64
 	FromMS, ToMS, NowMS int64
 	Ticks               []wakeHour
-	Nights              []wakeNight
 	Lanes               []wakeChartLane
 }
 
@@ -146,14 +148,11 @@ type wakeHour struct {
 	Label string
 }
 
-type wakeNight struct {
-	X, Width float64
-}
-
 type wakeChartLane struct {
 	Name, Meta   string
 	Top, Base    float64
 	NameY, MetaY float64
+	Windows      []planWindowBand
 	NoData       *wakeNoData
 	Segments     []wakeSegment
 	Marks        []wakeMark
@@ -178,6 +177,9 @@ type wakeMark struct {
 	Notable        bool
 	Resync         bool
 	SourceClass    string
+	Trigger        bool
+	TriggerY       float64
+	TriggerTitle   string
 	Icon           string
 	IconX, IconY   float64
 	Title          string
@@ -302,7 +304,7 @@ func (s *Server) wakeView(cfg *Config, now time.Time, selected map[string]bool, 
 		if !selected[d.ID] {
 			continue
 		}
-		item := wakeLaneData{device: d, oldest: s.oldestWakeDay(d.stateKey())}
+		item := wakeLaneData{device: d, plan: s.devicePlan(cfg, d, loc), oldest: s.oldestWakeDay(d.stateKey())}
 		item.events = s.readWakeEvents(d.stateKey())
 		lanes = append(lanes, item)
 	}
@@ -605,9 +607,6 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 		FromMS: start.UnixMilli(), ToMS: end.UnixMilli(),
 		Ticks: wakeTimeTicks(start, end, loc),
 	}
-	if span <= wakeTimelineMax {
-		chart.Nights = nightRects(start, end, loc, xAt)
-	}
 	for i, lane := range lanes {
 		top := wakeLaneTop + float64(i)*wakeLaneHeight
 		base := top + wakeLaneBaseOffset
@@ -619,7 +618,8 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 			meta += fmt.Sprintf(" · %d %s", count, plural(count, "wake", "wakes"))
 		}
 		row := wakeChartLane{Name: lane.device.ID, Meta: meta, Top: top, Base: base,
-			NameY: top + 16, MetaY: top + 30}
+			NameY: top + 16, MetaY: top + 30,
+			Windows: planWindowBands(lane.plan, start, end, loc, xAt, top+2, wakeLaneHeight-4)}
 		oldest := lane.oldest
 		if oldest.IsZero() && len(lane.events) > 0 {
 			oldest = lane.events[0].At
@@ -721,8 +721,17 @@ func wakeChartFor(lanes []wakeLaneData, win wakeWindow, loc *time.Location) wake
 			if timer := wakeTimerText(e); timer != "" {
 				title += " · timer " + timer
 			}
+			triggerTitle := ""
+			if e.Trigger != "" {
+				triggerTitle = "trigger " + e.Trigger
+				if e.TriggerWhen != "" {
+					triggerTitle += " · " + e.TriggerWhen
+				}
+				title += " · " + triggerTitle
+			}
 			mark := wakeMark{X: x, Top: base - 12, Bottom: base + 8, Notable: notable, Resync: resync,
-				SourceClass: wakeTimerSourceClass(e.TimerSource), Title: title}
+				SourceClass: wakeTimerSourceClass(e.TimerSource), Title: title,
+				Trigger: e.Trigger != "", TriggerY: base - 47, TriggerTitle: triggerTitle}
 			if resync {
 				mark.Top, mark.Bottom = base-6, base+6
 			}
@@ -824,28 +833,6 @@ func wakeTimeTicks(start, end time.Time, loc *time.Location) []wakeHour {
 		}
 		out = append(out, wakeHour{X: x, Label: label})
 		t = t.Add(step)
-	}
-	return out
-}
-
-// nightRects shades the local night, 23:00 to 06:30, where it meets the window.
-func nightRects(start, end time.Time, loc *time.Location, xAt func(time.Time) float64) []wakeNight {
-	day := start.In(loc).AddDate(0, 0, -1)
-	var out []wakeNight
-	for day.Before(end.In(loc).AddDate(0, 0, 1)) {
-		from := time.Date(day.Year(), day.Month(), day.Day(), 23, 0, 0, 0, loc)
-		to := from.Add(7*time.Hour + 30*time.Minute)
-		a, b := from, to
-		if a.Before(start) {
-			a = start
-		}
-		if b.After(end) {
-			b = end
-		}
-		if b.After(a) {
-			out = append(out, wakeNight{X: xAt(a), Width: xAt(b) - xAt(a)})
-		}
-		day = day.AddDate(0, 0, 1)
 	}
 	return out
 }

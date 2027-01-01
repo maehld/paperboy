@@ -11,6 +11,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/maehld/paperboy/server/internal/plan"
 )
 
 // The Battery view of Stats > Devices reads the battery streams of the metric
@@ -47,6 +49,7 @@ var batteryRangePresets = []batteryRangePreset{
 
 type batteryLaneData struct {
 	device  *Device
+	plan    *plan.Plan
 	samples []batterySample
 	charges []batteryChargeRow
 	wakes   []wakeEvent
@@ -84,7 +87,6 @@ type batteryTimelineChart struct {
 	NightY, NightHeight float64
 	FromMS, ToMS, NowMS int64
 	Ticks               []wakeHour
-	Nights              []wakeNight
 	Lanes               []batteryTimelineLane
 }
 
@@ -93,6 +95,7 @@ type batteryTimelineLane struct {
 	Top, Base           float64
 	NameY, MetaY        float64
 	PlotTop, PlotBottom float64
+	Windows             []planWindowBand
 	Points              string
 	StartLabel          string
 	StartX, StartY      float64
@@ -271,7 +274,8 @@ func (s *Server) batteryView(cfg *Config, now time.Time, selected map[string]boo
 		if !selected[d.ID] {
 			continue
 		}
-		lane := batteryLaneData{device: d, charges: s.readBatteryCharges(d.stateKey()), wakes: s.readWakeEvents(d.stateKey())}
+		lane := batteryLaneData{device: d, plan: s.devicePlan(cfg, d, loc),
+			charges: s.readBatteryCharges(d.stateKey()), wakes: s.readWakeEvents(d.stateKey())}
 		if useDays {
 			for _, day := range s.readBatteryDays(d.stateKey(), loc, now) {
 				t, err := time.ParseInLocation(metricDayLayout, day.Day, loc)
@@ -374,9 +378,6 @@ func batteryTimelineChartFor(lanes []batteryLaneData, win wakeWindow, loc *time.
 		FromMS: start.UnixMilli(), ToMS: end.UnixMilli(),
 		Ticks: wakeTimeTicks(start, end, loc),
 	}
-	if span <= wakeTimelineMax {
-		chart.Nights = nightRects(start, end, loc, xAt)
-	}
 	for i, lane := range lanes {
 		top := batteryLaneTop + float64(i)*batteryLaneHeight
 		plotTop, plotBottom := top+42, top+42+batteryTimelineChartHeight
@@ -385,6 +386,7 @@ func batteryTimelineChartFor(lanes []batteryLaneData, win wakeWindow, loc *time.
 			Name: lane.device.ID, Meta: lane.device.Profile + " · no data",
 			Top: top, Base: plotBottom, NameY: top + 16, MetaY: top + 30,
 			PlotTop: plotTop, PlotBottom: plotBottom,
+			Windows: planWindowBands(lane.plan, start, end, loc, xAt, plotTop-4, plotBottom-plotTop+8),
 		}
 		for _, charge := range lane.charges {
 			a, b := charge.Start, charge.End

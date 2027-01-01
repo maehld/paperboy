@@ -49,8 +49,8 @@ func TestWakeViewBuildsTheWindow(t *testing.T) {
 	if len(v.Chart.Lanes) != 1 || len(v.Chart.Lanes[0].Marks) != 6 {
 		t.Fatalf("lanes: %+v", v.Chart.Lanes)
 	}
-	if len(v.Chart.Ticks) == 0 || len(v.Chart.Nights) == 0 {
-		t.Fatalf("axis: ticks %d nights %d", len(v.Chart.Ticks), len(v.Chart.Nights))
+	if len(v.Chart.Ticks) == 0 {
+		t.Fatalf("axis: ticks %d", len(v.Chart.Ticks))
 	}
 	classes := map[string]int{}
 	sources := map[string]int{}

@@ -122,13 +122,13 @@ Colour means state or data series and nothing else. A green border means ok, nev
 
 - One lane per display shares one time axis. A filter row ticks the displays; a change applies at once, and *All* and *None* set the selection.
 - The range row offers 5 minutes, 30 minutes, 1 hour, 6 hours and 24 hours. The default is the last hour. Earlier, later and *Now* move the window.
-- Drag on the chart zooms to a range; Shift-drag pans through time and draws a translucent shifted window with a time-shift label. The local night is a recessed band up to 24 hours.
+- Drag on the chart zooms to a range; Shift-drag pans through time and draws a translucent shifted window with a time-shift label. Each lane shades the named windows of its device plan.
 - Two tabs right above the chart switch between Wake and Battery. Both share the display filter; the Battery view uses 24 h, 7 d, 30 d and 1 y ranges.
-- Awake and sleep durations draw as bars: awake in `--pb-series-awake`, sleep in `--pb-series-sleep`. Unknown awake time is hatched. Sleep bars use the warm colour for the minimum and green for shortened sources; the plan interval stays blue.
+- Awake and sleep durations draw as bars: awake in `--pb-series-awake`. Unknown awake time is hatched. Sleep bars show their reason: ceiling in `--pb-series-sleep`, floor in `--pb-series-floor`, other in `--pb-series-other`.
 - A sleep bar names the battery use of its phase when two wake rows carry readings. The Battery view draws one SoC curve per display with charge bands, start and end labels and a phase table.
-- A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle.
+- A button, motion, touch, expose deadline or power cycle is a mark with an icon. A resync is a small tick inside its awake phase. A filled key means button, a dot trail motion, a tap touch, an eye the expose deadline and the power symbol a power cycle. A diamond marks an active trigger, with its page and conditions in the tooltip.
 - A lane draws a *no data before* band when the window starts earlier than its oldest stored day.
-- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column. The legend names plan interval, minimum and shortened.
+- Tooltips and wide sleep bars name the timer value and its source. The table repeats the icons and adds the *Next timer* column. The legend names sleep · ceiling, sleep · floor, sleep · other, plan window and trigger.
 - Below 64 rem the chart scrolls sideways instead of shrinking its type.
 
 ### Rail and title bar

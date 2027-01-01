@@ -628,7 +628,10 @@ func (x *syncSession) finish() syncResponse {
 				RefreshS: int(x.refresh.Seconds()), TimerSource: x.timerSource,
 				BatteryVolts: x.logged.BatteryVoltage, BatteryPercent: copyFloat(x.logged.BatteryPercent),
 				BatteryMAH: copyFloat(x.logged.BatteryMAH), BatteryMA: copyFloat(x.logged.BatteryMA),
-				BatteryCharging: copyBool(x.logged.BatteryCharging)}
+				BatteryCharging: copyBool(x.logged.BatteryCharging), Trigger: x.logged.Trigger}
+			if event.Trigger != "" && event.Trigger == x.plan.trigger {
+				event.TriggerWhen = x.plan.triggerWhen
+			}
 			if !x.prevSeen.IsZero() {
 				event.SleepMS = now.Sub(x.prevSeen).Milliseconds()
 			}

@@ -7,7 +7,8 @@
 a { color: var(--pb-accent); }
 .card { background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
 .card h2 { font-size: 1.05rem; margin: 0 0 .6rem; display: flex; align-items: baseline; gap: .5rem; }
-.card h2 .muted { font-weight: 400; }
+.card h2 .muted { font-weight: 400; font-size: .85rem; }
+.card h3 { font-size: .82rem; margin: 1rem 0 .45rem; color: var(--pb-ink-muted); text-transform: uppercase; letter-spacing: .04em; }
 dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-content: start; gap: .15rem .7rem; margin: 0; font-size: .9rem; }
 dt { color: var(--pb-ink-muted); }
 dd { margin: 0; min-width: 0; word-break: break-word; }
@@ -40,7 +41,8 @@ td button:disabled { color: var(--pb-ink-faint); cursor: default; }
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <section class="card">
-  <h2>Release checks</h2>
+  <h2>Background jobs <span class="muted">release checks, retention and sampler</span></h2>
+  <h3>Release checks</h3>
   {{if .CheckOn}}
   <table class="cards">
     <thead><tr><th>Train</th><th>Status</th><th>Last check</th><th>Interval</th><th>Channel</th><th>Last bundle</th><th></th></tr></thead>
@@ -61,6 +63,26 @@ td button:disabled { color: var(--pb-ink-faint); cursor: default; }
   {{else}}
   <p class="empty">No download section in <code>paperboy.yaml</code>.</p>
   {{end}}
+  <h3>Retention and sampler</h3>
+  <table class="cards">
+    <thead><tr><th>Job</th><th>Schedule</th><th>Last run</th><th></th></tr></thead>
+    <tbody>
+    {{range .Prunes}}
+    <tr>
+      <td data-label="Job">{{.Label}}</td>
+      <td data-label="Schedule">{{.Schedule}}</td>
+      <td data-label="Last run"><span class="muted">–</span></td>
+      <td><form method="post" action="/ui/system/maintenance/job"><input type="hidden" name="kind" value="{{.Kind}}"><button type="submit">Run Now</button></form></td>
+    </tr>
+    {{end}}
+    <tr>
+      <td data-label="Job">Server metric sampler</td>
+      <td data-label="Schedule">every minute</td>
+      <td class="num" data-label="Last run">{{.Sampler}}</td>
+      <td><span class="muted">–</span></td>
+    </tr>
+    </tbody>
+  </table>
 </section>
 <section class="card">
   <h2>Inventory <span class="muted">plugins/ and firmware/</span></h2>

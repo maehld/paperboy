@@ -37,10 +37,11 @@
   .key .sw { display: inline-block; width: 18px; height: 7px; border-radius: 2px; }
   .key .sw.line { height: 0; border-top: 2px solid var(--pb-accent); border-radius: 0; }
   .key .sw.charge { background: color-mix(in srgb, var(--pb-ok) 20%, transparent); border: 1px solid var(--pb-ok); }
+  .key .sw.window { background: color-mix(in srgb, var(--pb-accent) 10%, var(--pb-surface)); border: 1px solid var(--pb-hairline-strong); }
 
   .wake-scroll { overflow-x: auto; }
   #battery-chart { display: block; width: 100%; min-width: 720px; height: auto; margin-top: .35rem; }
-  #battery-chart .night { fill: var(--pb-surface-sunken); }
+  #battery-chart .lane-window { fill: color-mix(in srgb, var(--pb-accent) 8%, transparent); }
   #battery-chart .grid { stroke: var(--pb-hairline); stroke-width: 1; }
   #battery-chart .axis, #battery-chart .base { stroke: var(--pb-hairline-strong); stroke-width: 1; }
   #battery-chart .axis-label { font: 10px var(--pb-font-mono); fill: var(--pb-ink-muted); }
@@ -98,15 +99,16 @@
   <div class="wake-legend">
     <span class="key"><i class="sw line"></i>SoC</span>
     <span class="key"><i class="sw charge"></i>charging</span>
+    <span class="key"><i class="sw window"></i>plan window</span>
   </div>
   <div class="wake-scroll">
     <svg id="battery-chart" viewBox="0 0 {{f1 .Chart.Width}} {{f1 .Chart.Height}}" role="img" aria-label="Battery state of charge over the selected range">
-      {{range .Chart.Nights}}<rect class="night" x="{{f1 .X}}" y="{{f1 $.Chart.NightY}}" width="{{f1 .Width}}" height="{{f1 $.Chart.NightHeight}}"></rect>{{end}}
       {{range .Chart.Ticks}}<line class="grid" x1="{{f1 .X}}" x2="{{f1 .X}}" y1="{{f1 $.Chart.NightY}}" y2="{{f1 $.Chart.AxisY}}"></line><text class="axis-label" x="{{f1 .X}}" y="{{f1 $.Chart.LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}
       <line class="axis" x1="{{f1 .Chart.Left}}" x2="{{f1 .Chart.Right}}" y1="{{f1 .Chart.AxisY}}" y2="{{f1 .Chart.AxisY}}"></line>
       {{range .Chart.Lanes}}
       <text class="lane-name" x="12" y="{{f1 .NameY}}">{{.Name}}</text>
       <text class="lane-meta" x="12" y="{{f1 .MetaY}}">{{.Meta}}</text>
+      {{range .Windows}}<rect class="lane-window" x="{{f1 .X}}" y="{{f1 .Y}}" width="{{f1 .Width}}" height="{{f1 .Height}}"><title>{{.Title}}</title></rect>{{end}}
       <line class="base" x1="{{f1 $.Chart.Left}}" x2="{{f1 $.Chart.Right}}" y1="{{f1 .Base}}" y2="{{f1 .Base}}"></line>
       {{range .Charges}}<rect class="charge" x="{{f1 .X}}" y="{{f1 .Y}}" width="{{f1 .Width}}" height="{{f1 .Height}}"><title>{{.Title}}</title></rect>{{end}}
       {{if .NoData}}<g class="nodata-mark"><rect class="nodata" x="{{f1 .NoData.X}}" y="{{f1 .NoData.Y}}" width="{{f1 .NoData.Width}}" height="{{f1 .NoData.Height}}"></rect><text class="nodata-label" x="{{f1 .NoData.LabelX}}" y="{{f1 .NoData.LabelY}}">{{.NoData.Label}}</text></g>{{end}}

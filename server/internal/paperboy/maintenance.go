@@ -49,6 +49,13 @@ type maintenanceView struct {
 	Backups   backupSection
 	Checks    []maintenanceCheck
 	CheckOn   bool // paperboy.yaml has a download section
+	Prunes    []maintenancePrune
+	Sampler   string // last server sampler run
+}
+
+// maintenancePrune is one retention job with a Run Now action.
+type maintenancePrune struct {
+	Kind, Label, Schedule string
 }
 
 // maintenanceCheck is one release train on the maintenance page. Each train
@@ -123,10 +130,22 @@ func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 	v.Devices = s.deviceSection(cfg, s.now(), loc)
 	v.Backups = s.backupSection(cfg, s.now(), loc)
 	v.Checks, v.CheckOn = s.maintenanceChecks(cfg, s.now(), loc)
+	v.Prunes = []maintenancePrune{
+		{Kind: "server-logs", Label: "Server logs", Schedule: "on new day · keep 7 days"},
+		{Kind: "device-logs", Label: "Device logs", Schedule: "on new day · keep 28 days"},
+		{Kind: "metrics", Label: "Metrics", Schedule: "on new day · per stream"},
+	}
+	if last := s.samplerLastRun(); !last.IsZero() {
+		v.Sampler = downloadTime(last, s.now(), loc)
+	} else {
+		v.Sampler = "–"
+	}
 	if done := r.URL.Query().Get("done"); done != "" {
 		v.Notice = maintenanceNotice(done, r.URL.Query().Get("removed"), r.URL.Query().Get("failed"))
 	} else if check := r.URL.Query().Get("check"); check != "" {
 		v.Notice = "Release check started: " + trainLabel(train(check))
+	} else if pruned := r.URL.Query().Get("pruned"); pruned != "" {
+		v.Notice = maintenancePruneNotice(pruned, r.URL.Query().Get("files"))
 	}
 	v.Error = r.URL.Query().Get("error")
 	if cfg.degraded && v.Error == "" {
@@ -348,6 +367,141 @@ func (s *Server) handleMaintenanceCheck(w http.ResponseWriter, r *http.Request) 
 		go s.runTrain(s.ctx, cfg, t)
 	}
 	http.Redirect(w, r, "/ui/system/maintenance?check="+url.QueryEscape(string(t)), http.StatusSeeOther)
+}
+
+// handleMaintenanceJob runs one retention prune now and returns to Maintenance.
+func (s *Server) handleMaintenanceJob(w http.ResponseWriter, r *http.Request) {
+	cfg := s.config()
+	kind := r.FormValue("kind")
+	now := s.now()
+	var removed int
+	switch kind {
+	case "server-logs":
+		removed = pruneServerLogs(cfg.ServerLogDir(), now)
+	case "device-logs":
+		removed = pruneDeviceLogs(filepath.Join(cfg.StateDir, stateLogsDirName, metricDeviceDir), now)
+	case "metrics":
+		removed = pruneMetricsStore(filepath.Join(cfg.StateDir, stateMetricsDirName), now)
+	default:
+		http.Error(w, "unknown maintenance job", http.StatusBadRequest)
+		return
+	}
+	slog.Info("maintenance prune done", "job", kind, "removed", removed)
+	http.Redirect(w, r, fmt.Sprintf("/ui/system/maintenance?pruned=%s&files=%d", url.QueryEscape(kind), removed), http.StatusSeeOther)
+}
+
+func maintenancePruneNotice(kind, files string) string {
+	what := map[string]string{"server-logs": "old server log files", "device-logs": "old device log files", "metrics": "old metric files"}[kind]
+	if what == "" {
+		return ""
+	}
+	return "Removed " + files + " " + what + "."
+}
+
+// pruneServerLogs deletes server log parts older than the retention window.
+func pruneServerLogs(dir string, now time.Time) int {
+	cutoff := now.UTC().AddDate(0, 0, -(serverLogRetentionDays - 1)).Format("2006-01-02")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		day, _, ok := parseLogFileName(entry.Name())
+		if !ok || day >= cutoff {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
+			removed++
+		} else {
+			slog.Warn("server log file not removable", "file", entry.Name(), "error", err)
+		}
+	}
+	return removed
+}
+
+// pruneDeviceLogs deletes daily device log files older than the retention.
+func pruneDeviceLogs(root string, now time.Time) int {
+	cutoff := now.UTC().AddDate(0, 0, -(deviceLogStorageDays - 1)).Format(metricDayLayout)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		removed += pruneDayFiles(filepath.Join(root, entry.Name()), cutoff, metricFileSuffix)
+	}
+	return removed
+}
+
+// pruneMetricsStore deletes old day files in every known metric stream.
+func pruneMetricsStore(root string, now time.Time) int {
+	removed := 0
+	devices, err := os.ReadDir(filepath.Join(root, metricDeviceDir))
+	if err == nil {
+		for _, entry := range devices {
+			if !entry.IsDir() {
+				continue
+			}
+			base := filepath.Join(root, metricDeviceDir, entry.Name())
+			removed += pruneDays(base, "wake", wakeStorageDays, now)
+			removed += pruneDays(filepath.Join(base, "battery"), batteryHoursStream, batteryHoursRetention, now)
+			removed += pruneDays(filepath.Join(base, "battery"), batteryDaysStream, batteryDaysRetention, now)
+			removed += pruneDays(filepath.Join(base, "battery"), batteryChargesStream, batteryChargesRetention, now)
+		}
+	}
+	server := filepath.Join(root, serverMetricDir)
+	removed += pruneDays(server, serverMinutesStream, serverMinutesRetention, now)
+	removed += pruneDays(server, serverFiveMinutesStream, serverFiveMinutesRetention, now)
+	removed += pruneDays(server, serverHoursStream, serverHoursRetention, now)
+	return removed
+}
+
+func pruneDays(base, stream string, retention int, now time.Time) int {
+	if retention <= 0 {
+		return 0
+	}
+	cutoff := now.UTC().AddDate(0, 0, -(retention - 1)).Format(metricDayLayout)
+	return pruneDayFiles(filepath.Join(base, stream), cutoff, metricFileSuffix)
+}
+
+func pruneDayFiles(dir, cutoff, suffix string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), suffix) {
+			continue
+		}
+		day := strings.TrimSuffix(entry.Name(), suffix)
+		if _, err := time.Parse(metricDayLayout, day); err != nil || day >= cutoff {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
+			removed++
+		} else {
+			slog.Warn("metric day file not removable", "file", entry.Name(), "error", err)
+		}
+	}
+	return removed
+}
+
+// samplerLastRun returns the last minute the server sampler flushed.
+func (s *Server) samplerLastRun() time.Time {
+	if s.sampler == nil {
+		return time.Time{}
+	}
+	s.sampler.mu.Lock()
+	defer s.sampler.mu.Unlock()
+	return s.sampler.lastMinute
 }
 
 // maintenanceToken fingerprints one previewed list. The delete form carries it
