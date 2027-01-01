@@ -22,6 +22,11 @@ td form { margin: 0; }
 td button { font: inherit; font-size: .85rem; padding: .2rem .6rem; border-radius: 6px; border: 1px solid var(--pb-hairline-strong); background: var(--pb-surface-sunken); cursor: pointer; }
 td button:hover { background: var(--pb-surface-hover); }
 td button:disabled { color: var(--pb-ink-faint); cursor: default; }
+.job-detail { margin-top: .15rem; font-size: .78rem; font-weight: 400; }
+.job-detail a { color: var(--pb-accent); }
+td.job-action { width: 1%; white-space: nowrap; }
+td.job-action button { width: 100%; min-width: 6.5rem; }
+@media (max-width: 40rem) { td.job-action { width: 100%; } }
 .empty { margin: 0; padding: 1.2rem 1rem; text-align: center; color: var(--pb-ink-faint); border: 1px dashed var(--pb-hairline); border-radius: 6px; }
 .error { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-error-bg); border-left: 3px solid var(--pb-error-border); font-size: .85rem; word-break: break-word; }
 .ok { margin: 0 0 .7rem; padding: .5rem .6rem; background: var(--pb-ok-bg); border-left: 3px solid var(--pb-ok); font-size: .85rem; }
@@ -41,45 +46,35 @@ td button:disabled { color: var(--pb-ink-faint); cursor: default; }
 {{if .Notice}}<p class="ok">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <section class="card">
-  <h2>Background jobs <span class="muted">release checks, retention and sampler</span></h2>
-  <h3>Release checks</h3>
-  {{if .CheckOn}}
+  <h2>Background jobs <span class="muted">Release checks · Retention and sampler</span></h2>
+  {{if not .CheckOn}}<p class="empty">No download section in <code>paperboy.yaml</code>.</p>{{end}}
   <table class="cards">
-    <thead><tr><th>Train</th><th>Status</th><th>Last check</th><th>Interval</th><th>Channel</th><th>Last bundle</th><th></th></tr></thead>
+    <thead><tr><th>Job</th><th>Status</th><th>Schedule</th><th>Last run</th><th></th></tr></thead>
     <tbody>
     {{range .Checks}}
     <tr>
-      <td data-label="Train">{{.Label}}</td>
+      <td data-label="Job"><strong>Release check · {{.Label}}</strong><div class="job-detail muted">{{if .Channel}}channel {{.Channel}}{{end}}{{if .Bundle}} · bundle {{.Bundle}}{{end}}{{if .Hint}} · {{if .HintURL}}<a href="{{.HintURL}}">{{.Hint}}</a>{{else}}{{.Hint}}{{end}}{{end}}</div></td>
       <td data-label="Status">{{if .Running}}running…{{else if .Error}}<span class="error-inline">{{.Error}}</span>{{else}}ok{{end}}</td>
-      <td class="num" data-label="Last check">{{.LastCheck}}{{if .LastOK}} <span class="muted">· success {{.LastOK}}</span>{{end}}</td>
-      <td data-label="Interval">{{.Interval}}</td>
-      <td data-label="Channel">{{if .Hint}}{{if .HintURL}}<a href="{{.HintURL}}">{{.Hint}}</a>{{else}}{{.Hint}}{{end}}{{else}}{{if .Channel}}{{.Channel}}{{else}}<span class="muted">–</span>{{end}}{{end}}</td>
-      <td class="file" data-label="Last bundle">{{if .Bundle}}{{.Bundle}}{{else}}<span class="muted">–</span>{{end}}</td>
-      <td><form method="post" action="/ui/system/maintenance/check"><input type="hidden" name="train" value="{{.Key}}"><button type="submit"{{if .Running}} disabled{{end}}>Run Now</button></form></td>
+      <td data-label="Schedule">{{.Interval}}</td>
+      <td class="num" data-label="Last run">{{.LastCheck}}{{if .LastOK}} <span class="muted">· success {{.LastOK}}</span>{{end}}</td>
+      <td class="job-action"><form method="post" action="/ui/system/maintenance/check"><input type="hidden" name="train" value="{{.Key}}"><button type="submit"{{if .Running}} disabled{{end}}>Run Now</button></form></td>
     </tr>
     {{end}}
-    </tbody>
-  </table>
-  {{else}}
-  <p class="empty">No download section in <code>paperboy.yaml</code>.</p>
-  {{end}}
-  <h3>Retention and sampler</h3>
-  <table class="cards">
-    <thead><tr><th>Job</th><th>Schedule</th><th>Last run</th><th></th></tr></thead>
-    <tbody>
     {{range .Prunes}}
     <tr>
       <td data-label="Job">{{.Label}}</td>
+      <td data-label="Status"><span class="muted">ready</span></td>
       <td data-label="Schedule">{{.Schedule}}</td>
-      <td data-label="Last run"><span class="muted">–</span></td>
-      <td><form method="post" action="/ui/system/maintenance/job"><input type="hidden" name="kind" value="{{.Kind}}"><button type="submit">Run Now</button></form></td>
+      <td class="num" data-label="Last run"><span class="muted">–</span></td>
+      <td class="job-action"><form method="post" action="/ui/system/maintenance/job"><input type="hidden" name="kind" value="{{.Kind}}"><button type="submit">Run Now</button></form></td>
     </tr>
     {{end}}
     <tr>
       <td data-label="Job">Server metric sampler</td>
+      <td data-label="Status">active</td>
       <td data-label="Schedule">every minute</td>
       <td class="num" data-label="Last run">{{.Sampler}}</td>
-      <td><span class="muted">–</span></td>
+      <td class="job-action"><span class="muted">–</span></td>
     </tr>
     </tbody>
   </table>

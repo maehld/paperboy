@@ -11,7 +11,7 @@ The wake timeline shaded a fixed local night from 23:00 to 06:30. Plans already 
 ## Decision
 
 1. **Plan windows replace the fixed night band.** Each wake lane and battery lane shades the named windows of its device plan. Weekdays belong to the day the window starts, also across midnight. Overlapping windows keep their own tooltip. Devices with the same plan show aligned bands; devices with different plans show their own. Uncovered time stays neutral.
-2. **Maintenance lists the background jobs.** One card holds the release checks and a retention and sampler table. The retention rows are server logs, device logs and metrics with Run Now. `POST /ui/system/maintenance/job` with `kind=server-logs`, `device-logs` or `metrics` prunes files older than the retention window and returns with a count. The server metric sampler row names its minute schedule and last run. Retention continues to run on its own when a new day file opens.
+2. **Maintenance lists the background jobs.** One card holds the release checks, retention rows and the sampler in one table with one action column. The retention rows are server logs, device logs and metrics with Run Now. `POST /ui/system/maintenance/job` with `kind=server-logs`, `device-logs` or `metrics` prunes files older than the retention window and returns with a count. The server metric sampler row names its minute schedule and last run. Retention continues to run on its own when a new day file opens.
 
 ## Consequences
 

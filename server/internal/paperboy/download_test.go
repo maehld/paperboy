@@ -596,7 +596,7 @@ func TestDownloadsShowsLastBundles(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := htmlRequest(t, s, "/ui/system/maintenance").Body.String()
-	for _, want := range []string{"Last bundle", "plugins-2026.11.21", "firmware-2026.11.21"} {
+	for _, want := range []string{"bundle plugins-2026.11.21", "bundle firmware-2026.11.21"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("maintenance lacks %q: %s", want, body)
 		}
