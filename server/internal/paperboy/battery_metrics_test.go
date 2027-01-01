@@ -381,3 +381,158 @@ func TestBatteryStreamRetention(t *testing.T) {
 		t.Fatalf("new-day battery append kept old file: %v", err)
 	}
 }
+
+// TestBatteryDayAndChargeStreamRetention checks the same rule for the daily
+// average and finished charge streams, with their 366-day retention.
+func TestBatteryDayAndChargeStreamRetention(t *testing.T) {
+	key := "AABBCCDDEE01"
+	for _, tc := range []struct {
+		name      string
+		stream    string
+		appendRow func(*Server, time.Time)
+	}{
+		{"days", batteryDaysStream, func(s *Server, at time.Time) {
+			s.appendBatteryDay(key, batteryDayRow{At: at, Day: at.Format(metricDayLayout), Volts: "3.9"})
+		}},
+		{"charges", batteryChargesStream, func(s *Server, at time.Time) {
+			s.appendBatteryCharge(key, batteryChargeRow{At: at, Start: at.Add(-time.Hour), End: at, Source: "charger"})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := metricTestStore(t)
+			s := &Server{metrics: store}
+			dir := filepath.Join(store.root, batteryRelDir(key, tc.stream))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			oldDay := time.Date(2025, time.December, 1, 12, 0, 0, 0, time.UTC)
+			old := filepath.Join(dir, oldDay.Format(metricDayLayout)+metricFileSuffix)
+			if err := os.WriteFile(old, []byte(`{"at":"2025-12-01T12:00:00Z"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			day := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+			today := filepath.Join(dir, day.Format(metricDayLayout)+metricFileSuffix)
+			if err := os.WriteFile(today, []byte(`{"at":"2026-12-30T11:00:00Z"}`+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tc.appendRow(s, day)
+			if _, err := os.Stat(old); err != nil {
+				t.Fatalf("same-day %s append pruned old file: %v", tc.stream, err)
+			}
+			tc.appendRow(s, day.AddDate(0, 0, 1))
+			if _, err := os.Stat(old); !os.IsNotExist(err) {
+				t.Fatalf("new-day %s append kept old file: %v", tc.stream, err)
+			}
+		})
+	}
+}
+
+// TestBatteryStreamsSkipMalformedAndRepairTornTail checks that a malformed
+// line is skipped on read and a truncated trailing line is replaced before the
+// next append in every battery stream.
+func TestBatteryStreamsSkipMalformedAndRepairTornTail(t *testing.T) {
+	key := "AABBCCDDEE01"
+	day := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	dayStart := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
+	percent := 60.0
+	setup := func(t *testing.T, stream string, valid any, torn string) (*Server, string) {
+		t.Helper()
+		store := metricTestStore(t)
+		line, err := json.Marshal(valid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(store.root, batteryRelDir(key, stream))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, day.Format(metricDayLayout)+metricFileSuffix)
+		content := string(line) + "\n" + "{broken\n" + torn
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return &Server{metrics: store}, path
+	}
+	assertRepaired := func(t *testing.T, path, torn string) {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), torn) {
+			t.Fatalf("torn tail was kept in %s: %q", path, raw)
+		}
+	}
+
+	t.Run("hours", func(t *testing.T) {
+		s, path := setup(t, batteryHoursStream,
+			batteryMetricRow{At: day, Percent: &percent, Volts: "3.90"},
+			`{"at":"2026-12-20T13:00:00Z","torn":"hours"`)
+		if samples := s.readBatterySamples(key); len(samples) != 1 || samples[0].Volts != "3.90" {
+			t.Fatalf("hourly rows from broken file: %+v", samples)
+		}
+		s.appendBatterySample(key, batteryMetricRow{At: day.Add(time.Hour), Volts: "3.80"})
+		assertRepaired(t, path, `"torn":"hours"`)
+		if samples := s.readBatterySamples(key); len(samples) != 2 || samples[1].Volts != "3.80" {
+			t.Fatalf("hourly rows after repair: %+v", samples)
+		}
+	})
+
+	t.Run("days", func(t *testing.T) {
+		s, path := setup(t, batteryDaysStream,
+			batteryDayRow{At: dayStart, Day: "2026-12-20", Percent: &percent, Volts: "3.90"},
+			`{"at":"2026-12-21T00:00:00Z","torn":"days"`)
+		// Read with a later "now" so the stored day is not treated as today.
+		now := dayStart.AddDate(0, 0, 5)
+		if days := s.readBatteryDays(key, time.UTC, now); len(days) != 1 || days[0].Day != "2026-12-20" {
+			t.Fatalf("day rows from broken file: %+v", days)
+		}
+		s.appendBatteryDay(key, batteryDayRow{At: dayStart, Day: "2026-12-20", Percent: &percent, Volts: "3.70"})
+		assertRepaired(t, path, `"torn":"days"`)
+		if days := s.readBatteryDays(key, time.UTC, now); len(days) != 1 || days[0].Volts != "3.70" {
+			t.Fatalf("day rows after repair: %+v", days)
+		}
+	})
+
+	t.Run("charges", func(t *testing.T) {
+		s, path := setup(t, batteryChargesStream,
+			batteryChargeRow{At: day, Start: day.Add(-time.Hour), End: day, Source: "charger"},
+			`{"at":"2026-12-20T13:00:00Z","torn":"charges"`)
+		if charges := s.readBatteryCharges(key); len(charges) != 1 || charges[0].Source != "charger" {
+			t.Fatalf("charge rows from broken file: %+v", charges)
+		}
+		s.appendBatteryCharge(key, batteryChargeRow{At: day.Add(time.Hour), Start: day, End: day.Add(time.Hour), Source: "gauge"})
+		assertRepaired(t, path, `"torn":"charges"`)
+		if charges := s.readBatteryCharges(key); len(charges) != 2 || charges[1].Source != "gauge" {
+			t.Fatalf("charge rows after repair: %+v", charges)
+		}
+	})
+}
+
+// TestCurrentDayComesFromHourlyRowsAcrossLocalMidnight checks that the current
+// local day is computed from hourly samples near local midnight and a stored
+// row for that day is ignored.
+func TestCurrentDayComesFromHourlyRowsAcrossLocalMidnight(t *testing.T) {
+	store := metricTestStore(t)
+	s := &Server{metrics: store}
+	key := "AABBCCDDEE01"
+	loc := time.FixedZone("UTC+2", 2*3600)
+	yesterday, today := 40.0, 50.0
+	s.appendBatterySample(key, batteryMetricRow{
+		At: time.Date(2026, time.December, 3, 23, 30, 0, 0, loc), Percent: &yesterday, Volts: "3.80",
+	})
+	s.appendBatterySample(key, batteryMetricRow{
+		At: time.Date(2026, time.December, 4, 0, 10, 0, 0, loc), Percent: &today, Volts: "3.90",
+	})
+	stale := 99.0
+	todayStart := time.Date(2026, time.December, 4, 0, 0, 0, 0, loc)
+	s.appendBatteryDay(key, batteryDayRow{At: todayStart, Day: "2026-12-04", Percent: &stale, Volts: "4.10"})
+	now := time.Date(2026, time.December, 4, 0, 15, 0, 0, loc)
+	days := s.readBatteryDays(key, loc, now)
+	if len(days) != 2 || days[0].Day != "2026-12-03" || days[1].Day != "2026-12-04" {
+		t.Fatalf("days around local midnight: %+v", days)
+	}
+	if days[0].Percent == nil || *days[0].Percent != 40 || days[1].Percent == nil || *days[1].Percent != 50 {
+		t.Fatalf("local day averages: %+v", days)
+	}
+}
