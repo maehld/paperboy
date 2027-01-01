@@ -19,7 +19,7 @@ The persisted charge history and the source contract must agree. Either the writ
 
 ## Consequences
 
-- The charge stream holds one row per finished episode that a charger state or gauge current reported.
+- The charge stream gains one row per finished episode with a reported charger or gauge source. An old episode without a source can close with an empty source.
 - Hardware without a charger state or gauge writes no charge row. Its card line stays an estimate with the series tooltip.
-- The Battery view draws bands only for reported charges. An inferred rise stays in the hourly curve.
+- The Battery view draws bands from stored charge rows. An inferred rise stays in the hourly curve and creates no row.
 - The ADR 0288 list of charge sources is narrower; the rest of its store decisions stay.

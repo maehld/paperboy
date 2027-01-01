@@ -192,6 +192,26 @@ func TestBatteryGaugeChargeRow(t *testing.T) {
 	}
 }
 
+// TestReadBatteryChargesKeepsLegacySeriesRow checks that old files stay
+// readable even when a stored row carries the former series source.
+func TestReadBatteryChargesKeepsLegacySeriesRow(t *testing.T) {
+	store := metricTestStore(t)
+	s := &Server{metrics: store}
+	key := "AABBCCDDEE01"
+	dir := filepath.Join(store.root, batteryRelDir(key, batteryChargesStream))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"at":"2026-12-20T13:00:00Z","start":"2026-12-20T12:00:00Z","end":"2026-12-20T13:00:00Z","source":"series"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "2026-12-20.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := s.readBatteryCharges(key)
+	if len(rows) != 1 || rows[0].Source != "series" {
+		t.Fatalf("legacy series row: %+v", rows)
+	}
+}
+
 // TestBatteryInferredChargeCreatesNoRow checks that a rise of the hourly
 // series stays derived on read and never appends to the charge stream (ADR
 // 0293).

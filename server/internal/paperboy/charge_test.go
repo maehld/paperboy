@@ -122,25 +122,45 @@ func TestChargeSourceNameHasNoSeries(t *testing.T) {
 	}
 }
 
-// TestLegacyEpisodeWithoutSourceNeverStoresSeries checks that closing an old
-// episode without a source on a plain reading keeps the source empty instead
-// of inventing a series row (ADR 0293).
-func TestLegacyEpisodeWithoutSourceNeverStoresSeries(t *testing.T) {
+// TestLegacyEpisodeCloseSources checks that closing an old episode never
+// stores a series source, keeps a reported close source, and omits an empty
+// source from the JSON (ADR 0293).
+func TestLegacyEpisodeCloseSources(t *testing.T) {
 	now := time.Date(2026, time.October, 21, 8, 0, 0, 0, time.UTC)
-	st := &deviceState{Charge: &chargeEpisode{Start: now.Add(-time.Hour), Source: "series"}}
-	row := trackCharge(st, &syncBattery{Volts: 3.9}, now)
-	if row == nil || row.Source != "" {
-		t.Fatalf("legacy close stored source %+v", row)
-	}
-	if st.LastCharge == nil || st.LastCharge.Source != "" {
-		t.Fatalf("legacy close kept source: %+v", st.LastCharge)
-	}
-	data, err := json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "series") || strings.Contains(string(data), `"source"`) {
-		t.Fatalf("charge row stored a series source: %s", data)
+	no := false
+	ma := 0.0
+	for _, c := range []struct {
+		name   string
+		source string
+		close  *syncBattery
+		want   string
+	}{
+		{"empty episode, plain close", "", &syncBattery{Volts: 3.9}, ""},
+		{"series episode, plain close", "series", &syncBattery{Volts: 3.9}, ""},
+		{"empty episode, charger close", "", &syncBattery{Volts: 3.9, Charging: &no}, "charger"},
+		{"empty episode, gauge close", "", &syncBattery{Volts: 3.9, MA: &ma}, "gauge"},
+	} {
+		st := &deviceState{Charge: &chargeEpisode{Start: now.Add(-time.Hour), Source: c.source}}
+		row := trackCharge(st, c.close, now)
+		if row == nil || row.Source != c.want {
+			t.Fatalf("%s: row = %+v, want source %q", c.name, row, c.want)
+		}
+		if st.LastCharge == nil || st.LastCharge.Source != c.want {
+			t.Fatalf("%s: state source = %+v, want %q", c.name, st.LastCharge, c.want)
+		}
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "series") {
+			t.Fatalf("%s: charge row stored a series source: %s", c.name, data)
+		}
+		if c.want == "" && strings.Contains(string(data), `"source"`) {
+			t.Fatalf("%s: empty source was not omitted: %s", c.name, data)
+		}
+		if c.want != "" && !strings.Contains(string(data), `"source":"`+c.want+`"`) {
+			t.Fatalf("%s: row misses source %q: %s", c.name, c.want, data)
+		}
 	}
 }
 
