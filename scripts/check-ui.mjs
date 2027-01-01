@@ -266,7 +266,7 @@ ${palette}<span id="preview-where"></span><img id="preview-img" hidden><pre id="
 <label class="field"><span>Status bar</span><span><input id="show-status-bar" type="checkbox"> show</span></label>
 <input id="divider" type="checkbox">
 ${palette}<span id="render-hint"></span><button id="undo" type="button"></button><button id="redo" type="button"></button><button id="show-cells" type="button" aria-pressed="true"></button>
-<div class="col"><section class="panel board-panel"><div id="board"></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001<span class="variant-mark" hidden></span></a><a href="#" data-display="e1003">e1003<span class="variant-mark" hidden></span></a></div><button id="variant-toggle" type="button" aria-pressed="false"></button><section id="layout-card"></section><section id="inspector"></section>`;
+<div class="col"><section class="panel board-panel"><div id="board"></div><div id="placing-bar" class="placing-bar" role="toolbar" aria-label="Insert widget" hidden></div><p id="board-note"></p><p id="preview-error" hidden></p></section></div><div id="display-switch"><a href="#" data-display="e1001" class="active">e1001<span class="variant-mark" hidden></span></a><a href="#" data-display="e1003">e1003<span class="variant-mark" hidden></span></a></div><button id="variant-toggle" type="button" aria-pressed="false"></button><section id="layout-card"></section><section id="inspector"></section>`;
 
   const open = async (url, body, data, routes = {}) => {
     const html = `<!doctype html><html><body>${body}
@@ -318,6 +318,16 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const rect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480 });
     if (grid) grid.getBoundingClientRect = rect;
     window.document.getElementById("board").getBoundingClientRect = rect;
+    for (const cell of window.document.querySelectorAll("#board .cell.image")) {
+      const left = parseFloat(cell.style.left) || 0;
+      const top = parseFloat(cell.style.top) || 0;
+      const width = (parseFloat(cell.style.width) || 100) / 100 * 800;
+      const height = (parseFloat(cell.style.height) || 100) / 100 * 480;
+      cell.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height });
+    }
+  };
+  const smallCell = (window, cell) => {
+    cell.getBoundingClientRect = () => ({ left: 0, top: 0, width: 60, height: 50, right: 60, bottom: 50 });
   };
   const pointer = (window, type, x, y) => new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
   const touchPointer = (window, type, x, y) => {
@@ -565,6 +575,127 @@ ${palette}<span id="render-hint"></span><button id="undo" type="button"></button
     const savedChildren = (saved.template.layout.children || []).map((c) => c.widget).join(",");
     check(savedChildren === "demo/chart,demo/clock", "the saved split tree is wrong: " + JSON.stringify(saved && saved.template.layout));
     check(!("grid" in saved.template) && !("cells" in saved.template), "the saved image page still carries grid or cells");
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // An armed palette widget shows four insert icons and a replace icon on a
+  // large cell. A tap on one inserts at that edge without starting the cell
+  // drag (issue #1032).
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    check(!window.document.querySelector("#board .insert"), "insert buttons show without a pending palette widget");
+    entry(window, "chart").click();
+    const buttons = Array.from(window.document.querySelectorAll("#board .cell.image .insert"));
+    check(buttons.length === 4 && ["left", "right", "top", "bottom"].every((zone) => buttons.some((b) => b.dataset.zone === zone)),
+      "a pending palette widget does not offer four edge insert buttons: " + buttons.map((b) => b.dataset.zone).join(","));
+    const replace = window.document.querySelector('#board .cell.image .replace[data-zone="center"]');
+    check(!!replace && replace.getAttribute("aria-label") === "Replace widget" && replace.title === "Replace widget" &&
+      !replace.textContent.trim() && replace.querySelector('svg use') &&
+      replace.querySelector('svg use').getAttribute("href") === "#i-replace",
+      "the cell has no center replace icon");
+    const left = window.document.querySelector('#board .cell.image .insert[data-zone="left"]');
+    check(!!left && left.getAttribute("aria-label") === "Insert left" && left.title === "Insert left" &&
+      left.querySelector('svg use') && left.querySelector('svg use').getAttribute("href") === "#i-insert-left",
+      "the left insert button lacks its icon or label");
+    left.dispatchEvent(pointer(window, "pointerdown", 20, 240));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 240));
+    left.click();
+    mockBoard(window);
+    let names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/clock", "the left insert button did not insert before the cell: " + names.join(","));
+    check(!!window.document.querySelector("#board .divider.vertical"), "the left insert button did not make a row split");
+    check(!window.document.querySelector("#board .insert") && !window.document.querySelector("#board .replace"),
+      "the placing buttons stay after inserting");
+    check(!entry(window, "chart").classList.contains("active"), "the palette keeps the widget armed after inserting");
+    entry(window, "chart").click();
+    const clockCell = Array.from(window.document.querySelectorAll("#board .cell.image"))
+      .find((cell) => cell.querySelector(".w").textContent === "demo/clock");
+    const top = clockCell && clockCell.querySelector('.insert[data-zone="top"]');
+    check(!!top, "the cell has no top insert button");
+    top.dispatchEvent(pointer(window, "pointerdown", 600, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 600, 20));
+    top.click();
+    mockBoard(window);
+    names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/chart,demo/clock", "the top insert button did not insert above the cell: " + names.join(","));
+    entry(window, "clock").click();
+    const firstCell = window.document.querySelector("#board .cell.image");
+    const center = firstCell && firstCell.querySelector('.replace[data-zone="center"]');
+    check(!!center, "the nested cell has no center replace icon");
+    center.dispatchEvent(pointer(window, "pointerdown", 50, 50));
+    window.dispatchEvent(pointer(window, "pointerup", 50, 50));
+    center.click();
+    mockBoard(window);
+    names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/clock,demo/chart,demo/clock", "the replace icon did not replace the cell widget: " + names.join(","));
+    const getSave = captureSave(window);
+    window.document.getElementById("save").click();
+    await sleep(20);
+    const saved = getSave();
+    const layout = saved && saved.template.layout;
+    check(layout && layout.split === "row" && layout.children.length === 2 &&
+      layout.children[0].widget === "demo/clock" &&
+      layout.children[1].split === "column" &&
+      layout.children[1].children[0].widget === "demo/chart" &&
+      layout.children[1].children[1].widget === "demo/clock",
+      "the placing buttons did not build the nested split tree: " + JSON.stringify(layout));
+    for (const failure of failures) problems.push(failure);
+    editorDom.window.close();
+  }
+
+  // A small cell opens the action bar below the board instead of replacing on
+  // the first tap. Its icon buttons insert at an edge or replace the widget.
+  {
+    const page = { file: "", hash: "h", template: { kind: "image", style: {}, layout: { widget: "demo/clock", args: {} } } };
+    const { editorDom, window, failures } = await open("http://localhost/ui/pages/demo?display=e1001", editor,
+      { ...start, page_exists: true, page_hash: "h" }, { page });
+    mockBoard(window);
+    const bar = window.document.getElementById("placing-bar");
+    check(!!bar && bar.hidden, "the action bar starts open or missing");
+    smallCell(window, window.document.querySelector("#board .cell.image"));
+    entry(window, "chart").click();
+    let cell = window.document.querySelector("#board .cell.image");
+    smallCell(window, cell);
+    cell.dispatchEvent(pointer(window, "pointerdown", 20, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 20));
+    check(window.document.querySelector("#board .cell.image .w").textContent === "demo/clock",
+      "a tap on a small cell replaced it instead of selecting it");
+    check(!bar.hidden && bar.getAttribute("role") === "toolbar", "a small cell tap did not open the action bar");
+    const actions = Array.from(bar.querySelectorAll("button[data-zone]"));
+    check(actions.length === 5 && ["left", "right", "top", "bottom", "center"].every((zone) => actions.some((a) => a.dataset.zone === zone)),
+      "the action bar does not offer the five placing actions: " + actions.map((a) => a.dataset.zone).join(","));
+    check(actions.every((a) => a.getAttribute("aria-label") && a.title && a.querySelector('svg use')),
+      "an action bar button lacks an icon or label");
+    const left = bar.querySelector('[data-zone="left"]');
+    check(left && left.querySelector('svg use').getAttribute("href") === "#i-insert-left" &&
+      bar.querySelector('[data-zone="center"] svg use').getAttribute("href") === "#i-replace",
+      "the action bar buttons carry the wrong icons");
+    left.dispatchEvent(pointer(window, "pointerdown", 20, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 20));
+    left.click();
+    mockBoard(window);
+    let names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/clock", "the action bar insert did not insert at the left edge: " + names.join(","));
+    check(bar.hidden, "the action bar stays open after inserting");
+    entry(window, "chart").click();
+    cell = Array.from(window.document.querySelectorAll("#board .cell.image"))
+      .find((c) => c.querySelector(".w").textContent === "demo/clock");
+    smallCell(window, cell);
+    cell.dispatchEvent(pointer(window, "pointerdown", 20, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 20));
+    const center = bar.querySelector('[data-zone="center"]');
+    check(!bar.hidden && !!center, "the action bar did not open for the second small cell");
+    center.dispatchEvent(pointer(window, "pointerdown", 20, 20));
+    window.dispatchEvent(pointer(window, "pointerup", 20, 20));
+    center.click();
+    mockBoard(window);
+    names = Array.from(window.document.querySelectorAll("#board .cell.image .w")).map((n) => n.textContent);
+    check(names.join(",") === "demo/chart,demo/chart", "the action bar replace did not replace the cell widget: " + names.join(","));
+    check(bar.hidden, "the action bar stays open after replacing");
     for (const failure of failures) problems.push(failure);
     editorDom.window.close();
   }

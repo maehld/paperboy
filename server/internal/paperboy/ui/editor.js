@@ -46,6 +46,7 @@
     undoStack: [], // image page: snapshots of the layout tree
     redoStack: [],
     placing: null, // {plugin, widget} or {plugin, name, value: true} waiting for a cell
+    placingTarget: null, // image page: small cell path whose action bar is open
     filter: '', // text of the palette filter
     collapsed: new Set(), // plugins whose values the palette hides
     collapsedSections: new Set(), // shortcut groups the palette folds (Pinned)
@@ -62,6 +63,17 @@
   };
 
   state.statusBar = start.status_bar || null;
+
+  // Keep the size limits in step with the container queries of editor-page.html.
+  const MIN_CELL_WIDTH = 96;
+  const MIN_CELL_HEIGHT = 88;
+  const PLACING_ACTIONS = [
+    ['left', 'Insert left', 'insert-left'],
+    ['right', 'Insert right', 'insert-right'],
+    ['top', 'Insert above', 'insert-top'],
+    ['bottom', 'Insert below', 'insert-bottom'],
+    ['center', 'Replace widget', 'replace'],
+  ];
 
   let suppressPaletteClick = false; // a finished palette drag must not toggle placing
 
@@ -568,6 +580,7 @@
       if (!active) {
         active = true;
         state.placing = null;
+        state.placingTarget = null;
         button.classList.add('dragging');
         ghost = document.createElement('div');
         ghost.className = 'palette-ghost';
@@ -635,6 +648,7 @@
       if (!active) {
         active = true;
         state.placing = null;
+        state.placingTarget = null;
         button.classList.add('dragging');
         ghost = document.createElement('div');
         ghost.className = 'palette-ghost';
@@ -667,7 +681,10 @@
       suppressPaletteClick = true;
       setTimeout(() => { suppressPaletteClick = false; }, 0);
       if (drop) insertWidgetAt(drop, plugin, widget);
-      else renderPalette();
+      else {
+        renderPalette();
+        renderBoard();
+      }
     };
     const up = (ev) => finish(ev, true);
     const cancel = (ev) => finish(ev, false);
@@ -976,6 +993,7 @@
     if (doc.display && doc.display !== state.display) setDisplayInfo(doc.display);
     state.template = state.variants[state.display] || state.base;
     state.selectedPath = Array.isArray(doc.selectedPath) ? doc.selectedPath : null;
+    state.placingTarget = null;
     if (typeof doc.selected === 'number') state.selected = doc.selected;
     if (state.selectedPath && !nodeAt(state.selectedPath)) {
       state.selectedPath = firstLeafPath(state.template.layout, []);
@@ -1006,6 +1024,10 @@
   // rebuilding the board, so a drag keeps its element and pointer capture.
   function selectPath(path) {
     state.selectedPath = path;
+    if (state.placingTarget && !samePath(path, state.placingTarget)) {
+      state.placingTarget = null;
+      renderPlacingBar();
+    }
     const node = nodeAt(path);
     const board = el('board');
     if (board) {
@@ -1550,6 +1572,7 @@
     }
     const same = state.placing && state.placing.plugin === plugin && state.placing.widget === widget;
     state.placing = same ? null : { plugin: plugin, widget: widget };
+    state.placingTarget = null;
     // Placing needs the boxes: a hidden overlay turns itself back on.
     if (state.placing) setCellsVisible(true);
     renderPalette();
@@ -1924,6 +1947,7 @@
     const newPath = insertLeafAtPath(drop.path, drop.zone, fresh);
     if (!newPath) return;
     state.placing = null;
+    state.placingTarget = null;
     state.selectedPath = newPath;
     setOpenPlugin(plugin);
     setStatus('');
@@ -2286,6 +2310,57 @@
     if (state.template && !state.widgetsPage) renderBoard();
   }
 
+  // cellIsSmall reports a cell too small for the five inline placing buttons.
+  // The board scales on small screens, so the CSS content box decides, not base
+  // pixels; the container queries in editor-page.html measure the same box.
+  function cellIsSmall(cell) {
+    const r = cell.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const style = window.getComputedStyle ? window.getComputedStyle(cell) : null;
+    const px = (name) => style ? parseFloat(style[name]) || 0 : 0;
+    const width = r.width - px('paddingLeft') - px('paddingRight') - px('borderLeftWidth') - px('borderRightWidth');
+    const height = r.height - px('paddingTop') - px('paddingBottom') - px('borderTopWidth') - px('borderBottomWidth');
+    return width < MIN_CELL_WIDTH || height < MIN_CELL_HEIGHT;
+  }
+
+  // placingAction builds one icon-only insert or replace action of a cell.
+  function placingAction(path, action, className) {
+    const [zone, label, icon] = action;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = className;
+    b.dataset.zone = zone;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.appendChild(svgIcon(icon));
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!state.placing || !state.placing.plugin || !state.placing.widget) return;
+      insertWidgetAt({ path: path.slice(), zone: zone }, state.placing.plugin, state.placing.widget);
+    });
+    return b;
+  }
+
+  // renderPlacingBar shows the action bar below the board for a selected small
+  // cell, because inline buttons do not fit there.
+  function renderPlacingBar() {
+    const bar = el('placing-bar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    const placing = !!(state.placing && state.placing.plugin && state.placing.widget);
+    const leaf = placing && state.placingTarget
+      ? layoutGeometry().leaves.find((l) => samePath(l.path, state.placingTarget) && samePath(l.path, state.selectedPath))
+      : null;
+    if (!leaf) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    bar.setAttribute('aria-label', 'Place ' + state.placing.plugin + '/' + state.placing.widget);
+    for (const action of PLACING_ACTIONS) bar.appendChild(placingAction(leaf.path, action, 'placing-action'));
+  }
+
   // fitBoard caps the board width so its aspect ratio fits the height of the
   // editor column as well as its width. A portrait display type then fits
   // without scrolling. The CSS keeps width: 100% and centers the capped board.
@@ -2320,6 +2395,7 @@
     board.style.maxWidth = '';
     const t = state.template;
     if (!t) {
+      renderPlacingBar();
       el('board-note').textContent = 'The file cannot be edited until it reads as a page again.';
       return;
     }
@@ -2366,6 +2442,7 @@
         note += ' · scrolls, step ' + step + ' ms';
       }
       el('board-note').textContent = note;
+      renderPlacingBar();
       fitBoard();
       applyBoardPreview();
       return;
@@ -2376,6 +2453,7 @@
     const statusBarHeight = statusBarPixels();
     const geom = layoutGeometry();
     const area = geom.area;
+    const placing = !!(state.placing && state.placing.plugin && state.placing.widget);
     const grid = document.createElement('div');
     grid.id = 'board-grid';
     grid.style.top = (statusBarHeight / state.height * 100) + '%';
@@ -2395,8 +2473,24 @@
       pos.className = 'pos';
       pos.textContent = leaf.rect.w + '×' + leaf.rect.h + ' px';
       cell.append(name, pos);
+      // While a palette widget waits for a cell, a large cell carries square
+      // icon buttons on its edges and in its center (issue #1032). The
+      // container queries in editor-page.html hide them on small cells.
+      if (placing) {
+        for (const action of PLACING_ACTIONS) {
+          const zone = action[0];
+          cell.appendChild(placingAction(leaf.path, action, zone === 'center' ? 'replace' : 'insert ' + zone));
+        }
+      }
       cell.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
+        if (e.button === 0 && state.placing && state.placing.plugin && state.placing.widget && cellIsSmall(cell)) {
+          e.preventDefault();
+          selectPath(leaf.path.slice());
+          state.placingTarget = leaf.path.slice();
+          renderBoard();
+          return;
+        }
         startLeafDrag(e, leaf.path);
       });
       grid.appendChild(cell);
@@ -2445,6 +2539,13 @@
     if (statusBarPixels() > 0) {
       note = 'status bar ' + state.statusBar.height + ' px · ' + note;
     }
+    const targetOpen = placing && state.placingTarget && samePath(state.placingTarget, state.selectedPath) &&
+      geom.leaves.some((l) => samePath(l.path, state.placingTarget));
+    if (placing) {
+      note += targetOpen
+        ? ' · pick an action for the selected cell'
+        : ' · tap an edge icon to insert or the center icon to replace';
+    }
     if (cellsHidden()) note += ' · overlay hidden';
     updateSplitSelection();
     el('board-note').textContent = note;
@@ -2456,6 +2557,7 @@
         }
       }
     }
+    renderPlacingBar();
     fitBoard();
     applyBoardPreview();
   }
@@ -2777,6 +2879,17 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
+  // svgIcon references one symbol of the sprite in editor-page.html.
+  function svgIcon(name) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', '#i-' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
   // iconButton builds an icon-only card action with its label as tooltip and
   // accessible name.
   function iconButton(icon, label, onclick, opts) {
@@ -2789,13 +2902,7 @@
     if (opts && opts.dataset) {
       for (const [key, value] of Object.entries(opts.dataset)) b.dataset[key] = value;
     }
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('focusable', 'false');
-    const use = document.createElementNS(SVG_NS, 'use');
-    use.setAttribute('href', '#i-' + icon);
-    svg.appendChild(use);
-    b.appendChild(svg);
+    b.appendChild(svgIcon(icon));
     b.addEventListener('click', onclick);
     return b;
   }
@@ -3367,6 +3474,7 @@
     state.selectedPath = newPath;
     if (pending) {
       state.placing = null;
+      state.placingTarget = null;
       setOpenPlugin(pending.plugin);
     }
     setStatus('');
@@ -3833,6 +3941,7 @@
       updateURL();
     } else {
       state.template = state.variants[name] || state.base;
+      state.placingTarget = null;
       if (rowsPage()) selectFirstCell(); else state.selectedPath = firstLeaf();
       updatePageURL();
     }
@@ -4533,6 +4642,7 @@
     if (e.key === 'Escape') {
       if (state.placing) {
         state.placing = null;
+        state.placingTarget = null;
         state.dropTarget = null;
         clearDropMarker();
         renderPalette();

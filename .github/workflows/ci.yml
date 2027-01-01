@@ -66,8 +66,10 @@ jobs:
 
       - name: Smoke the browser scripts
         run: |
-          npm install --no-save --prefix "$RUNNER_TEMP/ui" jsdom
+          npm install --no-save --prefix "$RUNNER_TEMP/ui" jsdom playwright
           NODE_PATH="$RUNNER_TEMP/ui/node_modules" node scripts/check-ui.mjs
+          "$RUNNER_TEMP/ui/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node scripts/check-ui-browser.mjs
 
       - name: Test
         run: go test ./server/... ./plugins/... ./sdk/...

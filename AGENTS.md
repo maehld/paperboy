@@ -115,6 +115,7 @@ pio run -d firmware/idf -e esp32-lcd2004-selftest  # own firmware esp32-lcd2004 
 python3 scripts/gen-idf-fonts.py  # regenerate the own-firmware status fonts (needs freetype-py)
 ./scripts/build-idf-factory.sh    # merged factory image for USB or browser flashing (env selects the board)
 npm install --no-save jsdom && node scripts/check-ui.mjs  # smoke-runs virtual.js, dialog.js and editor.js in jsdom
+npm install --no-save playwright && node scripts/check-ui-browser.mjs  # browser check of the editor CSS, pointer flow and placing actions
 npm install --no-save playwright jsdom && node scripts/ui-shots.mjs  # screenshots of every operator page
 ```
 
