@@ -794,7 +794,9 @@ func wakeTimeTicks(start, end time.Time, loc *time.Location) []wakeHour {
 		time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute,
 		15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour,
 		3 * time.Hour, 4 * time.Hour, 6 * time.Hour, 12 * time.Hour,
-		24 * time.Hour, 7 * 24 * time.Hour,
+		24 * time.Hour, 7 * 24 * time.Hour, 14 * 24 * time.Hour,
+		30 * 24 * time.Hour, 60 * 24 * time.Hour, 90 * 24 * time.Hour,
+		180 * 24 * time.Hour,
 	}
 	step := steps[len(steps)-1]
 	for _, s := range steps {
@@ -960,9 +962,9 @@ func wakeTimerText(e wakeEvent) string {
 func wakeTimerSourceText(source string) string {
 	switch source {
 	case timerSourceFloor:
-		return "minimum"
+		return "floor"
 	case timerSourceCeiling:
-		return "plan interval"
+		return "ceiling"
 	case timerSourceEdge:
 		return "plan edge"
 	case timerSourceHint:

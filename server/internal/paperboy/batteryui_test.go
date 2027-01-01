@@ -94,6 +94,9 @@ func TestBatteryViewLongRangeUsesDays(t *testing.T) {
 	if !v.HasData || len(v.Chart.Lanes) != 1 || v.Chart.Lanes[0].Points == "" {
 		t.Fatalf("year view has no day curve: %+v", v.Chart.Lanes)
 	}
+	if len(v.Chart.Ticks) > 8 {
+		t.Fatalf("year view has %d axis labels, want at most 8", len(v.Chart.Ticks))
+	}
 }
 
 // TestWakeEventStoresBatterySnapshot checks that every new wake row carries
@@ -145,7 +148,7 @@ func TestWakePhaseShowsBatteryUse(t *testing.T) {
 func TestLogTableParsesSlogFields(t *testing.T) {
 	line := `time=2026-12-31T00:12:20.638Z level=WARN source=github.com/maehld/paperboy/server/internal/paperboy/sync.go:758 msg="display sync" device=test battery_ma=-72 note="a \"quoted\" value"`
 	row := parseSlogLine(line, time.UTC)
-	if row.Time != "2026-12-31 00:12:20" || row.Level != "WARN" || row.Message != "display sync" {
+	if row.Time != "2026-12-31 00:12:20" || row.Level != "warn" || row.Message != "display sync" {
 		t.Fatalf("row: %+v", row)
 	}
 	fields := map[string]string{}

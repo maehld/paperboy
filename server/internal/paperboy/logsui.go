@@ -74,8 +74,8 @@ func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request) {
 		slog.Error("server log read failed", "dir", cfg.ServerLogDir(), "error", err)
 		v.Error = "Cannot read the server log: " + err.Error()
 	}
-	for _, line := range lines {
-		v.Lines = append(v.Lines, parseSlogLine(line, loc))
+	for i := len(lines) - 1; i >= 0; i-- {
+		v.Lines = append(v.Lines, parseSlogLine(lines[i], loc))
 	}
 	devices := append([]Device(nil), cfg.Devices...)
 	sort.Slice(devices, func(i, j int) bool { return devices[i].ID < devices[j].ID })
@@ -118,7 +118,7 @@ func parseSlogLine(line string, loc *time.Location) logTableRow {
 		case "time":
 			row.Time = formatLogTime(field.Value, loc)
 		case "level":
-			row.Level = field.Value
+			row.Level = normalizeLogLevelName(field.Value)
 		case "msg":
 			row.Message = field.Value
 		case "source":
@@ -145,6 +145,20 @@ func formatLogTime(value string, loc *time.Location) string {
 		return value
 	}
 	return t.In(loc).Format("2006-01-02 15:04:05")
+}
+
+// normalizeLogLevelName maps the level spellings of slog and the firmware to
+// the one lower-case class both log tables style.
+func normalizeLogLevelName(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug", "verbose":
+		return "debug"
+	case "warn", "warning":
+		return "warn"
+	case "error", "critical":
+		return "error"
+	}
+	return "info"
 }
 
 // shortLogSource keeps the file and line of a slog source for the table.
@@ -223,10 +237,7 @@ func (s *Server) deviceLogTableRows(cfg *Config, dev *Device, loc *time.Location
 		if line.Time > 0 {
 			at = time.Unix(line.Time, 0)
 		}
-		level := line.Level
-		if level == "" {
-			level = "info"
-		}
+		level := normalizeLogLevelName(line.Level)
 		rows = append(rows, deviceLogTableRow{When: at.In(loc).Format("2006-01-02 15:04:05"),
 			Level: level, Source: line.Source, Message: line.Message})
 	}

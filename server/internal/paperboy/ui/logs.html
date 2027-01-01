@@ -15,7 +15,7 @@ table.log-table th { position: sticky; top: 0; z-index: 1; padding: .35rem .5rem
 table.log-table td { padding: .3rem .5rem; border-top: 1px solid var(--pb-surface-hover); vertical-align: top; }
 table.log-table tr:first-child td { border-top: 0; }
 table.log-table .time { font-family: var(--pb-font-mono); white-space: nowrap; color: var(--pb-ink-muted); }
-table.log-table .level { font-family: var(--pb-font-mono); text-transform: uppercase; font-size: .7rem; letter-spacing: .03em; white-space: nowrap; }
+table.log-table .level { font-family: var(--pb-font-mono); text-transform: uppercase; font-size: .7rem; letter-spacing: .03em; white-space: nowrap; color: var(--pb-ink-muted); }
 table.log-table tr.warn .level { color: var(--pb-warn); }
 table.log-table tr.error .level { color: var(--pb-error); }
 table.log-table tr.debug .level { color: var(--pb-ink-faint); }
@@ -29,6 +29,9 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
 .log-filter .opt { display: inline-flex; align-items: center; gap: .3rem; padding: .18rem .45rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); color: var(--pb-ink); font-size: .8rem; cursor: pointer; }
 .log-filter .opt:hover { background: var(--pb-surface-hover); }
 .log-filter input[type=radio] { margin: 0; accent-color: var(--pb-accent); }
+.log-detail { margin-top: .28rem; }
+.log-detail summary { cursor: pointer; font-size: .7rem; color: var(--pb-ink-muted); user-select: none; }
+.log-detail[open] summary { margin-bottom: .2rem; }
 .log-fields .log-field { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
   .scroll { max-height: none; overflow: visible; border: 0; }
@@ -49,13 +52,12 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
   {{if .Lines}}
   <div class="scroll">
     <table class="log-table">
-      <thead><tr><th>Time</th><th>Level</th><th>Message</th><th>Fields</th></tr></thead>
+      <thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead>
       <tbody>
       {{range .Lines}}<tr class="{{.Level}}">
         <td class="time" data-label="Time">{{.Time}}</td>
         <td class="level" data-label="Level">{{.Level}}</td>
-        <td class="message" data-label="Message">{{.Message}}</td>
-        <td data-label="Fields"><div class="log-fields">{{range .Fields}}<span class="log-field"{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></td>
+        <td class="message" data-label="Message">{{.Message}}{{if .Fields}}<details class="log-detail"><summary>fields</summary><div class="log-fields">{{range .Fields}}<span class="log-field"{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></details>{{end}}</td>
       </tr>{{end}}
       </tbody>
     </table>
