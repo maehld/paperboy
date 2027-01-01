@@ -2147,7 +2147,7 @@
     const flexIdx = [];
     node.children.forEach((child, i) => { if (!isFixedNode(child)) flexIdx.push(i); });
     if (!flexIdx.length) return false;
-    const oldFlexTotal = flexIdx.reduce((sum, i) => sum + oldPx[i], 0);
+    const totalWeight = flexIdx.reduce((sum, i) => sum + effectiveWeight(node.children[i]), 0);
     const fixedIndex = fixedA ? edge : edge + 1;
     const flexEdge = fixedA ? edge + 1 : edge;
     const newFixedPx = fixedA ? aPx : bPx;
@@ -2158,8 +2158,9 @@
     else setFixedPixels(b, row, bPx, cross);
     const total = flexIdx.reduce((sum, i) => sum + oldPx[i], 0) - delta;
     if (total <= 0) return false;
+    const weights = distributeJS(totalWeight, newTargets);
     flexIdx.forEach((i, k) => {
-      node.children[i].weight = Math.max(1, Math.round(newTargets[k] * 100));
+      node.children[i].weight = Math.max(1, weights[k]);
     });
     return true;
   }
