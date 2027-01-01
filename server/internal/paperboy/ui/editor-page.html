@@ -95,24 +95,38 @@ label.field.grid-field { grid-template-columns: minmax(0, 1fr); }
    (ADR 0074, 0260): the preview is the background, the boxes are the overlay. */
 #board { position: relative; display: block; background: var(--pb-surface); background-size: 100% 100%; background-repeat: no-repeat; background-position: center; border: 1px solid var(--pb-ink-faint); width: 100%; margin-inline: auto; touch-action: manipulation; }
 #board-grid { position: absolute; left: 0; right: 0; bottom: 0; }
-.cell.image { position: absolute; cursor: grab; }
+.placing-bar { display: flex; align-items: center; justify-content: center; gap: .35rem; width: fit-content; max-width: 100%;
+  margin: .5rem auto 0; padding: .3rem; border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-md);
+  background: var(--pb-surface); box-shadow: var(--pb-shadow-float); }
+.placing-bar[hidden] { display: none; }
+.placing-action { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
+  border: 1px solid var(--pb-hairline-strong); border-radius: var(--pb-radius-sm); background: var(--pb-surface);
+  color: var(--pb-accent); cursor: pointer; touch-action: manipulation; }
+.placing-action:hover, .placing-action:focus-visible { border-color: var(--pb-accent); background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+.placing-action svg { display: block; width: 20px; height: 20px; flex: none; }
+.placing-action[data-zone="center"] { border-color: var(--pb-accent); background: var(--pb-accent-bg); }
+.cell.image { position: absolute; cursor: grab; container-type: size; container-name: cell; }
 .cell.image .w { pointer-events: none; }
 .cell.image .pos { pointer-events: none; }
-.cell.image .insert { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center;
+.cell.image .insert, .cell.image .replace { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0; border: 1px solid var(--pb-accent); border-radius: var(--pb-radius-sm);
-  background: var(--pb-surface); color: var(--pb-accent); font: 600 1rem/1 var(--pb-font-body);
-  box-shadow: var(--pb-shadow-float); cursor: copy; touch-action: none; }
-.cell.image .insert:hover, .cell.image .insert:focus-visible { background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+  background: var(--pb-surface); color: var(--pb-accent); box-shadow: var(--pb-shadow-float); cursor: copy; touch-action: none; }
+.cell.image .insert svg, .cell.image .replace svg { display: block; width: 14px; height: 14px; flex: none; }
+.cell.image .insert:hover, .cell.image .insert:focus-visible,
+.cell.image .replace:hover, .cell.image .replace:focus-visible { background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
 .cell.image .insert.left { left: 3px; top: 50%; transform: translateY(-50%); }
 .cell.image .insert.right { right: 3px; top: 50%; transform: translateY(-50%); }
 .cell.image .insert.top { top: 3px; left: 50%; transform: translateX(-50%); }
 .cell.image .insert.bottom { bottom: 3px; left: 50%; transform: translateX(-50%); }
-.cell.image .replace { position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  display: inline-flex; align-items: center; justify-content: center;
-  height: 24px; padding: 0 .4rem; border: 1px solid var(--pb-accent); border-radius: var(--pb-radius-sm);
-  background: var(--pb-surface); color: var(--pb-accent); font: 600 .68rem/1 var(--pb-font-body);
-  box-shadow: var(--pb-shadow-float); cursor: copy; touch-action: none; }
-.cell.image .replace:hover, .cell.image .replace:focus-visible { background: var(--pb-accent-bg); outline: 2px solid var(--pb-accent); outline-offset: 1px; }
+.cell.image .replace { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+/* Small cells use the action bar below the board instead of inline buttons.
+   Keep the limits in step with MIN_CELL_WIDTH and MIN_CELL_HEIGHT in editor.js. */
+@container cell (max-width: 95px) {
+  .cell.image .insert, .cell.image .replace { display: none; }
+}
+@container cell (max-height: 87px) {
+  .cell.image .insert, .cell.image .replace { display: none; }
+}
 .cell.image.hidden-on { opacity: .5; background: var(--pb-surface-sunken); }
 .divider { position: absolute; z-index: 4; touch-action: none; }
 .divider.vertical { width: 12px; transform: translateX(-50%); cursor: ew-resize; }
@@ -295,6 +309,36 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
       <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 10.5v5.5M14 10.5v5.5"/>
     </g>
   </symbol>
+  <symbol id="i-insert-left" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 5v14"/>
+      <path d="M19.5 12h-11M11.5 9l-3 3 3 3"/>
+    </g>
+  </symbol>
+  <symbol id="i-insert-right" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19.5 5v14"/>
+      <path d="M4.5 12h11M12.5 9l3 3-3 3"/>
+    </g>
+  </symbol>
+  <symbol id="i-insert-top" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 4.5h14"/>
+      <path d="M12 19.5v-11M9 11.5l3-3 3 3"/>
+    </g>
+  </symbol>
+  <symbol id="i-insert-bottom" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 19.5h14"/>
+      <path d="M12 4.5v11M9 12.5l3 3 3-3"/>
+    </g>
+  </symbol>
+  <symbol id="i-replace" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 8.5h13M14.5 5.5l3 3-3 3"/>
+      <path d="M19.5 15.5h-13M9.5 18.5l-3-3 3-3"/>
+    </g>
+  </symbol>
 </svg>
 {{if .Error}}
 <p class="error">{{.Error}}</p>
@@ -356,6 +400,7 @@ dialog .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; m
         </div>
       </div>
       <div id="board"></div>
+      <div id="placing-bar" class="placing-bar" role="toolbar" aria-label="Insert widget" hidden></div>
       <p class="hint" id="board-note"></p>
       <p class="error" id="preview-error" hidden></p>
     </section>{{end}}
