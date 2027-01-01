@@ -474,7 +474,7 @@ func TestHistoryDuplicateLoadpoints(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/state":
-			w.Write([]byte(`{"loadpoints":[{"title":"Garage","mode":"pv"},{"title":"Garage","mode":"off"}]}`))
+			w.Write([]byte(`{"version":"0.322.0","loadpoints":[{"title":"Garage","mode":"pv"},{"title":"Garage","mode":"off"}]}`))
 		case "/api/history/energy":
 			if r.URL.Query().Get("group") != "loadpoint" {
 				w.Write([]byte(`[]`))
