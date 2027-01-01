@@ -14,7 +14,7 @@ import (
 	"github.com/maehld/paperboy/sdk/render"
 )
 
-const stateJSON = `{"siteTitle":"Home","pvPower":4200,"homePower":800,"pvEnergy":26009.5,
+const stateJSON = `{"version":"0.322.0","siteTitle":"Home","pvPower":4200,"homePower":800,"pvEnergy":26009.5,
 "grid":{"power":-2100,"energy":9697.5,"returnEnergy":11141.6},
 "battery":{"power":-1300,"soc":81,"capacity":9.6,"energy":6013.7,"returnEnergy":6362.4},
 "tariffGrid":0.27,"currency":"EUR",
@@ -24,7 +24,8 @@ const stateJSON = `{"siteTitle":"Home","pvPower":4200,"homePower":800,"pvEnergy"
 "effectiveLimitSoc":80,"chargePower":3700,"sessionEnergy":5400,"sessionSolarPercentage":90,"charging":true,
 "connected":true,"phasesActive":1,"chargeRemainingDuration":2400}],
 "forecast":{"grid":[[1794002400,1794006000,0.25],[1794006000,1794009600,0.31]],
-"solar":{"timeseries":[[1794002400,1000],[1794006000,3000],[1794009600,0]],"today":{"energy":12000},"tomorrow":{"energy":8600}}}}`
+"solar":[[1794002400,1000],[1794006000,3000],[1794009600,0]],
+"solarDetails":{"scale":1,"days":[{"ts":1794002400,"energy":12000,"complete":true},{"ts":1794088800,"energy":8600,"complete":true}]}}}`
 
 // After the first success, failures keep the old data only within stale_after.
 func TestPrepareReportsStaleData(t *testing.T) {
@@ -58,10 +59,46 @@ func TestParseState(t *testing.T) {
 		if err != nil || s.gridPower() != -2100 || len(s.Loadpoints) != 1 || s.Battery.SoC != 81 {
 			t.Fatalf("%+v %v", s, err)
 		}
+		if len(s.Forecast.Solar) != 3 || s.Forecast.Solar[1][1] != 3000 {
+			t.Errorf("solar forecast: %+v", s.Forecast.Solar)
+		}
+		if today, ok := s.Forecast.day(0); !ok || today != 12000 {
+			t.Errorf("today = %v, %t", today, ok)
+		}
+		if tomorrow, ok := s.Forecast.day(1); !ok || tomorrow != 8600 {
+			t.Errorf("tomorrow = %v, %t", tomorrow, ok)
+		}
+		if _, ok := s.Forecast.day(2); ok {
+			t.Error("missing forecast day reported a value")
+		}
 	}
-	legacy, _ := parseState([]byte(`{"gridPower": 300}`))
-	if legacy.gridPower() != 300 {
-		t.Fatalf("legacy grid power: %v", legacy.gridPower())
+	legacy, err := parseState([]byte(`{"version":"0.322.0","gridPower": 300}`))
+	if err != nil || legacy.gridPower() != 300 {
+		t.Fatalf("legacy grid power: %+v %v", legacy, err)
+	}
+}
+
+func TestParseStateReportsOldEvcc(t *testing.T) {
+	body := strings.Replace(stateJSON, `"0.322.0"`, `"0.321.9"`, 1)
+	_, err := parseState([]byte(body))
+	if err == nil || !strings.Contains(err.Error(), "evcc 0.321.9 is older than 0.322.0") || !strings.Contains(err.Error(), "update evcc") {
+		t.Errorf("old evcc error = %v", err)
+	}
+	if _, err := parseState([]byte(`{"siteTitle":"Home"}`)); err == nil || !strings.Contains(err.Error(), "did not report its version") {
+		t.Errorf("missing version error = %v", err)
+	}
+}
+
+func TestCheckEvccVersion(t *testing.T) {
+	for _, ok := range []string{"0.322.0", "v0.322.0", "0.322.1", "0.323", "0.322.0-rc1", "1.0.0"} {
+		if err := checkEvccVersion(ok); err != nil {
+			t.Errorf("%s rejected: %v", ok, err)
+		}
+	}
+	for _, old := range []string{"0.127.0", "0.321.9", "0.322.0.1", "nonsense"} {
+		if err := checkEvccVersion(old); err == nil {
+			t.Errorf("%s accepted", old)
+		}
 	}
 }
 

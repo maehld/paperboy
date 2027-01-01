@@ -254,8 +254,8 @@ func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
 
 	var solar [][2]float64
 	maxW := 0.0
-	if f := e.cur.Forecast; f != nil && f.Solar != nil {
-		for _, p := range f.Solar.Timeseries {
+	if f := e.cur.Forecast; f != nil {
+		for _, p := range f.Solar {
 			t := time.Unix(int64(p[0]), 0)
 			if t.Before(start.Add(-time.Hour)) || t.After(end) {
 				continue
@@ -276,9 +276,13 @@ func (e *evcc) forecast(w plugin.WidgetRequest, img *image.Paletted) error {
 		}
 	}
 	title := e.t("Prognose", "Forecast")
-	if f := e.cur.Forecast; f != nil && f.Solar != nil {
-		title += fmt.Sprintf(" · %s %s · %s %s", e.t("heute", "today"), e.energy(f.Solar.Today.Energy),
-			e.t("morgen", "tomorrow"), e.energy(f.Solar.Tomorrow.Energy))
+	if f := e.cur.Forecast; f != nil {
+		if today, ok := f.day(0); ok {
+			title += fmt.Sprintf(" · %s %s", e.t("heute", "today"), e.energy(today))
+			if tomorrow, ok := f.day(1); ok {
+				title += fmt.Sprintf(" · %s %s", e.t("morgen", "tomorrow"), e.energy(tomorrow))
+			}
+		}
 	}
 	render.Text(img, title, b.Min.X, b.Min.Y+int(label), render.Style{Size: label, Bold: true, Shrink: true}, b.Dx(), color.Black, render.Left)
 

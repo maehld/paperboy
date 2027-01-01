@@ -220,15 +220,15 @@ func (e *evcc) valueText(key string) string {
 		}
 		return e.chargeValue(key, st)
 	case "forecast-today":
-		if s.Forecast == nil || s.Forecast.Solar == nil {
-			return "–"
+		if energy, ok := s.Forecast.day(0); ok {
+			return e.energy(energy)
 		}
-		return e.energy(s.Forecast.Solar.Today.Energy)
+		return "–"
 	case "forecast-tomorrow":
-		if s.Forecast == nil || s.Forecast.Solar == nil {
-			return "–"
+		if energy, ok := s.Forecast.day(1); ok {
+			return e.energy(energy)
 		}
-		return e.energy(s.Forecast.Solar.Tomorrow.Energy)
+		return "–"
 	}
 	return "–"
 }
@@ -467,15 +467,9 @@ func (e *evcc) stateNumber(key string) (float64, bool) {
 		st, ok := s.Statistics["thisYear"]
 		return chargeNumber(key, st, ok)
 	case "forecast-today":
-		if s.Forecast == nil || s.Forecast.Solar == nil {
-			return 0, false
-		}
-		return s.Forecast.Solar.Today.Energy, true
+		return s.Forecast.day(0)
 	case "forecast-tomorrow":
-		if s.Forecast == nil || s.Forecast.Solar == nil {
-			return 0, false
-		}
-		return s.Forecast.Solar.Tomorrow.Energy, true
+		return s.Forecast.day(1)
 	}
 	return 0, false
 }

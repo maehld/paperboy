@@ -35,6 +35,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,9 +54,15 @@ var configKeys = map[string]plugin.Arg{
 	"stale_after":     {Order: 4, Type: "duration", Description: "maximum age of loaded state or history data after a failed refresh before it answers an error; default 3 x refresh"},
 }
 
+// minEvccVersion is the oldest evcc that publishes the state layout the
+// plugin reads. evcc 0.322.0 moved the solar timeseries into forecast.solar
+// and the daily energies into forecast.solarDetails.days.
+const minEvccVersion = "0.322.0"
+
 // state is the part of /api/state the widgets use. Newer evcc versions answer
 // with the object directly, older ones wrap it in "result".
 type state struct {
+	Version         string                `json:"version"`
 	SiteTitle       string                `json:"siteTitle"`
 	PVPower         float64               `json:"pvPower"`
 	PVEnergy        float64               `json:"pvEnergy"`
@@ -114,16 +121,27 @@ type loadpoint struct {
 func seconds(v float64) time.Duration { return time.Duration(v * float64(time.Second)) }
 
 type forecast struct {
-	Grid  [][3]float64 `json:"grid"` // [from, to, price] in unix seconds
-	Solar *struct {
-		Timeseries [][2]float64 `json:"timeseries"` // [time, watts]
-		Today      struct {
-			Energy float64 `json:"energy"`
-		} `json:"today"`
-		Tomorrow struct {
-			Energy float64 `json:"energy"`
-		} `json:"tomorrow"`
-	} `json:"solar"`
+	Grid         [][3]float64  `json:"grid"`         // [from, to, price] in unix seconds
+	Solar        [][2]float64  `json:"solar"`        // [time, watts] since evcc 0.322.0
+	SolarDetails *solarDetails `json:"solarDetails"` // daily values since evcc 0.322.0
+}
+
+// solarDetails carries the daily solar energy. Scaled by evcc before it is
+// published, so the plugin does not apply the scale to the values.
+type solarDetails struct {
+	Days []solarDay `json:"days"` // today is the first entry
+}
+
+type solarDay struct {
+	Energy float64 `json:"energy"` // Wh
+}
+
+// day returns the energy of the forecast day at index i, 0 being today.
+func (f *forecast) day(i int) (float64, bool) {
+	if f == nil || f.SolarDetails == nil || i < 0 || i >= len(f.SolarDetails.Days) {
+		return 0, false
+	}
+	return f.SolarDetails.Days[i].Energy, true
 }
 
 // gridPower returns the grid power; positive is import.
@@ -338,11 +356,64 @@ func parseState(body []byte) (*state, error) {
 	if err := json.Unmarshal(body, &wrapped); err == nil && len(wrapped.Result) > 0 && wrapped.Result[0] == '{' {
 		body = wrapped.Result
 	}
+	var head struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(body, &head); err != nil {
+		return nil, fmt.Errorf("invalid /api/state: %w", err)
+	}
+	if err := checkEvccVersion(head.Version); err != nil {
+		return nil, err
+	}
 	var s state
 	if err := json.Unmarshal(body, &s); err != nil {
 		return nil, fmt.Errorf("invalid /api/state: %w", err)
 	}
 	return &s, nil
+}
+
+// checkEvccVersion tells the user when the running evcc is older than the
+// state layout this plugin reads.
+func checkEvccVersion(v string) error {
+	if v == "" {
+		return fmt.Errorf("evcc did not report its version; evcc %s or newer is required", minEvccVersion)
+	}
+	got, ok := parseEvccVersion(v)
+	if !ok {
+		return fmt.Errorf("cannot parse evcc version %q; evcc %s or newer is required", v, minEvccVersion)
+	}
+	want, _ := parseEvccVersion(minEvccVersion)
+	for i := range got {
+		if got[i] < want[i] {
+			return fmt.Errorf("evcc %s is older than %s; update evcc to %s or newer", v, minEvccVersion, minEvccVersion)
+		}
+		if got[i] > want[i] {
+			return nil
+		}
+	}
+	return nil
+}
+
+// parseEvccVersion splits "0.322.0", "v0.322.0" or "0.322.0-rc1" into major,
+// minor and patch; a missing patch counts as zero.
+func parseEvccVersion(s string) ([3]int, bool) {
+	var v [3]int
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	if i := strings.IndexAny(s, "-+"); i >= 0 {
+		s = s[:i]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return v, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
 }
 
 func (e *evcc) Prepare(req *plugin.Request) error {
