@@ -21,18 +21,33 @@ table.log-table tr.error .level { color: var(--pb-error); }
 table.log-table tr.debug .level { color: var(--pb-ink-faint); }
 table.log-table .message { min-width: 12rem; word-break: break-word; }
 table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-faint); word-break: break-all; }
-.log-fields { display: flex; flex-wrap: wrap; gap: .1rem .55rem; }
-.log-field { white-space: nowrap; font-family: var(--pb-font-mono); }
-.log-field b { color: var(--pb-ink-muted); font-weight: 600; }
 .log-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0 0 .7rem; }
 .log-filter .label { margin-right: .2rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--pb-ink-muted); }
 .log-filter .opt { display: inline-flex; align-items: center; gap: .3rem; padding: .18rem .45rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); color: var(--pb-ink); font-size: .8rem; cursor: pointer; }
 .log-filter .opt:hover { background: var(--pb-surface-hover); }
 .log-filter input[type=radio] { margin: 0; accent-color: var(--pb-accent); }
-.log-detail { margin-top: .28rem; }
-.log-detail summary { cursor: pointer; font-size: .7rem; color: var(--pb-ink-muted); user-select: none; }
-.log-detail[open] summary { margin-bottom: .2rem; }
-.log-fields .log-field { white-space: normal; overflow-wrap: anywhere; }
+table.log-table tr.log-row { cursor: pointer; }
+table.log-table tr.log-row:hover td { background: var(--pb-surface-hover); }
+table.log-table tr.log-row.selected td { background: var(--pb-accent-bg); }
+.logs-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.logs-layout.open { grid-template-columns: minmax(0, 1fr) 24rem; }
+.logs-main { min-width: 0; }
+.log-panel { position: sticky; top: 1rem; min-width: 0; max-height: calc(100vh - 2rem); overflow: auto; padding: .9rem; background: var(--pb-surface); border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-lg); }
+.log-panel header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
+.log-panel h2 { margin: 0; font-size: 1rem; }
+.log-panel .close { font: inherit; font-size: 1.1rem; line-height: 1; padding: .1rem .35rem; border: 1px solid var(--pb-hairline); border-radius: var(--pb-radius-sm); background: var(--pb-surface); color: var(--pb-ink); cursor: pointer; }
+.log-panel .close:hover { background: var(--pb-surface-hover); }
+.log-panel .panel-meta { margin: 0 0 .7rem; padding: .45rem .55rem; background: var(--pb-surface-sunken); border-radius: var(--pb-radius-md); font-size: .82rem; }
+.log-panel .panel-meta .line { display: flex; gap: .45rem; margin-bottom: .2rem; color: var(--pb-ink-muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; }
+.log-panel .panel-meta .msg { word-break: break-word; }
+.log-panel dl { display: grid; grid-template-columns: minmax(5.5rem, auto) minmax(0, 1fr); gap: .3rem .7rem; margin: 0; font-size: .82rem; }
+.log-panel dt { color: var(--pb-ink-muted); font-family: var(--pb-font-mono); overflow-wrap: anywhere; }
+.log-panel dd { margin: 0; font-family: var(--pb-font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.log-panel .empty { margin: .2rem 0; }
+@media (max-width: 64rem) {
+  .logs-layout.open { grid-template-columns: minmax(0, 1fr); }
+  .log-panel { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 20; max-height: 70vh; border-radius: var(--pb-radius-lg) var(--pb-radius-lg) 0 0; box-shadow: var(--pb-shadow-dialog); }
+}
 @media (max-width: 48rem) {
   .scroll { max-height: none; overflow: visible; border: 0; }
   table.log-table, table.log-table thead, table.log-table tbody, table.log-table tr, table.log-table td { display: block; width: 100%; }
@@ -46,6 +61,8 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
 </head>
 <body>
 {{template "chrome" .}}
+<div class="logs-layout" id="logs-layout">
+<div class="logs-main">
 <section class="card">
   <h2>Server log <span class="muted">{{if .Lines}}{{len .Lines}} newest lines{{else}}state/logs/server{{end}}</span></h2>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -54,10 +71,10 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
     <table class="log-table">
       <thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead>
       <tbody>
-      {{range .Lines}}<tr class="{{.Level}}">
-        <td class="time" data-label="Time">{{.Time}}</td>
-        <td class="level" data-label="Level">{{.Level}}</td>
-        <td class="message" data-label="Message">{{.Message}}{{if .Fields}}<details class="log-detail"><summary>fields</summary><div class="log-fields">{{range .Fields}}<span class="log-field"{{if .Title}} title="{{.Title}}"{{end}}><b>{{.Key}}=</b>{{.Value}}</span>{{end}}</div></details>{{end}}</td>
+      {{range $i, $row := .Lines}}<tr class="{{$row.Level}} log-row" data-log="{{$i}}" tabindex="0">
+        <td class="time" data-label="Time">{{$row.Time}}</td>
+        <td class="level" data-label="Level">{{$row.Level}}</td>
+        <td class="message" data-label="Message">{{$row.Message}}</td>
       </tr>{{end}}
       </tbody>
     </table>
@@ -95,11 +112,76 @@ table.log-table .source { font-family: var(--pb-font-mono); color: var(--pb-ink-
   <p class="empty">No devices configured.</p>
   {{end}}
 </section>
+</div>
+<aside class="log-panel" id="log-panel" aria-label="Log fields" hidden>
+  <header><h2>Log fields</h2><button type="button" class="close" id="log-close" aria-label="Close fields">×</button></header>
+  <div class="panel-meta" id="log-meta"></div>
+  <dl id="log-fields"></dl>
+  <p class="empty" id="log-no-fields" hidden>No fields.</p>
+</aside>
+</div>
+<script id="log-data" type="application/json">{{.LogData}}</script>
 <script>
 (() => {
   for (const box of document.querySelectorAll(".log-filter input[type=radio]")) {
     box.addEventListener("change", () => box.form.submit());
   }
+  const dataEl = document.getElementById("log-data");
+  let rows = [];
+  try { rows = JSON.parse(dataEl ? dataEl.textContent : "[]"); } catch (e) { rows = []; }
+  const layout = document.getElementById("logs-layout");
+  const panel = document.getElementById("log-panel");
+  const meta = document.getElementById("log-meta");
+  const list = document.getElementById("log-fields");
+  const empty = document.getElementById("log-no-fields");
+  let selected = null;
+  const close = () => {
+    if (selected) selected.classList.remove("selected");
+    selected = null;
+    panel.hidden = true;
+    layout.classList.remove("open");
+  };
+  const open = (tr) => {
+    const row = rows[Number(tr.dataset.log)];
+    if (!row) return;
+    if (selected === tr) { close(); return; }
+    if (selected) selected.classList.remove("selected");
+    selected = tr;
+    tr.classList.add("selected");
+    meta.textContent = "";
+    const line = document.createElement("div");
+    line.className = "line";
+    line.textContent = row.Time + " · " + row.Level;
+    const msg = document.createElement("div");
+    msg.className = "msg";
+    msg.textContent = row.Message;
+    meta.append(line, msg);
+    list.textContent = "";
+    const fields = row.Fields || [];
+    empty.hidden = fields.length > 0;
+    for (const f of fields) {
+      const dt = document.createElement("dt");
+      dt.textContent = f.key;
+      if (f.title) dt.title = f.title;
+      const dd = document.createElement("dd");
+      dd.textContent = f.value;
+      if (f.title) dd.title = f.title;
+      list.append(dt, dd);
+    }
+    panel.hidden = false;
+    layout.classList.add("open");
+  };
+  for (const tr of document.querySelectorAll("tr.log-row")) {
+    tr.addEventListener("click", () => open(tr));
+    tr.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open(tr);
+      }
+    });
+  }
+  document.getElementById("log-close").addEventListener("click", close);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 })();
 </script>
 {{template "chrome-end"}}</body>

@@ -2,6 +2,8 @@ package paperboy
 
 import (
 	_ "embed"
+	"encoding/json"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -26,6 +28,7 @@ type logsView struct {
 	Breadcrumb []crumb   // the path to this page
 	FileHint   string
 	Lines      []logTableRow
+	LogData    template.JS // the same rows as JSON for the field panel
 	Error      string
 
 	Devices   []logDeviceOption
@@ -43,8 +46,9 @@ type logTableRow struct {
 }
 
 type logField struct {
-	Key, Value string
-	Title      string
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Title string `json:"title,omitempty"`
 }
 
 type logDeviceOption struct {
@@ -76,6 +80,9 @@ func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		v.Lines = append(v.Lines, parseSlogLine(lines[i], loc))
+	}
+	if data, err := json.Marshal(v.Lines); err == nil {
+		v.LogData = template.JS(data)
 	}
 	devices := append([]Device(nil), cfg.Devices...)
 	sort.Slice(devices, func(i, j int) bool { return devices[i].ID < devices[j].ID })
@@ -185,9 +192,8 @@ func parseLogFields(line string) []logField {
 			i++
 		}
 		if i >= len(line) || line[i] != '=' {
-			// Not a key=value token; keep the rest as one value.
-			fields = append(fields, logField{Key: "", Value: strings.TrimSpace(line[start:])})
-			break
+			// Not a structured slog line; let the caller show the raw line.
+			return nil
 		}
 		key := line[start:i]
 		i++ // '='
